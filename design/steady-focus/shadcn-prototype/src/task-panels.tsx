@@ -1,0 +1,1099 @@
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { addDays, format } from "date-fns";
+import { ru } from "date-fns/locale";
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Clock3,
+  Copy,
+  Flag,
+  Folder,
+  ListChecks,
+  Play,
+  Plus,
+  Repeat2,
+  RotateCcw,
+  Settings2,
+  Timer,
+  Trash2,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { type FocusRecord, type Tool, toolName } from "./focus-state";
+import {
+  dateLabel,
+  dateOf,
+  emptySchedule,
+  keyOf,
+  occurs,
+  priorities,
+  projects,
+  repeatLabels,
+  tags,
+  today,
+  todayKey,
+  type Priority,
+  type Repeat,
+  type RepeatUnit,
+  type Schedule,
+  type Task,
+  type TaskRef,
+} from "./model";
+
+export function ProjectDot({ project }: { project: string }) {
+  const color = projects.find((item) => item.id === project)?.color;
+  return (
+    <span
+      aria-hidden
+      className="project-dot"
+      style={
+        {
+          "--project-color": color ?? "var(--muted-foreground)",
+        } as CSSProperties
+      }
+    />
+  );
+}
+
+export function PriorityFlag({ priority }: { priority: Priority }) {
+  const item = priorities.find(([id]) => id === priority) ?? priorities[0];
+  return (
+    <Flag
+      aria-hidden
+      className="size-4"
+      style={{
+        color: item[2],
+        fill:
+          priority === "none"
+            ? "none"
+            : "color-mix(in srgb, currentColor 23%, transparent)",
+      }}
+    />
+  );
+}
+
+function PriorityPicker({
+  value,
+  onChange,
+}: {
+  value: Priority;
+  onChange: (value: Priority) => void;
+}) {
+  const label = priorities.find(([id]) => id === value)?.[1];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          aria-label={`Приоритет: ${label}`}
+          title={label}
+        >
+          <PriorityFlag priority={value} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-46">
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(item) => onChange(item as Priority)}
+        >
+          {priorities.map(([id, name]) => (
+            <DropdownMenuRadioItem key={id} value={id}>
+              <PriorityFlag priority={id} />
+              {name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function SchedulePicker({
+  value,
+  onChange,
+}: {
+  value: Schedule;
+  onChange: (value: Schedule) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [month, setMonth] = useState(dateOf(value.date) ?? today);
+  const [panel, setPanel] = useState<"time" | "repeat" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const exactDates = draft.repeat === "custom" && draft.customMode === "dates";
+  const selected = exactDates ? undefined : dateOf(draft.date);
+  const canSave =
+    !(exactDates && draft.dates.length === 0) &&
+    !(
+      draft.repeat === "custom" &&
+      !exactDates &&
+      draft.ending === "date" &&
+      (!draft.until || draft.until < draft.date)
+    );
+  const [useDialog, setUseDialog] = useState(
+    () => matchMedia("(max-width: 1079px)").matches,
+  );
+  useEffect(() => {
+    const media = matchMedia("(max-width: 1079px)");
+    const update = () => setUseDialog(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  function setDate(date: Date | undefined) {
+    const dateKey = date ? keyOf(date) : "";
+    setDraft((previous) =>
+      dateKey ? { ...previous, date: dateKey } : emptySchedule(),
+    );
+    if (date) setMonth(date);
+  }
+
+  function change(patch: Partial<Schedule>) {
+    setDraft((previous) => ({
+      ...previous,
+      date: previous.date || todayKey,
+      ...patch,
+    }));
+  }
+
+  function toggleOpen(next: boolean) {
+    if (next) {
+      setDraft(value);
+      setMonth(dateOf(value.date) ?? today);
+      setPanel(null);
+      setCopied(false);
+    }
+    setOpen(next);
+  }
+
+  const trigger = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="min-w-0 gap-2 text-xs"
+      aria-label={`Расписание: ${dateLabel(value.date, true)}`}
+    >
+      <CalendarDays />{" "}
+      <span className="truncate">
+        {dateLabel(value.date, true)}
+        {value.time ? ` · ${value.time}` : ""}
+      </span>
+      {value.repeat !== "none" && (
+        <Repeat2 className="size-3.5 text-muted-foreground" />
+      )}
+    </Button>
+  );
+  const content = (
+    <>
+      <div className="schedule-scroll">
+        <div className="schedule-grid">
+          <div className="schedule-main">
+            <div className="schedule-heading">
+              <h3 className="text-sm font-semibold">Расписание</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Убрать дату"
+                disabled={!draft.date}
+                onClick={() => setDate(undefined)}
+              >
+                <X />
+              </Button>
+            </div>
+            <div className="schedule-shortcuts">
+              {[
+                [0, "Сегодня"],
+                [1, "Завтра"],
+                [7, "Через неделю"],
+              ].map(([offset, label]) => {
+                const date = addDays(today, Number(offset));
+                return (
+                  <Button
+                    key={offset}
+                    type="button"
+                    variant={draft.date === keyOf(date) ? "secondary" : "ghost"}
+                    size="xs"
+                    onClick={() => setDate(date)}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
+            </div>
+            <Calendar
+              mode="single"
+              locale={ru}
+              weekStartsOn={1}
+              today={today}
+              selected={selected}
+              month={month}
+              onMonthChange={setMonth}
+              onSelect={
+                exactDates
+                  ? undefined
+                  : (date) => {
+                      if (date) setDate(date);
+                    }
+              }
+              onDayClick={
+                exactDates
+                  ? (date) => {
+                      const day = keyOf(date);
+                      change({
+                        dates: draft.dates.includes(day)
+                          ? draft.dates.filter((item) => item !== day)
+                          : [...draft.dates, day].sort(),
+                      });
+                    }
+                  : undefined
+              }
+              className="schedule-calendar w-full px-2.5 py-1.5 [--cell-size:28px]"
+              classNames={{
+                root: "w-full",
+                month: "flex w-full flex-col gap-1",
+                week: "mt-0.5 flex w-full",
+                day: "schedule-day group/day relative w-full p-0 text-center select-none",
+              }}
+              modifiers={{
+                recurrence: (date) =>
+                  draft.repeat !== "none" && occurs(draft, date),
+              }}
+              modifiersClassNames={{ recurrence: "recurrence-day" }}
+            />
+            <div className="schedule-controls">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start"
+                aria-expanded={panel === "time"}
+                onClick={() => setPanel(panel === "time" ? null : "time")}
+              >
+                <Clock3 /> Время{" "}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {draft.time || "Не задано"}
+                </span>
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start"
+                aria-expanded={panel === "repeat"}
+                onClick={() => setPanel(panel === "repeat" ? null : "repeat")}
+              >
+                <Repeat2 /> Повтор{" "}
+                <span className="ml-auto truncate text-xs text-muted-foreground">
+                  {repeatLabels[draft.repeat]}
+                </span>
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </div>
+          </div>
+          {panel && (
+            <section
+              className="schedule-options"
+              aria-label={
+                panel === "time" ? "Настройка времени" : "Настройка повтора"
+              }
+            >
+              <h4>{panel === "time" ? "Время" : "Повторение"}</h4>
+              {panel === "time" && (
+                <div className="schedule-option-fields">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="time"
+                      aria-label="Плановое время"
+                      value={draft.time}
+                      className="min-w-0 flex-1"
+                      onChange={(event) => change({ time: event.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={!draft.time}
+                      onClick={() =>
+                        setDraft((previous) => ({ ...previous, time: "" }))
+                      }
+                    >
+                      Убрать время
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["09:00", "13:00", "18:00"].map((time) => (
+                      <Button
+                        type="button"
+                        key={time}
+                        variant={time === draft.time ? "default" : "secondary"}
+                        size="xs"
+                        onClick={() => change({ time })}
+                      >
+                        {time}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {panel === "repeat" && (
+                <div className="schedule-option-fields">
+                  <div className="schedule-repeat-selects">
+                    <Select
+                      value={draft.repeat}
+                      onValueChange={(repeat) =>
+                        change({ repeat: repeat as Repeat })
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="Правило повторения"
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(repeatLabels).map(([key, label]) => (
+                          <SelectItem key={key} value={key}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {draft.repeat === "custom" && (
+                      <Select
+                        value={draft.customMode}
+                        onValueChange={(mode) =>
+                          change({ customMode: mode as Schedule["customMode"] })
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label="Тип своего повтора"
+                          className="w-full"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="interval">По интервалу</SelectItem>
+                          <SelectItem value="dates">Конкретные даты</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                  {draft.repeat === "custom" && (
+                    <>
+                      {exactDates ? (
+                        <p
+                          className="text-xs text-muted-foreground"
+                          aria-live="polite"
+                        >
+                          {draft.dates.length
+                            ? `Выбрано дат: ${draft.dates.length}`
+                            : "Выберите дни в календаре"}
+                        </p>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-[68px_1fr] gap-2">
+                            <Input
+                              type="number"
+                              min="1"
+                              max="99"
+                              aria-label="Интервал повтора"
+                              value={draft.step}
+                              onChange={(event) =>
+                                change({
+                                  step: bounded(event.target.value, 99),
+                                })
+                              }
+                            />
+                            <Select
+                              value={draft.unit}
+                              onValueChange={(unit) =>
+                                change({ unit: unit as RepeatUnit })
+                              }
+                            >
+                              <SelectTrigger
+                                aria-label="Единица интервала"
+                                className="w-full"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {[
+                                  ["days", "Дней"],
+                                  ["weeks", "Недель"],
+                                  ["months", "Месяцев"],
+                                  ["years", "Лет"],
+                                ].map(([id, label]) => (
+                                  <SelectItem key={id} value={id}>
+                                    {label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {draft.unit === "weeks" && (
+                            <div className="flex justify-between gap-1">
+                              {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                                <Button
+                                  type="button"
+                                  key={day}
+                                  variant={
+                                    draft.weekdays.includes(day)
+                                      ? "default"
+                                      : "secondary"
+                                  }
+                                  size="icon-xs"
+                                  aria-pressed={draft.weekdays.includes(day)}
+                                  onClick={() =>
+                                    change({
+                                      weekdays: draft.weekdays.includes(day)
+                                        ? draft.weekdays.filter(
+                                            (item) => item !== day,
+                                          )
+                                        : [...draft.weekdays, day],
+                                    })
+                                  }
+                                >
+                                  {
+                                    ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][
+                                      day
+                                    ]
+                                  }
+                                </Button>
+                              ))}
+                            </div>
+                          )}
+                          {draft.unit === "months" && (
+                            <Select
+                              value={draft.monthMode}
+                              onValueChange={(monthMode) =>
+                                change({
+                                  monthMode: monthMode as Schedule["monthMode"],
+                                })
+                              }
+                            >
+                              <SelectTrigger
+                                aria-label="День месяца"
+                                className="w-full"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="day">
+                                  То же число месяца
+                                </SelectItem>
+                                <SelectItem value="last">
+                                  Последний день месяца
+                                </SelectItem>
+                                <SelectItem value="weekday">
+                                  Тот же порядковый день недели
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          )}
+                          <Select
+                            value={draft.ending}
+                            onValueChange={(ending) =>
+                              change({ ending: ending as Schedule["ending"] })
+                            }
+                          >
+                            <SelectTrigger
+                              aria-label="Окончание повтора"
+                              className="w-full"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="never">
+                                Без окончания
+                              </SelectItem>
+                              <SelectItem value="date">До даты</SelectItem>
+                              <SelectItem value="count">
+                                После числа повторов
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                          {draft.ending === "date" && (
+                            <Input
+                              type="date"
+                              aria-label="Последняя дата повторения"
+                              min={draft.date}
+                              value={draft.until}
+                              onChange={(event) =>
+                                change({ until: event.target.value })
+                              }
+                            />
+                          )}
+                          {draft.ending === "count" && (
+                            <Input
+                              type="number"
+                              aria-label="Количество повторов"
+                              min="1"
+                              max="999"
+                              value={draft.limit}
+                              onChange={(event) =>
+                                change({
+                                  limit: bounded(event.target.value, 999),
+                                })
+                              }
+                            />
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+      <div className="schedule-footer">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={copied ? "Дата скопирована" : "Скопировать дату"}
+          disabled={!draft.date}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(draft.date);
+              setCopied(true);
+            } catch {
+              setPanel(null);
+            }
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          onClick={() => setOpen(false)}
+        >
+          Отмена
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!canSave}
+          onClick={() => {
+            onChange(exactDates ? { ...draft, date: draft.dates[0] } : draft);
+            setOpen(false);
+          }}
+        >
+          Готово
+        </Button>
+      </div>
+    </>
+  );
+
+  return useDialog ? (
+    <Dialog open={open} onOpenChange={toggleOpen}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        showCloseButton={false}
+        data-options={panel || undefined}
+        className="schedule-popover schedule-dialog gap-0 p-0"
+      >
+        <DialogTitle className="sr-only">Расписание</DialogTitle>
+        {content}
+      </DialogContent>
+    </Dialog>
+  ) : (
+    <Popover open={open} onOpenChange={toggleOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        aria-label="Расписание"
+        side="left"
+        sideOffset={8}
+        collisionPadding={12}
+        sticky="always"
+        data-options={panel || undefined}
+        className="schedule-popover gap-0 p-0"
+      >
+        {content}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function bounded(value: string, max: number) {
+  return Math.max(1, Math.min(max, Math.floor(Number(value)) || 1));
+}
+
+function ProjectPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select
+      value={value || "inbox"}
+      onValueChange={(item) => onChange(item === "inbox" ? "" : item)}
+    >
+      <SelectTrigger aria-label="Проект" className="w-full">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="inbox">
+          <Folder /> Входящие
+        </SelectItem>
+        {projects.map((project) => (
+          <SelectItem key={project.id} value={project.id}>
+            <ProjectDot project={project.id} />
+            {project.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function ToolMenu({
+  label,
+  start,
+  configure,
+  iconOnly = false,
+}: {
+  label: string;
+  start: (tool: Tool) => void;
+  configure: () => void;
+  iconOnly?: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant={iconOnly ? "ghost" : "secondary"}
+          size={iconOnly ? "icon-sm" : "sm"}
+          aria-label={`Инструменты времени: ${label}`}
+          title="Запустить фокус"
+          className={iconOnly ? "row-tools" : undefined}
+        >
+          <Play className="size-3.5 fill-current" />
+          {!iconOnly && (
+            <>
+              <span>Фокус</span>
+              <ChevronDown className="size-3.5 text-muted-foreground" />
+            </>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => start("pomodoro")}>
+          <Timer /> Помодоро
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={configure}>
+          <Settings2 /> Настроить помодоро…
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => start("stopwatch")}>
+          <Clock3 /> Секундомер
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Subtasks({
+  items,
+  update,
+}: {
+  items: Task["subtasks"];
+  update: (items: Task["subtasks"]) => void;
+}) {
+  const [child, setChild] = useState("");
+  function add() {
+    if (!child.trim()) return;
+    update([
+      ...items,
+      { id: crypto.randomUUID(), title: child.trim(), done: false },
+    ]);
+    setChild("");
+  }
+  return (
+    <div className="detail-section">
+      <h3>
+        Подзадачи{" "}
+        {items.length > 0 && (
+          <span>
+            {items.filter((item) => item.done).length}/{items.length}
+          </span>
+        )}
+      </h3>
+      {items.map((item) => (
+        <label
+          key={item.id}
+          className={cn(
+            "flex cursor-pointer items-center gap-2.5 py-1.5 text-sm",
+            item.done && "text-muted-foreground line-through",
+          )}
+        >
+          <Checkbox
+            checked={item.done}
+            onCheckedChange={(checked) =>
+              update(
+                items.map((current) =>
+                  current.id === item.id
+                    ? { ...current, done: checked === true }
+                    : current,
+                ),
+              )
+            }
+          />
+          {item.title}
+        </label>
+      ))}
+      <div className="mt-1 flex items-center gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Добавить подзадачу"
+          onClick={add}
+        >
+          <Plus />
+        </Button>
+        <Input
+          aria-label="Новая подзадача"
+          placeholder="Добавить подзадачу"
+          value={child}
+          onChange={(event) => setChild(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+          className="h-8 border-transparent px-1 text-sm shadow-none"
+        />
+      </div>
+    </div>
+  );
+}
+
+function TaskTags({
+  value,
+  update,
+}: {
+  value: string[];
+  update: (tags: string[]) => void;
+}) {
+  return (
+    <div className="detail-section">
+      <h3>Метки</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {tags.map((tag) => (
+          <Button
+            type="button"
+            key={tag}
+            variant={value.includes(tag) ? "secondary" : "ghost"}
+            size="xs"
+            aria-pressed={value.includes(tag)}
+            onClick={() =>
+              update(
+                value.includes(tag)
+                  ? value.filter((item) => item !== tag)
+                  : [...value, tag],
+              )
+            }
+          >
+            #{tag}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TaskDetails({
+  task,
+  occurrence,
+  done,
+  update,
+  toggleDone,
+  start,
+  configure,
+  records,
+}: {
+  task: Task;
+  occurrence: TaskRef;
+  done: boolean;
+  update: (patch: Partial<Task>) => void;
+  toggleDone: () => void;
+  start: (tool: Tool) => void;
+  configure: () => void;
+  records: FocusRecord[];
+}) {
+  const project = projects.find((item) => item.id === task.project);
+  const [title, setTitle] = useState(task.title);
+  return (
+    <section className="task-details" aria-label="Детали задачи">
+      <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <ProjectDot project={task.project} />
+        {project?.name ?? "Входящие"}
+        {task.schedule.repeat !== "none" && occurrence.date && (
+          <span className="text-xs">· {dateLabel(occurrence.date, true)}</span>
+        )}
+      </div>
+      <Textarea
+        aria-label="Название задачи"
+        value={title}
+        disabled={task.deleted}
+        onChange={(event) => {
+          setTitle(event.target.value);
+          if (event.target.value.trim()) update({ title: event.target.value });
+        }}
+        onBlur={() => {
+          if (!title.trim()) setTitle(task.title);
+        }}
+        className="detail-title"
+        rows={2}
+      />
+      {task.deleted ? (
+        <>
+          {task.note && (
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {task.note}
+            </p>
+          )}
+          <div className="detail-actions">
+            <Button size="sm" onClick={() => update({ deleted: false })}>
+              <RotateCcw /> Восстановить
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center gap-2">
+            <SchedulePicker
+              value={task.schedule}
+              onChange={(schedule) => update({ schedule })}
+            />
+            <PriorityPicker
+              value={task.priority}
+              onChange={(priority) => update({ priority })}
+            />
+          </div>
+          <div className="detail-project">
+            <span>
+              <Folder /> Проект
+            </span>
+            <ProjectPicker
+              value={task.project}
+              onChange={(project) => update({ project })}
+            />
+          </div>
+          <Subtasks
+            items={task.subtasks}
+            update={(subtasks) => update({ subtasks })}
+          />
+          <div className="detail-section">
+            <h3>Заметка</h3>
+            <Textarea
+              aria-label="Заметка"
+              placeholder="Добавить заметку"
+              value={task.note}
+              onChange={(event) => update({ note: event.target.value })}
+              className="min-h-22 resize-y text-sm"
+            />
+          </div>
+          <TaskTags value={task.tags} update={(tags) => update({ tags })} />
+          {records.length > 0 && (
+            <div className="detail-section">
+              <h3>История фокуса</h3>
+              {records.slice(0, 4).map((record) => (
+                <div
+                  className="flex items-center justify-between gap-2 py-1 text-xs text-muted-foreground"
+                  key={record.id}
+                >
+                  <span>{toolName(record.tool)}</span>
+                  <span>{Math.round(record.seconds / 60)} мин</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="detail-actions">
+            <ToolMenu label={task.title} start={start} configure={configure} />
+            <Button variant="ghost" size="sm" onClick={toggleDone}>
+              <Check /> {done ? "Вернуть" : "Выполнить"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto text-muted-foreground hover:text-destructive"
+              aria-label="Удалить задачу"
+              onClick={() => update({ deleted: true })}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function TaskMeta({
+  task,
+  date = task.schedule.date,
+}: {
+  task: Task;
+  date?: string;
+}) {
+  return (
+    <div className="task-meta">
+      {date && (
+        <span>
+          <CalendarDays />
+          {dateLabel(date, true)}
+          {task.schedule.time && `, ${task.schedule.time}`}
+        </span>
+      )}
+      {task.schedule.repeat !== "none" && (
+        <span title={repeatLabels[task.schedule.repeat]}>
+          <Repeat2 />
+        </span>
+      )}
+      {task.subtasks.length > 0 && (
+        <span>
+          <ListChecks />
+          {task.subtasks.filter((item) => item.done).length}/
+          {task.subtasks.length}
+        </span>
+      )}
+      {task.tags.map((tag) => (
+        <Badge key={tag} variant="secondary" className="task-tag">
+          {tag}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+export function TaskForm({
+  draft,
+  update,
+  cancel,
+  save,
+}: {
+  draft: Task;
+  update: (patch: Partial<Task>) => void;
+  cancel: () => void;
+  save: () => void;
+}) {
+  const titleId = useId();
+  const titleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
+  return (
+    <form
+      className="task-details task-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (draft.title.trim()) save();
+      }}
+    >
+      <label className="setting-label" htmlFor={titleId}>
+        Название
+        <Input
+          ref={titleRef}
+          id={titleId}
+          placeholder="Что нужно сделать?"
+          value={draft.title}
+          onChange={(event) => update({ title: event.target.value })}
+          required
+        />
+      </label>
+      <div className="flex items-center gap-2">
+        <SchedulePicker
+          value={draft.schedule}
+          onChange={(schedule) => update({ schedule })}
+        />
+        <PriorityPicker
+          value={draft.priority}
+          onChange={(priority) => update({ priority })}
+        />
+      </div>
+      <div className="detail-project">
+        <span>
+          <Folder /> Проект
+        </span>
+        <ProjectPicker
+          value={draft.project}
+          onChange={(project) => update({ project })}
+        />
+      </div>
+      <Subtasks
+        items={draft.subtasks}
+        update={(subtasks) => update({ subtasks })}
+      />
+      <div className="detail-section">
+        <h3>Заметка</h3>
+        <Textarea
+          placeholder="Добавить заметку"
+          aria-label="Заметка новой задачи"
+          value={draft.note}
+          onChange={(event) => update({ note: event.target.value })}
+        />
+      </div>
+      <TaskTags value={draft.tags} update={(tags) => update({ tags })} />
+      <div className="detail-actions justify-end">
+        <Button type="button" variant="ghost" size="sm" onClick={cancel}>
+          Закрыть
+        </Button>
+        <Button type="submit" size="sm" disabled={!draft.title.trim()}>
+          Создать задачу
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function monthLabel(date: Date) {
+  return format(date, "LLLL yyyy", { locale: ru });
+}
