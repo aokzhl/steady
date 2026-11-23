@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import type { Tool } from "./focus-state";
 import { dateLabel, dateOf, doneAt, keyOf, occurs, projects, tags, today, todayKey, type Task, type TaskRef } from "./model";
 import { monthLabel, PriorityFlag, ProjectDot, TaskMeta, ToolMenu } from "./task-panels";
+import { isPhonePreview } from "./preview-platform";
 
 const periods = [
   ["all", "Все задачи", Layers],
@@ -130,7 +131,7 @@ export function ScopeMenu({ scope, onScope }: ScopeProps) {
   );
 }
 
-type RowActions = {
+export type RowActions = {
   selected: TaskRef | null;
   openTask: (ref: TaskRef) => void;
   setDone: (ref: TaskRef, done: boolean) => void;
@@ -142,7 +143,7 @@ type WorkspaceProps = ScopeProps & RowActions & {
   tasks: Task[]; createTask: (date?: string) => void; quickAdd: (title: string) => void; quickDate: string; sidebarHidden: boolean;
 };
 
-function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro }: RowActions & { item: RowItem }) {
+export function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro }: RowActions & { item: RowItem }) {
   const { task, date } = item;
   const ref = { id: task.id, date };
   const active = selected?.id === task.id && (task.schedule.repeat === "none" || selected.date === date);
@@ -163,6 +164,17 @@ function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, co
 }
 
 function TaskGroup({ title, count, glyph, children }: { title: string; count: number; glyph?: ReactNode; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(true);
+  if (isPhonePreview) {
+    return (
+      <section className="task-group">
+        <h2><button className="group-heading ios-group-toggle" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
+          {glyph ?? <Inbox />}<span>{title}</span><small>{count}</small><ChevronDown />
+        </button></h2>
+        {expanded && children}
+      </section>
+    );
+  }
   return (
     <section className="task-group">
       <div className="group-heading">{glyph}<h2>{title}</h2><small>{count}</small></div>
@@ -178,7 +190,9 @@ export function DeskWorkspace(props: WorkspaceProps) {
   const visible = scopedTasks(tasks, scope);
   const overdue = scope === "today" ? visible.filter(item => item.date < todayKey && item.task.schedule.repeat === "none") : [];
   const remaining = visible.filter(item => !overdue.includes(item));
-  const grouped = (scope === "all" || scope === "today") && [...projects, { id: "", name: "Входящие" }].map(project => ({
+  const inbox = { id: "", name: "Входящие" };
+  const orderedProjects = isPhonePreview ? [inbox, ...projects] : [...projects, inbox];
+  const grouped = (scope === "all" || scope === "today") && orderedProjects.map(project => ({
     ...project, items: remaining.filter(item => item.task.project === project.id),
   })).filter(group => group.items.length);
   const row = (item: RowItem) => <TaskRow key={`${item.task.id}:${item.date}`} item={item} {...props} />;
@@ -205,7 +219,8 @@ export function DeskWorkspace(props: WorkspaceProps) {
         {!visible.length && <div className="empty-state"><Inbox /><h2>{scope === "done" ? "Нет выполненных задач" : scope === "trash" ? "Удалённых задач нет" : "Здесь пока пусто"}</h2></div>}
         {overdue.length > 0 && <TaskGroup title="Просроченные" count={overdue.length}>{overdue.map(row)}</TaskGroup>}
         {grouped ? grouped.map(group => (
-          <TaskGroup key={group.id} title={group.name} count={group.items.length} glyph={<ProjectDot project={group.id} />}>{group.items.map(row)}</TaskGroup>
+          <TaskGroup key={group.id} title={group.name} count={group.items.length}
+            glyph={isPhonePreview && !group.id ? undefined : <ProjectDot project={group.id} />}>{group.items.map(row)}</TaskGroup>
         )) : remaining.map(row)}
       </div>
     </div>

@@ -1,0 +1,407 @@
+/* Shared mobile layout for the iPhone and Android previews. */
+.phone-preview {
+  --phone-width: 428px;
+  --phone-frame: 22px;
+  --safe-bottom: max(14px, env(safe-area-inset-bottom));
+  --dock-bottom: calc(var(--phone-frame) + var(--safe-bottom));
+  --dock-side: max(16px, calc((100% - var(--phone-width)) / 2 + 16px));
+}
+
+.phone-preview .preview-scene { padding: var(--phone-frame) 0; }
+.phone-preview .app-shell {
+  display: grid;
+  grid-template: "title" auto "workspace" minmax(0, 1fr) / minmax(0, 1fr);
+  width: min(100%, var(--phone-width));
+  height: calc(100dvh - 2 * var(--phone-frame));
+  min-height: 0;
+  border: 1px solid var(--shell-edge);
+  border-radius: 36px;
+  isolation: isolate;
+  box-shadow: 0 22px 65px color-mix(in srgb, var(--shadow-color) 50%, transparent);
+}
+
+.ios-header {
+  grid-area: title;
+  z-index: 2;
+  padding: max(10px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left));
+  background: var(--background);
+}
+.ios-system-area { min-height: 38px; display: grid; place-items: center; }
+.ios-island {
+  display: grid;
+  grid-template-columns: 21px minmax(64px, 1fr) minmax(44px, auto);
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  min-height: 36px;
+  border: 1px solid var(--input);
+  border-radius: 22px;
+  background: #08090c;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ios-island:hover { border-color: var(--ring); }
+.ios-island svg { width: 16px; height: 16px; }
+.ios-island i { width: 8px; height: 8px; justify-self: end; border-radius: 50%; background: var(--rail); box-shadow: inset 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent); }
+.ios-island span { text-align: right; }
+.ios-island[data-status="rest"] { color: var(--status-rest); }
+.ios-island[data-status="paused"] { color: var(--status-pause); }
+:root[data-color-theme="light"] .ios-island[data-status] { color: var(--on-cutout); }
+.ios-island-idle { display: flex; justify-content: flex-end; width: 112px; height: 29px; min-height: 0; padding-inline: 12px; border-color: var(--border); }
+.ios-toolbar { display: grid; grid-template-columns: var(--touch-target) 1fr var(--touch-target); align-items: center; margin-top: 7px; }
+.ios-toolbar .brand { justify-self: center; gap: 8px; font-size: 16px; }
+.ios-toolbar .brand-icon { width: 29px; height: 29px; border-radius: 9px; }
+.ios-toolbar > button {
+  height: var(--touch-target);
+  width: var(--touch-target);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--card);
+  color: var(--foreground);
+}
+.ios-toolbar > button:hover { background: var(--accent); }
+.ios-toolbar > button svg { width: 19px; height: 19px; }
+
+.ios-nav {
+  --nav-inline-padding: 6px;
+  --nav-top-padding: 6px;
+  --nav-extra-height: 60px;
+  --nav-radius: 33px;
+  --nav-expanded-radius: 25px;
+  --nav-shadow-opacity: 69%;
+  --nav-surface: color-mix(in srgb, var(--card) 80%, transparent);
+  --nav-expanded-surface: color-mix(in srgb, var(--popover) 93%, transparent);
+  position: absolute;
+  z-index: 5;
+  isolation: isolate;
+  inset: auto 15px var(--safe-bottom);
+  padding: var(--nav-top-padding) var(--nav-inline-padding) 6px;
+}
+.ios-nav::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 1px solid var(--input);
+  border-radius: var(--nav-radius);
+  background: var(--nav-surface);
+  box-shadow: 0 10px 32px color-mix(in srgb, var(--shadow-color) var(--nav-shadow-opacity), transparent), inset 0 1px var(--border);
+  backdrop-filter: blur(22px);
+  transition: top var(--motion-disclosure) ease, background-color var(--motion-disclosure) ease, border-radius var(--motion-disclosure) ease;
+  content: "";
+}
+.ios-nav[data-expanded="true"]::before {
+  top: calc(-1 * var(--nav-extra-height));
+  background: var(--nav-expanded-surface);
+  border-radius: var(--nav-expanded-radius);
+}
+.phone-preview[data-color-theme="light"] .ios-nav { --nav-shadow-opacity: 27%; }
+.ios-nav-primary, .ios-nav-secondary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.ios-nav-extra {
+  position: absolute;
+  inset: auto var(--nav-inline-padding) calc(100% - var(--nav-top-padding) + 5px);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity var(--motion-fade) ease, transform var(--motion-disclosure) ease;
+}
+.ios-nav[data-expanded="true"] .ios-nav-extra {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.ios-nav-button {
+  min-width: 0;
+  height: 50px;
+  padding: 0;
+  border-radius: 26px;
+  color: var(--secondary-foreground);
+}
+.ios-nav-button svg { width: var(--icon-navigation); height: var(--icon-navigation); }
+.ios-nav-button[aria-current="page"], .ios-nav-button[data-current] { color: var(--primary); background: var(--active); }
+.ios-nav-button[aria-expanded="true"] { color: var(--primary); background: var(--secondary); }
+.phone-preview .ios-add {
+  position: absolute;
+  z-index: 4;
+  right: 19px;
+  bottom: calc(var(--safe-bottom) + 78px);
+  width: 54px;
+  height: 54px;
+  border-radius: 19px;
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--shadow-color) 67%, transparent);
+  transition: opacity var(--motion-fade) ease, background-color var(--motion-fade) ease, visibility 0s;
+}
+.phone-preview .app-shell:has(.ios-nav[data-expanded="true"]) .ios-add {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, 0s, var(--motion-fade);
+}
+.phone-preview .ios-add svg { width: 25px; height: 25px; }
+.phone-preview .app-notice { bottom: calc(var(--dock-bottom) + 79px); max-width: min(290px, calc(100% - 94px)); left: var(--dock-side); transform: none; }
+.phone-preview .workspace { scroll-padding-bottom: calc(var(--safe-bottom) + 144px); scrollbar-width: none; }
+.phone-preview .module-surface { min-height: 0; padding-bottom: calc(var(--safe-bottom) + 144px); }
+
+.phone-preview .workspace-heading { padding: 13px 20px 20px; }
+.phone-preview :is(.workspace-heading, .module-heading, .ios-calendar-heading) h1 {
+  margin-top: 5px;
+  font-size: clamp(27px, 9vw, 35px);
+  font-weight: 700;
+  line-height: 1.13;
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+}
+.phone-preview .workspace-heading .meta-line::first-letter { text-transform: capitalize; }
+.phone-preview :is(.mobile-scopes, .workspace-add, .quick-add) { display: none; }
+.phone-preview .desk-content { padding: 0 16px 4px; }
+.phone-preview .task-group, .ios-agenda {
+  padding: 3px 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: var(--card);
+}
+.phone-preview .task-group + .task-group { margin-top: 12px; }
+.phone-preview .ios-group-toggle {
+  width: 100%;
+  min-height: 43px;
+  gap: 9px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  text-align: left;
+}
+.ios-group-toggle span:not(.project-dot) { min-width: 0; font-size: 14px; font-weight: 650; color: var(--foreground); }
+.ios-group-toggle small { margin-left: auto; min-width: 22px; padding: 2px 5px; border-radius: 6px; background: var(--secondary); color: var(--muted-foreground); opacity: 1; text-align: center; }
+.ios-group-toggle svg { flex: none; width: 15px; height: 15px; }
+.ios-group-toggle > svg:first-child { color: var(--primary); }
+.ios-group-toggle:not([aria-expanded="true"]) > svg:last-child { rotate: -90deg; }
+.phone-preview .project-dot { margin-inline: 2px; }
+.phone-preview .task-row { min-height: var(--row-touch); padding: 4px 0 4px 3px; gap: 6px; }
+.phone-preview .task-row + .task-row { border-top: 1px solid var(--border); }
+.phone-preview .task-row > [role="checkbox"] {
+  position: relative;
+  width: 40px;
+  height: var(--touch-target);
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.phone-preview .task-row > [role="checkbox"]::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--control-outline);
+  border-radius: 6px;
+}
+.phone-preview .task-row > [role="checkbox"][data-state="checked"]::before { border-color: var(--primary); background: var(--primary); }
+.phone-preview .task-row > [role="checkbox"] [data-slot="checkbox-indicator"] { position: relative; color: var(--primary-foreground); }
+.phone-preview .task-open { min-height: var(--touch-target); }
+.phone-preview .task-title { font-size: 14px; font-weight: 580; }
+.phone-preview .task-title.line-through { color: var(--muted-foreground); }
+.phone-preview .task-meta { gap: 3px 7px; }
+.phone-preview .task-date[data-overdue] { color: var(--destructive); }
+.phone-preview .task-meta:empty { display: none; }
+.phone-preview .row-tools { width: 38px; height: var(--touch-target); border-radius: 12px; }
+
+.phone-preview .module-page { padding: 13px 16px 4px; }
+.ios-calendar-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 0 4px 14px; }
+.ios-calendar-heading h1::first-letter { text-transform: uppercase; }
+.ios-view-button { min-width: 58px; min-height: var(--touch-target); gap: 5px; border-radius: 13px; }
+.ios-view-button svg:last-child { width: 12px; }
+.ios-calendar-menu [role^="menuitem"] { min-height: 42px; }
+.ios-calendar-controls { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--muted-foreground); }
+.ios-calendar-controls button { min-width: var(--touch-target); min-height: 40px; }
+.ios-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.ios-date-grid[data-three] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ios-weekday { padding-block: 4px 8px; color: var(--muted-foreground); font-size: 10px; font-weight: 620; text-transform: uppercase; }
+.ios-date { display: grid; place-content: center; gap: 3px; min-height: 43px; border: 1px solid transparent; border-radius: 11px; font-size: 13px; font-weight: 590; }
+.ios-date:hover { background: var(--card); }
+.ios-date[data-outside] { color: var(--muted-foreground); }
+.ios-date[aria-current="date"] { color: var(--primary); border-color: color-mix(in srgb, var(--ring) 28%, transparent); }
+.ios-date[aria-pressed="true"] { color: var(--primary-foreground); background: var(--primary); }
+.ios-date-dots { display: flex; justify-content: center; gap: 2px; min-height: 4px; }
+.phone-preview .ios-date-dots .project-dot { width: 4px; height: 4px; margin: 0; }
+.ios-date[aria-pressed="true"] .ios-date-dots .project-dot { background: var(--primary-foreground) !important; }
+.ios-agenda { margin-top: 13px; }
+.ios-agenda h2 { display: flex; align-items: center; justify-content: space-between; min-height: 39px; padding: 3px 9px; font-size: 14px; font-weight: 640; }
+.ios-agenda h2 span { color: var(--muted-foreground); font-size: 11px; font-weight: 500; text-transform: capitalize; }
+.ios-agenda-empty { padding: 8px 9px 14px; color: var(--muted-foreground); font-size: 13px; }
+
+.ios-year-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.ios-year-grid button { padding: 7px 3px 5px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); text-align: left; }
+.ios-year-grid button:hover { background: var(--accent); }
+.ios-year-grid strong { display: block; margin: 0 0 4px 4px; font-size: 12px; font-weight: 630; text-transform: capitalize; }
+.ios-year-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, 15px); place-items: stretch; color: var(--secondary-foreground); text-align: center; font-size: clamp(7px, 2.1vw, 9px); font-variant-numeric: tabular-nums; }
+.ios-year-days > span { display: grid; place-items: center; border-radius: 4px; }
+.ios-year-days [data-has-tasks] { color: var(--primary); background: var(--active); }
+.ios-year-days [data-today] { color: var(--primary-foreground); background: var(--primary); }
+
+.phone-preview .focus-page { text-align: center; }
+.phone-preview .focus-page .module-heading { justify-content: center; margin-bottom: 18px; }
+.phone-preview .focus-card { gap: 15px; padding: 0; border: 0; background: transparent; }
+.phone-preview .focus-card [role="tablist"] { width: min(100%, 312px); height: 45px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.phone-preview .focus-card [role="tab"] { min-width: 0; border-radius: 10px; font-size: 12px; }
+.phone-preview .focus-card [role="tab"][data-state="active"] { background: var(--active); color: var(--primary); }
+.phone-preview .focus-card [role="tab"]:disabled[data-state="active"] { opacity: 1; }
+.phone-preview .focus-dial {
+  --dial-color: var(--primary);
+  position: relative;
+  display: flex;
+  width: min(100%, 244px);
+  aspect-ratio: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  margin: 9px auto 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--active) 0%, var(--background) 72%);
+}
+.phone-preview .focus-card[data-phase="break"] .focus-dial { --dial-color: var(--status-rest); }
+.phone-preview .focus-card[data-paused] .focus-dial { --dial-color: var(--status-pause); }
+.phone-preview .focus-dial::before {
+  position: absolute;
+  pointer-events: none;
+  inset: 7px;
+  border-radius: 50%;
+  background: conic-gradient(var(--dial-color) var(--dial-progress, 0%), var(--active) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  content: "";
+}
+.phone-preview .focus-dial small { color: var(--dial-color); font-size: 12px; font-weight: 600; }
+.phone-preview .focus-clock { margin: 2px 0 0; font-size: clamp(43px, 15vw, var(--type-timer)); letter-spacing: -.065em; }
+.ios-dial-caption { max-width: 175px; color: var(--muted-foreground); font-size: 11px; }
+.ios-adjust:empty { display: none; }
+.phone-preview .ios-adjust { margin: -7px 0; }
+.phone-preview .ios-adjust button { height: 37px; width: 42px; }
+.phone-preview .focus-task-name { max-width: min(100%, 330px); font-size: 14px; }
+.phone-preview .focus-card :is([data-slot="select-trigger"], button[data-variant="default"], button[data-variant="secondary"], .focus-actions button) { min-height: var(--touch-target); border-radius: 13px; }
+.phone-preview .focus-card button[data-variant="default"] { min-width: 92px; }
+.phone-preview .report-card { padding: 16px; }
+
+.phone-preview [data-slot="sheet-overlay"], .phone-preview [data-slot="dialog-overlay"] { backdrop-filter: blur(3px); }
+.phone-preview .ios-drawer {
+  top: var(--phone-frame);
+  bottom: var(--phone-frame);
+  left: max(0px, calc((100% - var(--phone-width)) / 2));
+  height: auto;
+  width: min(86vw, 356px);
+  max-width: none;
+  gap: 0;
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-bottom: var(--safe-bottom);
+  border-radius: 34px 22px 22px 34px;
+  background: var(--card);
+}
+.phone-preview .ios-drawer [data-slot="sheet-header"] { padding: 10px 16px 6px; }
+.phone-preview .ios-drawer [data-slot="sheet-title"] { font-size: 18px; letter-spacing: -.03em; }
+.phone-preview .ios-drawer .sidebar {
+  display: block;
+  padding: 4px 12px 14px;
+  border: 0;
+  background: transparent;
+}
+.phone-preview .ios-drawer .side-link { height: var(--touch-target); border-radius: 12px; font-size: 13px; }
+.phone-preview .ios-drawer .side-link[aria-current="page"] { color: var(--primary); }
+.phone-preview .ios-drawer .side-link small { opacity: 1; font-size: 12px; }
+.phone-preview .ios-drawer .side-link :is(svg, .project-dot) { margin-left: 4px; }
+
+.phone-preview .ios-task-sheet,
+.phone-preview .schedule-dialog {
+  inset: auto auto var(--phone-frame) 50%;
+  width: min(100%, var(--phone-width));
+  max-width: none;
+  max-height: calc(100dvh - 2 * var(--phone-frame) - max(24px, env(safe-area-inset-top)));
+  translate: -50% 0;
+  border: 1px solid var(--shell-edge);
+  border-radius: 25px 25px 0 0;
+  background: var(--card);
+}
+.phone-preview .ios-task-sheet { padding-bottom: var(--safe-bottom); overflow: auto; }
+.phone-preview .ios-task-sheet [data-slot="sheet-header"] { position: sticky; top: 0; z-index: 1; padding: 10px 16px; background: var(--card); }
+.phone-preview .ios-task-sheet [data-slot="sheet-header"] button { width: 40px; height: 40px; }
+.phone-preview .ios-task-sheet [data-slot="sheet-title"] { font-size: 16px; }
+.phone-preview .task-details { padding-inline: 20px; }
+.phone-preview .task-details input, .phone-preview .task-details textarea { font-size: 16px; }
+.phone-preview .task-details .detail-title { font-size: 25px; }
+.phone-preview .task-details button { min-height: 40px; }
+.phone-preview .task-form [data-slot="input"] { min-height: 42px; }
+.phone-preview .schedule-dialog {
+  --schedule-day-height: 36px;
+  padding-bottom: var(--safe-bottom);
+}
+.phone-preview .schedule-dialog .schedule-grid { grid-template-columns: minmax(0, 1fr); }
+.phone-preview .schedule-dialog .schedule-options { border-left: 0; border-top: 1px solid var(--border); }
+.phone-preview .schedule-scroll { padding: 9px 12px; }
+.phone-preview .schedule-dialog :is(.schedule-controls, .schedule-shortcuts, .schedule-footer) button { min-height: 39px; }
+.phone-preview .schedule-footer { padding: 8px 14px; }
+.phone-preview .schedule-dialog [data-slot="input"] { font-size: 16px; }
+.phone-preview [data-slot="dialog-content"]:not(.schedule-dialog, .ios-focus-screen, .phone-focus-setup) { max-width: min(392px, calc(100% - 24px)); max-height: calc(100dvh - 36px); overflow: auto; }
+
+.phone-preview .ios-focus-screen {
+  inset: var(--phone-frame) auto var(--phone-frame) 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, var(--phone-width));
+  max-width: none;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  translate: -50% 0;
+  border: 1px solid var(--shell-edge);
+  border-radius: 36px;
+}
+.phone-preview .ios-focus-screen[data-state="open"] { animation: ios-focus-enter var(--motion-focus-in) cubic-bezier(.2, .75, .25, 1) both; }
+.phone-preview .ios-focus-screen[data-state="closed"][data-session="true"] { animation: ios-focus-exit var(--motion-focus-out) ease-in both; }
+.phone-preview .ios-focus-screen[data-state="closed"][data-session="false"] { animation: none; }
+.ios-focus-screen .ios-toolbar h2 { justify-self: center; font-size: 17px; letter-spacing: -.025em; }
+.ios-focus-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--safe-bottom);
+}
+.phone-preview .ios-focus-body .focus-page { flex: 1; display: grid; align-items: center; min-width: 0; padding-block: 14px 26px; }
+.phone-preview .ios-focus-body .focus-card { width: 100%; gap: 17px; }
+.phone-preview .ios-focus-body .focus-task-name {
+  order: -1;
+  max-width: 90%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: 630;
+}
+.phone-preview .ios-focus-body .focus-dial { width: min(100%, 272px); }
+.phone-preview .ios-focus-body .focus-actions { gap: 9px; }
+
+@keyframes ios-focus-enter {
+  from { transform: translateY(-100%); clip-path: inset(100% 0 0); }
+  to { transform: translateY(0); clip-path: inset(0); }
+}
+@keyframes ios-focus-exit {
+  from { transform: translateY(0); clip-path: inset(0); }
+  to { transform: translateY(-100%); clip-path: inset(100% 0 0); }
+}
+
+@media (max-width: 478px) {
+  .phone-preview { --phone-frame: 0px; }
+  .phone-preview :is(.app-shell, .ios-focus-screen) { border: 0; border-radius: 0; }
+  .phone-preview .ios-drawer { border-radius: 0 22px 22px 0; }
+}
+@media (max-height: 670px) {
+  .phone-preview :is(.focus-dial, .ios-focus-body .focus-dial) { width: min(100%, 202px); }
+  .phone-preview .schedule-dialog { --schedule-day-height: 29px; }
+}

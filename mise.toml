@@ -1,18 +1,9 @@
-[env]
-STEADY_SWIFT_VERSION = "6.2.3"
+[tasks."design:check"]
+description = "Проверить типы и дизайн-токены интерактивного макета"
+dir = "design/steady-focus/shadcn-prototype"
+run = "npm run check"
 
-[tasks.test]
-description = "Test the native application's public behavior with real SQLite"
-run = "bash tooling/macos.sh test"
-
-[tasks.check]
-description = "Build and typecheck with warnings treated as errors"
-run = "bash tooling/macos.sh check"
-
-[tasks.build]
-description = "Build a locally signed Steady.app"
-run = "bash tooling/macos.sh build"
-
-[tasks.run]
-description = "Build and launch the native Steady application"
-run = "bash tooling/macos.sh run"
+[tasks."design:dev"]
+description = "Открыть интерактивный макет в режиме разработки"
+dir = "design/steady-focus/shadcn-prototype"
+run = "npm run dev"

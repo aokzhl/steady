@@ -1,0 +1,76 @@
+.design-system {
+  display: grid;
+  gap: 32px;
+  max-width: 1060px;
+  margin-inline: auto;
+  padding: clamp(18px, 5vw, 52px);
+}
+.design-system-header { display: grid; gap: 10px; }
+.design-system-header h1 {
+  font-size: clamp(31px, 5vw, 48px);
+  font-weight: 690;
+  line-height: 1.1;
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+}
+.design-system p { color: var(--muted-foreground); font-size: 13px; }
+.design-system h2 { margin-bottom: 12px; font-size: 20px; font-weight: 660; letter-spacing: -.025em; }
+.design-swatches, .design-component-grid { display: grid; gap: 9px; }
+.design-swatches { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.design-swatches li, .design-example {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.design-swatches li { display: flex; align-items: start; gap: 9px; padding: 9px; }
+.design-swatch { width: 35px; height: 35px; flex: none; border: 1px solid var(--shell-edge); border-radius: var(--radius); }
+.design-swatches li div { display: grid; gap: 2px; min-width: 0; }
+.design-swatches strong { font-size: 12px; font-weight: 630; }
+.design-swatches code { color: var(--muted-foreground); font-size: 10.5px; overflow-wrap: anywhere; }
+.design-component-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
+.design-example { display: grid; align-content: start; gap: 12px; padding: 14px; }
+.design-example h3 { font-size: 14px; font-weight: 650; }
+.design-example [data-slot="tabs-content"] { padding: 5px 0; color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+.design-example [data-slot="tabs-content"] strong { margin-left: 3px; color: var(--foreground); }
+.design-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.design-field, .design-example-form { display: grid; gap: 6px; font-size: 13px; }
+.design-example-task { display: flex; align-items: center; gap: 8px; min-height: var(--touch-target); padding: 7px 9px; border-radius: var(--radius); background: var(--active); font-size: 13px; }
+.design-example-task span { flex: 1; overflow-wrap: anywhere; }
+.design-example-task[data-done="true"] span { text-decoration: line-through; color: var(--muted-foreground); }
+.design-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--secondary);
+  font-size: 12px;
+}
+.design-status svg { width: 14px; height: 14px; }
+.design-status[data-status="active"] { background: var(--active); color: var(--primary); }
+.design-status[data-status="paused"] { color: var(--status-pause); }
+.design-status[data-status="rest"] { color: var(--status-rest); }
+
+.design-catalog { min-width: 0; gap: var(--space-4); }
+.design-catalog .design-catalog-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
+  width: min(100%, 510px);
+  height: auto;
+}
+.design-catalog-tabs button { min-width: 0; white-space: normal; font-size: clamp(10px, 3.2vw, 14px); }
+.design-catalog-page { display: grid; min-width: 0; gap: var(--space-6); }
+.design-catalog-page a:not([data-slot="button"]) { width: fit-content; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.design-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.design-section-heading h2 { margin-bottom: 0; }
+.design-type-scale, .design-spacing { display: grid; gap: var(--space-2); }
+.design-type-scale > div, .design-spacing > div { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.design-type-scale span { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.design-type-scale code, .design-spacing code { color: var(--muted-foreground); font-size: 11px; }
+.design-spacing { grid-template-columns: repeat(auto-fit, minmax(63px, 1fr)); }
+.design-spacing i { align-self: center; height: 5px; border-radius: var(--radius-pill); background: var(--primary); }
+.design-system p.design-error { color: var(--destructive); }
+.design-feedback:not(:empty) { margin-top: var(--space-2); }
+.design-example [data-slot="tabs-list"] { min-width: 0; max-width: 100%; }

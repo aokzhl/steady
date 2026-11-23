@@ -1,27 +1,35 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { addDays } from "date-fns";
-import { Activity, ArrowLeft, BarChart3, CalendarDays, Command as CommandIcon, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Timer, X } from "lucide-react";
+import { Activity, ArrowLeft, BarChart3, CalendarDays, Command as CommandIcon, Ellipsis, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Timer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { FocusPanel, FocusShelf, PomodoroSettingsDialog, ReportPanel } from "./focus-panels";
+import { DesignSystem } from "./design-system";
+import { FocusPanel, FocusShelf, ReportPanel } from "./focus-panels";
 import { useFocus, type Tool } from "./focus-state";
+import { PomodoroSettingsDialog } from "./pomodoro-settings";
+import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask } from "./phone-preview";
+import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
 import { completionPatch, demoTasks, doneAt, keyOf, newTask, projects, today, todayKey, type PomodoroPlan, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
 import { ProjectDot, TaskDetails, TaskForm } from "./task-panels";
 import { DeskWorkspace, findOccurrence, MonthWorkspace, scopedTasks, Sidebar } from "./workspace";
+import { isAndroidPreview, isPhonePreview } from "./preview-platform";
 import "./index.css";
+import "./phone-preview.css";
+import "./android-preview.css";
 
-const modules = [
+const primaryModules = [
   ["tasks", "Задачи", ListChecks],
   ["calendar", "Календарь", CalendarDays],
   ["focus", "Фокус", Timer],
-  ["report", "Отчёт", BarChart3],
 ] as const;
-type Module = (typeof modules)[number][0];
+const reportModule = ["report", "Отчёт", BarChart3] as const;
+const modules = [...primaryModules, reportModule] as const;
+type Module = (typeof modules)[number][0] | "settings";
 
 function ModuleNav({ current, onChange, iconOnly = false }: { current: Module; onChange: (module: Module) => void; iconOnly?: boolean }) {
   return (
@@ -33,6 +41,71 @@ function ModuleNav({ current, onChange, iconOnly = false }: { current: Module; o
         ><Icon />{!iconOnly && <span>{label}</span>}</Button>;
         return iconOnly ? <Tooltip key={id}><TooltipTrigger asChild>{trigger}</TooltipTrigger><TooltipContent side="right">{label}</TooltipContent></Tooltip> : trigger;
       })}
+    </nav>
+  );
+}
+
+function PhoneModuleNav({ current, onChange }: {
+  current: Module;
+  onChange: (module: Module) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const nav = useRef<HTMLElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const [reportId, reportLabel, ReportIcon] = reportModule;
+
+  useEffect(() => {
+    if (!expanded) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !nav.current?.contains(event.target)) setExpanded(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setExpanded(false);
+      more.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [expanded]);
+
+  function selectExtra(next: Module) {
+    setExpanded(false);
+    more.current?.focus({ preventScroll: true });
+    onChange(next);
+  }
+
+  return (
+    <nav ref={nav} className="ios-nav" aria-label="Разделы Steady" data-expanded={expanded}>
+      <div className="ios-nav-primary">
+        {primaryModules.map(([id, label, Icon]) => (
+          <Button key={id} variant="ghost" className="ios-nav-button" title={label} aria-label={label}
+            aria-current={current === id ? "page" : undefined} onClick={() => { setExpanded(false); onChange(id); }}>
+            <Icon aria-hidden="true" />
+          </Button>
+        ))}
+        <Button ref={more} variant="ghost" className="ios-nav-button" aria-label="Ещё"
+          aria-controls={panelId} aria-expanded={expanded} data-current={!expanded && (current === reportId || current === "settings") || undefined}
+          onClick={() => setExpanded(open => !open)}>
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="ios-nav-extra" id={panelId} inert={!expanded}>
+        <div className="ios-nav-secondary">
+          <Button variant="ghost" className="ios-nav-button" title={reportLabel} aria-label={reportLabel}
+            aria-current={current === reportId ? "page" : undefined} onClick={() => selectExtra(reportId)}>
+            <ReportIcon aria-hidden="true" />
+          </Button>
+          <Button variant="ghost" className="ios-nav-button" title="Настройки" aria-label="Настройки"
+            aria-current={current === "settings" ? "page" : undefined} onClick={() => selectExtra("settings")}>
+            <Settings aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
     </nav>
   );
 }
@@ -55,18 +128,28 @@ function App() {
   const [sidebarHidden, setSidebarHidden] = useStoredState("sidebar-hidden", false);
   const [draft, setDraft] = useStoredState<Task | null>("draft", null);
   const [focusTask, setFocusTask] = useState("");
+  const [taskFocusOpen, setTaskFocusOpen] = useState(false);
   const [pomodoroOwner, setPomodoroOwner] = useState<TaskRef | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [listsOpen, setListsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("main");
+  const [beforeSettings, setBeforeSettings] = useState<Module>("tasks");
   const [globalSearch, setGlobalSearch] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [wide, setWide] = useState(() => innerWidth >= 1080);
   const [notice, setNotice] = useState<{ label: string; undo?: () => void } | null>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const focus = useFocus();
+  const taskPomodoroActive = focus.session?.tool === "pomodoro" && !!focus.session.owner;
+  const focusPanel = {
+    tasks, focus, taskId: focusTask, setTaskId: setFocusTask,
+    onTaskPlanChange: (id: string, pomodoro: PomodoroPlan) => updateTask(id, { pomodoro }),
+  };
 
   const activeTask = tasks.find(task => task.id === selected?.id);
   const pomodoroTask = pomodoroOwner && tasks.find(task => task.id === pomodoroOwner.id && !task.deleted);
-  const docked = wide && (module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
+  const docked = !isPhonePreview && wide && (module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
   const searching = globalSearch || module !== "tasks"
     ? tasks.filter(task => !task.deleted).map(task => ({ task, date: findOccurrence(task, "all") }))
     : scopedTasks(tasks, scope);
@@ -84,6 +167,14 @@ function App() {
     const timeout = setTimeout(() => setNotice(null), 5500);
     return () => clearTimeout(timeout);
   }, [notice]);
+
+  useEffect(() => {
+    if (isPhonePreview) workspaceRef.current?.scrollTo(0, 0);
+  }, [module, scope]);
+
+  useEffect(() => {
+    if (taskFocusOpen && !taskPomodoroActive) setTaskFocusOpen(false);
+  }, [taskFocusOpen, taskPomodoroActive]);
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -104,9 +195,23 @@ function App() {
   }, [scope, draft, createOpen]);
 
   function selectModule(next: Module) {
+    if (next === "settings" && module !== "settings") {
+      setBeforeSettings(module);
+      setSettingsPage("main");
+    }
     setModule(next);
     setDetailsOpen(false);
     setCreateOpen(false);
+  }
+
+  function settingsBack() {
+    if (settingsPage === "main") selectModule(beforeSettings);
+    else setSettingsPage("main");
+  }
+
+  function openPhoneFocus() {
+    if (taskPomodoroActive) setTaskFocusOpen(true);
+    else selectModule("focus");
   }
 
   function selectScope(next: string) {
@@ -184,14 +289,22 @@ function App() {
     setPomodoroOwner(null);
     if (focus.start(tool, ref, task.title, plan ?? task.pomodoro)) {
       if (tool === "pomodoro" && plan && remember) updateTask(task.id, { pomodoro: plan });
+      if (isPhonePreview && tool === "pomodoro") {
+        setTaskFocusOpen(true);
+        return;
+      }
       setDetailsOpen(false);
-      setNotice({ label: tool === "pomodoro" ? "Помодоро началось" : "Секундомер запущен" });
-    } else selectModule("focus");
+      if (isPhonePreview) selectModule("focus");
+      else setNotice({ label: tool === "pomodoro" ? "Помодоро началось" : "Секундомер запущен" });
+    } else if (isPhonePreview) openPhoneFocus();
+    else selectModule("focus");
   }
 
   function configurePomodoro(ref: TaskRef) {
-    if (focus.session) selectModule("focus");
-    else setPomodoroOwner(ref);
+    if (focus.session) {
+      if (isPhonePreview) openPhoneFocus();
+      else selectModule("focus");
+    } else setPomodoroOwner(ref);
   }
 
   const activeRef = activeTask && selected ? {
@@ -199,7 +312,7 @@ function App() {
     date: activeTask.schedule.repeat === "none" ? activeTask.schedule.date : selected.date || findOccurrence(activeTask, "all"),
   } : null;
   const workspace = {
-    tasks, scope, onScope: selectScope, selected, openTask, createTask, sidebarHidden, startTool, configurePomodoro, quickDate: contextualDate(scope),
+    tasks, scope, onScope: selectScope, selected: isPhonePreview && !detailsOpen ? null : selected, openTask, createTask, sidebarHidden, startTool, configurePomodoro, quickDate: contextualDate(scope),
     setDone: markDone, restoreTask: (id: string) => updateTask(id, { deleted: false }),
     quickAdd: (title: string) => saveTask(contextualTask(title), true),
   };
@@ -226,7 +339,12 @@ function App() {
     <TooltipProvider delayDuration={350}>
       <div className="preview-scene">
         <div className={cn("app-shell", docked && "has-inspector", sidebarHidden && "sidebar-hidden", focus.session && "has-session")}>
-          <header className="titlebar">
+          {isPhonePreview ? <PhoneHeader
+            focus={focus} openFocus={openPhoneFocus}
+            openLists={() => setListsOpen(true)}
+            openSearch={() => { setGlobalSearch(false); setSearchOpen(true); }}
+            page={module === "settings" ? { title: settingsTitles[settingsPage], onBack: settingsBack } : undefined}
+          /> : <header className="titlebar">
             <div className="window-dots" aria-hidden><i /><i /><i /></div>
             <div className="brand"><span className="brand-icon"><Activity /></span><span>Steady</span></div>
             <div className="top-actions">
@@ -238,14 +356,17 @@ function App() {
               </Button>
               {module !== "tasks" && <Button size="icon-sm" onClick={() => createTask()} aria-label="Новая задача"><Plus /></Button>}
             </div>
-          </header>
-          <aside className="rail"><ModuleNav current={module} onChange={selectModule} iconOnly /></aside>
-          {!sidebarHidden && <Sidebar scope={scope} onScope={selectScope} tasks={tasks} />}
-          <main className="workspace">
+          </header>}
+          {!isPhonePreview && <aside className="rail"><ModuleNav current={module} onChange={selectModule} iconOnly /></aside>}
+          {!isPhonePreview && !sidebarHidden && <Sidebar scope={scope} onScope={selectScope} tasks={tasks} />}
+          <main className="workspace" ref={workspaceRef}>
             <ModuleSurface show={module === "tasks"}><DeskWorkspace {...workspace} /></ModuleSurface>
-            <ModuleSurface show={module === "calendar"}><MonthWorkspace {...workspace} /></ModuleSurface>
-            <ModuleSurface show={module === "focus"}><FocusPanel tasks={tasks} taskId={focusTask} setTaskId={setFocusTask} focus={focus} onTaskPlanChange={(id, pomodoro) => updateTask(id, { pomodoro })} /></ModuleSurface>
+            <ModuleSurface show={module === "calendar"}>{isPhonePreview ? <PhoneCalendar {...workspace} /> : <MonthWorkspace {...workspace} />}</ModuleSurface>
+            <ModuleSurface show={module === "focus"}><FocusPanel {...focusPanel} /></ModuleSurface>
             <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} /></ModuleSurface>
+            {isPhonePreview && <ModuleSurface show={module === "settings"}>
+              <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} />
+            </ModuleSurface>}
           </main>
           {docked && (
             <aside className="inspector" aria-label="Инспектор">
@@ -255,15 +376,32 @@ function App() {
               {form || details || <div className="empty-state"><LayoutGrid /><h2>Выберите задачу</h2></div>}
             </aside>
           )}
-          <FocusShelf focus={focus} openFocus={() => selectModule("focus")} />
-          <div className="mobile-modules"><ModuleNav current={module} onChange={selectModule} /></div>
+          {isPhonePreview ? module === "tasks" && !["done", "trash"].includes(scope) && <PhoneNewTask onClick={() => createTask()} /> :
+            <FocusShelf focus={focus} openFocus={() => selectModule("focus")} />}
+          {isPhonePreview ? <PhoneModuleNav current={module} onChange={selectModule} /> :
+            <div className="mobile-modules"><ModuleNav current={module} onChange={selectModule} /></div>}
         </div>
         {notice && <div className="app-notice" role="status">{notice.label}{notice.undo && <Button size="xs" variant="ghost" onClick={() => { notice.undo?.(); setNotice(null); }}>Отменить</Button>}</div>}
       </div>
+      {isPhonePreview && <Sheet open={listsOpen} onOpenChange={setListsOpen}>
+        <SheetContent side="left" showCloseButton={false} className="ios-drawer">
+          <SheetHeader className="flex-row items-center justify-between">
+            <SheetTitle>Списки и проекты</SheetTitle>
+            <SheetDescription className="sr-only">Выберите список, проект или метку</SheetDescription>
+            <Button variant="ghost" size="icon" aria-label="Закрыть списки" onClick={() => setListsOpen(false)}><X /></Button>
+          </SheetHeader>
+          <Sidebar scope={scope} tasks={tasks} onScope={next => { selectScope(next); setListsOpen(false); }} />
+        </SheetContent>
+      </Sheet>}
       <Sheet open={!docked && (createOpen || (detailsOpen && !!details))} onOpenChange={open => {
         if (!open) { setDetailsOpen(false); setCreateOpen(false); }
       }}>
-        <SheetContent showCloseButton={false} className="w-full gap-0 overflow-y-auto sm:max-w-[430px]">
+        <SheetContent side={isPhonePreview ? "bottom" : "right"} showCloseButton={false}
+          className={isPhonePreview ? "ios-task-sheet gap-0" : "w-full gap-0 overflow-y-auto sm:max-w-[430px]"}
+          onOpenAutoFocus={isPhonePreview && !createOpen ? event => {
+            event.preventDefault();
+            if (event.target instanceof HTMLElement) event.target.focus();
+          } : undefined}>
           <SheetHeader className="flex-row items-center gap-2 border-b">
             <Button variant="ghost" size="icon-sm" aria-label="Назад" onClick={() => { setDetailsOpen(false); setCreateOpen(false); }}><ArrowLeft /></Button>
             <SheetTitle>{createOpen ? "Новая задача" : "Детали задачи"}</SheetTitle>
@@ -297,9 +435,18 @@ function App() {
         </CommandList>
         {!globalSearch && <div className="border-t p-2"><Button variant="ghost" size="sm" onClick={() => setGlobalSearch(true)}>Искать во всех задачах</Button></div>}
       </CommandDialog>
+      {isPhonePreview && <PhoneFocusScreen focus={focus} open={taskFocusOpen && taskPomodoroActive} onOpenChange={setTaskFocusOpen}>
+        <FocusPanel {...focusPanel} fullScreen />
+      </PhoneFocusScreen>}
     </TooltipProvider>
   );
 }
 
 document.documentElement.classList.add("dark");
-createRoot(document.getElementById("root")!).render(<App />);
+if (isPhonePreview) {
+  document.documentElement.classList.add("phone-preview", isAndroidPreview ? "android-preview" : "ios-preview");
+  document.title = isAndroidPreview ? "Steady · Макет Android" : "Steady · Макет iPhone";
+}
+const designSystem = import.meta.env.MODE === "design-system";
+if (designSystem) document.title = "Steady · Дизайн-система";
+createRoot(document.getElementById("root")!).render(designSystem ? <DesignSystem /> : <App />);

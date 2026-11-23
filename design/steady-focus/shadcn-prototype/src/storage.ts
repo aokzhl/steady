@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { isPhonePreview } from "./preview-platform";
 
 const prefix = "steady-shadcn-a-v1:";
 
 export function readPreviewStorage<T>(key: string, initial: T): T {
+  if (isPhonePreview) return initial;
   try {
     const value = localStorage.getItem(prefix + key);
     return value === null ? initial : JSON.parse(value) as T;
@@ -12,6 +14,7 @@ export function readPreviewStorage<T>(key: string, initial: T): T {
 }
 
 export function writePreviewStorage<T>(key: string, value: T) {
+  if (isPhonePreview) return;
   try { localStorage.setItem(prefix + key, JSON.stringify(value)); } catch { /* Storage is optional in the file preview. */ }
 }
 

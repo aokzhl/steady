@@ -1,10 +1,12 @@
 # #15 — Stopwatch and durable time-tool results
 
-TaskWorkspace is the agreed public seam. Its injected `now` and `calendar` drive deterministic tests against real temporary SQLite databases. The workspace owns one local session; selecting a task is a separate editor concern.
+This specification records the former Swift client. The [current MVP](../MVP.md#общие-инструменты-времени-и-восстановление) defines timer behavior for Electron.
+
+TaskWorkspace was the public entry point for this implementation. Its injected `now` and `calendar` drive deterministic tests against real temporary SQLite databases. The workspace owns one local session; selecting a task is a separate editor concern.
 
 ## Behavior
 
-- One tool menu in each row and its details starts a stopwatch. The header also starts without a task. Timer/pomodoro entries remain unavailable until their own slices.
+- One tool menu in each row and its details starts a stopwatch. The header also starts without a task.
 - “К текущей задаче” opens the active owner in its project and the All period after pending editor input saves; free sessions have no owner navigation.
 - A session has one stable UUID, tool kind, optional task/occurrence IDs, an owner-title snapshot, its real start instant and its initial time zone.
 - The lower bar counts active seconds upward and offers Pause/Resume/Stop. A paused session still owns the single session slot. Stop preserves measured work and leaves completion unchanged.

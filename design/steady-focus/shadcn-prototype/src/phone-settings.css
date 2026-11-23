@@ -1,0 +1,74 @@
+.phone-settings-toolbar h1 {
+  justify-self: center;
+  font-size: 18px;
+  font-weight: 660;
+  letter-spacing: -.025em;
+  text-align: center;
+}
+.phone-settings {
+  display: grid;
+  gap: 13px;
+  padding: 15px 16px;
+}
+.phone-settings-profile, .phone-settings-row {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 11px;
+  text-align: left;
+  white-space: normal;
+}
+.phone-settings-profile { height: auto; padding: 10px 8px 14px; }
+.phone-settings-profile > span:nth-child(2) { flex: 1; min-width: 0; }
+.phone-settings-profile strong {
+  display: block;
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-settings-profile small { display: block; margin-top: 3px; }
+.phone-settings-profile small, .phone-settings-row small, .phone-settings p {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.phone-settings-avatar {
+  display: grid;
+  place-items: center;
+  width: 57px;
+  height: 57px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--primary);
+  font-size: 21px;
+  font-weight: 650;
+}
+.phone-settings-avatar svg { width: 24px !important; height: 24px !important; }
+.phone-settings-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  background: var(--card);
+}
+.phone-settings-row {
+  min-height: 51px;
+  height: auto;
+  padding: 8px 13px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+.phone-settings-row > span { flex: 1; min-width: 0; }
+.phone-settings-row > svg:first-child { color: var(--primary); }
+.phone-settings-row > svg:last-child, .phone-settings-profile > svg:last-child { color: var(--muted-foreground); }
+.phone-settings-row input[type="radio"] { width: 17px; height: 17px; flex: none; accent-color: var(--primary); }
+.phone-settings-row input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.phone-theme-options { margin: 0; padding: 6px; }
+.phone-theme-options legend { margin-left: 8px; padding-inline: 4px; font-size: 13px; font-weight: 620; }
+.phone-theme-options label { cursor: pointer; }
+.phone-theme-options label:hover { background: var(--accent); }
+.phone-profile-form, .phone-settings-about { display: grid; gap: 10px; padding: 16px; }
+.phone-profile-form label { margin-top: 7px; font-size: 13px; font-weight: 600; }
+.phone-profile-form input { min-height: var(--touch-target); font-size: 16px; }
+.phone-profile-form > button { justify-self: end; min-height: var(--touch-target); }

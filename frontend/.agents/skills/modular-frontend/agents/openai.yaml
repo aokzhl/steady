@@ -1,0 +1,4 @@
+interface:
+  display_name: "Modular Frontend"
+  short_description: "Place frontend code and review layer boundaries"
+  default_prompt: "Use $modular-frontend to identify the owner of this behavior, follow the repository's conventions, and verify the change through a real consumer."

@@ -1,18 +1,17 @@
-import { useId, useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { addDays, endOfMonth, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
 import { BarChart3, Clock3, Coffee, Minus, Pause, Play, Plus, Settings2, Square, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { findOccurrence } from "./workspace";
 import { clockText, toolName, type Focus, type Tool } from "./focus-state";
-import { dateOf, keyOf, projects, today, todayKey, type FocusSettings, type PomodoroPlan, type Task } from "./model";
+import { dateOf, keyOf, projects, today, todayKey, type PomodoroPlan, type Task } from "./model";
+import { isPhonePreview } from "./preview-platform";
+import { PomodoroSettingsDialog } from "./pomodoro-settings";
 
 function sessionStatus(focus: Focus) {
   const session = focus.session;
@@ -45,7 +44,7 @@ function TimeAdjustment({ focus }: { focus: Focus }) {
   );
 }
 
-function FocusActions({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
+export function FocusActions({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
   const session = focus.session;
   if (!session) return null;
   const running = session.since !== null;
@@ -74,9 +73,10 @@ export function FocusShelf({ focus, openFocus }: { focus: Focus; openFocus: () =
   );
 }
 
-export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange }: {
+export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, fullScreen = false }: {
   tasks: Task[]; taskId: string; setTaskId: (id: string) => void; focus: Focus;
   onTaskPlanChange: (id: string, plan: PomodoroPlan) => void;
+  fullScreen?: boolean;
 }) {
   const [mode, setMode] = useState<Tool>("pomodoro");
   const [showSettings, setShowSettings] = useState(false);
@@ -85,6 +85,17 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange }
   const task = tasks.find(task => task.id === taskId && !task.deleted && !task.done);
   const plan = task?.pomodoro ?? focus.plan;
   const { settings } = plan;
+    const session = focus.session;
+  const seconds = session ? focus.seconds : currentMode === "pomodoro" ? settings.work * 60 : 0;
+  const duration = session?.phase === "break"
+    ? session.longBreak ? session.plan.settings.long : session.plan.settings.short
+    : session?.plan.settings.work ?? settings.work;
+  const progress = currentMode === "pomodoro" && session
+    ? Math.max(0, Math.min(100, 100 * (1 - seconds / (duration * 60))))
+    : 0;
+  const status = isPhonePreview && currentMode === "stopwatch" ? "Активное время" :
+    session ? sessionStatus(focus) : currentMode === "stopwatch" ? "Учёт активного времени" :
+    settings.count === 1 ? `1 интервал · ${settings.work} мин` : `${settings.count} × ${settings.work} мин · отдых ${settings.short} / ${settings.long} мин`;
 
   function start() {
     focus.start(mode, task ? { id: task.id, date: findOccurrence(task, "all") } : null, task?.title, plan);
@@ -92,23 +103,24 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange }
 
   return (
     <section className="focus-page module-page">
-      <div className="module-heading"><div><p className="meta-line">Инструменты времени</p><h1>Фокус</h1></div></div>
-      <div className="focus-card">
-        <Tabs value={currentMode} onValueChange={value => setMode(value as Tool)}>
+      {!fullScreen && <div className="module-heading"><div>{!isPhonePreview && <p className="meta-line">Инструменты времени</p>}<h1>Фокус</h1></div></div>}
+      <div className="focus-card" data-phase={session?.phase}
+        data-paused={session?.since === null && !session.ready || undefined}>
+        {!fullScreen && <Tabs value={currentMode} onValueChange={value => setMode(value as Tool)}>
           <TabsList className="h-9">
             <TabsTrigger disabled={!!focus.session} value="pomodoro"><Timer /> Помодоро</TabsTrigger>
             <TabsTrigger disabled={!!focus.session} value="stopwatch"><Clock3 /> Секундомер</TabsTrigger>
           </TabsList>
-        </Tabs>
-        <div className="flex items-center gap-2">
-          <div className="focus-clock tabular-nums">{clockText(focus.session ? focus.seconds : currentMode === "pomodoro" ? settings.work * 60 : 0)}</div>
-          <TimeAdjustment focus={focus} />
+        </Tabs>}
+        <div className="focus-dial flex items-center gap-2" style={isPhonePreview ? { "--dial-progress": `${progress}%` } as CSSProperties : undefined}>
+          {isPhonePreview && <small>{session?.since === null && !session.ready ? "Пауза" : toolName(currentMode)}</small>}
+          <div className="focus-clock tabular-nums">{clockText(seconds)}</div>
+          {!isPhonePreview && <TimeAdjustment focus={focus} />}
+          {isPhonePreview && <p className="ios-dial-caption">{status}</p>}
         </div>
-        <p className="text-sm text-muted-foreground">
-          {focus.session ? sessionStatus(focus) : currentMode === "stopwatch" ? "Учёт активного времени" :
-            settings.count === 1 ? `1 интервал · ${settings.work} мин` : `${settings.count} × ${settings.work} мин · отдых ${settings.short} / ${settings.long} мин`}
-        </p>
-        {focus.session ? <p className="max-w-full truncate text-sm">{focus.session.title}</p> :
+        {isPhonePreview ? <div className="ios-adjust"><TimeAdjustment focus={focus} /></div> :
+          <p className="text-sm text-muted-foreground">{status}</p>}
+        {session ? <p className="focus-task-name max-w-full truncate text-sm">{session.title}</p> :
           <Select value={owner || "free"} onValueChange={id => setTaskId(id === "free" ? "" : id)}>
             <SelectTrigger aria-label="Задача для фокуса" className="w-full max-w-65"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -131,50 +143,6 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange }
         }} />
       )}
     </section>
-  );
-}
-
-export function PomodoroSettingsDialog({ initialPlan, taskTitle, launch = false, onClose, onSave }: {
-  initialPlan: PomodoroPlan; taskTitle?: string; launch?: boolean; onClose: () => void;
-  onSave: (plan: PomodoroPlan, remember: boolean) => void;
-}) {
-  const [draft, setDraft] = useState(initialPlan);
-  const [remember, setRemember] = useState(false);
-  const formId = useId();
-
-  function change(field: keyof FocusSettings, value: string) {
-    setDraft(previous => ({ ...previous, settings: { ...previous.settings, [field]: Number(value) } }));
-  }
-
-  return (
-      <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-        <DialogContent className="max-h-[calc(100dvh-24px)] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>Параметры помодоро</DialogTitle>
-            <DialogDescription className={taskTitle ? "break-words" : "sr-only"}>{taskTitle ?? "Количество интервалов, длительность работы и отдыха"}</DialogDescription>
-          </DialogHeader>
-          <form id={formId} className="space-y-4" onSubmit={event => {
-            event.preventDefault();
-            onSave(draft, remember);
-          }}>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="setting-label">Интервалов<Input type="number" required min="1" max="99" value={draft.settings.count || ""} onChange={event => change("count", event.target.value)} /></label>
-              <label className="setting-label">Работа, мин<Input type="number" required min="1" max="180" value={draft.settings.work || ""} onChange={event => change("work", event.target.value)} /></label>
-            </div>
-            {draft.settings.count > 1 && <>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="setting-label">Короткий отдых, мин<Input type="number" required min="1" max="60" value={draft.settings.short || ""} onChange={event => change("short", event.target.value)} /></label>
-                <label className="setting-label">Длинный отдых, мин<Input type="number" required min="1" max="120" value={draft.settings.long || ""} onChange={event => change("long", event.target.value)} /></label>
-              </div>
-              <label className="setting-label">Длинный отдых после N интервалов<Input type="number" required min="1" max="12" value={draft.settings.after || ""} onChange={event => change("after", event.target.value)} /></label>
-              <label className="switch-line">Автоматически начинать отдых<Switch checked={draft.autoBreak} onCheckedChange={autoBreak => setDraft(current => ({ ...current, autoBreak }))} /></label>
-              <label className="switch-line">Автоматически начинать следующий фокус<Switch checked={draft.autoNext} onCheckedChange={autoNext => setDraft(current => ({ ...current, autoNext }))} /></label>
-            </>}
-            {launch && <label className="flex cursor-pointer items-start gap-2 text-sm"><Checkbox checked={remember} onCheckedChange={value => setRemember(value === true)} /> Запомнить параметры для этой задачи</label>}
-          </form>
-          <DialogFooter><Button variant="ghost" onClick={onClose}>Отмена</Button><Button type="submit" form={formId}>{launch ? "Начать помодоро" : "Сохранить"}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
   );
 }
 

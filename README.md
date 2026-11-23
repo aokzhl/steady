@@ -1,40 +1,43 @@
 # Steady
 
-Нативный macOS-клиент. Первый срез реализует гостевые задачи: создание, выполнение, отмену и локальное восстановление после перезапуска. Текущий тикет: https://github.com/aokzhl/steady/issues/2.
+Steady объединяет задачи, календарь, фокус и отчёты. Первый клиент — Electron для macOS, следующий этап — React Native. [Требования MVP](docs/MVP.md) · [Архитектура клиентов](docs/adr/0011-electron-react-native.md) · [Утверждённый дизайн macOS](docs/design/steady-current-design.md)
 
-## Разработка
+## Где работать
 
-Нужны macOS 14+, Apple Command Line Tools со Swift **6.2.3** и mise. Полный Xcode для этого среза не требуется. Версия инструментов фиксируется в `mise.toml` и проверяется перед командами; обновление выбранного SDK/Swift требует проверки совместимости.
+| Задача | Каталог |
+| --- | --- |
+| Приложения Electron, React Native и веб | `frontend/apps/desktop/`, `frontend/apps/mobile/`, `frontend/apps/web/` |
+| Общие клиентские библиотеки и UI | `frontend/packages/` |
+| Аккаунт и вход, задачи и фокус | `backend/services/sso/`, `backend/services/focus/` |
+| Изменение API сразу в сервисе и клиенте | Корень репозитория. Экспортированные схемы OpenAPI размещаются в `contracts/`. |
 
-В корне репозитория:
+Рабочая папка сессии Codex определяет набор проектных скиллов. Из корня используйте `codex -C frontend/apps/desktop` для Electron, `codex -C frontend/apps/mobile` для React Native и `codex -C backend` для FastAPI и PostgreSQL. Для сквозной задачи откройте корень. [Структура монорепозитория](docs/adr/0004-polyglot-monorepo.md)
 
-```sh
-mise trust
-mise run check
-mise run test
-mise run build
-mise run run
-```
+Чтобы восстановить установленные через CLI скиллы одной области, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из каталога с её `skills-lock.json`, например из `backend/`.
 
-- `check` собирает и проверяет типы, считая предупреждения ошибками.
-- `test` запускает Swift Testing через публичный TaskWorkspace с настоящими временными SQLite. Для CLT автоматически настраиваются пути к встроенному Testing и его макросам; отсутствующий в CLT Foundation overlay не используется.
-- `build` создаёт локально подписанную `apps/focus/macos/.build/Steady.app`. Её можно открыть двойным нажатием.
-- `run` собирает и запускает ту же .app; процесс работает до выхода из приложения.
+## Что можно запустить
 
-При необходимости команды доступны напрямую: `bash tooling/macos.sh check`, `test`, `build`, `run`. Одиночная проверка: `bash tooling/macos.sh test --filter createdTaskSurvivesReopeningTheDatabase`.
-
-## Данные
-
-Гостевые данные: `~/Library/Application Support/Steady/guest/steady.sqlite`. Задача и выполнение имеют разные UUID. Плановый день сохраняется вместе с часовым поясом, отметка выполнения — как точный момент без длительности. Создание задачи/выполнения и изменение состояния используют транзакции. Первая миграция задаёт версию 1; более новая версия или повреждённый файл дают ошибку без сброса базы.
-
-Для отдельного пространства разработки или ручной проверки задайте другую базовую папку:
+В репозитории есть интерактивный макет React/Vite и каталог компонентов. Макет использует npm и собственный `package-lock.json`. Менеджер пакетов для приложений в `frontend/` пока не выбран.
 
 ```sh
-STEADY_DATA_DIRECTORY=/tmp/steady-manual-check mise run run
+cd design/steady-focus/shadcn-prototype
+npm ci
+npm run dev
 ```
 
-Внутри неё создаётся собственная папка `guest`. Команда не импортирует данные, не использует аккаунты и не обращается к backend. Автоматические тесты создают уникальные временные папки и не затрагивают обычную гостевую базу.
+Из корня проекта доступны команды mise для установленного макета.
 
-После ошибки сохранения введённое название остаётся в форме; кнопку сохранения можно нажать повторно. Закрытие формы сохраняет ввод в памяти процесса. Долговременный черновик, проекты, фильтры, повторы, инструменты времени и backend относятся к следующим задачам.
+```sh
+mise run design:check
+mise run design:dev
+```
 
-Техническая спецификация среза: [Issue #2 — первый локальный сценарий](docs/specs/2026-11-14-issue-2-local-tasks.md). Общие требования: [спецификация MVP](https://github.com/aokzhl/steady/issues/1).
+## Совместимость локальных данных
+
+Прежний клиент сохранял гостевые данные в `~/Library/Application Support/Steady/guest/steady.sqlite`. У задачи и выполнения разные UUID. В существующих базах заметка содержит RTF и текст для поиска. Сценарии сохранения и восстановления описаны в [спецификации локальных задач](docs/specs/2026-11-14-issue-2-local-tasks.md). [SQL-фикстура v13 в истории Git](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Tests/SteadyCoreTests/Fixtures/workspace-v13.sql)
+
+## Материалы для разработки
+
+[Desktop и общий UI kit](docs/research/2026-11-21-steady-desktop-and-ui.md) · [Сервисы и поставка](docs/research/2026-11-21-steady-runtime-and-delivery.md) · [OpenAPI и ошибки](docs/research/2026-11-21-steady-api-contracts-and-errors.md) · [Границы renderer Steady](feod.profile.md) · [Навык modular-frontend](frontend/.agents/skills/modular-frontend/SKILL.md)
+
+[Что применить из bb и Orca](docs/research/2026-11-21-bb-orca-for-steady.md) · [Навыки для frontend и backend](docs/research/2026-11-21-steady-agent-skills.md)

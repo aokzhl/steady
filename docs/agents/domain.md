@@ -6,7 +6,7 @@ This repository uses one domain documentation context: the root `GLOSSARY.md` an
 
 1. Read `GLOSSARY.md` for product vocabulary. Use its terms in specifications, issues, test names and implementation discussions.
 2. Read `docs/MVP.md` for the accepted scope, behavior and unresolved questions of the current MVP.
-3. For interface work, read `docs/design/steady-current-design.md` and follow its pointer to the selected Variant A mockup. Read `docs/design/steady-focus-design-handoff.md` for detailed behavior within the current MVP; older snapshots remain historical references.
+3. For interface work, read `docs/design/steady-current-design.md` and follow its pointer to the selected Variant A mockup. Use `docs/MVP.md` for behavior and acceptance criteria.
 4. Read the ADRs relevant to the area being changed, including later amendments and superseding decisions.
 
 If a referenced domain file is absent in a future checkout, proceed with available sources without creating placeholder domain documents. Domain modeling records terms and decisions when they are actually resolved.
@@ -16,7 +16,7 @@ If a referenced domain file is absent in a future checkout, proceed with availab
 - Explicit user decisions take precedence over earlier documentation.
 - The current MVP defines the release scope; the current design defines its latest layout. A field visible in a mockup is not by itself an accepted business rule.
 - Later accepted ADR amendments supersede earlier decisions in the area they explicitly replace. ADR-0008 establishes the unified Steady application and replaces the independent Focus/Fit application model; sso and Focus remain the technical services.
-- The selected shadcn/ui Variant A is the macOS layout reference. The first November 20 mockup captures additional interaction scenarios. The November 5 design spec, November 7 baseline, and November 11 mockup document earlier iterations.
+- The approved shadcn/ui Variant A is the macOS layout reference. ADR-0011 sets the desktop stack, React Native mobile direction and retirement of the Swift client.
 - If a conflict remains, state the affected sources and unresolved decision instead of silently choosing new behavior.
 
 ## Vocabulary and boundaries

@@ -4,7 +4,15 @@
 
 ### Workflow
 
-Use the project's Steady/Matt Pocock skills in `.agents/skills/`. Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
+Repository paths in this file are relative to the Git root. Use `.agents/skills/` for common workflows. Each workspace owns its technical skills.
+
+- `frontend/.agents/skills/` for client applications, shared client packages and TypeScript SDK generation.
+- `frontend/apps/desktop/.agents/skills/` for Electron and TanStack Router, or `frontend/apps/mobile/.agents/skills/` for React Native.
+- `backend/.agents/skills/` for the Python services and their databases.
+
+For work that spans an API and a client, start at the repository root and read the relevant skills from each area by path. Install or restore a skill from its owning directory so the local `skills-lock.json` records it there.
+
+Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
 
 ### Issue tracker
 

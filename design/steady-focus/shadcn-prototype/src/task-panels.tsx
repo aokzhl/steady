@@ -73,6 +73,7 @@ import {
   type Task,
   type TaskRef,
 } from "./model";
+import { isPhonePreview } from "./preview-platform";
 
 export function ProjectDot({ project }: { project: string }) {
   const color = projects.find((item) => item.id === project)?.color;
@@ -167,9 +168,10 @@ export function SchedulePicker({
       (!draft.until || draft.until < draft.date)
     );
   const [useDialog, setUseDialog] = useState(
-    () => matchMedia("(max-width: 1079px)").matches,
+    () => isPhonePreview || matchMedia("(max-width: 1079px)").matches,
   );
   useEffect(() => {
+    if (isPhonePreview) return;
     const media = matchMedia("(max-width: 1079px)");
     const update = () => setUseDialog(media.matches);
     media.addEventListener("change", update);
@@ -989,7 +991,7 @@ export function TaskMeta({
   return (
     <div className="task-meta">
       {date && (
-        <span>
+        <span className="task-date" data-overdue={date < todayKey && task.schedule.repeat === "none" && !task.done || undefined}>
           <CalendarDays />
           {dateLabel(date, true)}
           {task.schedule.time && `, ${task.schedule.time}`}

@@ -5,16 +5,16 @@ export const today = new Date(2026, 10, 20);
 export const todayKey = keyOf(today);
 export const priorities = [
   ["none", "Без приоритета", "var(--muted-foreground)"],
-  ["low", "Низкий", "#85a5d3"],
-  ["medium", "Средний", "#d8aa64"],
-  ["high", "Высокий", "#e38368"],
-  ["urgent", "Срочный", "#ef6578"],
-  ["critical", "Критический", "#b79ae7"],
+  ["low", "Низкий", "var(--priority-low)"],
+  ["medium", "Средний", "var(--priority-medium)"],
+  ["high", "Высокий", "var(--priority-high)"],
+  ["urgent", "Срочный", "var(--priority-urgent)"],
+  ["critical", "Критический", "var(--priority-critical)"],
 ] as const;
 export const projects = [
-  { id: "studio", name: "Студия", color: "#8ea5f6" },
-  { id: "personal", name: "Личное", color: "#83b49a" },
-  { id: "learning", name: "Обучение", color: "#d6a67b" },
+  { id: "studio", name: "Студия", color: "var(--project-studio)" },
+  { id: "personal", name: "Личное", color: "var(--project-personal)" },
+  { id: "learning", name: "Обучение", color: "var(--project-learning)" },
 ];
 export const tags = ["дизайн", "важное", "чтение"] as const;
 export type Priority = (typeof priorities)[number][0];
