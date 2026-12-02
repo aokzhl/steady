@@ -38,6 +38,8 @@ mise run design:dev
 
 ## Материалы для разработки
 
-[Desktop и общий UI kit](docs/research/2026-11-21-steady-desktop-and-ui.md) · [Сервисы и поставка](docs/research/2026-11-21-steady-runtime-and-delivery.md) · [OpenAPI и ошибки](docs/research/2026-11-21-steady-api-contracts-and-errors.md) · [Границы renderer Steady](feod.profile.md) · [Навык modular-frontend](frontend/.agents/skills/modular-frontend/SKILL.md)
+- Продуктовые правила, порядок чтения спецификаций и границы дизайна. [Доменная документация](docs/agents/domain.md)
+- Архитектурные решения по клиентам, HTTP-контрактам и локальной синхронизации. [ADR](docs/adr/) · [OpenAPI](docs/adr/0005-openapi-client-contracts.md) · [Синхронизация](docs/adr/0012-offline-sync-by-cursor.md)
+- Владелец состояния, импорты renderer и примеры клиентских сценариев. [Руководство frontend](docs/agents/frontend/README.md)
 
-[Что применить из bb и Orca](docs/research/2026-11-21-bb-orca-for-steady.md) · [Навыки для frontend и backend](docs/research/2026-11-21-steady-agent-skills.md)
+Сравнения и технические пробы собраны в [исследованиях](docs/research/). Ранние варианты и сведения о прежнем Swift-клиенте доступны в [архиве исследований](docs/research/archive/) и [архиве спецификаций](docs/specs/archive/).

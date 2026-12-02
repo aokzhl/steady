@@ -17,6 +17,7 @@ If a referenced domain file is absent in a future checkout, proceed with availab
 - The current MVP defines the release scope; the current design defines its latest layout. A field visible in a mockup is not by itself an accepted business rule.
 - Later accepted ADR amendments supersede earlier decisions in the area they explicitly replace. ADR-0008 establishes the unified Steady application and replaces the independent Focus/Fit application model; sso and Focus remain the technical services.
 - The approved shadcn/ui Variant A is the macOS layout reference. ADR-0011 sets the desktop stack, React Native mobile direction and retirement of the Swift client.
+- Read research and archived material for evidence and earlier alternatives. Legacy Swift implementation notes and acceptance results describe their original client. Current product rules in mixed specifications are identified separately.
 - If a conflict remains, state the affected sources and unresolved decision instead of silently choosing new behavior.
 
 ## Vocabulary and boundaries

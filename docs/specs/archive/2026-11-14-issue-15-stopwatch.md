@@ -1,6 +1,6 @@
 # #15 — Stopwatch and durable time-tool results
 
-This specification records the former Swift client. The [current MVP](../MVP.md#общие-инструменты-времени-и-восстановление) defines timer behavior for Electron.
+This specification records the former Swift client. The [current MVP](../../MVP.md#общие-инструменты-времени-и-восстановление) defines timer behavior for Electron.
 
 TaskWorkspace was the public entry point for this implementation. Its injected `now` and `calendar` drive deterministic tests against real temporary SQLite databases. The workspace owns one local session; selecting a task is a separate editor concern.
 

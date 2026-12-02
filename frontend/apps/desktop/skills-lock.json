@@ -1,14 +1,6 @@
 {
   "version": 2,
   "skills": {
-    "data-loading": {
-      "source": "TanStack/router",
-      "ref": "main",
-      "sourceType": "github",
-      "skillPath": "packages/router-core/skills/router-core/data-loading/SKILL.md",
-      "computedHash": "fa5877ae187bb53b06d0bb6f802d755524e2e091baa0cfe1b64b6093add64426",
-      "installMode": "copy"
-    },
     "electron": {
       "source": "TerminalSkills/skills",
       "sourceType": "github",

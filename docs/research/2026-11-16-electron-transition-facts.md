@@ -4,7 +4,9 @@
 
 Объём функций и макет остаются источниками из [MVP](../MVP.md) и [утверждённого дизайна](../design/steady-current-design.md). Ниже рассматриваются два способа реализации этого объёма, без пересмотра продуктовых решений.
 
-## Что уже есть в репозитории
+После исследования выбран Electron без прежнего Swift-ядра и React Native для следующего мобильного этапа. Сведения о старой SQLite, RTF и системных API сохранены как справка для переноса. [Действующее решение](../adr/0011-electron-react-native.md)
+
+## Состояние Swift-клиента на ревизии 2070c69
 
 - [Package.swift](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Package.swift) использует Swift tools 6.2, задаёт macOS 14 и публикует библиотеку `SteadyCore` отдельно от исполняемого `SteadyApp`. Единственная зависимость Core — локальная системная библиотека `CSQLite`, связанная с `sqlite3`; внешних Swift-пакетов нет. Core импортирует Foundation, Observation и CSQLite; AppKit/SwiftUI находятся в приложении. См. [module map](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Sources/CSQLite/module.modulemap), [TaskWorkspace](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Sources/SteadyCore/TaskWorkspace.swift), [SQLiteDatabase](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Sources/SteadyCore/SQLiteDatabase.swift).
 - `TaskWorkspace` — `@MainActor @Observable`: задачи/выполнения, проекты/метки, повторы, календарь, поисковые проекции, профили и команды трёх инструментов уже представлены Swift API. Существующие [тесты Core](https://github.com/aokzhl/steady/tree/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Tests/SteadyCoreTests) можно сохранить при повторном использовании библиотеки. Готового helper executable, протокола команд или Electron-моста нет; `TaskRecord` и ряд других публичных моделей не `Codable`. Обёртка потребует явных DTO и обработки ошибок, а не только сериализации объекта workspace.
