@@ -17,3 +17,9 @@
 ## Android
 
 [Интерактивный макет Android](shadcn-prototype/steady-android.html) показывает отдельное оформление и раскрывающуюся капсулу управления фокусом.
+
+## Архив
+
+Предыдущие варианты, подробные правила и материалы проверки доступны в истории проекта. Текущие требования задаёт MVP.
+
+[Предыдущие варианты дизайна](https://github.com/aokzhl/steady/tree/6fbf54f1d65ccfab50f9a356e7597572e09fbc30/design/steady-focus) · [Подробные правила дизайна](https://github.com/aokzhl/steady/blob/6fbf54f1d65ccfab50f9a356e7597572e09fbc30/docs/design/steady-focus-design-handoff.md) · [Решения локального цикла MVP](https://github.com/aokzhl/steady/blob/6fbf54f1d65ccfab50f9a356e7597572e09fbc30/docs/plans/2026-11-14-local-mvp-loop.md) · [Материалы проверки](https://github.com/aokzhl/steady/tree/6fbf54f1d65ccfab50f9a356e7597572e09fbc30/docs/qa)

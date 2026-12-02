@@ -11,7 +11,7 @@
     "build:android": "npm run check && vite build --mode android && cp dist/index.html steady-android.html",
     "dev:design-system": "vite --mode design-system",
     "build:design-system": "npm run check && vite build --mode design-system && cp dist/index.html steady-design-system.html",
-    "build": "npm run check && vite build && node -e \"const { readFileSync, writeFileSync } = require('node:fs'); writeFileSync('steady.html', readFileSync('dist/index.html', 'utf8').replace(/^[ \\t]+$/gm, ''))\"",
+    "build": "npm run check && vite build",
     "tokens:build": "node scripts/design-tokens.mjs",
     "tokens:check": "node scripts/design-tokens.mjs --check",
     "check": "npm run tokens:check && tsc --noEmit"
