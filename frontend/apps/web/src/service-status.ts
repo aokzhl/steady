@@ -1,8 +1,12 @@
-export type SsoStatus = 'ready' | 'unavailable'
+export type ServiceId = 'sso' | 'focus'
+export type ServiceStatus = 'ready' | 'unavailable'
 
-export async function readSsoStatus(signal: AbortSignal): Promise<SsoStatus> {
+export async function readServiceStatus(
+  service: ServiceId,
+  signal: AbortSignal,
+): Promise<ServiceStatus> {
   try {
-    const response = await fetch('/api/sso/health/ready', {
+    const response = await fetch(`/api/${service}/health/ready`, {
       cache: 'no-store',
       signal: AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
     })

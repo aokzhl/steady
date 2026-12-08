@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 
-import { readSsoStatus, type SsoStatus } from './sso-status'
+import { readServiceStatus, type ServiceId, type ServiceStatus } from './service-status'
 
 const statusDetails = {
   checking: { label: 'Проверяем…', variant: 'secondary' },
@@ -10,15 +10,21 @@ const statusDetails = {
   unavailable: { label: 'Недоступен', variant: 'destructive' },
 } as const
 
-export function App() {
-  const [status, setStatus] = useState<SsoStatus | 'checking'>('checking')
+const serviceNames = {
+  sso: 'sso',
+  focus: 'Focus',
+} satisfies Record<ServiceId, string>
+
+function ServiceStatusRow({ service }: { service: ServiceId }) {
+  const name = serviceNames[service]
+  const [status, setStatus] = useState<ServiceStatus | 'checking'>('checking')
 
   useEffect(() => {
     const controller = new AbortController()
     let nextCheck: number | undefined
 
     async function check() {
-      const currentStatus = await readSsoStatus(controller.signal)
+      const currentStatus = await readServiceStatus(service, controller.signal)
       if (controller.signal.aborted) return
 
       setStatus(currentStatus)
@@ -30,8 +36,19 @@ export function App() {
       controller.abort()
       window.clearTimeout(nextCheck)
     }
-  }, [])
+  }, [service])
 
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-3 rounded-xl border bg-card p-4 text-card-foreground">
+      <dt>{name}</dt>
+      <dd role="status" aria-label={`Состояние ${name}`}>
+        <Badge variant={statusDetails[status].variant}>{statusDetails[status].label}</Badge>
+      </dd>
+    </div>
+  )
+}
+
+export function App() {
   return (
     <main className="mx-auto max-w-lg px-5 py-[clamp(2rem,8vw,5rem)]">
       <h1 className="mb-8 text-3xl font-semibold tracking-tight">Steady</h1>
@@ -39,11 +56,9 @@ export function App() {
         <h2 id="services" className="mb-3 text-base font-medium text-muted-foreground">
           Состояние сервисов
         </h2>
-        <dl className="flex flex-wrap items-baseline justify-between gap-3 rounded-xl border bg-card p-4 text-card-foreground">
-          <dt>sso</dt>
-          <dd role="status" aria-label="Состояние sso">
-            <Badge variant={statusDetails[status].variant}>{statusDetails[status].label}</Badge>
-          </dd>
+        <dl className="grid gap-3">
+          <ServiceStatusRow service="sso" />
+          <ServiceStatusRow service="focus" />
         </dl>
       </section>
     </main>
