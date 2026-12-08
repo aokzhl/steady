@@ -1,0 +1,19 @@
+{
+  "name": "steady-powersync-electron-smoke",
+  "version": "0.0.0",
+  "private": true,
+  "main": "main.mjs",
+  "scripts": {
+    "smoke": "electron .",
+    "rebuild:electron": "electron-rebuild --force --only better-sqlite3 --version 45.6.1 --arch arm64"
+  },
+  "dependencies": {
+    "@powersync/common": "2.5.1",
+    "@powersync/node": "1.4.0",
+    "better-sqlite3": "13.2.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "4.2.1",
+    "electron": "45.6.1"
+  }
+}

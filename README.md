@@ -39,7 +39,7 @@ mise run design:dev
 ## Материалы для разработки
 
 - Продуктовые правила, порядок чтения спецификаций и границы дизайна. [Доменная документация](docs/agents/domain.md)
-- Архитектурные решения по клиентам, HTTP-контрактам и локальной синхронизации. [ADR](docs/adr/) · [OpenAPI](docs/adr/0005-openapi-client-contracts.md) · [Синхронизация](docs/adr/0012-offline-sync-by-cursor.md)
+- Архитектурные решения по клиентам, HTTP-контрактам и локальной синхронизации. [ADR](docs/adr/) · [OpenAPI](docs/adr/0005-openapi-client-contracts.md) · [Синхронизация MVP](docs/adr/0013-powersync-and-live-views.md)
 - Владелец состояния, импорты renderer и примеры клиентских сценариев. [Руководство frontend](docs/agents/frontend/README.md)
 
 Сравнения и технические пробы собраны в [исследованиях](docs/research/). Ранние варианты и сведения о прежнем Swift-клиенте доступны в [архиве исследований](docs/research/archive/) и [архиве спецификаций](docs/specs/archive/).

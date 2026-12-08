@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steady · Два варианта синхронизации</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--background,#fff); color: var(--foreground,#151822); font: 14px/1.5 var(--font-sans,system-ui,sans-serif) }
+  main { max-width: 880px; padding: 22px; margin: auto }
+  h1 { font-size: clamp(19px,4vw,27px); line-height: 1.17; letter-spacing: -.025em; margin: 0 0 8px }
+  h2 { font-size: 16px; line-height: 1.3; margin: 0 0 8px }
+  h3 { font-size: 13px; margin: 0 0 5px }
+  p { margin: 0 }
+  .muted { color: var(--muted-foreground,#535d70) }
+  .controls, .tabs { display: flex; gap: 7px; flex-wrap: wrap }
+  .tabs { margin: 16px 0 10px }
+  button { cursor: pointer; text-align: left; font: inherit; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border,#d0d6df); background: var(--secondary,#f2f5f8); color: var(--secondary-foreground,#1b2432) }
+  button:hover { background: var(--accent,#e2eaf5); color: var(--accent-foreground,#172338) }
+  button[aria-pressed=true], .primary { background: var(--primary,#2355a0); color: var(--primary-foreground,#fff); border-color: var(--primary,#2355a0) }
+  button:focus-visible { outline: 2px solid var(--ring,#2355a0); outline-offset: 3px }
+  .walkthrough { display: grid; gap: 7px; padding: 11px 12px; border: 1px solid var(--border,#d0d6df); border-radius: 8px }
+  .guidance { min-height: 1.4em }
+  .grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; margin: 12px 0 }
+  article { background: var(--card,#f7f9fc); color: var(--card-foreground,#172338); border: 1px solid var(--border,#d0d6df); border-radius: 8px; padding: 12px }
+  .outcome { border-top: 1px solid var(--border,#d0d6df); margin-top: 9px; padding-top: 8px; font-weight: 600 }
+  .row { margin: 3px 0; overflow-wrap: anywhere }
+  .label { font-size: 12px; color: var(--muted-foreground,#535d70) }
+  .group { margin-top: 9px }
+  details { padding: 8px 0 }
+  summary { cursor: pointer; margin-bottom: 7px }
+  ul { padding-left: 21px; margin: 4px 0 }
+  @media (max-width: 580px) { main { padding: 13px } .grid { grid-template-columns: 1fr } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Два варианта синхронизации Steady</h1>
+  <p class="muted">Модель сравнивает стандартную очередь PowerSync и отдельную очередь команд Steady. Проверь, что увидит Mac, если сервер уже принял данные, ответ потерялся или одна задача конфликтует.</p>
+  <nav id="scenarios" class="tabs" aria-label="Сценарии"></nav>
+  <div class="walkthrough">
+    <p id="description"></p>
+    <div class="controls">
+      <button type="button" id="next" class="primary"></button>
+      <button type="button" id="reset">Начать заново</button>
+    </div>
+    <p id="progress" class="muted guidance" aria-live="polite"></p>
+  </div>
+  <div id="lanes" class="grid" aria-live="polite"></div>
+  <details>
+    <summary>Свободный режим</summary>
+    <div id="actions" class="controls"></div>
+  </details>
+</main>
+<script id="model">
+const model = (() => {
+  const fields = {
+    rename: { entity: 'a', field: 'title', value: 'План с Mac' },
+    finish: { entity: 'b', field: 'status', value: 'Готово' },
+    focus: { entity: 'result', field: 'minutes', value: 21 },
+  }
+  const initialRows = () => ({
+    a: { title: 'Черновик плана', version: 1 },
+    b: { status: 'В работе', version: 1 },
+    result: null,
+  })
+
+  function initialLane(mode) {
+    return {
+      mode, server: initialRows(), replica: initialRows(), operations: [], receipts: {},
+      nextId: 1, writeApiAvailable: true, loseResponse: false, message: 'История на Mac открыта из SQLite.',
+    }
+  }
+
+  const queued = (command) => command.state === 'pending' || command.state === 'blocked'
+  function append(lane, spec) {
+    if (lane.operations.some((op) => op.entity === spec.entity)) {
+      lane.message = 'В этой модели у записи уже есть локальная команда.'
+      return
+    }
+    if (spec.entity === 'result' && lane.replica.result) {
+      lane.message = 'Результат уже сохранён.'
+      return
+    }
+    const base = lane.replica[spec.entity]?.version ?? 0
+    lane.operations.push({ ...spec, id: lane.nextId++, base, state: 'pending' })
+    lane.message = 'Команда и локальное изменение сохранены. Экран уже обновился.'
+  }
+
+  function trimVisible(lane) {
+    lane.operations = lane.operations.filter((operation) =>
+      operation.state !== 'accepted' || (lane.replica[operation.entity]?.version ?? 0) < operation.committedVersion,
+    )
+  }
+
+  function send(lane) {
+    const command = lane.mode === 'managed'
+      ? lane.operations.find(queued)
+      : lane.operations.find((op) => op.state === 'pending' &&
+        !lane.operations.some((earlier) => earlier.id < op.id && earlier.entity === op.entity && earlier.state === 'conflict'))
+    if (!command) {
+      lane.message = 'Сейчас нет команды, готовой к отправке.'
+      return
+    }
+    if (command.state === 'blocked') {
+      lane.message = 'Остальные команды ждут обработки первого конфликта.'
+      return
+    }
+    if (!lane.writeApiAvailable) {
+      lane.message = 'API записи ответил 503. Команда осталась на диске.'
+      return
+    }
+
+    const current = lane.server[command.entity]
+    const existingReceipt = lane.receipts[command.id]
+    if (!existingReceipt && (current?.version ?? 0) !== command.base) {
+      command.state = lane.mode === 'managed' ? 'blocked' : 'conflict'
+      lane.message = lane.mode === 'managed'
+        ? 'Focus обнаружил конфликт. В этом варианте загрузчик оставил его в общей очереди.'
+        : 'Focus обнаружил конфликт. Оба варианта сохранены, другие задачи можно отправить.'
+      return
+    }
+    const committedVersion = existingReceipt?.version ?? (current?.version ?? 0) + 1
+    if (!existingReceipt) {
+      lane.server[command.entity] = { ...current, [command.field]: command.value, version: committedVersion }
+      lane.receipts[command.id] = { version: committedVersion }
+    }
+    if (lane.loseResponse) {
+      lane.loseResponse = false
+      lane.message = 'PostgreSQL сохранил запись. Ответ потерян, UUID остался в очереди.'
+      return
+    }
+    command.state = 'accepted'
+    command.committedVersion = committedVersion
+    const alreadyVisible = (lane.replica[command.entity]?.version ?? 0) >= committedVersion
+    trimVisible(lane)
+    lane.message = existingReceipt
+      ? 'Повтор с тем же UUID вернул прежнее подтверждение. Дубликата нет.'
+      : alreadyVisible ? 'Подтверждение принято. SQLite уже видит серверную версию.'
+        : 'Focus подтвердил запись. Локальная правка видна до применения серверной версии.'
+  }
+
+  function receive(lane) {
+    if (lane.mode === 'managed' && lane.operations.some(queued)) {
+      lane.message = 'Новый серверный checkpoint пока не применяется. В очереди PowerSync есть записи.'
+      return
+    }
+    lane.replica = structuredClone(lane.server)
+    trimVisible(lane)
+    lane.message = 'PowerSync применил серверные данные в SQLite. Экран получил новую выборку.'
+  }
+
+  function reduce(previous, action) {
+    const lane = structuredClone(previous)
+    if (action === 'rename' || action === 'finish' || action === 'focus') {
+      append(lane, fields[action])
+    } else if (action === 'phoneB') {
+      lane.server.b = { status: 'Изменено с телефона', version: lane.server.b.version + 1 }
+      lane.message = 'Телефон сохранил свою правку B. Она доступна в PostgreSQL.'
+    } else if (action === 'phoneA') {
+      lane.server.a = { title: 'План с телефона', version: lane.server.a.version + 1 }
+      lane.message = 'Телефон сохранил другое название A.'
+    } else if (action === 'blockApi' || action === 'restoreApi') {
+      lane.writeApiAvailable = action === 'restoreApi'
+      lane.message = lane.writeApiAvailable ? 'API записи снова доступен.' : 'API записи недоступен, поток PowerSync подключён.'
+    } else if (action === 'loseResponse') {
+      lane.loseResponse = true
+      lane.message = 'Ответ на следующий запрос записи будет потерян.'
+    } else if (action === 'send') {
+      send(lane)
+    } else if (action === 'receive') {
+      receive(lane)
+    } else if (action === 'parkConflict') {
+      const command = lane.operations.find((op) => op.state === 'blocked')
+      if (command) {
+        command.state = 'conflict'
+        lane.message = 'Черновик конфликта сохранён отдельно, очередь может продолжить работу.'
+      } else {
+        lane.message = 'Нет необработанного конфликта в общей очереди.'
+      }
+    }
+    return lane
+  }
+
+  function visible(lane) {
+    const rows = structuredClone(lane.replica)
+    for (const op of lane.operations) {
+      if (op.state === 'conflict') continue
+      rows[op.entity] = { ...rows[op.entity], [op.field]: op.value }
+    }
+    return rows
+  }
+  return { initialLane, reduce, visible }
+})()
+</script>
+<script>
+const actions = {
+  rename: 'Переименовать A на Mac',
+  finish: 'Завершить B на Mac',
+  focus: 'Сохранить 21 минуту на Mac',
+  phoneA: 'Переименовать A с телефона',
+  phoneB: 'Изменить B с телефона',
+  blockApi: 'Остановить API записи',
+  restoreApi: 'Восстановить API записи',
+  loseResponse: 'Потерять следующий ответ',
+  send: 'Отправить одну команду',
+  receive: 'Применить данные с сервера',
+  parkConflict: 'Сохранить конфликт отдельно',
+}
+const scenarios = [
+  {
+    title: 'Входящие данные при сбое',
+    description: 'Mac сохраняет 21 минуту, а телефон меняет задачу B. Канал скачивания работает, API записи временно недоступен.',
+    steps: ['focus', 'blockApi', 'send', 'phoneB', 'receive', 'restoreApi', 'send', 'receive'],
+  },
+  {
+    title: 'Конфликт двух названий',
+    description: 'Mac и телефон дают задаче A разные названия. На Mac также ожидает отправки независимое изменение задачи B.',
+    steps: ['rename', 'finish', 'phoneA', 'send', 'receive', 'send', 'receive', 'parkConflict', 'send', 'receive'],
+  },
+  {
+    title: 'Коммит есть, ответ потерялся',
+    description: 'Один результат уже сохранён сервером. Сравни состояние локальной SQLite до подтверждения и после повторной отправки.',
+    steps: ['focus', 'loseResponse', 'send', 'receive', 'send', 'receive'],
+  },
+]
+const names = { a: 'Задача A', b: 'Задача B', result: 'Помодоро' }
+const states = {
+  pending: 'ждёт подтверждения', blocked: 'конфликт в очереди',
+  conflict: 'сохранён конфликт', accepted: 'принято, ждём серверную версию',
+}
+const tabs = document.getElementById('scenarios')
+const controls = document.getElementById('actions')
+const panels = document.getElementById('lanes')
+const next = document.getElementById('next')
+let selected = 0
+let step = 0
+let lanes = []
+
+function item(tag, text, className) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+function addRows(panel, title, rows) {
+  const group = item('div', '', 'group')
+  group.append(
+    item('h3', title),
+    item('p', 'A · ' + rows.a.title, 'row'),
+    item('p', 'B · ' + rows.b.status, 'row'),
+    item('p', rows.result ? 'Помодоро · ' + rows.result.minutes + ' мин' : 'Помодоро · истории пока нет', 'row'),
+  )
+  panel.append(group)
+}
+function panelFor(lane) {
+  const panel = item('article')
+  panel.append(
+    item('h2', lane.mode === 'managed' ? 'Очередь PowerSync' : 'Очередь команд Steady'),
+    item('p', lane.writeApiAvailable ? 'API записи доступен' : 'API записи отвечает 503', 'label'),
+  )
+  addRows(panel, 'Что видит Mac', model.visible(lane))
+  addRows(panel, 'Что сохранено на сервере', lane.server)
+  const group = item('div', '', 'group')
+  group.append(item('h3', 'Локальные команды'))
+  if (lane.operations.length) {
+    const list = item('ul')
+    for (const op of lane.operations) {
+      const value = op.state === 'conflict' ? ' · ' + op.value : ''
+      list.append(item('li', names[op.entity] + ' · ' + states[op.state] + value))
+    }
+    group.append(list)
+  } else {
+    group.append(item('p', 'Ожидающих команд нет', 'muted'))
+  }
+  panel.append(group, item('p', lane.message, 'outcome'))
+  return panel
+}
+function render() {
+  const scenario = scenarios[selected]
+  document.getElementById('description').textContent = scenario.description
+  document.getElementById('progress').textContent =
+    step === scenario.steps.length ? 'Сценарий завершён. Можно начать заново или перейти в свободный режим.'
+      : 'Выполнено шагов: ' + step + ' из ' + scenario.steps.length
+  next.textContent = step === scenario.steps.length ? 'Повторить сценарий' : actions[scenario.steps[step]]
+  Array.from(tabs.children).forEach((tab, index) => tab.setAttribute('aria-pressed', String(index === selected)))
+  panels.replaceChildren(...lanes.map(panelFor))
+}
+function reset() {
+  step = 0
+  lanes = [model.initialLane('managed'), model.initialLane('separate')]
+  render()
+}
+function dispatch(action) {
+  lanes = lanes.map((lane) => model.reduce(lane, action))
+  render()
+}
+for (const [index, scenario] of scenarios.entries()) {
+  const button = item('button', scenario.title)
+  button.type = 'button'
+  button.addEventListener('click', () => { selected = index; reset() })
+  tabs.append(button)
+}
+for (const [action, label] of Object.entries(actions)) {
+  const button = item('button', label)
+  button.type = 'button'
+  button.addEventListener('click', () => dispatch(action))
+  controls.append(button)
+}
+next.addEventListener('click', () => {
+  const action = scenarios[selected].steps[step]
+  if (!action) return reset()
+  step += 1
+  dispatch(action)
+})
+document.getElementById('reset').addEventListener('click', reset)
+reset()
+</script>
+</body>
+</html>
