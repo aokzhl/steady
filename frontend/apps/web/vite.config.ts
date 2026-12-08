@@ -9,6 +9,10 @@ const proxy = {
     target: process.env.STEADY_SSO_ORIGIN ?? 'http://127.0.0.1:8001',
     rewrite: (path: string) => path.replace(/^\/api\/sso/, ''),
   },
+  '/api/focus/': {
+    target: process.env.STEADY_FOCUS_ORIGIN ?? 'http://127.0.0.1:8002',
+    rewrite: (path: string) => path.replace(/^\/api\/focus/, ''),
+  },
 }
 
 export default defineConfig({

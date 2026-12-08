@@ -27,5 +27,6 @@ jobs:
           name: check-reports
           path: |
             backend/services/sso/coverage.xml
+            backend/services/focus/coverage.xml
             frontend/apps/web/coverage/
             frontend/apps/web/test-results/

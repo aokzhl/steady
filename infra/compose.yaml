@@ -13,12 +13,25 @@ services:
       timeout: 3s
       retries: 20
 
-  sso:
-    build: ../backend/services/sso
-    init: true
+  postgres-setup:
+    image: postgres:17.12-bookworm
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      PGPASSWORD: steady-local-postgres
+    command: ["psql", "-X", "-h", "postgres", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/provision-services.sql"]
+    volumes:
+      - ./postgres/provision-services.sql:/provision-services.sql:ro
+
+  sso:
+    build: ../backend/services/sso
+    init: true
+    depends_on: &database-ready
+      postgres:
+        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
     environment:
       SSO_DATABASE_URL: postgresql+psycopg://sso:steady-local-sso@postgres:5432/sso
       WATCHFILES_FORCE_POLLING: "true"
@@ -33,11 +46,31 @@ services:
     volumes:
       - ../backend/services/sso/src:/app/src:ro
       - ../backend/services/sso/migrations:/app/migrations:ro
-    healthcheck:
+    healthcheck: &api-healthcheck
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
       interval: 2s
       timeout: 4s
       retries: 20
+
+  focus:
+    build: ../backend/services/focus
+    init: true
+    depends_on: *database-ready
+    environment:
+      FOCUS_DATABASE_URL: postgresql+psycopg://focus:steady-local-focus@postgres:5432/focus
+      WATCHFILES_FORCE_POLLING: "true"
+    command:
+      - sh
+      - -ec
+      - |
+        alembic upgrade head
+        exec uvicorn focus.app:create_app --factory --app-dir src --host 0.0.0.0 --port 8000 --reload --reload-dir src
+    ports:
+      - "127.0.0.1:${STEADY_FOCUS_PORT:-8002}:8000"
+    volumes:
+      - ../backend/services/focus/src:/app/src:ro
+      - ../backend/services/focus/migrations:/app/migrations:ro
+    healthcheck: *api-healthcheck
 
 volumes:
   postgres-data:

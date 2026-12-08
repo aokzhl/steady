@@ -15,35 +15,43 @@ Steady объединяет задачи, календарь, фокус и от
 
 Чтобы восстановить установленные через CLI скиллы одной области, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из каталога с её `skills-lock.json`, например из `backend/`.
 
-## Локальный запуск sso и веб-клиента
+## Локальный запуск sso, Focus и веб-клиента
 
-Понадобятся mise и запущенный Docker с Compose v2. Из корня чистого клона:
+Понадобятся mise и запущенный Docker с Compose v2. Команды запускаются из корня репозитория.
 
 ```sh
 mise trust
 mise install
 mise run setup
-mise run sso:dev
+mise run backend:dev
 mise run web:dev
 ```
 
-Откройте веб-клиент на `http://127.0.0.1:5173`. Статус sso автоматически обновляется по ответу `GET http://127.0.0.1:8001/health/ready`. Vite проксирует запрос к локальному sso. Для другого порта задайте `STEADY_SSO_PORT` при запуске Compose и `STEADY_SSO_ORIGIN` при запуске Vite.
+Откройте веб-клиент на `http://127.0.0.1:5173`. Vite проксирует проверки готовности к каждому сервису. Статусы обновляются независимо.
+
+| Сервис | Локальный адрес проверки | Порт Compose | Адрес для Vite |
+| --- | --- | --- | --- |
+| sso | `http://127.0.0.1:8001/health/ready` | `STEADY_SSO_PORT` | `STEADY_SSO_ORIGIN` |
+| Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` | `STEADY_FOCUS_ORIGIN` |
+
+При смене порта Compose задайте соответствующий адрес Vite без пути `/health/ready`. Оба порта опубликованы на loopback.
 
 Веб-интерфейс использует Tailwind CSS v4 и shadcn/ui. Конфигурация компонентов находится в `frontend/apps/web/components.json`, токены темы — в основном CSS-файле веб-клиента.
 
-Compose поднимает PostgreSQL с отдельной базой и ролью sso. Контейнер sso применяет миграции Alembic перед запуском. Изменения в исходниках сервиса подхватываются автоматически. `mise run sso:down` останавливает окружение и сохраняет том базы. Порт API опубликован только на loopback.
+Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso и Focus. При первом запуске обновлённого окружения Compose добавляет его базу и роль в существующий том PostgreSQL. Чтобы обновить окружение с одним sso, выполните `mise run setup` и `mise run backend:dev` после обновления ветки. База sso переиспользуется.
+
+Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы. Команда `mise run sso:dev` запускает sso и PostgreSQL с той же настройкой ролей.
 
 ### Проверки
 
 ```sh
-mise run check
 mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium
-mise run web:smoke
+mise run verify
 ```
 
-CI запускает `check` и `web:smoke`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы проверка OpenAPI прошла. Отчёт Python сохраняется в `backend/services/sso/coverage.xml`, отчёт Vitest — в `frontend/apps/web/coverage/`.
+`verify` повторяет проверки CI, объединяя быстрый `check` и сквозной `web:smoke`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы обновить схемы sso и Focus. Каждый сервис сохраняет отчёт pytest в своём `coverage.xml`. Отчёт Vitest находится в `frontend/apps/web/coverage/`.
 
-`web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет переходы «доступен → недоступен → доступен» при остановке и запуске PostgreSQL. Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
+`web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет сохранность существующих данных sso, изоляцию ролей и независимость статусов при недоступности Focus или его базы. При остановке общего PostgreSQL оба статуса меняются на «Недоступен». Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
 
 ## Интерактивный макет
 
