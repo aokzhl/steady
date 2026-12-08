@@ -3,6 +3,7 @@ node = "24.23.0"
 pnpm = "10.34.9"
 uv = "0.11.7"
 actionlint = "1.7.12"
+lefthook = "2.3.2"
 
 [env]
 UV_PYTHON = "3.13.13"
@@ -14,6 +15,10 @@ run = [
   "uv sync --locked --project backend/services/focus",
   "pnpm --dir frontend install --frozen-lockfile",
 ]
+
+[tasks."hooks:install"]
+description = "Установить Git-хуки Steady"
+run = "lefthook install"
 
 [tasks."backend:dev"]
 description = "Запустить локальные sso, Focus и PostgreSQL"
@@ -106,8 +111,8 @@ dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
 [tasks."ci:check"]
-description = "Проверить конфигурацию Compose и GitHub Actions"
-run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint"]
+description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
+run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
 
 [tasks."mobile:ios"]
 description = "Собрать и открыть Steady на симуляторе iOS"

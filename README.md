@@ -23,6 +23,7 @@ Steady объединяет задачи, календарь, фокус и от
 mise trust
 mise install
 mise run setup
+mise run hooks:install
 mise run backend:dev
 mise run web:dev
 ```
@@ -43,6 +44,8 @@ Compose использует один экземпляр PostgreSQL и отде�
 Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы. Команда `mise run sso:dev` запускает sso и PostgreSQL с той же настройкой ролей.
 
 ### Проверки
+
+`mise run hooks:install` устанавливает Git-хуки через Lefthook. При коммите они проверяют пробелы в индексе, форматирование и линт изменённых файлов фронтенда и Python-сервисов. При `git push` запускается `mise run check` с проверкой типов, тестами и проверкой OpenAPI. Форматтеры в хуках работают в режиме проверки.
 
 ```sh
 mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium
@@ -97,7 +100,7 @@ mise run mobile:smoke ios <UUID>
 mise run mobile:smoke android emulator-5554
 ```
 
-Запустите workflow **Mobile native smoke** вручную или добавьте в PR метку `native-smoke`. GitHub Actions собирает dev-клиенты и сохраняет их скриншоты и диагностические журналы. Android использует Compose, а macOS-раннер запускает те же FastAPI-сервисы и миграции с PostgreSQL на хосте.
+Нативная проверка выполняется локально с Compose. GitHub Actions выполняет тесты и собирает JS-бандлы обеих платформ.
 
 ## Интерактивный макет
 
