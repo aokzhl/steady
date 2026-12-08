@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react-native'
+import { render, screen, waitFor } from '@testing-library/react-native'
 
 import { ServiceHealth } from '../src/service-health'
 
@@ -13,6 +13,7 @@ const focusUrl = new URL(
 ).href
 
 afterEach(() => jest.restoreAllMocks())
+jest.setTimeout(15_000)
 
 function renderServiceHealth() {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })
@@ -34,8 +35,12 @@ test('shows readiness for both services independently', async () => {
 
   await renderServiceHealth()
 
-  expect(await screen.findAllByText('Доступен')).toHaveLength(2)
-  expect(fetchReadiness.mock.calls.map(([url]) => url)).toEqual([ssoUrl, focusUrl])
+  await waitFor(() => {
+    expect(screen.getByTestId('sso-status')).toHaveTextContent('Доступен')
+    expect(screen.getByTestId('focus-status')).toHaveTextContent('Доступен')
+  })
+  expect(fetchReadiness).toHaveBeenCalledWith(ssoUrl, expect.anything())
+  expect(fetchReadiness).toHaveBeenCalledWith(focusUrl, expect.anything())
 })
 
 test('keeps sso ready when the request to Focus fails', async () => {

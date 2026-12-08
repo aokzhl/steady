@@ -25,11 +25,11 @@ trap cleanup EXIT
 
 export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@127.0.0.1:$database_port/sso"
 export FOCUS_DATABASE_URL="postgresql+psycopg://focus:steady-local-focus@127.0.0.1:$database_port/focus"
-start_service() (
+start_service() {
   cd "backend/services/$1"
   uv run --locked --no-dev alembic upgrade head
   exec .venv/bin/uvicorn "$1.app:create_app" --factory --app-dir src --host 127.0.0.1 --port "$2"
-)
+}
 start_service sso 8001 > "$output/sso.log" 2>&1 &
 sso_pid=$!
 start_service focus 8002 > "$output/focus.log" 2>&1 &
