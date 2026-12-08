@@ -33,10 +33,10 @@ done
 curl --silent --fail "http://127.0.0.1:$port/status" | grep -q packager-status:running
 
 if [[ "$platform" == ios ]]; then
-  pnpm ios --device "$device" --port "$port" --no-bundler
+  pnpm ios --device "$device" --no-bundler
   xcrun simctl openurl "$device" "$launch_url"
 else
-  pnpm android --device "$device" --port "$port" --no-bundler
+  pnpm android --device "$device" --no-bundler
   if ! adb -s "$device" reverse --list | grep -q " tcp:$port tcp:$port$"; then
     adb -s "$device" reverse "tcp:$port" "tcp:$port"
     reverse_added=true
