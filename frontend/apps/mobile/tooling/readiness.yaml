@@ -1,0 +1,12 @@
+appId: app.steady.mobile
+---
+- extendedWaitUntil:
+    visible:
+      id: sso-status
+      text: Доступен
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: focus-status
+      text: Доступен
+    timeout: 10000

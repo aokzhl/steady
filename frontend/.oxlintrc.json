@@ -6,7 +6,10 @@
     "**/dist/**",
     "**/out/**",
     "**/release/**",
-    "**/test-results/**"
+    "**/test-results/**",
+    "apps/mobile/.expo/**",
+    "apps/mobile/android/**",
+    "apps/mobile/ios/**"
   ],
   "rules": {
     "react/exhaustive-deps": "error",
