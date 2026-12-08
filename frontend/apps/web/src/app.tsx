@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 
+import { Badge } from '@/components/ui/badge'
+
 import { readSsoStatus, type SsoStatus } from './sso-status'
 
-const statusLabels = {
-  checking: 'Проверяем…',
-  ready: 'Доступен',
-  unavailable: 'Недоступен',
-} satisfies Record<SsoStatus | 'checking', string>
+const statusDetails = {
+  checking: { label: 'Проверяем…', variant: 'secondary' },
+  ready: { label: 'Доступен', variant: 'default' },
+  unavailable: { label: 'Недоступен', variant: 'destructive' },
+} as const
 
 export function App() {
-  const [status, setStatus] = useState<keyof typeof statusLabels>('checking')
+  const [status, setStatus] = useState<SsoStatus | 'checking'>('checking')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -31,17 +33,17 @@ export function App() {
   }, [])
 
   return (
-    <main>
-      <h1>Steady</h1>
+    <main className="mx-auto max-w-lg px-5 py-[clamp(2rem,8vw,5rem)]">
+      <h1 className="mb-8 text-3xl font-semibold tracking-tight">Steady</h1>
       <section aria-labelledby="services">
-        <h2 id="services">Состояние сервисов</h2>
-        <dl>
-          <div className="service">
-            <dt>sso</dt>
-            <dd role="status" aria-label="Состояние sso" data-state={status}>
-              {statusLabels[status]}
-            </dd>
-          </div>
+        <h2 id="services" className="mb-3 text-base font-medium text-muted-foreground">
+          Состояние сервисов
+        </h2>
+        <dl className="flex flex-wrap items-baseline justify-between gap-3 rounded-xl border bg-card p-4 text-card-foreground">
+          <dt>sso</dt>
+          <dd role="status" aria-label="Состояние sso">
+            <Badge variant={statusDetails[status].variant}>{statusDetails[status].label}</Badge>
+          </dd>
         </dl>
       </section>
     </main>
