@@ -23,6 +23,7 @@ Steady объединяет задачи, календарь, фокус и от
 mise trust
 mise install
 mise run setup
+mise run hooks:install
 mise run backend:dev
 mise run web:dev
 ```
@@ -43,6 +44,8 @@ Compose использует один экземпляр PostgreSQL и отде�
 Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы. Команда `mise run sso:dev` запускает sso и PostgreSQL с той же настройкой ролей.
 
 ### Проверки
+
+`mise run hooks:install` устанавливает Git-хуки через Lefthook. При коммите они проверяют пробелы в индексе, форматирование и линт изменённых файлов фронтенда и Python-сервисов. При `git push` запускается `mise run check` с проверкой типов, тестами и проверкой OpenAPI. Форматтеры в хуках работают в режиме проверки.
 
 ```sh
 mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium
@@ -66,6 +69,38 @@ mise run desktop:dev
 Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Команда `mise run desktop:smoke` открывает собранное приложение и проверяет оба API через preload и IPC. Измените `STEADY_SSO_ORIGIN` или `STEADY_FOCUS_ORIGIN`, если локальные API слушают другие порты.
 
 GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
+
+## React Native на iOS и Android
+
+Для iOS установите Xcode 26.4 или новее с симулятором. Для Android установите Android Studio, JDK 17, Android SDK Platform 37 и образ эмулятора API 36. Запустите нужный симулятор или эмулятор, затем выполните команды из корня репозитория.
+
+```sh
+mise run setup
+mise run backend:dev
+mise run mobile:ios      # или mise run mobile:android
+```
+
+На каждой платформе Steady показывает отдельный статус sso и Focus. `localhost` на симуляторе iOS и `10.0.2.2` на эмуляторе Android ведут к портам Compose на компьютере.
+
+| Платформа | sso | Focus |
+| --- | --- | --- |
+| iOS Simulator | `http://localhost:8001` | `http://localhost:8002` |
+| Android Emulator | `http://10.0.2.2:8001` | `http://10.0.2.2:8002` |
+
+При запуске Compose с другими портами задайте приложению `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` с соответствующими адресами без `/health/ready`. Перед сменой адресов перезапустите Metro. Expo публикует эти переменные в JS-бандле, используйте их только для адресов.
+
+`mise run mobile:check` запускает TypeScript и Jest. `mise run mobile:bundle` собирает JS для iOS и Android. GitHub Actions выполняет обе команды в каждом PR.
+
+Мобильный workspace использует React 19.3.0 из матрицы совместимости Expo SDK 58.
+
+Для локальной проверки установите Maestro 2.13.0 и JDK 17, запустите Compose и убедитесь, что порт 8081 свободен. UUID симулятора можно получить командой `xcrun simctl list devices booted`, серийный номер эмулятора — `adb devices`.
+
+```sh
+mise run mobile:smoke ios <UUID>
+mise run mobile:smoke android emulator-5554
+```
+
+Нативная проверка выполняется локально с Compose. GitHub Actions выполняет тесты и собирает JS-бандлы обеих платформ.
 
 ## Интерактивный макет
 

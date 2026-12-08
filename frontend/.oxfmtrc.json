@@ -10,6 +10,9 @@
     "**/playwright-report/**",
     "**/skills-lock.json",
     "**/test-results/**",
+    "apps/mobile/.expo/**",
+    "apps/mobile/android/**",
+    "apps/mobile/ios/**",
     "pnpm-lock.yaml"
   ]
 }

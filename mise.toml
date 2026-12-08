@@ -3,6 +3,7 @@ node = "24.23.0"
 pnpm = "10.34.9"
 uv = "0.11.7"
 actionlint = "1.7.12"
+lefthook = "2.3.2"
 
 [env]
 UV_PYTHON = "3.13.13"
@@ -14,6 +15,10 @@ run = [
   "uv sync --locked --project backend/services/focus",
   "pnpm --dir frontend install --frozen-lockfile",
 ]
+
+[tasks."hooks:install"]
+description = "Установить Git-хуки Steady"
+run = "lefthook install"
 
 [tasks."backend:dev"]
 description = "Запустить локальные sso, Focus и PostgreSQL"
@@ -106,16 +111,41 @@ dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
 [tasks."ci:check"]
-description = "Проверить конфигурацию Compose и GitHub Actions"
-run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint"]
+description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
+run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
+
+[tasks."mobile:ios"]
+description = "Собрать и открыть Steady на симуляторе iOS"
+dir = "frontend/apps/mobile"
+run = "pnpm ios"
+
+[tasks."mobile:android"]
+description = "Собрать и открыть Steady на эмуляторе Android"
+dir = "frontend/apps/mobile"
+run = "pnpm android"
+
+[tasks."mobile:check"]
+description = "Проверить типы и Jest мобильного клиента"
+dir = "frontend/apps/mobile"
+run = ["pnpm typecheck", "pnpm test"]
+
+[tasks."mobile:bundle"]
+description = "Собрать JS-бандлы Steady для iOS и Android"
+dir = "frontend/apps/mobile"
+run = "pnpm bundle"
+
+[tasks."mobile:smoke"]
+description = "Проверить оба API из dev-сборки с помощью Maestro"
+dir = "frontend/apps/mobile"
+run = "bash tooling/smoke.sh"
 
 [tasks.check]
-description = "Проверить код, OpenAPI и сборку веб-клиента"
-depends = ["sso:check", "focus:check", "web:check", "desktop:check", "ci:check", "contracts:check"]
+description = "Проверить код приложений и API"
+depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "ci:check", "contracts:check"]
 
 [tasks.verify]
 description = "Запустить все проверки PR с Docker и Playwright"
-depends = ["check"]
+depends = ["check", "mobile:bundle"]
 run = "mise run web:smoke"
 
 [tasks."design:check"]

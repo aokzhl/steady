@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Steady",
+    "slug": "steady-mobile",
+    "scheme": "steady",
+    "version": "0.1.0",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "bundleIdentifier": "app.steady.mobile"
+    },
+    "android": {
+      "package": "app.steady.mobile"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-dev-client",
+        { "launchMode": "most-recent", "skipOnboarding": true, "showMenuAtLaunch": false }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+glob_matcher: doublestar
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: whitespace
+      run: git diff --cached --check
+    - name: frontend-format
+      root: frontend/
+      glob: 'frontend/**/*.{css,html,js,jsx,json,mjs,mts,ts,tsx}'
+      exclude: 'frontend/**/.agents/**'
+      run: mise exec -- pnpm exec oxfmt --check -- {staged_files}
+    - name: frontend-lint
+      root: frontend/
+      glob: 'frontend/**/*.{js,jsx,mjs,mts,ts,tsx}'
+      exclude: 'frontend/**/.agents/**'
+      run: mise exec -- pnpm exec oxlint --deny-warnings -- {staged_files}
+    - name: sso-python
+      root: backend/services/sso/
+      glob: 'backend/services/sso/**/*.py'
+      run: mise exec -- uv run --locked ruff check -- {staged_files} && mise exec -- uv run --locked ruff format --check -- {staged_files}
+    - name: focus-python
+      root: backend/services/focus/
+      glob: 'backend/services/focus/**/*.py'
+      run: mise exec -- uv run --locked ruff check -- {staged_files} && mise exec -- uv run --locked ruff format --check -- {staged_files}
+
+pre-push:
+  jobs:
+    - name: check
+      run: mise run check

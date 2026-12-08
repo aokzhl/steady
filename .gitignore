@@ -21,3 +21,6 @@
 
 /frontend/apps/desktop/out/
 /frontend/apps/desktop/release/
+/frontend/apps/mobile/.expo/
+/frontend/apps/mobile/android/
+/frontend/apps/mobile/ios/
