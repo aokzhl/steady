@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     concurrency:
-      group: mobile-native-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
+      group: mobile-native-${{ github.event.pull_request.number || github.ref }}-${{ matrix.runner }}-${{ matrix.platform }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
