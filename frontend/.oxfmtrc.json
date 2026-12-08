@@ -5,6 +5,8 @@
     "**/.agents/**",
     "**/coverage/**",
     "**/dist/**",
+    "**/out/**",
+    "**/release/**",
     "**/playwright-report/**",
     "**/skills-lock.json",
     "**/test-results/**",

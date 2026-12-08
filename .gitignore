@@ -18,3 +18,6 @@
 /frontend/**/coverage/
 /frontend/**/playwright-report/
 /frontend/**/test-results/
+
+/frontend/apps/desktop/out/
+/frontend/apps/desktop/release/

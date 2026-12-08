@@ -30,3 +30,32 @@ jobs:
             backend/services/focus/coverage.xml
             frontend/apps/web/coverage/
             frontend/apps/web/test-results/
+
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.2.23
+      - run: mise exec -- pnpm --dir frontend install --frozen-lockfile
+      - run: mise run desktop:package
+      - name: Launch the packaged app
+        run: |
+          bundle_dir=frontend/apps/desktop/release/mac
+          if [ "$(uname -m)" = arm64 ]; then
+            bundle_dir="$bundle_dir-arm64"
+          fi
+          tar -czf "$RUNNER_TEMP/Steady-macOS.tar.gz" -C "$bundle_dir" Steady.app
+          mkdir "$RUNNER_TEMP/steady-app"
+          tar -xzf "$RUNNER_TEMP/Steady-macOS.tar.gz" -C "$RUNNER_TEMP/steady-app"
+          STEADY_DESKTOP_BUNDLE="$RUNNER_TEMP/steady-app/Steady.app" \
+            mise exec -- pnpm --dir frontend/apps/desktop smoke --fixture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Steady-macOS
+          path: ${{ runner.temp }}/Steady-macOS.tar.gz
+          compression-level: 0
