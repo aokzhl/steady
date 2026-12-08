@@ -85,13 +85,33 @@ run = [
 description = "Проверить sso, Focus и изоляцию баз с реальным PostgreSQL"
 run = "bash tooling/web-smoke.sh"
 
+[tasks."desktop:dev"]
+description = "Запустить Steady в Electron"
+dir = "frontend/apps/desktop"
+run = "pnpm dev"
+
+[tasks."desktop:check"]
+description = "Проверить процессы Electron и границы renderer"
+dir = "frontend/apps/desktop"
+run = ["pnpm typecheck", "pnpm lint:renderer", "pnpm test"]
+
+[tasks."desktop:package"]
+description = "Собрать Steady.app на macOS"
+dir = "frontend/apps/desktop"
+run = "pnpm package"
+
+[tasks."desktop:smoke"]
+description = "Проверить готовность sso и Focus из собранного Steady.app"
+dir = "frontend/apps/desktop"
+run = "pnpm smoke"
+
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose и GitHub Actions"
 run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint"]
 
 [tasks.check]
 description = "Проверить код, OpenAPI и сборку веб-клиента"
-depends = ["sso:check", "focus:check", "web:check", "ci:check", "contracts:check"]
+depends = ["sso:check", "focus:check", "web:check", "desktop:check", "ci:check", "contracts:check"]
 
 [tasks.verify]
 description = "Запустить все проверки PR с Docker и Playwright"

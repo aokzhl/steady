@@ -53,6 +53,20 @@ mise run verify
 
 `web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет сохранность существующих данных sso, изоляцию ролей и независимость статусов при недоступности Focus или его базы. При остановке общего PostgreSQL оба статуса меняются на «Недоступен». Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
 
+## Electron на macOS
+
+Из корня репозитория запустите backend и Electron.
+
+```sh
+mise run setup
+mise run backend:dev
+mise run desktop:dev
+```
+
+Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Команда `mise run desktop:smoke` открывает собранное приложение и проверяет оба API через preload и IPC. Измените `STEADY_SSO_ORIGIN` или `STEADY_FOCUS_ORIGIN`, если локальные API слушают другие порты.
+
+GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
+
 ## Интерактивный макет
 
 Макет React/Vite и каталог компонентов используют npm и собственный `package-lock.json`.

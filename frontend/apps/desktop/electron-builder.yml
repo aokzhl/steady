@@ -1,0 +1,14 @@
+appId: app.steady.desktop
+productName: Steady
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+mac:
+  identity: '-'
+  hardenedRuntime: false

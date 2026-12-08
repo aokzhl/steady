@@ -1,6 +1,13 @@
 {
   "plugins": ["react", "typescript"],
-  "ignorePatterns": ["**/.agents/**", "**/coverage/**", "**/dist/**", "**/test-results/**"],
+  "ignorePatterns": [
+    "**/.agents/**",
+    "**/coverage/**",
+    "**/dist/**",
+    "**/out/**",
+    "**/release/**",
+    "**/test-results/**"
+  ],
   "rules": {
     "react/exhaustive-deps": "error",
     "react/rules-of-hooks": "error"
