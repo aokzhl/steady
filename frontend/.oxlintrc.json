@@ -1,0 +1,8 @@
+{
+  "plugins": ["react", "typescript"],
+  "ignorePatterns": ["**/.agents/**", "**/coverage/**", "**/dist/**", "**/test-results/**"],
+  "rules": {
+    "react/exhaustive-deps": "error",
+    "react/rules-of-hooks": "error"
+  }
+}

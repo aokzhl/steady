@@ -1,0 +1,58 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #eceef2;
+  background: #17191e;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-inline-size: 32rem;
+  margin-inline: auto;
+  padding: clamp(2rem, 8vw, 5rem) 1.25rem;
+}
+
+h1 {
+  margin-block: 0 2rem;
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+}
+
+h2 {
+  margin-block: 0 0.75rem;
+  color: #b8c0ce;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+dl {
+  margin: 0;
+}
+
+.service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid #373c48;
+  border-radius: 0.75rem;
+  background: #22262f;
+  padding: 1rem;
+}
+
+dd {
+  margin: 0;
+  color: #b8c0ce;
+}
+
+dd[data-state='ready'] {
+  color: #9ce5bc;
+}
+
+dd[data-state='unavailable'] {
+  color: #ffb0ac;
+}
