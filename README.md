@@ -15,9 +15,39 @@ Steady объединяет задачи, календарь, фокус и от
 
 Чтобы восстановить установленные через CLI скиллы одной области, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из каталога с её `skills-lock.json`, например из `backend/`.
 
-## Что можно запустить
+## Локальный запуск sso и веб-клиента
 
-В репозитории есть интерактивный макет React/Vite и каталог компонентов. Макет использует npm и собственный `package-lock.json`. Менеджер пакетов для приложений в `frontend/` пока не выбран.
+Понадобятся mise и запущенный Docker с Compose v2. Из корня чистого клона:
+
+```sh
+mise trust
+mise install
+mise run setup
+mise run sso:dev
+mise run web:dev
+```
+
+Откройте веб-клиент на `http://127.0.0.1:5173`. Статус sso автоматически обновляется по ответу `GET http://127.0.0.1:8001/health/ready`. Vite проксирует запрос к локальному sso. Для другого порта задайте `STEADY_SSO_PORT` при запуске Compose и `STEADY_SSO_ORIGIN` при запуске Vite.
+
+Веб-интерфейс использует Tailwind CSS v4 и shadcn/ui. Конфигурация компонентов находится в `frontend/apps/web/components.json`, токены темы — в основном CSS-файле веб-клиента.
+
+Compose поднимает PostgreSQL с отдельной базой и ролью sso. Контейнер sso применяет миграции Alembic перед запуском. Изменения в исходниках сервиса подхватываются автоматически. `mise run sso:down` останавливает окружение и сохраняет том базы. Порт API опубликован только на loopback.
+
+### Проверки
+
+```sh
+mise run check
+mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium
+mise run web:smoke
+```
+
+CI запускает `check` и `web:smoke`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы проверка OpenAPI прошла. Отчёт Python сохраняется в `backend/services/sso/coverage.xml`, отчёт Vitest — в `frontend/apps/web/coverage/`.
+
+`web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет переходы «доступен → недоступен → доступен» при остановке и запуске PostgreSQL. Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
+
+## Интерактивный макет
+
+Макет React/Vite и каталог компонентов используют npm и собственный `package-lock.json`.
 
 ```sh
 cd design/steady-focus/shadcn-prototype

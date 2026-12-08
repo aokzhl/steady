@@ -5,3 +5,16 @@
 .worktrees/
 /.codex/config.toml
 /.playwright-mcp/
+
+# Local backend and frontend output
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.coverage
+/backend/**/coverage.xml
+/frontend/**/node_modules/
+/frontend/**/dist/
+/frontend/**/coverage/
+/frontend/**/playwright-report/
+/frontend/**/test-results/

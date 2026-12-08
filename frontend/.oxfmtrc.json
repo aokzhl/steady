@@ -1,0 +1,13 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "**/.agents/**",
+    "**/coverage/**",
+    "**/dist/**",
+    "**/playwright-report/**",
+    "**/skills-lock.json",
+    "**/test-results/**",
+    "pnpm-lock.yaml"
+  ]
+}
