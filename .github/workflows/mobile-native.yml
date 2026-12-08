@@ -8,16 +8,15 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: mobile-native-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   smoke:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'native-smoke')
     name: ${{ matrix.platform }} native smoke
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
+    concurrency:
+      group: mobile-native-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
