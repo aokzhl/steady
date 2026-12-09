@@ -101,6 +101,9 @@ try {
   await expect(title).toBeFocused()
   await expect(completed).toBeChecked()
   await title.press('Enter')
+  await expect(
+    window.getByRole('complementary', { name: 'Детали задачи' }).getByText('Выполнено'),
+  ).toBeVisible()
   await expect(time).toHaveValue(changedTime)
   await time.press('ArrowUp')
   await time.press('Escape')
