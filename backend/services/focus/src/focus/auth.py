@@ -85,13 +85,17 @@ class Account(BaseModel):
     email: str
 
 
+class ErrorDetail(BaseModel):
+    detail: str
+
+
 @router.get(
     "/account",
     operation_id="getCurrentAccount",
     response_model=Account,
     responses={
-        401: {"description": "Missing or invalid access token"},
-        503: {"description": "Identity provider unavailable"},
+        401: {"model": ErrorDetail, "description": "Missing or invalid access token"},
+        503: {"model": ErrorDetail, "description": "Identity provider unavailable"},
     },
 )
 def account(
