@@ -3,7 +3,6 @@
 **/.swiftpm/
 **/xcuserdata/
 .worktrees/
-/.codex/config.toml
 /.playwright-mcp/
 
 # Local backend and frontend output

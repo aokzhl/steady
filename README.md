@@ -56,6 +56,10 @@ mise run verify
 
 `web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет сохранность существующих данных sso, изоляцию ролей и независимость статусов при недоступности Focus или его базы. При остановке общего PostgreSQL оба статуса меняются на «Недоступен». Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
 
+### MCP для локальных проверок
+
+Codex читает `.codex/config.toml` из доверенного worktree. Playwright и Maestro запускаются через `mise` из текущего checkout. Для нового worktree выполните `mise trust` и `mise install`. Для Maestro локально нужны Maestro и JDK 17, а для управления устройствами — Xcode или Android SDK. После обновления конфига откройте новую сессию Codex. Подключённые серверы видны в `codex mcp list`.
+
 ## Electron на macOS
 
 Из корня репозитория запустите backend и Electron.

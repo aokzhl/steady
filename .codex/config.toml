@@ -1,0 +1,22 @@
+[mcp_servers.playwright]
+command = "sh"
+args = [
+  "-c",
+  'root=$(git rev-parse --show-toplevel) && cd "$root" && exec sh .codex/start-mcp.sh "$@"',
+  "steady-playwright",
+  "npx",
+  "-y",
+  "--registry=https://registry.npmjs.org",
+  "@playwright/mcp@latest",
+]
+
+[mcp_servers.maestro]
+command = "sh"
+args = [
+  "-c",
+  'root=$(git rev-parse --show-toplevel) && cd "$root" && exec sh .codex/start-mcp.sh "$@"',
+  "steady-maestro",
+  "maestro",
+  "mcp",
+  "--no-viewer",
+]
