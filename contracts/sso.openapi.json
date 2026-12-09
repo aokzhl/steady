@@ -364,17 +364,10 @@
           {
             "in": "header",
             "name": "origin",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Origin"
+              "title": "Origin",
+              "type": "string"
             }
           }
         ],
@@ -451,17 +444,10 @@
           {
             "in": "header",
             "name": "origin",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Origin"
+              "title": "Origin",
+              "type": "string"
             }
           }
         ],

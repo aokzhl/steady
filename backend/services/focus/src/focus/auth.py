@@ -22,6 +22,10 @@ access_cookie = APIKeyCookie(
 log = logging.getLogger(__name__)
 
 
+BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+WebAccessCookie = Annotated[str | None, Depends(access_cookie)]
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -93,8 +97,8 @@ class Account(BaseModel):
 def account(
     request: Request,
     response: Response,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    cookie: Annotated[str | None, Depends(access_cookie)],
+    credentials: BearerCredentials,
+    cookie: WebAccessCookie,
 ) -> Account:
     denied = HTTPException(
         401,

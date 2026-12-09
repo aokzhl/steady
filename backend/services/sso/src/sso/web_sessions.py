@@ -14,7 +14,7 @@ from sso.sessions import (
 )
 
 
-def require_web_origin(origin: Annotated[str | None, Header()] = None) -> None:
+def require_web_origin(origin: Annotated[str, Header()]) -> None:
     expected = os.environ.get("SSO_WEB_ORIGIN")
     if not expected or not expected.startswith("https://"):
         raise HTTPException(503, "Web sign-in is not configured")
@@ -76,15 +76,16 @@ refresh_cookie = APIKeyCookie(
 )
 
 
+WebRefreshCookie = Annotated[str | None, Depends(refresh_cookie)]
+
+
 @router.post(
     "/refresh",
     operation_id="webRefreshSession",
     status_code=204,
     response_class=Response,
 )
-def web_refresh(
-    request: Request, refresh: Annotated[str | None, Depends(refresh_cookie)]
-) -> Response:
+def web_refresh(request: Request, refresh: WebRefreshCookie) -> Response:
     if not refresh:
         raise HTTPException(
             401, "Invalid refresh token", headers={"Cache-Control": "no-store"}

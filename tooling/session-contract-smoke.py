@@ -89,8 +89,8 @@ def run():
     call(
         native,
         "POST",
-        sso + "/web/sessions/refresh",
-        headers={**web_origin, "Cookie": f"{cookie_name}={first_web}"},
+        sso + "/sessions/refresh",
+        body={"refresh_token": first_web},
         status=401,
     )
     call(web, "POST", sso + "/web/sessions/refresh", headers=web_origin, status=401)

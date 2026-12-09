@@ -371,8 +371,8 @@ export interface operations {
     webSignIn: {
         parameters: {
             query?: never;
-            header?: {
-                origin?: string | null;
+            header: {
+                origin: string;
             };
             path?: never;
             cookie?: never;
@@ -433,8 +433,8 @@ export interface operations {
     webRefreshSession: {
         parameters: {
             query?: never;
-            header?: {
-                origin?: string | null;
+            header: {
+                origin: string;
             };
             path?: never;
             cookie?: never;

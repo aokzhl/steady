@@ -18,11 +18,11 @@ def test_sign_in_validation_keeps_the_password_private():
 def test_web_sign_in_requires_configured_browser_origin(monkeypatch):
     monkeypatch.setenv("SSO_WEB_ORIGIN", "https://steady.test")
     with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
-        for origin in ({}, {"Origin": "https://other.test"}):
+        for origin, status in (({}, 422), ({"Origin": "https://other.test"}, 403)):
             result = client.post(
                 "/web/sessions", json={"email": "a", "password": "b"}, headers=origin
             )
-            assert result.status_code == 403
+            assert result.status_code == status
             assert "set-cookie" not in result.headers
 
 

@@ -73,6 +73,7 @@ STEADY_TEST_ACCOUNT_ID=$(
   PYTHONPATH=src .venv/bin/python -m sso.accounts --password-stdin "$STEADY_TEST_EMAIL" <<<"$STEADY_TEST_PASSWORD"
 )
 python3 tooling/session-contract-smoke.py
+PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" -m pytest -q tooling/test_session_expiry.py
 if [[ ${1:-} != --api-only ]]; then
   (cd "$desktop" && node tooling/auth-smoke.mjs)
 fi

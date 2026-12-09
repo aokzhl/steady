@@ -191,12 +191,7 @@ def rotate_session(value: str, request: Request, transport: Transport) -> Tokens
             spent_session = select(SpentRefreshToken.session_id).where(
                 SpentRefreshToken.digest == presented
             )
-            db.execute(
-                delete(DeviceSession).where(
-                    DeviceSession.id.in_(spent_session),
-                    DeviceSession.transport == transport,
-                )
-            )
+            db.execute(delete(DeviceSession).where(DeviceSession.id.in_(spent_session)))
         elif current.expires_at <= now:
             db.delete(current)
         else:
