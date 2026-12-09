@@ -13,4 +13,4 @@ export type { ServiceId, ServiceStatus } from '../../../../ipc'
 
 export const getAccount: DesktopApi['getAccount'] = () => window.steady.getAccount()
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
-export type { Credentials } from '../../../../ipc'
+export type { Account, Credentials } from '../../../../ipc'

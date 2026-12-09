@@ -53,6 +53,12 @@ importers:
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(vite@8.4.2(@types/node@24.19.4)(jiti@2.7.0)(terser@5.51.4))
+      mobx:
+        specifier: 7.1.8
+        version: 7.1.8
+      mobx-react-lite:
+        specifier: 5.1.4
+        version: 5.1.4(mobx@7.1.8)(react@19.3.1)
       openapi-fetch:
         specifier: 0.17.0
         version: 0.17.0
@@ -4799,6 +4805,15 @@ packages:
   mkdirp@0.5.6:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
     hasBin: true
+
+  mobx-react-lite@5.1.4:
+    resolution: {integrity: sha512-05czVT1a+xN/ngy1zxhKH5dhXh3F/9ER6Ioh2ysZYzIm/mPDXWVj8AkiPsjnXtDYLNdn/etxCB0cX2bRZGOKsw==}
+    peerDependencies:
+      mobx: ^7.0.0
+      react: ^18 || ^19
+
+  mobx@7.1.8:
+    resolution: {integrity: sha512-jKBLu8+6ok7eNuN4mmUT29VsSUnAsK+vNPzXF8uJ1qmlaiUGTgHo2CFGfRoNUsDhq5ctKVZhV0R3S7elrEDZww==}
 
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
@@ -11781,6 +11796,13 @@ snapshots:
   mkdirp@0.5.6:
     dependencies:
       minimist: 1.2.8
+
+  mobx-react-lite@5.1.4(mobx@7.1.8)(react@19.3.1):
+    dependencies:
+      mobx: 7.1.8
+      react: 19.3.1
+
+  mobx@7.1.8: {}
 
   ms@2.0.0: {}
 

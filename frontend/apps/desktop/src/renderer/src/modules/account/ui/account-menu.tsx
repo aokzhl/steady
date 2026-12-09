@@ -1,27 +1,29 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { signIn, type Credentials } from '@/shared/api'
+import { observer } from 'mobx-react-lite'
+import type { Credentials } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
-import { accountOptions } from '../account-options'
+import { currentAccount } from '../current-account'
 
-export function AccountMenu() {
+export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
   const [newLogin, setNewLogin] = useState(false)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
-  const client = useQueryClient()
-  const account = useQuery(accountOptions())
+  useEffect(() => {
+    if (currentAccount.state.kind !== 'unavailable') void currentAccount.refresh()
+  }, [])
+  const { state } = currentAccount
   const login = useMutation({
-    mutationFn: () => signIn(form.getValues()),
+    mutationFn: () => currentAccount.signIn(form.getValues()),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
-    onSuccess(user) {
-      if (user) {
-        client.setQueryData(accountOptions().queryKey, user)
+    onSuccess(signedIn) {
+      if (signedIn) {
         changeOpen(false)
       } else {
         form.resetField('password')
@@ -31,7 +33,7 @@ export function AccountMenu() {
       form.resetField('password')
     },
   })
-  const checkingAccount = !newLogin && (account.data || account.isError)
+  const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next) {
@@ -43,25 +45,25 @@ export function AccountMenu() {
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" disabled={account.isPending}>
-          {account.data || account.isError ? 'Аккаунт' : 'Войти'}
+        <Button variant="ghost" disabled={state.kind === 'checking'}>
+          {showAccount ? 'Аккаунт' : 'Войти'}
         </Button>
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="text-heading font-semibold">
-          {checkingAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
+          {showAccount && !newLogin ? 'Аккаунт Steady' : 'Вход в Steady'}
         </DialogTitle>
-        {account.isError && !newLogin ? (
+        {state.kind === 'unavailable' && !newLogin ? (
           <>
             <p role="alert">Не удалось проверить аккаунт в Focus.</p>
-            <Button onClick={() => void account.refetch()}>Повторить</Button>
+            <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
             <Button variant="outline" onClick={() => setNewLogin(true)}>
               Войти снова
             </Button>
           </>
-        ) : account.data && !newLogin ? (
+        ) : state.kind === 'signedIn' && !newLogin ? (
           <>
-            <p>{account.data.email}</p>
+            <p>{state.account.email}</p>
             <DialogClose asChild>
               <Button>Готово</Button>
             </DialogClose>
@@ -96,4 +98,4 @@ export function AccountMenu() {
       </DialogContent>
     </Dialog>
   )
-}
+})
