@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import createClient from 'openapi-fetch'
 import { z } from 'zod'
-import type { paths as FocusPaths } from './generated/focus'
-import type { paths as SsoPaths } from './generated/sso'
+import type { paths as FocusPaths } from '@steady/native-session/focus'
+import type { paths as SsoPaths } from '@steady/native-session/sso'
 import type { Account, Credentials } from '../ipc'
 
 const tokens = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1) })

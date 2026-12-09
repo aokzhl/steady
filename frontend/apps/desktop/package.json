@@ -13,8 +13,8 @@
     "test": "vitest run",
     "package": "electron-vite build && electron-builder --mac --dir",
     "smoke": "node tooling/smoke.mjs",
-    "generate:api": "openapi-typescript ../../../contracts/sso.openapi.json -o src/main/generated/sso.d.ts && openapi-typescript ../../../contracts/focus.openapi.json -o src/main/generated/focus.d.ts",
-    "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o src/main/generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o src/main/generated/focus.d.ts --check"
+    "generate:api": "pnpm --filter @steady/native-session generate:api",
+    "check:api": "pnpm --filter @steady/native-session check:api"
   },
   "devDependencies": {
     "@o-feod/oxlint-structure-plugin": "0.1.7",
@@ -33,7 +33,6 @@
     "mobx": "7.1.8",
     "mobx-react-lite": "5.1.4",
     "openapi-fetch": "0.17.0",
-    "openapi-typescript": "7.13.0",
     "oxlint": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
