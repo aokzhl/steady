@@ -139,6 +139,10 @@ description = "Проверить оба API из dev-сборки с помощ
 dir = "frontend/apps/mobile"
 run = "bash tooling/smoke.sh"
 
+[tasks."mobile:smoke:release"]
+description = "Проверить готовую сборку iOS или Android с помощью Maestro"
+run = "bash frontend/apps/mobile/tooling/release-smoke.sh"
+
 [tasks.check]
 description = "Проверить код приложений и API"
 depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "ci:check", "contracts:check"]
