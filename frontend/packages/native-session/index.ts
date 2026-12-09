@@ -15,8 +15,11 @@ export type SessionApi = {
   revoke(refreshToken: string): Promise<void>
 }
 
+export class AccountVerificationUnavailable extends Error {}
+
 function confirmedAccount(account: Account | null) {
-  if (!account) throw new Error('Focus пока не подтвердил аккаунт. Повторите попытку.')
+  if (!account)
+    throw new AccountVerificationUnavailable('Focus пока не подтвердил аккаунт. Повторите попытку.')
   return account
 }
 

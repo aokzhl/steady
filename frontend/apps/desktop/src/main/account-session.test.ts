@@ -37,6 +37,11 @@ test('only the owner confirmed for the readable encrypted session can open its o
     const offline = await reopened.getAccountContext()
     expect(offline).toMatchObject({ kind: 'unavailable', account, scope: expect.any(String) })
     expect(reopened.taskOwner(offline.scope)).toBe(account.id)
+    fetch
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ access_token: 'a2', refresh_token: 'r2' }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    expect(await reopened.getAccountContext()).toEqual(offline)
     storage.decryptStringAsync.mockRejectedValue(new Error('Keychain unavailable'))
     await expect(reopened.getAccountContext()).rejects.toThrow()
     expect(() => reopened.taskOwner(offline.scope)).toThrow()

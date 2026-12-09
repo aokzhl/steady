@@ -1,4 +1,4 @@
-import { createNativeSession } from '@steady/native-session'
+import { AccountVerificationUnavailable, createNativeSession } from '@steady/native-session'
 import createClient from 'openapi-fetch'
 
 import { createAccountVault, identity, tokenPair } from './account-vault'
@@ -97,7 +97,8 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
       try {
         account = await session.getAccount()
       } catch (error) {
-        if (error instanceof ServiceUnavailable) return vault.context(null, true, start)
+        if (error instanceof ServiceUnavailable || error instanceof AccountVerificationUnavailable)
+          return vault.context(null, true, start)
         if (vault.generation === start) vault.lock()
         throw error
       }
