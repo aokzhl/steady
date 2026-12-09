@@ -109,7 +109,11 @@ export function createNativeSession({ vault, api }: { vault: SessionVault; api: 
     const replacement = await renew(tokens)
     if (!replacement || generation !== owner) return null
     const result = await api.account(replacement.access_token)
-    return withVault(() => (owner === generation ? result : null))
+    return withVault(() => {
+      if (owner !== generation) return null
+      if (!result) throw new Error('Focus пока не подтвердил аккаунт. Повторите попытку.')
+      return result
+    })
   }
 
   async function signIn(credentials: Credentials) {

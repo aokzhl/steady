@@ -192,28 +192,57 @@ for (const action of ['sign out', 'sign in to B']) {
   })
 }
 
-test('a second Focus 401 returns the denial after one retry with the saved pair', async () => {
+test('a second Focus 401 can be retried with the saved pair without signing in again', async () => {
   const vault = memoryVault(original)
   const refreshes: string[] = []
   const checked: string[] = []
+  const renewed = { access_token: 'access-2', refresh_token: 'refresh-2' }
+  let focusRecovered = false
   const session = createNativeSession({
     vault,
     api: {
       ...api,
       async account(token) {
         checked.push(token)
-        return null
+        return focusRecovered && token === renewed.access_token ? alice : null
       },
       async refresh(token) {
         refreshes.push(token)
-        return { access_token: 'rejected', refresh_token: 'refresh-2' }
+        return renewed
       },
     },
   })
-  assert.equal(await session.getAccount(), null)
+  await assert.rejects(session.getAccount(), Error)
+  assert.deepEqual(await vault.read(), { tokens: renewed, pendingRevocations: [] })
+
+  focusRecovered = true
+  assert.deepEqual(await session.getAccount(), alice)
   assert.deepEqual(refreshes, ['refresh-1'])
-  assert.deepEqual(checked, ['access-1', 'rejected'])
-  assert.equal((await vault.read()).tokens?.refresh_token, 'refresh-2')
+  assert.deepEqual(checked, ['access-1', 'access-2', 'access-2'])
+})
+
+test('a delayed second Focus 401 after sign-out belongs to the previous session', async () => {
+  const retryStarted = Promise.withResolvers<void>()
+  const denial = Promise.withResolvers<null>()
+  const session = createNativeSession({
+    vault: memoryVault(original),
+    api: {
+      ...api,
+      async refresh() {
+        return { access_token: 'access-2', refresh_token: 'refresh-2' }
+      },
+      async account(token) {
+        if (token === original.access_token) return null
+        retryStarted.resolve()
+        return denial.promise
+      },
+    },
+  })
+  const account = session.getAccount()
+  await retryStarted.promise
+  await session.signOut()
+  denial.resolve(null)
+  assert.equal(await account, null)
 })
 
 test('sign-out retires A while a refresh is in flight and never replaces B with its response', async () => {
