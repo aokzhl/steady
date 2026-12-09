@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { useDemoTask } from '../model/demo-task'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -16,16 +18,15 @@ function TimeInspector({
   onSave: (value: string) => void
   onClose: () => void
 }) {
-  const [draft, setDraft] = useState(time)
-  const field = useRef<HTMLInputElement>(null)
+  const { register, handleSubmit, setFocus } = useForm({ defaultValues: { time } })
   useEffect(() => {
-    field.current?.focus()
-  }, [])
+    setFocus('time')
+  }, [setFocus])
   return (
     <aside
       data-inspector=""
       aria-label="Детали задачи"
-      className="fixed inset-0 z-10 overflow-y-auto bg-inspector p-6 min-[1080px]:static min-[1080px]:w-80 min-[1080px]:border-l"
+      className="today-inspector overflow-y-auto bg-inspector p-6"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -33,25 +34,15 @@ function TimeInspector({
         }
       }}
     >
+      <Button className="inspector-back mb-4" variant="ghost" type="button" onClick={onClose}>
+        ← Назад
+      </Button>
       <h2 className="mb-6 text-heading font-semibold">{title}</h2>
-      <form
-        className="grid gap-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          onSave(draft)
-        }}
-      >
+      <form className="grid gap-3" onSubmit={handleSubmit(({ time }) => onSave(time))}>
         <label htmlFor="planned-time" className="text-sm text-muted-foreground">
           Плановое время
         </label>
-        <Input
-          id="planned-time"
-          ref={field}
-          type="time"
-          required
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
+        <Input id="planned-time" {...register('time', { required: true })} type="time" required />
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="submit">Готово</Button>
           <Button variant="outline" type="button" onClick={onClose}>
@@ -64,8 +55,7 @@ function TimeInspector({
 }
 
 export function TodayTasks() {
-  const [time, setTime] = useState('09:00')
-  const [completed, setCompleted] = useState(false)
+  const { time, completed, setTime, setCompleted } = useDemoTask()
   const [inspecting, setInspecting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -104,16 +94,19 @@ export function TodayTasks() {
             </button>
             <Badge variant="secondary">{time}</Badge>
             <Dialog>
-              <DialogTrigger asChild>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Инструменты времени"
-                  title="Инструменты времени"
+              <span className="group relative inline-flex">
+                <DialogTrigger asChild>
+                  <Button size="icon-sm" variant="ghost" aria-label="Инструменты времени">
+                    ▷
+                  </Button>
+                </DialogTrigger>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-0 bottom-full hidden whitespace-nowrap rounded border bg-popover px-2 py-1 text-sm group-hover:block group-focus-within:block"
                 >
-                  ▷
-                </Button>
-              </DialogTrigger>
+                  Инструменты времени
+                </span>
+              </span>
               <DialogContent aria-describedby={undefined}>
                 <DialogTitle className="text-heading font-semibold">
                   Инструменты времени

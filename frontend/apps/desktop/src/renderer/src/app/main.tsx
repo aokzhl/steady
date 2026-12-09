@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { DemoTaskProvider } from '@/modules/tasks'
 import { router } from './router'
 import './styles.css'
 
@@ -13,7 +14,9 @@ const queryClient = new QueryClient()
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <DemoTaskProvider>
+        <RouterProvider router={router} />
+      </DemoTaskProvider>
     </QueryClientProvider>
   </StrictMode>,
 )

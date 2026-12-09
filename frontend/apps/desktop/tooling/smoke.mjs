@@ -112,6 +112,11 @@ try {
   await expect(window.getByRole('dialog')).toBeVisible()
   await window.keyboard.press('Escape')
   await expect(completed).toBeChecked()
+  await window.getByRole('link', { name: 'К сервисам Steady' }).press('Enter')
+  await window.getByRole('link', { name: 'Сегодня' }).press('Enter')
+  await expect(completed).toBeChecked()
+  await title.press('Enter')
+  await expect(time).toHaveValue(changedTime)
   console.log(
     `Packaged Steady.app verified with ${useFixtures ? 'local HTTP fixtures' : 'the Compose APIs'}.`,
   )
