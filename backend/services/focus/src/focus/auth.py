@@ -11,11 +11,14 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
+access_cookie = APIKeyCookie(
+    name="__Host-steady_access", scheme_name="WebAccessCookie", auto_error=False
+)
 log = logging.getLogger(__name__)
 
 
@@ -91,19 +94,25 @@ def account(
     request: Request,
     response: Response,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    cookie: Annotated[str | None, Depends(access_cookie)],
 ) -> Account:
     denied = HTTPException(
         401,
         "Invalid access token",
         headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
     )
-    if not credentials:
+    if "Authorization" in request.headers:
+        if not credentials or cookie:
+            raise denied
+        token = credentials.credentials
+    elif cookie:
+        token = cookie
+    else:
         raise denied
     keys: SigningKeys | None = request.app.state.signing_keys
     if keys is None:
         raise HTTPException(503, "Identity provider unavailable")
     try:
-        token = credentials.credentials
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
         if (

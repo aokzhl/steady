@@ -74,6 +74,19 @@ mise run desktop:dev
 
 GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
 
+### Контракты входа и продления
+
+Пути в таблице указаны относительно адреса сервиса. Веб-клиент обращается к sso и Focus через общий HTTPS-origin и префиксы `/api/sso` и `/api/focus`.
+
+| Клиент | Вход по email и паролю | Продление | Защищённое чтение в Focus |
+| --- | --- | --- | --- |
+| Mac, iPhone | `POST /sessions` | `POST /sessions/refresh` с JSON-полем `refresh_token` | `GET /account` с `Authorization: Bearer <JWT>` |
+| Браузер | `POST /web/sessions` | `POST /web/sessions/refresh` с refresh cookie | `GET /account` с access cookie |
+
+Обе нативные операции возвращают пару токенов в JSON. Обе веб-операции возвращают `204` и устанавливают две host-only cookies с `Secure`, `HttpOnly` и `SameSite=Strict`. Для защиты от CSRF sso сверяет заголовок `Origin` обеих веб-операций с `SSO_WEB_ORIGIN` (например, `https://steady.example`). Переменную задают процессу sso. Для refresh cookie задайте `SSO_WEB_SESSION_PATH`, если внешний путь с учётом прокси отличается от `/api/sso/web/sessions`. Общий публичный хост нужен браузеру, чтобы передать access cookie в Focus. Нативные клиенты также поддерживают отдельные поддомены.
+
+Команда `mise run auth:smoke` проверяет оба HTTP-контракта через HTTPS с изолированной базой PostgreSQL, включая ротацию, повторное предъявление и независимость сессий.
+
 ### Вход из «Сегодня»
 
 Для входа нужен HTTPS и подтверждённый аккаунт в базе sso. Например, на общем домене прокси направляет `/sso/*` в sso и `/focus/*` в Focus, удаляя префикс перед передачей запроса. Для отдельных поддоменов укажите их базовые HTTPS-адреса.

@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(pwd)
 desktop="$root/frontend/apps/desktop"
-if [[ -n ${STEADY_TEST_EMAIL:-} || -n ${STEADY_TEST_PASSWORD:-} || -n ${STEADY_TEST_ACCOUNT_ID:-} ]]; then
+if [[ ${1:-} != --api-only ]] && [[ -n ${STEADY_TEST_EMAIL:-} || -n ${STEADY_TEST_PASSWORD:-} || -n ${STEADY_TEST_ACCOUNT_ID:-} ]]; then
   (cd "$desktop" && node tooling/auth-smoke.mjs)
   exit
 fi
@@ -60,6 +60,7 @@ start_service() {
   return 1
 }
 
+export SSO_WEB_ORIGIN=https://steady.test SSO_WEB_SESSION_PATH=/web/sessions
 start_service sso
 export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
 start_service focus
@@ -71,4 +72,7 @@ STEADY_TEST_ACCOUNT_ID=$(
   cd "$root/backend/services/sso"
   PYTHONPATH=src .venv/bin/python -m sso.accounts --password-stdin "$STEADY_TEST_EMAIL" <<<"$STEADY_TEST_PASSWORD"
 )
-(cd "$desktop" && node tooling/auth-smoke.mjs)
+python3 tooling/session-contract-smoke.py
+if [[ ${1:-} != --api-only ]]; then
+  (cd "$desktop" && node tooling/auth-smoke.mjs)
+fi

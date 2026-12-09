@@ -13,11 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from fastapi import APIRouter, HTTPException, Request, Response
 from jwt.algorithms import RSAAlgorithm
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import Engine
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from sso.accounts import authenticate
-from sso.models import DeviceSession
+from sso.models import Account, DeviceSession, SpentRefreshToken
 
 router = APIRouter()
 ACCESS_LIFETIME = timedelta(minutes=10)
@@ -103,6 +103,53 @@ class Tokens(BaseModel):
     expires_in: int = int(ACCESS_LIFETIME.total_seconds())
 
 
+SESSION_LIFETIME = timedelta(days=30)
+Transport = Literal["web", "native"]
+
+
+def issue_tokens(
+    key: SigningKey, issuer: str, account: Account, now: datetime
+) -> Tokens:
+    access = jwt.encode(
+        {
+            "iss": issuer,
+            "sub": str(account.id),
+            "aud": "steady-focus",
+            "email": account.email,
+            "exp": now + ACCESS_LIFETIME,
+            "iat": now,
+            "jti": str(uuid4()),
+        },
+        key.private,
+        algorithm="RS256",
+        headers={"kid": key.kid, "typ": "at+jwt"},
+    )
+    return Tokens(access_token=access, refresh_token=secrets.token_urlsafe(32))
+
+
+def start_session(form: SignIn, request: Request, transport: Transport) -> Tokens:
+    engine: Engine = request.app.state.database
+    key = signer(request)
+    account = authenticate(engine, form.email, form.password.get_secret_value())
+    if account is None:
+        raise HTTPException(
+            401, "Invalid email or password", headers={"Cache-Control": "no-store"}
+        )
+    now = datetime.now(UTC)
+    tokens = issue_tokens(key, request.app.state.issuer, account, now)
+    with Session(engine) as db, db.begin():
+        db.add(
+            DeviceSession(
+                id=uuid4(),
+                account_id=account.id,
+                transport=transport,
+                refresh_digest=digest(tokens.refresh_token),
+                expires_at=now + SESSION_LIFETIME,
+            )
+        )
+    return tokens
+
+
 @router.post(
     "/sessions",
     operation_id="signIn",
@@ -113,37 +160,65 @@ class Tokens(BaseModel):
     },
 )
 def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
-    engine: Engine = request.app.state.database
-    key = signer(request)
-    account = authenticate(engine, form.email, form.password.get_secret_value())
-    if account is None:
-        raise HTTPException(
-            401, "Invalid email or password", headers={"Cache-Control": "no-store"}
-        )
-    with Session(engine) as db, db.begin():
-        now = datetime.now(UTC)
-        refresh = secrets.token_urlsafe(32)
-        db.add(
-            DeviceSession(
-                id=uuid4(),
-                account_id=account.id,
-                refresh_digest=digest(refresh),
-                expires_at=now + timedelta(days=30),
-            )
-        )
-        access = jwt.encode(
-            {
-                "iss": request.app.state.issuer,
-                "sub": str(account.id),
-                "aud": "steady-focus",
-                "email": account.email,
-                "exp": now + ACCESS_LIFETIME,
-                "iat": now,
-                "jti": str(uuid4()),
-            },
-            key.private,
-            algorithm="RS256",
-            headers={"kid": key.kid, "typ": "at+jwt"},
-        )
     response.headers["Cache-Control"] = "no-store"
-    return Tokens(access_token=access, refresh_token=refresh)
+    return start_session(form, request, "native")
+
+
+class NativeRefresh(BaseModel):
+    refresh_token: SecretStr = Field(min_length=1, max_length=256)
+
+
+def rotate_session(value: str, request: Request, transport: Transport) -> Tokens:
+    denied = HTTPException(
+        401, "Invalid refresh token", headers={"Cache-Control": "no-store"}
+    )
+    if not value.isascii() or not 1 <= len(value) <= 256:
+        raise denied
+    presented = digest(value)
+    key = signer(request)
+    with Session(request.app.state.database) as db, db.begin():
+        current = db.scalar(
+            select(DeviceSession)
+            .where(
+                DeviceSession.refresh_digest == presented,
+                DeviceSession.transport == transport,
+            )
+            .with_for_update()
+        )
+        now = datetime.now(UTC)
+        if current is None:
+            # At READ COMMITTED this query sees a concurrent rotation after the lock wait.
+            spent_session = select(SpentRefreshToken.session_id).where(
+                SpentRefreshToken.digest == presented
+            )
+            db.execute(
+                delete(DeviceSession).where(
+                    DeviceSession.id.in_(spent_session),
+                    DeviceSession.transport == transport,
+                )
+            )
+        elif current.expires_at <= now:
+            db.delete(current)
+        else:
+            account = db.get_one(Account, current.account_id)
+            issued = issue_tokens(key, request.app.state.issuer, account, now)
+            db.add(SpentRefreshToken(digest=presented, session_id=current.id))
+            current.refresh_digest = digest(issued.refresh_token)
+            current.expires_at = now + SESSION_LIFETIME
+            return issued
+    # Commit revocation before signaling the refusal to the caller.
+    raise denied
+
+
+@router.post(
+    "/sessions/refresh",
+    operation_id="refreshNativeSession",
+    responses={
+        401: {"model": ErrorDetail},
+        422: {"model": ErrorDetail},
+        503: {"model": ErrorDetail},
+    },
+)
+def native_refresh(form: NativeRefresh, request: Request, response: Response) -> Tokens:
+    response.headers["Cache-Control"] = "no-store"
+    return rotate_session(form.refresh_token.get_secret_value(), request, "native")

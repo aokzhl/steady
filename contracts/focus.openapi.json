@@ -53,6 +53,11 @@
       "HTTPBearer": {
         "scheme": "bearer",
         "type": "http"
+      },
+      "WebAccessCookie": {
+        "in": "cookie",
+        "name": "__Host-steady_access",
+        "type": "apiKey"
       }
     }
   },
@@ -86,6 +91,9 @@
         "security": [
           {
             "HTTPBearer": []
+          },
+          {
+            "WebAccessCookie": []
           }
         ],
         "summary": "Account"
