@@ -1,77 +1,70 @@
 import { makeObservable, observableRef, runInAction } from 'mobx'
+import {
+  getAccountContext,
+  signIn,
+  signOut,
+  type AccountContext,
+  type Credentials,
+} from '@/shared/api'
 
-import { z } from 'zod'
-import { getAccount, signIn, signOut, type Account, type Credentials } from '@/shared/api'
-
-type AccountState =
-  | { kind: 'checking' }
-  | { kind: 'guest' }
-  | { kind: 'signedIn'; account: Account }
-  | { kind: 'unavailable'; account: Account | null }
-
-const ownerKey = 'steady.last-account'
-const localOwner = z.object({ id: z.uuid(), email: z.string().min(1) })
-
-function lastAccount(): Account | null {
-  try {
-    const saved = globalThis.window?.localStorage.getItem(ownerKey)
-    return saved ? localOwner.parse(JSON.parse(saved)) : null
-  } catch {
-    return null
-  }
-}
+type AccountState = AccountContext | { kind: 'checking' }
+const unavailable = { kind: 'unavailable', account: null, scope: null } as const
 
 class CurrentAccount {
   state: AccountState = { kind: 'checking' }
-  private read: Promise<Account | null> | null = null
+  private read: Promise<AccountContext> | null = null
 
   constructor() {
     makeObservable(this, { state: observableRef })
   }
 
-  get taskOwner() {
-    if (this.state.kind === 'guest') return 'guest'
-    if (this.state.kind === 'checking') return null
-    return this.state.account?.id ?? null
-  }
-
-  private setAccount(account: Account | null) {
-    if (account) globalThis.window?.localStorage.setItem(ownerKey, JSON.stringify(account))
-    else globalThis.window?.localStorage.removeItem(ownerKey)
+  private setState(state: AccountState) {
     runInAction(() => {
-      this.state = account ? { kind: 'signedIn', account } : { kind: 'guest' }
+      this.state = state
     })
   }
 
   async refresh() {
     if (this.read) return
-    const read = getAccount()
+    const read = Promise.resolve().then(getAccountContext)
     this.read = read
     try {
-      const account = await read
-      if (this.read === read) this.setAccount(account)
+      const context = await read
+      if (this.read === read) this.setState(context)
     } catch {
-      if (this.read === read)
-        runInAction(() => {
-          this.state = { kind: 'unavailable', account: lastAccount() }
-        })
+      if (this.read === read) this.setState(unavailable)
     } finally {
       if (this.read === read) this.read = null
     }
   }
 
-  async signIn(credentials: Credentials): Promise<boolean> {
-    const account = await signIn(credentials)
-    if (!account) return false
+  private async changed() {
     this.read = null
-    this.setAccount(account)
-    return true
+    this.setState({ kind: 'checking' })
+    await this.refresh()
+  }
+
+  async signIn(credentials: Credentials): Promise<boolean> {
+    try {
+      if (!(await signIn(credentials))) return false
+      await this.changed()
+      return true
+    } catch (error) {
+      this.read = null
+      this.setState(unavailable)
+      throw error
+    }
   }
 
   async signOut() {
-    await signOut()
-    this.read = null
-    this.setAccount(null)
+    try {
+      await signOut()
+      await this.changed()
+    } catch (error) {
+      this.read = null
+      this.setState(unavailable)
+      throw error
+    }
   }
 }
 

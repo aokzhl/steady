@@ -6,9 +6,13 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 
 import { createDesktopSession } from './account-session'
+import { createDemoTaskStore } from './demo-task-store'
 import { z } from 'zod'
 import {
   currentAccountChannel,
+  accountContextChannel,
+  readDemoTaskChannel,
+  updateDemoTaskChannel,
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
@@ -84,6 +88,8 @@ function startApplication() {
   if (caFile)
     setDefaultCACertificates([...getCACertificates('default'), readFileSync(caFile, 'utf8')])
   const account = createDesktopSession(origins)
+  const tasks = createDemoTaskStore(join(app.getPath('userData'), 'demo-task.sqlite'))
+  app.once('will-quit', () => tasks.close())
   let retry: NodeJS.Timeout | undefined
   function flushRevocations() {
     clearTimeout(retry)
@@ -103,6 +109,18 @@ function startApplication() {
   ipcMain.handle(currentAccountChannel, (event) => {
     assertTrustedSender(event)
     return account.getAccount()
+  })
+  ipcMain.handle(accountContextChannel, (event) => {
+    assertTrustedSender(event)
+    return account.getAccountContext()
+  })
+  ipcMain.handle(readDemoTaskChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return tasks.read(account.taskOwner(scope))
+  })
+  ipcMain.handle(updateDemoTaskChannel, (event, scope: unknown, patch: unknown) => {
+    assertTrustedSender(event)
+    return tasks.update(account.taskOwner(scope), patch)
   })
   ipcMain.handle(signInChannel, (event, input: unknown) => {
     assertTrustedSender(event)

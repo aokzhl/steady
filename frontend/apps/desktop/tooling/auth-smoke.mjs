@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
@@ -51,10 +51,16 @@ async function verifyConcurrentRefresh(page, account) {
   expect(fixture.refreshes).toEqual([initial])
 }
 
-async function verifyDeferredLogout(env, reopened, latestA) {
+async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const [accountA, accountB] = fixture.accounts
   await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
   await signIn(reopened, accountB.email)
+  await expect(
+    reopened.evaluate((scope) => window.steady.readDemoTask(scope), scopeA),
+  ).rejects.toThrow()
+  await expect(
+    reopened.evaluate((scope) => window.steady.updateDemoTask(scope, { time: '18:30' }), scopeA),
+  ).rejects.toThrow()
   await expect(reopened.getByText('09:00')).toBeVisible()
   await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).not.toBeChecked()
   await verifyAccount(reopened, accountB)
@@ -83,6 +89,22 @@ async function verifyDeferredLogout(env, reopened, latestA) {
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
   await expect(guest.getByText('13:15')).toBeVisible()
+  // An older renderer may have left these unverified values in this profile.
+  await guest.evaluate((owner) => {
+    localStorage.setItem('steady.last-account', JSON.stringify(owner))
+    localStorage.setItem(
+      'steady.demo-task.' + owner.id,
+      JSON.stringify({ time: '18:30', completed: true }),
+    )
+  }, accountB)
+  await app.close()
+  app = undefined
+  await writeFile(join(scratch, 'profile', 'account-session.enc'), 'Unreadable test vault')
+  const locked = await openToday(env)
+  await locked.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+  await expect(locked.getByRole('alert')).toBeVisible()
+  await expect(locked.getByText(accountB.email, { exact: true })).toHaveCount(0)
+  await expect(locked.locator('[aria-label="Задачи на сегодня"]')).toHaveCount(0)
 }
 
 try {
@@ -104,7 +126,8 @@ try {
   const accountA = { email, id }
   const page = await openToday(env)
   const completed = page.getByRole('checkbox', { name: 'Отметить выполнение' })
-  await completed.check()
+  await completed.press('Space')
+  await expect(completed).toBeChecked()
   await signIn(page, email, { tryWrongPassword: true })
   await expect(completed).not.toBeChecked()
   await verifyAccount(page, accountA)
@@ -132,6 +155,9 @@ try {
   }
   await verifyAccount(reopened, accountA)
   const latestA = fixture?.refreshFor(accountA)
+  const scopeA = fixture
+    ? (await reopened.evaluate(() => window.steady.getAccountContext())).scope
+    : null
   if (fixture) {
     expect(fixture.refreshes).toHaveLength(2)
     expect(latestA).toBeTruthy()
@@ -142,7 +168,7 @@ try {
   expect(await reopened.evaluate(() => window.steady.getAccount())).toBeNull()
   await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).toBeChecked()
   if (fixture) {
-    await verifyDeferredLogout(env, reopened, latestA)
+    await verifyDeferredLogout(env, reopened, latestA, scopeA)
     console.log(
       'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
     )

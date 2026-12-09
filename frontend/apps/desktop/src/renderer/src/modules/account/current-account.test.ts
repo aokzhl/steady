@@ -1,19 +1,22 @@
 import { autorun } from 'mobx'
 import { expect, test, vi } from 'vitest'
 
-import { getAccount, signIn } from '@/shared/api'
+import { getAccountContext, signIn, type AccountContext } from '@/shared/api'
 import { currentAccount } from './current-account'
 
-vi.mock('@/shared/api', () => ({ getAccount: vi.fn(), signIn: vi.fn() }))
+vi.mock('@/shared/api', () => ({ getAccountContext: vi.fn(), signIn: vi.fn() }))
 
 test('observers keep the signed-in account when an earlier guest check finishes', async () => {
   const account = { id: 'account-a', email: 'a@example.test' }
-  let finishGuestCheck!: (account: null) => void
-  vi.mocked(getAccount).mockReturnValue(
-    new Promise<null>((resolve) => {
-      finishGuestCheck = resolve
-    }),
-  )
+  let finishGuestCheck!: (context: AccountContext) => void
+  const signedIn = { kind: 'signedIn', account, scope: 'account-a-session' } as const
+  vi.mocked(getAccountContext)
+    .mockReturnValueOnce(
+      new Promise<AccountContext>((resolve) => {
+        finishGuestCheck = resolve
+      }),
+    )
+    .mockResolvedValue(signedIn)
   vi.mocked(signIn).mockResolvedValue(account)
   const emails: string[] = []
   const stop = autorun(() => {
@@ -23,11 +26,26 @@ test('observers keep the signed-in account when an earlier guest check finishes'
   try {
     const checking = currentAccount.refresh()
     await currentAccount.signIn({ email: account.email, password: 'test' })
-    finishGuestCheck(null)
+    finishGuestCheck({ kind: 'guest', scope: 'guest-session' })
     await checking
     expect(emails).toEqual([account.email])
-    expect(currentAccount.state).toEqual({ kind: 'signedIn', account })
+    expect(currentAccount.state).toEqual(signedIn)
   } finally {
     stop()
   }
+})
+
+test('a failed context IPC hides the last account and its workspace', async () => {
+  const signedIn = {
+    kind: 'signedIn',
+    scope: 'scope-a',
+    account: { id: 'a', email: 'a@example.test' },
+  } as const
+  vi.mocked(getAccountContext)
+    .mockResolvedValueOnce(signedIn)
+    .mockRejectedValueOnce(new Error('IPC closed'))
+  await currentAccount.refresh()
+  expect(currentAccount.state).toEqual(signedIn)
+  await currentAccount.refresh()
+  expect(currentAccount.state).toEqual({ kind: 'unavailable', account: null, scope: null })
 })

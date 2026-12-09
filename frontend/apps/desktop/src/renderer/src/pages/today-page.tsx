@@ -6,7 +6,8 @@ import { AccountMenu, currentAccount } from '@/modules/account'
 import { TodayTasks } from '@/modules/tasks'
 
 export const TodayPage = observer(function TodayPage() {
-  const owner = currentAccount.taskOwner
+  const { state } = currentAccount
+  const scope = state.kind === 'checking' ? null : state.scope
   return (
     <div className="today-window flex min-h-screen">
       <nav
@@ -41,7 +42,7 @@ export const TodayPage = observer(function TodayPage() {
           Сегодня
         </div>
       </aside>
-      <TodayTasks key={owner} owner={owner} accountMenu={<AccountMenu />} />
+      <TodayTasks key={scope} scope={scope} accountMenu={<AccountMenu />} />
     </div>
   )
 })

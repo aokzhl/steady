@@ -60,13 +60,13 @@ function TimeInspector({
 }
 
 export function TodayTasks({
-  owner,
+  scope,
   accountMenu,
 }: {
-  owner: string | null
+  scope: string | null
   accountMenu: ReactNode
 }) {
-  const { time, completed, update } = useDemoTask(owner)
+  const { task, failed, update } = useDemoTask(scope)
   const [inspecting, setInspecting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -88,12 +88,13 @@ export function TodayTasks({
           <h1 className="text-screen font-semibold tracking-tight">Сегодня</h1>
           {accountMenu}
         </header>
-        {owner && (
+        {failed && <p role="alert">Не удалось открыть задачу.</p>}
+        {task && (
           <section aria-label="Задачи на сегодня" className="rounded-xl border bg-card">
             <div className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2">
               <Checkbox
                 aria-label="Отметить выполнение"
-                checked={completed}
+                checked={task.completed}
                 onChange={(e) => update({ completed: e.target.checked })}
               />
               <button
@@ -101,13 +102,13 @@ export function TodayTasks({
                 aria-expanded={inspecting}
                 className={
                   'min-w-0 flex-1 rounded text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring ' +
-                  (completed ? 'text-muted-foreground line-through' : '')
+                  (task.completed ? 'text-muted-foreground line-through' : '')
                 }
                 onClick={() => setInspecting(true)}
               >
                 {title}
               </button>
-              <Badge variant="secondary">{time}</Badge>
+              <Badge variant="secondary">{task.time}</Badge>
               <Dialog>
                 <span className="group relative inline-flex">
                   <DialogTrigger asChild>
@@ -139,13 +140,12 @@ export function TodayTasks({
           </section>
         )}
       </main>
-      {inspecting && (
+      {inspecting && task && (
         <TimeInspector
-          time={time}
-          completed={completed}
-          onSave={(value) => {
-            update({ time: value })
-            closeInspector()
+          time={task.time}
+          completed={task.completed}
+          onSave={async (value) => {
+            if (await update({ time: value })) closeInspector()
           }}
           onClose={closeInspector}
         />

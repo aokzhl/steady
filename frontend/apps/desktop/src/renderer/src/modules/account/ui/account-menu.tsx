@@ -71,7 +71,11 @@ export const AccountMenu = observer(function AccountMenu() {
             {state.account && <p>{state.account.email}</p>}
             {state.kind === 'unavailable' && (
               <>
-                <p role="alert">Не удалось проверить аккаунт в Focus.</p>
+                <p role="alert">
+                  {state.scope
+                    ? 'Не удалось проверить аккаунт в Focus.'
+                    : 'Не удалось открыть локальный контекст аккаунта.'}
+                </p>
                 <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
               </>
             )}

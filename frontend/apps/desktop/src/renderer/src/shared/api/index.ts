@@ -11,9 +11,13 @@ export const readServiceReadiness: DesktopApi['readServiceReadiness'] = (service
 
 export type { ServiceId, ServiceStatus } from '../../../../ipc'
 
-export const getAccount: DesktopApi['getAccount'] = () => window.steady.getAccount()
+export const getAccountContext: DesktopApi['getAccountContext'] = () =>
+  window.steady.getAccountContext()
+export const readDemoTask: DesktopApi['readDemoTask'] = (scope) => window.steady.readDemoTask(scope)
+export const updateDemoTask: DesktopApi['updateDemoTask'] = (scope, patch) =>
+  window.steady.updateDemoTask(scope, patch)
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
 export const signOut: DesktopApi['signOut'] = () => window.steady.signOut()
 export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
-export type { Account, Credentials } from '../../../../ipc'
+export type { AccountContext, Credentials, DemoTask } from '../../../../ipc'
