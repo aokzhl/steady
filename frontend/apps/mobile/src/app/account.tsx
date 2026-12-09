@@ -1,6 +1,8 @@
 import { router } from 'expo-router'
-import { AccountMenu } from '../modules/account'
+import { AccountMenu } from '@/modules/account'
 
-export default function AccountPage() {
+export function AccountPage() {
   return <AccountMenu close={() => router.dismissTo('/today')} />
 }
+
+export default AccountPage

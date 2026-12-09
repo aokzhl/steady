@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./badge": "./badge.tsx",
-    "./button": "./button.tsx",
-    "./input": "./input.tsx",
-    "./dialog": "./dialog.tsx",
+    "./badge": "./ui/badge.tsx",
+    "./button": "./ui/button.tsx",
+    "./input": "./ui/input.tsx",
+    "./dialog": "./ui/dialog.tsx",
     "./theme.css": "./theme.css",
-    "./utils": "./utils.ts",
-    "./checkbox": "./checkbox.tsx"
+    "./utils": "./lib/utils.ts",
+    "./checkbox": "./ui/checkbox.tsx"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.3.4",

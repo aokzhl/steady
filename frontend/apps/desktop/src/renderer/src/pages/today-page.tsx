@@ -42,7 +42,7 @@ export const TodayPage = observer(function TodayPage() {
           Сегодня
         </div>
       </aside>
-      <TodayTasks key={scope} scope={scope} accountMenu={<AccountMenu />} />
+      <TodayTasks scope={scope} accountMenu={<AccountMenu />} />
     </div>
   )
 })

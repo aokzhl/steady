@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -64,6 +65,18 @@ try {
   await time.press('ArrowUp')
   const changedTime = await time.inputValue()
   expect(changedTime).not.toBe('09:00')
+  const blocker = new DatabaseSync(join(scratch, 'profile', 'demo-task.sqlite'))
+  try {
+    blocker.exec('BEGIN IMMEDIATE')
+    await window.getByRole('button', { name: 'Готово' }).press('Enter')
+    await expect(window.getByRole('alert')).toHaveText(
+      'Не удалось сохранить задачу. Повторите попытку.',
+    )
+    await expect(time).toHaveValue(changedTime)
+  } finally {
+    blocker.close()
+  }
+
   await window.getByRole('button', { name: 'Готово' }).press('Enter')
   await expect(title).toBeFocused()
   await expect(completed).toBeChecked()

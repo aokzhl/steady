@@ -4,9 +4,11 @@
   "scripts": {
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "lint": "oxlint --deny-warnings ."
+    "lint": "oxlint --deny-warnings . && pnpm run lint:boundaries",
+    "lint:boundaries": "oxlint --config oxlint.boundaries.config.mjs apps/web/src apps/mobile/src apps/desktop/src packages && node --test tooling/module-boundaries.test.mjs"
   },
   "devDependencies": {
+    "@o-feod/oxlint-structure-plugin": "0.1.7",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0"
   },

@@ -1,5 +1,7 @@
+import asyncio
 import json
 from io import BytesIO
+from threading import Event
 from time import time
 from uuid import uuid4
 
@@ -55,13 +57,18 @@ class KeyEndpoint:
 
 
 @pytest.fixture
-def service(monkeypatch, keys):
+def key_endpoint(monkeypatch, keys):
     endpoint = KeyEndpoint([public_key(keys[0], "first")])
     monkeypatch.setattr(auth, "build_opener", lambda *_: endpoint)
     monkeypatch.setenv("FOCUS_ISSUER", ISSUER)
     monkeypatch.setenv("FOCUS_JWKS_URL", ISSUER + "/.well-known/jwks.json")
+    return endpoint
+
+
+@pytest.fixture
+def service(key_endpoint):
     with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
-        yield client, endpoint
+        yield client, key_endpoint
 
 
 def test_focus_accepts_only_valid_access_tokens(service, keys):
@@ -97,6 +104,34 @@ def test_focus_rollover_and_cached_key_during_outage(service, keys, monkeypatch)
         )
     assert endpoint.requests == attempts + 2
     assert client.get("/account", headers=headers(keys[1], "next")).status_code == 200
+
+
+def test_scheduled_refresh_retires_a_known_key_without_client_traffic(
+    monkeypatch, keys, key_endpoint
+):
+    clock = 0
+    refreshed = Event()
+    next_key = public_key(keys[1], "next")
+    monkeypatch.setattr(auth, "monotonic", lambda: clock)
+
+    async def next_interval(seconds):
+        nonlocal clock
+        assert seconds == 300
+        if clock == 0:
+            clock += seconds
+            key_endpoint.keys = [next_key]
+        else:
+            refreshed.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr("focus.app.sleep", next_interval)
+    app = create_app("postgresql+psycopg://localhost/testing")
+    with TestClient(app):
+        assert refreshed.wait(timeout=3)
+        assert key_endpoint.requests == 2
+        assert app.state.signing_keys.get("first") is None
+        assert app.state.signing_keys.get("next") is not None
+        assert key_endpoint.requests == 2
 
 
 def test_initial_key_endpoint_outage_is_retryable(monkeypatch, keys):

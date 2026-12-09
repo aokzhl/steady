@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 
-import { useSessionLifecycle } from '../modules/account'
+import { useSessionLifecycle } from '@/modules/account'
 
 const queryClient = new QueryClient()
 
-export default function AppLayout() {
+export function AppLayout() {
   useSessionLifecycle()
   return (
     <QueryClientProvider client={queryClient}>
@@ -18,3 +18,5 @@ export default function AppLayout() {
     </QueryClientProvider>
   )
 }
+
+export default AppLayout

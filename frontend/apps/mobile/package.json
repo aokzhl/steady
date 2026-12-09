@@ -50,6 +50,9 @@
     "typescript": "6.0.3"
   },
   "jest": {
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
     "preset": "jest-expo",
     "transformIgnorePatterns": [
       "node_modules/(?!(?:\\.pnpm|react-native|@react-native|@react-native\\+[^/]+|expo(?:nent)?(?:-[^/]+)?|@expo(?:nent)?|@expo(?:nent)?\\+[^/]+|@react-navigation|@react-navigation\\+[^/]+|react-native-safe-area-context)(?:/|@))"

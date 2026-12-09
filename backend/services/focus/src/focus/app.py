@@ -1,5 +1,5 @@
-import asyncio
 import os
+from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from typing import Literal
@@ -39,16 +39,16 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
         async def update_keys(keys: SigningKeys) -> None:
             while True:
-                await asyncio.to_thread(keys.refresh)
-                await asyncio.sleep(300)
+                await to_thread(keys.refresh)
+                await sleep(300)
 
-        task = asyncio.create_task(update_keys(keys)) if keys else None
+        task = create_task(update_keys(keys)) if keys else None
         try:
             yield
         finally:
             if task:
                 task.cancel()
-                with suppress(asyncio.CancelledError):
+                with suppress(CancelledError):
                     await task
             engine.dispose()
 

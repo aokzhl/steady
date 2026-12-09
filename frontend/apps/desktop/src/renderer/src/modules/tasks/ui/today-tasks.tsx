@@ -12,11 +12,13 @@ const title = 'Подготовить план на день'
 function TimeInspector({
   time,
   completed,
+  saveError,
   onSave,
   onClose,
 }: {
   time: string
   completed: boolean
+  saveError: ReactNode
   onSave: (value: string) => void
   onClose: () => void
 }) {
@@ -48,6 +50,7 @@ function TimeInspector({
           Плановое время
         </label>
         <Input id="planned-time" {...register('time', { required: true })} type="time" required />
+        {saveError}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="submit">Готово</Button>
           <Button variant="outline" type="button" onClick={onClose}>
@@ -59,14 +62,17 @@ function TimeInspector({
   )
 }
 
-export function TodayTasks({
-  scope,
-  accountMenu,
-}: {
-  scope: string | null
-  accountMenu: ReactNode
-}) {
-  const { task, failed, update } = useDemoTask(scope)
+type TodayTasksProps = { scope: string | null; accountMenu: ReactNode }
+
+export function TodayTasks(props: TodayTasksProps) {
+  return <ScopedTaskList key={props.scope} {...props} />
+}
+
+function ScopedTaskList({ scope, accountMenu }: TodayTasksProps) {
+  const { task, error, update } = useDemoTask(scope)
+  const saveError = error === 'write' && (
+    <p role="alert">Не удалось сохранить задачу. Повторите попытку.</p>
+  )
   const [inspecting, setInspecting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -88,7 +94,8 @@ export function TodayTasks({
           <h1 className="text-screen font-semibold tracking-tight">Сегодня</h1>
           {accountMenu}
         </header>
-        {failed && <p role="alert">Не удалось открыть задачу.</p>}
+        {error === 'read' && <p role="alert">Не удалось открыть задачу.</p>}
+        {!inspecting && saveError}
         {task && (
           <section aria-label="Задачи на сегодня" className="rounded-xl border bg-card">
             <div className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2">
@@ -144,6 +151,7 @@ export function TodayTasks({
         <TimeInspector
           time={task.time}
           completed={task.completed}
+          saveError={saveError}
           onSave={async (value) => {
             if (await update({ time: value })) closeInspector()
           }}

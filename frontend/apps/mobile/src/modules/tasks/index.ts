@@ -1,2 +1,1 @@
-export { DemoTaskProvider } from './task-session'
-export { TodayTasks } from './today-tasks'
+export { TodayTasks } from './ui/today-tasks'

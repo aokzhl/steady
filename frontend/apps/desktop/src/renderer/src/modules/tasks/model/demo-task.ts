@@ -3,7 +3,7 @@ import { readDemoTask, updateDemoTask, type DemoTask } from '@/shared/api'
 
 export function useDemoTask(scope: string | null) {
   const [task, setTask] = useState<DemoTask | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState<'read' | 'write' | null>(null)
   const view = useRef<{ active: boolean; revision: number } | null>(null)
   useEffect(() => {
     if (!scope) return
@@ -14,7 +14,7 @@ export function useDemoTask(scope: string | null) {
         if (mounted.active) setTask(task)
       },
       () => {
-        if (mounted.active) setFailed(true)
+        if (mounted.active) setError('read')
       },
     )
     return () => {
@@ -29,15 +29,13 @@ export function useDemoTask(scope: string | null) {
     try {
       const next = await updateDemoTask(scope, patch)
       if (!mounted.active || revision !== mounted.revision) return false
+      setError(null)
       setTask(next)
       return true
     } catch {
-      if (mounted.active && revision === mounted.revision) {
-        setTask(null)
-        setFailed(true)
-      }
+      if (mounted.active && revision === mounted.revision) setError('write')
       return false
     }
   }
-  return { task, failed, update }
+  return { task, error, update }
 }

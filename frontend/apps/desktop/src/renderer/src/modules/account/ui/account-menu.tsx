@@ -7,7 +7,7 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
-import { currentAccount } from '../current-account'
+import { currentAccount } from '../model/current-account'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)

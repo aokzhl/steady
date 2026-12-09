@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ServiceId } from '@/shared/api'
 import { Badge } from '@/shared/ui/badge'
 
-import { serviceReadinessOptions } from '../service-readiness-options'
+import { serviceReadinessOptions } from '../model/service-readiness-options'
 
 const statusDetails = {
   checking: { label: 'Проверяем…', variant: 'secondary' },

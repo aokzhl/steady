@@ -1,0 +1,54 @@
+import type { SessionApi } from '@steady/native-session'
+import createClient from 'openapi-fetch'
+import { z } from 'zod'
+import type { paths as FocusPaths } from '@steady/native-session/focus'
+import type { paths as SsoPaths } from '@steady/native-session/sso'
+
+import { account, tokenPair } from './session-schemas'
+
+function httpsOrigin(value: string) {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Для входа нужен HTTPS-адрес сервисов Steady.')
+  }
+  return url.href.replace(/\/$/, '')
+}
+
+export function createSessionApi(
+  origins: { sso: string; focus: string },
+  request: (input: Request) => Promise<Response>,
+): SessionApi {
+  // Validate lazily so an unavailable service never prevents opening Today as a guest.
+  const sso = () => createClient<SsoPaths>({ baseUrl: httpsOrigin(origins.sso), fetch: request })
+  const focus = () =>
+    createClient<FocusPaths>({ baseUrl: httpsOrigin(origins.focus), fetch: request })
+  function parse<T>(result: { data?: unknown; response: Response }, schema: z.ZodType<T>) {
+    if (result.response.status === 401) return null
+    if (!result.response.ok) throw new Error('Сервис недоступен.')
+    return schema.parse(result.data)
+  }
+
+  return {
+    async signIn(credentials) {
+      return parse(await sso().POST('/sessions', { body: credentials }), tokenPair)
+    },
+    async refresh(refreshToken) {
+      return parse(
+        await sso().POST('/sessions/refresh', { body: { refresh_token: refreshToken } }),
+        tokenPair,
+      )
+    },
+    async account(accessToken) {
+      return parse(
+        await focus().GET('/account', { headers: { Authorization: 'Bearer ' + accessToken } }),
+        account,
+      )
+    },
+    async revoke(refreshToken) {
+      const { response } = await sso().POST('/sessions/logout', {
+        body: { refresh_token: refreshToken },
+      })
+      if (response.status !== 204) throw new Error('Сервис не подтвердил выход.')
+    },
+  }
+}

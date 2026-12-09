@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url'
 
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 
-import { createDesktopSession } from './account-session'
-import { createDemoTaskStore } from './demo-task-store'
+import { createDesktopSession } from './modules/account'
+import { createDemoTaskStore } from './modules/tasks'
 import { z } from 'zod'
 import {
   currentAccountChannel,
@@ -18,7 +18,7 @@ import {
   flushRevocationsChannel,
   readinessChannel,
 } from '../ipc'
-import { readServiceReadiness } from './service-readiness'
+import { readServiceReadiness } from './modules/service-health'
 
 const origins = {
   sso: process.env.STEADY_SSO_ORIGIN ?? 'http://127.0.0.1:8001',

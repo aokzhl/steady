@@ -38,6 +38,7 @@ export async function startSessionFixture(directory) {
   const logoutAttempts = []
   const revoked = []
   let canRevoke = false
+  let canSignIn = true
   let canRefresh = true
 
   function issue(account) {
@@ -64,6 +65,7 @@ export async function startSessionFixture(directory) {
       for await (const chunk of req) input += chunk
       const body = JSON.parse(input)
       if (req.url === '/sso/sessions') {
+        if (!canSignIn) return json(503, {})
         const owner = accounts.find((account) => account.email === body.email)
         return owner && body.password === password ? json(200, issue(owner)) : json(401, {})
       }
@@ -105,6 +107,9 @@ export async function startSessionFixture(directory) {
     },
     acceptRevocations(accept) {
       canRevoke = accept
+    },
+    acceptSignIn(accept) {
+      canSignIn = accept
     },
     acceptRefresh(accept) {
       canRefresh = accept
