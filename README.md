@@ -115,31 +115,34 @@ Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_O
 ```sh
 # Собрать iOS .app для симулятора
 mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
-  --device generic --output /tmp/steady-ios-release
+  --device generic --no-bundler --output test-results/release/ios-local
 
 # Собрать и установить Android Release. APK сохраняется в android/app/build/outputs/apk/release/.
-mise exec -- pnpm --dir frontend/apps/mobile android --variant release
+mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
 ```
 
-На эмуляторе Android 17 можно проверить Release с локальными сервисами Compose. После того как Expo сгенерировал папку `frontend/apps/mobile/android`, настройте перенаправление портов и соберите APK с адресами `127.0.0.1`.
+На эмуляторе Android 17 можно проверить Release с локальными сервисами Compose. После того как Expo сгенерировал папку `frontend/apps/mobile/android`, настройте перенаправление портов и соберите APK с адресами `127.0.0.1`. `--rerun` обновляет JS-бандл при смене адресов API. В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
 
 ```sh
 mise exec -- adb -s emulator-5554 reverse tcp:8001 tcp:8001
 mise exec -- adb -s emulator-5554 reverse tcp:8002 tcp:8002
 EXPO_PUBLIC_STEADY_SSO_ORIGIN=http://127.0.0.1:8001 \
   EXPO_PUBLIC_STEADY_FOCUS_ORIGIN=http://127.0.0.1:8002 \
-  mise exec -- bash -c 'cd frontend/apps/mobile/android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a'
+  mise exec -- bash -c 'cd frontend/apps/mobile/android && ./gradlew \
+    :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease \
+    -PreactNativeArchitectures=arm64-v8a'
 ```
 
-Установите Maestro 2.13.0 и запустите симулятор или эмулятор. Подставьте его идентификатор из `xcrun simctl list devices booted` или `adb devices`.
+Установите Maestro 2.13.0, остановите Metro и запустите симулятор или эмулятор. Если Metro использовал порт, отличный от `8081`, передайте его через `STEADY_MOBILE_METRO_PORT`, чтобы скрипт мог проверить, что сервер остановлен. Подставьте идентификатор устройства из `xcrun simctl list devices booted` или `adb devices`.
 
 ```sh
-mise run mobile:smoke:release ios 'UUID_СИМУЛЯТОРА' /tmp/steady-ios-release/Steady.app
+mise run mobile:smoke:release ios 'UUID_СИМУЛЯТОРА' \
+  frontend/apps/mobile/test-results/release/ios-local/Steady.app
 mise run mobile:smoke:release android emulator-5554 \
   frontend/apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Проверка устанавливает указанный пакет со встроенным JS, запускает приложение напрямую и ждёт статусы «Доступен» у обоих сервисов. Используйте отдельный тестовый симулятор или эмулятор для сборок с одним идентификатором приложения. JUnit-отчёт, скриншот и материалы Maestro сохраняются в `frontend/apps/mobile/test-results/release/`.
+Проверка устанавливает указанный пакет со встроенным JS, запускает приложение напрямую и ждёт статусы «Доступен» у обоих сервисов. Используйте отдельное тестовое устройство для сборок с одним идентификатором приложения и запускайте на нём один smoke за раз. Путь к проверенной сборке, JUnit-отчёт, материалы Maestro и скриншот при успешном захвате сохраняются в `frontend/apps/mobile/test-results/release/`.
 
 ## Интерактивный макет
 

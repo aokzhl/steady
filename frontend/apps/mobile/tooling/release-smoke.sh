@@ -25,7 +25,8 @@ case "$platform" in
     ;;
   android)
     if [[ "$artifact" != *.apk || ! -f "$artifact" ]] ||
-      ! unzip -Z1 "$artifact" | grep -Fx 'assets/index.android.bundle' >/dev/null; then
+      ! bundle_bytes=$(unzip -p "$artifact" 'assets/index.android.bundle' | wc -c) ||
+      [[ "$bundle_bytes" -eq 0 ]]; then
       echo "Expected an Android APK with an embedded index.android.bundle: $artifact" >&2
       exit 2
     fi
@@ -37,10 +38,18 @@ if ! command -v maestro >/dev/null; then
   exit 2
 fi
 
+metro_port=${STEADY_MOBILE_METRO_PORT:-8081}
+metro_status=$(curl --silent --fail --noproxy '*' --max-time 2 "http://127.0.0.1:$metro_port/status" || true)
+if [[ "$metro_status" == 'packager-status:running' ]]; then
+  echo "Stop Metro on port $metro_port before running the release smoke test." >&2
+  exit 2
+fi
+
 tooling_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 output_root=${STEADY_MOBILE_SMOKE_OUTPUT:-"$tooling_dir/../test-results/release"}
 mkdir -p "$output_root"
 output=$(mktemp -d "$output_root/$platform.XXXXXX")
+printf '%s\n' "$artifact" > "$output/artifact-path.txt"
 printf 'Build: %s\nTest results: %s\n' "$artifact" "$output"
 
 if [[ "$platform" == ios ]]; then
