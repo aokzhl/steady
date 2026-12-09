@@ -1,1 +1,1 @@
-export { Badge } from './badge'
+export { Badge } from '@steady/ui-dom/badge'
