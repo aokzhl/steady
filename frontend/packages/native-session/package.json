@@ -1,0 +1,9 @@
+{
+  "name": "@steady/native-session",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "scripts": {
+    "test": "node --experimental-strip-types --test session.test.ts"
+  }
+}
