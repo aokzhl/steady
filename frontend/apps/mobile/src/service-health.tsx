@@ -1,3 +1,4 @@
+import type { PropsWithChildren } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 
@@ -24,7 +25,7 @@ function ServiceRow({ service }: { service: Service }) {
   )
 }
 
-export function ServiceHealth() {
+export function ServiceHealth({ children }: PropsWithChildren) {
   return (
     <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
       <Text accessibilityRole="header" style={styles.heading}>
@@ -32,6 +33,7 @@ export function ServiceHealth() {
       </Text>
       <ServiceRow service="sso" />
       <ServiceRow service="focus" />
+      {children}
     </ScrollView>
   )
 }

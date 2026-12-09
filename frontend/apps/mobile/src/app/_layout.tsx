@@ -8,6 +8,7 @@ export default function AppLayout() {
     <QueryClientProvider client={queryClient}>
       <Stack>
         <Stack.Screen name="index" options={{ title: 'Steady' }} />
+        <Stack.Screen name="catalog" options={{ title: 'Компоненты' }} />
       </Stack>
     </QueryClientProvider>
   )
