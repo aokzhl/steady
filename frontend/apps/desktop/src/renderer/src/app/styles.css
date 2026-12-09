@@ -1,1 +1,8 @@
 @import '@steady/ui-dom/theme.css';
+
+@media (width < 1080px) {
+  .today-window:has([data-inspector]) > nav,
+  .today-window:has([data-inspector]) [data-task-list] {
+    display: none;
+  }
+}

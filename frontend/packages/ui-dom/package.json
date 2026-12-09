@@ -8,7 +8,8 @@
     "./input": "./input.tsx",
     "./dialog": "./dialog.tsx",
     "./theme.css": "./theme.css",
-    "./utils": "./utils.ts"
+    "./utils": "./utils.ts",
+    "./checkbox": "./checkbox.tsx"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.3.4",
