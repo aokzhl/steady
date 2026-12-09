@@ -5,7 +5,7 @@ import { Action } from './action'
 import { useColors } from './theme'
 
 export function formatTime(date: Date) {
-  return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
 export function TimeField({ value, onChange }: { value: Date; onChange: (time: Date) => void }) {
@@ -16,7 +16,7 @@ export function TimeField({ value, onChange }: { value: Date; onChange: (time: D
       <Action
         label={'Выбрать время · ' + formatTime(value)}
         variant="outlined"
-        onPress={() => setOpen(!open)}
+        onPress={() => setOpen((visible) => !visible)}
       />
       {open && (
         <DateTimePicker
@@ -25,7 +25,6 @@ export function TimeField({ value, onChange }: { value: Date; onChange: (time: D
           mode="time"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           presentation="dialog"
-          is24Hour
           accentColor={colors.primary}
           onDismiss={() => setOpen(false)}
           onValueChange={(_, time) => {

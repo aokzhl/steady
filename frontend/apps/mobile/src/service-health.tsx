@@ -1,22 +1,35 @@
 import type { PropsWithChildren } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 
 import { serviceReadinessOptions, type Service } from './service-readiness'
+
+import { Screen } from './ui/screen'
+import { useColors } from './ui/theme'
 
 const names = { sso: 'sso', focus: 'Focus' }
 const labels = { checking: 'Проверяем…', ready: 'Доступен', unavailable: 'Недоступен' }
 
 function ServiceRow({ service }: { service: Service }) {
+  const colors = useColors()
   const { data, isError } = useQuery(serviceReadinessOptions(service))
   const status = isError ? 'unavailable' : (data ?? 'checking')
 
   return (
-    <View style={styles.row}>
-      <Text style={styles.name}>{names[service]}</Text>
+    <View style={[styles.row, { backgroundColor: colors.card }]}>
+      <Text style={[styles.name, { color: colors.foreground }]}>{names[service]}</Text>
       <Text
         accessibilityLiveRegion="polite"
-        style={[styles.status, styles[status]]}
+        style={[
+          styles.status,
+          {
+            color: {
+              checking: colors['muted-foreground'],
+              ready: colors['status-rest'],
+              unavailable: colors.destructive,
+            }[status],
+          },
+        ]}
         testID={`${service}-status`}
       >
         {labels[status]}
@@ -27,33 +40,24 @@ function ServiceRow({ service }: { service: Service }) {
 
 export function ServiceHealth({ children }: PropsWithChildren) {
   return (
-    <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
-      <Text accessibilityRole="header" style={styles.heading}>
-        Сервисы Steady
-      </Text>
+    <Screen title="Сервисы Steady">
       <ServiceRow service="sso" />
       <ServiceRow service="focus" />
       {children}
-    </ScrollView>
+    </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, gap: 12 },
-  heading: { color: '#18181b', fontSize: 24, fontWeight: '700', marginBottom: 8 },
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#ffffff',
     borderRadius: 12,
     padding: 16,
   },
-  name: { color: '#18181b', fontSize: 16, fontWeight: '600' },
+  name: { fontSize: 16, fontWeight: '600' },
   status: { fontWeight: '600' },
-  checking: { color: '#52525b' },
-  ready: { color: '#166534' },
-  unavailable: { color: '#b91c1c' },
 })

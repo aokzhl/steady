@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Modal, Text, TextInput } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Text } from 'react-native'
+import { Controller, useForm } from 'react-hook-form'
 import { Action } from '../ui/action'
+import { FormSheet } from '../ui/form-sheet'
 import { Screen } from '../ui/screen'
+import { TextField } from '../ui/text-field'
 import { TimeField } from '../ui/time-field'
-import { spacing, useColors } from '../ui/theme'
+import { useColors } from '../ui/theme'
 
 export default function Catalog() {
   const colors = useColors()
@@ -14,60 +16,43 @@ export default function Catalog() {
     return today
   })
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
   const [saved, setSaved] = useState('')
-  const [invalid, setInvalid] = useState(false)
+  const form = useForm({ defaultValues: { name: '' } })
   return (
     <Screen title="Каталог компонентов">
       <Action
         label="Открыть диалог"
         onPress={() => {
-          setName(saved)
-          setInvalid(false)
+          form.reset({ name: saved })
           setOpen(true)
         }}
       />
-      {saved && <Text style={{ color: colors.foreground }}>{saved}</Text>}
+      {saved ? <Text style={{ color: colors.foreground }}>{saved}</Text> : null}
       <TimeField value={time} onChange={setTime} />
-      <Modal visible={open} presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-          <Screen title="Пример формы">
-            <Text style={{ color: colors.foreground }}>Название</Text>
-            <TextInput
-              accessibilityLabel="Название"
-              value={name}
-              onChangeText={(text) => {
-                setName(text)
-                setInvalid(false)
-              }}
-              style={{
-                color: colors.foreground,
-                borderColor: invalid ? colors.destructive : colors['muted-foreground'],
-                borderWidth: 1,
-                borderRadius: spacing['space-2'],
-                padding: spacing['space-3'],
-              }}
+      <FormSheet title="Пример формы" visible={open} onClose={() => setOpen(false)}>
+        <Controller
+          control={form.control}
+          name="name"
+          rules={{ validate: (name) => name.trim().length > 0 || 'Введите название' }}
+          render={({ field, fieldState }) => (
+            <TextField
+              label="Название"
+              value={field.value}
+              onChangeText={field.onChange}
+              onBlur={field.onBlur}
+              error={fieldState.error?.message}
             />
-            {invalid && (
-              <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-                Введите название
-              </Text>
-            )}
-            <Action
-              label="Сохранить"
-              onPress={() => {
-                if (!name.trim()) {
-                  setInvalid(true)
-                  return
-                }
-                setSaved(name.trim())
-                setOpen(false)
-              }}
-            />
-            <Action label="Отмена" variant="text" onPress={() => setOpen(false)} />
-          </Screen>
-        </SafeAreaView>
-      </Modal>
+          )}
+        />
+        <Action
+          label="Сохранить"
+          onPress={form.handleSubmit(({ name }) => {
+            setSaved(name.trim())
+            setOpen(false)
+          })}
+        />
+        <Action label="Отмена" variant="text" onPress={() => setOpen(false)} />
+      </FormSheet>
     </Screen>
   )
 }
