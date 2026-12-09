@@ -121,7 +121,7 @@ mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
 mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
 ```
 
-При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Перенаправление через `adb reverse` нужно для тестирования локальных сервисов Compose по `127.0.0.1`. В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
+При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Для тестирования локальных сервисов Compose по HTTP на `127.0.0.1` используйте `adb reverse` и эмулятор Android 17 (API 37). В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
 
 ```sh
 mise exec -- adb -s emulator-5554 reverse tcp:8001 tcp:8001
