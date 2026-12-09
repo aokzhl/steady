@@ -1,1 +1,52 @@
 @import '@steady/ui-dom/theme.css';
+
+.today-nav {
+  width: 3.5rem;
+  border-right-width: 1px;
+  padding-block: var(--space-5);
+}
+.today-inspector {
+  width: 20rem;
+  border-left-width: 1px;
+}
+.today-lists-trigger,
+.inspector-back {
+  display: none;
+}
+
+@media (width < 1080px) {
+  .today-inspector {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    width: auto;
+  }
+  .inspector-back {
+    display: inline-flex;
+  }
+  .today-window:has([data-inspector]) > nav,
+  .today-window:has([data-inspector]) > aside,
+  .today-window:has([data-inspector]) [data-task-list] {
+    display: none;
+  }
+}
+
+@media (width <= 780px) {
+  .today-window {
+    flex-direction: column;
+  }
+  .today-nav {
+    order: 1;
+    align-items: center;
+    width: auto;
+    border-right: 0;
+    border-top-width: 1px;
+    padding-block: var(--space-2);
+  }
+  .today-lists {
+    display: none;
+  }
+  .today-lists-trigger {
+    display: inline-flex;
+  }
+}

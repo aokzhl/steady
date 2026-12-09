@@ -7,6 +7,8 @@ import {
 
 import { StatusPage } from '@/pages/status-page'
 
+import { TodayPage } from '@/pages/today-page'
+
 const rootRoute = createRootRoute()
 const statusRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -14,8 +16,14 @@ const statusRoute = createRoute({
   component: StatusPage,
 })
 
+const todayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/today',
+  component: TodayPage,
+})
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([statusRoute]),
+  routeTree: rootRoute.addChildren([statusRoute, todayRoute]),
   history: createMemoryHistory({ initialEntries: ['/'] }),
 })
 
