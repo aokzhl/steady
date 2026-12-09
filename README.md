@@ -93,7 +93,13 @@ mise run mobile:ios      # или mise run mobile:android
 
 Мобильный workspace использует React 19.3.0 из матрицы совместимости Expo SDK 58.
 
-Для локальной проверки установите Maestro 2.13.0 и JDK 17, запустите Compose и убедитесь, что порт 8081 свободен. UUID симулятора можно получить командой `xcrun simctl list devices booted`, серийный номер эмулятора — `adb devices`.
+Для локальной проверки установите Maestro 2.13.0 и JDK 17 и запустите Compose. Если dev-сборка уже открыта на эмуляторе и подключена к Metro, запустите сценарий из корня репозитория. Он проверит текущий экран без пересборки APK.
+
+```sh
+mise exec -- maestro --device emulator-5554 test frontend/apps/mobile/tooling/readiness.yaml
+```
+
+Для полного прогона освободите порт `8081`. Скрипт сам запустит Metro, соберёт dev-клиент и откроет Steady. UUID симулятора можно получить командой `xcrun simctl list devices booted`, серийный номер эмулятора — `adb devices`.
 
 ```sh
 mise run mobile:smoke ios <UUID>
@@ -101,6 +107,39 @@ mise run mobile:smoke android emulator-5554
 ```
 
 Нативная проверка выполняется локально с Compose. GitHub Actions выполняет тесты и собирает JS-бандлы обеих платформ.
+
+### Проверка готовой мобильной сборки
+
+Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` во время сборки. Для тестового устройства можно указать доступные ему HTTPS-адреса sso и Focus. Запускайте команды из корня репозитория.
+
+```sh
+# Собрать iOS .app для симулятора
+mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
+  --device generic --output /tmp/steady-ios-release
+
+# Собрать и установить Android Release. APK сохраняется в android/app/build/outputs/apk/release/.
+mise exec -- pnpm --dir frontend/apps/mobile android --variant release
+```
+
+На эмуляторе Android 17 можно проверить Release с локальными сервисами Compose. После того как Expo сгенерировал папку `frontend/apps/mobile/android`, настройте перенаправление портов и соберите APK с адресами `127.0.0.1`.
+
+```sh
+mise exec -- adb -s emulator-5554 reverse tcp:8001 tcp:8001
+mise exec -- adb -s emulator-5554 reverse tcp:8002 tcp:8002
+EXPO_PUBLIC_STEADY_SSO_ORIGIN=http://127.0.0.1:8001 \
+  EXPO_PUBLIC_STEADY_FOCUS_ORIGIN=http://127.0.0.1:8002 \
+  mise exec -- bash -c 'cd frontend/apps/mobile/android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a'
+```
+
+Установите Maestro 2.13.0 и запустите симулятор или эмулятор. Подставьте его идентификатор из `xcrun simctl list devices booted` или `adb devices`.
+
+```sh
+mise run mobile:smoke:release ios 'UUID_СИМУЛЯТОРА' /tmp/steady-ios-release/Steady.app
+mise run mobile:smoke:release android emulator-5554 \
+  frontend/apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+```
+
+Проверка устанавливает указанный пакет со встроенным JS, запускает приложение напрямую и ждёт статусы «Доступен» у обоих сервисов. Используйте отдельный тестовый симулятор или эмулятор для сборок с одним идентификатором приложения. JUnit-отчёт, скриншот и материалы Maestro сохраняются в `frontend/apps/mobile/test-results/release/`.
 
 ## Интерактивный макет
 

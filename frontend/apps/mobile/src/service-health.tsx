@@ -28,7 +28,7 @@ export function ServiceHealth() {
   return (
     <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
       <Text accessibilityRole="header" style={styles.heading}>
-        Сервисы Steady
+        Сервисы Steady фывфыв фвфывыф 6666 fff
       </Text>
       <ServiceRow service="sso" />
       <ServiceRow service="focus" />
