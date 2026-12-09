@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
+import { AccountMenu } from '@/modules/account'
 import { TodayTasks } from '@/modules/tasks'
 
 export function TodayPage() {
@@ -38,7 +39,7 @@ export function TodayPage() {
           Сегодня
         </div>
       </aside>
-      <TodayTasks />
+      <TodayTasks accountMenu={<AccountMenu />} />
     </div>
   )
 }

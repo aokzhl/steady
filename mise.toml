@@ -98,7 +98,7 @@ run = "pnpm dev"
 [tasks."desktop:check"]
 description = "Проверить процессы Electron и границы renderer"
 dir = "frontend/apps/desktop"
-run = ["pnpm typecheck", "pnpm lint:renderer", "pnpm test"]
+run = ["pnpm check:api", "pnpm typecheck", "pnpm lint:renderer", "pnpm test"]
 
 [tasks."desktop:package"]
 description = "Собрать Steady.app на macOS"
@@ -109,6 +109,11 @@ run = "pnpm package"
 description = "Проверить готовность sso и Focus из собранного Steady.app"
 dir = "frontend/apps/desktop"
 run = "pnpm smoke"
+
+[tasks."desktop:auth-smoke"]
+description = "Проверить вход через HTTPS и восстановление аккаунта в Steady.app"
+dir = "frontend/apps/desktop"
+run = "node tooling/auth-smoke.mjs"
 
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"

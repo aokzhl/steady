@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs'
+import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 
-import { readinessChannel } from '../ipc'
+import { AccountSession } from './account-session'
+import { z } from 'zod'
+import { currentAccountChannel, signInChannel, readinessChannel } from '../ipc'
 import { readServiceReadiness } from './service-readiness'
 
 const origins = {
@@ -56,18 +60,40 @@ function startWindow() {
   })
 }
 
+function assertTrustedSender(event: IpcMainInvokeEvent) {
+  const frame = event.senderFrame
+  if (
+    !frame ||
+    event.sender !== mainWindow?.webContents ||
+    frame !== mainWindow.webContents.mainFrame ||
+    frame.origin !== rendererOrigin ||
+    frame.url !== rendererUrl
+  ) {
+    throw new Error('Unrecognized request sender')
+  }
+}
+
 void app.whenReady().then(() => {
+  const caFile = process.env.STEADY_API_CA_FILE
+  if (caFile)
+    setDefaultCACertificates([...getCACertificates('default'), readFileSync(caFile, 'utf8')])
+  const account = new AccountSession(origins)
+  const credentials = z.object({
+    email: z.string().min(1).max(320),
+    password: z.string().min(1).max(1024),
+  })
+  ipcMain.handle(currentAccountChannel, (event) => {
+    assertTrustedSender(event)
+    return account.current()
+  })
+  ipcMain.handle(signInChannel, (event, input: unknown) => {
+    assertTrustedSender(event)
+    const parsed = credentials.safeParse(input)
+    if (!parsed.success) throw new Error('Проверьте email и пароль.')
+    return account.signIn(parsed.data)
+  })
   ipcMain.handle(readinessChannel, (event, service: unknown) => {
-    const frame = event.senderFrame
-    if (
-      !frame ||
-      event.sender !== mainWindow?.webContents ||
-      frame !== mainWindow.webContents.mainFrame ||
-      frame.origin !== rendererOrigin ||
-      frame.url !== rendererUrl
-    ) {
-      throw new Error('Unrecognized readiness request sender')
-    }
+    assertTrustedSender(event)
     if (service !== 'sso' && service !== 'focus') {
       throw new Error('Unrecognized service')
     }

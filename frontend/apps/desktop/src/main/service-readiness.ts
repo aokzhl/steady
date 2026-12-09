@@ -9,7 +9,7 @@ export async function readServiceReadiness(
   origins: Readonly<Record<ServiceId, string>>,
 ): Promise<ServiceStatus> {
   try {
-    const url = new URL('/health/ready', origins[service])
+    const url = new URL('health/ready', origins[service].replace(/\/?$/, '/'))
     const response = await fetch(url, {
       signal: AbortSignal.timeout(4_000),
       redirect: 'error',

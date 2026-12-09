@@ -12,7 +12,9 @@
     "lint:renderer": "oxlint --config oxlint.renderer.config.mjs src/renderer/src",
     "test": "vitest run",
     "package": "electron-vite build && electron-builder --mac --dir",
-    "smoke": "node tooling/smoke.mjs"
+    "smoke": "node tooling/smoke.mjs",
+    "generate:api": "openapi-typescript ../../../contracts/sso.openapi.json -o src/main/generated/sso.d.ts && openapi-typescript ../../../contracts/focus.openapi.json -o src/main/generated/focus.d.ts",
+    "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o src/main/generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o src/main/generated/focus.d.ts --check"
   },
   "devDependencies": {
     "@o-feod/oxlint-structure-plugin": "0.1.7",
@@ -27,6 +29,8 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "openapi-fetch": "0.17.0",
+    "openapi-typescript": "7.13.0",
     "oxlint": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

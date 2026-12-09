@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useDemoTask } from '../model/demo-task'
 import { Badge } from '@/shared/ui/badge'
@@ -59,7 +59,7 @@ function TimeInspector({
   )
 }
 
-export function TodayTasks() {
+export function TodayTasks({ accountMenu }: { accountMenu: ReactNode }) {
   const { time, completed, setTime, setCompleted } = useDemoTask()
   const [inspecting, setInspecting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -78,7 +78,10 @@ export function TodayTasks() {
   return (
     <div className="flex min-w-0 flex-1">
       <main data-task-list="" className="min-w-0 flex-1 bg-workspace px-6 py-8">
-        <h1 className="mb-7 text-screen font-semibold tracking-tight">Сегодня</h1>
+        <header className="mb-7 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-screen font-semibold tracking-tight">Сегодня</h1>
+          {accountMenu}
+        </header>
         <section aria-label="Задачи на сегодня" className="rounded-xl border bg-card">
           <div className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2">
             <Checkbox
