@@ -11,10 +11,12 @@ const title = 'Подготовить план на день'
 
 function TimeInspector({
   time,
+  completed,
   onSave,
   onClose,
 }: {
   time: string
+  completed: boolean
   onSave: (value: string) => void
   onClose: () => void
 }) {
@@ -37,7 +39,10 @@ function TimeInspector({
       <Button className="inspector-back mb-4" variant="ghost" type="button" onClick={onClose}>
         ← Назад
       </Button>
-      <h2 className="mb-6 text-heading font-semibold">{title}</h2>
+      <h2 className="text-heading font-semibold">{title}</h2>
+      <p className="mt-1 mb-6 text-sm text-muted-foreground">
+        {completed ? 'Выполнено' : 'Запланировано'}
+      </p>
       <form className="grid gap-3" onSubmit={handleSubmit(({ time }) => onSave(time))}>
         <label htmlFor="planned-time" className="text-sm text-muted-foreground">
           Плановое время
@@ -126,6 +131,7 @@ export function TodayTasks() {
       {inspecting && (
         <TimeInspector
           time={time}
+          completed={completed}
           onSave={(value) => {
             setTime(value)
             closeInspector()
