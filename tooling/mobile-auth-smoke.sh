@@ -37,7 +37,9 @@ rm -rf "$output/build"
 app="$output/Steady.app"
 test -s "$app/main.jsbundle"
 xcrun simctl install "$device" "$app"
-maestro --device "$device" test --format junit --output "$output/junit.xml" \
+PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
+  "$mobile/tooling/check-server-sessions.py" \
+  maestro --device "$device" test --format junit --output "$output/junit.xml" \
   --test-output-dir "$output/maestro" \
   -e "STEADY_TEST_EMAIL=$STEADY_TEST_EMAIL" -e "STEADY_TEST_EMAIL_B=$STEADY_TEST_EMAIL_B" \
   -e "STEADY_TEST_PASSWORD=$STEADY_TEST_PASSWORD" -e "STEADY_TEST_PASSWORD_B=$STEADY_TEST_PASSWORD_B" \
