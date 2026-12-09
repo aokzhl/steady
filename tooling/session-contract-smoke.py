@@ -32,7 +32,68 @@ def call(client, method, url, *, body=None, headers=None, status=200):
         return response.read(), response.headers
 
 
+def native_refresh(client, token, *, status=200):
+    body, _ = call(
+        client,
+        "POST",
+        sso + "/sessions/refresh",
+        body={"refresh_token": token},
+        status=status,
+    )
+    return json.loads(body)
+
+
+def native_logout(client, token, *, headers=None):
+    body, headers = call(
+        client,
+        "POST",
+        sso + "/sessions/logout",
+        body={"refresh_token": token},
+        headers=headers,
+        status=204,
+    )
+    assert body == b""
+    assert headers["Cache-Control"] == "no-store"
+    assert "Set-Cookie" not in headers
+
+
+def check_native_logout():
+    client = build_opener()
+    phone = json.loads(call(client, "POST", sso + "/sessions", body=login)[0])
+    mac = json.loads(call(client, "POST", sso + "/sessions", body=login)[0])
+    cookie = {"Cookie": "__Secure-steady_refresh=" + mac["refresh_token"]}
+    call(client, "POST", sso + "/sessions/logout", headers=cookie, status=422)
+    native_logout(client, phone["refresh_token"], headers=cookie)
+    native_logout(client, phone["refresh_token"])
+    native_refresh(client, phone["refresh_token"], status=401)
+    for session in (phone, mac):
+        body, _ = call(
+            client,
+            "GET",
+            focus + "/account",
+            headers={"Authorization": "Bearer " + session["access_token"]},
+        )
+        assert json.loads(body)["id"] == expected_id
+    native_refresh(client, mac["refresh_token"])
+
+
+def check_deferred_logout():
+    client = build_opener()
+    phone = json.loads(call(client, "POST", sso + "/sessions", body=login)[0])
+
+    saved = phone["refresh_token"]
+    rotated = native_refresh(client, saved)
+    latest = native_refresh(client, rotated["refresh_token"])
+    new_login = json.loads(call(client, "POST", sso + "/sessions", body=login)[0])
+    native_logout(client, saved)
+    native_logout(client, saved)
+    native_refresh(client, latest["refresh_token"], status=401)
+    native_refresh(client, new_login["refresh_token"])
+
+
 def run():
+    check_native_logout()
+    check_deferred_logout()
     native = build_opener()
     jar = CookieJar()
     web = build_opener(HTTPCookieProcessor(jar))
@@ -53,6 +114,7 @@ def run():
         assert cookie.get_nonstandard_attr("SameSite").lower() == "strict"
     cookie_name = "__Secure-steady_refresh"
     first_web = cookies[cookie_name].value
+    native_logout(native, first_web)
     assert cookies[cookie_name].path == "/web/sessions"
     assert cookies["__Host-steady_access"].path == "/"
     assert json.loads(call(web, "GET", focus + "/account")[0])["id"] == expected_id
@@ -85,6 +147,8 @@ def run():
     assert (
         next(cookie.value for cookie in jar if cookie.name == cookie_name) != first_web
     )
+    native_logout(native, first_web)
+    call(web, "POST", sso + "/web/sessions/refresh", headers=web_origin, status=204)
     assert json.loads(call(web, "GET", focus + "/account")[0])["id"] == expected_id
     call(
         native,

@@ -217,3 +217,39 @@ def rotate_session(value: str, request: Request, transport: Transport) -> Tokens
 def native_refresh(form: NativeRefresh, request: Request, response: Response) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
     return rotate_session(form.refresh_token.get_secret_value(), request, "native")
+
+
+@router.post(
+    "/sessions/logout",
+    operation_id="logoutNativeSession",
+    status_code=204,
+    response_class=Response,
+    responses={
+        204: {
+            "description": "The presented token cannot renew a native session.",
+            "headers": {
+                "Cache-Control": {"required": True, "schema": {"const": "no-store"}}
+            },
+        },
+        422: {"model": ErrorDetail},
+    },
+)
+def native_logout(form: NativeRefresh, request: Request) -> Response:
+    """Revoke one native session using its current or any previously spent refresh token."""
+    value = form.refresh_token.get_secret_value()
+    if value.isascii():
+        presented = digest(value)
+        revoke = delete(DeviceSession).where(DeviceSession.transport == "native")
+        engine: Engine = request.app.state.database
+        with engine.begin() as connection:
+            current = connection.execute(
+                revoke.where(DeviceSession.refresh_digest == presented)
+            )
+            if current.rowcount == 0:
+                # A concurrent rotation may have committed while DELETE waited.
+                # Read spent tokens in a new READ COMMITTED statement snapshot.
+                spent = select(SpentRefreshToken.session_id).where(
+                    SpentRefreshToken.digest == presented
+                )
+                connection.execute(revoke.where(DeviceSession.id.in_(spent)))
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})

@@ -299,6 +299,46 @@
         "summary": "Sign In"
       }
     },
+    "/sessions/logout": {
+      "post": {
+        "description": "Revoke one native session using its current or any previously spent refresh token.",
+        "operationId": "logoutNativeSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeRefresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The presented token cannot renew a native session.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Native Logout"
+      }
+    },
     "/sessions/refresh": {
       "post": {
         "operationId": "refreshNativeSession",
