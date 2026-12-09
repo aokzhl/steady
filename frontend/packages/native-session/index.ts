@@ -15,6 +15,11 @@ export type SessionApi = {
   revoke(refreshToken: string): Promise<void>
 }
 
+function confirmedAccount(account: Account | null) {
+  if (!account) throw new Error('Focus пока не подтвердил аккаунт. Повторите попытку.')
+  return account
+}
+
 export function createNativeSession({ vault, api }: { vault: SessionVault; api: SessionApi }) {
   let saved: SessionState | undefined
   let writing: Promise<unknown> = Promise.resolve()
@@ -109,11 +114,7 @@ export function createNativeSession({ vault, api }: { vault: SessionVault; api: 
     const replacement = await renew(tokens)
     if (!replacement || generation !== owner) return null
     const result = await api.account(replacement.access_token)
-    return withVault(() => {
-      if (owner !== generation) return null
-      if (!result) throw new Error('Focus пока не подтвердил аккаунт. Повторите попытку.')
-      return result
-    })
+    return withVault(() => (owner === generation ? confirmedAccount(result) : null))
   }
 
   async function signIn(credentials: Credentials) {
@@ -134,7 +135,7 @@ export function createNativeSession({ vault, api }: { vault: SessionVault; api: 
       })
       retryRevocations()
     }
-    return attempt === signInAttempt ? account : null
+    return attempt === signInAttempt ? confirmedAccount(account) : null
   }
 
   return { getAccount, signIn, signOut, flushRevocations }

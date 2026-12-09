@@ -43,6 +43,63 @@ test('a guest can retry sign-in and reopen the same account with the saved token
   assert.deepEqual(await createNativeSession({ api, vault }).getAccount(), alice)
 })
 
+test('a Focus 401 after sign-in reports a retryable error and retires only the unconfirmed session', async () => {
+  const vault = memoryVault(bobTokens)
+  const acknowledged = Promise.withResolvers<void>()
+  const revoked: string[] = []
+  const session = createNativeSession({
+    vault,
+    api: {
+      ...api,
+      async account(token) {
+        return token === bobTokens.access_token ? bob : null
+      },
+      async revoke(token) {
+        revoked.push(token)
+        await acknowledged.promise
+      },
+    },
+  })
+  await assert.rejects(session.signIn({ email: alice.email, password }), {
+    name: 'Error',
+    message: 'Focus пока не подтвердил аккаунт. Повторите попытку.',
+  })
+  assert.deepEqual(await vault.read(), { tokens: bobTokens, pendingRevocations: ['refresh-1'] })
+  assert.deepEqual(await session.getAccount(), bob)
+  acknowledged.resolve()
+  await session.flushRevocations()
+  assert.deepEqual(revoked, ['refresh-1'])
+  assert.deepEqual(await vault.read(), { tokens: bobTokens, pendingRevocations: [] })
+})
+
+test('a Focus 401 arriving after sign-in is cancelled returns null and retires the issued pair', async () => {
+  const vault = memoryVault()
+  const checking = Promise.withResolvers<void>()
+  const denial = Promise.withResolvers<null>()
+  const revoked: string[] = []
+  const session = createNativeSession({
+    vault,
+    api: {
+      ...api,
+      async account() {
+        checking.resolve()
+        return denial.promise
+      },
+      async revoke(token) {
+        revoked.push(token)
+      },
+    },
+  })
+  const login = session.signIn({ email: alice.email, password })
+  await checking.promise
+  await session.signOut()
+  denial.resolve(null)
+  assert.equal(await login, null)
+  await session.flushRevocations()
+  assert.deepEqual(revoked, ['refresh-1'])
+  assert.deepEqual(await vault.read(), { tokens: null, pendingRevocations: [] })
+})
+
 test('parallel reads share one exchange, including a late 401 after the replacement is stored', async () => {
   const vault = memoryVault(original)
   const second = { access_token: 'access-2', refresh_token: 'refresh-2' }
