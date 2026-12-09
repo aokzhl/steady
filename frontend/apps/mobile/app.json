@@ -2,6 +2,7 @@
   "expo": {
     "name": "Steady",
     "slug": "steady-mobile",
+    "userInterfaceStyle": "automatic",
     "scheme": "steady",
     "version": "0.1.0",
     "platforms": ["ios", "android"],
