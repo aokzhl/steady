@@ -1,63 +1,52 @@
-@import 'tailwindcss';
+@import '@steady/ui-dom/theme.css';
 
-@custom-variant dark (&:where(.dark, .dark *));
-
-:root {
-  color-scheme: dark;
-  --background: #191a1e;
-  --foreground: #f2f2f4;
-  --card: #202126;
-  --card-foreground: var(--foreground);
-  --popover: #24252b;
-  --popover-foreground: var(--foreground);
-  --primary: #b8c6ff;
-  --primary-foreground: #181d35;
-  --secondary: #282a32;
-  --secondary-foreground: #ecedf3;
-  --muted: #25272d;
-  --muted-foreground: #a5a7b2;
-  --accent: #2e3141;
-  --accent-foreground: #f0f1ff;
-  --destructive: #ee8a8f;
-  --destructive-foreground: #35131e;
-  --border: #ffffff19;
-  --input: #ffffff1b;
-  --ring: #9caef5;
-  --radius: 0.625rem;
+.today-nav {
+  width: 3.5rem;
+  border-right-width: 1px;
+  padding-block: var(--space-5);
+}
+.today-inspector {
+  width: 20rem;
+  border-left-width: 1px;
+}
+.today-lists-trigger,
+.inspector-back {
+  display: none;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-}
-
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
+@media (width < 1080px) {
+  .today-inspector {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    width: auto;
   }
+  .inspector-back {
+    display: inline-flex;
+  }
+  .today-window:has([data-inspector]) > nav,
+  .today-window:has([data-inspector]) > aside,
+  .today-window:has([data-inspector]) [data-task-list] {
+    display: none;
+  }
+}
 
-  body {
-    @apply bg-background font-sans text-foreground antialiased;
+@media (width <= 780px) {
+  .today-window {
+    flex-direction: column;
+  }
+  .today-nav {
+    order: 1;
+    align-items: center;
+    width: auto;
+    border-right: 0;
+    border-top-width: 1px;
+    padding-block: var(--space-2);
+  }
+  .today-lists {
+    display: none;
+  }
+  .today-lists-trigger {
+    display: inline-flex;
   }
 }

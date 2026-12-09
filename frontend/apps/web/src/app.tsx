@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { Catalog } from './catalog'
 import { Badge } from '@/components/ui/badge'
 
 import { readServiceStatus, type ServiceId, type ServiceStatus } from './service-status'
@@ -49,6 +50,7 @@ function ServiceStatusRow({ service }: { service: ServiceId }) {
 }
 
 export function App() {
+  if (window.location.pathname === '/ui') return <Catalog />
   return (
     <main className="mx-auto max-w-lg px-5 py-[clamp(2rem,8vw,5rem)]">
       <h1 className="mb-8 text-3xl font-semibold tracking-tight">Steady</h1>
@@ -61,6 +63,9 @@ export function App() {
           <ServiceStatusRow service="focus" />
         </dl>
       </section>
+      <a className="mt-6 inline-block text-primary underline" href="/ui">
+        Каталог компонентов
+      </a>
     </main>
   )
 }
