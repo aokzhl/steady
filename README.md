@@ -11,9 +11,7 @@ Steady объединяет задачи, календарь, фокус и от
 | Аккаунт и вход, задачи и фокус | `backend/services/sso/`, `backend/services/focus/` |
 | Изменение API сразу в сервисе и клиенте | Корень репозитория. Экспортированные схемы OpenAPI размещаются в `contracts/`. |
 
-Рабочая папка сессии Codex определяет набор проектных скиллов. Из корня используйте `codex -C frontend/apps/desktop` для Electron, `codex -C frontend/apps/mobile` для React Native и `codex -C backend` для FastAPI и PostgreSQL. Для сквозной задачи откройте корень. [Структура монорепозитория](docs/adr/0004-polyglot-monorepo.md)
-
-Чтобы восстановить установленные через CLI скиллы одной области, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из каталога с её `skills-lock.json`, например из `backend/`.
+Чтобы восстановить скиллы из `skills-lock.json`, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из корня репозитория.
 
 ## Локальный запуск sso, Focus и веб-клиента
 

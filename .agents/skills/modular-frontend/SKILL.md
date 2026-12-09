@@ -1,6 +1,6 @@
 ---
 name: modular-frontend
-description: Explain and apply the app, pages, modules and shared layers of a modular frontend. Use for code placement, public APIs, cross-module dependencies, screen composition, and reviewing or migrating a feature.
+description: Decide where frontend code and state belong when adding a feature, fixing a bug, reviewing a change, or planning a refactor. Use for questions about what data a screen should receive, how screens share state and actions, which UI belongs in a shared package, and what a feature module should expose. Applies to mobile, web, and desktop clients.
 ---
 
 # Modular frontend

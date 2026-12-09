@@ -39,15 +39,9 @@
 | `uv`, `ruff` · Astral | Для Python-окружений, зависимостей и lint/format при выборе этих инструментов. [uv](https://github.com/astral-sh/agent-plugins/blob/main/plugins/astral/skills/uv/SKILL.md) · [Ruff](https://github.com/astral-sh/agent-plugins/blob/main/plugins/astral/skills/ruff/SKILL.md) |
 | `python-testing-patterns`, `microservices-patterns` · wshobson, сообщество | Первый полезен для pytest, фикстур и параметризации. Второй — для конкретного решения о взаимодействии сервисов. Границы sso и Focus уже утверждены. Для новых сценариев и интеграционных проверок в проекте есть `tdd`. [Скилл pytest](https://github.com/wshobson/agents/blob/main/plugins/python-development/skills/python-testing-patterns/SKILL.md) · [Скилл по сервисам](https://github.com/wshobson/agents/blob/main/plugins/backend-development/skills/microservices-patterns/SKILL.md) · [Существующие границы](../adr/0002-microservices-and-product-data.md) |
 
-## Где установлена подборка
+## Итог выбора
 
-Выбраны все 31 скилл, включая оба варианта генерации клиента и оба набора для React Native. Область установки задаёт рабочая папка: для общего React-кода и UI kit открой `frontend/`, для Electron — `frontend/apps/desktop/`, для React Native — `frontend/apps/mobile/`, для обоих FastAPI-сервисов — `backend/`. Общие проектные скиллы находятся в корне. Для проверки установленного набора в конкретной папке выполни `npx skills ls -a codex`. [Правила проекта](../../AGENTS.md) · [CLI](https://github.com/vercel-labs/skills/blob/main/docs/commands.md)
-
-У каждой области свой `skills-lock.json`. Например, серверный набор восстанавливается из корня репозитория командой:
-
-```sh
-(cd backend && npx skills@1.8.1 install --frozen-lockfile -a codex)
-```
+Выбраны все 31 скилл, включая оба варианта генерации клиента и оба набора для React Native. Проверить установленный набор можно командой `npx skills ls -a codex`. [CLI](https://github.com/vercel-labs/skills/blob/main/docs/commands.md)
 
 При сравнении источников проверялись также поставляемые с библиотеками инструкции FastAPI и TanStack. [Инструкция FastAPI](https://fastapi.tiangolo.com/ai-development/#install-without-prompts) · [TanStack Intent](https://tanstack.com/intent/latest/docs/cli/intent-list)
 
