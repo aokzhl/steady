@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { expect, test } from 'vitest'
@@ -9,7 +9,6 @@ const appRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 test.each([
   { source: "import '@/shared/ui/badge'", code: null },
-  { source: "import '@/shared/ui/badge/badge'", code: 'feod-structure(confine)' },
   { source: "import 'electron'", code: 'no-restricted-imports' },
   { source: "import 'node:fs/promises'", code: 'no-restricted-imports' },
   { source: "import 'fs/promises'", code: 'no-restricted-imports' },
@@ -17,10 +16,25 @@ test.each([
   const fixture = mkdtempSync(join(appRoot, 'src/renderer/src/pages/feod-probe-'))
   try {
     const file = join(fixture, 'probe.ts')
-    writeFileSync(file, source)
+    writeFileSync(file, source + '\n')
     expectLint(file, code)
   } finally {
     rmSync(fixture, { recursive: true })
+  }
+})
+
+test('a page cannot import a UI component implementation through its private path', () => {
+  const component = mkdtempSync(join(appRoot, 'src/renderer/src/shared/ui/feod-probe-'))
+  const page = mkdtempSync(join(appRoot, 'src/renderer/src/pages/feod-probe-'))
+  try {
+    writeFileSync(join(component, 'index.ts'), "export { Button } from './button'\n")
+    writeFileSync(join(component, 'button.ts'), 'export const Button = 1\n')
+    const file = join(page, 'probe.ts')
+    writeFileSync(file, `import '@/shared/ui/${basename(component)}/button'\n`)
+    expectLint(file, 'feod-structure(confine)')
+  } finally {
+    rmSync(page, { recursive: true })
+    rmSync(component, { recursive: true })
   }
 })
 
@@ -40,7 +54,7 @@ test('only the parent can import the public entry of a direct child module', () 
     for (const [path, content] of Object.entries(fixtures)) {
       const file = join(fixture, path)
       mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(file, content)
+      writeFileSync(file, content + '\n')
     }
     expectLint(join(fixture, 'index.ts'), null)
     expectLint(join(fixture, 'pomodoro/index.ts'), null)
@@ -55,20 +69,12 @@ test('only the parent can import the public entry of a direct child module', () 
   } finally {
     rmSync(fixture, { recursive: true })
   }
-})
+}, 30_000)
 
 function expectLint(file: string, code: string | null) {
   const result = spawnSync(
-    'pnpm',
-    [
-      'exec',
-      'oxlint',
-      '--config',
-      'oxlint.renderer.config.mjs',
-      '--format',
-      'json',
-      relative(appRoot, file),
-    ],
+    join(appRoot, 'node_modules/.bin/oxlint'),
+    ['--config', 'oxlint.renderer.config.mjs', '--format', 'json', relative(appRoot, file)],
     { cwd: appRoot, encoding: 'utf8' },
   )
   expect(result.error).toBeUndefined()

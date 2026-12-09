@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { ServiceHealth } from '@/modules/service-health'
 
 export function StatusPage() {
@@ -10,6 +11,9 @@ export function StatusPage() {
         </h2>
         <ServiceHealth />
       </section>
+      <Link to="/today" className="mt-6 inline-block text-primary underline">
+        Сегодня
+      </Link>
     </main>
   )
 }
