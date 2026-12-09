@@ -6,23 +6,27 @@ import { CheckField } from '../../ui/checkbox'
 import { FormSheet } from '../../ui/form-sheet'
 import { Screen } from '../../ui/screen'
 import { formatTime, TimeField } from '../../ui/time-field'
-import { spacing, typography, useColors } from '../../ui/theme'
+import { dimensions, spacing, typography, useColors } from '../../ui/theme'
 import { useDemoTask } from './task-session'
 
 const title = 'Подготовить план на день'
 
 function TaskDetails({
   time,
+  status,
   onSave,
   onClose,
 }: {
   time: Date
+  status: string
   onSave: (time: Date) => void
   onClose: () => void
 }) {
+  const colors = useColors()
   const { control, handleSubmit } = useForm({ defaultValues: { time } })
   return (
     <FormSheet title={title} visible onClose={onClose}>
+      <Text style={{ color: colors.foreground }}>{status}</Text>
       <Controller
         name="time"
         control={control}
@@ -36,6 +40,7 @@ function TaskDetails({
 
 export function TodayTasks() {
   const { time, setTime, completed, setCompleted } = useDemoTask()
+  const status = completed ? 'Выполнено' : 'Запланировано'
   const [panel, setPanel] = useState<'details' | 'tools' | null>(null)
   const colors = useColors()
   return (
@@ -43,7 +48,7 @@ export function TodayTasks() {
       <View
         style={{
           backgroundColor: colors.card,
-          borderRadius: spacing['space-3'],
+          borderRadius: dimensions['surface-radius'],
           padding: spacing['space-4'],
           gap: spacing['space-3'],
         }}
@@ -66,15 +71,14 @@ export function TodayTasks() {
           </Text>
         </Pressable>
         <Text style={{ color: colors['muted-foreground'] }}>{formatTime(time)}</Text>
-        <Text style={{ color: colors.foreground }}>
-          {completed ? 'Выполнено' : 'Запланировано'}
-        </Text>
+        <Text style={{ color: colors.foreground }}>{status}</Text>
         <CheckField label="Отметить выполнение" value={completed} onValueChange={setCompleted} />
         <Action label="Инструменты времени" variant="outlined" onPress={() => setPanel('tools')} />
       </View>
       {panel === 'details' && (
         <TaskDetails
           time={time}
+          status={status}
           onSave={(value) => {
             setTime(value)
             setPanel(null)

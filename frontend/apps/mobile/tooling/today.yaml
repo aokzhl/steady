@@ -4,6 +4,7 @@ appId: ${APP_ID || 'app.steady.mobile'}
 - tapOn: Отметить выполнение
 - assertVisible: Выполнено
 - tapOn: Подготовить план на день
+- assertVisible: Выполнено
 - tapOn: Выбрать время.*
 - runFlow:
     when:
@@ -26,6 +27,12 @@ appId: ${APP_ID || 'app.steady.mobile'}
 - assertVisible: Выполнено
 - tapOn: Подготовить план на день
 - assertVisible: ${maestro.copiedText}
+- assertVisible: Выполнено
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: 'Выбрать время · 10:00.*'
 - tapOn: Назад
 - tapOn: Инструменты времени
 - assertVisible: Помодоро
