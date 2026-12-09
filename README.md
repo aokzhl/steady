@@ -115,13 +115,13 @@ Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_O
 ```sh
 # Собрать iOS .app для симулятора
 mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
-  --device generic --no-bundler --output test-results/release/ios-local
+  --device generic --no-bundler --output test-results/release/ios-build
 
 # Собрать и установить Android Release. APK сохраняется в android/app/build/outputs/apk/release/.
 mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
 ```
 
-На эмуляторе Android 17 можно проверить Release с локальными сервисами Compose. После того как Expo сгенерировал папку `frontend/apps/mobile/android`, настройте перенаправление портов и соберите APK с адресами `127.0.0.1`. `--rerun` обновляет JS-бандл при смене адресов API. В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
+При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Перенаправление через `adb reverse` нужно для тестирования локальных сервисов Compose по `127.0.0.1`. В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
 
 ```sh
 mise exec -- adb -s emulator-5554 reverse tcp:8001 tcp:8001
@@ -137,10 +137,12 @@ EXPO_PUBLIC_STEADY_SSO_ORIGIN=http://127.0.0.1:8001 \
 
 ```sh
 mise run mobile:smoke:release ios 'UUID_СИМУЛЯТОРА' \
-  frontend/apps/mobile/test-results/release/ios-local/Steady.app
+  frontend/apps/mobile/test-results/release/ios-build/Steady.app
 mise run mobile:smoke:release android emulator-5554 \
   frontend/apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
+
+Чтобы проверить уже сохранённые локальные сборки, передайте их путь внутри `frontend/apps/mobile/test-results/release/`: `ios-local/Steady.app` или `android-local/Steady-android-arm64.apk`, если они есть на диске.
 
 Проверка устанавливает указанный пакет со встроенным JS, запускает приложение напрямую и ждёт статусы «Доступен» у обоих сервисов. Используйте отдельное тестовое устройство для сборок с одним идентификатором приложения и запускайте на нём один smoke за раз. Путь к проверенной сборке, JUnit-отчёт, материалы Maestro и скриншот при успешном захвате сохраняются в `frontend/apps/mobile/test-results/release/`.
 
