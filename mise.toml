@@ -110,6 +110,14 @@ description = "Проверить готовность sso и Focus из соб�
 dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
+[tasks."auth:smoke"]
+description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
+run = "bash tooling/desktop-auth-smoke.sh --api-only"
+
+[tasks."desktop:auth-smoke"]
+description = "Проверить вход через HTTPS и восстановление аккаунта в Steady.app"
+run = "bash tooling/desktop-auth-smoke.sh"
+
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
 run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
@@ -143,14 +151,19 @@ run = "bash tooling/smoke.sh"
 description = "Проверить готовую сборку iOS или Android с помощью Maestro"
 run = "bash frontend/apps/mobile/tooling/release-smoke.sh"
 
+[tasks."native-session:check"]
+description = "Проверить общий жизненный цикл нативной сессии"
+dir = "frontend/packages/native-session"
+run = ["pnpm check:api", "pnpm test"]
+
 [tasks.check]
 description = "Проверить код приложений и API"
-depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "ci:check", "contracts:check"]
+depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "native-session:check", "ci:check", "contracts:check"]
 
 [tasks.verify]
 description = "Запустить все проверки PR с Docker и Playwright"
 depends = ["check", "mobile:bundle"]
-run = "mise run web:smoke"
+run = ["mise run web:smoke", "mise run auth:smoke"]
 
 [tasks."design:check"]
 description = "Проверить типы и дизайн-токены интерактивного макета"

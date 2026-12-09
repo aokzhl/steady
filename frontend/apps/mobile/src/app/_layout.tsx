@@ -1,20 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 
-import { DemoTaskProvider } from '../modules/tasks'
+import { useSessionLifecycle } from '../modules/account'
 
 const queryClient = new QueryClient()
 
 export default function AppLayout() {
+  useSessionLifecycle()
   return (
     <QueryClientProvider client={queryClient}>
-      <DemoTaskProvider>
-        <Stack>
-          <Stack.Screen name="index" options={{ title: 'Steady' }} />
-          <Stack.Screen name="catalog" options={{ title: 'Компоненты' }} />
-          <Stack.Screen name="today" options={{ title: 'Задачи' }} />
-        </Stack>
-      </DemoTaskProvider>
+      <Stack>
+        <Stack.Screen name="index" options={{ title: 'Steady' }} />
+        <Stack.Screen name="catalog" options={{ title: 'Компоненты' }} />
+        <Stack.Screen name="today" options={{ title: 'Задачи' }} />
+        <Stack.Screen name="account" options={{ title: 'Steady' }} />
+      </Stack>
     </QueryClientProvider>
   )
 }

@@ -12,11 +12,14 @@
     "lint:renderer": "oxlint --config oxlint.renderer.config.mjs src/renderer/src",
     "test": "vitest run",
     "package": "electron-vite build && electron-builder --mac --dir",
-    "smoke": "node tooling/smoke.mjs"
+    "smoke": "node tooling/smoke.mjs",
+    "generate:api": "pnpm --filter @steady/native-session generate:api",
+    "check:api": "pnpm --filter @steady/native-session check:api"
   },
   "devDependencies": {
     "@o-feod/oxlint-structure-plugin": "0.1.7",
     "@playwright/test": "1.65.2",
+    "@steady/native-session": "workspace:*",
     "@steady/ui-dom": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.7",
@@ -27,6 +30,9 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "mobx": "7.1.8",
+    "mobx-react-lite": "5.1.4",
+    "openapi-fetch": "0.17.0",
     "oxlint": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

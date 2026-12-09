@@ -1,6 +1,38 @@
 {
   "components": {
     "schemas": {
+      "Account": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email"
+        ],
+        "title": "Account",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
       "ReadyStatus": {
         "properties": {
           "status": {
@@ -29,6 +61,17 @@
         "title": "UnavailableStatus",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "WebAccessCookie": {
+        "in": "cookie",
+        "name": "__Host-steady_access",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -37,6 +80,52 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/account": {
+      "get": {
+        "operationId": "getCurrentAccount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "WebAccessCookie": []
+          }
+        ],
+        "summary": "Account"
+      }
+    },
     "/health/ready": {
       "get": {
         "operationId": "getFocusReadiness",

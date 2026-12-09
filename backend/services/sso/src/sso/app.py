@@ -1,8 +1,11 @@
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import Engine, text
@@ -11,6 +14,9 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from sso.database import database_url as configured_database_url
 from sso.database import open_database
+from sso.sessions import SigningKey
+from sso.sessions import router as session_router
+from sso.web_sessions import router as web_sessions_router
 
 
 class ReadyStatus(BaseModel):
@@ -24,6 +30,11 @@ class UnavailableStatus(BaseModel):
 def create_app(database_url: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        app.state.issuer = os.environ.get("SSO_ISSUER")
+        key_file = os.environ.get("SSO_SIGNING_KEY_FILE")
+        if key_file and urlsplit(app.state.issuer or "").scheme != "https":
+            raise ValueError("SSO_ISSUER must be an HTTPS origin")
+        app.state.signer = SigningKey(key_file) if key_file else None
         engine = open_database(database_url or configured_database_url())
         app.state.database = engine
         try:
@@ -32,6 +43,15 @@ def create_app(database_url: str | None = None) -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="Steady sso", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
+    app.include_router(session_router)
+    app.include_router(web_sessions_router)
 
     @app.get(
         "/health/ready",

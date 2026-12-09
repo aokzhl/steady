@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "**/.agents/**",
     "**/coverage/**",
+    "packages/native-session/generated/**",
     "**/dist/**",
     "**/out/**",
     "**/release/**",

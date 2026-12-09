@@ -1,9 +1,23 @@
+import { readFileSync } from 'node:fs'
+import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 
-import { readinessChannel } from '../ipc'
+import { createDesktopSession } from './account-session'
+import { createDemoTaskStore } from './demo-task-store'
+import { z } from 'zod'
+import {
+  currentAccountChannel,
+  accountContextChannel,
+  readDemoTaskChannel,
+  updateDemoTaskChannel,
+  signInChannel,
+  signOutChannel,
+  flushRevocationsChannel,
+  readinessChannel,
+} from '../ipc'
 import { readServiceReadiness } from './service-readiness'
 
 const origins = {
@@ -56,18 +70,75 @@ function startWindow() {
   })
 }
 
-void app.whenReady().then(() => {
+function assertTrustedSender(event: IpcMainInvokeEvent) {
+  const frame = event.senderFrame
+  if (
+    !frame ||
+    event.sender !== mainWindow?.webContents ||
+    frame !== mainWindow.webContents.mainFrame ||
+    frame.origin !== rendererOrigin ||
+    frame.url !== rendererUrl
+  ) {
+    throw new Error('Unrecognized request sender')
+  }
+}
+
+function startApplication() {
+  const caFile = process.env.STEADY_API_CA_FILE
+  if (caFile)
+    setDefaultCACertificates([...getCACertificates('default'), readFileSync(caFile, 'utf8')])
+  const account = createDesktopSession(origins)
+  const tasks = createDemoTaskStore(join(app.getPath('userData'), 'demo-task.sqlite'))
+  app.once('will-quit', () => tasks.close())
+  let retry: NodeJS.Timeout | undefined
+  function flushRevocations() {
+    clearTimeout(retry)
+    const flushed = account.flushRevocations()
+    void flushed.catch(() => {
+      // The service can recover without a change in network connectivity.
+      clearTimeout(retry)
+      retry = setTimeout(flushRevocations, 60_000)
+    })
+    return flushed
+  }
+  void flushRevocations()
+  const credentials = z.object({
+    email: z.string().min(1).max(320),
+    password: z.string().min(1).max(1024),
+  })
+  ipcMain.handle(currentAccountChannel, (event) => {
+    assertTrustedSender(event)
+    return account.getAccount()
+  })
+  ipcMain.handle(accountContextChannel, (event) => {
+    assertTrustedSender(event)
+    return account.getAccountContext()
+  })
+  ipcMain.handle(readDemoTaskChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return tasks.read(account.taskOwner(scope))
+  })
+  ipcMain.handle(updateDemoTaskChannel, (event, scope: unknown, patch: unknown) => {
+    assertTrustedSender(event)
+    return tasks.update(account.taskOwner(scope), patch)
+  })
+  ipcMain.handle(signInChannel, (event, input: unknown) => {
+    assertTrustedSender(event)
+    const parsed = credentials.safeParse(input)
+    if (!parsed.success) throw new Error('Проверьте email и пароль.')
+    return account.signIn(parsed.data)
+  })
+  ipcMain.handle(signOutChannel, async (event) => {
+    assertTrustedSender(event)
+    await account.signOut()
+    void flushRevocations()
+  })
+  ipcMain.handle(flushRevocationsChannel, (event) => {
+    assertTrustedSender(event)
+    return flushRevocations()
+  })
   ipcMain.handle(readinessChannel, (event, service: unknown) => {
-    const frame = event.senderFrame
-    if (
-      !frame ||
-      event.sender !== mainWindow?.webContents ||
-      frame !== mainWindow.webContents.mainFrame ||
-      frame.origin !== rendererOrigin ||
-      frame.url !== rendererUrl
-    ) {
-      throw new Error('Unrecognized readiness request sender')
-    }
+    assertTrustedSender(event)
     if (service !== 'sso' && service !== 'focus') {
       throw new Error('Unrecognized service')
     }
@@ -78,7 +149,22 @@ void app.whenReady().then(() => {
   app.on('activate', () => {
     if (!mainWindow) startWindow()
   })
-})
+}
+
+// Two processes sharing a profile must never exchange the same one-use refresh token.
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    } else if (app.isReady()) {
+      startWindow()
+    }
+  })
+  void app.whenReady().then(startApplication)
+} else {
+  app.quit()
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

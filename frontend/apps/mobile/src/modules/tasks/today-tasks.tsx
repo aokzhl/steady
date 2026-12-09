@@ -4,7 +4,6 @@ import { Controller, useForm } from 'react-hook-form'
 import { Action } from '../../ui/action'
 import { CheckField } from '../../ui/checkbox'
 import { FormSheet } from '../../ui/form-sheet'
-import { Screen } from '../../ui/screen'
 import { formatTime, TimeField } from '../../ui/time-field'
 import { dimensions, spacing, typography, useColors } from '../../ui/theme'
 import { useDemoTask } from './task-session'
@@ -14,16 +13,18 @@ const title = 'Подготовить план на день'
 function TaskDetails({
   time,
   status,
+  saveFailed,
   onSave,
   onClose,
 }: {
   time: Date
   status: string
-  onSave: (time: Date) => void
+  saveFailed: boolean
+  onSave: (time: Date) => Promise<void>
   onClose: () => void
 }) {
   const colors = useColors()
-  const { control, handleSubmit } = useForm({ defaultValues: { time } })
+  const { control, handleSubmit, formState } = useForm({ defaultValues: { time } })
   return (
     <FormSheet title={title} visible onClose={onClose}>
       <Text style={{ color: colors.foreground }}>{status}</Text>
@@ -32,19 +33,28 @@ function TaskDetails({
         control={control}
         render={({ field }) => <TimeField value={field.value} onChange={field.onChange} />}
       />
-      <Action label="Готово" onPress={handleSubmit(({ time }) => onSave(time))} />
+      {saveFailed && (
+        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
+          Не удалось сохранить задачу. Повторите попытку.
+        </Text>
+      )}
+      <Action
+        label="Готово"
+        disabled={formState.isSubmitting}
+        onPress={handleSubmit(({ time }) => onSave(time))}
+      />
       <Action label="Назад" variant="text" onPress={onClose} />
     </FormSheet>
   )
 }
 
 export function TodayTasks() {
-  const { time, setTime, completed, setCompleted } = useDemoTask()
+  const { time, setTime, completed, setCompleted, saveFailed } = useDemoTask()
   const status = completed ? 'Выполнено' : 'Запланировано'
   const [panel, setPanel] = useState<'details' | 'tools' | null>(null)
   const colors = useColors()
   return (
-    <Screen title="Сегодня">
+    <>
       <View
         style={{
           backgroundColor: colors.card,
@@ -79,9 +89,9 @@ export function TodayTasks() {
         <TaskDetails
           time={time}
           status={status}
-          onSave={(value) => {
-            setTime(value)
-            setPanel(null)
+          saveFailed={saveFailed}
+          onSave={async (value) => {
+            if (await setTime(value)) setPanel(null)
           }}
           onClose={() => setPanel(null)}
         />
@@ -93,6 +103,6 @@ export function TodayTasks() {
           <Action label="Назад" onPress={() => setPanel(null)} />
         </FormSheet>
       )}
-    </Screen>
+    </>
   )
 }

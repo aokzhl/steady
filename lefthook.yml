@@ -8,7 +8,9 @@ pre-commit:
     - name: frontend-format
       root: frontend/
       glob: 'frontend/**/*.{css,html,js,jsx,json,mjs,mts,ts,tsx}'
-      exclude: 'frontend/**/.agents/**'
+      exclude:
+        - 'frontend/**/.agents/**'
+        - 'frontend/packages/native-session/generated/**'
       run: mise exec -- pnpm exec oxfmt --check -- {staged_files}
     - name: frontend-lint
       root: frontend/

@@ -1,5 +1,7 @@
+import asyncio
+import os
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Literal
 
 from fastapi import FastAPI, Request, Response
@@ -9,6 +11,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
+from focus.auth import SigningKeys
+from focus.auth import router as auth_router
 from focus.database import database_url as configured_database_url
 from focus.database import open_database
 
@@ -26,12 +30,31 @@ def create_app(database_url: str | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         engine = open_database(database_url or configured_database_url())
         app.state.database = engine
+        url = os.environ.get("FOCUS_JWKS_URL")
+        app.state.issuer = os.environ.get("FOCUS_ISSUER")
+        if url and not (app.state.issuer or "").startswith("https://"):
+            raise ValueError("FOCUS_ISSUER requires HTTPS")
+        keys = SigningKeys(url) if url else None
+        app.state.signing_keys = keys
+
+        async def update_keys(keys: SigningKeys) -> None:
+            while True:
+                await asyncio.to_thread(keys.refresh)
+                await asyncio.sleep(300)
+
+        task = asyncio.create_task(update_keys(keys)) if keys else None
         try:
             yield
         finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             engine.dispose()
 
     app = FastAPI(title="Steady Focus", version="0.1.0", lifespan=lifespan)
+
+    app.include_router(auth_router)
 
     @app.get(
         "/health/ready",

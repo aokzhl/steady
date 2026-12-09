@@ -1,0 +1,14 @@
+appId: app.steady.mobile
+---
+# The caller has stopped the app and waited for the original JWT to expire.
+- repeat:
+    times: 2
+    commands:
+      - launchApp
+      - tapOn: Сегодня
+      - tapOn: Аккаунт
+      - assertVisible: ${ACCOUNT_EMAIL}
+      - extendedWaitUntil:
+          visible: ${ACCOUNT_ID}
+          timeout: 15000
+      - stopApp

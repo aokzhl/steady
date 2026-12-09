@@ -1,0 +1,28 @@
+appId: app.steady.mobile
+---
+- tapOn: Войти
+- tapOn:
+    id: sign-in-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: sign-in-password
+- runFlow:
+    when:
+      true: ${typeof TRY_WRONG_PASSWORD !== 'undefined' && TRY_WRONG_PASSWORD === 'yes'}
+    commands:
+      - inputText: wrong-test-password
+      - tapOn:
+          id: submit-sign-in
+      - assertVisible: Неверный email или пароль.
+      - tapOn:
+          id: sign-in-password
+      - eraseText: 40
+- inputText: ${PASSWORD}
+- tapOn:
+    id: submit-sign-in
+- tapOn:
+    text: Not Now|Не сейчас
+    optional: true
+- extendedWaitUntil:
+    visible: Аккаунт
+    timeout: 15000

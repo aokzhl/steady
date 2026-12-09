@@ -74,6 +74,49 @@ mise run desktop:dev
 
 GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
 
+### Контракты входа и продления
+
+Пути в таблице указаны относительно адреса сервиса. Веб-клиент обращается к sso и Focus через общий HTTPS-origin и префиксы `/api/sso` и `/api/focus`.
+
+| Клиент | Вход по email и паролю | Продление | Защищённое чтение в Focus |
+| --- | --- | --- | --- |
+| Mac, iPhone | `POST /sessions` | `POST /sessions/refresh` с JSON-полем `refresh_token` | `GET /account` с `Authorization: Bearer <JWT>` |
+| Браузер | `POST /web/sessions` | `POST /web/sessions/refresh` с refresh cookie | `GET /account` с access cookie |
+
+Обе нативные операции возвращают пару токенов в JSON. Обе веб-операции возвращают `204` и устанавливают две host-only cookies с `Secure`, `HttpOnly` и `SameSite=Strict`. Для защиты от CSRF sso сверяет заголовок `Origin` обеих веб-операций с `SSO_WEB_ORIGIN` (например, `https://steady.example`). Переменную задают процессу sso. Для refresh cookie задайте `SSO_WEB_SESSION_PATH`, если внешний путь с учётом прокси отличается от `/api/sso/web/sessions`. Общий публичный хост нужен браузеру, чтобы передать access cookie в Focus. Нативные клиенты также поддерживают отдельные поддомены.
+
+Команда `mise run auth:smoke` проверяет оба HTTP-контракта через HTTPS с изолированной базой PostgreSQL, включая ротацию, повторное предъявление и независимость сессий.
+
+### Вход из «Сегодня»
+
+Для входа нужен HTTPS и подтверждённый аккаунт в базе sso. Например, на общем домене прокси направляет `/sso/*` в sso и `/focus/*` в Focus, удаляя префикс перед передачей запроса. Для отдельных поддоменов укажите их базовые HTTPS-адреса.
+
+| Процесс | Переменные окружения |
+| --- | --- |
+| sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше) |
+| Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
+| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus` |
+
+При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
+
+Для изолированной локальной проверки запустите Docker, затем выполните из корня:
+
+```sh
+mise run setup
+mise run desktop:package
+mise run desktop:auth-smoke
+```
+
+Команда поднимает временный PostgreSQL, запускает оба API с HTTPS и создаёт подтверждённый аккаунт. Упакованный клиент запускается с временным профилем и тестовым Keychain Electron. В обычном запуске Steady использует системную Связку ключей macOS.
+
+Для проверки с уже настроенным HTTPS-окружением примените миграции sso, затем выполните в `backend/services/sso` с настроенным `SSO_DATABASE_URL`:
+
+```sh
+PYTHONPATH=src uv run python -m sso.accounts test@example.test
+```
+
+Команда запросит пароль и выведет идентификатор аккаунта. Для проверки соберите приложение, задайте `STEADY_TEST_EMAIL`, `STEADY_TEST_PASSWORD` и `STEADY_TEST_ACCOUNT_ID` для этого аккаунта и запустите `mise run desktop:auth-smoke`. Проверка использует временный профиль, пробует неверный пароль, входит с верным и сверяет ответ Focus после полного перезапуска.
+
 ## React Native на iOS и Android
 
 Для iOS установите Xcode 26.4 или новее с симулятором. Для Android установите Android Studio, JDK 17, Android SDK Platform 37 и образ эмулятора API 36. Запустите нужный симулятор или эмулятор, затем выполните команды из корня репозитория.
