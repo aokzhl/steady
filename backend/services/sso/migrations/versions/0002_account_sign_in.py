@@ -19,15 +19,11 @@ def upgrade() -> None:
         "device_sessions",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column(
-            "account_id",
-            sa.Uuid(),
-            sa.ForeignKey("accounts.id", ondelete="RESTRICT", onupdate="RESTRICT"),
-            nullable=False,
+            "account_id", sa.Uuid(), sa.ForeignKey("accounts.id"), nullable=False
         ),
         sa.Column("refresh_digest", sa.String(64), nullable=False, unique=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.create_index("ix_device_sessions_account_id", "device_sessions", ["account_id"])
 
 
 def downgrade() -> None:
