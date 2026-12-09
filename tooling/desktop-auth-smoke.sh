@@ -3,7 +3,12 @@ set -euo pipefail
 
 root=$(pwd)
 desktop="$root/frontend/apps/desktop"
-if [[ ${1:-} != --api-only ]] && [[ -n ${STEADY_TEST_EMAIL:-} || -n ${STEADY_TEST_PASSWORD:-} || -n ${STEADY_TEST_ACCOUNT_ID:-} ]]; then
+mode=${1:-}
+if [[ "$mode" == --with-test-accounts && $# -lt 2 ]]; then
+  echo 'Usage: desktop-auth-smoke.sh --with-test-accounts command [args...]' >&2
+  exit 2
+fi
+if [[ -z "$mode" ]] && [[ -n ${STEADY_TEST_EMAIL:-} || -n ${STEADY_TEST_PASSWORD:-} || -n ${STEADY_TEST_ACCOUNT_ID:-} ]]; then
   (cd "$desktop" && node tooling/auth-smoke.mjs)
   exit
 fi
@@ -65,15 +70,24 @@ start_service sso
 export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
 start_service focus
 export STEADY_FOCUS_ORIGIN="$service_url"
+create_account() (
+  cd "$root/backend/services/sso"
+  PYTHONPATH=src .venv/bin/python -m sso.accounts --password-stdin "$1" <<<"$2"
+)
 export STEADY_TEST_EMAIL=smoke@example.test
 export STEADY_TEST_PASSWORD STEADY_TEST_ACCOUNT_ID
 STEADY_TEST_PASSWORD=$(openssl rand -hex 24)
-STEADY_TEST_ACCOUNT_ID=$(
-  cd "$root/backend/services/sso"
-  PYTHONPATH=src .venv/bin/python -m sso.accounts --password-stdin "$STEADY_TEST_EMAIL" <<<"$STEADY_TEST_PASSWORD"
-)
+STEADY_TEST_ACCOUNT_ID=$(create_account "$STEADY_TEST_EMAIL" "$STEADY_TEST_PASSWORD")
+if [[ "$mode" == --with-test-accounts ]]; then
+  shift
+  export STEADY_TEST_EMAIL_B=smoke-b@example.test STEADY_TEST_PASSWORD_B STEADY_TEST_ACCOUNT_ID_B
+  STEADY_TEST_PASSWORD_B=$(openssl rand -hex 24)
+  STEADY_TEST_ACCOUNT_ID_B=$(create_account "$STEADY_TEST_EMAIL_B" "$STEADY_TEST_PASSWORD_B")
+  "$@"
+  exit
+fi
 python3 tooling/session-contract-smoke.py
 PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" -m pytest -q tooling/test_session_expiry.py
-if [[ ${1:-} != --api-only ]]; then
+if [[ "$mode" != --api-only ]]; then
   (cd "$desktop" && node tooling/auth-smoke.mjs)
 fi
