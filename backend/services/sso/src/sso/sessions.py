@@ -13,11 +13,14 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from fastapi import APIRouter, HTTPException, Request, Response
 from jwt.algorithms import RSAAlgorithm
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from sso.accounts import authenticate
+from sso.models import DeviceSession
 
 router = APIRouter()
+ACCESS_LIFETIME = timedelta(minutes=10)
 
 
 def digest(value: str) -> str:
@@ -97,7 +100,7 @@ class Tokens(BaseModel):
     access_token: str
     refresh_token: str
     token_type: Literal["Bearer"] = "Bearer"
-    expires_in: int = 600
+    expires_in: int = int(ACCESS_LIFETIME.total_seconds())
 
 
 @router.post(
@@ -117,18 +120,16 @@ def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
         raise HTTPException(
             401, "Invalid email or password", headers={"Cache-Control": "no-store"}
         )
-    with engine.begin() as conn:
+    with Session(engine) as db, db.begin():
         now = datetime.now(UTC)
         refresh = secrets.token_urlsafe(32)
-        conn.execute(
-            text("""INSERT INTO device_sessions (id, account_id, refresh_digest, expires_at)
-            VALUES (:id, :account, :digest, :expiry)"""),
-            {
-                "id": uuid4(),
-                "account": account.id,
-                "digest": digest(refresh),
-                "expiry": now + timedelta(days=30),
-            },
+        db.add(
+            DeviceSession(
+                id=uuid4(),
+                account_id=account.id,
+                refresh_digest=digest(refresh),
+                expires_at=now + timedelta(days=30),
+            )
         )
         access = jwt.encode(
             {
@@ -136,7 +137,7 @@ def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
                 "sub": str(account.id),
                 "aud": "steady-focus",
                 "email": account.email,
-                "exp": now + timedelta(minutes=10),
+                "exp": now + ACCESS_LIFETIME,
                 "iat": now,
                 "jti": str(uuid4()),
             },

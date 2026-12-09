@@ -22,6 +22,7 @@ function httpsBase(value: string) {
 export class AccountSession {
   private readonly file = join(app.getPath('userData'), 'account-session.enc')
   private pending = false
+  private accessToken: Promise<string | null> | undefined
 
   constructor(private readonly origins: { sso: string; focus: string }) {}
 
@@ -37,7 +38,7 @@ export class AccountSession {
     return identity.parse(data)
   }
 
-  async current(): Promise<Account | null> {
+  private async restoreAccessToken(): Promise<string | null> {
     let encrypted: Buffer
     try {
       encrypted = await readFile(this.file)
@@ -47,7 +48,16 @@ export class AccountSession {
     }
     const { result } = await safeStorage.decryptStringAsync(encrypted)
     const saved = tokens.parse(JSON.parse(result))
-    return this.account(saved.access_token)
+    return saved.access_token
+  }
+
+  async current(): Promise<Account | null> {
+    this.accessToken ??= this.restoreAccessToken().catch((error: unknown) => {
+      this.accessToken = undefined
+      throw error
+    })
+    const access = await this.accessToken
+    return access ? this.account(access) : null
   }
 
   async signIn(input: Credentials): Promise<Account | null> {
@@ -77,6 +87,7 @@ export class AccountSession {
       } finally {
         await rm(temp, { force: true })
       }
+      this.accessToken = Promise.resolve(issued.access_token)
       return account
     } finally {
       this.pending = false

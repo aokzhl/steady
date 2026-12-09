@@ -1,39 +1,43 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { getAccount, signIn, type Credentials } from '@/shared/api'
+import { signIn, type Credentials } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
+import { accountOptions } from '../account-options'
+
 export function AccountMenu() {
   const [open, setOpen] = useState(false)
-  const [error, setError] = useState('')
+  const [newLogin, setNewLogin] = useState(false)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
   const client = useQueryClient()
-  const key = ['account'] as const
-  const account = useQuery({ queryKey: key, queryFn: getAccount, retry: false, staleTime: 0 })
+  const account = useQuery(accountOptions())
+  const login = useMutation({
+    mutationFn: () => signIn(form.getValues()),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+    onSuccess(user) {
+      if (user) {
+        client.setQueryData(accountOptions().queryKey, user)
+        changeOpen(false)
+      } else {
+        form.resetField('password')
+      }
+    },
+    onError() {
+      form.resetField('password')
+    },
+  })
+  const checkingAccount = !newLogin && (account.data || account.isError)
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next) {
       form.reset()
-      setError('')
-    }
-  }
-  async function submit(values: Credentials) {
-    setError('')
-    try {
-      const user = await signIn(values)
-      if (!user) {
-        form.resetField('password')
-        setError('Проверьте email и пароль.')
-        return
-      }
-      client.setQueryData(key, user)
-      changeOpen(false)
-    } catch {
-      form.resetField('password')
-      setError('Не удалось войти. Повторите попытку.')
+      login.reset()
+      setNewLogin(false)
     }
   }
   return (
@@ -45,14 +49,17 @@ export function AccountMenu() {
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="text-heading font-semibold">
-          {account.data || account.isError ? 'Аккаунт Steady' : 'Вход в Steady'}
+          {checkingAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
         </DialogTitle>
-        {account.isError ? (
+        {account.isError && !newLogin ? (
           <>
             <p role="alert">Не удалось проверить аккаунт в Focus.</p>
             <Button onClick={() => void account.refetch()}>Повторить</Button>
+            <Button variant="outline" onClick={() => setNewLogin(true)}>
+              Войти снова
+            </Button>
           </>
-        ) : account.data ? (
+        ) : account.data && !newLogin ? (
           <>
             <p>{account.data.email}</p>
             <DialogClose asChild>
@@ -60,7 +67,7 @@ export function AccountMenu() {
             </DialogClose>
           </>
         ) : (
-          <form className="grid gap-3" onSubmit={form.handleSubmit(submit)}>
+          <form className="grid gap-3" onSubmit={form.handleSubmit(() => login.mutate())}>
             <label htmlFor="account-email">Email</label>
             <Input
               id="account-email"
@@ -79,9 +86,10 @@ export function AccountMenu() {
               maxLength={1024}
               {...form.register('password')}
             />
-            {error && <p role="alert">{error}</p>}
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting ? 'Входим…' : 'Войти'}
+            {login.isSuccess && !login.data && <p role="alert">Проверьте email и пароль.</p>}
+            {login.isError && <p role="alert">Не удалось войти. Повторите попытку.</p>}
+            <Button type="submit" disabled={login.isPending}>
+              {login.isPending ? 'Входим…' : 'Войти'}
             </Button>
           </form>
         )}

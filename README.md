@@ -86,7 +86,17 @@ GitHub Actions на macOS запускает приложение из упак�
 
 При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
-Для тестового аккаунта примените миграции sso, затем выполните в `backend/services/sso` с настроенным `SSO_DATABASE_URL`:
+Для изолированной локальной проверки запустите Docker, затем выполните из корня:
+
+```sh
+mise run setup
+mise run desktop:package
+mise run desktop:auth-smoke
+```
+
+Команда поднимает временный PostgreSQL, запускает оба API с HTTPS и создаёт подтверждённый аккаунт. Упакованный клиент запускается с временным профилем и тестовым Keychain Electron. В обычном запуске Steady использует системную Связку ключей macOS.
+
+Для проверки с уже настроенным HTTPS-окружением примените миграции sso, затем выполните в `backend/services/sso` с настроенным `SSO_DATABASE_URL`:
 
 ```sh
 PYTHONPATH=src uv run python -m sso.accounts test@example.test

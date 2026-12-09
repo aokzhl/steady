@@ -13,7 +13,11 @@ const executablePath = resolve(
 export async function openPackagedApp(scratch, env) {
   const electronApp = spawn(
     executablePath,
-    ['--remote-debugging-port=0', `--user-data-dir=${join(scratch, 'profile')}`],
+    [
+      '--use-mock-keychain',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${join(scratch, 'profile')}`,
+    ],
     { cwd: scratch, env, stdio: ['ignore', 'inherit', 'pipe'] },
   )
   let browser

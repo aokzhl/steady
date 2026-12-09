@@ -1,64 +1,58 @@
 import argparse
 import getpass
+import sys
 import uuid
-from dataclasses import dataclass
 
 from pwdlib import PasswordHash
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
 from sso.database import database_url, open_database
+from sso.models import Account
 
 _passwords = PasswordHash.recommended()
 _dummy_hash = _passwords.hash("unused")
 
 
-@dataclass(frozen=True)
-class Account:
-    id: uuid.UUID
-    email: str
-
-
 def authenticate(engine: Engine, email: str, password: str) -> Account | None:
-    with engine.connect() as conn:
-        account = conn.execute(
-            text(
-                "SELECT id, email, password_hash, confirmed FROM accounts WHERE email = :email"
-            ),
-            {"email": email.strip().casefold()},
-        ).one_or_none()
+    with Session(engine) as db:
+        account = db.scalar(
+            select(Account).where(Account.email == email.strip().casefold())
+        )
     valid = _passwords.verify(
         password, account.password_hash if account else _dummy_hash
     )
-    return (
-        Account(account.id, account.email)
-        if account and valid and account.confirmed
-        else None
-    )
+    return account if account and valid and account.confirmed else None
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Provision a confirmed Steady account")
     parser.add_argument("email")
-    email = parser.parse_args().email.strip().casefold()
+    parser.add_argument(
+        "--password-stdin", action="store_true", help="Read one password from a pipe"
+    )
+    args = parser.parse_args()
+    email = args.email.strip().casefold()
     if "@" not in email or len(email) > 320:
         parser.error("Expected an email address")
-    password = getpass.getpass("Password: ")
+    password = (
+        sys.stdin.readline().rstrip("\r\n")
+        if args.password_stdin
+        else getpass.getpass("Password: ")
+    )
     if not 1 <= len(password) <= 1024:
         parser.error("Expected a password of 1–1024 characters")
     engine = open_database(database_url())
     try:
         account_id = uuid.uuid4()
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO accounts (id, email, password_hash, confirmed) "
-                    "VALUES (:id, :email, :password_hash, true)"
-                ),
-                {
-                    "id": account_id,
-                    "email": email,
-                    "password_hash": _passwords.hash(password),
-                },
+        with Session(engine) as db, db.begin():
+            db.add(
+                Account(
+                    id=account_id,
+                    email=email,
+                    password_hash=_passwords.hash(password),
+                    confirmed=True,
+                )
             )
         print(account_id)
     finally:

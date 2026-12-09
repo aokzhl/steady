@@ -112,8 +112,7 @@ run = "pnpm smoke"
 
 [tasks."desktop:auth-smoke"]
 description = "Проверить вход через HTTPS и восстановление аккаунта в Steady.app"
-dir = "frontend/apps/desktop"
-run = "node tooling/auth-smoke.mjs"
+run = "bash tooling/desktop-auth-smoke.sh"
 
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"

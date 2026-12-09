@@ -29,7 +29,7 @@ class SigningKeys:
         if urlsplit(url).scheme != "https":
             raise ValueError("FOCUS_JWKS_URL requires HTTPS")
         self.url = url
-        self.keys: dict[str, jwt.PyJWK] = {}
+        self.keys: dict[str, jwt.PyJWK] | None = None
         self.lock = Lock()
         self.last_attempt = float("-inf")
         self.http = build_opener(NoRedirect())
@@ -66,8 +66,10 @@ class SigningKeys:
                 log.warning("Could not update Focus verification keys")
 
     def get(self, kid: str) -> jwt.PyJWK | None:
-        if kid not in self.keys:
+        if self.keys is None or kid not in self.keys:
             self.refresh()
+        if self.keys is None:
+            raise HTTPException(503, "Identity provider unavailable")
         return self.keys.get(kid)
 
 

@@ -97,3 +97,13 @@ def test_focus_rollover_and_cached_key_during_outage(service, keys, monkeypatch)
         )
     assert endpoint.requests == attempts + 2
     assert client.get("/account", headers=headers(keys[1], "next")).status_code == 200
+
+
+def test_initial_key_endpoint_outage_is_retryable(monkeypatch, keys):
+    endpoint = KeyEndpoint([])
+    endpoint.available = False
+    monkeypatch.setattr(auth, "build_opener", lambda *_: endpoint)
+    monkeypatch.setenv("FOCUS_ISSUER", ISSUER)
+    monkeypatch.setenv("FOCUS_JWKS_URL", ISSUER + "/.well-known/jwks.json")
+    with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
+        assert client.get("/account", headers=headers(keys[0])).status_code == 503

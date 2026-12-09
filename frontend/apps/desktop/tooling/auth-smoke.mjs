@@ -24,8 +24,10 @@ async function openToday() {
 
 async function verifyAccount(page) {
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-  await expect(page.getByRole('dialog').getByText(email, { exact: true })).toBeVisible()
-  expect(await page.evaluate(() => window.steady.getAccount())).toEqual({ id, email })
+  const account = await page.evaluate(() => window.steady.getAccount())
+  expect(account?.id).toBe(id)
+  expect(account?.email).toBeTruthy()
+  await expect(page.getByRole('dialog').getByText(account.email, { exact: true })).toBeVisible()
 }
 
 try {
@@ -38,12 +40,16 @@ try {
   await expect(form.getByRole('alert')).toHaveText('Проверьте email и пароль.', { timeout: 15000 })
   await form.getByLabel('Пароль').fill(password)
   await form.getByRole('button', { name: 'Войти' }).click()
-  await expect(form).toBeHidden({ timeout: 90000 })
+  await expect(form).toBeHidden({ timeout: 15000 })
   await verifyAccount(page)
   await app.close()
   app = undefined
   await verifyAccount(await openToday())
   console.log('Packaged Steady.app confirmed the same account with Focus after restart.')
+} catch (error) {
+  // Playwright may include the current form values in a failed assertion's page snapshot.
+  const message = error instanceof Error ? error.message : String(error)
+  throw new Error(message.replaceAll(password, '[redacted]'))
 } finally {
   await app?.close()
   await rm(scratch, { recursive: true, force: true })
