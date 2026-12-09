@@ -4,6 +4,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
+  --spacing: var(--space-1);
+  --color-control-outline: var(--control-outline);
+  --text-sm: var(--type-label);
+  --text-sm--line-height: var(--leading-label);
+  --text-base: var(--type-body);
+  --text-base--line-height: var(--leading-body);
+  --text-heading: var(--type-heading);
+  --text-heading--line-height: var(--leading-heading);
+  --text-screen: var(--type-screen);
+  --text-screen--line-height: var(--leading-screen);
+  --radius-dialog: var(--dialog-radius);
+  --shadow-popover: var(--elevation-popover);
   --font-sans: var(--font-interface);
   --color-workspace: var(--workspace);
   --color-inspector: var(--inspector);

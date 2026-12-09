@@ -20,7 +20,7 @@ export function Catalog() {
       <a href="/" className="text-sm text-primary underline">
         К сервисам
       </a>
-      <h1 className="text-3xl font-semibold">Каталог компонентов</h1>
+      <h1 className="text-screen font-semibold">Каталог компонентов</h1>
       <section className="grid justify-items-start gap-4 rounded-xl border bg-card p-5">
         <h2 className="text-lg font-medium">Диалог с полем ввода</h2>
         <Dialog
@@ -37,7 +37,7 @@ export function Catalog() {
             <Button>Открыть диалог</Button>
           </DialogTrigger>
           <DialogContent aria-describedby={undefined}>
-            <DialogTitle className="text-xl font-semibold">Пример формы</DialogTitle>
+            <DialogTitle className="text-heading font-semibold">Пример формы</DialogTitle>
             <form
               className="grid gap-3"
               onSubmit={(event) => {
@@ -77,7 +77,9 @@ export function Catalog() {
             </form>
           </DialogContent>
         </Dialog>
-        <output aria-live="polite">{saved}</output>
+        <output className="min-w-0 max-w-full wrap-anywhere" aria-live="polite">
+          {saved}
+        </output>
       </section>
     </main>
   )
