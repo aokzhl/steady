@@ -59,8 +59,14 @@ function TimeInspector({
   )
 }
 
-export function TodayTasks({ accountMenu }: { accountMenu: ReactNode }) {
-  const { time, completed, setTime, setCompleted } = useDemoTask()
+export function TodayTasks({
+  owner,
+  accountMenu,
+}: {
+  owner: string | null
+  accountMenu: ReactNode
+}) {
+  const { time, completed, update } = useDemoTask(owner)
   const [inspecting, setInspecting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -82,61 +88,63 @@ export function TodayTasks({ accountMenu }: { accountMenu: ReactNode }) {
           <h1 className="text-screen font-semibold tracking-tight">Сегодня</h1>
           {accountMenu}
         </header>
-        <section aria-label="Задачи на сегодня" className="rounded-xl border bg-card">
-          <div className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2">
-            <Checkbox
-              aria-label="Отметить выполнение"
-              checked={completed}
-              onChange={(e) => setCompleted(e.target.checked)}
-            />
-            <button
-              ref={trigger}
-              aria-expanded={inspecting}
-              className={
-                'min-w-0 flex-1 rounded text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring ' +
-                (completed ? 'text-muted-foreground line-through' : '')
-              }
-              onClick={() => setInspecting(true)}
-            >
-              {title}
-            </button>
-            <Badge variant="secondary">{time}</Badge>
-            <Dialog>
-              <span className="group relative inline-flex">
-                <DialogTrigger asChild>
-                  <Button size="icon-sm" variant="ghost" aria-label="Инструменты времени">
-                    ▷
-                  </Button>
-                </DialogTrigger>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-0 bottom-full hidden whitespace-nowrap rounded border bg-popover px-2 py-1 text-sm group-hover:block group-focus-within:block"
-                >
-                  Инструменты времени
+        {owner && (
+          <section aria-label="Задачи на сегодня" className="rounded-xl border bg-card">
+            <div className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2">
+              <Checkbox
+                aria-label="Отметить выполнение"
+                checked={completed}
+                onChange={(e) => update({ completed: e.target.checked })}
+              />
+              <button
+                ref={trigger}
+                aria-expanded={inspecting}
+                className={
+                  'min-w-0 flex-1 rounded text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring ' +
+                  (completed ? 'text-muted-foreground line-through' : '')
+                }
+                onClick={() => setInspecting(true)}
+              >
+                {title}
+              </button>
+              <Badge variant="secondary">{time}</Badge>
+              <Dialog>
+                <span className="group relative inline-flex">
+                  <DialogTrigger asChild>
+                    <Button size="icon-sm" variant="ghost" aria-label="Инструменты времени">
+                      ▷
+                    </Button>
+                  </DialogTrigger>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-0 bottom-full hidden whitespace-nowrap rounded border bg-popover px-2 py-1 text-sm group-hover:block group-focus-within:block"
+                  >
+                    Инструменты времени
+                  </span>
                 </span>
-              </span>
-              <DialogContent aria-describedby={undefined}>
-                <DialogTitle className="text-heading font-semibold">
-                  Инструменты времени
-                </DialogTitle>
-                <ul className="grid gap-2">
-                  <li>Помодоро</li>
-                  <li>Секундомер</li>
-                </ul>
-                <DialogClose asChild>
-                  <Button variant="outline">Закрыть</Button>
-                </DialogClose>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </section>
+                <DialogContent aria-describedby={undefined}>
+                  <DialogTitle className="text-heading font-semibold">
+                    Инструменты времени
+                  </DialogTitle>
+                  <ul className="grid gap-2">
+                    <li>Помодоро</li>
+                    <li>Секундомер</li>
+                  </ul>
+                  <DialogClose asChild>
+                    <Button variant="outline">Закрыть</Button>
+                  </DialogClose>
+                </DialogContent>
+              </Dialog>
+            </div>
+          </section>
+        )}
       </main>
       {inspecting && (
         <TimeInspector
           time={time}
           completed={completed}
           onSave={(value) => {
-            setTime(value)
+            update({ time: value })
             closeInspector()
           }}
           onClose={closeInspector}

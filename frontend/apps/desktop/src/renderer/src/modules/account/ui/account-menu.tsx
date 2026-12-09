@@ -11,7 +11,6 @@ import { currentAccount } from '../current-account'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
-  const [newLogin, setNewLogin] = useState(false)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
   useEffect(() => {
     if (currentAccount.state.kind !== 'unavailable') void currentAccount.refresh()
@@ -33,17 +32,31 @@ export const AccountMenu = observer(function AccountMenu() {
       form.resetField('password')
     },
   })
+  const logout = useMutation({
+    mutationFn: () => currentAccount.signOut(),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onSuccess: () => changeOpen(false),
+  })
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
-    if (!next) {
+    if (next && state.kind === 'signedIn') {
+      void currentAccount.refresh()
+    } else if (!next) {
       form.reset()
       login.reset()
-      setNewLogin(false)
+      logout.reset()
     }
   }
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!login.isPending && !logout.isPending) changeOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="ghost" disabled={state.kind === 'checking'}>
           {showAccount ? 'Аккаунт' : 'Войти'}
@@ -51,19 +64,23 @@ export const AccountMenu = observer(function AccountMenu() {
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="text-heading font-semibold">
-          {showAccount && !newLogin ? 'Аккаунт Steady' : 'Вход в Steady'}
+          {showAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
         </DialogTitle>
-        {state.kind === 'unavailable' && !newLogin ? (
+        {showAccount ? (
           <>
-            <p role="alert">Не удалось проверить аккаунт в Focus.</p>
-            <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
-            <Button variant="outline" onClick={() => setNewLogin(true)}>
-              Войти снова
+            {state.account && <p>{state.account.email}</p>}
+            {state.kind === 'unavailable' && (
+              <>
+                <p role="alert">Не удалось проверить аккаунт в Focus.</p>
+                <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
+              </>
+            )}
+            <Button variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
+              Выйти
             </Button>
-          </>
-        ) : state.kind === 'signedIn' && !newLogin ? (
-          <>
-            <p>{state.account.email}</p>
+            {logout.isError && (
+              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
+            )}
             <DialogClose asChild>
               <Button>Готово</Button>
             </DialogClose>

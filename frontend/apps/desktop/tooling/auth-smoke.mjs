@@ -3,54 +3,168 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { openPackagedApp } from './packaged-app.mjs'
+import { startSessionFixture } from './session-fixture.mjs'
 
-const {
-  STEADY_TEST_EMAIL: email,
-  STEADY_TEST_PASSWORD: password,
-  STEADY_TEST_ACCOUNT_ID: id,
-  ...env
-} = process.env
-if (!email || !password || !id)
-  throw new Error(
-    'Provide STEADY_TEST_EMAIL, STEADY_TEST_PASSWORD and STEADY_TEST_ACCOUNT_ID for a confirmed test account.',
-  )
 const scratch = await mkdtemp(join(tmpdir(), 'steady-account-smoke-'))
+let fixture
 let app
-async function openToday() {
+let testPassword = ''
+
+async function openToday(env) {
   app = await openPackagedApp(scratch, env)
+  app.window.setDefaultTimeout(15000)
   await app.window.getByRole('link', { name: 'Сегодня' }).click()
   return app.window
 }
 
-async function verifyAccount(page) {
+async function verifyAccount(page, expected) {
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-  const account = await page.evaluate(() => window.steady.getAccount())
-  expect(account?.id).toBe(id)
-  expect(account?.email).toBeTruthy()
-  await expect(page.getByRole('dialog').getByText(account.email, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => window.steady.getAccount())).toEqual(expected)
+  await expect(page.getByRole('dialog').getByText(expected.email, { exact: true })).toBeVisible()
+}
+
+async function signIn(page, address, { tryWrongPassword = false } = {}) {
+  await page.getByRole('button', { name: 'Войти' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Email').fill(address)
+  if (tryWrongPassword) {
+    await form.getByLabel('Пароль').fill(testPassword + '-incorrect')
+    await form.getByRole('button', { name: 'Войти' }).click()
+    await expect(form.getByRole('alert')).toHaveText('Проверьте email и пароль.', {
+      timeout: 15000,
+    })
+  }
+  await form.getByLabel('Пароль').fill(testPassword)
+  await form.getByRole('button', { name: 'Войти' }).click()
+  await expect(form, 'Successful sign-in for ' + address).toBeHidden({ timeout: 15000 })
+}
+
+async function verifyConcurrentRefresh(page, account) {
+  const initial = fixture.refreshFor(account)
+  expect(initial).toBeTruthy()
+  expect(fixture.refreshes).toEqual([])
+  fixture.expireAccess()
+  const accounts = await page.evaluate(() =>
+    Promise.all([window.steady.getAccount(), window.steady.getAccount()]),
+  )
+  expect(accounts).toEqual([account, account])
+  expect(fixture.refreshes).toEqual([initial])
+}
+
+async function verifyDeferredLogout(env, reopened, latestA) {
+  const [accountA, accountB] = fixture.accounts
+  await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
+  await signIn(reopened, accountB.email)
+  await expect(reopened.getByText('09:00')).toBeVisible()
+  await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).not.toBeChecked()
+  await verifyAccount(reopened, accountB)
+  await app.close()
+  app = undefined
+
+  const attempts = fixture.logoutAttempts.length
+  const next = await openToday(env)
+  await verifyAccount(next, accountB)
+  await expect.poll(() => fixture.logoutAttempts.length).toBeGreaterThan(attempts)
+  fixture.acceptRevocations(true)
+  await next.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect.poll(() => fixture.revoked).toEqual([latestA])
+  fixture.expireAccess()
+  expect(await next.evaluate(() => window.steady.getAccount())).toEqual(accountB)
+
+  const latestB = fixture.refreshFor(accountB)
+  expect(latestB).toBeTruthy()
+  fixture.acceptRevocations(false)
+  await next.getByRole('button', { name: 'Выйти' }).click()
+  await expect.poll(() => fixture.logoutAttempts).toContain(latestB)
+  await app.close()
+  app = undefined
+  fixture.acceptRevocations(true)
+  const guest = await openToday(env)
+  await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
+  await signIn(guest, accountA.email)
+  await expect(guest.getByText('13:15')).toBeVisible()
 }
 
 try {
-  const page = await openToday()
-  await page.getByRole('button', { name: 'Войти' }).click()
-  const form = page.getByRole('dialog')
-  await form.getByLabel('Email').fill(email)
-  await form.getByLabel('Пароль').fill(password + '-incorrect')
-  await form.getByRole('button', { name: 'Войти' }).click()
-  await expect(form.getByRole('alert')).toHaveText('Проверьте email и пароль.', { timeout: 15000 })
-  await form.getByLabel('Пароль').fill(password)
-  await form.getByRole('button', { name: 'Войти' }).click()
-  await expect(form).toBeHidden({ timeout: 15000 })
-  await verifyAccount(page)
+  if (process.argv.includes('--fixture')) fixture = await startSessionFixture(scratch)
+  const {
+    STEADY_TEST_EMAIL: email,
+    STEADY_TEST_PASSWORD: password,
+    STEADY_TEST_ACCOUNT_ID: id,
+    ...env
+  } = {
+    ...process.env,
+    ...fixture?.env,
+  }
+  if (!email || !password || !id)
+    throw new Error(
+      'Provide STEADY_TEST_EMAIL, STEADY_TEST_PASSWORD and STEADY_TEST_ACCOUNT_ID for a confirmed test account.',
+    )
+  testPassword = password
+  const accountA = { email, id }
+  const page = await openToday(env)
+  const completed = page.getByRole('checkbox', { name: 'Отметить выполнение' })
+  await completed.check()
+  await signIn(page, email, { tryWrongPassword: true })
+  await expect(completed).not.toBeChecked()
+  await verifyAccount(page, accountA)
+  if (fixture) {
+    await verifyConcurrentRefresh(page, accountA)
+    await page.getByRole('button', { name: 'Готово' }).click()
+    await page.getByRole('button', { name: 'Подготовить план на день' }).click()
+    await page.getByLabel('Плановое время').fill('13:15')
+    await page.getByRole('button', { name: 'Готово' }).click()
+  }
   await app.close()
   app = undefined
-  await verifyAccount(await openToday())
-  console.log('Packaged Steady.app confirmed the same account with Focus after restart.')
+  fixture?.expireAccess()
+  fixture?.acceptRefresh(false)
+
+  const reopened = await openToday(env)
+  if (fixture) {
+    await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+    await expect(reopened.getByRole('alert')).toHaveText('Не удалось проверить аккаунт в Focus.')
+    await expect(reopened.getByText('13:15')).toBeVisible()
+    fixture.acceptRefresh(true)
+    await reopened.getByRole('button', { name: 'Повторить' }).click()
+    await expect(reopened.getByRole('alert')).toBeHidden()
+    await reopened.getByRole('button', { name: 'Готово' }).click()
+  }
+  await verifyAccount(reopened, accountA)
+  const latestA = fixture?.refreshFor(accountA)
+  if (fixture) {
+    expect(fixture.refreshes).toHaveLength(2)
+    expect(latestA).toBeTruthy()
+    await expect(reopened.getByText('13:15')).toBeVisible()
+  }
+  await reopened.getByRole('button', { name: 'Выйти' }).click()
+  await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
+  expect(await reopened.evaluate(() => window.steady.getAccount())).toBeNull()
+  await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).toBeChecked()
+  if (fixture) {
+    await verifyDeferredLogout(env, reopened, latestA)
+    console.log(
+      'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
+    )
+  } else {
+    await reopened.evaluate(() => window.steady.flushRevocations())
+    console.log(
+      'Packaged Steady.app confirmed the same account with Focus after restart, signed out and restored the guest task.',
+    )
+  }
 } catch (error) {
+  if (app)
+    console.error(
+      await app.window
+        .locator('body')
+        .innerText()
+        .catch(() => 'Window closed'),
+    )
   // Playwright may include the current form values in a failed assertion's page snapshot.
   const message = error instanceof Error ? error.message : String(error)
-  throw new Error(message.replaceAll(password, '[redacted]'))
+  throw new Error(testPassword ? message.replaceAll(testPassword, '[redacted]') : message)
 } finally {
   await app?.close()
+  fixture?.close()
   await rm(scratch, { recursive: true, force: true })
 }

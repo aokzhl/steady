@@ -1,7 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { openPackagedApp } from './packaged-app.mjs'
 
 import { expect } from '@playwright/test'
@@ -92,4 +94,9 @@ try {
   await app?.close()
   for (const fixture of fixtures) fixture.close()
   await rm(scratch, { recursive: true, force: true })
+}
+
+if (useFixtures) {
+  const authSmoke = fileURLToPath(new URL('./auth-smoke.mjs', import.meta.url))
+  execFileSync(process.execPath, [authSmoke, '--fixture'], { stdio: 'inherit' })
 }

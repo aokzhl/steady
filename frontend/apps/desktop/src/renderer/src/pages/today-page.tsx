@@ -1,10 +1,12 @@
 import { Link } from '@tanstack/react-router'
+import { observer } from 'mobx-react-lite'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
-import { AccountMenu } from '@/modules/account'
+import { AccountMenu, currentAccount } from '@/modules/account'
 import { TodayTasks } from '@/modules/tasks'
 
-export function TodayPage() {
+export const TodayPage = observer(function TodayPage() {
+  const owner = currentAccount.taskOwner
   return (
     <div className="today-window flex min-h-screen">
       <nav
@@ -39,7 +41,7 @@ export function TodayPage() {
           Сегодня
         </div>
       </aside>
-      <TodayTasks accountMenu={<AccountMenu />} />
+      <TodayTasks key={owner} owner={owner} accountMenu={<AccountMenu />} />
     </div>
   )
-}
+})
