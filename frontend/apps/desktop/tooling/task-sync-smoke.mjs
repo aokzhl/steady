@@ -1,5 +1,4 @@
 // Run through `bash tooling/task-sync-smoke.sh` with the packaged app: real sso, Focus and PowerSync.
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,42 +6,20 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect } from '@playwright/test'
 import { openPackagedApp } from './packaged-app.mjs'
-
-const env = (name) => {
-  const value = process.env[name]
-  if (!value) throw new Error(`Set ${name}`)
-  return value
-}
+import {
+  completedInFocus,
+  completion,
+  createTask,
+  env,
+  focusSql,
+  signInToday,
+  today,
+} from './sync-stand.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
-const now = new Date()
-const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-  .map((part) => String(part).padStart(2, '0'))
-  .join('-')
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
 let app
-
-function focusSql(sql) {
-  return execFileSync('docker', [
-    'exec',
-    env('STEADY_POSTGRES_CONTAINER'),
-    'psql',
-    '-X',
-    '-q',
-    '-tA',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'focus',
-    '-d',
-    'focus',
-    '-c',
-    sql,
-  ])
-    .toString()
-    .trim()
-}
 
 function addTask(owner, title) {
   const task = randomUUID()
@@ -56,10 +33,30 @@ const storedInFocus = (title) =>
   focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
-async function createTask(page, title) {
-  await page.getByLabel('Новая задача').fill(title)
-  await page.getByRole('button', { name: 'Добавить' }).click()
-  await expect(page.getByLabel('Новая задача')).toHaveValue('')
+/** Unmarks the titled task through Focus with the session of A, as a second device would. */
+async function unmarkFromAnotherDevice(title) {
+  const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: accountA.email, password: env('STEADY_TEST_PASSWORD') }),
+  })
+  const { access_token: access } = await signIn.json()
+  const [occurrence, revision] = focusSql(`SELECT o.id || ' ' || o.completed_revision
+    FROM tasks t JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`).split(' ')
+  const operation = {
+    id: randomUUID(),
+    table: 'task_occurrences',
+    op: 'patch',
+    row_id: occurrence,
+    data: { completed: false },
+    expected: { completed: Number(revision) },
+  }
+  const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
+    body: JSON.stringify({ operations: [operation] }),
+  })
+  expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
 }
 
 async function openToday(env) {
@@ -74,13 +71,7 @@ try {
   addTask(accountA.id, 'Задача A с Focus')
   addTask(accountB.id, 'Задача B с Focus')
   let page = await openToday({ ...process.env })
-  await page.getByRole('button', { name: 'Войти' }).click()
-  const form = page.getByRole('dialog')
-  await form.getByLabel('Email').fill(accountA.email)
-  await form.getByLabel('Пароль').fill(env('STEADY_TEST_PASSWORD'))
-  await form.getByRole('button', { name: 'Войти' }).click()
-  await expect(form).toBeHidden()
-  const list = page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
+  const list = await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
   await expect(list.getByText('Задача A с Focus')).toBeVisible()
 
   addTask(accountA.id, 'Вторая задача A')
@@ -95,6 +86,12 @@ try {
   // The checkpoint with the accepted write replaces the local row; the task stays listed.
   await page.waitForTimeout(3000)
   await expect(list.getByText('Создано на Mac')).toBeVisible()
+
+  // A mark on the Mac reaches Focus; an unmark from another device reaches the open list.
+  await completion(page, 'Создано на Mac').check()
+  await expect.poll(() => completedInFocus('Создано на Mac'), { timeout: 30_000 }).toBe('t')
+  await unmarkFromAnotherDevice('Создано на Mac')
+  await expect(completion(page, 'Создано на Mac')).not.toBeChecked({ timeout: 30_000 })
   await app.close()
 
   const file = new DatabaseSync(join(scratch, 'profile/accounts', accountA.id, 'tasks.sqlite'), {
@@ -141,7 +138,7 @@ try {
   await page.waitForTimeout(3000)
   await expect(page.getByText('Создано без сети')).toBeVisible()
   console.log(
-    'The packaged app received account tasks live, kept them per account and offline, and delivered tasks created online and offline to Focus.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, and delivered tasks and marks to Focus.',
   )
 } finally {
   await app?.close()

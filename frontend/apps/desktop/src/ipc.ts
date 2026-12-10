@@ -17,6 +17,7 @@ export const watchDayTasksChannel = 'dayTasks:watch'
 export const unwatchDayTasksChannel = 'dayTasks:unwatch'
 export const dayTasksChangedChannel = 'dayTasks:changed'
 export const createTaskChannel = 'dayTasks:create'
+export const setTaskCompletedChannel = 'dayTasks:setCompleted'
 
 export type ServiceId = 'sso' | 'focus'
 export type ServiceStatus = 'ready' | 'unavailable'
@@ -40,6 +41,8 @@ export interface DesktopApi {
   ): () => void
   /** Creates a one-off account task on `day`; it is listed at once and delivered later. */
   createTask(scope: string, input: { title: string; day: string }): Promise<TaskOccurrence>
+  /** Marks or unmarks an account task occurrence; the live list shows it at once. */
+  setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
   getAccount(): Promise<Account | null>
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>

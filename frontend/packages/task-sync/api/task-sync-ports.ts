@@ -13,8 +13,27 @@ export type TaskChangeOperation =
       row_id: string
       data: { task_id: string; scheduled_on: string; completed: boolean }
     }
+  | {
+      id: string
+      table: 'task_occurrences'
+      op: 'patch'
+      row_id: string
+      data: { completed: boolean }
+      /** The revision of each changed field that the change was made on. */
+      expected: { completed: number }
+    }
 
-export type TaskChangeOutcome = { id: string; status: 'applied' | 'rejected' }
+/** Revisions are versions of the entity in which each field last changed. */
+export type TaskChangeOutcome =
+  | { id: string; status: 'applied'; revisions: Record<string, number> }
+  | { id: string; status: 'rejected' }
+  | {
+      id: string
+      status: 'conflict'
+      /** Values Focus holds for the changed fields; nothing of the operation was applied. */
+      confirmed: Record<string, string | boolean>
+      revisions: Record<string, number>
+    }
 
 export type TaskSyncPorts = {
   /** The account's own PowerSync database file, opened with `taskSchema`. */

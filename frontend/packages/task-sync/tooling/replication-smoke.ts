@@ -9,6 +9,7 @@ import { PowerSyncDatabase } from '@powersync/node'
 
 import {
   openAccountTasks,
+  type AccountTasks,
   taskSchema,
   type TaskChangeOperation,
   type TaskChangeOutcome,
@@ -87,10 +88,14 @@ function addTask(owner: string, title: string) {
   return { id: occurrence, taskId: task, title, completed: false }
 }
 
-async function until(
-  tasks: ReturnType<typeof openAccountTasks>,
-  expected: (list: TaskOccurrence[]) => boolean,
-) {
+async function delivered(tasks: AccountTasks) {
+  for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
+    if (i > 300) throw new Error('The queue was not delivered to Focus')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+async function until(tasks: AccountTasks, expected: (list: TaskOccurrence[]) => boolean) {
   let last: TaskOccurrence[] = []
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -157,10 +162,7 @@ try {
 
   const created = await a.createTask({ title: 'Создано на клиенте', day })
   const local = { ...created, completed: false }
-  for (let i = 0; (await a.unsentChanges()) > 0; i++) {
-    if (i > 300) throw new Error('The created task was not delivered to Focus')
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
+  await delivered(a)
   assert.equal(
     focusSql(`SELECT owner_id FROM task_occurrences WHERE id = '${created.id}'`),
     env('STEADY_TEST_ACCOUNT_ID'),
@@ -183,8 +185,69 @@ try {
   })
   assert.deepEqual(await until(offline, (list) => list.length === 3), [second, first, local])
   await offline.close()
+
+  // Two devices of A, each with its own file: the Mac creates, the iPhone marks, the Mac unmarks.
+  const mac = openAccountTasks({
+    database: open(env('STEADY_TEST_ACCOUNT_ID')),
+    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), accessA),
+  })
+  const phone = openAccountTasks({
+    database: open('phone'),
+    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), accessA),
+  })
+  const fromMac = await mac.createTask({ title: 'Отметить на iPhone', day })
+  await delivered(mac)
+  const isMarked = (completed: boolean) => (list: TaskOccurrence[]) =>
+    list.some((task) => task.id === fromMac.id && task.completed === completed)
+  await until(phone, isMarked(false))
+  await phone.setCompleted(fromMac.id, true)
+  await until(mac, isMarked(true))
+  await mac.setCompleted(fromMac.id, false)
+  await until(phone, isMarked(false))
+  // Unmarked again right after, on top of the mark the Mac has just made.
+  await phone.setCompleted(fromMac.id, true)
+  await phone.setCompleted(fromMac.id, false)
+  await delivered(phone)
+  await until(mac, isMarked(false))
+  const confirmed = () =>
+    focusSql(`SELECT completed || ' ' || completed_revision FROM task_occurrences
+      WHERE id = '${fromMac.id}'`)
+  assert.equal(confirmed(), 'false 5')
+
+  // A retried operation returns its first outcome and does not change the occurrence twice.
+  const mark = {
+    id: randomUUID(),
+    table: 'task_occurrences' as const,
+    op: 'patch' as const,
+    row_id: fromMac.id,
+    data: { completed: true },
+    expected: { completed: 5 },
+  }
+  const answered = await applyTaskChanges(accessA, [mark])
+  assert.deepEqual(answered, [{ id: mark.id, status: 'applied', revisions: { completed: 6 } }])
+  assert.deepEqual(await applyTaskChanges(accessA, [mark]), answered)
+  assert.equal(confirmed(), 'true 6')
+  // A change made on an older revision is not applied; Focus returns the confirmed value.
+  const stale = { ...mark, id: randomUUID(), data: { completed: false } }
+  assert.deepEqual(await applyTaskChanges(accessA, [stale]), [
+    {
+      id: stale.id,
+      status: 'conflict',
+      confirmed: { completed: true },
+      revisions: { completed: 6 },
+    },
+  ])
+  assert.equal(confirmed(), 'true 6')
+  await until(phone, isMarked(true))
+  // B cannot mark the occurrence of A.
+  const foreign = { ...mark, id: randomUUID(), expected: { completed: 6 } }
+  assert.deepEqual(await applyTaskChanges(accessB, [foreign]), [
+    { id: foreign.id, status: 'rejected' },
+  ])
+  await mac.close()
+  await phone.close()
   console.log(
-    'Account tasks replicated through PowerSync, stayed per account and reopened offline.',
+    'Account tasks replicated through PowerSync, stayed per account and reopened offline; marks travelled between two devices by field revisions.',
   )
 } finally {
   await rm(dir, { recursive: true, force: true })

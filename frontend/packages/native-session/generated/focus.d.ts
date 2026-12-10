@@ -72,6 +72,66 @@ export interface components {
              */
             id: string;
         };
+        /** Applied */
+        Applied: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revisions
+             * @description Revision of each changed field, keyed by the field name.
+             */
+            revisions: {
+                [key: string]: number;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "applied";
+        };
+        /** CompletionChange */
+        CompletionChange: {
+            /** Completed */
+            completed: boolean;
+        };
+        /** CompletionRevision */
+        CompletionRevision: {
+            /** Completed */
+            completed: number;
+        };
+        /**
+         * Conflict
+         * @description A changed field moved on since the expected revision; nothing was applied.
+         */
+        Conflict: {
+            /**
+             * Confirmed
+             * @description Confirmed values of the changed fields.
+             */
+            confirmed: {
+                [key: string]: string | boolean;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revisions
+             * @description Revision of each changed field, keyed by the field name.
+             */
+            revisions: {
+                [key: string]: number;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "conflict";
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /** Detail */
@@ -100,18 +160,59 @@ export interface components {
              */
             task_id: string;
         };
-        /** Outcome */
-        Outcome: {
+        /** PatchOccurrence */
+        PatchOccurrence: {
+            data: components["schemas"]["CompletionChange"];
+            /** @description Revisions of the changed fields that the change was made on. */
+            expected: components["schemas"]["CompletionRevision"];
             /**
              * Id
              * Format: uuid
+             * @description Client UUID of the operation, the idempotency key.
              */
             id: string;
             /**
-             * Status
-             * @enum {string}
+             * Op
+             * @constant
              */
-            status: "applied" | "rejected";
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_occurrences";
+        };
+        /** PatchTask */
+        PatchTask: {
+            data: components["schemas"]["TaskFields"];
+            /** @description Revisions of the changed fields that the change was made on. */
+            expected: components["schemas"]["TitleRevision"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation, the idempotency key.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "tasks";
         };
         /** PutOccurrence */
         PutOccurrence: {
@@ -133,8 +234,8 @@ export interface components {
              */
             row_id: string;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Table
+             * @constant
              */
             table: "task_occurrences";
         };
@@ -158,8 +259,8 @@ export interface components {
              */
             row_id: string;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Table
+             * @constant
              */
             table: "tasks";
         };
@@ -172,22 +273,43 @@ export interface components {
             status: "ready";
         };
         /**
+         * Rejected
+         * @description Final refusal: a missing row, a row of another account or invalid data.
+         */
+        Rejected: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "rejected";
+        };
+        /**
          * TaskChanges
          * @description One transaction of the client's upload queue.
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["PutTask"] | components["schemas"]["PutOccurrence"])[];
+            operations: (components["schemas"]["PutTask"] | components["schemas"]["PatchTask"] | components["schemas"]["PutOccurrence"] | components["schemas"]["PatchOccurrence"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
             /** Outcomes */
-            outcomes: components["schemas"]["Outcome"][];
+            outcomes: (components["schemas"]["Applied"] | components["schemas"]["Rejected"] | components["schemas"]["Conflict"])[];
         };
         /** TaskFields */
         TaskFields: {
             /** Title */
             title: string;
+        };
+        /** TitleRevision */
+        TitleRevision: {
+            /** Title */
+            title: number;
         };
         /** UnavailableStatus */
         UnavailableStatus: {

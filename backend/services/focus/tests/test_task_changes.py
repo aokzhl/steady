@@ -144,3 +144,127 @@ def test_an_invalid_transaction_changes_nothing(focus, rows, keys):
     response = send(focus, headers(keys[0]), operations)
     assert response.status_code == 422
     assert rows("SELECT count(*) FROM tasks WHERE id = :id", id=task) == [{"count": 0}]
+
+
+def change(table, row_id, field, value, revision):
+    return {
+        "id": str(uuid4()),
+        "table": table,
+        "op": "patch",
+        "row_id": row_id,
+        "data": {field: value},
+        "expected": {field: revision},
+    }
+
+
+def mark(occurrence, completed, revision):
+    return change("task_occurrences", occurrence, "completed", completed, revision)
+
+
+def test_marking_and_unmarking_an_occurrence_moves_its_revision(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+
+    marked = send(focus, account, [mark(occurrence, True, 1)])
+    assert marked.json()["outcomes"][0]["status"] == "applied"
+    assert marked.json()["outcomes"][0]["revisions"] == {"completed": 2}
+    unmarked = send(focus, account, [mark(occurrence, False, 2)])
+    assert unmarked.json()["outcomes"][0]["revisions"] == {"completed": 3}
+    assert rows(
+        "SELECT completed, completed_revision, version FROM task_occurrences"
+        " WHERE id = :id",
+        id=occurrence,
+    ) == [{"completed": False, "completed_revision": 3, "version": 3}]
+
+
+def test_a_retried_mark_does_not_change_the_occurrence_twice(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    operation = mark(occurrence, True, 1)
+    first = send(focus, account, [operation])
+    assert send(focus, account, [operation]).json() == first.json()
+    assert rows(
+        "SELECT completed, completed_revision FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [{"completed": True, "completed_revision": 2}]
+
+
+def test_a_stale_mark_is_a_conflict_with_the_confirmed_value(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    # The phone marks the occurrence; the Mac unmarks it from the revision it saw before.
+    send(focus, account, [mark(occurrence, True, 1)])
+    stale = mark(occurrence, False, 1)
+    response = send(focus, account, [stale])
+    assert response.json()["outcomes"] == [
+        {
+            "id": stale["id"],
+            "status": "conflict",
+            "confirmed": {"completed": True},
+            "revisions": {"completed": 2},
+        }
+    ]
+    assert rows(
+        "SELECT completed, completed_revision FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [{"completed": True, "completed_revision": 2}]
+    # The retry repeats the conflict even after the occurrence has moved on.
+    send(focus, account, [mark(occurrence, False, 2)])
+    assert send(focus, account, [stale]).json() == response.json()
+
+
+def test_independent_changes_of_different_fields_are_both_kept(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    # The Mac renames the task and the phone marks its occurrence, each from what it saw.
+    renamed = change("tasks", task, "title", "Позвонить врачу утром", 1)
+    assert outcomes(send(focus, account, [renamed])) == ["applied"]
+    assert outcomes(send(focus, account, [mark(occurrence, True, 1)])) == ["applied"]
+    assert rows(
+        "SELECT t.title, t.title_revision, o.completed, o.completed_revision"
+        " FROM tasks t JOIN task_occurrences o ON o.task_id = t.id WHERE t.id = :id",
+        id=task,
+    ) == [
+        {
+            "title": "Позвонить врачу утром",
+            "title_revision": 2,
+            "completed": True,
+            "completed_revision": 2,
+        }
+    ]
+    # A second rename from the same stale view is a conflict of the title alone.
+    again = send(focus, account, [change("tasks", task, "title", "Вечером", 1)])
+    assert again.json()["outcomes"][0]["confirmed"] == {
+        "title": "Позвонить врачу утром"
+    }
+
+
+def test_b_cannot_mark_the_occurrence_of_a(focus, rows, keys):
+    _, occurrence, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    stranger = send(focus, headers(keys[0]), [mark(occurrence, True, 1)])
+    missing = send(focus, headers(keys[0]), [mark(str(uuid4()), True, 1)])
+    assert outcomes(stranger) == outcomes(missing) == ["rejected"]
+    assert rows(
+        "SELECT completed FROM task_occurrences WHERE id = :id", id=occurrence
+    ) == [{"completed": False}]
+
+
+def test_a_conflict_in_a_transaction_keeps_the_other_changes(focus, rows, keys):
+    account = headers(keys[0])
+    _, first, operations = new_task()
+    _, second, more = new_task(title="Купить хлеб")
+    send(focus, account, operations + more)
+    send(focus, account, [mark(first, True, 1)])
+    assert outcomes(
+        send(focus, account, [mark(first, False, 1), mark(second, True, 1)])
+    ) == ["conflict", "applied"]
+    assert rows(
+        "SELECT completed FROM task_occurrences WHERE id IN (:a, :b) ORDER BY completed",
+        a=first,
+        b=second,
+    ) == [{"completed": True}, {"completed": True}]

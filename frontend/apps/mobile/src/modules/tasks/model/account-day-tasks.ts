@@ -1,4 +1,5 @@
 import type { TaskOccurrence } from '@steady/task-sync'
+import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { accountTasksFor } from '../service/account-task-space'
 
@@ -36,6 +37,15 @@ export function useAccountDayTasks(owner: string) {
       stop()
     }
   }, [owner, day])
+  // The mark arrives through the live list; the command only reports a failure.
+  const complete = useMutation({
+    mutationFn: async ({ id, completed }: { id: string; completed: boolean }) =>
+      accountTasksFor(owner).setCompleted(id, completed),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
   // Never show one account's list under another while the new watch starts.
-  return state.owner === owner ? state : { owner, tasks: null, failed: false }
+  const list = state.owner === owner ? state : { owner, tasks: null, failed: false }
+  return { ...list, complete }
 }

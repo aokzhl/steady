@@ -9,6 +9,18 @@ export const syncToken = z.object({
   token: z.string().min(1),
   expires_in: z.number().int().positive(),
 })
+const revisions = z.record(z.string(), z.number().int().positive())
 export const taskChangeOutcomes = z.object({
-  outcomes: z.array(z.object({ id: z.uuid(), status: z.enum(['applied', 'rejected']) })),
+  outcomes: z.array(
+    z.discriminatedUnion('status', [
+      z.object({ id: z.uuid(), status: z.literal('applied'), revisions }),
+      z.object({ id: z.uuid(), status: z.literal('rejected') }),
+      z.object({
+        id: z.uuid(),
+        status: z.literal('conflict'),
+        confirmed: z.record(z.string(), z.union([z.string(), z.boolean()])),
+        revisions,
+      }),
+    ]),
+  ),
 })

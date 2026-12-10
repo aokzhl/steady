@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { AccountTasks, TaskOccurrence, TaskSyncPorts } from '@steady/task-sync'
-import { act, render, screen } from '@testing-library/react-native'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render as renderScreen, screen } from '@testing-library/react-native'
+import type { ReactElement, ReactNode } from 'react'
 import { followAccountTasks, TodayTasks } from '@/modules/tasks'
 
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -27,7 +29,12 @@ const { openAccountTasks } = jest.requireMock<{
 const accountA = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const accountB = '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78'
 
-type FakeSpace = { owner: string; closed: boolean; publish: (tasks: TaskOccurrence[]) => void }
+type FakeSpace = {
+  owner: string
+  closed: boolean
+  publish: (tasks: TaskOccurrence[]) => void
+  setCompleted: jest.Mock<Promise<void>, [string, boolean]>
+}
 let spaces: FakeSpace[] = []
 
 beforeEach(() => {
@@ -43,10 +50,15 @@ beforeEach(() => {
         tasks = next
         for (const listener of listeners) listener(next)
       },
+      // Like the local copy, the mark reaches the open list through the watch.
+      setCompleted: jest.fn(async (id, completed) =>
+        space.publish(tasks.map((task) => (task.id === id ? { ...task, completed } : task))),
+      ),
     }
     spaces.push(space)
     return {
       createTask: jest.fn(),
+      setCompleted: space.setCompleted,
       unsentChanges: async () => 0,
       watchDay(_day, listener) {
         listeners.add(listener)
@@ -66,6 +78,14 @@ beforeEach(() => {
 
 afterEach(() => followAccountTasks(null))
 
+function render(screenTree: ReactElement) {
+  const client = new QueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  )
+  return renderScreen(screenTree, { wrapper })
+}
+
 const task = (title: string, completed = false): TaskOccurrence => ({
   id: title,
   taskId: 'task-' + title,
@@ -82,7 +102,7 @@ test('an account sees its synced tasks for today, and new ones arrive in the ope
   await act(() => spaces[0]!.publish([task('Задача A с Focus')]))
   expect(await screen.findByText('Задача A с Focus')).toBeVisible()
   await act(() => spaces[0]!.publish([task('Задача A с Focus', true), task('Вторая задача A')]))
-  expect(screen.getByLabelText('Задача A с Focus, выполнено')).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: 'Задача A с Focus, выполнено' })).toBeChecked()
   expect(screen.getByText('Вторая задача A')).toBeVisible()
   expect(spaces.map(({ owner }) => owner)).toEqual([accountA])
 })
@@ -106,4 +126,22 @@ test('the guest keeps the local demo task and leaving an account closes its spac
   expect(openAccountTasks.mock.calls[1]![0].database).toMatchObject({
     options: { database: { dbFilename: 'tasks.sqlite', dbLocation: 'accounts/' + accountB } },
   })
+})
+
+test('a tap marks and unmarks the task occurrence in the open list', async () => {
+  followAccountTasks(accountA)
+  await render(<TodayTasks owner={accountA} />)
+  await act(() => spaces[0]!.publish([task('Задача A с Focus')]))
+  const open = await screen.findByRole('checkbox', { name: 'Задача A с Focus' })
+  expect(open).not.toBeChecked()
+
+  await act(() => fireEvent.press(open))
+  const done = screen.getByRole('checkbox', { name: 'Задача A с Focus, выполнено' })
+  expect(done).toBeChecked()
+  await act(() => fireEvent.press(done))
+  expect(screen.getByRole('checkbox', { name: 'Задача A с Focus' })).not.toBeChecked()
+  expect(spaces[0]!.setCompleted.mock.calls).toEqual([
+    ['Задача A с Focus', true],
+    ['Задача A с Focus', false],
+  ])
 })

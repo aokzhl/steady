@@ -1,0 +1,8 @@
+appId: app.steady.mobile
+---
+# Run by frontend/apps/desktop/tooling/cross-device-smoke.mjs after the Mac unmarked the task.
+# The open list shows the unmark without a restart.
+- extendedWaitUntil:
+    visible: ${TITLE}
+    timeout: 30000
+- assertNotVisible: ${TITLE}, выполнено

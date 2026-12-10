@@ -37,7 +37,7 @@ function NewTaskForm({ create }: { create: CreateTask }) {
 }
 
 export function AccountDayTasks({ scope, accountMenu }: { scope: string; accountMenu: ReactNode }) {
-  const { tasks, failed, create } = useAccountDayTasks(scope)
+  const { tasks, failed, create, complete } = useAccountDayTasks(scope)
   return (
     <main data-task-list="" className="min-w-0 flex-1 bg-workspace px-6 py-8">
       <header className="mb-7 flex flex-wrap items-center justify-between gap-2">
@@ -46,6 +46,7 @@ export function AccountDayTasks({ scope, accountMenu }: { scope: string; account
       </header>
       <NewTaskForm create={create} />
       {failed && <p role="alert">Не удалось открыть задачи аккаунта.</p>}
+      {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
       {tasks && tasks.length > 0 && (
         <section aria-label="Задачи аккаунта на сегодня" className="rounded-xl border bg-card">
           {tasks.map((task) => (
@@ -53,7 +54,13 @@ export function AccountDayTasks({ scope, accountMenu }: { scope: string; account
               key={task.id}
               className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2"
             >
-              <Checkbox aria-label="Выполнено" checked={task.completed} disabled readOnly />
+              <Checkbox
+                aria-label={'Выполнено: ' + task.title}
+                checked={task.completed}
+                onChange={(event) =>
+                  complete.mutate({ id: task.id, completed: event.target.checked })
+                }
+              />
               <span
                 className={
                   'min-w-0 flex-1 wrap-anywhere ' +

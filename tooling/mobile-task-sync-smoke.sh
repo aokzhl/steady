@@ -3,8 +3,10 @@ set -euo pipefail
 
 # From the root, run inside task-sync-smoke.sh, optionally passing a simulator device type
 # and runtime from "xcrun simctl list". Builds the iOS Release app for the stand, then
-# checks with Maestro that Today of account A receives its Focus tasks live and keeps them
-# after a restart while sso, Focus and PowerSync are unreachable.
+# checks with Maestro that Today of account A receives its Focus tasks live. Next the
+# packaged Steady.app (`mise run desktop:package`) creates a task that the iPhone marks and
+# the Mac unmarks, each seen live on the other device. Finally Today keeps the tasks after
+# a restart while sso, Focus and PowerSync are unreachable.
 if [[ $# -gt 2 || -z ${STEADY_SYNC_ORIGIN:-} || -z ${STEADY_POSTGRES_CONTAINER:-} ]]; then
   echo 'Usage: bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
   exit 2
@@ -18,6 +20,12 @@ export EXPO_PUBLIC_STEADY_FOCUS_ORIGIN="$STEADY_FOCUS_ORIGIN"
 export EXPO_PUBLIC_STEADY_SYNC_ORIGIN="$STEADY_SYNC_ORIGIN"
 root=$PWD
 mobile="$root/frontend/apps/mobile"
+desktop="$root/frontend/apps/desktop"
+bundle=${STEADY_DESKTOP_BUNDLE:-$desktop/release/mac$([[ $(uname -m) == arm64 ]] && echo -arm64 || true)/Steady.app}
+if [[ ! -d "$bundle" ]]; then
+  echo "Package Steady.app first: mise run desktop:package" >&2
+  exit 2
+fi
 device_type=${1:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}
 runtime=${2:-$(xcrun simctl list runtimes ios -j | node -e '
   const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"))
@@ -69,6 +77,9 @@ add_task "$STEADY_TEST_ACCOUNT_ID_B" 'Задача B с Focus'
 maestro_flow task-sync
 add_task "$STEADY_TEST_ACCOUNT_ID" 'Вторая задача A'
 maestro_flow task-sync-live
+(cd "$desktop" && STEADY_DESKTOP_BUNDLE="$bundle" STEADY_SIMULATOR="$device" \
+  STEADY_MAESTRO_OUTPUT="$output" STEADY_MAESTRO_FLOWS="$mobile/tooling" \
+  node --no-warnings tooling/cross-device-smoke.mjs)
 
 # Nothing answers on the stand addresses any more, as without a network.
 for origin in "$STEADY_SSO_ORIGIN" "$STEADY_FOCUS_ORIGIN" "$STEADY_SYNC_ORIGIN"; do
@@ -79,4 +90,4 @@ for origin in "$STEADY_SSO_ORIGIN" "$STEADY_FOCUS_ORIGIN" "$STEADY_SYNC_ORIGIN";
 done
 maestro_flow task-sync-offline
 xcrun simctl io "$device" screenshot "$output/steady.png" || true
-echo 'Today on iOS received account tasks live through PowerSync and kept them offline after a restart.'
+echo 'Today on iOS received account tasks and marks from the Mac live through PowerSync and kept them offline after a restart.'
