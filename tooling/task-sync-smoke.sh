@@ -15,6 +15,9 @@ postgres="steady-sync-pg-$id"
 powersync="steady-sync-ps-$id"
 pids=()
 cleanup() {
+  local status=$?
+  # CI keeps no stand files: a failed run shows the end of the PowerSync log.
+  if [[ $status != 0 ]]; then docker logs --tail 30 "$powersync" >&2 2>&1 || true; fi
   for pid in "${pids[@]:-}"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   done
@@ -55,6 +58,8 @@ export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Steady test' \
   -addext 'subjectAltName=IP:127.0.0.1,DNS:host.docker.internal' \
   -keyout "$scratch/tls.key" -out "$SSL_CERT_FILE" 2>/dev/null
+# The PowerSync container user reads the public certificate through a bind mount (Linux).
+chmod 644 "$SSL_CERT_FILE"
 openssl genrsa -out "$SSO_SIGNING_KEY_FILE" 2048 2>/dev/null
 
 start_service() {
@@ -98,10 +103,8 @@ if [[ $(uname -s) == Linux ]]; then
     }).listen(Number(port), host)
   ' "$gateway" "$sso_port" &
   pids+=("$!")
-  forwarded() {
-    curl --silent --fail --cacert "$SSL_CERT_FILE" --resolve "host.docker.internal:$sso_port:$gateway" \
-      "https://host.docker.internal:$sso_port/health/ready" >/dev/null
-  }
+  # Probe from inside the stand network, where PowerSync will connect from.
+  forwarded() { docker exec "$postgres" bash -c "exec 3<>/dev/tcp/$gateway/$sso_port" 2>/dev/null; }
   for ((i=0; i<50; i++)); do forwarded && break; sleep 0.1; done
   forwarded || { echo "sso is not reachable from the stand network at $gateway" >&2; exit 1; }
   host_alias=(--add-host "host.docker.internal:$gateway")
