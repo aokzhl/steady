@@ -4,7 +4,7 @@ import {
   type SessionState,
   type Tokens,
 } from '@steady/native-session'
-import { sessionClient } from '../api/session-client'
+import { sessionClient, syncOrigin } from '../api/session-client'
 import { readStoredSession, writeStoredSession, type StoredSession } from '../api/session-storage'
 
 let saved: StoredSession | undefined
@@ -61,3 +61,11 @@ export const mobileSession = createNativeSession({
     },
   },
 })
+
+/** The device session as the account task space uses it: PowerSync and Focus tokens of one session. */
+export const taskSyncSession = {
+  endpoint: syncOrigin,
+  issueSyncToken: () => mobileSession.authorized((access) => sessionClient.syncToken(access)),
+  authorized: mobileSession.authorized,
+  applyTaskChanges: sessionClient.applyTaskChanges,
+}

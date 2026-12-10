@@ -116,12 +116,24 @@ importers:
       '@expo/ui':
         specifier: 58.1.1
         version: 58.1.1(@babel/core@7.29.17)(expo@58.1.1)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.14.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
+      '@op-engineering/op-sqlite':
+        specifier: 18.2.5
+        version: 18.2.5(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
+      '@powersync/common':
+        specifier: 2.5.1
+        version: 2.5.1
+      '@powersync/react-native':
+        specifier: 2.4.3
+        version: 2.4.3(@op-engineering/op-sqlite@18.2.5(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(@powersync/common@2.5.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
       '@react-native-async-storage/async-storage':
         specifier: 2.2.0
         version: 2.2.0(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))
       '@steady/native-session':
         specifier: workspace:*
         version: link:../../packages/native-session
+      '@steady/task-sync':
+        specifier: workspace:*
+        version: link:../../packages/task-sync
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.0)
@@ -131,6 +143,9 @@ importers:
       expo-constants:
         specifier: 58.0.16
         version: 58.0.16(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(typescript@6.0.3)
+      expo-crypto:
+        specifier: ~58.0.9
+        version: 58.0.9(expo@58.1.1)
       expo-dev-client:
         specifier: 58.0.22
         version: 58.0.22(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))
@@ -1337,6 +1352,16 @@ packages:
     peerDependencies:
       oxlint: ^1.86.0
 
+  '@op-engineering/op-sqlite@18.2.5':
+    resolution: {integrity: sha512-OLmcM0SQLapP1p5Q6Ck5P+V3N6RsAhBozIG07PbQr+8wgB0gYoFgFjuWZK0JvNBY+UYgYPxkOQDd4rk4naWNGw==}
+    peerDependencies:
+      '@sqlite.org/sqlite-wasm': '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@sqlite.org/sqlite-wasm':
+        optional: true
+
   '@oxc-project/types@0.154.0':
     resolution: {integrity: sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA==}
 
@@ -1711,6 +1736,20 @@ packages:
     peerDependenciesMeta:
       better-sqlite3:
         optional: true
+
+  '@powersync/react-native@2.4.3':
+    resolution: {integrity: sha512-J4nIX+bCKz3wAXKU30UduFL1Jd42cysdr9Qn9o2nfTTRTjZvMp7Tg0XQU+baYiqjeWCXT1Xb4AgfcQlmDDtQIw==}
+    peerDependencies:
+      '@op-engineering/op-sqlite': '>=17.1.0 <19.0.0'
+      '@powersync/common': ^2.5.1
+      react: '*'
+      react-native: '*'
+
+  '@powersync/react@2.3.1':
+    resolution: {integrity: sha512-jrr7oNLu3ngJWbNu+Z46vIRwPYFaQFNJS4vUzFPSlEZgf7RT9X5UIZXzptqgiWRG0ZRL9EyKq8ZxMEJ+Hi8KRw==}
+    peerDependencies:
+      '@powersync/common': ^2.5.1
+      react: '*'
 
   '@powersync/shared-internals@1.6.1':
     resolution: {integrity: sha512-ynrF6g9mrBSnYfcsNX54WL3vaSuAkm2jAvMbKnrZ82PlReU467xP4nyJ+TB4ikgJJztXSVmswS2UQtzU3FirLQ==}
@@ -3583,6 +3622,11 @@ packages:
     peerDependencies:
       expo: '*'
       react-native: '*'
+
+  expo-crypto@58.0.9:
+    resolution: {integrity: sha512-+3IFQfHZKpGBxdtKQuCGB24HfnL7ZPq1HAVTjlO5LXwu+cqt4dvgRIDrCs07HPMj+a+ZRQnVrKDbXoo1Yq+PxQ==}
+    peerDependencies:
+      expo: '*'
 
   expo-dev-client@58.0.22:
     resolution: {integrity: sha512-/3UVlKO9AvrG6ZiLie4UVAG6EvUlC3BwFwPPJbRSVdGjO1RMrPd7htKlA8jGW0D//94SnNGMDw3zwn1oAdgOUg==}
@@ -7894,6 +7938,11 @@ snapshots:
       - eslint-import-resolver-webpack
       - supports-color
 
+  '@op-engineering/op-sqlite@18.2.5(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0)
+
   '@oxc-project/types@0.154.0': {}
 
   '@oxc-project/types@0.156.0': {}
@@ -8109,6 +8158,20 @@ snapshots:
       '@powersync/shared-internals': 1.6.1(@powersync/common@2.5.1)
       comlink: 4.4.2
       undici: 7.30.5
+
+  '@powersync/react-native@2.4.3(@op-engineering/op-sqlite@18.2.5(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(@powersync/common@2.5.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      '@op-engineering/op-sqlite': 18.2.5(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
+      '@powersync/common': 2.5.1
+      '@powersync/react': 2.3.1(@powersync/common@2.5.1)(react@19.3.0)
+      '@powersync/shared-internals': 1.6.1(@powersync/common@2.5.1)
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0)
+
+  '@powersync/react@2.3.1(@powersync/common@2.5.1)(react@19.3.0)':
+    dependencies:
+      '@powersync/common': 2.5.1
+      react: 19.3.0
 
   '@powersync/shared-internals@1.6.1(@powersync/common@2.5.1)':
     optionalDependencies:
@@ -10127,6 +10190,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
       - typescript
+
+  expo-crypto@58.0.9(expo@58.1.1):
+    dependencies:
+      expo: 58.1.1(@babel/core@7.29.17)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.18)(expo-router@58.0.34)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.14.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
 
   expo-dev-client@58.0.22(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.1(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0)):
     dependencies:

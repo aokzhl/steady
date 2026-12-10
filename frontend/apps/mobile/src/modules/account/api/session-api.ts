@@ -1,10 +1,11 @@
 import type { SessionApi } from '@steady/native-session'
 import createClient from 'openapi-fetch'
 import { z } from 'zod'
+import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
 
-import { account, tokenPair } from './session-schemas'
+import { account, syncToken, taskChangeOutcomes, tokenPair } from './session-schemas'
 
 function httpsOrigin(value: string) {
   const url = new URL(value)
@@ -17,7 +18,7 @@ function httpsOrigin(value: string) {
 export function createSessionApi(
   origins: { sso: string; focus: string },
   request: (input: Request) => Promise<Response>,
-): SessionApi {
+) {
   // Validate lazily so an unavailable service never prevents opening Today as a guest.
   const sso = () => createClient<SsoPaths>({ baseUrl: httpsOrigin(origins.sso), fetch: request })
   const focus = () =>
@@ -28,7 +29,7 @@ export function createSessionApi(
     return schema.parse(result.data)
   }
 
-  return {
+  const session: SessionApi = {
     async signIn(credentials) {
       return parse(await sso().POST('/sessions', { body: credentials }), tokenPair)
     },
@@ -49,6 +50,27 @@ export function createSessionApi(
         body: { refresh_token: refreshToken },
       })
       if (response.status !== 204) throw new Error('Сервис не подтвердил выход.')
+    },
+  }
+  return {
+    ...session,
+    /** A PowerSync token for the device session; null when sso refuses the access token. */
+    async syncToken(accessToken: string) {
+      return parse(
+        await sso().POST('/sync-tokens', { headers: { Authorization: 'Bearer ' + accessToken } }),
+        syncToken,
+      )
+    },
+    /** One upload transaction for Focus; any answer but 401 or success keeps it queued. */
+    async applyTaskChanges(accessToken: string, operations: TaskChangeOperation[]) {
+      const outcomes = parse(
+        await focus().POST('/task-changes', {
+          headers: { Authorization: 'Bearer ' + accessToken },
+          body: { operations },
+        }),
+        taskChangeOutcomes,
+      )
+      return outcomes && outcomes.outcomes
     },
   }
 }

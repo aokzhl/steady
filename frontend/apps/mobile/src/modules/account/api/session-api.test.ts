@@ -61,3 +61,46 @@ test('credentials are rejected before contacting a service configured over HTTP'
   await expect(api.signIn(credentials)).rejects.toThrow('HTTPS')
   expect(request).not.toHaveBeenCalled()
 })
+
+test('issues a sync token for the device session and refuses an expired access token', async () => {
+  const requests: Request[] = []
+  const api = createSessionApi(origins, async (request) => {
+    requests.push(request)
+    if (request.headers.get('Authorization') === 'Bearer expired')
+      return new Response(null, { status: 401 })
+    return Response.json({ token: 'sync-jwt', expires_in: 300 })
+  })
+  await expect(api.syncToken('access')).resolves.toEqual({ token: 'sync-jwt', expires_in: 300 })
+  await expect(api.syncToken('expired')).resolves.toBeNull()
+  expect(requests[0]!.url).toBe('https://steady.test/sso/sync-tokens')
+  expect(requests[0]!.method).toBe('POST')
+  expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access')
+})
+
+test('delivers one upload transaction to Focus and keeps it queued while Focus cannot answer', async () => {
+  const operations = [
+    {
+      id: '6c0e8a6e-8a2f-4f44-9bd1-0d2f6c8a4b11',
+      table: 'tasks' as const,
+      op: 'put' as const,
+      row_id: '0f6c3f4e-2a8b-4c55-a2fb-33c6a0e1d7f2',
+      data: { title: 'Задача с iPhone' },
+    },
+  ]
+  const requests: Request[] = []
+  const api = createSessionApi(origins, async (request) => {
+    requests.push(request)
+    return Response.json({ outcomes: [{ id: operations[0]!.id, status: 'applied' }] })
+  })
+  await expect(api.applyTaskChanges('access', operations)).resolves.toEqual([
+    { id: operations[0]!.id, status: 'applied' },
+  ])
+  expect(requests[0]!.url).toBe('https://steady.test/focus/task-changes')
+  expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access')
+  expect(await requests[0]!.json()).toEqual({ operations })
+
+  const denied = createSessionApi(origins, async () => new Response(null, { status: 401 }))
+  await expect(denied.applyTaskChanges('expired', operations)).resolves.toBeNull()
+  const unavailable = createSessionApi(origins, async () => new Response(null, { status: 503 }))
+  await expect(unavailable.applyTaskChanges('access', operations)).rejects.toThrow()
+})

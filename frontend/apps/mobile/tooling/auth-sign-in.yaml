@@ -20,6 +20,11 @@ appId: app.steady.mobile
 - inputText: ${PASSWORD}
 - tapOn:
     id: submit-sign-in
+# iOS may offer to save the password seconds after the form closes and cover the screen.
+- extendedWaitUntil:
+    visible: Not Now|Не сейчас
+    timeout: 15000
+    optional: true
 - tapOn:
     text: Not Now|Не сейчас
     optional: true

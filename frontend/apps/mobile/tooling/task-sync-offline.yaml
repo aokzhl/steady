@@ -1,0 +1,12 @@
+appId: app.steady.mobile
+---
+# sso, Focus and PowerSync no longer answer: Today of A comes from the account's local copy.
+- stopApp
+- launchApp
+- tapOn: Сегодня
+- extendedWaitUntil:
+    visible: Задача A с Focus
+    timeout: 15000
+- assertVisible: Вторая задача A
+- assertNotVisible: Задача B с Focus
+- assertVisible: Аккаунт

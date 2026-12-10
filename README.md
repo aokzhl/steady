@@ -124,13 +124,18 @@ Focus публикует таблицы задач для логической �
 
 `mise run backend:dev` поднимает PowerSync вместе с API. Для PowerSync сервер PostgreSQL запускается с `wal_level=logical`; после обновления ветки пересоздайте контейнер `postgres` командой `mise run backend:dev`. Конфигурация сервиса находится в `infra/powersync/service.yaml`. Приложение отправляет токен синхронизации только по HTTPS, поэтому для входа задайте `STEADY_SYNC_ORIGIN` с HTTPS-адресом PowerSync.
 
+На iPhone задачи аккаунта приходят через PowerSync React Native SDK с SQLite op-sqlite. Каждый аккаунт хранит копию в `Library/accounts/<id>/tasks.sqlite` приложения, гость сохраняет локальную демонстрационную задачу. Токен синхронизации приложение получает через ту же сессию устройства. Адрес PowerSync задаётся при сборке переменной `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` с HTTPS-адресом. По умолчанию это порт `8003` того же хоста, что у sso и Focus.
+
 Изолированные проверки с Docker:
 
 ```sh
 mise run sync:smoke            # репликация двух аккаунтов через Node SDK
 mise run desktop:package
 mise run desktop:sync-smoke    # то же и упакованный Steady.app: живое обновление, изоляция, офлайн
+mise run mobile:sync-smoke     # Release-сборка iOS на новом симуляторе и Maestro
 ```
+
+`mobile:sync-smoke` поднимает тот же стенд, собирает Release-сборку iOS с его адресами и устанавливает её на временный симулятор с доверенным центром сертификации стенда. Maestro входит в аккаунт A и видит его задачу из Focus. Затем видит новую задачу A в открытом «Сегодня» без перезапуска. После остановки sso, Focus и PowerSync он перезапускает приложение и видит те же задачи из локальной копии. Задача аккаунта B в списке A не появляется. Нужны Xcode, CocoaPods, Maestro 2.13.0 и JDK 17. Тип устройства и среду можно передать аргументами из `xcrun simctl list`, например `mise run mobile:sync-smoke com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-2`. Журнал сборки и результаты Maestro остаются во временном каталоге, путь к нему скрипт выводит в начале.
 
 ## React Native на iOS и Android
 
@@ -181,6 +186,15 @@ mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
 
 # Собрать и установить Android Release. APK сохраняется в android/app/build/outputs/apk/release/.
 mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
+```
+
+Сборка для физического iPhone компилирует нативные модули PowerSync и op-sqlite под `iphoneos`. После `expo prebuild` подставьте команду разработчика Apple:
+
+```sh
+mise exec -- pnpm --dir frontend/apps/mobile exec expo prebuild --platform ios
+mise exec -- xcodebuild -workspace frontend/apps/mobile/ios/Steady.xcworkspace -scheme Steady \
+  -configuration Release -destination generic/platform=iOS \
+  DEVELOPMENT_TEAM=<TEAM_ID> -allowProvisioningUpdates build
 ```
 
 При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Для тестирования локальных сервисов Compose по HTTP на `127.0.0.1` используйте `adb reverse` и эмулятор Android 17 (API 37). В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.

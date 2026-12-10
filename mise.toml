@@ -118,6 +118,10 @@ run = "bash tooling/task-sync-smoke.sh"
 description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
 run = "bash tooling/task-sync-smoke.sh --desktop"
 
+[tasks."mobile:sync-smoke"]
+description = "Проверить задачи аккаунта через PowerSync в Release-сборке на симуляторе iOS"
+run = "bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh"
+
 [tasks."auth:smoke"]
 description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
 run = "bash tooling/desktop-auth-smoke.sh --api-only"
