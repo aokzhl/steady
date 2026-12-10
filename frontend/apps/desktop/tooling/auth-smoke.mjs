@@ -39,6 +39,12 @@ async function signIn(page, address, { tryWrongPassword = false } = {}) {
   await expect(form, 'Successful sign-in for ' + address).toBeHidden({ timeout: 15000 })
 }
 
+// An account sees its synced tasks instead of the guest demo task.
+async function expectAccountTasks(page) {
+  await expect(page.getByLabel('Новая задача')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Отметить выполнение' })).toHaveCount(0)
+}
+
 async function verifyConcurrentRefresh(page, account) {
   const initial = fixture.refreshFor(account)
   expect(initial).toBeTruthy()
@@ -61,8 +67,7 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   await expect(
     reopened.evaluate((scope) => window.steady.updateDemoTask(scope, { time: '18:30' }), scopeA),
   ).rejects.toThrow()
-  await expect(reopened.getByText('09:00')).toBeVisible()
-  await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).not.toBeChecked()
+  await expectAccountTasks(reopened)
   await verifyAccount(reopened, accountB)
   await app.close()
   app = undefined
@@ -88,7 +93,7 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const guest = await openToday(env)
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
-  await expect(guest.getByText('13:15')).toBeVisible()
+  await expectAccountTasks(guest)
   // An older renderer may have left these unverified values in this profile.
   await guest.evaluate((owner) => {
     localStorage.setItem('steady.last-account', JSON.stringify(owner))
@@ -142,13 +147,10 @@ try {
     fixture.acceptSignIn(true)
   }
   await signIn(page, email, { tryWrongPassword: true })
-  await expect(completed).not.toBeChecked()
+  await expectAccountTasks(page)
   await verifyAccount(page, accountA)
   if (fixture) {
     await verifyConcurrentRefresh(page, accountA)
-    await page.getByRole('button', { name: 'Готово' }).click()
-    await page.getByRole('button', { name: 'Подготовить план на день' }).click()
-    await page.getByLabel('Плановое время').fill('13:15')
     await page.getByRole('button', { name: 'Готово' }).click()
   }
   await app.close()
@@ -160,7 +162,7 @@ try {
   if (fixture) {
     await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
     await expect(reopened.getByRole('alert')).toHaveText('Не удалось проверить аккаунт в Focus.')
-    await expect(reopened.getByText('13:15')).toBeVisible()
+    await expectAccountTasks(reopened)
     fixture.acceptRefresh(true)
     await reopened.getByRole('button', { name: 'Повторить' }).click()
     await expect(reopened.getByRole('alert')).toBeHidden()
@@ -174,7 +176,7 @@ try {
   if (fixture) {
     expect(fixture.refreshes).toHaveLength(2)
     expect(latestA).toBeTruthy()
-    await expect(reopened.getByText('13:15')).toBeVisible()
+    await expectAccountTasks(reopened)
   }
   await reopened.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()

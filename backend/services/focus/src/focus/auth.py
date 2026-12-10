@@ -89,6 +89,51 @@ class ErrorDetail(BaseModel):
     detail: str
 
 
+def denied() -> HTTPException:
+    return HTTPException(
+        401,
+        "Invalid access token",
+        headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+    )
+
+
+def verified_account(request: Request, token: str) -> Account:
+    """The account of a current `steady-focus` access token; 401 for any other token."""
+    keys: SigningKeys | None = request.app.state.signing_keys
+    if keys is None:
+        raise HTTPException(503, "Identity provider unavailable")
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        if (
+            header.get("typ") != "at+jwt"
+            or header.get("alg") != "RS256"
+            or not isinstance(kid, str)
+        ):
+            raise denied()
+        key = keys.get(kid)
+        if key is None:
+            raise denied()
+        claims = jwt.decode(
+            token,
+            key.key,
+            algorithms=["RS256"],
+            issuer=request.app.state.issuer,
+            audience="steady-focus",
+            options={"require": ["exp", "iat", "sub", "iss", "aud", "email"]},
+        )
+        return Account(id=claims["sub"], email=claims["email"])
+    except (jwt.PyJWTError, ValueError, TypeError, OverflowError) as error:
+        raise denied() from error
+
+
+def bearer_account(request: Request, credentials: BearerCredentials) -> Account:
+    """Native clients only: the account of the Bearer access token."""
+    if not credentials:
+        raise denied()
+    return verified_account(request, credentials.credentials)
+
+
 @router.get(
     "/account",
     operation_id="getCurrentAccount",
@@ -104,44 +149,14 @@ def account(
     credentials: BearerCredentials,
     cookie: WebAccessCookie,
 ) -> Account:
-    denied = HTTPException(
-        401,
-        "Invalid access token",
-        headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
-    )
     if "Authorization" in request.headers:
         if not credentials or cookie:
-            raise denied
+            raise denied()
         token = credentials.credentials
     elif cookie:
         token = cookie
     else:
-        raise denied
-    keys: SigningKeys | None = request.app.state.signing_keys
-    if keys is None:
-        raise HTTPException(503, "Identity provider unavailable")
-    try:
-        header = jwt.get_unverified_header(token)
-        kid = header.get("kid")
-        if (
-            header.get("typ") != "at+jwt"
-            or header.get("alg") != "RS256"
-            or not isinstance(kid, str)
-        ):
-            raise denied
-        key = keys.get(kid)
-        if key is None:
-            raise denied
-        claims = jwt.decode(
-            token,
-            key.key,
-            algorithms=["RS256"],
-            issuer=request.app.state.issuer,
-            audience="steady-focus",
-            options={"require": ["exp", "iat", "sub", "iss", "aud", "email"]},
-        )
-        result = Account(id=claims["sub"], email=claims["email"])
-    except (jwt.PyJWTError, ValueError, TypeError, OverflowError) as error:
-        raise denied from error
+        raise denied()
+    result = verified_account(request, token)
     response.headers["Cache-Control"] = "no-store"
     return result

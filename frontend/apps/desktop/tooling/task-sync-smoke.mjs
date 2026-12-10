@@ -20,14 +20,17 @@ const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
   .map((part) => String(part).padStart(2, '0'))
   .join('-')
 
-function addTask(owner, title) {
-  const task = randomUUID()
-  execFileSync('docker', [
+const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
+let app
+
+function focusSql(sql) {
+  return execFileSync('docker', [
     'exec',
     env('STEADY_POSTGRES_CONTAINER'),
     'psql',
     '-X',
     '-q',
+    '-tA',
     '-v',
     'ON_ERROR_STOP=1',
     '-U',
@@ -35,21 +38,42 @@ function addTask(owner, title) {
     '-d',
     'focus',
     '-c',
-    `INSERT INTO tasks (id, owner_id, title) VALUES ('${task}', '${owner}', '${title}');
-     INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
-     VALUES ('${randomUUID()}', '${task}', '${owner}', '${today}');`,
+    sql,
   ])
+    .toString()
+    .trim()
 }
 
-const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
-let app
+function addTask(owner, title) {
+  const task = randomUUID()
+  focusSql(`INSERT INTO tasks (id, owner_id, title) VALUES ('${task}', '${owner}', '${title}');
+    INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
+    VALUES ('${randomUUID()}', '${task}', '${owner}', '${today}');`)
+}
+
+// The owner and day Focus stored for a task created on the Mac.
+const storedInFocus = (title) =>
+  focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
+    JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
+
+async function createTask(page, title) {
+  await page.getByLabel('Новая задача').fill(title)
+  await page.getByRole('button', { name: 'Добавить' }).click()
+  await expect(page.getByLabel('Новая задача')).toHaveValue('')
+}
+
+async function openToday(env) {
+  app = await openPackagedApp(scratch, env)
+  const page = app.window
+  page.setDefaultTimeout(30_000)
+  await page.getByRole('link', { name: 'Сегодня' }).click()
+  return page
+}
+
 try {
   addTask(accountA.id, 'Задача A с Focus')
   addTask(accountB.id, 'Задача B с Focus')
-  app = await openPackagedApp(scratch, { ...process.env })
-  let page = app.window
-  page.setDefaultTimeout(30_000)
-  await page.getByRole('link', { name: 'Сегодня' }).click()
+  let page = await openToday({ ...process.env })
   await page.getByRole('button', { name: 'Войти' }).click()
   const form = page.getByRole('dialog')
   await form.getByLabel('Email').fill(accountA.email)
@@ -62,6 +86,15 @@ try {
   addTask(accountA.id, 'Вторая задача A')
   await expect(list.getByText('Вторая задача A')).toBeVisible()
   await expect(page.getByText('Задача B с Focus')).toHaveCount(0)
+
+  await createTask(page, 'Создано на Mac')
+  await expect(list.getByText('Создано на Mac')).toBeVisible()
+  await expect
+    .poll(() => storedInFocus('Создано на Mac'), { timeout: 30_000 })
+    .toBe(`${accountA.id} ${today}`)
+  // The checkpoint with the accepted write replaces the local row; the task stays listed.
+  await page.waitForTimeout(3000)
+  await expect(list.getByText('Создано на Mac')).toBeVisible()
   await app.close()
 
   const file = new DatabaseSync(join(scratch, 'profile/accounts', accountA.id, 'tasks.sqlite'), {
@@ -80,19 +113,36 @@ try {
 
   // No service answers now: the confirmed account keeps its tasks from the local copy.
   const offline = 'https://127.0.0.1:9'
-  app = await openPackagedApp(scratch, {
+  const offlineEnv = {
     ...process.env,
     STEADY_SSO_ORIGIN: offline,
     STEADY_FOCUS_ORIGIN: offline,
     STEADY_SYNC_ORIGIN: offline,
-  })
-  page = app.window
-  page.setDefaultTimeout(30_000)
-  await page.getByRole('link', { name: 'Сегодня' }).click()
+  }
+  page = await openToday(offlineEnv)
   const reopened = page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
   await expect(reopened.getByText('Задача A с Focus')).toBeVisible()
   await expect(reopened.getByText('Вторая задача A')).toBeVisible()
-  console.log('The packaged app received account tasks live, kept them per account and offline.')
+  await expect(reopened.getByText('Создано на Mac')).toBeVisible()
+  await createTask(page, 'Создано без сети')
+  await expect(reopened.getByText('Создано без сети')).toBeVisible()
+  await app.close()
+
+  page = await openToday(offlineEnv)
+  await expect(page.getByText('Создано без сети')).toBeVisible()
+  await app.close()
+  expect(storedInFocus('Создано без сети')).toBe('')
+
+  // Back online, the queued task reaches Focus and stays listed.
+  page = await openToday({ ...process.env })
+  await expect
+    .poll(() => storedInFocus('Создано без сети'), { timeout: 30_000 })
+    .toBe(`${accountA.id} ${today}`)
+  await page.waitForTimeout(3000)
+  await expect(page.getByText('Создано без сети')).toBeVisible()
+  console.log(
+    'The packaged app received account tasks live, kept them per account and offline, and delivered tasks created online and offline to Focus.',
+  )
 } finally {
   await app?.close()
   await rm(scratch, { recursive: true, force: true })

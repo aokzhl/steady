@@ -16,6 +16,7 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 export const watchDayTasksChannel = 'dayTasks:watch'
 export const unwatchDayTasksChannel = 'dayTasks:unwatch'
 export const dayTasksChangedChannel = 'dayTasks:changed'
+export const createTaskChannel = 'dayTasks:create'
 
 export type ServiceId = 'sso' | 'focus'
 export type ServiceStatus = 'ready' | 'unavailable'
@@ -37,6 +38,8 @@ export interface DesktopApi {
     day: string,
     listener: (tasks: TaskOccurrence[] | null) => void,
   ): () => void
+  /** Creates a one-off account task on `day`; it is listed at once and delivered later. */
+  createTask(scope: string, input: { title: string; day: string }): Promise<TaskOccurrence>
   getAccount(): Promise<Account | null>
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>

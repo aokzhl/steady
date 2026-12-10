@@ -1,16 +1,7 @@
 import type { PowerSyncCredentials } from '@powersync/common'
 
 import type { SyncToken } from '../api/task-sync-ports.ts'
-
-function subject(token: string) {
-  try {
-    const payload = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')
-    const { sub } = JSON.parse(atob(payload)) as { sub?: unknown }
-    return typeof sub === 'string' ? sub : null
-  } catch {
-    return null
-  }
-}
+import { jwtSubject } from './jwt-subject.ts'
 
 function syncEndpoint(value: string) {
   const url = new URL(value)
@@ -32,7 +23,7 @@ export function syncCredentials({
   return async (): Promise<PowerSyncCredentials | null> => {
     const base = syncEndpoint(endpoint)
     const issued = await issueSyncToken()
-    if (!issued || subject(issued.token) !== owner) return null
+    if (!issued || jwtSubject(issued.token) !== owner) return null
     return {
       endpoint: base,
       token: issued.token,

@@ -65,11 +65,14 @@ function TimeInspector({
 
 type TodayTasksProps = { scope: string | null; accountTasks: boolean; accountMenu: ReactNode }
 
-export function TodayTasks(props: TodayTasksProps) {
-  return <ScopedTaskList key={props.scope} {...props} />
+export function TodayTasks({ scope, accountTasks, accountMenu }: TodayTasksProps) {
+  // An account works with its synced tasks; the demo task belongs to the guest only.
+  if (accountTasks && scope)
+    return <AccountDayTasks key={scope} scope={scope} accountMenu={accountMenu} />
+  return <ScopedTaskList key={scope} scope={scope} accountMenu={accountMenu} />
 }
 
-function ScopedTaskList({ scope, accountTasks, accountMenu }: TodayTasksProps) {
+function ScopedTaskList({ scope, accountMenu }: { scope: string | null; accountMenu: ReactNode }) {
   const { task, error, update } = useDemoTask(scope)
   const saveError = error === 'write' && (
     <p role="alert">Не удалось сохранить задачу. Повторите попытку.</p>
@@ -147,7 +150,6 @@ function ScopedTaskList({ scope, accountTasks, accountMenu }: TodayTasksProps) {
             </div>
           </section>
         )}
-        {accountTasks && scope && <AccountDayTasks scope={scope} />}
       </main>
       {inspecting && task && (
         <TimeInspector

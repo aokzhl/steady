@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -6,21 +7,23 @@ import {
   openAccountTasks,
   taskSchema,
   type AccountTasks,
-  type SyncToken,
   type TaskOccurrence,
+  type TaskSyncPorts,
 } from '@steady/task-sync'
 
 import { openPowerSyncWorker } from '../api/powersync-worker'
+
+type SessionPorts = Pick<TaskSyncPorts, 'issueSyncToken' | 'authorized' | 'applyTaskChanges'>
 
 /** One open PowerSync space for the current account and the renderer watches on it. */
 export function createAccountTaskSpaces({
   directory,
   endpoint,
-  issueSyncToken,
+  session,
 }: {
   directory: string
   endpoint: string
-  issueSyncToken: () => Promise<SyncToken | null>
+  session: SessionPorts
 }) {
   let current: { owner: string; tasks: AccountTasks } | null = null
   const watches = new Map<string, () => void>()
@@ -39,7 +42,7 @@ export function createAccountTaskSpaces({
         openWorker: openPowerSyncWorker,
       },
     })
-    const tasks = openAccountTasks({ database, owner, endpoint, issueSyncToken })
+    const tasks = openAccountTasks({ database, owner, endpoint, newId: randomUUID, ...session })
     current = { owner, tasks }
     return tasks
   }
@@ -67,6 +70,9 @@ export function createAccountTaskSpaces({
         send(null)
       })
       watches.set(id, stop)
+    },
+    createTask(owner: string, input: { title: string; day: string }) {
+      return open(owner).createTask(input)
     },
     unwatch(id: string) {
       watches.get(id)?.()

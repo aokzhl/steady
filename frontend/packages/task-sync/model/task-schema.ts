@@ -1,8 +1,9 @@
 import { column, Schema, Table } from '@powersync/common'
 
 // Mirrors the columns that the Focus Sync Stream selects.
+// Writes carry their operation UUID in `_metadata`, which reaches the upload queue only.
 export const taskSchema = new Schema({
-  tasks: new Table({ owner_id: column.text, title: column.text }),
+  tasks: new Table({ owner_id: column.text, title: column.text }, { trackMetadata: true }),
   task_occurrences: new Table(
     {
       task_id: column.text,
@@ -10,7 +11,7 @@ export const taskSchema = new Schema({
       scheduled_on: column.text,
       completed: column.integer,
     },
-    { indexes: { day: ['scheduled_on'] } },
+    { indexes: { day: ['scheduled_on'] }, trackMetadata: true },
   ),
 })
 

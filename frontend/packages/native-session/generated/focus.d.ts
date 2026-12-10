@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/task-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Task Changes
+         * @description Apply one upload transaction atomically; a retried operation returns its first outcome.
+         */
+        post: operations["applyTaskChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -57,6 +77,92 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /** OccurrenceFields */
+        OccurrenceFields: {
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+            /**
+             * Scheduled On
+             * Format: date
+             */
+            scheduled_on: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+        };
+        /** Outcome */
+        Outcome: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "rejected";
+        };
+        /** PutOccurrence */
+        PutOccurrence: {
+            data: components["schemas"]["OccurrenceFields"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation, the idempotency key.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            table: "task_occurrences";
+        };
+        /** PutTask */
+        PutTask: {
+            data: components["schemas"]["TaskFields"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation, the idempotency key.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            table: "tasks";
+        };
         /** ReadyStatus */
         ReadyStatus: {
             /**
@@ -65,6 +171,24 @@ export interface components {
              */
             status: "ready";
         };
+        /**
+         * TaskChanges
+         * @description One transaction of the client's upload queue.
+         */
+        TaskChanges: {
+            /** Operations */
+            operations: (components["schemas"]["PutTask"] | components["schemas"]["PutOccurrence"])[];
+        };
+        /** TaskChangesResult */
+        TaskChangesResult: {
+            /** Outcomes */
+            outcomes: components["schemas"]["Outcome"][];
+        };
+        /** TaskFields */
+        TaskFields: {
+            /** Title */
+            title: string;
+        };
         /** UnavailableStatus */
         UnavailableStatus: {
             /**
@@ -72,6 +196,19 @@ export interface components {
              * @constant
              */
             status: "unavailable";
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
         };
     };
     responses: never;
@@ -145,6 +282,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnavailableStatus"];
+                };
+            };
+        };
+    };
+    applyTaskChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskChangesResult"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

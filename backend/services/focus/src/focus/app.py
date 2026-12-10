@@ -15,6 +15,7 @@ from focus.auth import SigningKeys
 from focus.auth import router as auth_router
 from focus.database import database_url as configured_database_url
 from focus.database import open_database
+from focus.tasks import router as tasks_router
 
 
 class ReadyStatus(BaseModel):
@@ -55,6 +56,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app = FastAPI(title="Steady Focus", version="0.1.0", lifespan=lifespan)
 
     app.include_router(auth_router)
+    app.include_router(tasks_router)
 
     @app.get(
         "/health/ready",

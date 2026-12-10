@@ -33,6 +33,144 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "OccurrenceFields": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "default": false,
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "scheduled_on": {
+            "format": "date",
+            "title": "Scheduled On",
+            "type": "string"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "scheduled_on"
+        ],
+        "title": "OccurrenceFields",
+        "type": "object"
+      },
+      "Outcome": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "Outcome",
+        "type": "object"
+      },
+      "PutOccurrence": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OccurrenceFields"
+          },
+          "id": {
+            "description": "Client UUID of the operation, the idempotency key.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_occurrences",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "PutOccurrence",
+        "type": "object"
+      },
+      "PutTask": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskFields"
+          },
+          "id": {
+            "description": "Client UUID of the operation, the idempotency key.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "tasks",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "PutTask",
+        "type": "object"
+      },
       "ReadyStatus": {
         "properties": {
           "status": {
@@ -47,6 +185,72 @@
         "title": "ReadyStatus",
         "type": "object"
       },
+      "TaskChanges": {
+        "additionalProperties": false,
+        "description": "One transaction of the client's upload queue.",
+        "properties": {
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "task_occurrences": "#/components/schemas/PutOccurrence",
+                  "tasks": "#/components/schemas/PutTask"
+                },
+                "propertyName": "table"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PutTask"
+                },
+                {
+                  "$ref": "#/components/schemas/PutOccurrence"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "title": "TaskChanges",
+        "type": "object"
+      },
+      "TaskChangesResult": {
+        "properties": {
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcomes"
+        ],
+        "title": "TaskChangesResult",
+        "type": "object"
+      },
+      "TaskFields": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "TaskFields",
+        "type": "object"
+      },
       "UnavailableStatus": {
         "properties": {
           "status": {
@@ -59,6 +263,46 @@
           "status"
         ],
         "title": "UnavailableStatus",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
         "type": "object"
       }
     },
@@ -152,6 +396,70 @@
           }
         },
         "summary": "Readiness"
+      }
+    },
+    "/task-changes": {
+      "post": {
+        "description": "Apply one upload transaction atomically; a retried operation returns its first outcome.",
+        "operationId": "applyTaskChanges",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskChangesResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Task Changes"
       }
     }
   }

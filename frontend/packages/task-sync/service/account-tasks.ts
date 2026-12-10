@@ -1,6 +1,7 @@
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { syncCredentials } from './sync-credentials.ts'
+import { uploadTaskChanges } from './upload-task-changes.ts'
 
 const dayQuery = `SELECT o.id, o.task_id, t.title, o.completed
   FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
@@ -9,26 +10,57 @@ const dayQuery = `SELECT o.id, o.task_id, t.title, o.completed
 
 type DayRow = { id: string; task_id: string; title: string; completed: number }
 
+const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+
 export type AccountTasks = {
+  /** Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`) in one local transaction. */
+  createTask(input: { title: string; day: string }): Promise<TaskOccurrence>
   /** Calls `listener` with the day's tasks now and after every local or synced change. */
   watchDay(
     day: string,
     listener: (tasks: TaskOccurrence[]) => void,
     onError?: (error: Error) => void,
   ): () => void
+  /** Changes of this account that Focus has not accepted yet. */
+  unsentChanges(): Promise<number>
   close(): Promise<void>
 }
 
-export function openAccountTasks({ database, ...account }: TaskSyncPorts): AccountTasks {
+export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
+  const { database, owner, newId } = ports
   const watches = new Set<AbortController>()
   let closed = false
-  void database.connect({
-    fetchCredentials: syncCredentials(account),
-    // Local task writes arrive in later slices; nothing is queued yet.
-    uploadData: async () => {},
-  })
+  database
+    .connect({
+      fetchCredentials: syncCredentials(ports),
+      uploadData: (db) => uploadTaskChanges(db, ports),
+    })
+    .catch((error: unknown) => console.error('Steady task sync', error))
 
   return {
+    async createTask({ title, day }) {
+      if (closed) throw new Error('Пространство задач закрыто.')
+      const name = title.trim()
+      if (name.length < 1 || name.length > 500)
+        throw new Error('Название задачи должно содержать от 1 до 500 символов.')
+      if (!calendarDay.test(day)) throw new Error('Дата задачи должна быть в формате ГГГГ-ММ-ДД.')
+      const task = { id: newId(), taskId: newId(), title: name, completed: false }
+      const metadata = () => JSON.stringify({ operation: newId() })
+      await database.writeTransaction(async (tx) => {
+        await tx.execute('INSERT INTO tasks (id, owner_id, title, _metadata) VALUES (?, ?, ?, ?)', [
+          task.taskId,
+          owner,
+          name,
+          metadata(),
+        ])
+        await tx.execute(
+          `INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on, completed, _metadata)
+           VALUES (?, ?, ?, ?, 0, ?)`,
+          [task.id, task.taskId, owner, day, metadata()],
+        )
+      })
+      return task
+    },
     watchDay(day, listener, onError) {
       const watch = new AbortController()
       watches.add(watch)
@@ -58,6 +90,9 @@ export function openAccountTasks({ database, ...account }: TaskSyncPorts): Accou
         watch.abort()
         watches.delete(watch)
       }
+    },
+    async unsentChanges() {
+      return (await database.getUploadQueueStats()).count
     },
     async close() {
       if (closed) return

@@ -1,7 +1,8 @@
 import createClient from 'openapi-fetch'
 
-import { identity, syncToken, tokenPair } from './session-schemas'
+import { identity, syncToken, taskChangeOutcomes, tokenPair } from './session-schemas'
 import type { SessionApi } from '@steady/native-session'
+import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
 
@@ -37,15 +38,16 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
       fetch: fetchService,
       redirect: 'error',
     })
+  const focus = () =>
+    createClient<FocusPaths>({
+      baseUrl: httpsBase(origins.focus),
+      fetch: fetchService,
+      redirect: 'error',
+    })
   const session: SessionApi = {
     async account(accessToken) {
-      const focus = createClient<FocusPaths>({
-        baseUrl: httpsBase(origins.focus),
-        fetch: fetchService,
-      })
-      const { data, response } = await focus.GET('/account', {
+      const { data, response } = await focus().GET('/account', {
         headers: { Authorization: 'Bearer ' + accessToken },
-        redirect: 'error',
         signal: AbortSignal.timeout(6000),
       })
       if (response.status === 401) return null
@@ -88,6 +90,17 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
       if (response.status === 401) return null
       checkService(response)
       return syncToken.parse(data)
+    },
+    async applyTaskChanges(accessToken: string, operations: TaskChangeOperation[]) {
+      const { data, response } = await focus().POST('/task-changes', {
+        headers: { Authorization: 'Bearer ' + accessToken },
+        body: { operations },
+        signal: AbortSignal.timeout(10000),
+      })
+      if (response.status === 401) return null
+      // A 422 also throws: the transaction stays queued until delivery states keep its reason.
+      checkService(response)
+      return taskChangeOutcomes.parse(data).outcomes
     },
   }
 }

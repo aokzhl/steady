@@ -1,3 +1,8 @@
 export { taskSchema, type TaskOccurrence } from './model/task-schema.ts'
-export type { SyncToken, TaskSyncPorts } from './api/task-sync-ports.ts'
+export type {
+  SyncToken,
+  TaskChangeOperation,
+  TaskChangeOutcome,
+  TaskSyncPorts,
+} from './api/task-sync-ports.ts'
 export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'

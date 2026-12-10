@@ -20,6 +20,7 @@ import {
   watchDayTasksChannel,
   unwatchDayTasksChannel,
   dayTasksChangedChannel,
+  createTaskChannel,
 } from '../ipc'
 import { readServiceReadiness } from './modules/service-health'
 
@@ -96,7 +97,7 @@ function startApplication() {
   const spaces = createAccountTaskSpaces({
     directory: join(app.getPath('userData'), 'accounts'),
     endpoint: syncOrigin,
-    issueSyncToken: account.issueSyncToken,
+    session: account,
   })
   app.once('will-quit', () => {
     tasks.close()
@@ -126,24 +127,39 @@ function startApplication() {
     assertTrustedSender(event)
     return account.getAccountContext()
   })
+  // The guest keeps the local demo task; an account works with its synced tasks.
+  function guestOwner(scope: unknown) {
+    const owner = account.taskOwner(scope)
+    if (owner !== 'guest') throw new Error('Демонстрационная задача есть только у гостя.')
+    return owner
+  }
+  function accountOwner(scope: unknown) {
+    const owner = account.taskOwner(scope)
+    if (owner === 'guest') throw new Error('У гостя нет задач аккаунта.')
+    return owner
+  }
   ipcMain.handle(readDemoTaskChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
-    return tasks.read(account.taskOwner(scope))
+    return tasks.read(guestOwner(scope))
   })
   ipcMain.handle(updateDemoTaskChannel, (event, scope: unknown, patch: unknown) => {
     assertTrustedSender(event)
-    return tasks.update(account.taskOwner(scope), patch)
+    return tasks.update(guestOwner(scope), patch)
   })
   const watchRequest = z.tuple([z.iso.date(), z.uuid()])
   ipcMain.handle(watchDayTasksChannel, (event, scope: unknown, day: unknown, id: unknown) => {
     assertTrustedSender(event)
-    const owner = account.taskOwner(scope)
-    if (owner === 'guest') throw new Error('У гостя нет задач аккаунта.')
+    const owner = accountOwner(scope)
     const [date, watch] = watchRequest.parse([day, id])
     const sender = event.sender
     spaces.watchDay(owner, date, watch, (list) => {
       if (!sender.isDestroyed()) sender.send(dayTasksChangedChannel, watch, list)
     })
+  })
+  const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date() })
+  ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
+    assertTrustedSender(event)
+    return spaces.createTask(accountOwner(scope), newTask.parse(input))
   })
   ipcMain.handle(unwatchDayTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)

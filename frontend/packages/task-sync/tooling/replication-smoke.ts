@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PowerSyncDatabase } from '@powersync/node'
 
-import { openAccountTasks, taskSchema, type TaskOccurrence } from '../index.ts'
+import {
+  openAccountTasks,
+  taskSchema,
+  type TaskChangeOperation,
+  type TaskChangeOutcome,
+  type TaskOccurrence,
+} from '../index.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -40,12 +46,13 @@ async function syncToken(access: string) {
 }
 
 function focusSql(sql: string) {
-  execFileSync('docker', [
+  return execFileSync('docker', [
     'exec',
     container,
     'psql',
     '-X',
     '-q',
+    '-tA',
     '-v',
     'ON_ERROR_STOP=1',
     '-U',
@@ -55,6 +62,20 @@ function focusSql(sql: string) {
     '-c',
     sql,
   ])
+    .toString()
+    .trim()
+}
+
+/** Focus `POST /task-changes` over HTTP, as the platform ports implement it. */
+async function applyTaskChanges(access: string, operations: TaskChangeOperation[]) {
+  const response = await fetch(focus + '/task-changes', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
+    body: JSON.stringify({ operations }),
+  })
+  if (response.status === 401) return null
+  if (!response.ok) throw new Error('Focus answered ' + response.status)
+  return ((await response.json()) as { outcomes: TaskChangeOutcome[] }).outcomes
 }
 
 function addTask(owner: string, title: string) {
@@ -108,8 +129,12 @@ try {
   const accountOf = (owner: string, access: string | null) => ({
     owner,
     endpoint: sync,
+    newId: randomUUID,
     issueSyncToken: async () =>
       access === null ? null : { token: await syncToken(access), expires_in: 600 },
+    authorized: async <T>(request: (token: string) => Promise<T | null>) =>
+      access === null ? null : request(access),
+    applyTaskChanges,
   })
 
   const syncTokenA = await syncToken(accessA)
@@ -129,6 +154,20 @@ try {
 
   const second = addTask(env('STEADY_TEST_ACCOUNT_ID'), 'Ещё задача A')
   assert.deepEqual(await until(a, (list) => list.length === 2), [second, first])
+
+  const created = await a.createTask({ title: 'Создано на клиенте', day })
+  const local = { ...created, completed: false }
+  for (let i = 0; (await a.unsentChanges()) > 0; i++) {
+    if (i > 300) throw new Error('The created task was not delivered to Focus')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.equal(
+    focusSql(`SELECT owner_id FROM task_occurrences WHERE id = '${created.id}'`),
+    env('STEADY_TEST_ACCOUNT_ID'),
+  )
+  // The task stays listed once the checkpoint with the accepted write replaces the local row.
+  await new Promise((resolve) => setTimeout(resolve, 2000))
+  assert.deepEqual(await until(a, (list) => list.length === 3), [second, first, local])
   await a.close()
 
   const b = openAccountTasks({
@@ -142,7 +181,7 @@ try {
     database: open(env('STEADY_TEST_ACCOUNT_ID')),
     ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), null),
   })
-  assert.deepEqual(await until(offline, (list) => list.length === 2), [second, first])
+  assert.deepEqual(await until(offline, (list) => list.length === 3), [second, first, local])
   await offline.close()
   console.log(
     'Account tasks replicated through PowerSync, stayed per account and reopened offline.',

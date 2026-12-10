@@ -1,68 +1,15 @@
 import asyncio
-import json
-from io import BytesIO
 from threading import Event
 from time import time
 from uuid import uuid4
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from jwt.algorithms import RSAAlgorithm
+from tokens import ISSUER, KeyEndpoint, headers, public_key
 
 from focus import auth
 from focus.app import create_app
-
-ISSUER = "https://steady.test/sso"
-
-
-@pytest.fixture
-def keys():
-    return [rsa.generate_private_key(65537, 2048) for _ in range(2)]
-
-
-def public_key(key, kid):
-    return dict(json.loads(RSAAlgorithm.to_jwk(key.public_key())), kid=kid, alg="RS256")
-
-
-def headers(key, kid="first", **claims):
-    payload = {
-        "sub": str(uuid4()),
-        "email": "account@example.test",
-        "iss": ISSUER,
-        "aud": "steady-focus",
-        "exp": int(time()) + 600,
-        "iat": int(time()),
-        **claims,
-    }
-    access = jwt.encode(
-        payload, key, algorithm="RS256", headers={"kid": kid, "typ": "at+jwt"}
-    )
-    return {"Authorization": f"Bearer {access}"}
-
-
-class KeyEndpoint:
-    def __init__(self, keys):
-        self.keys = keys
-        self.requests = 0
-        self.available = True
-
-    def open(self, request, timeout):
-        assert request.full_url == ISSUER + "/.well-known/jwks.json"
-        self.requests += 1
-        if not self.available:
-            raise OSError("sso offline")
-        return BytesIO(json.dumps({"keys": self.keys}).encode())
-
-
-@pytest.fixture
-def key_endpoint(monkeypatch, keys):
-    endpoint = KeyEndpoint([public_key(keys[0], "first")])
-    monkeypatch.setattr(auth, "build_opener", lambda *_: endpoint)
-    monkeypatch.setenv("FOCUS_ISSUER", ISSUER)
-    monkeypatch.setenv("FOCUS_JWKS_URL", ISSUER + "/.well-known/jwks.json")
-    return endpoint
 
 
 @pytest.fixture

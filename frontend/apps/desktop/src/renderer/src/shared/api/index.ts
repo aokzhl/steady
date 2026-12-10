@@ -18,6 +18,8 @@ export const updateDemoTask: DesktopApi['updateDemoTask'] = (scope, patch) =>
   window.steady.updateDemoTask(scope, patch)
 export const watchDayTasks: DesktopApi['watchDayTasks'] = (scope, day, listener) =>
   window.steady.watchDayTasks(scope, day, listener)
+export const createTask: DesktopApi['createTask'] = (scope, input) =>
+  window.steady.createTask(scope, input)
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
 export const signOut: DesktopApi['signOut'] = () => window.steady.signOut()
 export const flushRevocations: DesktopApi['flushRevocations'] = () =>

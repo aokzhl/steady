@@ -32,6 +32,7 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
     },
     taskOwner: vault.taskOwner,
     issueSyncToken: () => session.authorized((access) => http.syncToken(access)),
+    applyTaskChanges: http.applyTaskChanges,
     async getAccountContext() {
       const start = vault.generation
       let account
