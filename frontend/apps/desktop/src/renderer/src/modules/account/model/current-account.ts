@@ -71,7 +71,10 @@ class CurrentAccount {
     }
   }
 
-  /** Task changes that sign-out would leave unsent on this device; null when unknown. */
+  /**
+   * Task changes that leaving the stored account, by signing out or by signing in to another one
+   * from its closed session, would leave unsent on this device; null when unknown.
+   */
   async unsentTaskChanges(): Promise<number | null> {
     try {
       return await readUnsentTaskChanges()

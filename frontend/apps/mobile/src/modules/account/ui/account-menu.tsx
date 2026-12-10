@@ -12,11 +12,12 @@ import { accountStore as store } from '../model/account-store'
 
 const SignInForm = observer(function SignInForm({
   close,
-  signIn,
+  requestSignIn,
   checking,
 }: {
   close: () => void
-  signIn: (credentials: Credentials) => Promise<void>
+  /** Signs in, or first asks to confirm leaving the account of a closed session. */
+  requestSignIn: (credentials: Credentials) => Promise<void>
   /** Set while the unsent changes of a closed session decide whether to warn first. */
   checking: boolean
 }) {
@@ -26,7 +27,7 @@ const SignInForm = observer(function SignInForm({
   const colors = useColors()
   const submit = handleSubmit(async ({ email, password }) => {
     Keyboard.dismiss()
-    await signIn({ email: email.trim(), password })
+    await requestSignIn({ email: email.trim(), password })
   })
   return (
     <>
@@ -90,17 +91,17 @@ export const AccountMenu = observer(function AccountMenu({
   unsentChanges,
 }: {
   close: () => void
-  /** Task changes of the account that sign-out would leave on the device. */
+  /** Task changes of the account that leaving it would leave unsent on the device. */
   unsentChanges: (owner: string) => Promise<number>
 }) {
   const colors = useColors()
   // While confirming: the account whose unsent task changes leaving it would leave behind, the
-  // note, and the sign-in to another account that leaves it, if not a sign-out.
-  const [warning, setWarning] = useState<{
-    owner: string
-    note: string
-    signIn?: Credentials
-  } | null>(null)
+  // note, and how it is left: by signing out, or by signing in to another account.
+  const [warning, setWarning] = useState<
+    | { owner: string; note: string; leaveBy: 'signOut' }
+    | { owner: string; note: string; leaveBy: 'signIn'; credentials: Credentials }
+    | null
+  >(null)
   const [checking, setChecking] = useState(false)
   useEffect(() => {
     void store.restore()
@@ -111,13 +112,17 @@ export const AccountMenu = observer(function AccountMenu({
     await store.signOut()
     if (!store.account && !store.lapsed) close()
   }
+  /** What leaving the account tells first; an unknown count of its unsent changes warns too. */
+  async function leaveWarning(account: { id: string; email: string }) {
+    setChecking(true)
+    const unsent = await unsentChanges(account.id).catch(() => null)
+    setChecking(false)
+    return signOutWarning(unsent, account.email)
+  }
   async function requestSignOut() {
     if (!leaving || checking) return
-    setChecking(true)
-    const unsent = await unsentChanges(leaving.id).catch(() => null)
-    setChecking(false)
-    const note = signOutWarning(unsent, leaving.email)
-    if (note) setWarning({ owner: leaving.id, note })
+    const note = await leaveWarning(leaving)
+    if (note) setWarning({ owner: leaving.id, note, leaveBy: 'signOut' })
     else await signOut()
   }
   async function signIn(credentials: Credentials) {
@@ -130,16 +135,13 @@ export const AccountMenu = observer(function AccountMenu({
     const lapsed = store.lapsed
     if (checking) return
     if (lapsed && switchesAccount(lapsed.email, credentials.email)) {
-      setChecking(true)
-      const unsent = await unsentChanges(lapsed.id).catch(() => null)
-      setChecking(false)
-      const note = signOutWarning(unsent, lapsed.email)
-      if (note) return setWarning({ owner: lapsed.id, note, signIn: credentials })
+      const note = await leaveWarning(lapsed)
+      if (note) return setWarning({ owner: lapsed.id, note, leaveBy: 'signIn', credentials })
     }
     await signIn(credentials)
   }
-  if (warning?.signIn && warning.owner === store.lapsed?.id && !store.account) {
-    const credentials = warning.signIn
+  if (warning?.leaveBy === 'signIn' && warning.owner === store.lapsed?.id && !store.account) {
+    const { credentials } = warning
     return (
       <Screen title="Войти в другой аккаунт?">
         <Text style={{ color: colors.foreground }}>{warning.note}</Text>
@@ -159,7 +161,7 @@ export const AccountMenu = observer(function AccountMenu({
       </Screen>
     )
   }
-  if (warning && !warning.signIn && warning.owner === leaving?.id)
+  if (warning?.leaveBy === 'signOut' && warning.owner === leaving?.id)
     return (
       <Screen title="Выйти из аккаунта?">
         <Text style={{ color: colors.foreground }}>{warning.note}</Text>
@@ -191,7 +193,7 @@ export const AccountMenu = observer(function AccountMenu({
             Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
           </Text>
         )}
-        <SignInForm close={close} signIn={requestSignIn} checking={checking} />
+        <SignInForm close={close} requestSignIn={requestSignIn} checking={checking} />
         {store.lapsed && (
           <Action
             label="Выйти"
