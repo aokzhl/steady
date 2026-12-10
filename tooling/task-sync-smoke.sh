@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Replicate Focus tasks to two accounts through a real PowerSync Service.
-# Needs Docker and `mise run setup`. `--desktop` also drives the packaged Steady.app;
-# any other arguments run as a command against the stand.
+# A stand with sso, Focus, PostgreSQL and a real PowerSync Service and accounts A and B. Without
+# arguments two package clients on Node check MVP 27–30 as the Mac and the iPhone. Needs Docker
+# and `mise run setup`. `--desktop` also drives the packaged Steady.app; any other arguments run
+# as a command against the stand.
 root=$(pwd)
 image=journeyapps/powersync-service:1.29.1
 umask 077
@@ -50,7 +51,7 @@ export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" S
 export STEADY_API_KEY_FILE="$scratch/tls.key"
 export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
 export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso
-# PowerSync reaches the host sso through Docker Desktop's host alias.
+# PowerSync reaches the host sso as host.docker.internal.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Steady test' \
   -addext 'subjectAltName=IP:127.0.0.1,DNS:host.docker.internal' \
   -keyout "$scratch/tls.key" -out "$SSL_CERT_FILE" 2>/dev/null
@@ -80,7 +81,32 @@ export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known
 start_service focus
 export STEADY_FOCUS_ORIGIN="$service_url"
 
-docker run -d --name "$powersync" --network "$network" -p 127.0.0.1::8080 \
+host_alias=()
+if [[ $(uname -s) == Linux ]]; then
+  # Without Docker Desktop the host alias would lead to the host, but sso listens on loopback
+  # only: a forwarder on the stand network's gateway passes PowerSync's JWKS requests to sso.
+  gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$network")
+  sso_port=${STEADY_SSO_ORIGIN##*:}
+  node -e '
+    const net = require("node:net")
+    const [host, port] = process.argv.slice(1)
+    net.createServer((client) => {
+      const upstream = net.connect(Number(port), "127.0.0.1")
+      client.pipe(upstream).pipe(client)
+      client.on("error", () => upstream.destroy())
+      upstream.on("error", () => client.destroy())
+    }).listen(Number(port), host)
+  ' "$gateway" "$sso_port" &
+  pids+=("$!")
+  forwarded() {
+    curl --silent --fail --cacert "$SSL_CERT_FILE" --resolve "host.docker.internal:$sso_port:$gateway" \
+      "https://host.docker.internal:$sso_port/health/ready" >/dev/null
+  }
+  for ((i=0; i<50; i++)); do forwarded && break; sleep 0.1; done
+  forwarded || { echo "sso is not reachable from the stand network at $gateway" >&2; exit 1; }
+  host_alias=(--add-host "host.docker.internal:$gateway")
+fi
+docker run -d --name "$powersync" --network "$network" ${host_alias[@]+"${host_alias[@]}"} -p 127.0.0.1::8080 \
   -v "$root/infra/powersync/service.yaml:/config/service.yaml:ro" \
   -v "$SSL_CERT_FILE:/config/ca.pem:ro" \
   -e POWERSYNC_CONFIG_PATH=/config/service.yaml \

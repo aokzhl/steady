@@ -111,7 +111,7 @@ dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
 [tasks."sync:smoke"]
-description = "Проверить репликацию задач аккаунтов через PowerSync с PostgreSQL"
+description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
 run = "bash tooling/task-sync-smoke.sh"
 
 [tasks."desktop:sync-smoke"]
@@ -180,7 +180,7 @@ depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:che
 [tasks.verify]
 description = "Запустить все проверки PR с Docker и Playwright"
 depends = ["check", "mobile:bundle"]
-run = ["mise run web:smoke", "mise run auth:smoke"]
+run = ["mise run web:smoke", "mise run auth:smoke", "mise run sync:smoke"]
 
 [tasks."design:check"]
 description = "Проверить типы и дизайн-токены интерактивного макета"

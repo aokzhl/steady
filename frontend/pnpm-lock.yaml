@@ -286,6 +286,9 @@ importers:
       '@powersync/node':
         specifier: 1.4.0
         version: 1.4.0(@powersync/common@2.5.1)
+      '@steady/native-session':
+        specifier: workspace:*
+        version: link:../native-session
       '@types/node':
         specifier: 24.19.4
         version: 24.19.4

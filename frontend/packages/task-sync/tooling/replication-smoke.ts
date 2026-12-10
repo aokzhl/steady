@@ -1,55 +1,57 @@
-// Run by tooling/task-sync-smoke.sh against real sso, Focus, PostgreSQL and PowerSync.
+// MVP acceptance criteria 27–30 on the stand of tooling/task-sync-smoke.sh: real sso, Focus,
+// PostgreSQL and PowerSync. Two clients of this package on Node act as the Mac and the iPhone.
+// Each device has its own device session (`@steady/native-session`) and its own SQLite file per
+// account. The iPhone reaches the stand through tooling/device-link.mjs, so the check can take
+// only the phone offline or answer it as after sso closed its session.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { PowerSyncDatabase } from '@powersync/node'
+import { createNativeSession, type SessionApi, type SessionState } from '@steady/native-session'
 
 import {
   openAccountTasks,
   type AccountTasks,
+  type SyncToken,
   taskSchema,
   type TaskChangeOperation,
   type TaskChangeOutcome,
   type TaskOccurrence,
 } from '../index.ts'
+import { signOutWarning } from '../model/delivery-note.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
   if (!value) throw new Error(`Set ${name}`)
   return value
 }
-const sso = env('STEADY_SSO_ORIGIN')
-const focus = env('STEADY_FOCUS_ORIGIN')
-const sync = env('STEADY_SYNC_ORIGIN')
-const container = env('STEADY_POSTGRES_CONTAINER')
 const day = '2026-12-10'
-
-async function signIn(email: string, password: string) {
-  const response = await fetch(sso + '/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  })
-  assert.equal(response.status, 200, 'sign-in for ' + email)
-  return ((await response.json()) as { access_token: string }).access_token
+const accountA = {
+  id: env('STEADY_TEST_ACCOUNT_ID'),
+  email: env('STEADY_TEST_EMAIL'),
+  password: env('STEADY_TEST_PASSWORD'),
 }
-
-async function syncToken(access: string) {
-  const response = await fetch(sso + '/sync-tokens', {
-    method: 'POST',
-    headers: { authorization: 'Bearer ' + access },
-  })
-  assert.equal(response.status, 200)
-  return ((await response.json()) as { token: string }).token
+const accountB = {
+  id: env('STEADY_TEST_ACCOUNT_ID_B'),
+  email: env('STEADY_TEST_EMAIL_B'),
+  password: env('STEADY_TEST_PASSWORD_B'),
+}
+type Origins = { sso: string; focus: string; sync: string }
+const stand: Origins = {
+  sso: env('STEADY_SSO_ORIGIN'),
+  focus: env('STEADY_FOCUS_ORIGIN'),
+  sync: env('STEADY_SYNC_ORIGIN'),
 }
 
 function focusSql(sql: string) {
   return execFileSync('docker', [
     'exec',
-    container,
+    env('STEADY_POSTGRES_CONTAINER'),
     'psql',
     '-X',
     '-q',
@@ -67,32 +69,177 @@ function focusSql(sql: string) {
     .trim()
 }
 
-/** Focus `POST /task-changes` over HTTP, as the platform ports implement it. */
-async function applyTaskChanges(access: string, operations: TaskChangeOperation[]) {
-  const response = await fetch(focus + '/task-changes', {
+/** The HTTP side of one device, as the platform ports implement it; 401 answers null. */
+function httpApi(origins: Origins) {
+  const call = async (service: 'sso' | 'focus', path: string, init: RequestInit = {}) =>
+    fetch(origins[service] + path, { ...init, signal: AbortSignal.timeout(10_000) })
+  const post = (body: unknown, access?: string): RequestInit => ({
     method: 'POST',
-    headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
-    body: JSON.stringify({ operations }),
+    headers: {
+      'content-type': 'application/json',
+      ...(access ? { authorization: 'Bearer ' + access } : {}),
+    },
+    body: JSON.stringify(body),
   })
-  if (response.status === 401) return null
-  if (response.status === 422) return 'invalid' as const
-  if (!response.ok) throw new Error('Focus answered ' + response.status)
-  return ((await response.json()) as { outcomes: TaskChangeOutcome[] }).outcomes
+  const answer = async <T>(response: Response) => {
+    if (response.status === 401) return null
+    if (!response.ok) throw new Error(`${response.url} answered ${response.status}`)
+    return (await response.json()) as T
+  }
+  const session: SessionApi = {
+    signIn: async (credentials) => answer(await call('sso', '/sessions', post(credentials))),
+    refresh: async (refresh_token) =>
+      answer(await call('sso', '/sessions/refresh', post({ refresh_token }))),
+    account: async (access) =>
+      answer(await call('focus', '/account', { headers: { authorization: 'Bearer ' + access } })),
+    async revoke(refresh_token) {
+      const response = await call('sso', '/sessions/logout', post({ refresh_token }))
+      if (response.status !== 204) throw new Error('sso did not confirm the sign-out')
+    },
+  }
+  return {
+    session,
+    syncToken: async (access: string) =>
+      answer<SyncToken>(await call('sso', '/sync-tokens', post({}, access))),
+    async applyTaskChanges(access: string, operations: TaskChangeOperation[]) {
+      const response = await call('focus', '/task-changes', post({ operations }, access))
+      if (response.status === 422) return 'invalid' as const
+      return (await answer<{ outcomes: TaskChangeOutcome[] }>(response))?.outcomes ?? null
+    },
+  }
 }
 
-function addTask(owner: string, title: string) {
+/**
+ * The open Today of an account space: one watch of the day for as long as the space is open.
+ * `until` waits for this same list to match, as the open screen of the app would show it.
+ */
+function openToday(tasks: AccountTasks) {
+  let list: TaskOccurrence[] | null = null
+  let failure: Error | null = null
+  const changed = new Set<() => void>()
+  tasks.watchDay(
+    day,
+    (next) => {
+      list = next
+      for (const check of changed) check()
+    },
+    (error) => {
+      failure = error
+      for (const check of changed) check()
+    },
+  )
+  return {
+    ...tasks,
+    until: (expected: (list: TaskOccurrence[]) => boolean) =>
+      new Promise<TaskOccurrence[]>((resolve, reject) => {
+        const check = () => {
+          if (failure) reject(failure)
+          else if (list && expected(list)) resolve(list)
+          else return
+          clearTimeout(timer)
+          changed.delete(check)
+        }
+        const timer = setTimeout(() => {
+          changed.delete(check)
+          reject(new Error('Timed out, last list: ' + JSON.stringify(list)))
+        }, 30_000)
+        changed.add(check)
+        check()
+      }),
+  }
+}
+
+/** A device with its own session and one task file per account, like the Mac and the iPhone. */
+function device(name: string, origins: Origins, dir: string) {
+  const http = httpApi(origins)
+  let saved: SessionState = { tokens: null, pendingRevocations: [] }
+  const session = createNativeSession({
+    api: http.session,
+    vault: { read: async () => saved, write: async (state) => void (saved = state) },
+  })
+  return {
+    session,
+    /** Sends operations to Focus with the device session, as the upload of a space would. */
+    applyTaskChanges: (operations: TaskChangeOperation[]) =>
+      session.authorized((access) => http.applyTaskChanges(access, operations)),
+    syncToken: () => session.authorized(http.syncToken),
+    open: (account: string) =>
+      openToday(
+        openAccountTasks({
+          database: new PowerSyncDatabase({
+            schema: taskSchema,
+            database: {
+              dbFilename: `${name}-${account}.sqlite`,
+              dbLocation: dir,
+              implementation: { type: 'node:sqlite' },
+            },
+          }),
+          owner: account,
+          endpoint: origins.sync,
+          newId: randomUUID,
+          issueSyncToken: () => session.authorized(http.syncToken),
+          authorized: session.authorized,
+          applyTaskChanges: http.applyTaskChanges,
+        }),
+      ),
+  }
+}
+
+/**
+ * Starts tooling/device-link.mjs in front of the stand: the origins of one device that the
+ * check can take offline, back online or to a session that sso has closed.
+ */
+async function startDeviceLink() {
+  const tool = fileURLToPath(new URL('../../../../tooling/device-link.mjs', import.meta.url))
+  const link = spawn(
+    process.execPath,
+    [
+      tool,
+      env('STEADY_API_KEY_FILE'),
+      env('STEADY_API_CA_FILE'),
+      stand.sso,
+      stand.focus,
+      stand.sync,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  // The tool reports each switch on stderr: `device link: <mode>`.
+  let switched: ((mode: string) => void) | null = null
+  createInterface({ input: link.stderr }).on('line', (line) => {
+    console.error(line)
+    const mode = /^device link: (.+)$/.exec(line)?.[1]
+    if (mode) switched?.(mode)
+  })
+  const lines = createInterface({ input: link.stdout })[Symbol.asyncIterator]()
+  const [sso, focus, sync] = await Promise.all([lines.next(), lines.next(), lines.next()]).then(
+    (read) => read.map(({ value }) => value as string | undefined),
+  )
+  if (!sso || !focus || !sync) throw new Error('tooling/device-link.mjs did not start')
+  const signal = (name: NodeJS.Signals, mode: string) =>
+    new Promise<void>((resolve) => {
+      switched = (reported) => {
+        if (reported !== mode) return
+        switched = null
+        resolve()
+      }
+      link.kill(name)
+    })
+  return {
+    origins: { sso, focus, sync },
+    offline: () => signal('SIGUSR1', 'offline'),
+    online: () => signal('SIGUSR2', 'online'),
+    closeSession: () => signal('SIGHUP', 'closed-session'),
+    stop: () => link.kill(),
+  }
+}
+
+function addTask(owner: string, title: string): TaskOccurrence {
   const task = randomUUID()
   const occurrence = randomUUID()
   focusSql(`INSERT INTO tasks (id, owner_id, title) VALUES ('${task}', '${owner}', '${title}');
     INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
     VALUES ('${occurrence}', '${task}', '${owner}', '${day}');`)
-  return {
-    id: occurrence,
-    taskId: task,
-    title,
-    completed: false,
-    delivery: { state: 'confirmed' } as const,
-  }
+  return { id: occurrence, taskId: task, title, completed: false, delivery: { state: 'confirmed' } }
 }
 
 const confirmed = (list: TaskOccurrence[]) =>
@@ -105,165 +252,193 @@ async function delivered(tasks: AccountTasks) {
   }
 }
 
-async function until(tasks: AccountTasks, expected: (list: TaskOccurrence[]) => boolean) {
-  let last: TaskOccurrence[] = []
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      stop()
-      reject(new Error('Timed out, last list: ' + JSON.stringify(last)))
-    }, 30_000)
-    const stop = tasks.watchDay(
-      day,
-      (list) => {
-        last = list
-        if (!expected(list)) return
-        clearTimeout(timer)
-        stop()
-        resolve()
-      },
-      reject,
-    )
-  })
-  return last
-}
-
-const dir = await mkdtemp(join(tmpdir(), 'steady-replication-'))
-const open = (name: string) =>
-  new PowerSyncDatabase({
-    schema: taskSchema,
-    database: {
-      dbFilename: name + '.sqlite',
-      dbLocation: dir,
-      implementation: { type: 'node:sqlite' },
-    },
-  })
-
+const dir = await mkdtemp(join(tmpdir(), 'steady-two-devices-'))
+let link: Awaited<ReturnType<typeof startDeviceLink>> | undefined
 try {
-  const accessA = await signIn(env('STEADY_TEST_EMAIL'), env('STEADY_TEST_PASSWORD'))
-  const accessB = await signIn(env('STEADY_TEST_EMAIL_B'), env('STEADY_TEST_PASSWORD_B'))
-  const accountOf = (owner: string, access: string | null) => ({
-    owner,
-    endpoint: sync,
-    newId: randomUUID,
-    issueSyncToken: async () =>
-      access === null ? null : { token: await syncToken(access), expires_in: 600 },
-    authorized: async <T>(request: (token: string) => Promise<T | null>) =>
-      access === null ? null : request(access),
-    applyTaskChanges,
-  })
+  link = await startDeviceLink()
+  const mac = device('mac', stand, dir)
+  const phone = device('iphone', link.origins, dir)
+  assert.equal((await mac.session.signIn(accountA))?.id, accountA.id)
+  assert.equal((await phone.session.signIn(accountA))?.id, accountA.id)
 
-  const syncTokenA = await syncToken(accessA)
-  const focusAccount = await fetch(focus + '/account', {
-    headers: { authorization: 'Bearer ' + syncTokenA },
+  const syncTokenA = await mac.syncToken()
+  const focusAccount = await fetch(stand.focus + '/account', {
+    headers: { authorization: 'Bearer ' + syncTokenA?.token },
   })
   assert.equal(focusAccount.status, 401, 'Focus must not accept a sync token')
 
-  const first = addTask(env('STEADY_TEST_ACCOUNT_ID'), 'Задача A')
-  const other = addTask(env('STEADY_TEST_ACCOUNT_ID_B'), 'Задача B')
+  // Tasks of A in Focus reach the open Today of the Mac; the task of B does not.
+  const first = addTask(accountA.id, 'Задача A')
+  const taskB = addTask(accountB.id, 'Задача B')
+  const macA = mac.open(accountA.id)
+  assert.deepEqual(await macA.until((list) => list.length > 0), [first])
+  const second = addTask(accountA.id, 'Ещё задача A')
+  assert.deepEqual(await macA.until((list) => list.length === 2), [second, first])
 
-  const a = openAccountTasks({
-    database: open(env('STEADY_TEST_ACCOUNT_ID')),
-    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), accessA),
-  })
-  assert.deepEqual(await until(a, (list) => list.length > 0), [first])
-
-  const second = addTask(env('STEADY_TEST_ACCOUNT_ID'), 'Ещё задача A')
-  assert.deepEqual(await until(a, (list) => list.length === 2), [second, first])
-
-  const created = await a.createTask({ title: 'Создано на клиенте', day })
-  assert.deepEqual(created.delivery, { state: 'pending' })
-  const local = { ...created, delivery: { state: 'confirmed' } as const }
-  await delivered(a)
+  // 27. The Mac creates a task, the iPhone marks it, the Mac unmarks it: each open list follows.
+  let phoneA = phone.open(accountA.id)
+  const fromMac = await macA.createTask({ title: 'Отметить на iPhone', day })
+  assert.deepEqual(fromMac.delivery, { state: 'pending' })
+  await delivered(macA)
   assert.equal(
-    focusSql(`SELECT owner_id FROM task_occurrences WHERE id = '${created.id}'`),
-    env('STEADY_TEST_ACCOUNT_ID'),
+    focusSql(`SELECT owner_id FROM task_occurrences WHERE id = '${fromMac.id}'`),
+    accountA.id,
   )
-  // The task stays listed once the checkpoint with the accepted write replaces the local row,
-  // and only that checkpoint ends «Ожидает отправки».
-  assert.deepEqual(await until(a, (list) => list.length === 3 && confirmed(list)), [
+  // Only the checkpoint with the accepted write ends «Ожидает отправки».
+  const local = { ...fromMac, delivery: { state: 'confirmed' } as const }
+  assert.deepEqual(await macA.until((list) => list.length === 3 && confirmed(list)), [
     second,
     first,
     local,
   ])
-  await a.close()
-
-  const b = openAccountTasks({
-    database: open(env('STEADY_TEST_ACCOUNT_ID_B')),
-    ...accountOf(env('STEADY_TEST_ACCOUNT_ID_B'), accessB),
-  })
-  assert.deepEqual(await until(b, (list) => list.length > 0), [other])
-  await b.close()
-
-  const offline = openAccountTasks({
-    database: open(env('STEADY_TEST_ACCOUNT_ID')),
-    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), null),
-  })
-  assert.deepEqual(await until(offline, (list) => list.length === 3), [second, first, local])
-  await offline.close()
-
-  // Two devices of A, each with its own file: the Mac creates, the iPhone marks, the Mac unmarks.
-  const mac = openAccountTasks({
-    database: open(env('STEADY_TEST_ACCOUNT_ID')),
-    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), accessA),
-  })
-  const phone = openAccountTasks({
-    database: open('phone'),
-    ...accountOf(env('STEADY_TEST_ACCOUNT_ID'), accessA),
-  })
-  const fromMac = await mac.createTask({ title: 'Отметить на iPhone', day })
-  await delivered(mac)
-  const isMarked = (completed: boolean) => (list: TaskOccurrence[]) =>
-    list.some((task) => task.id === fromMac.id && task.completed === completed)
-  await until(phone, isMarked(false))
-  await phone.setCompleted(fromMac.id, true)
-  await until(mac, isMarked(true))
-  await mac.setCompleted(fromMac.id, false)
-  await until(phone, isMarked(false))
-  // Unmarked again right after, on top of the mark the Mac has just made.
-  await phone.setCompleted(fromMac.id, true)
-  await phone.setCompleted(fromMac.id, false)
-  await delivered(phone)
-  await until(mac, isMarked(false))
+  const shows =
+    (completed: boolean, state: TaskOccurrence['delivery']['state'] = 'confirmed') =>
+    (list: TaskOccurrence[]) =>
+      list.some(
+        (task) =>
+          task.id === fromMac.id && task.completed === completed && task.delivery.state === state,
+      )
+  await phoneA.until(shows(false))
+  await phoneA.setCompleted(fromMac.id, true)
+  await macA.until(shows(true))
+  await macA.setCompleted(fromMac.id, false)
+  await phoneA.until(shows(false))
+  // The iPhone marks and unmarks at once: the unmark follows its mark in the queue.
+  await phoneA.setCompleted(fromMac.id, true)
+  await phoneA.setCompleted(fromMac.id, false)
+  await delivered(phoneA)
+  await macA.until(shows(false))
   const inFocus = () =>
     focusSql(`SELECT completed || ' ' || completed_revision FROM task_occurrences
       WHERE id = '${fromMac.id}'`)
   assert.equal(inFocus(), 'false 5')
 
-  // A retried operation returns its first outcome and does not change the occurrence twice.
-  const mark = {
-    id: randomUUID(),
-    table: 'task_occurrences' as const,
-    op: 'patch' as const,
-    row_id: fromMac.id,
-    data: { completed: true },
-    expected: { completed: 5 },
-  }
-  const answered = await applyTaskChanges(accessA, [mark])
-  assert.deepEqual(answered, [{ id: mark.id, status: 'applied', revisions: { completed: 6 } }])
-  assert.deepEqual(await applyTaskChanges(accessA, [mark]), answered)
+  // 28. Without a network the iPhone marks the task: shown at once as pending, kept after
+  // reopening the file, delivered once the network is back.
+  await link.offline()
+  await phoneA.setCompleted(fromMac.id, true)
+  await phoneA.until(shows(true, 'pending'))
+  await phoneA.close()
+  phoneA = phone.open(accountA.id)
+  await phoneA.until(shows(true, 'pending'))
+  assert.equal(await phoneA.unsentChanges(), 1)
+  assert.equal(inFocus(), 'false 5')
+  await link.online()
+  await phoneA.until(shows(true))
+  await macA.until(shows(true))
   assert.equal(inFocus(), 'true 6')
+  // Once sso has closed the phone's session, its unmark waits for a sign-in to A.
+  await link.closeSession()
+  await phoneA.setCompleted(fromMac.id, false)
+  await phoneA.until(shows(false, 'signInRequired'))
+  // Back online, the next upload attempts still find no session and send nothing.
+  await link.online()
+  await new Promise((resolve) => setTimeout(resolve, 6000))
+  await phoneA.until(shows(false, 'signInRequired'))
+  assert.equal(await phoneA.unsentChanges(), 1)
+  assert.equal(inFocus(), 'true 6')
+  assert.equal((await phone.session.signIn(accountA))?.id, accountA.id)
+  await phoneA.until(shows(false))
+  await macA.until(shows(false))
+  // Both devices list one occurrence of the task, and Focus holds one.
+  for (const tasks of [phoneA, macA])
+    assert.equal(
+      (await tasks.until(() => true)).filter((t) => t.taskId === fromMac.taskId).length,
+      1,
+    )
+  assert.equal(
+    focusSql(`SELECT count(*) || ' ' || bool_or(completed) FROM task_occurrences
+      WHERE task_id = '${fromMac.taskId}'`),
+    '1 false',
+  )
+
+  // 30, before sign-out: a mark without a network makes sign-out warn that it stays on the
+  // device until the return to A.
+  await link.offline()
+  await phoneA.setCompleted(fromMac.id, true)
+  assert.equal(await phoneA.unsentChanges(), 1)
+  assert.match(signOutWarning(1, accountA.email) ?? '', /снова войдёте/)
+  await phoneA.close()
+  await phone.session.signOut()
+  await link.online()
+
+  // 29. The iPhone signs in to B: its Today lists only the task of B. The mark of A waits in the
+  // closed file of A, neither shown nor sent.
+  assert.equal((await phone.session.signIn(accountB))?.id, accountB.id)
+  const phoneB = phone.open(accountB.id)
+  assert.deepEqual(await phoneB.until((list) => list.length > 0 && confirmed(list)), [taskB])
+  assert.equal(await phoneB.unsentChanges(), 0)
+  assert.equal(inFocus(), 'false 7')
+  // The Mac stays signed in to A and still lists the task unmarked.
+  assert.equal((await mac.session.getAccount())?.id, accountA.id)
+  await macA.until(shows(false))
+  // Focus refuses B's change of the occurrence of A, though B knows its id and revision, and
+  // a new occurrence of B for the task of A.
+  const refused: TaskChangeOperation[] = [
+    {
+      id: randomUUID(),
+      table: 'task_occurrences',
+      op: 'patch',
+      row_id: fromMac.id,
+      data: { completed: true },
+      expected: { completed: 7 },
+    },
+    {
+      id: randomUUID(),
+      table: 'task_occurrences',
+      op: 'put',
+      row_id: randomUUID(),
+      data: { task_id: fromMac.taskId, scheduled_on: day, completed: true },
+    },
+  ]
+  for (const operation of refused)
+    assert.deepEqual(await phone.applyTaskChanges([operation]), [
+      { id: operation.id, status: 'rejected' },
+    ])
+  assert.equal(inFocus(), 'false 7')
+  assert.equal(signOutWarning(await phoneB.unsentChanges(), accountB.email), null)
+  await phoneB.close()
+  await phone.session.signOut()
+
+  // 30, after the return: back in A the deferred mark is listed again and leaves by itself.
+  assert.equal((await phone.session.signIn(accountA))?.id, accountA.id)
+  phoneA = phone.open(accountA.id)
+  await phoneA.until(shows(true))
+  await macA.until(shows(true))
+  assert.equal(inFocus(), 'true 8')
+  assert.equal(await phoneA.unsentChanges(), 0)
+
+  // A retried operation returns its first outcome and does not change the occurrence twice.
+  const mark: Extract<TaskChangeOperation, { op: 'patch' }> = {
+    id: randomUUID(),
+    table: 'task_occurrences',
+    op: 'patch',
+    row_id: fromMac.id,
+    data: { completed: false },
+    expected: { completed: 8 },
+  }
+  const answered = await mac.applyTaskChanges([mark])
+  assert.deepEqual(answered, [{ id: mark.id, status: 'applied', revisions: { completed: 9 } }])
+  assert.deepEqual(await mac.applyTaskChanges([mark]), answered)
+  assert.equal(inFocus(), 'false 9')
   // A change made on an older revision is not applied; Focus returns the confirmed value.
-  const stale = { ...mark, id: randomUUID(), data: { completed: false } }
-  assert.deepEqual(await applyTaskChanges(accessA, [stale]), [
+  const stale = { ...mark, id: randomUUID(), data: { completed: true } }
+  assert.deepEqual(await mac.applyTaskChanges([stale]), [
     {
       id: stale.id,
       status: 'conflict',
-      confirmed: { completed: true },
-      revisions: { completed: 6 },
+      confirmed: { completed: false },
+      revisions: { completed: 9 },
     },
   ])
-  assert.equal(inFocus(), 'true 6')
-  await until(phone, isMarked(true))
-  // B cannot mark the occurrence of A.
-  const foreign = { ...mark, id: randomUUID(), expected: { completed: 6 } }
-  assert.deepEqual(await applyTaskChanges(accessB, [foreign]), [
-    { id: foreign.id, status: 'rejected' },
-  ])
-  await mac.close()
-  await phone.close()
+  assert.equal(inFocus(), 'false 9')
+  await phoneA.until(shows(false))
+  await macA.close()
+  await phoneA.close()
   console.log(
-    'Account tasks replicated through PowerSync, stayed per account and reopened offline; marks travelled between two devices by field revisions.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A.',
   )
 } finally {
+  link?.stop()
   await rm(dir, { recursive: true, force: true })
 }
