@@ -11,8 +11,10 @@ set -euo pipefail
 # session, its unmark shows «Войдите для синхронизации» and reaches the Mac after a sign-in.
 # Then the iPhone switches A → B → A while the Mac stays in A: an offline mark of A brings a
 # warning on sign-out, stays hidden and unsent in B, Focus refuses B a change of the task of A,
-# and the mark reaches the Mac after the return to A. Finally Today keeps the tasks after a
-# restart while sso, Focus and PowerSync are unreachable.
+# and the mark reaches the Mac after the return to A. Once sso closes the session of A again,
+# signing in to B from its sign-in form warns that an unmark of A stays on the device: cancel
+# keeps A, B after confirming, and the unmark reaches the Mac after the return to A. Finally
+# Today keeps the tasks after a restart while sso, Focus and PowerSync are unreachable.
 if [[ $# -gt 2 || -z ${STEADY_SYNC_ORIGIN:-} || -z ${STEADY_POSTGRES_CONTAINER:-} ]]; then
   echo 'Usage: bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
   exit 2

@@ -12,8 +12,12 @@ import { currentAccount } from '../model/current-account'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
-  // Sign-out waits for a confirmation while task changes of the account are not sent.
-  const [unsentWarning, setUnsentWarning] = useState<string | null>(null)
+  // Leaving an account waits for a confirmation while its task changes are not sent: by signing
+  // out, or from a closed session by signing in to another account.
+  const [unsentWarning, setUnsentWarning] = useState<{
+    note: string
+    leaveBy: 'signOut' | 'signIn'
+  } | null>(null)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
   const lapsed =
     currentAccount.state.kind === 'signInRequired' ? currentAccount.state.account : null
@@ -30,11 +34,25 @@ export const AccountMenu = observer(function AccountMenu() {
       if (signedIn) {
         changeOpen(false)
       } else {
+        setUnsentWarning(null)
         form.resetField('password')
       }
     },
     onError() {
+      setUnsentWarning(null)
       form.resetField('password')
+    },
+  })
+  // Before signing in from a closed session, the email and its unsent changes decide whether to
+  // warn first.
+  const checkSwitch = useMutation({
+    mutationFn: () => currentAccount.signInWarning(form.getValues('email')),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onSuccess(note) {
+      if (note) setUnsentWarning({ note, leaveBy: 'signIn' })
+      else login.mutate()
     },
   })
   const logout = useMutation({
@@ -52,12 +70,13 @@ export const AccountMenu = observer(function AccountMenu() {
     gcTime: 0,
     onSuccess(unsent) {
       const email = 'account' in state ? (state.account?.email ?? null) : null
-      const warning = signOutWarning(unsent, email)
-      if (warning) setUnsentWarning(warning)
+      const note = signOutWarning(unsent, email)
+      if (note) setUnsentWarning({ note, leaveBy: 'signOut' })
       else logout.mutate()
     },
   })
   const leaving = logout.isPending || checkUnsent.isPending
+  const signingIn = login.isPending || checkSwitch.isPending
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -67,6 +86,7 @@ export const AccountMenu = observer(function AccountMenu() {
       setUnsentWarning(null)
       form.reset()
       login.reset()
+      checkSwitch.reset()
       logout.reset()
       checkUnsent.reset()
     }
@@ -75,7 +95,7 @@ export const AccountMenu = observer(function AccountMenu() {
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!login.isPending && !leaving) changeOpen(next)
+        if (!signingIn && !leaving) changeOpen(next)
       }}
     >
       <DialogTrigger asChild>
@@ -85,11 +105,27 @@ export const AccountMenu = observer(function AccountMenu() {
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="text-heading font-semibold">
-          {unsentWarning ? 'Выйти из аккаунта?' : showAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
+          {unsentWarning?.leaveBy === 'signIn'
+            ? 'Войти в другой аккаунт?'
+            : unsentWarning
+              ? 'Выйти из аккаунта?'
+              : showAccount
+                ? 'Аккаунт Steady'
+                : 'Вход в Steady'}
         </DialogTitle>
-        {unsentWarning ? (
+        {unsentWarning?.leaveBy === 'signIn' ? (
           <>
-            <p>{unsentWarning}</p>
+            <p>{unsentWarning.note}</p>
+            <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
+              {login.isPending ? 'Входим…' : 'Войти'}
+            </Button>
+            <Button disabled={signingIn} onClick={() => setUnsentWarning(null)}>
+              Отмена
+            </Button>
+          </>
+        ) : unsentWarning ? (
+          <>
+            <p>{unsentWarning.note}</p>
             <Button variant="outline" disabled={leaving} onClick={() => logout.mutate()}>
               Выйти
             </Button>
@@ -124,7 +160,7 @@ export const AccountMenu = observer(function AccountMenu() {
             </DialogClose>
           </>
         ) : (
-          <form className="grid gap-3" onSubmit={form.handleSubmit(() => login.mutate())}>
+          <form className="grid gap-3" onSubmit={form.handleSubmit(() => checkSwitch.mutate())}>
             {lapsed && (
               <p>
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
@@ -150,14 +186,14 @@ export const AccountMenu = observer(function AccountMenu() {
             />
             {login.isSuccess && !login.data && <p role="alert">Проверьте email и пароль.</p>}
             {login.isError && <p role="alert">Не удалось войти. Повторите попытку.</p>}
-            <Button type="submit" disabled={login.isPending}>
+            <Button type="submit" disabled={signingIn}>
               {login.isPending ? 'Входим…' : 'Войти'}
             </Button>
             {lapsed && (
               <Button
                 type="button"
                 variant="outline"
-                disabled={leaving || login.isPending}
+                disabled={leaving || signingIn}
                 onClick={() => checkUnsent.mutate()}
               >
                 Выйти

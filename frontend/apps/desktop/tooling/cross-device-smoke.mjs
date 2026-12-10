@@ -2,7 +2,8 @@
 // simulator share one stand and account A. Each device sees the other's mark in its open
 // Today without a restart. The iPhone reaches the stand through tooling/device-link.mjs, so
 // it alone can lose its network or meet a session that sso has closed. Finally the iPhone
-// switches A → B → A while the Mac stays in A: a mark of A waits for A and leaves after it.
+// switches A → B → A while the Mac stays in A: a mark of A waits for A and leaves after it,
+// also when the iPhone signs in to B from the form of the closed session of A after a warning.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -144,8 +145,22 @@ try {
   onIphone('task-sync-back-to-a')
   await expect.poll(() => completedInFocus(title)).toBe('t')
   await expect(completion(page, title)).toBeChecked({ timeout: 30_000 })
+  // sso closes the iPhone session of A again while its unmark waits. Signing in to B from the
+  // form of the closed session warns first: cancel keeps A, confirming signs in to B. The unmark
+  // of A is not sent as B and reaches the Mac after the return to A.
+  await iphoneLink('SIGHUP')
+  onIphone('task-sync-sign-in-required')
+  await iphoneLink('SIGUSR2')
+  onIphone('task-sync-sign-in-b-from-closed')
+  await page.waitForTimeout(5000)
+  expect(completedInFocus(title)).toBe('t')
+  await expect(completion(page, title)).toBeChecked()
+  onIphone('task-sync-leave-b')
+  onIphone('task-sync-sign-in-again')
+  await expect.poll(() => completedInFocus(title)).toBe('f')
+  await expect(completion(page, title)).not.toBeChecked({ timeout: 30_000 })
   console.log(
-    'A task created on the Mac was marked on the iPhone and unmarked on the Mac; each open Today followed live. An offline mark and an unmark waiting for a sign-in reached the Mac once delivered. The iPhone switched A → B → A while the Mac stayed in A: the mark of A was hidden and unsent in B, and reached the Mac after the return.',
+    'A task created on the Mac was marked on the iPhone and unmarked on the Mac; each open Today followed live. An offline mark and an unmark waiting for a sign-in reached the Mac once delivered. The iPhone switched A → B → A while the Mac stayed in A: the mark of A was hidden and unsent in B, and reached the Mac after the return. Signing in to B from the closed session of A warned first, and the unmark of A waited for A.',
   )
 } finally {
   await app?.close()

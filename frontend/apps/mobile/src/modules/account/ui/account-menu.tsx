@@ -1,5 +1,5 @@
 import type { Credentials } from '@steady/native-session'
-import { signOutWarning } from '@steady/task-sync/delivery-note'
+import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
@@ -10,14 +10,23 @@ import { TextField } from '@/shared/ui/text-field'
 import { useColors } from '@/shared/ui/theme'
 import { accountStore as store } from '../model/account-store'
 
-const SignInForm = observer(function SignInForm({ close }: { close: () => void }) {
+const SignInForm = observer(function SignInForm({
+  close,
+  signIn,
+  checking,
+}: {
+  close: () => void
+  signIn: (credentials: Credentials) => Promise<void>
+  /** Set while the unsent changes of a closed session decide whether to warn first. */
+  checking: boolean
+}) {
   const { control, handleSubmit } = useForm<Credentials>({
     defaultValues: { email: '', password: '' },
   })
   const colors = useColors()
   const submit = handleSubmit(async ({ email, password }) => {
     Keyboard.dismiss()
-    if (await store.signIn({ email: email.trim(), password })) close()
+    await signIn({ email: email.trim(), password })
   })
   return (
     <>
@@ -65,7 +74,12 @@ const SignInForm = observer(function SignInForm({ close }: { close: () => void }
           {store.error}
         </Text>
       ) : null}
-      <Action label="Войти" testID="submit-sign-in" onPress={submit} disabled={store.busy} />
+      <Action
+        label="Войти"
+        testID="submit-sign-in"
+        onPress={submit}
+        disabled={store.busy || checking}
+      />
       <Action label="Отмена" variant="text" onPress={close} disabled={store.busy} />
     </>
   )
@@ -80,8 +94,13 @@ export const AccountMenu = observer(function AccountMenu({
   unsentChanges: (owner: string) => Promise<number>
 }) {
   const colors = useColors()
-  // While confirming: the account that sign-out would leave unsent task changes of, and the note.
-  const [warning, setWarning] = useState<{ owner: string; note: string } | null>(null)
+  // While confirming: the account whose unsent task changes leaving it would leave behind, the
+  // note, and the sign-in to another account that leaves it, if not a sign-out.
+  const [warning, setWarning] = useState<{
+    owner: string
+    note: string
+    signIn?: Credentials
+  } | null>(null)
   const [checking, setChecking] = useState(false)
   useEffect(() => {
     void store.restore()
@@ -101,7 +120,46 @@ export const AccountMenu = observer(function AccountMenu({
     if (note) setWarning({ owner: leaving.id, note })
     else await signOut()
   }
-  if (warning && warning.owner === leaving?.id)
+  async function signIn(credentials: Credentials) {
+    const signedIn = await store.signIn(credentials)
+    setWarning(null)
+    if (signedIn) close()
+  }
+  /** From a closed session, signing in to another account leaves its unsent changes behind. */
+  async function requestSignIn(credentials: Credentials) {
+    const lapsed = store.lapsed
+    if (checking) return
+    if (lapsed && switchesAccount(lapsed.email, credentials.email)) {
+      setChecking(true)
+      const unsent = await unsentChanges(lapsed.id).catch(() => null)
+      setChecking(false)
+      const note = signOutWarning(unsent, lapsed.email)
+      if (note) return setWarning({ owner: lapsed.id, note, signIn: credentials })
+    }
+    await signIn(credentials)
+  }
+  if (warning?.signIn && warning.owner === store.lapsed?.id && !store.account) {
+    const credentials = warning.signIn
+    return (
+      <Screen title="Войти в другой аккаунт?">
+        <Text style={{ color: colors.foreground }}>{warning.note}</Text>
+        <Action
+          label="Войти"
+          testID="confirm-sign-in"
+          disabled={store.busy}
+          onPress={() => void signIn(credentials)}
+        />
+        <Action
+          label="Отмена"
+          testID="cancel-sign-in"
+          variant="text"
+          disabled={store.busy}
+          onPress={() => setWarning(null)}
+        />
+      </Screen>
+    )
+  }
+  if (warning && !warning.signIn && warning.owner === leaving?.id)
     return (
       <Screen title="Выйти из аккаунта?">
         <Text style={{ color: colors.foreground }}>{warning.note}</Text>
@@ -133,7 +191,7 @@ export const AccountMenu = observer(function AccountMenu({
             Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
           </Text>
         )}
-        <SignInForm close={close} />
+        <SignInForm close={close} signIn={requestSignIn} checking={checking} />
         {store.lapsed && (
           <Action
             label="Выйти"

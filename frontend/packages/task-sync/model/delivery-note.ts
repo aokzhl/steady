@@ -29,9 +29,20 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
 }
 
 /**
- * What sign-out tells before it leaves task changes that Focus has not accepted yet: they stay
- * on this device and leave after the next sign-in to the same account. Null when none wait; an
- * unknown count (`null`) warns too, since changes may still be waiting.
+ * Whether signing in with `email` from the session sso closed for the account of `lapsedEmail`
+ * leaves that account for another one. sso finds the account by its email trimmed and
+ * case-folded, so the typed email tells before any token is issued; a doubtful fold only warns.
+ */
+export function switchesAccount(lapsedEmail: string, email: string): boolean {
+  const fold = (value: string) => value.trim().toLowerCase()
+  return fold(email) !== fold(lapsedEmail)
+}
+
+/**
+ * What leaving an account tells before task changes that Focus has not accepted yet stay
+ * behind: they stay on this device and leave after the next sign-in to the same account. Both
+ * sign-out and, from a closed session, signing in to another account (`switchesAccount`) leave
+ * it. Null when none wait; an unknown count (`null`) warns too, since changes may still wait.
  */
 export function signOutWarning(unsent: number | null, email: string | null): string | null {
   if (unsent === 0) return null

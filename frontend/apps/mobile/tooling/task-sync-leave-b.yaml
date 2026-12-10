@@ -1,0 +1,10 @@
+appId: app.steady.mobile
+---
+# B has nothing unsent, so sign-out asks nothing and Today of the guest opens.
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Подготовить план на день
+    timeout: 30000
+- assertNotVisible: Изменения задач ещё не отправлены.*
