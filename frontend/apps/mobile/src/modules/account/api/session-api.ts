@@ -61,15 +61,17 @@ export function createSessionApi(
         syncToken,
       )
     },
-    /** One upload transaction for Focus; any answer but 401 or success keeps it queued. */
+    /**
+     * One upload transaction for Focus. A 422 refuses it as invalid data, which is final;
+     * any other answer but 401 or success throws and keeps it queued.
+     */
     async applyTaskChanges(accessToken: string, operations: TaskChangeOperation[]) {
-      const outcomes = parse(
-        await focus().POST('/task-changes', {
-          headers: { Authorization: 'Bearer ' + accessToken },
-          body: { operations },
-        }),
-        taskChangeOutcomes,
-      )
+      const result = await focus().POST('/task-changes', {
+        headers: { Authorization: 'Bearer ' + accessToken },
+        body: { operations },
+      })
+      if (result.response.status === 422) return 'invalid' as const
+      const outcomes = parse(result, taskChangeOutcomes)
       return outcomes && outcomes.outcomes
     },
   }

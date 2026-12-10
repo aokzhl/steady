@@ -1,4 +1,9 @@
-export { taskSchema, type TaskOccurrence } from './model/task-schema.ts'
+export {
+  taskSchema,
+  type RefusalReason,
+  type TaskDelivery,
+  type TaskOccurrence,
+} from './model/task-schema.ts'
 export type {
   SyncToken,
   TaskChangeOperation,

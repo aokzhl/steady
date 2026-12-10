@@ -116,6 +116,8 @@ test('delivers one upload transaction to Focus and keeps it queued while Focus c
 
   const denied = createSessionApi(origins, async () => new Response(null, { status: 401 }))
   await expect(denied.applyTaskChanges('expired', operations)).resolves.toBeNull()
+  const invalid = createSessionApi(origins, async () => Response.json({}, { status: 422 }))
+  await expect(invalid.applyTaskChanges('access', operations)).resolves.toBe('invalid')
   const unavailable = createSessionApi(origins, async () => new Response(null, { status: 503 }))
   await expect(unavailable.applyTaskChanges('access', operations)).rejects.toThrow()
 })

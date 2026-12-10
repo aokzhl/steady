@@ -1,9 +1,11 @@
 import type { Account, Credentials } from '@steady/native-session'
 import { makeAutoObservable, runInAction } from 'mobx'
-import { mobileSession, readLocalAccount } from '../service/mobile-session'
+import { mobileSession, readLocalAccount, signOutDevice } from '../service/mobile-session'
 
 class AccountStore {
   account: Account | null = null
+  /** The account whose session sso closed; Today keeps its tasks until a sign-in or sign-out. */
+  lapsed: Account | null = null
   ready = false
   confirmed = false
   busy = false
@@ -17,7 +19,7 @@ class AccountStore {
   }
 
   get workspaceOwner() {
-    return this.ready ? (this.account?.id ?? 'guest') : null
+    return this.ready ? (this.account?.id ?? this.lapsed?.id ?? 'guest') : null
   }
 
   restore() {
@@ -37,17 +39,20 @@ class AccountStore {
   private async readAccount(revision: number) {
     try {
       if (!this.ready) {
-        const owner = await readLocalAccount()
+        const local = await readLocalAccount()
         if (revision !== this.revision) return
         runInAction(() => {
-          this.account = owner
+          this.account = local.account
+          this.lapsed = local.lapsed
           this.ready = true
         })
       }
       const owner = await mobileSession.getAccount()
+      const { lapsed } = await readLocalAccount()
       if (revision !== this.revision) return
       runInAction(() => {
         if (this.account && !owner) this.needsSignIn = true
+        this.lapsed = owner ? null : lapsed
         this.account = owner
         this.confirmed = !!owner
         this.error = ''
@@ -71,6 +76,7 @@ class AccountStore {
       runInAction(() => {
         if (owner) {
           this.account = owner
+          this.lapsed = null
           this.confirmed = true
           this.needsSignIn = false
         } else {
@@ -97,9 +103,10 @@ class AccountStore {
     this.busy = true
     this.error = ''
     try {
-      await mobileSession.signOut()
+      await signOutDevice()
       runInAction(() => {
         this.account = null
+        this.lapsed = null
         this.confirmed = false
         this.needsSignIn = false
       })

@@ -98,7 +98,8 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
         signal: AbortSignal.timeout(10000),
       })
       if (response.status === 401) return null
-      // A 422 also throws: the transaction stays queued until delivery states keep its reason.
+      // Focus refused the transaction as invalid data: final, unlike the errors that throw.
+      if (response.status === 422) return 'invalid' as const
       checkService(response)
       return taskChangeOutcomes.parse(data).outcomes
     },

@@ -26,9 +26,13 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
   })
   return {
     ...session,
-    signOut() {
+    async signOut() {
       vault.beginSignOut()
-      return session.signOut()
+      try {
+        await session.signOut()
+      } finally {
+        await vault.endSignOut()
+      }
     },
     taskOwner: vault.taskOwner,
     issueSyncToken: () => session.authorized((access) => http.syncToken(access)),

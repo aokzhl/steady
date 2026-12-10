@@ -1,6 +1,11 @@
 import { UpdateType, type CommonPowerSyncDatabase, type CrudEntry } from '@powersync/common'
 
-import type { TaskChangeOperation, TaskSyncPorts } from '../api/task-sync-ports.ts'
+import type {
+  TaskChangeOperation,
+  TaskChangeOutcome,
+  TaskSyncPorts,
+} from '../api/task-sync-ports.ts'
+import type { RefusalReason } from '../model/task-schema.ts'
 import {
   revisionsToSend,
   settleFieldChanges,
@@ -8,6 +13,7 @@ import {
   type SettledStatus,
 } from './field-changes.ts'
 import { jwtSubject } from './jwt-subject.ts'
+import { keepUnaccepted, type Unapplied } from './unaccepted-changes.ts'
 
 /** An entry of the queue transaction: an operation for Focus or an outcome without sending. */
 type Prepared =
@@ -59,13 +65,17 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   throw new Error(`Отправка ${entry.op} в ${entry.table} не поддерживается.`)
 }
 
-/** Sends the oldest queue transaction; throwing keeps it queued for a later attempt. */
+/**
+ * Sends the oldest queue transaction and completes it once Focus has answered every operation:
+ * applied, or finally not accepted, which keeps the local value in `unaccepted_changes`.
+ * Answers `signInRequired` without a session; throwing keeps the transaction for a retry.
+ */
 export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
   { owner, authorized, applyTaskChanges }: TaskSyncPorts,
-) {
+): Promise<'sent' | 'signInRequired'> {
   const transaction = await database.getNextCrudTransaction()
-  if (!transaction) return
+  if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
   const operations = prepared.flatMap((entry) => (entry.operation ? [entry.operation] : []))
@@ -77,20 +87,50 @@ export async function uploadTaskChanges(
           if (jwtSubject(access) !== owner) throw new Error('Сессия принадлежит другому аккаунту.')
           return applyTaskChanges(access, operations)
         })
-  if (!outcomes) throw new Error('Нет сессии для отправки изменений.')
-  const answers = new Map(outcomes.map((outcome) => [outcome.id, outcome]))
-  await settleFieldChanges(
-    database,
-    prepared.flatMap((entry) => {
-      const { operation } = entry.metadata
-      if (!entry.operation) return entry.skip ? [{ operation, status: entry.skip }] : []
-      const answer = answers.get(entry.operation.id)
-      if (!answer) throw new Error('Focus не ответил на операцию.')
-      const revisions = answer.status === 'rejected' ? undefined : answer.revisions
-      return [{ operation, status: answer.status, revisions }]
-    }),
+  if (!outcomes) return 'signInRequired'
+  const answers = new Map(
+    outcomes === 'invalid'
+      ? operations.map(({ id }) => [id, { id, status: 'rejected' } as TaskChangeOutcome] as const)
+      : outcomes.map((outcome) => [outcome.id, outcome] as const),
   )
-  // Rejections and conflicts are final: the next checkpoint brings the confirmed value,
-  // and delivery states keep the local one with its reason in a later slice.
+  const answered = transaction.crud.map((entry, index) => {
+    const { metadata, operation, ...rest } = prepared[index]!
+    if (!operation) {
+      const skip = 'skip' in rest ? rest.skip : null
+      return { entry, operation: metadata.operation, status: skip, unapplied: skip && skipped }
+    }
+    const answer = answers.get(operation.id)
+    if (!answer) throw new Error('Focus не ответил на операцию.')
+    return {
+      entry,
+      operation: metadata.operation,
+      status: answer.status,
+      revisions: answer.status === 'rejected' ? undefined : answer.revisions,
+      unapplied: unapplied(answer, outcomes === 'invalid' ? 'invalid' : 'refused'),
+    }
+  })
+  await database.writeTransaction(async (tx) => {
+    await settleFieldChanges(
+      tx,
+      answered.flatMap(({ operation, status, revisions }) =>
+        status ? [{ operation, status, revisions }] : [],
+      ),
+    )
+    for (const { entry, unapplied } of answered)
+      if (unapplied) await keepUnaccepted(tx, entry, unapplied)
+  })
+  // Final answers complete the transaction too, so one refused task never holds back others.
   await transaction.complete()
+  return 'sent'
+}
+
+const skipped: Unapplied = { status: 'skipped' }
+
+function unapplied(answer: TaskChangeOutcome, reason: RefusalReason): Unapplied | null {
+  if (answer.status === 'rejected') return { status: 'rejected', reason }
+  if (answer.status !== 'conflict') return null
+  const confirmed = answer.confirmed.completed
+  const revision = answer.revisions.completed
+  if (typeof confirmed !== 'boolean' || revision === undefined) return null
+  return { status: 'conflict', confirmed, revision }
 }

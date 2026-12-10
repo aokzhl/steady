@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./delivery-note": "./model/delivery-note.ts"
   },
   "scripts": {
     "test": "vitest run",

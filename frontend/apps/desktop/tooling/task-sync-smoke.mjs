@@ -10,9 +10,11 @@ import {
   completedInFocus,
   completion,
   createTask,
+  deliveryNote,
   env,
   focusSql,
   signInToday,
+  startDeviceLink,
   today,
 } from './sync-stand.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
@@ -20,6 +22,7 @@ const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
 let app
+let link
 
 function addTask(owner, title) {
   const task = randomUUID()
@@ -33,8 +36,8 @@ const storedInFocus = (title) =>
   focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
-/** Unmarks the titled task through Focus with the session of A, as a second device would. */
-async function unmarkFromAnotherDevice(title) {
+/** Marks or unmarks the titled task through Focus with the session of A, as a second device would. */
+async function markFromAnotherDevice(title, completed) {
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -48,7 +51,7 @@ async function unmarkFromAnotherDevice(title) {
     table: 'task_occurrences',
     op: 'patch',
     row_id: occurrence,
-    data: { completed: false },
+    data: { completed },
     expected: { completed: Number(revision) },
   }
   const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
@@ -90,7 +93,7 @@ try {
   // A mark on the Mac reaches Focus; an unmark from another device reaches the open list.
   await completion(page, 'Создано на Mac').check()
   await expect.poll(() => completedInFocus('Создано на Mac'), { timeout: 30_000 }).toBe('t')
-  await unmarkFromAnotherDevice('Создано на Mac')
+  await markFromAnotherDevice('Создано на Mac', false)
   await expect(completion(page, 'Создано на Mac')).not.toBeChecked({ timeout: 30_000 })
   await app.close()
 
@@ -123,24 +126,77 @@ try {
   await expect(reopened.getByText('Создано на Mac')).toBeVisible()
   await createTask(page, 'Создано без сети')
   await expect(reopened.getByText('Создано без сети')).toBeVisible()
+  await completion(page, 'Задача A с Focus').check()
+  // Changes made without a network wait in the queue and say so.
+  await expect(deliveryNote(page, 'Создано без сети')).toHaveText('Ожидает отправки')
+  await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveCount(0)
   await app.close()
 
   page = await openToday(offlineEnv)
-  await expect(page.getByText('Создано без сети')).toBeVisible()
+  await expect(completion(page, 'Задача A с Focus')).toBeChecked()
+  await expect(deliveryNote(page, 'Создано без сети')).toHaveText('Ожидает отправки')
+  await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
   await app.close()
   expect(storedInFocus('Создано без сети')).toBe('')
+  expect(completedInFocus('Задача A с Focus')).toBe('f')
 
-  // Back online, the queued task reaches Focus and stays listed.
+  // Back online, the queued task and mark reach Focus, and the checkpoint with them ends the note.
   page = await openToday({ ...process.env })
   await expect
     .poll(() => storedInFocus('Создано без сети'), { timeout: 30_000 })
     .toBe(`${accountA.id} ${today}`)
-  await page.waitForTimeout(3000)
+  await expect.poll(() => completedInFocus('Задача A с Focus'), { timeout: 30_000 }).toBe('t')
   await expect(page.getByText('Создано без сети')).toBeVisible()
+  await expect(deliveryNote(page, 'Создано без сети')).toHaveCount(0)
+  await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0)
+  await expect(completion(page, 'Задача A с Focus')).toBeChecked()
+  await app.close()
+
+  // sso has closed the session of this Mac: Today keeps the tasks of A, and a mark waits for
+  // a sign-in to A, also after a restart.
+  link = await startDeviceLink()
+  await link.closeSession()
+  const linkedEnv = { ...process.env, ...link.env }
+  page = await openToday(linkedEnv)
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  await completion(page, 'Вторая задача A').check()
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveText('Войдите для синхронизации')
+  await app.close()
+
+  await link.online()
+  page = await openToday(linkedEnv)
+  await expect(completion(page, 'Вторая задача A')).toBeChecked()
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveText('Войдите для синхронизации')
+  expect(completedInFocus('Вторая задача A')).toBe('f')
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('dialog')).toContainText(`Сессия ${accountA.email} завершилась`)
+  await page.keyboard.press('Escape')
+  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
+  await expect.poll(() => completedInFocus('Вторая задача A'), { timeout: 30_000 }).toBe('t')
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveCount(0, { timeout: 30_000 })
+  await app.close()
+
+  // A mark made offline meets marks from another device made meanwhile: Focus keeps its value,
+  // and this Mac keeps its own with the conflict and does not let it change.
+  page = await openToday(offlineEnv)
+  await completion(page, 'Создано на Mac').check()
+  await app.close()
+  await markFromAnotherDevice('Создано на Mac', true)
+  await markFromAnotherDevice('Создано на Mac', false)
+  page = await openToday({ ...process.env })
+  await expect(deliveryNote(page, 'Создано на Mac')).toHaveText(
+    'Конфликт: на сервере задача не выполнена',
+    { timeout: 30_000 },
+  )
+  await expect(completion(page, 'Создано на Mac')).toBeChecked()
+  await expect(completion(page, 'Создано на Mac')).toBeDisabled()
+  expect(completedInFocus('Создано на Mac')).toBe('f')
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, and delivered tasks and marks to Focus.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, and delivered tasks and marks to Focus.',
   )
 } finally {
   await app?.close()
+  link?.stop()
   await rm(scratch, { recursive: true, force: true })
 }

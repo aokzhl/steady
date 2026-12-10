@@ -86,12 +86,11 @@ function render(screenTree: ReactElement) {
   return renderScreen(screenTree, { wrapper })
 }
 
-const task = (title: string, completed = false): TaskOccurrence => ({
-  id: title,
-  taskId: 'task-' + title,
-  title,
-  completed,
-})
+const task = (
+  title: string,
+  completed = false,
+  delivery: TaskOccurrence['delivery'] = { state: 'confirmed' },
+): TaskOccurrence => ({ id: title, taskId: 'task-' + title, title, completed, delivery })
 
 test('an account sees its synced tasks for today, and new ones arrive in the open list', async () => {
   followAccountTasks(accountA)
@@ -144,4 +143,32 @@ test('a tap marks and unmarks the task occurrence in the open list', async () =>
     ['Задача A с Focus', true],
     ['Задача A с Focus', false],
   ])
+})
+
+test('each task shows how far its change got and an unaccepted one cannot be marked', async () => {
+  followAccountTasks(accountA)
+  await render(<TodayTasks owner={accountA} />)
+  await act(() =>
+    spaces[0]!.publish([
+      task('Без сети', true, { state: 'pending' }),
+      task('После выхода', true, { state: 'signInRequired' }),
+      task('Отклонено', false, { state: 'rejected', reason: 'refused' }),
+      task('Конфликт', true, { state: 'conflict', confirmed: false }),
+      task('Доставлено'),
+    ]),
+  )
+  expect(await screen.findByText('Ожидает отправки')).toBeVisible()
+  expect(screen.getByText('Войдите для синхронизации')).toBeVisible()
+  expect(screen.getByText('Не отправлено: сервер отклонил изменение')).toBeVisible()
+  expect(screen.getByText('Конфликт: на сервере задача не выполнена')).toBeVisible()
+  expect(
+    screen.getByRole('checkbox', { name: 'Без сети, выполнено, Ожидает отправки' }),
+  ).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Доставлено' })).toBeEnabled()
+  const conflict = screen.getByRole('checkbox', {
+    name: 'Конфликт, выполнено, Конфликт: на сервере задача не выполнена',
+  })
+  expect(conflict).toBeDisabled()
+  await act(() => fireEvent.press(conflict))
+  expect(spaces[0]!.setCompleted).not.toHaveBeenCalled()
 })

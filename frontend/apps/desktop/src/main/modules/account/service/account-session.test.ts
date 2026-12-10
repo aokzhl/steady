@@ -185,3 +185,47 @@ test('a legacy session rotates once for concurrent 401s and restores the replace
     await rm(profile, { recursive: true, force: true })
   }
 })
+
+test('a session that sso closed keeps its account and tasks until the next sign-in or sign-out', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'steady-closed-session-'))
+  const origins = { focus: 'https://steady.test/focus', sso: 'https://steady.test/sso' }
+  const account = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'account@example.test' }
+  storage.getPath.mockReturnValue(profile)
+  storage.isAsyncEncryptionAvailable.mockResolvedValue(true)
+  storage.decryptStringAsync.mockImplementation(async (bytes: Buffer) => ({
+    result: bytes.toString(),
+  }))
+  storage.encryptStringAsync.mockImplementation(async (plain: string) => Buffer.from(plain))
+  const requests: string[] = []
+  // Focus no longer accepts the access token and sso refuses to renew the session.
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requests.push(new URL(request.url).pathname)
+    return new Response(null, { status: 401 })
+  })
+  try {
+    await writeFile(
+      join(profile, 'account-session.enc'),
+      JSON.stringify({
+        tokens: { access_token: 'a', refresh_token: 'r' },
+        pendingRevocations: [],
+        owner: account,
+      }),
+    )
+    const session = createDesktopSession(origins)
+    const closed = await session.getAccountContext()
+    expect(requests).toEqual(['/focus/account', '/sso/sessions/refresh'])
+    expect(closed).toEqual({ kind: 'signInRequired', account, scope: expect.any(String) })
+    expect(session.taskOwner(closed.scope)).toBe(account.id)
+
+    const relaunched = createDesktopSession(origins)
+    expect(await relaunched.getAccountContext()).toMatchObject({ kind: 'signInRequired', account })
+    await relaunched.signOut()
+    expect(await relaunched.getAccountContext()).toMatchObject({ kind: 'guest' })
+    expect(await createDesktopSession(origins).getAccountContext()).toMatchObject({
+      kind: 'guest',
+    })
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(profile, { recursive: true, force: true })
+  }
+})

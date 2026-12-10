@@ -47,9 +47,35 @@ test('overlapping foreground and menu checks deliver a definitive refresh denial
   })
   await Promise.all([accountStore.restore(), accountStore.restore()])
   expect(accountStore.account).toBeNull()
-  expect(accountStore.workspaceOwner).toBe('guest')
+  // Today keeps the tasks of A, whose changes wait for a sign-in to A.
+  expect(accountStore.lapsed).toEqual(accountA)
+  expect(accountStore.workspaceOwner).toBe(accountA.id)
   expect(accountStore.needsSignIn).toBe(true)
   expect(probes).toBe(1)
+})
+
+test('the account of a closed session stays after a relaunch until the user signs out', async () => {
+  const app = launch()
+  const { accountStore } =
+    jest.requireActual<typeof import('../model/account-store')>('../model/account-store')
+  mockRequest
+    .mockResolvedValueOnce(Response.json(tokens('r1')))
+    .mockResolvedValueOnce(Response.json(accountA))
+  await accountStore.signIn(credentials(accountA))
+  mockRequest.mockImplementation(async () => new Response(null, { status: 401 }))
+  await accountStore.restore()
+  expect(await app.readLocalAccount()).toEqual({ account: null, lapsed: accountA })
+
+  const relaunched = launch()
+  const store =
+    jest.requireActual<typeof import('../model/account-store')>(
+      '../model/account-store',
+    ).accountStore
+  await store.restore()
+  expect(store.workspaceOwner).toBe(accountA.id)
+  await store.signOut()
+  expect(store.workspaceOwner).toBe('guest')
+  expect(await relaunched.readLocalAccount()).toEqual({ account: null, lapsed: null })
 })
 
 test('a pending offline logout survives login as B and relaunch and revokes only A', async () => {
@@ -75,12 +101,12 @@ test('a pending offline logout survives login as B and relaunch and revokes only
   })
   const first = launch()
   expect(await first.mobileSession.signIn(credentials(accountA))).toEqual(accountA)
-  await first.mobileSession.signOut()
+  await first.signOutDevice()
   await expect(first.mobileSession.flushRevocations()).rejects.toThrow()
-  expect(await first.readLocalAccount()).toBeNull()
+  expect(await first.readLocalAccount()).toEqual({ account: null, lapsed: null })
   expect(await first.mobileSession.signIn(credentials(accountB))).toEqual(accountB)
   const next = launch()
-  expect(await next.readLocalAccount()).toEqual(accountB)
+  expect(await next.readLocalAccount()).toEqual({ account: accountB, lapsed: null })
   online = true
   await next.mobileSession.flushRevocations()
   expect(revoked).toEqual(['A'])
@@ -154,7 +180,7 @@ test('concurrent Focus reads share one exchange and the replacement survives a r
   ])
   expect(exchanged).toEqual(['r1'])
   const relaunched = launch()
-  expect(await relaunched.readLocalAccount()).toEqual(accountA)
+  expect((await relaunched.readLocalAccount()).account).toEqual(accountA)
   expired = true
   expect(await relaunched.mobileSession.getAccount()).toEqual(accountA)
   expect(exchanged).toEqual(['r1', 'r2'])
@@ -178,7 +204,7 @@ test.each([true, false])(
     expect(accountStore.account).toEqual(accountA)
     expect(accountStore.confirmed).toBe(false)
     expect(accountStore.needsSignIn).toBe(false)
-    expect(await app.readLocalAccount()).toEqual(accountA)
+    expect((await app.readLocalAccount()).account).toEqual(accountA)
 
     mockRequest.mockResolvedValueOnce(unauthorized())
     if (rotated) {
@@ -186,7 +212,8 @@ test.each([true, false])(
       await accountStore.restore()
       expect(accountStore.needsSignIn).toBe(true)
       expect(accountStore.account).toBeNull()
-      expect(await app.readLocalAccount()).toBeNull()
+      expect(accountStore.workspaceOwner).toBe(accountA.id)
+      expect(await app.readLocalAccount()).toEqual({ account: null, lapsed: accountA })
       mockRequest
         .mockResolvedValueOnce(Response.json(tokens('new-session')))
         .mockResolvedValueOnce(Response.json(accountA))

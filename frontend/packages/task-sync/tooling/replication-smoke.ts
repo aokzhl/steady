@@ -75,6 +75,7 @@ async function applyTaskChanges(access: string, operations: TaskChangeOperation[
     body: JSON.stringify({ operations }),
   })
   if (response.status === 401) return null
+  if (response.status === 422) return 'invalid' as const
   if (!response.ok) throw new Error('Focus answered ' + response.status)
   return ((await response.json()) as { outcomes: TaskChangeOutcome[] }).outcomes
 }
@@ -85,8 +86,17 @@ function addTask(owner: string, title: string) {
   focusSql(`INSERT INTO tasks (id, owner_id, title) VALUES ('${task}', '${owner}', '${title}');
     INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
     VALUES ('${occurrence}', '${task}', '${owner}', '${day}');`)
-  return { id: occurrence, taskId: task, title, completed: false }
+  return {
+    id: occurrence,
+    taskId: task,
+    title,
+    completed: false,
+    delivery: { state: 'confirmed' } as const,
+  }
 }
+
+const confirmed = (list: TaskOccurrence[]) =>
+  list.every((task) => task.delivery.state === 'confirmed')
 
 async function delivered(tasks: AccountTasks) {
   for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
@@ -161,15 +171,20 @@ try {
   assert.deepEqual(await until(a, (list) => list.length === 2), [second, first])
 
   const created = await a.createTask({ title: 'Создано на клиенте', day })
-  const local = { ...created, completed: false }
+  assert.deepEqual(created.delivery, { state: 'pending' })
+  const local = { ...created, delivery: { state: 'confirmed' } as const }
   await delivered(a)
   assert.equal(
     focusSql(`SELECT owner_id FROM task_occurrences WHERE id = '${created.id}'`),
     env('STEADY_TEST_ACCOUNT_ID'),
   )
-  // The task stays listed once the checkpoint with the accepted write replaces the local row.
-  await new Promise((resolve) => setTimeout(resolve, 2000))
-  assert.deepEqual(await until(a, (list) => list.length === 3), [second, first, local])
+  // The task stays listed once the checkpoint with the accepted write replaces the local row,
+  // and only that checkpoint ends «Ожидает отправки».
+  assert.deepEqual(await until(a, (list) => list.length === 3 && confirmed(list)), [
+    second,
+    first,
+    local,
+  ])
   await a.close()
 
   const b = openAccountTasks({
@@ -209,10 +224,10 @@ try {
   await phone.setCompleted(fromMac.id, false)
   await delivered(phone)
   await until(mac, isMarked(false))
-  const confirmed = () =>
+  const inFocus = () =>
     focusSql(`SELECT completed || ' ' || completed_revision FROM task_occurrences
       WHERE id = '${fromMac.id}'`)
-  assert.equal(confirmed(), 'false 5')
+  assert.equal(inFocus(), 'false 5')
 
   // A retried operation returns its first outcome and does not change the occurrence twice.
   const mark = {
@@ -226,7 +241,7 @@ try {
   const answered = await applyTaskChanges(accessA, [mark])
   assert.deepEqual(answered, [{ id: mark.id, status: 'applied', revisions: { completed: 6 } }])
   assert.deepEqual(await applyTaskChanges(accessA, [mark]), answered)
-  assert.equal(confirmed(), 'true 6')
+  assert.equal(inFocus(), 'true 6')
   // A change made on an older revision is not applied; Focus returns the confirmed value.
   const stale = { ...mark, id: randomUUID(), data: { completed: false } }
   assert.deepEqual(await applyTaskChanges(accessA, [stale]), [
@@ -237,7 +252,7 @@ try {
       revisions: { completed: 6 },
     },
   ])
-  assert.equal(confirmed(), 'true 6')
+  assert.equal(inFocus(), 'true 6')
   await until(phone, isMarked(true))
   // B cannot mark the occurrence of A.
   const foreign = { ...mark, id: randomUUID(), expected: { completed: 6 } }

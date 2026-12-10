@@ -10,6 +10,8 @@ import { readStoredSession, writeStoredSession, type StoredSession } from '../ap
 let saved: StoredSession | undefined
 const owners = new WeakMap<Tokens, Account>()
 let signingIn: Tokens | null = null
+// Set during a sign-out, which forgets the account; sso closing the session keeps it.
+let signingOut = false
 
 async function readVault(): Promise<StoredSession> {
   if (saved) return saved
@@ -18,8 +20,9 @@ async function readVault(): Promise<StoredSession> {
 }
 
 async function writeVault(state: SessionState) {
-  // Keep the offline owner in the same Keychain item as its session, including on logout.
-  let owner = null
+  // Keep the offline owner in the same Keychain item as its session. Without tokens it stays
+  // as the account to sign in again, with its local tasks, unless the user signed out.
+  let owner = signingOut ? null : (saved?.owner ?? null)
   if (state.tokens) {
     owner = owners.get(state.tokens) ?? (saved?.tokens === state.tokens ? saved.owner : null)
   }
@@ -29,9 +32,25 @@ async function writeVault(state: SessionState) {
   if (signingIn && state.pendingRevocations.includes(signingIn.refresh_token)) signingIn = null
 }
 
+/** The signed-in account, or the one whose session sso closed and that waits for a sign-in. */
 export async function readLocalAccount() {
   const state = await readVault()
-  return state.tokens ? state.owner : null
+  return {
+    account: state.tokens ? state.owner : null,
+    lapsed: state.tokens ? null : state.owner,
+  }
+}
+
+/** Signs out and forgets the account, also one whose session sso had already closed. */
+export async function signOutDevice() {
+  signingOut = true
+  try {
+    await mobileSession.signOut()
+    const state = await readVault()
+    if (!state.tokens && state.owner) await writeVault(state)
+  } finally {
+    signingOut = false
+  }
 }
 
 export const mobileSession = createNativeSession({

@@ -79,7 +79,23 @@ export const AccountMenu = observer(function AccountMenu({ close }: { close: () 
   if (!store.account)
     return (
       <Screen title="Вход в Steady">
+        {store.lapsed && (
+          <Text style={{ color: colors.foreground }}>
+            Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
+          </Text>
+        )}
         <SignInForm close={close} />
+        {store.lapsed && (
+          <Action
+            label="Выйти"
+            variant="text"
+            disabled={store.busy}
+            onPress={async () => {
+              await store.signOut()
+              if (!store.lapsed) close()
+            }}
+          />
+        )}
       </Screen>
     )
   return (

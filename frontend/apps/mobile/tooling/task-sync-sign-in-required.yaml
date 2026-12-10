@@ -1,0 +1,28 @@
+appId: app.steady.mobile
+---
+# Run while the link answers as for a session that sso has closed. After a restart Today keeps
+# the tasks of A and offers a sign-in; an unmark waits for it with «Войдите для синхронизации».
+# The app opens the sign-in screen itself only when it sees the session close; if it lost the
+# session before the restart, the header offers «Войти» instead.
+- stopApp
+- launchApp
+- tapOn: Сегодня
+- extendedWaitUntil:
+    visible: Войти
+    timeout: 30000
+- runFlow:
+    when:
+      notVisible: Сессия .* завершилась.*
+    commands:
+      - tapOn: Войти
+- extendedWaitUntil:
+    visible: Сессия .* завершилась.*
+    timeout: 30000
+- tapOn: Отмена
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено
+    timeout: 15000
+- tapOn: ${TITLE}, выполнено
+- extendedWaitUntil:
+    visible: ${TITLE}, Войдите для синхронизации
+    timeout: 30000

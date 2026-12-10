@@ -1,5 +1,7 @@
 // Helpers for checks that run inside tooling/task-sync-smoke.sh against its stand.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 
 export const env = (name) => {
@@ -59,3 +61,44 @@ export async function createTask(page, title) {
 /** The completion checkbox of the titled task in the open Today. */
 export const completion = (page, title) =>
   page.getByRole('checkbox', { name: 'Выполнено: ' + title })
+
+/** The delivery note of the titled task in the open Today. */
+export const deliveryNote = (page, title) =>
+  page.locator('[data-task-id]').filter({ hasText: title }).locator('[data-delivery]')
+
+/**
+ * Starts tooling/device-link.mjs in front of the stand: the origins of one device that the
+ * check can take offline, back online or to a session that sso has closed.
+ */
+export async function startDeviceLink() {
+  const tool = fileURLToPath(new URL('../../../../tooling/device-link.mjs', import.meta.url))
+  const link = spawn(
+    process.execPath,
+    [
+      tool,
+      env('STEADY_API_KEY_FILE'),
+      env('STEADY_API_CA_FILE'),
+      env('STEADY_SSO_ORIGIN'),
+      env('STEADY_FOCUS_ORIGIN'),
+      env('STEADY_SYNC_ORIGIN'),
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  )
+  const lines = createInterface({ input: link.stdout })[Symbol.asyncIterator]()
+  const [sso, focus, sync] = await Promise.all([lines.next(), lines.next(), lines.next()]).then(
+    (read) => read.map(({ value }) => value),
+  )
+  // The tool switches on the signal; give it a moment before the next step relies on it.
+  const signal = async (name) => {
+    link.kill(name)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return {
+    env: { STEADY_SSO_ORIGIN: sso, STEADY_FOCUS_ORIGIN: focus, STEADY_SYNC_ORIGIN: sync },
+    pid: link.pid,
+    offline: () => signal('SIGUSR1'),
+    online: () => signal('SIGUSR2'),
+    closeSession: () => signal('SIGHUP'),
+    stop: () => link.kill(),
+  }
+}

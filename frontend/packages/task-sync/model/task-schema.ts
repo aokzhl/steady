@@ -26,12 +26,45 @@ export const taskSchema = new Schema({
     },
     { localOnly: true, indexes: { field: ['row_id', 'field', 'sequence'] } },
   ),
+  // Local only: occurrences whose change Focus finally refused or found in conflict, keyed by
+  // the occurrence. It keeps the local value and the reason after the queue moved on, and the
+  // task and day of a refused creation, whose synced rows the next checkpoint removes.
+  unaccepted_changes: new Table(
+    {
+      task_id: column.text,
+      title: column.text,
+      scheduled_on: column.text,
+      completed: column.integer,
+      reason: column.text,
+      confirmed: column.integer,
+      confirmed_revision: column.integer,
+    },
+    { localOnly: true, indexes: { day: ['scheduled_on'] } },
+  ),
 })
+
+/** Why Focus finally did not accept a change: no such row of the account, or invalid data. */
+export type RefusalReason = 'refused' | 'invalid'
+
+/** How far this device's changes of a task got on their way to Focus. */
+export type TaskDelivery =
+  /** Focus holds every change and this device has the checkpoint with them. */
+  | { state: 'confirmed' }
+  /** A change waits in the upload queue or for the checkpoint that includes it. */
+  | { state: 'pending' }
+  /** A change waits because the device session is closed; it leaves after a sign-in. */
+  | { state: 'signInRequired' }
+  /** Focus finally refused a change; the task keeps the local value. */
+  | { state: 'rejected'; reason: RefusalReason }
+  /** Focus holds another completion made on another device; the task keeps the local value. */
+  | { state: 'conflict'; confirmed: boolean }
 
 /** A task occurrence on the requested day, with the title of its task. */
 export type TaskOccurrence = {
   id: string
   taskId: string
   title: string
+  /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
+  delivery: TaskDelivery
 }
