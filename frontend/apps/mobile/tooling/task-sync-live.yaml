@@ -1,0 +1,12 @@
+appId: app.steady.mobile
+---
+# The open Today of A, without a restart, after Focus received another task of A.
+# A late offer to save the password would cover the list.
+- tapOn:
+    text: Not Now|Не сейчас
+    optional: true
+- extendedWaitUntil:
+    visible: Вторая задача A
+    timeout: 30000
+- assertVisible: Задача A с Focus
+- assertNotVisible: Задача B с Focus

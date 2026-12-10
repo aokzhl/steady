@@ -6,6 +6,7 @@ import { CheckField } from '@/shared/ui/checkbox'
 import { FormSheet } from '@/shared/ui/form-sheet'
 import { formatTime, TimeField } from '@/shared/ui/time-field'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
+import { AccountDayTasks } from './account-day-tasks'
 import { DemoTaskProvider, useDemoTask } from './task-session'
 
 const title = 'Подготовить план на день'
@@ -48,7 +49,9 @@ function TaskDetails({
   )
 }
 
+// The guest keeps the local demo task; an account works with its synced tasks.
 export function TodayTasks({ owner }: { owner: string }) {
+  if (owner !== 'guest') return <AccountDayTasks owner={owner} />
   return (
     <DemoTaskProvider key={owner} owner={owner}>
       <TodayTaskList />

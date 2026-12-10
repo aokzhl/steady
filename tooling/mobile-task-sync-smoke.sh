@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# From the root, run inside task-sync-smoke.sh, optionally passing a simulator device type
+# and runtime from "xcrun simctl list". Builds the iOS Release app for the stand, then
+# checks with Maestro that Today of account A receives its Focus tasks live and keeps them
+# after a restart while sso, Focus and PowerSync are unreachable.
+if [[ $# -gt 2 || -z ${STEADY_SYNC_ORIGIN:-} || -z ${STEADY_POSTGRES_CONTAINER:-} ]]; then
+  echo 'Usage: bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
+  exit 2
+fi
+
+umask 077
+export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+export MISE_TRUSTED_CONFIG_PATHS="$PWD"
+export EXPO_PUBLIC_STEADY_SSO_ORIGIN="$STEADY_SSO_ORIGIN"
+export EXPO_PUBLIC_STEADY_FOCUS_ORIGIN="$STEADY_FOCUS_ORIGIN"
+export EXPO_PUBLIC_STEADY_SYNC_ORIGIN="$STEADY_SYNC_ORIGIN"
+root=$PWD
+mobile="$root/frontend/apps/mobile"
+device_type=${1:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}
+runtime=${2:-$(xcrun simctl list runtimes ios -j | node -e '
+  const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"))
+  console.log(runtimes.filter((runtime) => runtime.isAvailable).at(-1).identifier)')}
+output=$(mktemp -d "${TMPDIR:-/tmp}/steady-mobile-sync.XXXXXXXX")
+device=$(xcrun simctl create "Steady sync smoke" "$device_type" "$runtime")
+cleanup() {
+  xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+  xcrun simctl delete "$device"
+}
+trap cleanup EXIT
+echo "iOS build log and test results: $output"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b >/dev/null
+xcrun simctl keychain "$device" add-root-cert "$STEADY_API_CA_FILE"
+
+focus_sql() {
+  docker exec "$STEADY_POSTGRES_CONTAINER" psql -X -q -tA -v ON_ERROR_STOP=1 -U focus -d focus -c "$1"
+}
+today=$(date +%F)
+add_task() {
+  local task occurrence
+  task=$(uuidgen | tr '[:upper:]' '[:lower:]')
+  occurrence=$(uuidgen | tr '[:upper:]' '[:lower:]')
+  focus_sql "INSERT INTO tasks (id, owner_id, title) VALUES ('$task', '$1', '$2');
+    INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
+    VALUES ('$occurrence', '$task', '$1', '$today');"
+}
+maestro_flow() {
+  maestro --device "$device" test --format junit --output "$output/$1.xml" \
+    --test-output-dir "$output/$1" \
+    -e "STEADY_TEST_EMAIL=$STEADY_TEST_EMAIL" -e "STEADY_TEST_PASSWORD=$STEADY_TEST_PASSWORD" \
+    "$mobile/tooling/$1.yaml"
+}
+
+mise exec -- pnpm -C "$mobile" exec expo prebuild --platform ios --no-install
+(cd "$mobile/ios" && pod install) >"$output/pods.log" 2>&1
+NODE_ENV=production mise exec -- xcodebuild -workspace "$mobile/ios/Steady.xcworkspace" \
+  -scheme Steady -configuration Release -destination "id=$device" \
+  -derivedDataPath "$output/build" ONLY_ACTIVE_ARCH=YES build >"$output/build.log" 2>&1
+mv "$output/build/Build/Products/Release-iphonesimulator/Steady.app" "$output/Steady.app"
+rm -rf "$output/build"
+app="$output/Steady.app"
+test -s "$app/main.jsbundle"
+xcrun simctl install "$device" "$app"
+
+add_task "$STEADY_TEST_ACCOUNT_ID" 'Задача A с Focus'
+add_task "$STEADY_TEST_ACCOUNT_ID_B" 'Задача B с Focus'
+maestro_flow task-sync
+add_task "$STEADY_TEST_ACCOUNT_ID" 'Вторая задача A'
+maestro_flow task-sync-live
+
+# Nothing answers on the stand addresses any more, as without a network.
+for origin in "$STEADY_SSO_ORIGIN" "$STEADY_FOCUS_ORIGIN" "$STEADY_SYNC_ORIGIN"; do
+  port=${origin##*:}
+  port=${port%%/*}
+  listeners=$(lsof -t -iTCP:"$port" -sTCP:LISTEN || true)
+  [[ -z "$listeners" ]] || kill $listeners
+done
+maestro_flow task-sync-offline
+xcrun simctl io "$device" screenshot "$output/steady.png" || true
+echo 'Today on iOS received account tasks live through PowerSync and kept them offline after a restart.'

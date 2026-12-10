@@ -1,0 +1,14 @@
+appId: app.steady.mobile
+---
+# Run by tooling/mobile-task-sync-smoke.sh: Focus already holds a task of A and one of B for today.
+- launchApp
+- tapOn: Сегодня
+- runFlow:
+    file: auth-sign-in.yaml
+    env:
+      EMAIL: ${STEADY_TEST_EMAIL}
+      PASSWORD: ${STEADY_TEST_PASSWORD}
+- extendedWaitUntil:
+    visible: Задача A с Focus
+    timeout: 30000
+- assertNotVisible: Задача B с Focus

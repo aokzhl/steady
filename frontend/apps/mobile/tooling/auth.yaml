@@ -12,30 +12,35 @@ appId: app.steady.mobile
 - assertVisible: ${STEADY_TEST_EMAIL}
 - assertVisible: ${STEADY_TEST_ACCOUNT_ID}
 - tapOn: Назад
-- tapOn: Отметить выполнение
-- assertVisible: Выполнено
+# An account sees its synced tasks instead of the guest demo task.
+- assertVisible: На сегодня задач нет.
+- assertNotVisible: Отметить выполнение
 - stopApp
 - launchApp
 - tapOn: Сегодня
-- assertVisible: Выполнено
+- assertVisible: На сегодня задач нет.
 - tapOn: Аккаунт
 - assertVisible: ${STEADY_TEST_EMAIL}
 - assertVisible: ${STEADY_TEST_ACCOUNT_ID}
 - tapOn: Выйти
 - assertVisible: Запланировано
+- tapOn: Отметить выполнение
+- assertVisible: Выполнено
 - runFlow:
     file: auth-sign-in.yaml
     env:
       EMAIL: ${STEADY_TEST_EMAIL_B}
       PASSWORD: ${STEADY_TEST_PASSWORD_B}
-- assertVisible: Запланировано
+- assertVisible: На сегодня задач нет.
+- assertNotVisible: Выполнено
 - tapOn: Аккаунт
 - assertVisible: ${STEADY_TEST_EMAIL_B}
 - assertVisible: ${STEADY_TEST_ACCOUNT_ID_B}
 - tapOn: Выйти
+- assertVisible: Выполнено
 - runFlow:
     file: auth-sign-in.yaml
     env:
       EMAIL: ${STEADY_TEST_EMAIL}
       PASSWORD: ${STEADY_TEST_PASSWORD}
-- assertVisible: Выполнено
+- assertVisible: На сегодня задач нет.

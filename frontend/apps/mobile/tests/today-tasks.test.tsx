@@ -1,22 +1,109 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { render, screen } from '@testing-library/react-native'
-import { TodayTasks } from '@/modules/tasks'
+import type { AccountTasks, TaskOccurrence, TaskSyncPorts } from '@steady/task-sync'
+import { act, render, screen } from '@testing-library/react-native'
+import { followAccountTasks, TodayTasks } from '@/modules/tasks'
 
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn() }))
+// The native SQLite file stays behind the package; the fake space stands in for its local copy.
+jest.mock('@powersync/react-native', () => ({
+  PowerSyncDatabase: jest.fn((options: unknown) => ({ options })),
+}))
+jest.mock('@steady/task-sync', () => ({ taskSchema: {}, openAccountTasks: jest.fn() }))
+jest.mock('@/modules/account', () => ({
+  taskSyncSession: {
+    endpoint: 'https://steady.test/sync',
+    issueSyncToken: jest.fn(),
+    authorized: jest.fn(),
+    applyTaskChanges: jest.fn(),
+  },
+}))
 
-test('an already open task list follows the owner supplied by the page', async () => {
+const { openAccountTasks } = jest.requireMock<{
+  openAccountTasks: jest.Mock<AccountTasks, [TaskSyncPorts]>
+}>('@steady/task-sync')
+
+const accountA = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
+const accountB = '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78'
+
+type FakeSpace = { owner: string; closed: boolean; publish: (tasks: TaskOccurrence[]) => void }
+let spaces: FakeSpace[] = []
+
+beforeEach(() => {
+  spaces = []
+  openAccountTasks.mockClear()
+  openAccountTasks.mockImplementation(({ owner }) => {
+    const listeners = new Set<(tasks: TaskOccurrence[]) => void>()
+    let tasks: TaskOccurrence[] = []
+    const space: FakeSpace = {
+      owner,
+      closed: false,
+      publish(next) {
+        tasks = next
+        for (const listener of listeners) listener(next)
+      },
+    }
+    spaces.push(space)
+    return {
+      createTask: jest.fn(),
+      unsentChanges: async () => 0,
+      watchDay(_day, listener) {
+        listeners.add(listener)
+        listener(tasks)
+        return () => listeners.delete(listener)
+      },
+      async close() {
+        space.closed = true
+        listeners.clear()
+      },
+    }
+  })
   jest
     .mocked(AsyncStorage.getItem)
-    .mockImplementation(async (key) =>
-      JSON.stringify({ minutes: 540, completed: key === 'steady.today.demo.account-a' }),
-    )
-  await render(<TodayTasks owner="account-a" />)
-  expect(await screen.findByText('Выполнено')).toBeVisible()
+    .mockImplementation(async () => JSON.stringify({ minutes: 540, completed: false }))
+})
+
+afterEach(() => followAccountTasks(null))
+
+const task = (title: string, completed = false): TaskOccurrence => ({
+  id: title,
+  taskId: 'task-' + title,
+  title,
+  completed,
+})
+
+test('an account sees its synced tasks for today, and new ones arrive in the open list', async () => {
+  followAccountTasks(accountA)
+  await render(<TodayTasks owner={accountA} />)
+  expect(await screen.findByText('На сегодня задач нет.')).toBeVisible()
+  expect(screen.queryByText('Подготовить план на день')).toBeNull()
+
+  await act(() => spaces[0]!.publish([task('Задача A с Focus')]))
+  expect(await screen.findByText('Задача A с Focus')).toBeVisible()
+  await act(() => spaces[0]!.publish([task('Задача A с Focus', true), task('Вторая задача A')]))
+  expect(screen.getByLabelText('Задача A с Focus, выполнено')).toBeVisible()
+  expect(screen.getByText('Вторая задача A')).toBeVisible()
+  expect(spaces.map(({ owner }) => owner)).toEqual([accountA])
+})
+
+test('the guest keeps the local demo task and leaving an account closes its space', async () => {
+  followAccountTasks(accountA)
+  await render(<TodayTasks owner={accountA} />)
+  await act(() => spaces[0]!.publish([task('Задача A с Focus')]))
+  expect(await screen.findByText('Задача A с Focus')).toBeVisible()
+
+  await act(() => followAccountTasks('guest'))
   await screen.rerender(<TodayTasks owner="guest" />)
-  expect(await screen.findByText('Запланировано')).toBeVisible()
-  expect(screen.queryByText('Выполнено')).toBeNull()
-  await screen.rerender(<TodayTasks owner="account-a" />)
-  expect(await screen.findByText('Выполнено')).toBeVisible()
+  expect(await screen.findByText('Подготовить план на день')).toBeVisible()
+  expect(screen.queryByText('Задача A с Focus')).toBeNull()
+  expect(spaces[0]!.closed).toBe(true)
+
+  await act(() => followAccountTasks(accountB))
+  await screen.rerender(<TodayTasks owner={accountB} />)
+  expect(await screen.findByText('На сегодня задач нет.')).toBeVisible()
+  expect(spaces.map(({ owner }) => owner)).toEqual([accountA, accountB])
+  expect(openAccountTasks.mock.calls[1]![0].database).toMatchObject({
+    options: { database: { dbFilename: 'tasks.sqlite', dbLocation: 'accounts/' + accountB } },
+  })
 })
