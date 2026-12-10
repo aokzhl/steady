@@ -1,0 +1,38 @@
+appId: app.steady.mobile
+---
+# Run after task-sync-sign-in-required with the link back: an unmark of A waits for a sign-in to
+# A. Signing in to B from the form of the closed session warns that it stays on the device.
+# Cancel keeps A with the waiting unmark; after confirming, Today of B lists only its task.
+- tapOn: Войти
+- extendedWaitUntil:
+    visible: Сессия .* завершилась.*
+    timeout: 30000
+- runFlow:
+    file: task-sync-submit-b.yaml
+- tapOn:
+    id: cancel-sign-in
+- extendedWaitUntil:
+    visible: Сессия .* завершилась.*
+    timeout: 10000
+- tapOn: Отмена
+- extendedWaitUntil:
+    visible: ${TITLE}, Войдите для синхронизации
+    timeout: 15000
+- tapOn: Войти
+- runFlow:
+    file: task-sync-submit-b.yaml
+- tapOn:
+    id: confirm-sign-in
+# iOS may offer to save the password seconds after the form closes and cover the screen.
+- extendedWaitUntil:
+    visible: Not Now|Не сейчас
+    timeout: 15000
+    optional: true
+- tapOn:
+    text: Not Now|Не сейчас
+    optional: true
+- extendedWaitUntil:
+    visible: Задача B с Focus
+    timeout: 30000
+- assertNotVisible: ${TITLE}.*
+- assertNotVisible: Задача A с Focus

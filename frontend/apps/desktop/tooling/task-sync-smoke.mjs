@@ -184,6 +184,44 @@ try {
   await expect(deliveryNote(page, 'Вторая задача A')).toHaveCount(0, { timeout: 30_000 })
   await app.close()
 
+  // sso closes the session again while an unmark of A waits. Signing in to B from the form of
+  // the closed session warns that it stays on this device: cancel keeps A, and after confirming
+  // Today of B lists only its task while the unmark of A is not sent. Back in A it leaves.
+  await link.closeSession()
+  page = await openToday(linkedEnv)
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  await completion(page, 'Вторая задача A').uncheck()
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveText('Войдите для синхронизации')
+  await link.online()
+  await page.getByRole('button', { name: 'Войти' }).click()
+  const menu = page.getByRole('dialog')
+  async function signInToB() {
+    await expect(menu).toContainText(`Сессия ${accountA.email} завершилась`)
+    await menu.getByLabel('Email').fill(env('STEADY_TEST_EMAIL_B'))
+    await menu.getByLabel('Пароль').fill(env('STEADY_TEST_PASSWORD_B'))
+    await menu.getByRole('button', { name: 'Войти' }).click()
+    await expect(menu).toContainText('Войти в другой аккаунт?')
+    await expect(menu).toContainText(unsentWarning)
+  }
+  await signInToB()
+  await menu.getByRole('button', { name: 'Отмена' }).click()
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveText('Войдите для синхронизации')
+  await signInToB()
+  await menu.getByRole('button', { name: 'Войти' }).click()
+  await expect(menu).toBeHidden()
+  await expect(page.getByText('Задача B с Focus')).toBeVisible()
+  await expect(page.getByText('Вторая задача A')).toHaveCount(0)
+  await page.waitForTimeout(3000)
+  expect(completedInFocus('Вторая задача A')).toBe('t')
+  // B has nothing unsent, so its sign-out asks nothing.
+  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await menu.getByRole('button', { name: 'Выйти' }).click()
+  await expect(menu).toBeHidden()
+  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
+  await expect.poll(() => completedInFocus('Вторая задача A'), { timeout: 30_000 }).toBe('f')
+  await expect(deliveryNote(page, 'Вторая задача A')).toHaveCount(0, { timeout: 30_000 })
+  await app.close()
+
   // A mark made offline meets marks from another device made meanwhile: Focus keeps its value,
   // and this Mac keeps its own with the conflict and does not let it change.
   page = await openToday(offlineEnv)
@@ -223,7 +261,7 @@ try {
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out with unsent changes, and delivered tasks and marks to Focus, also after signing in to the account again.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()

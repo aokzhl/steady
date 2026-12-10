@@ -1,4 +1,5 @@
 import { makeObservable, observableRef, runInAction } from 'mobx'
+import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import {
   getAccountContext,
   readUnsentTaskChanges,
@@ -77,6 +78,17 @@ class CurrentAccount {
     } catch {
       return null
     }
+  }
+
+  /**
+   * What to tell before signing in with `email`: from the session sso closed for an account,
+   * signing in to another one leaves the account's unsent task changes on this device. Null when
+   * nothing waits or the sign-in returns to the same account.
+   */
+  async signInWarning(email: string): Promise<string | null> {
+    const { state } = this
+    if (state.kind !== 'signInRequired' || !switchesAccount(state.account.email, email)) return null
+    return signOutWarning(await this.unsentTaskChanges(), state.account.email)
   }
 
   async signOut() {

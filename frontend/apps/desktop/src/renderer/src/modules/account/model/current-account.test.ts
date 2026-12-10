@@ -1,10 +1,14 @@
 import { autorun } from 'mobx'
 import { expect, test, vi } from 'vitest'
 
-import { getAccountContext, signIn, type AccountContext } from '@/shared/api'
+import { getAccountContext, readUnsentTaskChanges, signIn, type AccountContext } from '@/shared/api'
 import { currentAccount } from './current-account'
 
-vi.mock('@/shared/api', () => ({ getAccountContext: vi.fn(), signIn: vi.fn() }))
+vi.mock('@/shared/api', () => ({
+  getAccountContext: vi.fn(),
+  readUnsentTaskChanges: vi.fn(),
+  signIn: vi.fn(),
+}))
 
 test('observers keep the signed-in account when an earlier guest check finishes', async () => {
   const account = { id: 'account-a', email: 'a@example.test' }
@@ -59,4 +63,38 @@ test('a failed sign-in preserves the verified guest workspace', async () => {
     currentAccount.signIn({ email: 'a@example.test', password: 'test' }),
   ).rejects.toThrow()
   expect(currentAccount.state).toEqual(guest)
+})
+
+test('signing in to another account from a closed session first warns that its changes stay', async () => {
+  const accountA = { id: 'account-a', email: 'a@example.test' }
+  const accountB = { id: 'account-b', email: 'b@example.test' }
+  const lapsed = { kind: 'signInRequired', account: accountA, scope: 'scope-a' } as const
+  const warning =
+    'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+    'когда вы снова войдёте в аккаунт a@example.test.'
+  vi.mocked(getAccountContext).mockResolvedValue(lapsed)
+  vi.mocked(readUnsentTaskChanges).mockReset().mockResolvedValue(1)
+  vi.mocked(signIn).mockReset()
+  await currentAccount.refresh()
+
+  // Signing in to A again keeps its changes going: nothing to tell, nothing to count.
+  expect(await currentAccount.signInWarning(' A@Example.test ')).toBeNull()
+  expect(readUnsentTaskChanges).not.toHaveBeenCalled()
+  // Another account leaves them behind; a cancel stays in A, whose session waits.
+  expect(await currentAccount.signInWarning(accountB.email)).toBe(warning)
+  expect(signIn).not.toHaveBeenCalled()
+  expect(currentAccount.state).toEqual(lapsed)
+  vi.mocked(readUnsentTaskChanges).mockRejectedValueOnce(new Error('IPC closed'))
+  expect(await currentAccount.signInWarning(accountB.email)).toBe(warning)
+  vi.mocked(readUnsentTaskChanges).mockResolvedValueOnce(0)
+  expect(await currentAccount.signInWarning(accountB.email)).toBeNull()
+
+  // A confirmed warning signs in to B.
+  const signedIn = { kind: 'signedIn', account: accountB, scope: 'scope-b' } as const
+  vi.mocked(signIn).mockResolvedValue(accountB)
+  vi.mocked(getAccountContext).mockResolvedValue(signedIn)
+  expect(await currentAccount.signIn({ email: accountB.email, password: 'test' })).toBe(true)
+  expect(currentAccount.state).toEqual(signedIn)
+  // A signed-in account has no closed session to leave.
+  expect(await currentAccount.signInWarning(accountA.email)).toBeNull()
 })
