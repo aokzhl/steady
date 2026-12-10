@@ -46,6 +46,8 @@ pg=$(docker port "$postgres" 5432/tcp)
 export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@$pg/sso"
 export FOCUS_DATABASE_URL="postgresql+psycopg://focus:steady-local-focus@$pg/focus"
 export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" STEADY_API_CA_FILE="$scratch/tls.pem"
+# tooling/device-link.mjs answers with the stand's certificate for a closed session.
+export STEADY_API_KEY_FILE="$scratch/tls.key"
 export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
 export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso
 # PowerSync reaches the host sso through Docker Desktop's host alias.

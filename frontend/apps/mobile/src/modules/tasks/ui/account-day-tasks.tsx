@@ -1,5 +1,6 @@
 import { Checkbox, Host } from '@expo/ui'
 import type { TaskOccurrence } from '@steady/task-sync'
+import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { Pressable, Text, View } from 'react-native'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useAccountDayTasks } from '../model/account-day-tasks'
@@ -12,12 +13,17 @@ function TaskRow({
   onCompletedChange: (completed: boolean) => void
 }) {
   const colors = useColors()
+  const note = deliveryNote(task.delivery)
+  const unaccepted = awaitsChoice(task.delivery)
   return (
     <Pressable
       accessibilityRole="checkbox"
       // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
-      accessibilityLabel={task.title + (task.completed ? ', выполнено' : '')}
-      accessibilityState={{ checked: task.completed }}
+      accessibilityLabel={
+        task.title + (task.completed ? ', выполнено' : '') + (note ? ', ' + note : '')
+      }
+      accessibilityState={{ checked: task.completed, disabled: unaccepted }}
+      disabled={unaccepted}
       onPress={() => onCompletedChange(!task.completed)}
       style={{
         minHeight: 48,
@@ -36,16 +42,27 @@ function TaskRow({
           <Checkbox value={task.completed} onValueChange={onCompletedChange} />
         </Host>
       </View>
-      <Text
-        style={{
-          flex: 1,
-          color: task.completed ? colors['muted-foreground'] : colors.foreground,
-          fontSize: typography.body.size,
-          textDecorationLine: task.completed ? 'line-through' : 'none',
-        }}
-      >
-        {task.title}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text
+          style={{
+            color: task.completed ? colors['muted-foreground'] : colors.foreground,
+            fontSize: typography.body.size,
+            textDecorationLine: task.completed ? 'line-through' : 'none',
+          }}
+        >
+          {task.title}
+        </Text>
+        {note && (
+          <Text
+            style={{
+              color: unaccepted ? colors.destructive : colors['muted-foreground'],
+              fontSize: typography.caption.size,
+            }}
+          >
+            {note}
+          </Text>
+        )}
+      </View>
     </Pressable>
   )
 }

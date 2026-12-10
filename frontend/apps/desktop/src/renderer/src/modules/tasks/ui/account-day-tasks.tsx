@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
+import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { useAccountDayTasks } from '../model/account-day-tasks'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -49,28 +50,46 @@ export function AccountDayTasks({ scope, accountMenu }: { scope: string; account
       {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
       {tasks && tasks.length > 0 && (
         <section aria-label="Задачи аккаунта на сегодня" className="rounded-xl border bg-card">
-          {tasks.map((task) => (
-            <div
-              key={task.id}
-              className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2"
-            >
-              <Checkbox
-                aria-label={'Выполнено: ' + task.title}
-                checked={task.completed}
-                onChange={(event) =>
-                  complete.mutate({ id: task.id, completed: event.target.checked })
-                }
-              />
-              <span
-                className={
-                  'min-w-0 flex-1 wrap-anywhere ' +
-                  (task.completed ? 'text-muted-foreground line-through' : '')
-                }
+          {tasks.map((task) => {
+            const note = deliveryNote(task.delivery)
+            const unaccepted = awaitsChoice(task.delivery)
+            return (
+              <div
+                key={task.id}
+                data-task-id={task.id}
+                className="flex min-h-[var(--row-compact)] flex-wrap items-center gap-3 px-4 py-2"
               >
-                {task.title}
-              </span>
-            </div>
-          ))}
+                <Checkbox
+                  aria-label={'Выполнено: ' + task.title}
+                  checked={task.completed}
+                  disabled={unaccepted}
+                  aria-describedby={note ? 'delivery-' + task.id : undefined}
+                  onChange={(event) =>
+                    complete.mutate({ id: task.id, completed: event.target.checked })
+                  }
+                />
+                <span
+                  className={
+                    'min-w-0 flex-1 wrap-anywhere ' +
+                    (task.completed ? 'text-muted-foreground line-through' : '')
+                  }
+                >
+                  {task.title}
+                </span>
+                {note && (
+                  <span
+                    id={'delivery-' + task.id}
+                    data-delivery={task.delivery.state}
+                    className={
+                      'text-sm ' + (unaccepted ? 'text-destructive' : 'text-muted-foreground')
+                    }
+                  >
+                    {note}
+                  </span>
+                )}
+              </div>
+            )
+          })}
         </section>
       )}
     </main>

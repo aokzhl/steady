@@ -29,36 +29,85 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-function accessTokenFor(sub: string) {
+function accessTokenFor(sub: string, issued = 0) {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return [part({ alg: 'RS256' }), part({ sub, aud: 'steady-focus' }), 'signature'].join('.')
+  return [part({ alg: 'RS256' }), part({ sub, aud: 'steady-focus', issued }), 'signature'].join('.')
 }
 
 /**
- * A fake Focus behind the port: records every upload and answers from `respond`,
- * which by default applies changes by field revisions like Focus does.
+ * A fake device session and Focus behind the ports. Focus answers from `respond`, which by
+ * default applies changes by field revisions like Focus does. The session renews the access
+ * token once after Focus answers 401, as `@steady/native-session` does.
  */
 type FakeFocus = {
+  /** The account of the device session; null once sso has closed it. */
   session: string | null
+  /** Whether sso refuses to renew the session, which then closes. */
+  refreshRefused: boolean
+  renewals: number
   uploads: TaskChangeOperation[][]
+  /** Pauses the package asked for between upload attempts. */
+  pauses: number[]
+  tasks: Map<string, { title: string }>
   /** Confirmed completion of each occurrence and the revision it was last changed in. */
   occurrences: Map<string, { completed: boolean; revision: number }>
-  respond: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[]>
-  ports: Pick<TaskSyncPorts, 'authorized' | 'applyTaskChanges'>
+  scheduled: Map<string, { task_id: string; scheduled_on: string }>
+  respond: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid'>
+  /** Makes Focus answer 401 to every access token issued so far, as after their 10 minutes. */
+  expireAccess: () => void
+  /** Opens a new device session with a fresh access token, as a sign-in does. */
+  signIn: (account: string) => void
+  ports: Pick<TaskSyncPorts, 'authorized' | 'applyTaskChanges' | 'sleep'>
 }
 
+const subjectOf = (token: string) =>
+  JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as {
+    sub: string
+    issued: number
+  }
+
 function fakeFocus() {
+  let issued = 0
+  let expiredUpTo = -1
   const focus: FakeFocus = {
     session: accountA,
+    refreshRefused: false,
+    renewals: 0,
     uploads: [],
+    pauses: [],
+    tasks: new Map(),
     occurrences: new Map(),
+    scheduled: new Map(),
     respond: async (operations) => operations.map(applyByRevision),
+    expireAccess: () => {
+      expiredUpTo = issued
+    },
+    signIn: (account) => {
+      focus.session = account
+      focus.refreshRefused = false
+      issued += 1
+    },
     ports: {
-      authorized: (async (request: (access: string) => Promise<unknown>) =>
-        focus.session && request(accessTokenFor(focus.session))) as TaskSyncPorts['authorized'],
-      async applyTaskChanges(_access: string, operations: TaskChangeOperation[]) {
+      authorized: (async (request: (access: string) => Promise<unknown>) => {
+        if (!focus.session) return null
+        const first = await request(accessTokenFor(focus.session, issued))
+        if (first !== null) return first
+        focus.renewals += 1
+        if (focus.refreshRefused) {
+          focus.session = null
+          return null
+        }
+        issued += 1
+        return request(accessTokenFor(focus.session, issued))
+      }) as TaskSyncPorts['authorized'],
+      async applyTaskChanges(access: string, operations: TaskChangeOperation[]) {
+        if (subjectOf(access).issued <= expiredUpTo) return null
         focus.uploads.push(operations)
         return focus.respond(operations)
+      },
+      async sleep(ms) {
+        focus.pauses.push(ms)
+        await new Promise((resolve) => setTimeout(resolve, 5))
       },
     },
   }
@@ -68,11 +117,16 @@ function fakeFocus() {
     if (known) return known
     let outcome: TaskChangeOutcome
     if (operation.op === 'put') {
-      if (operation.table === 'task_occurrences')
+      if (operation.table === 'task_occurrences') {
         focus.occurrences.set(operation.row_id, {
           completed: operation.data.completed,
           revision: 1,
         })
+        focus.scheduled.set(operation.row_id, {
+          task_id: operation.data.task_id,
+          scheduled_on: operation.data.scheduled_on,
+        })
+      } else focus.tasks.set(operation.row_id, { title: operation.data.title })
       outcome = { id: operation.id, status: 'applied', revisions: {} }
     } else {
       const current = focus.occurrences.get(operation.row_id)
@@ -146,6 +200,22 @@ function nextList(tasks: AccountTasks, day: string) {
   return { until, stop }
 }
 
+const plain = ({ id, taskId, title, completed }: TaskOccurrence) => ({
+  id,
+  taskId,
+  title,
+  completed,
+})
+const plainList = (list: TaskOccurrence[]) => list.map(plain)
+
+/** The day's tasks as they are listed now. */
+async function listed(tasks: AccountTasks, day = '2026-12-10') {
+  const watch = nextList(tasks, day)
+  const list = await watch.until(() => true)
+  watch.stop()
+  return list
+}
+
 async function eventually(check: () => Promise<boolean> | boolean, timeout = 15_000) {
   const deadline = Date.now() + timeout
   while (!(await check())) {
@@ -161,13 +231,16 @@ test('a task created without a session is listed at once and after reopening the
   const today = nextList(tasks, '2026-12-10')
   const created = await tasks.createTask({ title: '  Позвонить врачу ', day: '2026-12-10' })
   await tasks.createTask({ title: 'Завтрашнее дело', day: '2026-12-11' })
-  const expected = [{ ...created, title: 'Позвонить врачу', completed: false }]
-  expect(await today.until((list) => list.length > 0)).toEqual(expected)
+  const expected = [{ ...plain(created), title: 'Позвонить врачу', completed: false }]
+  expect(plainList(await today.until((list) => list.length > 0))).toEqual(expected)
   today.stop()
   await closeLast()
 
   const reopened = nextList(open(accountA, focus), '2026-12-10')
-  expect(await reopened.until((list) => list.length > 0)).toEqual(expected)
+  const [kept] = await reopened.until((list) => list.length > 0)
+  expect(plainList([kept!])).toEqual(expected)
+  // The change still waits: without a session it needs a sign-in.
+  expect(['pending', 'signInRequired']).toContain(kept!.delivery.state)
   reopened.stop()
 })
 
@@ -197,24 +270,29 @@ test('a created task travels to Focus as one transaction and leaves the queue', 
   expect(new Set(focus.uploads[0]!.map((operation) => operation.id)).size).toBe(2)
 })
 
-test('a failed upload stays queued and is retried with the same operation ids', async () => {
+test('a failed upload stays queued and is retried after growing pauses with the same ids', async () => {
   const focus = fakeFocus()
   const reply = focus.respond
-  focus.respond = async () => {
-    throw new Error('Focus is unavailable')
+  let failures = 3
+  focus.respond = async (operations) => {
+    if (failures-- > 0) throw new Error('Focus is unavailable')
+    return reply(operations)
   }
   const tasks = open(accountA, focus)
   await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
-  await eventually(() => focus.uploads.length === 1)
-  expect(await tasks.unsentChanges()).toBe(2)
+  await delivered(tasks)
+  expect(focus.pauses).toEqual([1000, 2000, 4000])
+  expect(focus.uploads).toHaveLength(4)
+  for (const upload of focus.uploads) expect(upload).toEqual(focus.uploads[0])
 
-  focus.respond = reply
+  // A delivery starts the pauses over.
+  failures = 1
   await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
-  await eventually(async () => (await tasks.unsentChanges()) === 0)
-  expect(focus.uploads[1]).toEqual(focus.uploads[0])
+  await delivered(tasks)
+  expect(focus.pauses).toEqual([1000, 2000, 4000, 1000])
   expect(focus.uploads.map((upload) => upload[0]!.data)).toEqual([
-    { title: 'Позвонить врачу' },
-    { title: 'Позвонить врачу' },
+    ...Array(4).fill({ title: 'Позвонить врачу' }),
+    { title: 'Купить хлеб' },
     { title: 'Купить хлеб' },
   ])
 })
@@ -273,13 +351,15 @@ test('marking and unmarking is listed at once and sent with the revision it was 
   const today = nextList(tasks, '2026-12-10')
   const created = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
   await tasks.setCompleted(created.id, true)
-  expect(await today.until((list) => list[0]?.completed === true)).toEqual([
-    { ...created, completed: true },
+  expect(plainList(await today.until((list) => list[0]?.completed === true))).toEqual([
+    { ...plain(created), completed: true },
   ])
   await delivered(tasks)
   // The unmark is made on top of the confirmed mark before any checkpoint arrives.
   await tasks.setCompleted(created.id, false)
-  expect(await today.until((list) => list[0]?.completed === false)).toEqual([created])
+  expect(plainList(await today.until((list) => list[0]?.completed === false))).toEqual([
+    plain(created),
+  ])
   await delivered(tasks)
   today.stop()
 
@@ -354,8 +434,7 @@ test('a mark retried after a lost answer changes Focus once and the next mark fo
 test('a mark is made on the revision that the synced occurrence carries', async () => {
   const focus = fakeFocus()
   const tasks = open(accountA, focus)
-  const occurrence = await synced(tasks, { completed: true, revision: 7 })
-  focus.occurrences.set(occurrence, { completed: true, revision: 7 })
+  const occurrence = await synced(tasks, focus, { completed: true, revision: 7 })
   await tasks.setCompleted(occurrence, false)
   await delivered(tasks)
   expect(sentMarks(focus)).toEqual([[false, 7]])
@@ -364,7 +443,7 @@ test('a mark is made on the revision that the synced occurrence carries', async 
 test('after a conflict the marks made on top of it are not sent', async () => {
   const focus = fakeFocus()
   const tasks = open(accountA, focus)
-  const occurrence = await synced(tasks, { completed: false, revision: 1 })
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
   // Another device has marked the occurrence since this one last synced.
   focus.occurrences.set(occurrence, { completed: true, revision: 2 })
   focus.session = null
@@ -374,6 +453,10 @@ test('after a conflict the marks made on top of it are not sent', async () => {
   await delivered(tasks)
   expect(sentMarks(focus)).toEqual([[true, 1]])
   expect(focus.occurrences.get(occurrence)).toEqual({ completed: true, revision: 2 })
+  // The unmark made on top of the conflicting mark is the local side of the conflict.
+  expect(await listed(tasks)).toMatchObject([
+    { completed: false, delivery: { state: 'conflict', confirmed: true } },
+  ])
 })
 
 test('only a change of the completion is recorded', async () => {
@@ -389,27 +472,205 @@ test('only a change of the completion is recorded', async () => {
 })
 
 /**
- * An occurrence as a PowerSync checkpoint stores it. Writing the synced table directly
- * stands in for the sync service, which these tests do not run.
+ * Replaces the synced rows with what Focus holds, as a PowerSync checkpoint does once the
+ * queue is empty. Writing the synced tables directly stands in for the sync service, which
+ * these tests do not run.
  */
-async function synced(tasks: AccountTasks, state: { completed: boolean; revision: number }) {
+async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
+  expect(await tasks.unsentChanges()).toBe(0)
+  await database(tasks).writeTransaction(async (tx) => {
+    await tx.execute('DELETE FROM ps_data__tasks')
+    await tx.execute('DELETE FROM ps_data__task_occurrences')
+    for (const [id, { title }] of focus.tasks)
+      await tx.execute('INSERT INTO ps_data__tasks (id, data) VALUES (?, ?)', [
+        id,
+        JSON.stringify({ owner_id: accountA, title }),
+      ])
+    for (const [id, { completed, revision }] of focus.occurrences)
+      await tx.execute('INSERT INTO ps_data__task_occurrences (id, data) VALUES (?, ?)', [
+        id,
+        JSON.stringify({
+          ...focus.scheduled.get(id),
+          owner_id: accountA,
+          completed: completed ? 1 : 0,
+          completed_revision: revision,
+        }),
+      ])
+  })
+}
+
+/** An occurrence of a task from another device that Focus holds and a checkpoint brought. */
+async function synced(
+  tasks: AccountTasks,
+  focus: FakeFocus,
+  state: { completed: boolean; revision: number },
+) {
   const task = randomUUID()
   const occurrence = randomUUID()
-  await database(tasks).writeTransaction(async (tx) => {
-    await tx.execute('INSERT INTO ps_data__tasks (id, data) VALUES (?, ?)', [
-      task,
-      JSON.stringify({ owner_id: accountA, title: 'С другого устройства' }),
-    ])
-    await tx.execute('INSERT INTO ps_data__task_occurrences (id, data) VALUES (?, ?)', [
-      occurrence,
-      JSON.stringify({
-        task_id: task,
-        owner_id: accountA,
-        scheduled_on: '2026-12-10',
-        completed: state.completed ? 1 : 0,
-        completed_revision: state.revision,
-      }),
-    ])
-  })
+  focus.tasks.set(task, { title: 'С другого устройства' })
+  focus.occurrences.set(occurrence, { ...state })
+  focus.scheduled.set(occurrence, { task_id: task, scheduled_on: '2026-12-10' })
+  await checkpoint(tasks, focus)
   return occurrence
 }
+
+test('a change is pending until Focus confirms it and the checkpoint with it arrives', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const today = nextList(tasks, '2026-12-10')
+  const created = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  expect(created.delivery).toEqual({ state: 'pending' })
+  await delivered(tasks)
+  expect(await listed(tasks)).toMatchObject([{ id: created.id, delivery: { state: 'pending' } }])
+  await checkpoint(tasks, focus)
+  await today.until((list) => list[0]?.delivery.state === 'confirmed')
+
+  await tasks.setCompleted(created.id, true)
+  await today.until((list) => list[0]?.completed === true && list[0].delivery.state === 'pending')
+  await delivered(tasks)
+  expect(await listed(tasks)).toMatchObject([{ completed: true, delivery: { state: 'pending' } }])
+  await checkpoint(tasks, focus)
+  expect(
+    await today.until((list) => list[0]?.delivery.state === 'confirmed' && list[0].completed),
+  ).toEqual([{ ...created, completed: true, delivery: { state: 'confirmed' } }])
+  today.stop()
+})
+
+test('an expired access token is renewed once before the change is sent', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  focus.expireAccess()
+  await tasks.setCompleted(occurrence, true)
+  await delivered(tasks)
+  expect(focus.renewals).toBe(1)
+  expect(sentMarks(focus)).toEqual([[true, 1]])
+  expect(await listed(tasks)).toMatchObject([{ completed: true, delivery: { state: 'pending' } }])
+})
+
+test('a closed session asks for a sign-in and the change leaves after signing in again', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const today = nextList(tasks, '2026-12-10')
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  // sso refuses to renew the session once Focus no longer accepts its access token.
+  focus.refreshRefused = true
+  focus.expireAccess()
+  await tasks.setCompleted(occurrence, true)
+  expect(await today.until((list) => list[0]?.delivery.state === 'signInRequired')).toMatchObject([
+    { id: occurrence, completed: true },
+  ])
+  expect(focus.session).toBeNull()
+  expect(focus.uploads).toEqual([])
+  // A closed session is looked at again soon, without growing pauses.
+  await eventually(() => focus.pauses.length >= 2)
+  expect(new Set(focus.pauses)).toEqual(new Set([5000]))
+  expect(await tasks.unsentChanges()).toBe(1)
+
+  focus.signIn(accountA)
+  await delivered(tasks)
+  expect(sentMarks(focus)).toEqual([[true, 1]])
+  await today.until((list) => list[0]?.delivery.state === 'pending')
+  await checkpoint(tasks, focus)
+  await today.until((list) => list[0]?.delivery.state === 'confirmed' && list[0].completed)
+  today.stop()
+})
+
+test('a refused creation keeps its task and reason and does not hold back the next task', async () => {
+  const focus = fakeFocus()
+  const reply = focus.respond
+  focus.respond = async (operations) =>
+    operations[0]?.table === 'tasks' && operations[0].data.title === 'Отклонённая задача'
+      ? operations.map((operation) => ({ id: operation.id, status: 'rejected' }))
+      : reply(operations)
+  const tasks = open(accountA, focus)
+  const refused = await tasks.createTask({ title: 'Отклонённая задача', day: '2026-12-10' })
+  const next = await tasks.createTask({ title: 'Следующая задача', day: '2026-12-10' })
+  await delivered(tasks)
+  expect(focus.uploads).toHaveLength(2)
+  const expected = [
+    { ...refused, delivery: { state: 'rejected', reason: 'refused' } },
+    { ...next, delivery: { state: 'confirmed' } },
+  ]
+  // The checkpoint removes the synced rows Focus does not hold; the device keeps the task.
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toEqual(expected)
+  await expect(tasks.setCompleted(refused.id, true)).rejects.toThrow()
+  await closeLast()
+  expect(await listed(open(accountA, focus))).toEqual(expected)
+})
+
+test('a refused mark keeps the local completion with its reason', async () => {
+  const focus = fakeFocus()
+  const reply = focus.respond
+  focus.respond = async (operations) =>
+    operations[0]?.op === 'patch'
+      ? operations.map((operation) => ({ id: operation.id, status: 'rejected' }))
+      : reply(operations)
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  await tasks.setCompleted(occurrence, true)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([
+    { id: occurrence, completed: true, delivery: { state: 'rejected', reason: 'refused' } },
+  ])
+})
+
+test('a transaction Focus refuses as invalid data leaves the queue with that reason', async () => {
+  const focus = fakeFocus()
+  const reply = focus.respond
+  focus.respond = async (operations) =>
+    operations[0]?.table === 'tasks' && operations[0].data.title === 'Неверная задача'
+      ? 'invalid'
+      : reply(operations)
+  const tasks = open(accountA, focus)
+  const invalid = await tasks.createTask({ title: 'Неверная задача', day: '2026-12-10' })
+  const next = await tasks.createTask({ title: 'Следующая задача', day: '2026-12-10' })
+  await delivered(tasks)
+  expect(focus.pauses).toEqual([])
+  expect(await listed(tasks)).toMatchObject([
+    { id: invalid.id, delivery: { state: 'rejected', reason: 'invalid' } },
+    { id: next.id, delivery: { state: 'pending' } },
+  ])
+})
+
+test('a conflict keeps the confirmed and the local completion', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  // Another device has marked and unmarked the occurrence since this one last synced.
+  focus.occurrences.set(occurrence, { completed: false, revision: 3 })
+  await tasks.setCompleted(occurrence, true)
+  await delivered(tasks)
+  const conflict = {
+    id: occurrence,
+    completed: true,
+    delivery: { state: 'conflict', confirmed: false },
+  }
+  expect(await listed(tasks)).toMatchObject([conflict])
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([conflict])
+  await expect(tasks.setCompleted(occurrence, false)).rejects.toThrow()
+  await closeLast()
+  expect(await listed(open(accountA, focus))).toMatchObject([conflict])
+  expect(focus.occurrences.get(occurrence)).toEqual({ completed: false, revision: 3 })
+})
+
+test('a conflict with the same completion needs no choice and later marks are sent', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  focus.occurrences.set(occurrence, { completed: true, revision: 2 })
+  await tasks.setCompleted(occurrence, true)
+  await delivered(tasks)
+  expect(await listed(tasks)).toMatchObject([{ completed: true, delivery: { state: 'confirmed' } }])
+  // Before the checkpoint arrives the next mark is made on the revision the conflict reported.
+  await tasks.setCompleted(occurrence, false)
+  await delivered(tasks)
+  expect(sentMarks(focus)).toEqual([
+    [true, 1],
+    [false, 2],
+  ])
+  expect(focus.occurrences.get(occurrence)).toEqual({ completed: false, revision: 3 })
+})

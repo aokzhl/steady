@@ -47,13 +47,19 @@ export type TaskSyncPorts = {
   /** Runs a request with the session's access token, renewing once after it answers null. */
   authorized: <T>(request: (accessToken: string) => Promise<T | null>) => Promise<T | null>
   /**
-   * Sends one upload transaction to Focus. Null reports a rejected access token;
-   * a thrown error means the transaction stays queued for a later attempt.
+   * Sends one upload transaction to Focus. Null reports a rejected access token (401) and
+   * `invalid` a transaction Focus refused as invalid data (422), which is final. A thrown error
+   * (network, timeout, 5xx) means the transaction stays queued for a later attempt.
    */
   applyTaskChanges: (
     accessToken: string,
     operations: TaskChangeOperation[],
-  ) => Promise<TaskChangeOutcome[] | null>
+  ) => Promise<TaskChangeOutcome[] | 'invalid' | null>
   /** A new random UUID for rows and operations. */
   newId: () => string
+  /**
+   * Waits `ms` before the next upload attempt and returns early once `signal` aborts.
+   * Defaults to a timer; tests replace it to observe the intervals.
+   */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }

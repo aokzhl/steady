@@ -12,6 +12,8 @@ import { currentAccount } from '../model/current-account'
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
+  const lapsed =
+    currentAccount.state.kind === 'signInRequired' ? currentAccount.state.account : null
   useEffect(() => {
     if (currentAccount.state.kind !== 'unavailable') void currentAccount.refresh()
   }, [])
@@ -42,7 +44,7 @@ export const AccountMenu = observer(function AccountMenu() {
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
-    if (next && state.kind === 'signedIn') {
+    if (next && (state.kind === 'signedIn' || state.kind === 'signInRequired')) {
       void currentAccount.refresh()
     } else if (!next) {
       form.reset()
@@ -91,6 +93,11 @@ export const AccountMenu = observer(function AccountMenu() {
           </>
         ) : (
           <form className="grid gap-3" onSubmit={form.handleSubmit(() => login.mutate())}>
+            {lapsed && (
+              <p>
+                Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
+              </p>
+            )}
             <label htmlFor="account-email">Email</label>
             <Input
               id="account-email"
@@ -114,6 +121,19 @@ export const AccountMenu = observer(function AccountMenu() {
             <Button type="submit" disabled={login.isPending}>
               {login.isPending ? 'Входим…' : 'Войти'}
             </Button>
+            {lapsed && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={logout.isPending || login.isPending}
+                onClick={() => logout.mutate()}
+              >
+                Выйти
+              </Button>
+            )}
+            {logout.isError && (
+              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
+            )}
           </form>
         )}
       </DialogContent>

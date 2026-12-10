@@ -1,0 +1,17 @@
+appId: app.steady.mobile
+---
+# Run by frontend/apps/desktop/tooling/cross-device-smoke.mjs while the iPhone's link to the
+# stand is down. The mark shows at once with «Ожидает отправки» and survives a restart.
+- extendedWaitUntil:
+    visible: ${TITLE}
+    timeout: 30000
+- tapOn: ${TITLE}
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено, Ожидает отправки
+    timeout: 10000
+- stopApp
+- launchApp
+- tapOn: Сегодня
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено, Ожидает отправки
+    timeout: 15000

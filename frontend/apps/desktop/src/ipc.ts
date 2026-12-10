@@ -25,6 +25,8 @@ export type ServiceStatus = 'ready' | 'unavailable'
 export type AccountContext =
   | { kind: 'guest'; scope: string }
   | { kind: 'signedIn'; account: Account; scope: string }
+  /** sso closed the device session: the account keeps its local tasks until a new sign-in. */
+  | { kind: 'signInRequired'; account: Account; scope: string }
   | { kind: 'unavailable'; account: Account | null; scope: string | null }
 
 export type DemoTask = { time: string; completed: boolean }

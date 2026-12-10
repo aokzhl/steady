@@ -11,6 +11,8 @@ export function createAccountVault() {
   let saved: StoredSession | undefined
   let active: { scope: string; owner: string } | null = null
   let generation = 0
+  // Set during a sign-out, which forgets the account; sso closing the session keeps it.
+  let signingOut = false
   let writing: Promise<unknown> = Promise.resolve()
   const issued = new Map<string, Tokens>()
   const owners = new WeakMap<Tokens, Account>()
@@ -35,13 +37,17 @@ export function createAccountVault() {
       ordered(async () => {
         const pair = state.tokens
         const newLogin = pair && issued.has(pair.refresh_token)
+        // Without tokens the account stays as the one to sign in again, with its local tasks.
         const owner = pair
           ? (owners.get(pair) ?? (saved?.tokens === pair ? saved.owner : null))
-          : null
+          : signingOut
+            ? null
+            : (saved?.owner ?? null)
+        const lapsed = !pair && owner !== null
         if (
           newLogin ||
           saved?.owner?.id !== owner?.id ||
-          Boolean(saved?.tokens) !== Boolean(pair)
+          (Boolean(saved?.tokens) !== Boolean(pair) && !lapsed)
         ) {
           active = null
         }
@@ -87,13 +93,17 @@ export function createAccountVault() {
           disk.owner?.email !== saved.owner?.email
         )
           throw new Error('Хранилище аккаунта изменилось.')
-        const owner = disk.tokens ? disk.owner?.id : 'guest'
-        if (!owner || (offline ? !disk.tokens : disk.owner?.id !== account?.id)) {
+        // A session that sso closed leaves its account to sign in again, not a guest.
+        const owner = disk.tokens ? disk.owner?.id : (disk.owner?.id ?? 'guest')
+        if (!owner || (offline ? !disk.tokens : disk.tokens && disk.owner?.id !== account?.id)) {
           active = null
           return { kind: 'unavailable', account: null, scope: null }
         }
         active ??= { owner, scope: randomUUID() }
-        if (!disk.tokens) return { kind: 'guest', scope: active.scope }
+        if (!disk.tokens)
+          return disk.owner
+            ? { kind: 'signInRequired', account: disk.owner, scope: active.scope }
+            : { kind: 'guest', scope: active.scope }
         if (!account) return { kind: 'unavailable', account: disk.owner, scope: active.scope }
         return { kind: 'signedIn', account, scope: active.scope }
       }),
@@ -103,7 +113,17 @@ export function createAccountVault() {
     beginSignOut() {
       active = null
       generation++
+      signingOut = true
     },
+    /** Ends a sign-out; an account whose session sso had already closed is forgotten too. */
+    endSignOut: () =>
+      ordered(async () => {
+        signingOut = false
+        saved ??= await storage.load()
+        if (saved.tokens || !saved.owner) return
+        active = null
+        await persist({ ...saved, owner: null })
+      }),
     taskOwner(scope: unknown) {
       if (!active || active.scope !== scope) throw new Error('Контекст задачи изменился.')
       return active.owner

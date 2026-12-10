@@ -85,25 +85,23 @@ export async function revisionsToSend(
  * field, so a transaction retried after its answer was kept still finds what it was made on.
  */
 export async function settleFieldChanges(
-  database: CommonPowerSyncDatabase,
+  tx: Transaction,
   settled: {
     operation: string
     status: SettledStatus
     revisions?: Record<string, number> | undefined
   }[],
 ) {
-  await database.writeTransaction(async (tx) => {
-    for (const { operation, status, revisions } of settled) {
-      const change = await tx.getOptional<{ field: string }>(
-        'SELECT field FROM field_changes WHERE id = ?',
-        [operation],
-      )
-      if (change)
-        await tx.execute('UPDATE field_changes SET status = ?, revision = ? WHERE id = ?', [
-          status,
-          status === 'applied' ? (revisions?.[change.field] ?? null) : null,
-          operation,
-        ])
-    }
-  })
+  for (const { operation, status, revisions } of settled) {
+    const change = await tx.getOptional<{ field: string }>(
+      'SELECT field FROM field_changes WHERE id = ?',
+      [operation],
+    )
+    if (change)
+      await tx.execute('UPDATE field_changes SET status = ?, revision = ? WHERE id = ?', [
+        status,
+        status === 'applied' ? (revisions?.[change.field] ?? null) : null,
+        operation,
+      ])
+  }
 }
