@@ -13,6 +13,7 @@ import {
   unwatchDayTasksChannel,
   dayTasksChangedChannel,
   createTaskChannel,
+  setTaskCompletedChannel,
   type TaskOccurrence,
   type DesktopApi,
 } from '../ipc'
@@ -23,6 +24,8 @@ const api: DesktopApi = {
   readDemoTask: (scope) => ipcRenderer.invoke(readDemoTaskChannel, scope),
   updateDemoTask: (scope, patch) => ipcRenderer.invoke(updateDemoTaskChannel, scope, patch),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
+  setTaskCompleted: (scope, occurrence, completed) =>
+    ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   watchDayTasks(scope, day, listener) {
     // The renderer names the watch so no change can arrive before its id is known.
     const id = crypto.randomUUID()

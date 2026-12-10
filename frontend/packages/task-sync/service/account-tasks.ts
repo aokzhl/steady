@@ -1,5 +1,6 @@
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
+import { recordFieldChange } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
@@ -15,6 +16,11 @@ const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 export type AccountTasks = {
   /** Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`) in one local transaction. */
   createTask(input: { title: string; day: string }): Promise<TaskOccurrence>
+  /**
+   * Marks or unmarks an occurrence at once; the change goes to Focus with the revision of
+   * the completion it was made on. Setting the current value records nothing.
+   */
+  setCompleted(occurrence: string, completed: boolean): Promise<void>
   /** Calls `listener` with the day's tasks now and after every local or synced change. */
   watchDay(
     day: string,
@@ -60,6 +66,29 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
         )
       })
       return task
+    },
+    async setCompleted(occurrence, completed) {
+      if (closed) throw new Error('Пространство задач закрыто.')
+      await database.writeTransaction(async (tx) => {
+        const row = await tx.getOptional<{ completed: number; completed_revision: number | null }>(
+          'SELECT completed, completed_revision FROM task_occurrences WHERE id = ?',
+          [occurrence],
+        )
+        if (!row) throw new Error('Задача не найдена.')
+        if ((row.completed === 1) === completed) return
+        const metadata = await recordFieldChange(tx, {
+          operation: newId(),
+          rowId: occurrence,
+          field: 'completed',
+          // Focus creates an occurrence at revision 1; a local one has none until it syncs.
+          confirmedRevision: row.completed_revision ?? 1,
+        })
+        await tx.execute('UPDATE task_occurrences SET completed = ?, _metadata = ? WHERE id = ?', [
+          completed ? 1 : 0,
+          JSON.stringify(metadata),
+          occurrence,
+        ])
+      })
     },
     watchDay(day, listener, onError) {
       const watch = new AbortController()

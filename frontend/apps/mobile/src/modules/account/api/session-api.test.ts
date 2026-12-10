@@ -86,15 +86,30 @@ test('delivers one upload transaction to Focus and keeps it queued while Focus c
       row_id: '0f6c3f4e-2a8b-4c55-a2fb-33c6a0e1d7f2',
       data: { title: 'Задача с iPhone' },
     },
+    {
+      id: '2b7f3c1d-5e4a-4b6c-9d8e-7f6a5b4c3d2e',
+      table: 'task_occurrences' as const,
+      op: 'patch' as const,
+      row_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+      data: { completed: true },
+      expected: { completed: 2 },
+    },
+  ]
+  const outcomes = [
+    { id: operations[0]!.id, status: 'applied', revisions: { title: 1 } },
+    {
+      id: operations[1]!.id,
+      status: 'conflict',
+      confirmed: { completed: false },
+      revisions: { completed: 3 },
+    },
   ]
   const requests: Request[] = []
   const api = createSessionApi(origins, async (request) => {
     requests.push(request)
-    return Response.json({ outcomes: [{ id: operations[0]!.id, status: 'applied' }] })
+    return Response.json({ outcomes })
   })
-  await expect(api.applyTaskChanges('access', operations)).resolves.toEqual([
-    { id: operations[0]!.id, status: 'applied' },
-  ])
+  await expect(api.applyTaskChanges('access', operations)).resolves.toEqual(outcomes)
   expect(requests[0]!.url).toBe('https://steady.test/focus/task-changes')
   expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access')
   expect(await requests[0]!.json()).toEqual({ operations })

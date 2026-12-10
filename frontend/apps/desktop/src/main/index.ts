@@ -21,6 +21,7 @@ import {
   unwatchDayTasksChannel,
   dayTasksChangedChannel,
   createTaskChannel,
+  setTaskCompletedChannel,
 } from '../ipc'
 import { readServiceReadiness } from './modules/service-health'
 
@@ -161,6 +162,15 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.createTask(accountOwner(scope), newTask.parse(input))
   })
+  const completionChange = z.tuple([z.uuid(), z.boolean()])
+  ipcMain.handle(
+    setTaskCompletedChannel,
+    (event, scope: unknown, occurrence: unknown, completed: unknown) => {
+      assertTrustedSender(event)
+      const owner = accountOwner(scope)
+      return spaces.setCompleted(owner, ...completionChange.parse([occurrence, completed]))
+    },
+  )
   ipcMain.handle(unwatchDayTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)
     if (typeof id === 'string') spaces.unwatch(id)

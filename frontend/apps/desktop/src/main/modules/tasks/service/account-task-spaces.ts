@@ -74,6 +74,9 @@ export function createAccountTaskSpaces({
     createTask(owner: string, input: { title: string; day: string }) {
       return open(owner).createTask(input)
     },
+    setCompleted(owner: string, occurrence: string, completed: boolean) {
+      return open(owner).setCompleted(occurrence, completed)
+    },
     unwatch(id: string) {
       watches.get(id)?.()
       watches.delete(id)

@@ -20,6 +20,110 @@
         "title": "Account",
         "type": "object"
       },
+      "Applied": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Revision of each changed field, keyed by the field name.",
+            "title": "Revisions",
+            "type": "object"
+          },
+          "status": {
+            "const": "applied",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "revisions"
+        ],
+        "title": "Applied",
+        "type": "object"
+      },
+      "CompletionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "completed"
+        ],
+        "title": "CompletionChange",
+        "type": "object"
+      },
+      "CompletionRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "exclusiveMinimum": 0.0,
+            "title": "Completed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completed"
+        ],
+        "title": "CompletionRevision",
+        "type": "object"
+      },
+      "Conflict": {
+        "description": "A changed field moved on since the expected revision; nothing was applied.",
+        "properties": {
+          "confirmed": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Confirmed values of the changed fields.",
+            "title": "Confirmed",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Revision of each changed field, keyed by the field name.",
+            "title": "Revisions",
+            "type": "object"
+          },
+          "status": {
+            "const": "conflict",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "confirmed",
+          "revisions"
+        ],
+        "title": "Conflict",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "detail": {
@@ -72,27 +176,90 @@
         "title": "OccurrenceFields",
         "type": "object"
       },
-      "Outcome": {
+      "PatchOccurrence": {
+        "additionalProperties": false,
         "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CompletionChange"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/CompletionRevision",
+            "description": "Revisions of the changed fields that the change was made on."
+          },
           "id": {
+            "description": "Client UUID of the operation, the idempotency key.",
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
-          "status": {
-            "enum": [
-              "applied",
-              "rejected"
-            ],
-            "title": "Status",
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_occurrences",
+            "title": "Table",
             "type": "string"
           }
         },
         "required": [
           "id",
-          "status"
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
         ],
-        "title": "Outcome",
+        "title": "PatchOccurrence",
+        "type": "object"
+      },
+      "PatchTask": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskFields"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/TitleRevision",
+            "description": "Revisions of the changed fields that the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation, the idempotency key.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "tasks",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "PatchTask",
         "type": "object"
       },
       "PutOccurrence": {
@@ -185,25 +352,45 @@
         "title": "ReadyStatus",
         "type": "object"
       },
+      "Rejected": {
+        "description": "Final refusal: a missing row, a row of another account or invalid data.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "rejected",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "Rejected",
+        "type": "object"
+      },
       "TaskChanges": {
         "additionalProperties": false,
         "description": "One transaction of the client's upload queue.",
         "properties": {
           "operations": {
             "items": {
-              "discriminator": {
-                "mapping": {
-                  "task_occurrences": "#/components/schemas/PutOccurrence",
-                  "tasks": "#/components/schemas/PutTask"
-                },
-                "propertyName": "table"
-              },
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/PutTask"
                 },
                 {
+                  "$ref": "#/components/schemas/PatchTask"
+                },
+                {
                   "$ref": "#/components/schemas/PutOccurrence"
+                },
+                {
+                  "$ref": "#/components/schemas/PatchOccurrence"
                 }
               ]
             },
@@ -223,7 +410,25 @@
         "properties": {
           "outcomes": {
             "items": {
-              "$ref": "#/components/schemas/Outcome"
+              "discriminator": {
+                "mapping": {
+                  "applied": "#/components/schemas/Applied",
+                  "conflict": "#/components/schemas/Conflict",
+                  "rejected": "#/components/schemas/Rejected"
+                },
+                "propertyName": "status"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Applied"
+                },
+                {
+                  "$ref": "#/components/schemas/Rejected"
+                },
+                {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              ]
             },
             "title": "Outcomes",
             "type": "array"
@@ -249,6 +454,21 @@
           "title"
         ],
         "title": "TaskFields",
+        "type": "object"
+      },
+      "TitleRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "exclusiveMinimum": 0.0,
+            "title": "Title",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "TitleRevision",
         "type": "object"
       },
       "UnavailableStatus": {

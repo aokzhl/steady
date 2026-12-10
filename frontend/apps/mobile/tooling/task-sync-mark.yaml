@@ -1,0 +1,11 @@
+appId: app.steady.mobile
+---
+# Run by frontend/apps/desktop/tooling/cross-device-smoke.mjs while Today of A is open.
+# The task created on the Mac arrives in the open list and is marked here.
+- extendedWaitUntil:
+    visible: ${TITLE}
+    timeout: 30000
+- tapOn: ${TITLE}
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено
+    timeout: 10000

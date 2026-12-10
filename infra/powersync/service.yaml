@@ -26,7 +26,7 @@ sync_config:
         auto_subscribe: true
         queries:
           - SELECT id, owner_id, title FROM tasks WHERE owner_id = auth.user_id()
-          - SELECT id, task_id, owner_id, scheduled_on, completed FROM task_occurrences WHERE owner_id = auth.user_id()
+          - SELECT id, task_id, owner_id, scheduled_on, completed, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id()
 
 telemetry:
   disable_telemetry_sharing: true
