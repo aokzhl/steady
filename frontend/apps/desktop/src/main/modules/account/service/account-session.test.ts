@@ -218,8 +218,17 @@ test('a session that sso closed keeps its account and tasks until the next sign-
     expect(session.taskOwner(closed.scope)).toBe(account.id)
 
     const relaunched = createDesktopSession(origins)
-    expect(await relaunched.getAccountContext()).toMatchObject({ kind: 'signInRequired', account })
-    await relaunched.signOut()
+    const lapsed = await relaunched.getAccountContext()
+    expect(lapsed).toMatchObject({ kind: 'signInRequired', account })
+    // Sign-out leaves the unsent task changes of this account on the device.
+    expect(await relaunched.storedAccountId()).toBe(account.id)
+    // Its tasks close once no command of the old scope can reopen them.
+    const closeTasks = vi.fn(async () => {
+      expect(() => relaunched.taskOwner(lapsed.scope)).toThrow()
+    })
+    await relaunched.signOut(closeTasks)
+    expect(closeTasks).toHaveBeenCalledOnce()
+    expect(await relaunched.storedAccountId()).toBeNull()
     expect(await relaunched.getAccountContext()).toMatchObject({ kind: 'guest' })
     expect(await createDesktopSession(origins).getAccountContext()).toMatchObject({
       kind: 'guest',

@@ -27,3 +27,16 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
         : 'Конфликт: на сервере задача не выполнена'
   }
 }
+
+/**
+ * What sign-out tells before it leaves task changes that Focus has not accepted yet: they stay
+ * on this device and leave after the next sign-in to the same account. Null when none wait; an
+ * unknown count (`null`) warns too, since changes may still be waiting.
+ */
+export function signOutWarning(unsent: number | null, email: string | null): string | null {
+  if (unsent === 0) return null
+  return (
+    'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+    `когда вы снова войдёте в ${email ? 'аккаунт ' + email : 'этот аккаунт'}.`
+  )
+}

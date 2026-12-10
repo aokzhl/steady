@@ -1,6 +1,7 @@
 import { makeObservable, observableRef, runInAction } from 'mobx'
 import {
   getAccountContext,
+  readUnsentTaskChanges,
   signIn,
   signOut,
   type AccountContext,
@@ -66,6 +67,15 @@ class CurrentAccount {
       this.read = null
       await this.refresh()
       throw error
+    }
+  }
+
+  /** Task changes that sign-out would leave unsent on this device; null when unknown. */
+  async unsentTaskChanges(): Promise<number | null> {
+    try {
+      return await readUnsentTaskChanges()
+    } catch {
+      return null
     }
   }
 

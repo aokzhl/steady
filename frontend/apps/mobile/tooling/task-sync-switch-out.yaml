@@ -1,0 +1,26 @@
+appId: app.steady.mobile
+---
+# Run by frontend/apps/desktop/tooling/cross-device-smoke.mjs while the iPhone's link to the
+# stand is down. A mark of A waits to be sent, so sign-out warns that it stays on the device;
+# after signing out, Today of the guest no longer lists the tasks of A.
+- extendedWaitUntil:
+    visible: ${TITLE}
+    timeout: 30000
+- tapOn: ${TITLE}
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено, Ожидает отправки
+    timeout: 10000
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Изменения задач ещё не отправлены.*
+    timeout: 10000
+- tapOn:
+    id: confirm-sign-out
+- extendedWaitUntil:
+    visible: Подготовить план на день
+    timeout: 30000
+- assertVisible: Войти
+- assertNotVisible: ${TITLE}.*
+- assertNotVisible: Задача A с Focus

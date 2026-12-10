@@ -9,6 +9,8 @@ class AccountStore {
   ready = false
   confirmed = false
   busy = false
+  /** Set while signing out: the account's tasks close before its session ends. */
+  leaving = false
   needsSignIn = false
   error = ''
   private revision = 0
@@ -19,7 +21,8 @@ class AccountStore {
   }
 
   get workspaceOwner() {
-    return this.ready ? (this.account?.id ?? this.lapsed?.id ?? 'guest') : null
+    if (!this.ready || this.leaving) return null
+    return this.account?.id ?? this.lapsed?.id ?? 'guest'
   }
 
   restore() {
@@ -101,6 +104,7 @@ class AccountStore {
     ++this.revision
     this.restoring = null
     this.busy = true
+    this.leaving = true
     this.error = ''
     try {
       await signOutDevice()
@@ -117,6 +121,7 @@ class AccountStore {
     } finally {
       runInAction(() => {
         this.busy = false
+        this.leaving = false
       })
     }
   }

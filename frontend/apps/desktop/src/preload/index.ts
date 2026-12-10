@@ -14,6 +14,7 @@ import {
   dayTasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  unsentTaskChangesChannel,
   type TaskOccurrence,
   type DesktopApi,
 } from '../ipc'
@@ -39,6 +40,7 @@ const api: DesktopApi = {
       ipcRenderer.invoke(unwatchDayTasksChannel, id).catch(() => {})
     }
   },
+  readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),

@@ -1,0 +1,23 @@
+appId: app.steady.mobile
+---
+# B has nothing unsent, so sign-out asks nothing. Signing in to A again shows the mark of A,
+# which then leaves on its own: the note ends once the checkpoint with it arrives.
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Подготовить план на день
+    timeout: 30000
+- assertNotVisible: Изменения задач ещё не отправлены.*
+- runFlow:
+    file: auth-sign-in.yaml
+    env:
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено.*
+    timeout: 30000
+- assertNotVisible: Задача B с Focus
+- extendedWaitUntil:
+    visible: ${TITLE}, выполнено
+    timeout: 90000

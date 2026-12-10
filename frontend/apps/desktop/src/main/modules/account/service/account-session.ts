@@ -26,13 +26,25 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
   })
   return {
     ...session,
-    async signOut() {
+    /**
+     * Signs out and forgets the account. `closeTasks` runs once commands of the old scope are
+     * refused, so none of them can reopen the account's tasks before the session ends.
+     */
+    async signOut(closeTasks?: () => Promise<void>) {
       vault.beginSignOut()
       try {
+        await closeTasks?.()
         await session.signOut()
       } finally {
         await vault.endSignOut()
       }
+    },
+    /**
+     * The account stored on this device, signed in or with a session sso closed: the one whose
+     * unsent task changes a sign-out would leave behind.
+     */
+    async storedAccountId() {
+      return (await vault.read()).owner?.id ?? null
     },
     taskOwner: vault.taskOwner,
     issueSyncToken: () => session.authorized((access) => http.syncToken(access)),

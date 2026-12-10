@@ -1,0 +1,15 @@
+appId: app.steady.mobile
+---
+# The link is back and the iPhone signs in to B: Today lists the tasks of B only, without the
+# tasks of A and the mark that waits for A.
+- runFlow:
+    file: auth-sign-in.yaml
+    env:
+      EMAIL: ${EMAIL_B}
+      PASSWORD: ${PASSWORD_B}
+- extendedWaitUntil:
+    visible: Задача B с Focus
+    timeout: 30000
+- assertNotVisible: ${TITLE}.*
+- assertNotVisible: Задача A с Focus
+- assertNotVisible: Вторая задача A

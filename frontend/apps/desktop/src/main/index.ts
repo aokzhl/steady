@@ -22,6 +22,7 @@ import {
   dayTasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  unsentTaskChangesChannel,
 } from '../ipc'
 import { readServiceReadiness } from './modules/service-health'
 
@@ -175,16 +176,24 @@ function startApplication() {
     assertTrustedSender(event)
     if (typeof id === 'string') spaces.unwatch(id)
   })
-  ipcMain.handle(signInChannel, (event, input: unknown) => {
+  ipcMain.handle(unsentTaskChangesChannel, async (event) => {
+    assertTrustedSender(event)
+    const owner = await account.storedAccountId()
+    return owner ? spaces.unsentChanges(owner) : 0
+  })
+  ipcMain.handle(signInChannel, async (event, input: unknown) => {
     assertTrustedSender(event)
     const parsed = credentials.safeParse(input)
     if (!parsed.success) throw new Error('Проверьте email и пароль.')
-    return account.signIn(parsed.data)
+    const signedIn = await account.signIn(parsed.data)
+    // Signing in to B over the lapsed session of A closes the space of A with its queue.
+    if (signedIn) await spaces.keepOnly(signedIn.id)
+    return signedIn
   })
   ipcMain.handle(signOutChannel, async (event) => {
     assertTrustedSender(event)
-    await spaces.close()
-    await account.signOut()
+    // The space closes without clearing: its queue waits for the next sign-in to the account.
+    await account.signOut(() => spaces.close())
     void flushRevocations()
   })
   ipcMain.handle(flushRevocationsChannel, (event) => {

@@ -1,0 +1,90 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { reaction } from 'mobx'
+import { AccountMenu, accountStore } from '@/modules/account'
+
+// Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
+jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
+jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
+// sso, Focus and the Keychain stand behind the device's network and secure store.
+const mockKeychain = new Map<string, string>()
+const mockRequest = jest.fn<Promise<Response>, [Request]>()
+jest.mock('expo/fetch', () => ({ fetch: (request: Request) => mockRequest(request) }))
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => mockKeychain.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => {
+    mockKeychain.set(key, value)
+  },
+}))
+
+const accountA = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
+const warning =
+  'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+  'когда вы снова войдёте в аккаунт a@example.test.'
+
+/** Each test starts as the guest that the previous one left and signs in to A. */
+beforeEach(async () => {
+  mockRequest
+    .mockReset()
+    .mockResolvedValueOnce(Response.json({ access_token: 'access-r1', refresh_token: 'r1' }))
+    .mockResolvedValueOnce(Response.json(accountA))
+  await accountStore.restore()
+  expect(await accountStore.signIn({ email: accountA.email, password: 'test-password' })).toBe(true)
+  // Signing out reaches sso; the revocation outcome does not matter here.
+  mockRequest.mockImplementation(async (request) =>
+    new URL(request.url).pathname.endsWith('/account')
+      ? Response.json(accountA)
+      : new Response(null, { status: 204 }),
+  )
+})
+
+async function openMenu(unsentChanges: (owner: string) => Promise<number>) {
+  const close = jest.fn()
+  await render(<AccountMenu close={close} unsentChanges={unsentChanges} />)
+  return close
+}
+
+test('sign-out with unsent task changes tells they stay on the device and still signs out', async () => {
+  const unsent = jest.fn(async () => 1)
+  const close = await openMenu(unsent)
+  expect(await screen.findByText(accountA.email)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(unsent).toHaveBeenCalledWith(accountA.id)
+  expect(screen.getByText(warning)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('cancel-sign-out')))
+  expect(screen.getByText(accountA.email)).toBeVisible()
+  expect(accountStore.account).toEqual(accountA)
+
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  // The account's tasks close before its session ends, so no command reaches them meanwhile.
+  const owners: (string | null)[] = []
+  const stop = reaction(
+    () => accountStore.workspaceOwner,
+    (owner) => owners.push(owner),
+  )
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
+  stop()
+  expect(owners).toEqual([null, 'guest'])
+  expect(close).toHaveBeenCalled()
+})
+
+test('sign-out from a session that sso closed warns about the changes that wait for it', async () => {
+  // Focus and sso refuse the session: Today keeps A, whose changes wait for a sign-in.
+  mockRequest.mockImplementation(async () => new Response(null, { status: 401 }))
+  await accountStore.restore()
+  expect(accountStore.lapsed).toEqual(accountA)
+  const close = await openMenu(async () => 2)
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(screen.getByText(warning)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
+})
+
+test('sign-out without unsent task changes asks nothing', async () => {
+  const close = await openMenu(async () => 0)
+  expect(await screen.findByText(accountA.email)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(screen.queryByText(warning)).toBeNull()
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
+})

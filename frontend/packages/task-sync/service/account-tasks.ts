@@ -59,7 +59,12 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
   const { database, owner, newId } = ports
   const watches = new Set<AbortController>()
   const listings = new Set<() => void>()
+  // Aborts once the space closes: its commands, watches and Focus answers end with it.
+  const closing = new AbortController()
   let closed = false
+  function assertOpen() {
+    if (closed) throw new Error('Пространство задач закрыто.')
+  }
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
   function setSignInRequired(value: boolean) {
@@ -83,15 +88,17 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
    */
   async function uploadData(db: CommonPowerSyncDatabase) {
     for (let failures = 0; ;) {
-      if (closed) throw new Error('Пространство задач закрыто.')
-      let result: 'sent' | 'signInRequired' | 'failed'
+      assertOpen()
+      let result: 'sent' | 'signInRequired' | 'closed' | 'failed'
       try {
-        result = await uploadTaskChanges(db, ports)
+        result = await uploadTaskChanges(db, ports, closing.signal)
       } catch (error) {
         if (closed) throw error
         console.warn('Steady task upload', error)
         result = 'failed'
       }
+      // The transaction stays queued for the next opening of this account's file.
+      if (result === 'closed') assertOpen()
       // Any answer from the session shows whether a sign-in is needed; a failure tells nothing.
       if (result !== 'failed') setSignInRequired(result === 'signInRequired')
       if (result === 'sent') return
@@ -103,13 +110,21 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
     }
   }
 
+  const credentials = syncCredentials(ports)
   database
-    .connect({ fetchCredentials: syncCredentials(ports), uploadData })
+    .connect({
+      // A token that arrives after closing is not handed to the sync connection.
+      fetchCredentials: async () => {
+        const issued = closed ? null : await credentials()
+        return closed ? null : issued
+      },
+      uploadData,
+    })
     .catch((error: unknown) => console.error('Steady task sync', error))
 
   return {
     async createTask({ title, day }) {
-      if (closed) throw new Error('Пространство задач закрыто.')
+      assertOpen()
       const name = title.trim()
       if (name.length < 1 || name.length > 500)
         throw new Error('Название задачи должно содержать от 1 до 500 символов.')
@@ -138,7 +153,7 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
       return task
     },
     async setCompleted(occurrence, completed) {
-      if (closed) throw new Error('Пространство задач закрыто.')
+      assertOpen()
       await database.writeTransaction(async (tx) => {
         const unaccepted = await tx.getOptional<Unaccepted>(
           `SELECT completed AS kept, reason, confirmed, confirmed_revision
@@ -175,6 +190,7 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
       })
     },
     watchDay(day, listener, onError) {
+      assertOpen()
       const watch = new AbortController()
       watches.add(watch)
       let rows: DayRow[] | null = null
@@ -205,11 +221,13 @@ export function openAccountTasks(ports: TaskSyncPorts): AccountTasks {
       }
     },
     async unsentChanges() {
+      assertOpen()
       return (await database.getUploadQueueStats()).count
     },
     async close() {
       if (closed) return
       closed = true
+      closing.abort()
       pause?.abort()
       stopListening()
       for (const watch of watches) watch.abort()

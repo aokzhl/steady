@@ -19,6 +19,7 @@ import {
 } from './sync-stand.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
+const unsentWarning = 'Изменения задач ещё не отправлены. Они сохранены на этом устройстве'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
 let app
@@ -170,7 +171,13 @@ try {
   await expect(deliveryNote(page, 'Вторая задача A')).toHaveText('Войдите для синхронизации')
   expect(completedInFocus('Вторая задача A')).toBe('f')
   await page.getByRole('button', { name: 'Войти' }).click()
-  await expect(page.getByRole('dialog')).toContainText(`Сессия ${accountA.email} завершилась`)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(`Сессия ${accountA.email} завершилась`)
+  // Signing out of the closed session warns that the waiting mark stays on this device.
+  await dialog.getByRole('button', { name: 'Выйти' }).click()
+  await expect(dialog).toContainText(unsentWarning)
+  await dialog.getByRole('button', { name: 'Отмена' }).click()
+  await expect(dialog).toContainText(`Сессия ${accountA.email} завершилась`)
   await page.keyboard.press('Escape')
   await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
   await expect.poll(() => completedInFocus('Вторая задача A'), { timeout: 30_000 }).toBe('t')
@@ -192,8 +199,31 @@ try {
   await expect(completion(page, 'Создано на Mac')).toBeChecked()
   await expect(completion(page, 'Создано на Mac')).toBeDisabled()
   expect(completedInFocus('Создано на Mac')).toBe('f')
+  await app.close()
+
+  // Signing out without a network with an unmark that waits: after the warning the Mac leaves
+  // A, and the unmark stays with A until the next sign-in to A, which sends it.
+  page = await openToday(offlineEnv)
+  await completion(page, 'Задача A с Focus').uncheck()
+  await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
+  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+  await expect(page.getByRole('dialog')).toContainText(unsentWarning)
+  await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  await expect(page.getByText('Задача A с Focus')).toHaveCount(0)
+  await app.close()
+  page = await openToday({ ...process.env })
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  await page.waitForTimeout(3000)
+  expect(completedInFocus('Задача A с Focus')).toBe('t')
+  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
+  await expect.poll(() => completedInFocus('Задача A с Focus'), { timeout: 30_000 }).toBe('f')
+  await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
+  await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, and delivered tasks and marks to Focus.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out with unsent changes, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()
