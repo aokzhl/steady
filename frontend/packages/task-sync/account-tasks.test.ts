@@ -46,6 +46,8 @@ type FakeFocus = {
   refreshRefused: boolean
   renewals: number
   uploads: TaskChangeOperation[][]
+  /** The account of the access token each upload was sent with. */
+  senders: string[]
   /** Pauses the package asked for between upload attempts. */
   pauses: number[]
   tasks: Map<string, { title: string }>
@@ -74,6 +76,7 @@ function fakeFocus() {
     refreshRefused: false,
     renewals: 0,
     uploads: [],
+    senders: [],
     pauses: [],
     tasks: new Map(),
     occurrences: new Map(),
@@ -103,6 +106,7 @@ function fakeFocus() {
       async applyTaskChanges(access: string, operations: TaskChangeOperation[]) {
         if (subjectOf(access).issued <= expiredUpTo) return null
         focus.uploads.push(operations)
+        focus.senders.push(subjectOf(access).sub)
         return focus.respond(operations)
       },
       async sleep(ms) {
@@ -673,4 +677,107 @@ test('a conflict with the same completion needs no choice and later marks are se
     [false, 2],
   ])
   expect(focus.occurrences.get(occurrence)).toEqual({ completed: false, revision: 3 })
+})
+
+test('an answer that reaches a closed space is dropped and the reopened space sends again', async () => {
+  const focus = fakeFocus()
+  const reply = focus.respond
+  let deliverAnswer!: () => void
+  const late = new Promise<void>((resolve) => (deliverAnswer = resolve))
+  let first = true
+  focus.respond = async (operations) => {
+    if (!first) return reply(operations)
+    first = false
+    // Focus records the operations, but its answer arrives after the space closed.
+    const outcomes = await reply(operations)
+    await late
+    return outcomes
+  }
+  const tasks = open(accountA, focus)
+  const lists: TaskOccurrence[][] = []
+  tasks.watchDay('2026-12-10', (list) => lists.push(list))
+  await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await eventually(() => focus.uploads.length === 1)
+  // Closing does not wait for Focus.
+  await closeLast()
+  const seen = lists.length
+  deliverAnswer()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(lists).toHaveLength(seen)
+
+  const reopened = open(accountA, focus)
+  expect(await reopened.unsentChanges()).toBe(2)
+  await delivered(reopened)
+  // The retry carries the same operations; Focus answers with what it stored and keeps one task.
+  expect(focus.uploads).toHaveLength(2)
+  expect(focus.uploads[1]).toEqual(focus.uploads[0])
+  expect(focus.tasks.size).toBe(1)
+})
+
+test('switching A → B → A keeps the queue of A for A and sends it after the return', async () => {
+  const focus = fakeFocus()
+  const a = open(accountA, focus)
+  const occurrence = await synced(a, focus, { completed: false, revision: 1 })
+  // Without a network the mark of A waits in the queue, which sign-out tells about.
+  const reply = focus.respond
+  focus.respond = async () => {
+    throw new Error('No network')
+  }
+  await a.setCompleted(occurrence, true)
+  expect(await a.unsentChanges()).toBe(1)
+  await a.close()
+  await expect(a.createTask({ title: 'После выхода', day: '2026-12-10' })).rejects.toThrow()
+  await expect(a.setCompleted(occurrence, false)).rejects.toThrow()
+  expect(() => a.watchDay('2026-12-10', () => {})).toThrow()
+
+  focus.respond = reply
+  focus.signIn(accountB)
+  const b = open(accountB, focus)
+  expect(await listed(b)).toEqual([])
+  await b.createTask({ title: 'Задача B', day: '2026-12-10' })
+  await delivered(b)
+  expect(focus.senders).toEqual([accountB])
+  expect(sentMarks(focus)).toEqual([])
+  await closeLast()
+
+  focus.signIn(accountA)
+  const back = open(accountA, focus)
+  expect(await listed(back)).toMatchObject([
+    { id: occurrence, completed: true, delivery: { state: 'pending' } },
+  ])
+  await delivered(back)
+  expect(focus.senders).toEqual([accountB, accountA])
+  expect(sentMarks(focus)).toEqual([[true, 1]])
+  expect(focus.occurrences.get(occurrence)).toEqual({ completed: true, revision: 2 })
+})
+
+test('the unsent change count tells sign-out what stays on the device until the return', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  expect(await tasks.unsentChanges()).toBe(0)
+  // The session closed: a creation (task and occurrence) and a mark wait for a sign-in to A.
+  focus.refreshRefused = true
+  focus.expireAccess()
+  await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await tasks.setCompleted(occurrence, true)
+  expect(await tasks.unsentChanges()).toBe(3)
+  await closeLast()
+  expect(await open(accountA, focus).unsentChanges()).toBe(3)
+  await closeLast()
+
+  // A change Focus finally did not accept is not sent again, so it is not counted.
+  focus.signIn(accountA)
+  const reply = focus.respond
+  focus.respond = async (operations) =>
+    operations[0]?.op === 'patch'
+      ? operations.map((operation) => ({ id: operation.id, status: 'rejected' }))
+      : reply(operations)
+  const back = open(accountA, focus)
+  await delivered(back)
+  expect(await listed(back)).toMatchObject([
+    { title: 'Позвонить врачу' },
+    { id: occurrence, delivery: { state: 'rejected' } },
+  ])
+  expect(await back.unsentChanges()).toBe(0)
 })

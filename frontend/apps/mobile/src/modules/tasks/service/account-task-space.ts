@@ -28,6 +28,11 @@ export function accountTasksFor(owner: string) {
   return tasks
 }
 
+/** Changes of the signed-in or lapsed account that Focus has not accepted yet. */
+export function unsentAccountChanges(owner: string) {
+  return accountTasksFor(owner).unsentChanges()
+}
+
 /** Keeps the space of the signed-in account open and syncing; a guest or another account closes it. */
 export function followAccountTasks(owner: string | null) {
   signedIn = owner === 'guest' ? null : owner

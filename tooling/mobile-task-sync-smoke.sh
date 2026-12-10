@@ -9,7 +9,10 @@ set -euo pipefail
 # tooling/device-link.mjs: it marks the task without a network («Ожидает отправки», also
 # after a restart) and the Mac sees the mark once the link is back; after sso has closed its
 # session, its unmark shows «Войдите для синхронизации» and reaches the Mac after a sign-in.
-# Finally Today keeps the tasks after a restart while sso, Focus and PowerSync are unreachable.
+# Then the iPhone switches A → B → A while the Mac stays in A: an offline mark of A brings a
+# warning on sign-out, stays hidden and unsent in B, Focus refuses B a change of the task of A,
+# and the mark reaches the Mac after the return to A. Finally Today keeps the tasks after a
+# restart while sso, Focus and PowerSync are unreachable.
 if [[ $# -gt 2 || -z ${STEADY_SYNC_ORIGIN:-} || -z ${STEADY_POSTGRES_CONTAINER:-} ]]; then
   echo 'Usage: bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
   exit 2
@@ -103,4 +106,4 @@ for origin in "$STEADY_SSO_ORIGIN" "$STEADY_FOCUS_ORIGIN" "$STEADY_SYNC_ORIGIN";
 done
 maestro_flow task-sync-offline
 xcrun simctl io "$device" screenshot "$output/steady.png" || true
-echo 'Today on iOS received account tasks and marks from the Mac live through PowerSync, showed delivery states until its offline and signed-out changes reached the Mac, and kept the tasks offline after a restart.'
+echo 'Today on iOS received account tasks and marks from the Mac live through PowerSync, showed delivery states until its offline and signed-out changes reached the Mac, kept a mark of A for A across B, and kept the tasks offline after a restart.'

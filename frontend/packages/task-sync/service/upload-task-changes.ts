@@ -65,15 +65,28 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   throw new Error(`Отправка ${entry.op} в ${entry.table} не поддерживается.`)
 }
 
+/** Settles with `request`, or with `closed` as soon as the space closes. */
+function unlessClosed<T>(request: Promise<T>, closing: AbortSignal) {
+  return new Promise<T | 'closed'>((resolve, reject) => {
+    const closed = () => resolve('closed')
+    if (closing.aborted) return closed()
+    closing.addEventListener('abort', closed, { once: true })
+    request.then(resolve, reject).finally(() => closing.removeEventListener('abort', closed))
+  })
+}
+
 /**
  * Sends the oldest queue transaction and completes it once Focus has answered every operation:
  * applied, or finally not accepted, which keeps the local value in `unaccepted_changes`.
  * Answers `signInRequired` without a session; throwing keeps the transaction for a retry.
+ * Once `closing` aborts, the space no longer waits for Focus and drops its answer: the
+ * transaction stays queued in the file, and Focus answers its retry with the stored outcome.
  */
 export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
   { owner, authorized, applyTaskChanges }: TaskSyncPorts,
-): Promise<'sent' | 'signInRequired'> {
+  closing: AbortSignal,
+): Promise<'sent' | 'signInRequired' | 'closed'> {
   const transaction = await database.getNextCrudTransaction()
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
@@ -82,11 +95,16 @@ export async function uploadTaskChanges(
   const outcomes =
     operations.length === 0
       ? []
-      : await authorized(async (access) => {
-          // Focus takes the owner from the token: the queue of A must never go out as B.
-          if (jwtSubject(access) !== owner) throw new Error('Сессия принадлежит другому аккаунту.')
-          return applyTaskChanges(access, operations)
-        })
+      : await unlessClosed(
+          authorized(async (access) => {
+            // Focus takes the owner from the token: the queue of A must never go out as B.
+            if (jwtSubject(access) !== owner)
+              throw new Error('Сессия принадлежит другому аккаунту.')
+            return applyTaskChanges(access, operations)
+          }),
+          closing,
+        )
+  if (outcomes === 'closed' || closing.aborted) return 'closed'
   if (!outcomes) return 'signInRequired'
   const answers = new Map(
     outcomes === 'invalid'

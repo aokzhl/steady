@@ -1,6 +1,7 @@
 import type { Credentials } from '@steady/native-session'
+import { signOutWarning } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Keyboard, Text } from 'react-native'
 import { Action } from '@/shared/ui/action'
@@ -70,12 +71,60 @@ const SignInForm = observer(function SignInForm({ close }: { close: () => void }
   )
 })
 
-export const AccountMenu = observer(function AccountMenu({ close }: { close: () => void }) {
+export const AccountMenu = observer(function AccountMenu({
+  close,
+  unsentChanges,
+}: {
+  close: () => void
+  /** Task changes of the account that sign-out would leave on the device. */
+  unsentChanges: (owner: string) => Promise<number>
+}) {
   const colors = useColors()
+  // While confirming: the account that sign-out would leave unsent task changes of, and the note.
+  const [warning, setWarning] = useState<{ owner: string; note: string } | null>(null)
+  const [checking, setChecking] = useState(false)
   useEffect(() => {
     void store.restore()
     return () => store.dismissSignIn()
   }, [])
+  const leaving = store.account ?? store.lapsed
+  async function signOut() {
+    await store.signOut()
+    if (!store.account && !store.lapsed) close()
+  }
+  async function requestSignOut() {
+    if (!leaving || checking) return
+    setChecking(true)
+    const unsent = await unsentChanges(leaving.id).catch(() => null)
+    setChecking(false)
+    const note = signOutWarning(unsent, leaving.email)
+    if (note) setWarning({ owner: leaving.id, note })
+    else await signOut()
+  }
+  if (warning && warning.owner === leaving?.id)
+    return (
+      <Screen title="Выйти из аккаунта?">
+        <Text style={{ color: colors.foreground }}>{warning.note}</Text>
+        {store.error ? (
+          <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
+            {store.error}
+          </Text>
+        ) : null}
+        <Action
+          label="Выйти"
+          testID="confirm-sign-out"
+          disabled={store.busy}
+          onPress={() => void signOut()}
+        />
+        <Action
+          label="Отмена"
+          testID="cancel-sign-out"
+          variant="text"
+          disabled={store.busy}
+          onPress={() => setWarning(null)}
+        />
+      </Screen>
+    )
   if (!store.account)
     return (
       <Screen title="Вход в Steady">
@@ -88,12 +137,10 @@ export const AccountMenu = observer(function AccountMenu({ close }: { close: () 
         {store.lapsed && (
           <Action
             label="Выйти"
+            testID="sign-out"
             variant="text"
-            disabled={store.busy}
-            onPress={async () => {
-              await store.signOut()
-              if (!store.lapsed) close()
-            }}
+            disabled={store.busy || checking}
+            onPress={() => void requestSignOut()}
           />
         )}
       </Screen>
@@ -113,11 +160,9 @@ export const AccountMenu = observer(function AccountMenu({ close }: { close: () 
       ) : null}
       <Action
         label="Выйти"
-        disabled={store.busy}
-        onPress={async () => {
-          await store.signOut()
-          if (!store.account) close()
-        }}
+        testID="sign-out"
+        disabled={store.busy || checking}
+        onPress={() => void requestSignOut()}
       />
       <Action label="Назад" testID="close-account" variant="text" onPress={close} />
     </Screen>

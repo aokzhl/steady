@@ -18,6 +18,7 @@ export const unwatchDayTasksChannel = 'dayTasks:unwatch'
 export const dayTasksChangedChannel = 'dayTasks:changed'
 export const createTaskChannel = 'dayTasks:create'
 export const setTaskCompletedChannel = 'dayTasks:setCompleted'
+export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 
 export type ServiceId = 'sso' | 'focus'
 export type ServiceStatus = 'ready' | 'unavailable'
@@ -45,6 +46,11 @@ export interface DesktopApi {
   createTask(scope: string, input: { title: string; day: string }): Promise<TaskOccurrence>
   /** Marks or unmarks an account task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
+  /**
+   * Task changes of the signed-in or lapsed account that Focus has not accepted yet. Sign-out
+   * leaves them on this device until the next sign-in to that account; 0 for a guest.
+   */
+  readUnsentTaskChanges(): Promise<number>
   getAccount(): Promise<Account | null>
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>

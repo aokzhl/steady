@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
+import { signOutWarning } from '@steady/task-sync/delivery-note'
 import type { Credentials } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -11,6 +12,8 @@ import { currentAccount } from '../model/current-account'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
+  // Sign-out waits for a confirmation while task changes of the account are not sent.
+  const [unsentWarning, setUnsentWarning] = useState<string | null>(null)
   const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
   const lapsed =
     currentAccount.state.kind === 'signInRequired' ? currentAccount.state.account : null
@@ -41,22 +44,38 @@ export const AccountMenu = observer(function AccountMenu() {
     gcTime: 0,
     onSuccess: () => changeOpen(false),
   })
+  // Before signing out, the count of unsent task changes decides whether to warn first.
+  const checkUnsent = useMutation({
+    mutationFn: () => currentAccount.unsentTaskChanges(),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onSuccess(unsent) {
+      const email = 'account' in state ? (state.account?.email ?? null) : null
+      const warning = signOutWarning(unsent, email)
+      if (warning) setUnsentWarning(warning)
+      else logout.mutate()
+    },
+  })
+  const leaving = logout.isPending || checkUnsent.isPending
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
     if (next && (state.kind === 'signedIn' || state.kind === 'signInRequired')) {
       void currentAccount.refresh()
     } else if (!next) {
+      setUnsentWarning(null)
       form.reset()
       login.reset()
       logout.reset()
+      checkUnsent.reset()
     }
   }
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!login.isPending && !logout.isPending) changeOpen(next)
+        if (!login.isPending && !leaving) changeOpen(next)
       }}
     >
       <DialogTrigger asChild>
@@ -66,9 +85,22 @@ export const AccountMenu = observer(function AccountMenu() {
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="text-heading font-semibold">
-          {showAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
+          {unsentWarning ? 'Выйти из аккаунта?' : showAccount ? 'Аккаунт Steady' : 'Вход в Steady'}
         </DialogTitle>
-        {showAccount ? (
+        {unsentWarning ? (
+          <>
+            <p>{unsentWarning}</p>
+            <Button variant="outline" disabled={leaving} onClick={() => logout.mutate()}>
+              Выйти
+            </Button>
+            {logout.isError && (
+              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
+            )}
+            <Button disabled={leaving} onClick={() => setUnsentWarning(null)}>
+              Отмена
+            </Button>
+          </>
+        ) : showAccount ? (
           <>
             {state.account && <p>{state.account.email}</p>}
             {state.kind === 'unavailable' && (
@@ -81,7 +113,7 @@ export const AccountMenu = observer(function AccountMenu() {
                 <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
               </>
             )}
-            <Button variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
+            <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
               Выйти
             </Button>
             {logout.isError && (
@@ -125,8 +157,8 @@ export const AccountMenu = observer(function AccountMenu() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={logout.isPending || login.isPending}
-                onClick={() => logout.mutate()}
+                disabled={leaving || login.isPending}
+                onClick={() => checkUnsent.mutate()}
               >
                 Выйти
               </Button>

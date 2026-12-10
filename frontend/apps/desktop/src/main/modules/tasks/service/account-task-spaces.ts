@@ -77,6 +77,14 @@ export function createAccountTaskSpaces({
     setCompleted(owner: string, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
     },
+    /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
+    unsentChanges(owner: string) {
+      return open(owner).unsentChanges()
+    },
+    /** Closes the open space unless it belongs to `owner`, as after signing in to another account. */
+    async keepOnly(owner: string) {
+      if (current && current.owner !== owner) await close()
+    },
     unwatch(id: string) {
       watches.get(id)?.()
       watches.delete(id)
