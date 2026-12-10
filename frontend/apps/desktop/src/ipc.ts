@@ -1,6 +1,8 @@
 import type { Account, Credentials } from '@steady/native-session'
+import type { TaskOccurrence } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
+export type { TaskOccurrence } from '@steady/task-sync'
 
 export const readinessChannel = 'service:readiness'
 
@@ -11,6 +13,9 @@ export const updateDemoTaskChannel = 'demoTask:update'
 export const signInChannel = 'account:signIn'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
+export const watchDayTasksChannel = 'dayTasks:watch'
+export const unwatchDayTasksChannel = 'dayTasks:unwatch'
+export const dayTasksChangedChannel = 'dayTasks:changed'
 
 export type ServiceId = 'sso' | 'focus'
 export type ServiceStatus = 'ready' | 'unavailable'
@@ -26,6 +31,12 @@ export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
   readDemoTask(scope: string): Promise<DemoTask>
   updateDemoTask(scope: string, patch: Partial<DemoTask>): Promise<DemoTask>
+  /** `null` reports that the account tasks cannot be read; returns the unsubscribe function. */
+  watchDayTasks(
+    scope: string,
+    day: string,
+    listener: (tasks: TaskOccurrence[] | null) => void,
+  ): () => void
   getAccount(): Promise<Account | null>
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>

@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch'
 
-import { identity, tokenPair } from './session-schemas'
+import { identity, syncToken, tokenPair } from './session-schemas'
 import type { SessionApi } from '@steady/native-session'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
@@ -29,7 +29,7 @@ function httpsBase(value: string) {
   return url.href.replace(/\/$/, '')
 }
 
-export function createSessionApi(origins: { sso: string; focus: string }): SessionApi {
+export function createSessionApi(origins: { sso: string; focus: string }) {
   // Readiness can use local HTTP servers. Only credentialed requests require HTTPS.
   const sso = () =>
     createClient<SsoPaths>({
@@ -37,7 +37,7 @@ export function createSessionApi(origins: { sso: string; focus: string }): Sessi
       fetch: fetchService,
       redirect: 'error',
     })
-  return {
+  const session: SessionApi = {
     async account(accessToken) {
       const focus = createClient<FocusPaths>({
         baseUrl: httpsBase(origins.focus),
@@ -76,6 +76,18 @@ export function createSessionApi(origins: { sso: string; focus: string }): Sessi
         signal: AbortSignal.timeout(10000),
       })
       if (response.status !== 204) throw new Error('Не удалось подтвердить выход в sso.')
+    },
+  }
+  return {
+    ...session,
+    async syncToken(accessToken: string) {
+      const { data, response } = await sso().POST('/sync-tokens', {
+        headers: { Authorization: 'Bearer ' + accessToken },
+        signal: AbortSignal.timeout(10000),
+      })
+      if (response.status === 401) return null
+      checkService(response)
+      return syncToken.parse(data)
     },
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useDemoTask } from '../model/demo-task'
+import { AccountDayTasks } from './account-day-tasks'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -62,13 +63,13 @@ function TimeInspector({
   )
 }
 
-type TodayTasksProps = { scope: string | null; accountMenu: ReactNode }
+type TodayTasksProps = { scope: string | null; accountTasks: boolean; accountMenu: ReactNode }
 
 export function TodayTasks(props: TodayTasksProps) {
   return <ScopedTaskList key={props.scope} {...props} />
 }
 
-function ScopedTaskList({ scope, accountMenu }: TodayTasksProps) {
+function ScopedTaskList({ scope, accountTasks, accountMenu }: TodayTasksProps) {
   const { task, error, update } = useDemoTask(scope)
   const saveError = error === 'write' && (
     <p role="alert">Не удалось сохранить задачу. Повторите попытку.</p>
@@ -146,6 +147,7 @@ function ScopedTaskList({ scope, accountMenu }: TodayTasksProps) {
             </div>
           </section>
         )}
+        {accountTasks && scope && <AccountDayTasks scope={scope} />}
       </main>
       {inspecting && task && (
         <TimeInspector

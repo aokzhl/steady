@@ -1,0 +1,22 @@
+{
+  "name": "@steady/task-sync",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@powersync/common": "2.5.1",
+    "@powersync/node": "1.4.0",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@powersync/common": "2.5.1"
+  }
+}

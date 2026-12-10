@@ -2,6 +2,8 @@ name: steady-dev
 services:
   postgres:
     image: postgres:17.12-bookworm
+    # PowerSync reads Focus changes through logical replication.
+    command: ["postgres", "-c", "wal_level=logical"]
     environment:
       POSTGRES_PASSWORD: steady-local-postgres
     volumes:
@@ -71,6 +73,29 @@ services:
       - ../backend/services/focus/src:/app/src:ro
       - ../backend/services/focus/migrations:/app/migrations:ro
     healthcheck: *api-healthcheck
+
+  powersync:
+    image: journeyapps/powersync-service:1.29.1
+    command: ["start", "-r", "unified"]
+    depends_on:
+      sso:
+        condition: service_healthy
+      focus:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      PS_FOCUS_DATABASE_URL: postgresql://powersync:steady-local-powersync@postgres:5432/focus
+      PS_STORAGE_DATABASE_URL: postgresql://powersync:steady-local-powersync@postgres:5432/powersync_storage
+      PS_SSO_JWKS_URL: http://sso:8000/.well-known/jwks.json
+    ports:
+      - "127.0.0.1:${STEADY_SYNC_PORT:-8003}:8080"
+    volumes:
+      - ./powersync/service.yaml:/config/service.yaml:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/probes/readiness').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
 
 volumes:
   postgres-data:

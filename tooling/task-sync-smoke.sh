@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Replicate Focus tasks to two accounts through a real PowerSync Service.
+# Needs Docker and `mise run setup`. `--desktop` also drives the packaged Steady.app;
+# any other arguments run as a command against the stand.
+root=$(pwd)
+image=journeyapps/powersync-service:1.29.1
+umask 077
+scratch=$(mktemp -d)
+id=$(uuidgen | tr '[:upper:]' '[:lower:]')
+network="steady-sync-$id"
+postgres="steady-sync-pg-$id"
+powersync="steady-sync-ps-$id"
+pids=()
+cleanup() {
+  for pid in "${pids[@]:-}"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  done
+  if [[ ${STEADY_KEEP_LOGS:-0} == 1 ]]; then
+    docker logs "$powersync" >"$scratch/powersync.log" 2>&1 || true
+    echo "Logs kept in $scratch" >&2
+  fi
+  docker rm -f "$powersync" "$postgres" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  [[ ${STEADY_KEEP_LOGS:-0} == 1 ]] || rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+docker network create "$network" >/dev/null
+export POSTGRES_PASSWORD
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+docker run -d --rm --name "$postgres" --network "$network" --network-alias postgres \
+  -e POSTGRES_PASSWORD -p 127.0.0.1::5432 \
+  -v "$root/infra/postgres/01-sso.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
+  -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/02.sql:ro" \
+  postgres:17.12-bookworm -c wal_level=logical >/dev/null
+for ((i=0; i<60; i++)); do
+  # The init scripts restart the server once; wait for the last provisioned role.
+  if docker exec "$postgres" psql -U postgres -tAc "select 1 from pg_roles where rolname='powersync'" 2>/dev/null | grep -q 1 \
+     && docker exec "$postgres" pg_isready -h 127.0.0.1 >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+sleep 2
+pg=$(docker port "$postgres" 5432/tcp)
+export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@$pg/sso"
+export FOCUS_DATABASE_URL="postgresql+psycopg://focus:steady-local-focus@$pg/focus"
+export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" STEADY_API_CA_FILE="$scratch/tls.pem"
+export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
+export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso
+# PowerSync reaches the host sso through Docker Desktop's host alias.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Steady test' \
+  -addext 'subjectAltName=IP:127.0.0.1,DNS:host.docker.internal' \
+  -keyout "$scratch/tls.key" -out "$SSL_CERT_FILE" 2>/dev/null
+openssl genrsa -out "$SSO_SIGNING_KEY_FILE" 2048 2>/dev/null
+
+start_service() {
+  local name=$1 dir="$root/backend/services/$1" addr
+  (cd "$dir" && .venv/bin/alembic upgrade head)
+  (cd "$dir" && exec .venv/bin/uvicorn "$name.app:create_app" --factory --app-dir src \
+     --host 127.0.0.1 --port 0 --ssl-keyfile "$scratch/tls.key" --ssl-certfile "$SSL_CERT_FILE") \
+     >"$scratch/$name.log" 2>&1 &
+  pids+=("$!")
+  for ((i=0; i<100; i++)); do
+    addr=$(sed -nE 's|.*Uvicorn running on (https://127\.0\.0\.1:[0-9]+).*|\1|p' "$scratch/$name.log")
+    if [[ -n "$addr" ]] && curl --silent --fail --cacert "$SSL_CERT_FILE" "$addr/health/ready" >/dev/null; then
+      service_url=$addr
+      return
+    fi
+    sleep 0.1
+  done
+  cat "$scratch/$name.log" >&2
+  return 1
+}
+
+start_service sso
+export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
+start_service focus
+export STEADY_FOCUS_ORIGIN="$service_url"
+
+docker run -d --name "$powersync" --network "$network" -p 127.0.0.1::8080 \
+  -v "$root/infra/powersync/service.yaml:/config/service.yaml:ro" \
+  -v "$SSL_CERT_FILE:/config/ca.pem:ro" \
+  -e POWERSYNC_CONFIG_PATH=/config/service.yaml \
+  -e PS_FOCUS_DATABASE_URL=postgresql://powersync:steady-local-powersync@postgres:5432/focus \
+  -e PS_STORAGE_DATABASE_URL=postgresql://powersync:steady-local-powersync@postgres:5432/powersync_storage \
+  -e PS_SSO_JWKS_URL="${STEADY_SSO_ORIGIN/127.0.0.1/host.docker.internal}/.well-known/jwks.json" \
+  -e NODE_EXTRA_CA_CERTS=/config/ca.pem \
+  "$image" start -r unified >/dev/null
+sync_port=$(docker port "$powersync" 8080/tcp | cut -d: -f2)
+# Clients send the sync token only over HTTPS, like every other credentialed request.
+node "$root/tooling/tls-tunnel.mjs" "$scratch/tls.key" "$SSL_CERT_FILE" "$sync_port" >"$scratch/tunnel.log" 2>&1 &
+pids+=("$!")
+for ((i=0; i<120; i++)); do
+  STEADY_SYNC_ORIGIN=$(head -n1 "$scratch/tunnel.log")
+  if [[ -n "$STEADY_SYNC_ORIGIN" ]] && curl --silent --fail --cacert "$SSL_CERT_FILE" "$STEADY_SYNC_ORIGIN/probes/readiness" >/dev/null; then break; fi
+  sleep 0.5
+done
+export STEADY_SYNC_ORIGIN
+curl --silent --fail --cacert "$SSL_CERT_FILE" "$STEADY_SYNC_ORIGIN/probes/readiness" >/dev/null || { docker logs "$powersync" >&2; exit 1; }
+
+create_account() (
+  cd "$root/backend/services/sso"
+  PYTHONPATH=src .venv/bin/python -m sso.accounts --password-stdin "$1" <<<"$2"
+)
+export STEADY_TEST_EMAIL=sync-a@example.test STEADY_TEST_EMAIL_B=sync-b@example.test
+export STEADY_TEST_PASSWORD STEADY_TEST_PASSWORD_B STEADY_TEST_ACCOUNT_ID STEADY_TEST_ACCOUNT_ID_B
+STEADY_TEST_PASSWORD=$(openssl rand -hex 24)
+STEADY_TEST_PASSWORD_B=$(openssl rand -hex 24)
+STEADY_TEST_ACCOUNT_ID=$(create_account "$STEADY_TEST_EMAIL" "$STEADY_TEST_PASSWORD")
+STEADY_TEST_ACCOUNT_ID_B=$(create_account "$STEADY_TEST_EMAIL_B" "$STEADY_TEST_PASSWORD_B")
+export STEADY_POSTGRES_CONTAINER="$postgres"
+
+if [[ $# -gt 0 && $1 != --desktop ]]; then
+  "$@"
+  exit
+fi
+(cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts)
+if [[ ${1:-} == --desktop ]]; then
+  (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs)
+fi

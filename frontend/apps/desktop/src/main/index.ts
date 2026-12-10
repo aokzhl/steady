@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 
 import { createDesktopSession } from './modules/account'
-import { createDemoTaskStore } from './modules/tasks'
+import { createAccountTaskSpaces, createDemoTaskStore } from './modules/tasks'
 import { z } from 'zod'
 import {
   currentAccountChannel,
@@ -17,6 +17,9 @@ import {
   signOutChannel,
   flushRevocationsChannel,
   readinessChannel,
+  watchDayTasksChannel,
+  unwatchDayTasksChannel,
+  dayTasksChangedChannel,
 } from '../ipc'
 import { readServiceReadiness } from './modules/service-health'
 
@@ -24,6 +27,7 @@ const origins = {
   sso: process.env.STEADY_SSO_ORIGIN ?? 'http://127.0.0.1:8001',
   focus: process.env.STEADY_FOCUS_ORIGIN ?? 'http://127.0.0.1:8002',
 }
+const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? 'http://127.0.0.1:8003'
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
@@ -89,7 +93,15 @@ function startApplication() {
     setDefaultCACertificates([...getCACertificates('default'), readFileSync(caFile, 'utf8')])
   const account = createDesktopSession(origins)
   const tasks = createDemoTaskStore(join(app.getPath('userData'), 'demo-task.sqlite'))
-  app.once('will-quit', () => tasks.close())
+  const spaces = createAccountTaskSpaces({
+    directory: join(app.getPath('userData'), 'accounts'),
+    endpoint: syncOrigin,
+    issueSyncToken: account.issueSyncToken,
+  })
+  app.once('will-quit', () => {
+    tasks.close()
+    void spaces.close()
+  })
   let retry: NodeJS.Timeout | undefined
   function flushRevocations() {
     clearTimeout(retry)
@@ -122,6 +134,21 @@ function startApplication() {
     assertTrustedSender(event)
     return tasks.update(account.taskOwner(scope), patch)
   })
+  const watchRequest = z.tuple([z.iso.date(), z.uuid()])
+  ipcMain.handle(watchDayTasksChannel, (event, scope: unknown, day: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    if (owner === 'guest') throw new Error('У гостя нет задач аккаунта.')
+    const [date, watch] = watchRequest.parse([day, id])
+    const sender = event.sender
+    spaces.watchDay(owner, date, watch, (list) => {
+      if (!sender.isDestroyed()) sender.send(dayTasksChangedChannel, watch, list)
+    })
+  })
+  ipcMain.handle(unwatchDayTasksChannel, (event, id: unknown) => {
+    assertTrustedSender(event)
+    if (typeof id === 'string') spaces.unwatch(id)
+  })
   ipcMain.handle(signInChannel, (event, input: unknown) => {
     assertTrustedSender(event)
     const parsed = credentials.safeParse(input)
@@ -130,6 +157,7 @@ function startApplication() {
   })
   ipcMain.handle(signOutChannel, async (event) => {
     assertTrustedSender(event)
+    await spaces.close()
     await account.signOut()
     void flushRevocations()
   })

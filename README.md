@@ -32,6 +32,7 @@ mise run web:dev
 | --- | --- | --- | --- |
 | sso | `http://127.0.0.1:8001/health/ready` | `STEADY_SSO_PORT` | `STEADY_SSO_ORIGIN` |
 | Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` | `STEADY_FOCUS_ORIGIN` |
+| PowerSync | `http://127.0.0.1:8003/probes/readiness` | `STEADY_SYNC_PORT` | — |
 
 При смене порта Compose задайте соответствующий адрес Vite без пути `/health/ready`. Оба порта опубликованы на loopback.
 
@@ -93,7 +94,7 @@ GitHub Actions на macOS запускает приложение из упак�
 | --- | --- |
 | sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше) |
 | Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
-| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus` |
+| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync` |
 
 При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
@@ -114,6 +115,20 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 ```
 
 Команда запросит пароль и выведет идентификатор аккаунта. Для проверки соберите приложение, задайте `STEADY_TEST_EMAIL`, `STEADY_TEST_PASSWORD` и `STEADY_TEST_ACCOUNT_ID` для этого аккаунта и запустите `mise run desktop:auth-smoke`. Проверка использует временный профиль, пробует неверный пароль, входит с верным и сверяет ответ Focus после полного перезапуска.
+
+### Задачи аккаунта через PowerSync
+
+Focus публикует таблицы задач для логической репликации, PowerSync Service раздаёт каждому аккаунту только его строки. Клиент получает от sso отдельный токен синхронизации (`POST /sync-tokens` с access-токеном Focus) и передаёт его PowerSync. Focus этот токен не принимает. Steady.app хранит локальную копию каждого аккаунта в `accounts/<id>/tasks.sqlite` профиля и показывает её в «Сегодня», в том числе без сети.
+
+`mise run backend:dev` поднимает PowerSync вместе с API. Для PowerSync сервер PostgreSQL запускается с `wal_level=logical`; после обновления ветки пересоздайте контейнер `postgres` командой `mise run backend:dev`. Конфигурация сервиса находится в `infra/powersync/service.yaml`. Приложение отправляет токен синхронизации только по HTTPS, поэтому для входа задайте `STEADY_SYNC_ORIGIN` с HTTPS-адресом PowerSync.
+
+Изолированные проверки с Docker:
+
+```sh
+mise run sync:smoke            # репликация двух аккаунтов через Node SDK
+mise run desktop:package
+mise run desktop:sync-smoke    # то же и упакованный Steady.app: живое обновление, изоляция, офлайн
+```
 
 ## React Native на iOS и Android
 

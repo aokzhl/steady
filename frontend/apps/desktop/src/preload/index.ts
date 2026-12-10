@@ -9,6 +9,10 @@ import {
   signOutChannel,
   flushRevocationsChannel,
   readinessChannel,
+  watchDayTasksChannel,
+  unwatchDayTasksChannel,
+  dayTasksChangedChannel,
+  type TaskOccurrence,
   type DesktopApi,
 } from '../ipc'
 
@@ -17,6 +21,19 @@ const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   readDemoTask: (scope) => ipcRenderer.invoke(readDemoTaskChannel, scope),
   updateDemoTask: (scope, patch) => ipcRenderer.invoke(updateDemoTaskChannel, scope, patch),
+  watchDayTasks(scope, day, listener) {
+    // The renderer names the watch so no change can arrive before its id is known.
+    const id = crypto.randomUUID()
+    const changed = (_event: unknown, watch: unknown, tasks: TaskOccurrence[] | null) => {
+      if (watch === id) listener(tasks)
+    }
+    ipcRenderer.on(dayTasksChangedChannel, changed)
+    ipcRenderer.invoke(watchDayTasksChannel, scope, day, id).catch(() => listener(null))
+    return () => {
+      ipcRenderer.removeListener(dayTasksChangedChannel, changed)
+      ipcRenderer.invoke(unwatchDayTasksChannel, id).catch(() => {})
+    }
+  },
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),

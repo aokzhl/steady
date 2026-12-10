@@ -18,6 +18,12 @@ class CurrentAccount {
     makeObservable(this, { state: observableRef })
   }
 
+  /** A confirmed account keeps its tasks, also offline from the local copy. */
+  get hasAccountTasks() {
+    const { state } = this
+    return state.kind === 'signedIn' || (state.kind === 'unavailable' && state.account !== null)
+  }
+
   private setState(state: AccountState) {
     runInAction(() => {
       this.state = state

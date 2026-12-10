@@ -412,3 +412,38 @@ test('a failed vault write never sends the unsaved replacement to Focus', async 
   assert.deepEqual(checked, ['access-1', 'access-1'])
   assert.equal((await storage.read()).tokens, null)
 })
+
+test('an authorized call renews an expired pair once and is dropped after sign-out', async () => {
+  const vault = memoryVault(original)
+  const renewed = { access_token: 'access-2', refresh_token: 'refresh-2' }
+  const refreshes: string[] = []
+  const session = createNativeSession({
+    vault,
+    api: {
+      ...api,
+      async refresh(token) {
+        refreshes.push(token)
+        return renewed
+      },
+    },
+  })
+  const issued: string[] = []
+  const syncToken = (access: string) => {
+    issued.push(access)
+    return Promise.resolve(access === renewed.access_token ? 'sync-for-' + access : null)
+  }
+  assert.deepEqual(
+    await Promise.all([session.authorized(syncToken), session.authorized(syncToken)]),
+    ['sync-for-access-2', 'sync-for-access-2'],
+  )
+  assert.deepEqual(refreshes, ['refresh-1'])
+  assert.deepEqual(await vault.read(), { tokens: renewed, pendingRevocations: [] })
+
+  const late = Promise.withResolvers<string>()
+  const pending = session.authorized(() => late.promise)
+  await session.signOut()
+  late.resolve('sync-for-signed-out')
+  assert.equal(await pending, null)
+  assert.equal(await session.authorized(syncToken), null)
+  assert.deepEqual(issued, ['access-1', 'access-1', 'access-2', 'access-2'])
+})

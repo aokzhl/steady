@@ -19,7 +19,10 @@
   "devDependencies": {
     "@o-feod/oxlint-structure-plugin": "0.1.7",
     "@playwright/test": "1.65.2",
+    "@powersync/common": "2.5.1",
+    "@powersync/node": "1.4.0",
     "@steady/native-session": "workspace:*",
+    "@steady/task-sync": "workspace:*",
     "@steady/ui-dom": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.7",

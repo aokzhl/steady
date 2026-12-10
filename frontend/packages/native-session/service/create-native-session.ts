@@ -90,20 +90,28 @@ export function createNativeSession({ vault, api }: { vault: SessionVault; api: 
     return pending
   }
 
-  async function getAccount() {
+  // A request answers null for a rejected access token; one renewal is shared by parallel calls.
+  async function authorized<T>(
+    request: (accessToken: string) => Promise<T | null>,
+    confirm: (retried: T | null) => T | null = (retried) => retried,
+  ) {
     const { tokens, owner } = await withVault((state) => ({
       tokens: state.tokens,
       owner: generation,
     }))
     retryRevocations()
     if (!tokens) return null
-    const account = await api.account(tokens.access_token)
+    const result = await request(tokens.access_token)
     if (!(await withVault(() => owner === generation))) return null
-    if (account) return account
+    if (result !== null) return result
     const replacement = await renew(tokens)
     if (!replacement || generation !== owner) return null
-    const result = await api.account(replacement.access_token)
-    return withVault(() => (owner === generation ? confirmedAccount(result) : null))
+    const retried = await request(replacement.access_token)
+    return withVault(() => (owner === generation ? confirm(retried) : null))
+  }
+
+  function getAccount() {
+    return authorized(api.account, confirmedAccount)
   }
 
   async function signIn(credentials: Credentials) {
@@ -127,5 +135,5 @@ export function createNativeSession({ vault, api }: { vault: SessionVault; api: 
     return attempt === signInAttempt ? confirmedAccount(account) : null
   }
 
-  return { getAccount, signIn, signOut, flushRevocations }
+  return { getAccount, authorized, signIn, signOut, flushRevocations }
 }

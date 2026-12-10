@@ -1,0 +1,37 @@
+# PowerSync Service for Steady. Values come from PS_* environment variables.
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_FOCUS_DATABASE_URL
+      sslmode: disable
+
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_DATABASE_URL
+  sslmode: disable
+
+port: 8080
+
+client_auth:
+  # sso signs sync tokens with the same keys it publishes for Focus.
+  jwks_uri: !env PS_SSO_JWKS_URL
+  audience: [steady-sync]
+
+sync_config:
+  content: |
+    config:
+      edition: 3
+    streams:
+      account_tasks:
+        auto_subscribe: true
+        queries:
+          - SELECT id, owner_id, title FROM tasks WHERE owner_id = auth.user_id()
+          - SELECT id, task_id, owner_id, scheduled_on, completed FROM task_occurrences WHERE owner_id = auth.user_id()
+
+telemetry:
+  disable_telemetry_sharing: true
+
+system:
+  logging:
+    level: info
+    format: text

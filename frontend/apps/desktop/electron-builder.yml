@@ -5,6 +5,13 @@ directories:
 files:
   - out/**
   - package.json
+asarUnpack:
+  - out/main/**
+extraResources:
+  - from: node_modules/@powersync/node/lib
+    to: powersync
+    filter:
+      - libpowersync_*.macos.dylib
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false

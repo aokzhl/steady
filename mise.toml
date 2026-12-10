@@ -110,6 +110,14 @@ description = "Проверить готовность sso и Focus из соб�
 dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
+[tasks."sync:smoke"]
+description = "Проверить репликацию задач аккаунтов через PowerSync с PostgreSQL"
+run = "bash tooling/task-sync-smoke.sh"
+
+[tasks."desktop:sync-smoke"]
+description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
+run = "bash tooling/task-sync-smoke.sh --desktop"
+
 [tasks."auth:smoke"]
 description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
 run = "bash tooling/desktop-auth-smoke.sh --api-only"
@@ -156,9 +164,14 @@ description = "Проверить общий жизненный цикл нат�
 dir = "frontend/packages/native-session"
 run = ["pnpm check:api", "pnpm test"]
 
+[tasks."task-sync:check"]
+description = "Проверить общий пакет синхронизации задач"
+dir = "frontend/packages/task-sync"
+run = ["pnpm typecheck", "pnpm test"]
+
 [tasks.check]
 description = "Проверить код приложений и API"
-depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "native-session:check", "ci:check", "contracts:check"]
+depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "native-session:check", "task-sync:check", "ci:check", "contracts:check"]
 
 [tasks.verify]
 description = "Запустить все проверки PR с Docker и Playwright"

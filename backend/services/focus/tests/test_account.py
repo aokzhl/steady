@@ -86,6 +86,27 @@ def test_focus_accepts_only_valid_access_tokens(service, keys):
         assert client.get("/account", headers=authorization).status_code == 401
 
 
+def test_focus_rejects_a_powersync_token_of_the_same_account(service, keys):
+    client, _ = service
+    account_id = str(uuid4())
+    assert client.get("/account", headers=headers(keys[0], sub=account_id)).is_success
+    # sso issues PowerSync tokens with the same subject and key, but its own audience.
+    sync = jwt.encode(
+        {
+            "sub": account_id,
+            "iss": ISSUER,
+            "aud": "steady-sync",
+            "exp": int(time()) + 600,
+            "iat": int(time()),
+        },
+        keys[0],
+        algorithm="RS256",
+        headers={"kid": "first", "typ": "JWT"},
+    )
+    response = client.get("/account", headers={"Authorization": f"Bearer {sync}"})
+    assert response.status_code == 401
+
+
 def test_focus_rollover_and_cached_key_during_outage(service, keys, monkeypatch):
     client, endpoint = service
     assert client.get("/account", headers=headers(keys[0])).status_code == 200
