@@ -13,6 +13,7 @@
   "devDependencies": {
     "@powersync/common": "2.5.1",
     "@powersync/node": "1.4.0",
+    "@steady/native-session": "workspace:*",
     "@types/node": "24.19.4",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
