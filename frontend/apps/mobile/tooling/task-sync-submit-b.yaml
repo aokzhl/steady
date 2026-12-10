@@ -9,15 +9,15 @@ appId: app.steady.mobile
 - inputText: ${PASSWORD_B}
 - tapOn:
     id: submit-sign-in
-- extendedWaitUntil:
-    visible: Изменения задач ещё не отправлены.*
-    timeout: 10000
-- assertVisible: Войти в другой аккаунт\?
-# iOS may offer to save the password once the form gives way to the warning.
+# iOS may offer to save the password once the form gives way to the warning, covering it.
 - extendedWaitUntil:
     visible: Not Now|Не сейчас
-    timeout: 5000
+    timeout: 10000
     optional: true
 - tapOn:
     text: Not Now|Не сейчас
     optional: true
+- extendedWaitUntil:
+    visible: Изменения задач ещё не отправлены.*
+    timeout: 10000
+- assertVisible: Войти в другой аккаунт\?
