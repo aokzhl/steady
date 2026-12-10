@@ -11,7 +11,7 @@ Steady объединяет задачи, календарь, фокус и от
 | Аккаунт и вход, задачи и фокус | `backend/services/sso/`, `backend/services/focus/` |
 | Изменение API сразу в сервисе и клиенте | Корень репозитория. Экспортированные схемы OpenAPI размещаются в `contracts/`. |
 
-Чтобы восстановить скиллы из `skills-lock.json`, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из корня репозитория.
+Чтобы восстановить скиллы из `skills-lock.json`, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из корня репозитория. Скиллы устанавливаются в `.agents/skills/`. Claude Code читает их через симлинк `.claude/skills` → `../.agents/skills`, поэтому отдельно ставить их для Claude Code не нужно.
 
 ## Локальный запуск sso, Focus и веб-клиента
 
