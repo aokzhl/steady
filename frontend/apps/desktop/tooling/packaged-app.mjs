@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { chromium, expect } from '@playwright/test'
@@ -10,7 +11,32 @@ const executablePath = resolve(
   'Contents/MacOS/Steady',
 )
 
+// The code the packaged app is built from: its own sources and the workspace packages.
+const sources = [
+  resolve(import.meta.dirname, '../src'),
+  resolve(import.meta.dirname, '../../../packages'),
+]
+
+function lastChange(dir) {
+  let last = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+    const path = join(dir, entry.name)
+    last = Math.max(last, entry.isDirectory() ? lastChange(path) : statSync(path).mtimeMs)
+  }
+  return last
+}
+
+// A bundle packaged before the last change checks old code, such as a window that comes to
+// the front, so the check stops before it launches.
+function assertFreshBundle() {
+  const packagedAt = statSync(resolve(executablePath, '../../Resources/app.asar')).mtimeMs
+  if (sources.some((dir) => lastChange(dir) > packagedAt))
+    throw new Error('Steady.app is older than its sources: run mise run desktop:package')
+}
+
 export async function openPackagedApp(scratch, env) {
+  assertFreshBundle()
   const electronApp = spawn(
     executablePath,
     [
