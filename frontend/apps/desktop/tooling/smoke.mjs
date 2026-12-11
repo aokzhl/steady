@@ -31,28 +31,23 @@ async function localReadinessFixture(ready) {
   }
 }
 
-const useFixtures = process.argv.includes('--fixture')
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
 const fixtures = []
 let app
 
 try {
-  const env = { ...process.env }
-  if (useFixtures) {
-    const sso = await localReadinessFixture(true)
-    fixtures.push(sso)
-    const focus = await localReadinessFixture(false)
-    fixtures.push(focus)
-    env.STEADY_SSO_ORIGIN = sso.origin
-    env.STEADY_FOCUS_ORIGIN = focus.origin
-  }
-
-  app = await openPackagedApp(scratch, env)
+  const sso = await localReadinessFixture(true)
+  fixtures.push(sso)
+  const focus = await localReadinessFixture(false)
+  fixtures.push(focus)
+  app = await openPackagedApp(scratch, {
+    ...process.env,
+    STEADY_SSO_ORIGIN: sso.origin,
+    STEADY_FOCUS_ORIGIN: focus.origin,
+  })
   const { window } = app
   await expect(window.getByRole('status', { name: 'Состояние sso' })).toHaveText('Доступен')
-  await expect(window.getByRole('status', { name: 'Состояние Focus' })).toHaveText(
-    useFixtures ? 'Недоступен' : 'Доступен',
-  )
+  await expect(window.getByRole('status', { name: 'Состояние Focus' })).toHaveText('Недоступен')
   expect(await window.evaluate(() => typeof window.require)).toBe('undefined')
   await window.getByRole('link', { name: 'Сегодня' }).press('Enter')
   const title = window.getByRole('button', { name: 'Подготовить план на день' })
@@ -100,16 +95,12 @@ try {
   await expect(completed).toBeChecked()
   await title.press('Enter')
   await expect(time).toHaveValue(changedTime)
-  console.log(
-    `Packaged Steady.app verified with ${useFixtures ? 'local HTTP fixtures' : 'the Compose APIs'}.`,
-  )
+  console.log('Packaged Steady.app verified with local HTTP fixtures.')
 } finally {
   await app?.close()
   for (const fixture of fixtures) fixture.close()
   await rm(scratch, { recursive: true, force: true })
 }
 
-if (useFixtures) {
-  const authSmoke = fileURLToPath(new URL('./auth-smoke.mjs', import.meta.url))
-  execFileSync(process.execPath, [authSmoke, '--fixture'], { stdio: 'inherit' })
-}
+const authSmoke = fileURLToPath(new URL('./auth-smoke.mjs', import.meta.url))
+execFileSync(process.execPath, [authSmoke], { stdio: 'inherit' })

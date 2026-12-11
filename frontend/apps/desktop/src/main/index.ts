@@ -9,7 +9,6 @@ import { createDesktopSession } from './modules/account'
 import { createAccountTaskSpaces, createDemoTaskStore } from './modules/tasks'
 import { z } from 'zod'
 import {
-  currentAccountChannel,
   accountContextChannel,
   readDemoTaskChannel,
   updateDemoTaskChannel,
@@ -129,10 +128,6 @@ function startApplication() {
   const credentials = z.object({
     email: z.string().min(1).max(320),
     password: z.string().min(1).max(1024),
-  })
-  ipcMain.handle(currentAccountChannel, (event) => {
-    assertTrustedSender(event)
-    return account.getAccount()
   })
   ipcMain.handle(accountContextChannel, (event) => {
     assertTrustedSender(event)

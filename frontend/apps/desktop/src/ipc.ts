@@ -6,7 +6,6 @@ export type { TaskOccurrence } from '@steady/task-sync'
 
 export const readinessChannel = 'service:readiness'
 
-export const currentAccountChannel = 'account:current'
 export const accountContextChannel = 'account:context'
 export const readDemoTaskChannel = 'demoTask:read'
 export const updateDemoTaskChannel = 'demoTask:update'
@@ -51,7 +50,6 @@ export interface DesktopApi {
    * leaves them on this device until the next sign-in to that account; 0 for a guest.
    */
   readUnsentTaskChanges(): Promise<number>
-  getAccount(): Promise<Account | null>
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>
   flushRevocations(): Promise<void>

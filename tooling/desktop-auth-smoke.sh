@@ -2,15 +2,10 @@
 set -euo pipefail
 
 root=$(pwd)
-desktop="$root/frontend/apps/desktop"
 mode=${1:-}
 if [[ "$mode" == --with-test-accounts && $# -lt 2 ]]; then
   echo 'Usage: desktop-auth-smoke.sh --with-test-accounts command [args...]' >&2
   exit 2
-fi
-if [[ -z "$mode" ]] && [[ -n ${STEADY_TEST_EMAIL:-} || -n ${STEADY_TEST_PASSWORD:-} || -n ${STEADY_TEST_ACCOUNT_ID:-} ]]; then
-  (cd "$desktop" && node tooling/auth-smoke.mjs)
-  exit
 fi
 
 # Isolated service databases and credentials for the packaged app.
@@ -89,6 +84,3 @@ fi
 python3 tooling/session-contract-smoke.py
 PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" -m pytest -q tooling/test_session_expiry.py
 PYTHONPATH="$root/backend/services/focus/src" "$root/backend/services/focus/.venv/bin/python" -m pytest -q tooling/test_access_token_expiry.py
-if [[ "$mode" != --api-only ]]; then
-  (cd "$desktop" && node tooling/auth-smoke.mjs)
-fi

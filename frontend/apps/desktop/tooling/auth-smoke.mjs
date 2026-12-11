@@ -17,9 +17,15 @@ async function openToday(env) {
   return app.window
 }
 
+// The signed-in account, or the kind of the account context otherwise.
+async function readAccount(page) {
+  const context = await page.evaluate(() => window.steady.getAccountContext())
+  return context.kind === 'signedIn' ? context.account : context.kind
+}
+
 async function verifyAccount(page, expected) {
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-  expect(await page.evaluate(() => window.steady.getAccount())).toEqual(expected)
+  expect(await readAccount(page)).toEqual(expected)
   await expect(page.getByRole('dialog').getByText(expected.email, { exact: true })).toBeVisible()
 }
 
@@ -50,10 +56,10 @@ async function verifyConcurrentRefresh(page, account) {
   expect(initial).toBeTruthy()
   expect(fixture.refreshes).toEqual([])
   fixture.expireAccess()
-  const accounts = await page.evaluate(() =>
-    Promise.all([window.steady.getAccount(), window.steady.getAccount()]),
+  const contexts = await page.evaluate(() =>
+    Promise.all([window.steady.getAccountContext(), window.steady.getAccountContext()]),
   )
-  expect(accounts).toEqual([account, account])
+  expect(contexts.map((context) => context.account)).toEqual([account, account])
   expect(fixture.refreshes).toEqual([initial])
 }
 
@@ -80,7 +86,7 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   await next.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect.poll(() => fixture.revoked).toEqual([latestA])
   fixture.expireAccess()
-  expect(await next.evaluate(() => window.steady.getAccount())).toEqual(accountB)
+  expect(await readAccount(next)).toEqual(accountB)
 
   const latestB = fixture.refreshFor(accountB)
   expect(latestB).toBeTruthy()
@@ -113,86 +119,62 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
 }
 
 try {
-  if (process.argv.includes('--fixture')) fixture = await startSessionFixture(scratch)
+  fixture = await startSessionFixture(scratch)
   const {
     STEADY_TEST_EMAIL: email,
     STEADY_TEST_PASSWORD: password,
     STEADY_TEST_ACCOUNT_ID: id,
     ...env
-  } = {
-    ...process.env,
-    ...fixture?.env,
-  }
-  if (!email || !password || !id)
-    throw new Error(
-      'Provide STEADY_TEST_EMAIL, STEADY_TEST_PASSWORD and STEADY_TEST_ACCOUNT_ID for a confirmed test account.',
-    )
+  } = { ...process.env, ...fixture.env }
   testPassword = password
   const accountA = { email, id }
   const page = await openToday(env)
   const completed = page.getByRole('checkbox', { name: 'Отметить выполнение' })
   await completed.press('Space')
   await expect(completed).toBeChecked()
-  if (fixture) {
-    fixture.acceptSignIn(false)
-    await page.getByRole('button', { name: 'Войти' }).click()
-    const form = page.getByRole('dialog')
-    await form.getByLabel('Email').fill(email)
-    await form.getByLabel('Пароль').fill(password)
-    await form.getByRole('button', { name: 'Войти' }).click()
-    await expect(form.getByRole('alert')).toHaveText('Не удалось войти. Повторите попытку.')
-    await expect(form.getByLabel('Email')).toHaveValue(email)
-    await page.keyboard.press('Escape')
-    await expect(completed).toBeChecked()
-    fixture.acceptSignIn(true)
-  }
+  fixture.acceptSignIn(false)
+  await page.getByRole('button', { name: 'Войти' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Email').fill(email)
+  await form.getByLabel('Пароль').fill(password)
+  await form.getByRole('button', { name: 'Войти' }).click()
+  await expect(form.getByRole('alert')).toHaveText('Не удалось войти. Повторите попытку.')
+  await expect(form.getByLabel('Email')).toHaveValue(email)
+  await page.keyboard.press('Escape')
+  await expect(completed).toBeChecked()
+  fixture.acceptSignIn(true)
   await signIn(page, email, { tryWrongPassword: true })
   await expectAccountTasks(page)
   await verifyAccount(page, accountA)
-  if (fixture) {
-    await verifyConcurrentRefresh(page, accountA)
-    await page.getByRole('button', { name: 'Готово' }).click()
-  }
+  await verifyConcurrentRefresh(page, accountA)
+  await page.getByRole('button', { name: 'Готово' }).click()
   await app.close()
   app = undefined
-  fixture?.expireAccess()
-  fixture?.acceptRefresh(false)
+  fixture.expireAccess()
+  fixture.acceptRefresh(false)
 
   const reopened = await openToday(env)
-  if (fixture) {
-    await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-    await expect(reopened.getByRole('alert')).toHaveText('Не удалось проверить аккаунт в Focus.')
-    await expectAccountTasks(reopened)
-    fixture.acceptRefresh(true)
-    await reopened.getByRole('button', { name: 'Повторить' }).click()
-    await expect(reopened.getByRole('alert')).toBeHidden()
-    await reopened.getByRole('button', { name: 'Готово' }).click()
-  }
+  await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+  await expect(reopened.getByRole('alert')).toHaveText('Не удалось проверить аккаунт в Focus.')
+  await expectAccountTasks(reopened)
+  fixture.acceptRefresh(true)
+  await reopened.getByRole('button', { name: 'Повторить' }).click()
+  await expect(reopened.getByRole('alert')).toBeHidden()
+  await reopened.getByRole('button', { name: 'Готово' }).click()
   await verifyAccount(reopened, accountA)
-  const latestA = fixture?.refreshFor(accountA)
-  const scopeA = fixture
-    ? (await reopened.evaluate(() => window.steady.getAccountContext())).scope
-    : null
-  if (fixture) {
-    expect(fixture.refreshes).toHaveLength(2)
-    expect(latestA).toBeTruthy()
-    await expectAccountTasks(reopened)
-  }
+  const latestA = fixture.refreshFor(accountA)
+  const scopeA = (await reopened.evaluate(() => window.steady.getAccountContext())).scope
+  expect(fixture.refreshes).toHaveLength(2)
+  expect(latestA).toBeTruthy()
+  await expectAccountTasks(reopened)
   await reopened.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
-  expect(await reopened.evaluate(() => window.steady.getAccount())).toBeNull()
+  expect(await readAccount(reopened)).toBe('guest')
   await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).toBeChecked()
-  if (fixture) {
-    await verifyDeferredLogout(env, reopened, latestA, scopeA)
-    console.log(
-      'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
-    )
-  } else {
-    await reopened.evaluate(() => window.steady.flushRevocations())
-    console.log(
-      'Packaged Steady.app confirmed the same account with Focus after restart, signed out and restored the guest task.',
-    )
-  }
+  await verifyDeferredLogout(env, reopened, latestA, scopeA)
+  console.log(
+    'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
+  )
 } catch (error) {
   if (app)
     console.error(

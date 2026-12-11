@@ -56,7 +56,7 @@ jobs:
           mkdir "$RUNNER_TEMP/steady-app"
           tar -xzf "$RUNNER_TEMP/Steady-macOS.tar.gz" -C "$RUNNER_TEMP/steady-app"
           STEADY_DESKTOP_BUNDLE="$RUNNER_TEMP/steady-app/Steady.app" \
-            mise exec -- pnpm --dir frontend/apps/desktop smoke --fixture
+            mise exec -- pnpm --dir frontend/apps/desktop smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Steady-macOS

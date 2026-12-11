@@ -69,9 +69,7 @@ mise run backend:dev
 mise run desktop:dev
 ```
 
-Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Команда `mise run desktop:smoke` открывает собранное приложение и проверяет оба API через preload и IPC. Измените `STEADY_SSO_ORIGIN` или `STEADY_FOCUS_ORIGIN`, если локальные API слушают другие порты.
-
-GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
+Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Команда `mise run desktop:smoke` открывает собранное приложение с локальными HTTP-заглушками sso и Focus, как GitHub Actions на macOS, и проверяет «Сегодня», вход, продление и выход через preload и IPC. Сквозную проверку с реальными API выполняет `mise run desktop:sync-smoke`.
 
 ### Контракты входа и продления
 
@@ -98,23 +96,13 @@ GitHub Actions на macOS запускает приложение из упак�
 
 При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
-Для изолированной локальной проверки запустите Docker, затем выполните из корня:
-
-```sh
-mise run setup
-mise run desktop:package
-mise run desktop:auth-smoke
-```
-
-Команда поднимает временный PostgreSQL, запускает оба API с HTTPS и создаёт подтверждённый аккаунт. Упакованный клиент запускается с временным профилем и тестовым Keychain Electron. В обычном запуске Steady использует системную Связку ключей macOS.
-
-Для проверки с уже настроенным HTTPS-окружением примените миграции sso, затем выполните в `backend/services/sso` с настроенным `SSO_DATABASE_URL`:
+Подтверждённый аккаунт создаёт команда в `backend/services/sso` с настроенным `SSO_DATABASE_URL` после миграций sso. Она запросит пароль и выведет идентификатор аккаунта.
 
 ```sh
 PYTHONPATH=src uv run python -m sso.accounts test@example.test
 ```
 
-Команда запросит пароль и выведет идентификатор аккаунта. Для проверки соберите приложение, задайте `STEADY_TEST_EMAIL`, `STEADY_TEST_PASSWORD` и `STEADY_TEST_ACCOUNT_ID` для этого аккаунта и запустите `mise run desktop:auth-smoke`. Проверка использует временный профиль, пробует неверный пароль, входит с верным и сверяет ответ Focus после полного перезапуска.
+Вход в собранном приложении с временным PostgreSQL и обоими API по HTTPS проверяет `mise run desktop:sync-smoke`. Проверки запускают приложение с временным профилем и тестовым Keychain Electron. В обычном запуске Steady использует системную Связку ключей macOS.
 
 ### Задачи аккаунта через PowerSync
 
