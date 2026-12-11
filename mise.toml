@@ -62,25 +62,10 @@ run = [
   "cd backend/services/focus && PYTHONPATH=src uv run --locked python -m focus.export_openapi --check ../../../contracts/focus.openapi.json",
 ]
 
-[tasks."web:dev"]
-description = "Запустить веб-клиент Steady"
-dir = "frontend/apps/web"
-run = "pnpm dev"
-
-[tasks."web:check"]
-description = "Проверить и собрать веб-клиент"
+[tasks."frontend:lint"]
+description = "Проверить линтер, границы модулей и форматирование фронтенда"
 dir = "frontend"
-run = [
-  "pnpm run lint",
-  "pnpm run format:check",
-  "pnpm --filter @steady/web typecheck",
-  "pnpm --filter @steady/web test:coverage",
-  "pnpm --filter @steady/web build",
-]
-
-[tasks."web:smoke"]
-description = "Проверить sso, Focus и изоляцию баз с реальным PostgreSQL"
-run = "bash tooling/web-smoke.sh"
+run = ["pnpm run lint", "pnpm run format:check"]
 
 [tasks."desktop:dev"]
 description = "Запустить Steady в Electron"
@@ -115,7 +100,7 @@ description = "Проверить задачи аккаунта через Power
 run = "bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh"
 
 [tasks."auth:smoke"]
-description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
+description = "Проверить Bearer API с HTTPS и PostgreSQL"
 run = "bash tooling/desktop-auth-smoke.sh --api-only"
 
 [tasks."ci:check"]
@@ -182,12 +167,12 @@ depends = ["sso:typecheck", "focus:typecheck", "frontend:typecheck"]
 
 [tasks.check]
 description = "Проверить код приложений и API"
-depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "native-session:check", "task-sync:check", "ci:check", "contracts:check"]
+depends = ["sso:check", "focus:check", "frontend:lint", "desktop:check", "mobile:check", "native-session:check", "task-sync:check", "ci:check", "contracts:check"]
 
 [tasks.verify]
-description = "Запустить все проверки PR с Docker и Playwright"
+description = "Запустить все проверки PR с Docker"
 depends = ["check", "mobile:bundle"]
-run = ["mise run web:smoke", "mise run auth:smoke", "mise run sync:smoke"]
+run = ["mise run auth:smoke", "mise run sync:smoke"]
 
 [tasks."design:check"]
 description = "Проверить типы и дизайн-токены интерактивного макета"

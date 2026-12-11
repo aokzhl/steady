@@ -1,5 +1,13 @@
--- Runs on fresh volumes and on volumes first initialized by 01-sso.sql.
+-- Creates the service roles and databases. Safe to run again on an existing volume.
 SELECT pg_advisory_lock(hashtext('steady:provision-services'));
+
+SELECT $$CREATE ROLE sso LOGIN PASSWORD 'steady-local-sso'$$
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sso')
+\gexec
+
+SELECT 'CREATE DATABASE sso OWNER sso'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'sso')
+\gexec
 
 SELECT $$CREATE ROLE focus LOGIN PASSWORD 'steady-local-focus'$$
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'focus')

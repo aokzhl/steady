@@ -110,19 +110,3 @@ def test_initial_key_endpoint_outage_is_retryable(monkeypatch, keys):
     monkeypatch.setenv("FOCUS_JWKS_URL", ISSUER + "/.well-known/jwks.json")
     with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
         assert client.get("/account", headers=headers(keys[0])).status_code == 503
-
-
-def test_focus_reads_the_same_account_from_a_web_cookie(service, keys):
-    client, _ = service
-    account_id = str(uuid4())
-    access = headers(keys[0], sub=account_id)["Authorization"].removeprefix("Bearer ")
-    cookie = {"Cookie": "__Host-steady_access=" + access}
-    response = client.get("/account", headers=cookie)
-    assert response.status_code == 200
-    assert response.json()["id"] == account_id
-    assert (
-        client.get(
-            "/account", headers={**cookie, "Authorization": "Basic invalid"}
-        ).status_code
-        == 401
-    )

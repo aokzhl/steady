@@ -6,14 +6,14 @@ Steady объединяет задачи, календарь, фокус и от
 
 | Задача | Каталог |
 | --- | --- |
-| Приложения Electron, React Native и веб | `frontend/apps/desktop/`, `frontend/apps/mobile/`, `frontend/apps/web/` |
+| Приложения Electron и React Native | `frontend/apps/desktop/`, `frontend/apps/mobile/` |
 | Общие клиентские библиотеки и UI | `frontend/packages/` |
 | Аккаунт и вход, задачи и фокус | `backend/services/sso/`, `backend/services/focus/` |
 | Изменение API сразу в сервисе и клиенте | Корень репозитория. Экспортированные схемы OpenAPI размещаются в `contracts/`. |
 
 Чтобы восстановить скиллы из `skills-lock.json`, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из корня репозитория. Скиллы устанавливаются в `.agents/skills/`. Claude Code читает их через симлинк `.claude/skills` → `../.agents/skills`, поэтому отдельно ставить их для Claude Code не нужно.
 
-## Локальный запуск sso, Focus и веб-клиента
+## Локальный запуск sso и Focus
 
 Понадобятся mise и запущенный Docker с Compose v2. Команды запускаются из корня репозитория.
 
@@ -23,22 +23,17 @@ mise install
 mise run setup
 mise run hooks:install
 mise run backend:dev
-mise run web:dev
 ```
 
-Откройте веб-клиент на `http://127.0.0.1:5173`. Vite проксирует проверки готовности к каждому сервису. Статусы обновляются независимо.
+| Сервис | Локальный адрес проверки | Порт Compose |
+| --- | --- | --- |
+| sso | `http://127.0.0.1:8001/health/ready` | `STEADY_SSO_PORT` |
+| Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` |
+| PowerSync | `http://127.0.0.1:8003/probes/readiness` | `STEADY_SYNC_PORT` |
 
-| Сервис | Локальный адрес проверки | Порт Compose | Адрес для Vite |
-| --- | --- | --- | --- |
-| sso | `http://127.0.0.1:8001/health/ready` | `STEADY_SSO_PORT` | `STEADY_SSO_ORIGIN` |
-| Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` | `STEADY_FOCUS_ORIGIN` |
-| PowerSync | `http://127.0.0.1:8003/probes/readiness` | `STEADY_SYNC_PORT` | — |
+Порты опубликованы на loopback.
 
-При смене порта Compose задайте соответствующий адрес Vite без пути `/health/ready`. Оба порта опубликованы на loopback.
-
-Веб-интерфейс использует Tailwind CSS v4 и shadcn/ui. Конфигурация компонентов находится в `frontend/apps/web/components.json`, токены темы — в основном CSS-файле веб-клиента.
-
-Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso и Focus. При первом запуске обновлённого окружения Compose добавляет его базу и роль в существующий том PostgreSQL. Чтобы обновить окружение с одним sso, выполните `mise run setup` и `mise run backend:dev` после обновления ветки. База sso переиспользуется.
+Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso, Focus и PowerSync. При каждом запуске `postgres-setup` создаёт недостающие базы и роли в томе PostgreSQL.
 
 Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы.
 
@@ -47,13 +42,10 @@ Compose использует один экземпляр PostgreSQL и отде�
 `mise run hooks:install` устанавливает Git-хуки через Lefthook. При коммите они проверяют пробелы в индексе, форматирование и линт изменённых файлов фронтенда и Python-сервисов. При `git push` запускается только `mise run typecheck`: проверка типов фронтенда и Python-сервисов за несколько секунд, без тестов и Docker. Тесты, проверку OpenAPI и проверки на стенде выполняет CI в pull request, а `main` принимает изменения только через PR с зелёными `check` и `desktop`. Перед PR всё можно проверить вручную: `mise run check` или `mise run verify`. Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. Форматтеры в хуках работают в режиме проверки.
 
 ```sh
-mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium
 mise run verify
 ```
 
-`verify` повторяет проверки CI: быстрый `check` и сквозные `web:smoke`, `auth:smoke` и `sync:smoke` на изолированных стендах в Docker. Сквозные проверки не входят в `check`, который запускается при каждом `git push`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы обновить схемы sso и Focus. Каждый сервис сохраняет отчёт pytest в своём `coverage.xml`. Отчёт Vitest находится в `frontend/apps/web/coverage/`.
-
-`web:smoke` собирает веб и запускает Playwright с временным Compose-проектом. Сценарий проверяет сохранность существующих данных sso, изоляцию ролей и независимость статусов при недоступности Focus или его базы. При остановке общего PostgreSQL оба статуса меняются на «Недоступен». Chromium в CI устанавливается вместе с системными зависимостями. Если порт 4173 занят, задайте `STEADY_WEB_SMOKE_PORT`.
+`verify` повторяет проверки CI: быстрый `check` и сквозные `auth:smoke` и `sync:smoke` на изолированных стендах в Docker. Стенд `sync:smoke` также проверяет, что роли sso и Focus не подключаются к чужим базам PostgreSQL. Сквозные проверки не входят в `check`, который запускается при каждом `git push`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы обновить схемы sso и Focus. Каждый сервис сохраняет отчёт pytest в своём `coverage.xml`.
 
 ### MCP для локальных проверок
 
@@ -73,16 +65,15 @@ mise run desktop:dev
 
 ### Контракты входа и продления
 
-Пути в таблице указаны относительно адреса сервиса. Веб-клиент обращается к sso и Focus через общий HTTPS-origin и префиксы `/api/sso` и `/api/focus`.
+Пути в таблице указаны относительно адреса сервиса.
 
 | Клиент | Вход по email и паролю | Продление | Защищённое чтение в Focus |
 | --- | --- | --- | --- |
 | Mac, iPhone | `POST /sessions` | `POST /sessions/refresh` с JSON-полем `refresh_token` | `GET /account` с `Authorization: Bearer <JWT>` |
-| Браузер | `POST /web/sessions` | `POST /web/sessions/refresh` с refresh cookie | `GET /account` с access cookie |
 
-Обе нативные операции возвращают пару токенов в JSON. Обе веб-операции возвращают `204` и устанавливают две host-only cookies с `Secure`, `HttpOnly` и `SameSite=Strict`. Для защиты от CSRF sso сверяет заголовок `Origin` обеих веб-операций с `SSO_WEB_ORIGIN` (например, `https://steady.example`). Переменную задают процессу sso. Для refresh cookie задайте `SSO_WEB_SESSION_PATH`, если внешний путь с учётом прокси отличается от `/api/sso/web/sessions`. Общий публичный хост нужен браузеру, чтобы передать access cookie в Focus. Нативные клиенты также поддерживают отдельные поддомены.
+Обе операции возвращают пару токенов в JSON. sso и Focus могут работать на общем домене или на отдельных поддоменах.
 
-Команда `mise run auth:smoke` проверяет оба HTTP-контракта через HTTPS с изолированной базой PostgreSQL, включая ротацию, повторное предъявление и независимость сессий.
+Команда `mise run auth:smoke` проверяет этот HTTP-контракт через HTTPS с изолированной базой PostgreSQL, включая ротацию, повторное предъявление и независимость сессий.
 
 ### Вход из «Сегодня»
 

@@ -17,7 +17,6 @@ from sso.database import open_database
 from sso.sessions import SigningKey
 from sso.sessions import router as session_router
 from sso.sync_tokens import router as sync_tokens_router
-from sso.web_sessions import router as web_sessions_router
 
 
 class ReadyStatus(BaseModel):
@@ -52,7 +51,6 @@ def create_app(database_url: str | None = None) -> FastAPI:
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
     app.include_router(session_router)
-    app.include_router(web_sessions_router)
     app.include_router(sync_tokens_router)
 
     @app.get(
