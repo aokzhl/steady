@@ -45,7 +45,7 @@ Compose использует один экземпляр PostgreSQL и отде�
 mise run verify
 ```
 
-`verify` повторяет проверки CI: быстрый `check` и сквозные `auth:smoke` и `sync:smoke` на изолированных стендах в Docker. Стенд `sync:smoke` также проверяет, что роли sso и Focus не подключаются к чужим базам PostgreSQL. Сквозные проверки не входят в `check`, который запускается при каждом `git push`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы обновить схемы sso и Focus. Каждый сервис сохраняет отчёт pytest в своём `coverage.xml`.
+`verify` повторяет проверки CI: быстрый `check` и сквозные `auth:smoke` и `sync:smoke` на одном изолированном стенде в Docker (`mise run stand:smoke`). Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B. При запуске он проверяет, что роли sso и Focus не подключаются к чужим базам PostgreSQL. Сквозные проверки не входят в `check`, который запускается при каждом `git push`. После изменения публичного HTTP-контракта запустите `mise run contracts:export`, чтобы обновить схемы sso и Focus. Каждый сервис сохраняет отчёт pytest в своём `coverage.xml`.
 
 ### MCP для локальных проверок
 
@@ -73,7 +73,7 @@ mise run desktop:dev
 
 Обе операции возвращают пару токенов в JSON. sso и Focus могут работать на общем домене или на отдельных поддоменах.
 
-Команда `mise run auth:smoke` проверяет этот HTTP-контракт через HTTPS с изолированной базой PostgreSQL, включая ротацию, повторное предъявление и независимость сессий.
+Команда `mise run auth:smoke` проверяет этот HTTP-контракт на стенде `tooling/stand.sh`, включая ротацию, повторное предъявление и независимость сессий.
 
 ### Вход из «Сегодня»
 
@@ -122,7 +122,7 @@ Focus публикует таблицы задач для логической �
 
 На iPhone задачи аккаунта приходят через PowerSync React Native SDK с SQLite op-sqlite. Каждый аккаунт хранит копию в `Library/accounts/<id>/tasks.sqlite` приложения, гость сохраняет локальную демонстрационную задачу. Токен синхронизации приложение получает через ту же сессию устройства. Адрес PowerSync задаётся при сборке переменной `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` с HTTPS-адресом. По умолчанию это порт `8003` того же хоста, что у sso и Focus.
 
-Изолированные проверки с Docker:
+Изолированные проверки с Docker на стенде `tooling/stand.sh`:
 
 ```sh
 mise run sync:smoke            # критерии MVP 27–30: два клиента пакета на Node в роли Mac и iPhone

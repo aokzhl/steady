@@ -1,4 +1,4 @@
-// MVP acceptance criteria 27–30 on the stand of tooling/task-sync-smoke.sh: real sso, Focus,
+// MVP acceptance criteria 27–30 on the stand of tooling/stand.sh: real sso, Focus,
 // PostgreSQL and PowerSync. Two clients of this package on Node act as the Mac and the iPhone.
 // Each device has its own device session (`@steady/native-session`) and its own SQLite file per
 // account. The iPhone reaches the stand through tooling/device-link.mjs, so the check can take

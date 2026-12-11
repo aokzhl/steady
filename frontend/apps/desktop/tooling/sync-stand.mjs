@@ -1,4 +1,4 @@
-// Helpers for checks that run inside tooling/task-sync-smoke.sh against its stand.
+// Helpers for checks that run on the stand of tooling/stand.sh.
 import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'

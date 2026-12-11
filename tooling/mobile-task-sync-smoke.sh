@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# From the root, run inside task-sync-smoke.sh, optionally passing a simulator device type
+# From the root, run inside tooling/stand.sh, optionally passing a simulator device type
 # and runtime from "xcrun simctl list". Builds the iOS Release app for the stand, then
 # checks with Maestro that Today of account A receives its Focus tasks live. Next the
 # packaged Steady.app (`mise run desktop:package`) creates a task that the iPhone marks and
@@ -16,7 +16,7 @@ set -euo pipefail
 # keeps A, B after confirming, and the unmark reaches the Mac after the return to A. Finally
 # Today keeps the tasks after a restart while sso, Focus and PowerSync are unreachable.
 if [[ $# -gt 2 || -z ${STEADY_SYNC_ORIGIN:-} || -z ${STEADY_POSTGRES_CONTAINER:-} ]]; then
-  echo 'Usage: bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
+  echo 'Usage: bash tooling/stand.sh bash tooling/mobile-task-sync-smoke.sh [<device type> <runtime>]' >&2
   exit 2
 fi
 

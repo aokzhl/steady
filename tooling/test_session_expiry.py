@@ -1,4 +1,4 @@
-"""Run against the provisioned PostgreSQL database from auth:smoke."""
+"""Run against the PostgreSQL database of the stand from auth:smoke."""
 
 import os
 import ssl

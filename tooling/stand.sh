@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# A stand with sso, Focus, PostgreSQL and a real PowerSync Service and accounts A and B. Without
-# arguments two package clients on Node check MVP 27–30 as the Mac and the iPhone. Needs Docker
-# and `mise run setup`. `--desktop` also drives the packaged Steady.app; any other arguments run
-# as a command against the stand.
+# The HTTPS stand: sso, Focus, PostgreSQL, a real PowerSync Service and accounts A and B. Run from
+# the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
+#   auth     session contracts and token lifetimes of sso and Focus
+#   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
+#   desktop  the packaged Steady.app (`mise run desktop:package`)
+# Any other arguments run as a command against the stand.
+usage='Usage: bash tooling/stand.sh {auth|sync|desktop}... | bash tooling/stand.sh command [args...]'
+case ${1:-} in
+  '') echo "$usage" >&2; exit 2 ;;
+  auth | sync | desktop)
+    for check; do
+      [[ $check == auth || $check == sync || $check == desktop ]] || { echo "$usage" >&2; exit 2; }
+    done
+    ;;
+esac
 root=$(pwd)
 image=journeyapps/powersync-service:1.29.1
 umask 077
@@ -151,11 +162,22 @@ STEADY_TEST_ACCOUNT_ID=$(create_account "$STEADY_TEST_EMAIL" "$STEADY_TEST_PASSW
 STEADY_TEST_ACCOUNT_ID_B=$(create_account "$STEADY_TEST_EMAIL_B" "$STEADY_TEST_PASSWORD_B")
 export STEADY_POSTGRES_CONTAINER="$postgres"
 
-if [[ $# -gt 0 && $1 != --desktop ]]; then
-  "$@"
-  exit
-fi
-(cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts)
-if [[ ${1:-} == --desktop ]]; then
-  (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs)
-fi
+case $1 in
+  auth | sync | desktop) ;;
+  *) "$@"; exit ;;
+esac
+for check; do
+  case $check in
+    auth)
+      python3 tooling/session-contract-smoke.py
+      PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
+        -m pytest -q tooling/test_session_expiry.py
+      PYTHONPATH="$root/backend/services/focus/src" "$root/backend/services/focus/.venv/bin/python" \
+        -m pytest -q tooling/test_access_token_expiry.py
+      ;;
+    sync)
+      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts)
+      ;;
+    desktop) (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs) ;;
+  esac
+done
