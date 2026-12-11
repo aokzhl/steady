@@ -18,6 +18,11 @@ appId: app.steady.mobile
           id: sign-in-password
       - eraseText: 40
 - inputText: ${PASSWORD}
+# Maestro also finds elements under the navigation header, so the heading checks compare their
+# position with the header title: with the keyboard open, the form keeps its heading below it.
+- assertVisible:
+    text: Вход в Steady
+    below: Steady
 - tapOn:
     id: submit-sign-in
 # iOS may offer to save the password seconds after the form closes and cover the screen.
@@ -31,3 +36,7 @@ appId: app.steady.mobile
 - extendedWaitUntil:
     visible: Аккаунт
     timeout: 15000
+# Today opens at its top, the heading below the header.
+- assertVisible:
+    text: Сегодня
+    below: Задачи
