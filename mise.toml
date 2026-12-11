@@ -126,10 +126,6 @@ run = "bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh"
 description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
 run = "bash tooling/desktop-auth-smoke.sh --api-only"
 
-[tasks."desktop:auth-smoke"]
-description = "Проверить вход через HTTPS и восстановление аккаунта в Steady.app"
-run = "bash tooling/desktop-auth-smoke.sh"
-
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
 run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
