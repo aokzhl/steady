@@ -18,8 +18,12 @@ export const TodayPage = observer(function TodayPage() {
       <Stack.Screen
         options={{ headerRight: () => <AccountAction onOpen={() => router.push('/account')} /> }}
       />
-      {!accountStore.ready && accountStore.error ? (
-        <Action label="Повторить проверку аккаунта" onPress={() => void accountStore.restore()} />
+      {!accountStore.ready && accountStore.checkError ? (
+        <Action
+          label="Повторить проверку аккаунта"
+          testID="retry-account-check"
+          onPress={() => void accountStore.restore()}
+        />
       ) : null}
       {owner && <TodayTasks owner={owner} />}
     </Screen>
