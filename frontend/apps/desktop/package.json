@@ -12,9 +12,7 @@
     "lint:renderer": "oxlint --config oxlint.renderer.config.mjs src/renderer/src",
     "test": "vitest run",
     "package": "electron-vite build && electron-builder --mac --dir",
-    "smoke": "node tooling/smoke.mjs",
-    "generate:api": "pnpm --filter @steady/native-session generate:api",
-    "check:api": "pnpm --filter @steady/native-session check:api"
+    "smoke": "node tooling/smoke.mjs"
   },
   "devDependencies": {
     "@o-feod/oxlint-structure-plugin": "0.1.7",

@@ -40,7 +40,7 @@ mise run web:dev
 
 Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso и Focus. При первом запуске обновлённого окружения Compose добавляет его базу и роль в существующий том PostgreSQL. Чтобы обновить окружение с одним sso, выполните `mise run setup` и `mise run backend:dev` после обновления ветки. База sso переиспользуется.
 
-Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы. Команда `mise run sso:dev` запускает sso и PostgreSQL с той же настройкой ролей.
+Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы.
 
 ### Проверки
 
@@ -165,7 +165,7 @@ mise run mobile:ios      # или mise run mobile:android
 
 При запуске Compose с другими портами задайте приложению `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` с соответствующими адресами без `/health/ready`. Перед сменой адресов перезапустите Metro. Expo публикует эти переменные в JS-бандле, используйте их только для адресов.
 
-`mise run mobile:check` запускает TypeScript и Jest. `mise run mobile:bundle` собирает JS для iOS и Android. GitHub Actions выполняет обе команды в каждом PR.
+`mise run mobile:check` запускает TypeScript и Jest. `mise run mobile:bundle` собирает JS для iOS. GitHub Actions выполняет обе команды в каждом PR.
 
 Мобильный workspace использует React 19.3.0 из матрицы совместимости Expo SDK 58.
 

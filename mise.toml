@@ -28,14 +28,6 @@ run = "docker compose -f infra/compose.yaml up --build --wait"
 description = "Остановить локальное серверное окружение"
 run = "docker compose -f infra/compose.yaml down"
 
-[tasks."sso:dev"]
-description = "Запустить локальные sso и PostgreSQL"
-run = "docker compose -f infra/compose.yaml up --build --wait sso"
-
-[tasks."sso:down"]
-description = "Остановить локальное серверное окружение"
-depends = ["backend:down"]
-
 [tasks."sso:check"]
 description = "Проверить сервис sso"
 dir = "backend/services/sso"
@@ -146,7 +138,7 @@ dir = "frontend/apps/mobile"
 run = ["pnpm typecheck", "pnpm test"]
 
 [tasks."mobile:bundle"]
-description = "Собрать JS-бандлы Steady для iOS и Android"
+description = "Собрать JS-бандл Steady для iOS"
 dir = "frontend/apps/mobile"
 run = "pnpm bundle"
 

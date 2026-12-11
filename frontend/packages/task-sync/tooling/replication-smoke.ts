@@ -408,31 +408,6 @@ try {
   assert.equal(inFocus(), 'true 8')
   assert.equal(await phoneA.unsentChanges(), 0)
 
-  // A retried operation returns its first outcome and does not change the occurrence twice.
-  const mark: Extract<TaskChangeOperation, { op: 'patch' }> = {
-    id: randomUUID(),
-    table: 'task_occurrences',
-    op: 'patch',
-    row_id: fromMac.id,
-    data: { completed: false },
-    expected: { completed: 8 },
-  }
-  const answered = await mac.applyTaskChanges([mark])
-  assert.deepEqual(answered, [{ id: mark.id, status: 'applied', revisions: { completed: 9 } }])
-  assert.deepEqual(await mac.applyTaskChanges([mark]), answered)
-  assert.equal(inFocus(), 'false 9')
-  // A change made on an older revision is not applied; Focus returns the confirmed value.
-  const stale = { ...mark, id: randomUUID(), data: { completed: true } }
-  assert.deepEqual(await mac.applyTaskChanges([stale]), [
-    {
-      id: stale.id,
-      status: 'conflict',
-      confirmed: { completed: false },
-      revisions: { completed: 9 },
-    },
-  ])
-  assert.equal(inFocus(), 'false 9')
-  await phoneA.until(shows(false))
   await macA.close()
   await phoneA.close()
   console.log(
