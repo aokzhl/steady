@@ -11,7 +11,6 @@ appId: app.steady.mobile
     timeout: 10000
 - stopApp
 - launchApp
-- tapOn: Сегодня
 - extendedWaitUntil:
     visible: ${TITLE}, выполнено, Ожидает отправки
     timeout: 15000

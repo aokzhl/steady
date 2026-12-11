@@ -156,35 +156,20 @@ mise run backend:dev
 mise run mobile:ios      # или mise run mobile:android
 ```
 
-На каждой платформе Steady показывает отдельный статус sso и Focus. `localhost` на симуляторе iOS и `10.0.2.2` на эмуляторе Android ведут к портам Compose на компьютере.
+Steady открывается на «Сегодня». `localhost` на симуляторе iOS и `10.0.2.2` на эмуляторе Android ведут к портам на компьютере.
 
 | Платформа | sso | Focus |
 | --- | --- | --- |
-| iOS Simulator | `http://localhost:8001` | `http://localhost:8002` |
-| Android Emulator | `http://10.0.2.2:8001` | `http://10.0.2.2:8002` |
+| iOS Simulator | `https://localhost:8001` | `https://localhost:8002` |
+| Android Emulator | `https://10.0.2.2:8001` | `https://10.0.2.2:8002` |
 
-При запуске Compose с другими портами задайте приложению `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` с соответствующими адресами без `/health/ready`. Перед сменой адресов перезапустите Metro. Expo публикует эти переменные в JS-бандле, используйте их только для адресов.
+При запуске Compose с другими портами задайте приложению `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` с соответствующими адресами. Перед сменой адресов перезапустите Metro. Expo публикует эти переменные в JS-бандле, используйте их только для адресов.
 
 `mise run mobile:check` запускает TypeScript и Jest. `mise run mobile:bundle` собирает JS для iOS и Android. GitHub Actions выполняет обе команды в каждом PR.
 
 Мобильный workspace использует React 19.3.0 из матрицы совместимости Expo SDK 58.
 
-Для локальной проверки установите Maestro 2.13.0 и JDK 17 и запустите Compose. Если dev-сборка уже открыта на эмуляторе и подключена к Metro, запустите сценарий из корня репозитория. Он проверит текущий экран без пересборки APK.
-
-```sh
-mise exec -- maestro --device emulator-5554 test frontend/apps/mobile/tooling/readiness.yaml
-```
-
-Для полного прогона освободите порт `8081`. Скрипт сам запустит Metro, соберёт dev-клиент и откроет Steady. UUID симулятора можно получить командой `xcrun simctl list devices booted`, серийный номер эмулятора — `adb devices`.
-
-```sh
-mise run mobile:smoke ios <UUID>
-mise run mobile:smoke android emulator-5554
-```
-
-Нативная проверка выполняется локально с Compose. GitHub Actions выполняет тесты и собирает JS-бандлы обеих платформ.
-
-### Проверка готовой мобильной сборки
+### Готовая мобильная сборка
 
 Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN` и `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` во время сборки. Для тестового устройства можно указать доступные ему HTTPS-адреса sso и Focus. Запускайте команды из корня репозитория.
 
@@ -217,19 +202,6 @@ EXPO_PUBLIC_STEADY_SSO_ORIGIN=http://127.0.0.1:8001 \
     :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease \
     -PreactNativeArchitectures=arm64-v8a'
 ```
-
-Установите Maestro 2.13.0, остановите Metro и запустите симулятор или эмулятор. Если Metro использовал порт, отличный от `8081`, передайте его через `STEADY_MOBILE_METRO_PORT`, чтобы скрипт мог проверить, что сервер остановлен. Подставьте идентификатор устройства из `xcrun simctl list devices booted` или `adb devices`.
-
-```sh
-mise run mobile:smoke:release ios 'UUID_СИМУЛЯТОРА' \
-  frontend/apps/mobile/test-results/release/ios-build/Steady.app
-mise run mobile:smoke:release android emulator-5554 \
-  frontend/apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-```
-
-Чтобы проверить уже сохранённые локальные сборки, передайте их путь внутри `frontend/apps/mobile/test-results/release/`: `ios-local/Steady.app` или `android-local/Steady-android-arm64.apk`, если они есть на диске.
-
-Проверка устанавливает указанный пакет со встроенным JS, запускает приложение напрямую и ждёт статусы «Доступен» у обоих сервисов. Используйте отдельное тестовое устройство для сборок с одним идентификатором приложения и запускайте на нём один smoke за раз. Путь к проверенной сборке, JUnit-отчёт, материалы Maestro и скриншот при успешном захвате сохраняются в `frontend/apps/mobile/test-results/release/`.
 
 ## Интерактивный макет
 

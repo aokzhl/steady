@@ -5,7 +5,6 @@ appId: app.steady.mobile
     times: 2
     commands:
       - launchApp
-      - tapOn: Сегодня
       - tapOn: Аккаунт
       - assertVisible: ${ACCOUNT_EMAIL}
       - extendedWaitUntil:

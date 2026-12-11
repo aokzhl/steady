@@ -98,7 +98,6 @@ try {
   app = await openPackagedApp(scratch, { ...process.env })
   const page = app.window
   page.setDefaultTimeout(30_000)
-  await page.getByRole('link', { name: 'Сегодня' }).click()
   await signInToday(page, env('STEADY_TEST_EMAIL'), env('STEADY_TEST_PASSWORD'))
   await createTask(page, title)
   await expect.poll(() => completedInFocus(title), { timeout: 30_000 }).toBe('f')

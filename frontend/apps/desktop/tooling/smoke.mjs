@@ -9,17 +9,9 @@ import { openPackagedApp } from './packaged-app.mjs'
 
 import { expect } from '@playwright/test'
 
-async function localReadinessFixture(ready) {
-  const server = createServer((request, response) => {
-    if (request.method !== 'GET' || request.url !== '/health/ready') {
-      response.writeHead(404).end()
-      return
-    }
-
-    response.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ status: ready ? 'ready' : 'unavailable' }))
-  })
-
+// The guest works without sso and Focus; a running local backend stays out of the check.
+async function unavailableServices() {
+  const server = createServer((_request, response) => response.writeHead(503).end())
   await new Promise((resolveListen, rejectListen) => {
     server.once('error', rejectListen)
     server.listen(0, '127.0.0.1', resolveListen)
@@ -32,24 +24,18 @@ async function localReadinessFixture(ready) {
 }
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
-const fixtures = []
+let services
 let app
 
 try {
-  const sso = await localReadinessFixture(true)
-  fixtures.push(sso)
-  const focus = await localReadinessFixture(false)
-  fixtures.push(focus)
+  services = await unavailableServices()
   app = await openPackagedApp(scratch, {
     ...process.env,
-    STEADY_SSO_ORIGIN: sso.origin,
-    STEADY_FOCUS_ORIGIN: focus.origin,
+    STEADY_SSO_ORIGIN: services.origin,
+    STEADY_FOCUS_ORIGIN: services.origin,
   })
   const { window } = app
-  await expect(window.getByRole('status', { name: 'Состояние sso' })).toHaveText('Доступен')
-  await expect(window.getByRole('status', { name: 'Состояние Focus' })).toHaveText('Недоступен')
   expect(await window.evaluate(() => typeof window.require)).toBe('undefined')
-  await window.getByRole('link', { name: 'Сегодня' }).press('Enter')
   const title = window.getByRole('button', { name: 'Подготовить план на день' })
   const completed = window.getByRole('checkbox', { name: 'Отметить выполнение' })
   await completed.press('Space')
@@ -90,15 +76,14 @@ try {
   await expect(window.getByRole('dialog')).toBeVisible()
   await window.keyboard.press('Escape')
   await expect(completed).toBeChecked()
-  await window.getByRole('link', { name: 'К сервисам Steady' }).press('Enter')
-  await window.getByRole('link', { name: 'Сегодня' }).press('Enter')
+  await window.reload()
   await expect(completed).toBeChecked()
   await title.press('Enter')
   await expect(time).toHaveValue(changedTime)
   console.log('Packaged Steady.app verified with local HTTP fixtures.')
 } finally {
   await app?.close()
-  for (const fixture of fixtures) fixture.close()
+  services?.close()
   await rm(scratch, { recursive: true, force: true })
 }
 

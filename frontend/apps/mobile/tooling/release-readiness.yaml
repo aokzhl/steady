@@ -1,4 +1,0 @@
-appId: app.steady.mobile
----
-- launchApp
-- runFlow: readiness.yaml

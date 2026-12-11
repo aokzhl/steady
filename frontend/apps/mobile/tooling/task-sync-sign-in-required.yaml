@@ -6,7 +6,6 @@ appId: app.steady.mobile
 # session before the restart, the header offers «Войти» instead.
 - stopApp
 - launchApp
-- tapOn: Сегодня
 - extendedWaitUntil:
     visible: Войти
     timeout: 30000

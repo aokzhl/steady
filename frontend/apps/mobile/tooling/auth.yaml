@@ -1,7 +1,6 @@
 appId: app.steady.mobile
 ---
 - launchApp
-- tapOn: Сегодня
 - runFlow:
     file: auth-sign-in.yaml
     env:
@@ -17,7 +16,6 @@ appId: app.steady.mobile
 - assertNotVisible: Отметить выполнение
 - stopApp
 - launchApp
-- tapOn: Сегодня
 - assertVisible: На сегодня задач нет.
 - tapOn: Аккаунт
 - assertVisible: ${STEADY_TEST_EMAIL}

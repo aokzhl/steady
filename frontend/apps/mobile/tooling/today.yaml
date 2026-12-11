@@ -1,6 +1,5 @@
 appId: ${APP_ID || 'app.steady.mobile'}
 ---
-- tapOn: Сегодня
 - tapOn: Отметить выполнение
 - assertVisible: Выполнено
 - tapOn: Подготовить план на день
