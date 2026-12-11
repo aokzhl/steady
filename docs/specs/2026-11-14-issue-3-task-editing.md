@@ -132,4 +132,4 @@ Q1–Q3 закрыты ответами пользователя. Открыты
 - [MVP](../MVP.md), [глоссарий](../../GLOSSARY.md).
 - [Утверждённый дизайн](../design/steady-current-design.md).
 - [Работа без регистрации — ADR-0003](../adr/0003-focus-without-registration.md), [разделение данных — ADR-0007](../adr/0007-local-account-data-and-guest-import.md), [общие выполнения — ADR-0009](../adr/0009-shared-occurrences-and-activity-sessions.md).
-- [Принятые решения первого среза](2026-11-14-issue-2-local-tasks.md), [PR #37](https://github.com/aokzhl/steady/pull/37).
+- [Принятые решения первого среза](archive/2026-11-14-issue-2-local-tasks.md), [PR #37](https://github.com/aokzhl/steady/pull/37).
