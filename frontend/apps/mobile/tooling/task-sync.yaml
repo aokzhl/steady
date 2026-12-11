@@ -2,6 +2,12 @@ appId: app.steady.mobile
 ---
 # Run by tooling/mobile-task-sync-smoke.sh: Focus already holds a task of A and one of B for today.
 - launchApp
+# Steady opens straight to Today, its heading below the header.
+- extendedWaitUntil:
+    visible:
+      text: Сегодня
+      below: Задачи
+    timeout: 30000
 - runFlow:
     file: auth-sign-in.yaml
     env:
