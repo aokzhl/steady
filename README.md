@@ -69,9 +69,9 @@ mise run backend:dev
 mise run desktop:dev
 ```
 
-Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Команда `mise run desktop:smoke` открывает собранное приложение и проверяет оба API через preload и IPC. Измените `STEADY_SSO_ORIGIN` или `STEADY_FOCUS_ORIGIN`, если локальные API слушают другие порты.
+Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью.
 
-GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками. Сквозная проверка с Compose выполняется командой `mise run desktop:smoke` при запущенном backend.
+GitHub Actions на macOS запускает приложение из упакованного архива с локальными HTTP-заглушками и проверяет оба API через preload и IPC (`pnpm --dir frontend/apps/desktop smoke --fixture`). Сквозные проверки собранного приложения с настоящими сервисами выполняют `mise run desktop:auth-smoke` и `mise run desktop:sync-smoke`.
 
 ### Контракты входа и продления
 
@@ -115,6 +115,8 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 ```
 
 Команда запросит пароль и выведет идентификатор аккаунта. Для проверки соберите приложение, задайте `STEADY_TEST_EMAIL`, `STEADY_TEST_PASSWORD` и `STEADY_TEST_ACCOUNT_ID` для этого аккаунта и запустите `mise run desktop:auth-smoke`. Проверка использует временный профиль, пробует неверный пароль, входит с верным и сверяет ответ Focus после полного перезапуска.
+
+`mise run mobile:auth-smoke` поднимает тот же стенд с двумя тестовыми аккаунтами, собирает Release-сборку iOS и проверяет на временном симуляторе вход и его восстановление после перезапуска, сверяя сессии на сервере. Нужны Xcode, CocoaPods, Maestro 2.13.0 и JDK 17. Тип устройства и среду можно передать аргументами, как для `mobile:sync-smoke`.
 
 ### Задачи аккаунта через PowerSync
 
@@ -185,13 +187,6 @@ mise run mobile:ios      # или mise run mobile:android
 
 ```sh
 mise exec -- maestro --device emulator-5554 test frontend/apps/mobile/tooling/readiness.yaml
-```
-
-Для полного прогона освободите порт `8081`. Скрипт сам запустит Metro, соберёт dev-клиент и откроет Steady. UUID симулятора можно получить командой `xcrun simctl list devices booted`, серийный номер эмулятора — `adb devices`.
-
-```sh
-mise run mobile:smoke ios <UUID>
-mise run mobile:smoke android emulator-5554
 ```
 
 Нативная проверка выполняется локально с Compose. GitHub Actions выполняет тесты и собирает JS-бандлы обеих платформ.

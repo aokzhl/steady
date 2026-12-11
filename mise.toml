@@ -105,11 +105,6 @@ description = "Собрать Steady.app на macOS"
 dir = "frontend/apps/desktop"
 run = "pnpm package"
 
-[tasks."desktop:smoke"]
-description = "Проверить готовность sso и Focus из собранного Steady.app"
-dir = "frontend/apps/desktop"
-run = "pnpm smoke"
-
 [tasks."sync:smoke"]
 description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
 run = "bash tooling/task-sync-smoke.sh"
@@ -125,6 +120,10 @@ run = "bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh"
 [tasks."auth:smoke"]
 description = "Проверить cookie и Bearer API с HTTPS и PostgreSQL"
 run = "bash tooling/desktop-auth-smoke.sh --api-only"
+
+[tasks."mobile:auth-smoke"]
+description = "Проверить вход и его восстановление после перезапуска в Release-сборке на симуляторе iOS"
+run = "bash tooling/desktop-auth-smoke.sh --with-test-accounts bash tooling/mobile-auth-smoke.sh"
 
 [tasks."desktop:auth-smoke"]
 description = "Проверить вход через HTTPS и восстановление аккаунта в Steady.app"
@@ -153,11 +152,6 @@ run = ["pnpm typecheck", "pnpm test"]
 description = "Собрать JS-бандлы Steady для iOS и Android"
 dir = "frontend/apps/mobile"
 run = "pnpm bundle"
-
-[tasks."mobile:smoke"]
-description = "Проверить оба API из dev-сборки с помощью Maestro"
-dir = "frontend/apps/mobile"
-run = "bash tooling/smoke.sh"
 
 [tasks."mobile:smoke:release"]
 description = "Проверить готовую сборку iOS или Android с помощью Maestro"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# From the root, run inside desktop-auth-smoke.sh --with-test-accounts, passing
-# this script a simulator device type and runtime from "xcrun simctl list".
-if [[ $# != 2 || -z ${STEADY_TEST_ACCOUNT_ID_B:-} ]]; then
-  echo 'Usage: bash tooling/desktop-auth-smoke.sh --with-test-accounts bash tooling/mobile-auth-smoke.sh <device type> <runtime>' >&2
+# Run through `mise run mobile:auth-smoke`, optionally passing a simulator device type and
+# runtime from "xcrun simctl list".
+if [[ $# -gt 2 || -z ${STEADY_TEST_ACCOUNT_ID_B:-} ]]; then
+  echo 'Usage: mise run mobile:auth-smoke [<device type> <runtime>]' >&2
   exit 2
 fi
 
@@ -16,7 +16,11 @@ export EXPO_PUBLIC_STEADY_FOCUS_ORIGIN="$STEADY_FOCUS_ORIGIN"
 root=$PWD
 mobile="$root/frontend/apps/mobile"
 output=$(mktemp -d "${TMPDIR:-/tmp}/steady-mobile-auth.XXXXXXXX")
-device=$(xcrun simctl create "Steady auth smoke" "$1" "$2")
+device_type=${1:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}
+runtime=${2:-$(xcrun simctl list runtimes ios -j | node -e '
+  const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"))
+  console.log(runtimes.filter((runtime) => runtime.isAvailable).at(-1).identifier)')}
+device=$(xcrun simctl create "Steady auth smoke" "$device_type" "$runtime")
 cleanup() {
   xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
   xcrun simctl delete "$device"
