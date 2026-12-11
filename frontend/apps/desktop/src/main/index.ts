@@ -31,6 +31,10 @@ const origins = {
   focus: process.env.STEADY_FOCUS_ORIGIN ?? 'http://127.0.0.1:8002',
 }
 const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? 'http://127.0.0.1:8003'
+// Stand checks run the packaged app while the developer works in other apps: it must not take
+// the focus, switch screens or show up in the Dock.
+const background = process.env.STEADY_BACKGROUND === '1'
+if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
@@ -45,6 +49,7 @@ async function openWindow() {
     title: 'Steady',
     width: 720,
     height: 480,
+    show: !background,
     backgroundColor: '#191a1e',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -55,6 +60,7 @@ async function openWindow() {
   })
 
   mainWindow = window
+  if (background) window.showInactive()
   window.on('closed', () => {
     mainWindow = null
   })
@@ -219,7 +225,7 @@ if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
+      if (!background) mainWindow.focus()
     } else if (app.isReady()) {
       startWindow()
     }

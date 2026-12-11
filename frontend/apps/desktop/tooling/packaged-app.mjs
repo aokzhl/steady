@@ -18,7 +18,8 @@ export async function openPackagedApp(scratch, env) {
       '--remote-debugging-port=0',
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
-    { cwd: scratch, env, stdio: ['ignore', 'inherit', 'pipe'] },
+    // The checked app stays behind the apps the developer works in.
+    { cwd: scratch, env: { ...env, STEADY_BACKGROUND: '1' }, stdio: ['ignore', 'inherit', 'pipe'] },
   )
   let browser
   async function close() {
