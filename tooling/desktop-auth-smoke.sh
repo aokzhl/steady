@@ -24,8 +24,7 @@ trap cleanup EXIT
 export POSTGRES_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 docker run -d --rm --name "$container" -e POSTGRES_PASSWORD -p 127.0.0.1::5432 \
-  -v "$root/infra/postgres/01-sso.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
-  -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/02.sql:ro" \
+  -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
   postgres:17.12-bookworm >/dev/null
 for ((i=0; i<60; i++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 >/dev/null; then break; fi
@@ -60,7 +59,6 @@ start_service() {
   return 1
 }
 
-export SSO_WEB_ORIGIN=https://steady.test SSO_WEB_SESSION_PATH=/web/sessions
 start_service sso
 export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
 start_service focus

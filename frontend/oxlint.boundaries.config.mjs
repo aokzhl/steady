@@ -5,7 +5,7 @@ import { defineConfig } from 'oxlint'
 import { childModuleRules, directories, privateFiles } from './tooling/module-boundaries.mjs'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
-const clients = ['apps/web/src', 'apps/mobile/src']
+const clients = ['apps/mobile/src']
 const appRoots = [...clients, 'apps/desktop/src']
 const packages = ['packages/ui-dom', 'packages/native-session']
 
@@ -28,7 +28,7 @@ confine.push(
   {
     name: 'DOM components',
     imports: ['@steady/ui-dom', '@steady/ui-dom/**'],
-    allowedIn: ['apps/{desktop,web}/**', 'packages/ui-dom/**'],
+    allowedIn: ['apps/desktop/**', 'packages/ui-dom/**'],
   },
 )
 

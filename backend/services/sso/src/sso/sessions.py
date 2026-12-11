@@ -104,7 +104,6 @@ class Tokens(BaseModel):
 
 
 SESSION_LIFETIME = timedelta(days=30)
-Transport = Literal["web", "native"]
 
 
 def issue_tokens(
@@ -127,7 +126,7 @@ def issue_tokens(
     return Tokens(access_token=access, refresh_token=secrets.token_urlsafe(32))
 
 
-def start_session(form: SignIn, request: Request, transport: Transport) -> Tokens:
+def start_session(form: SignIn, request: Request) -> Tokens:
     engine: Engine = request.app.state.database
     key = signer(request)
     account = authenticate(engine, form.email, form.password.get_secret_value())
@@ -142,7 +141,7 @@ def start_session(form: SignIn, request: Request, transport: Transport) -> Token
             DeviceSession(
                 id=uuid4(),
                 account_id=account.id,
-                transport=transport,
+                transport="native",
                 refresh_digest=digest(tokens.refresh_token),
                 expires_at=now + SESSION_LIFETIME,
             )
@@ -161,14 +160,14 @@ def start_session(form: SignIn, request: Request, transport: Transport) -> Token
 )
 def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return start_session(form, request, "native")
+    return start_session(form, request)
 
 
 class NativeRefresh(BaseModel):
     refresh_token: SecretStr = Field(min_length=1, max_length=256)
 
 
-def rotate_session(value: str, request: Request, transport: Transport) -> Tokens:
+def rotate_session(value: str, request: Request) -> Tokens:
     denied = HTTPException(
         401, "Invalid refresh token", headers={"Cache-Control": "no-store"}
     )
@@ -181,7 +180,7 @@ def rotate_session(value: str, request: Request, transport: Transport) -> Tokens
             select(DeviceSession)
             .where(
                 DeviceSession.refresh_digest == presented,
-                DeviceSession.transport == transport,
+                DeviceSession.transport == "native",
             )
             .with_for_update()
         )
@@ -216,7 +215,7 @@ def rotate_session(value: str, request: Request, transport: Transport) -> Tokens
 )
 def native_refresh(form: NativeRefresh, request: Request, response: Response) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return rotate_session(form.refresh_token.get_secret_value(), request, "native")
+    return rotate_session(form.refresh_token.get_secret_value(), request)
 
 
 @router.post(

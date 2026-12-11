@@ -36,8 +36,7 @@ export POSTGRES_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 docker run -d --rm --name "$postgres" --network "$network" --network-alias postgres \
   -e POSTGRES_PASSWORD -p 127.0.0.1::5432 \
-  -v "$root/infra/postgres/01-sso.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
-  -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/02.sql:ro" \
+  -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
   postgres:17.12-bookworm -c wal_level=logical >/dev/null
 for ((i=0; i<60; i++)); do
   # The init scripts restart the server once; wait for the last provisioned role.
@@ -46,6 +45,16 @@ for ((i=0; i<60; i++)); do
   sleep 1
 done
 sleep 2
+# Each service role reaches only its own database.
+for check in sso:focus sso:postgres sso:template1 focus:sso focus:postgres focus:template1; do
+  role=${check%%:*} db=${check#*:}
+  if denial=$(docker exec -e "PGPASSWORD=steady-local-$role" "$postgres" \
+       psql -X -h 127.0.0.1 -U "$role" -d "$db" -c 'SELECT 1' 2>&1) \
+     || [[ $denial != *"permission denied for database \"$db\""* ]]; then
+    echo "The $role role reached the $db database: $denial" >&2
+    exit 1
+  fi
+done
 pg=$(docker port "$postgres" 5432/tcp)
 export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@$pg/sso"
 export FOCUS_DATABASE_URL="postgresql+psycopg://focus:steady-local-focus@$pg/focus"

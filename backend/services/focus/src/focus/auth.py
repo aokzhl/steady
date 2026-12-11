@@ -11,19 +11,15 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-access_cookie = APIKeyCookie(
-    name="__Host-steady_access", scheme_name="WebAccessCookie", auto_error=False
-)
 log = logging.getLogger(__name__)
 
 
 BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
-WebAccessCookie = Annotated[str | None, Depends(access_cookie)]
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -128,7 +124,7 @@ def verified_account(request: Request, token: str) -> Account:
 
 
 def bearer_account(request: Request, credentials: BearerCredentials) -> Account:
-    """Native clients only: the account of the Bearer access token."""
+    """The account of the Bearer access token."""
     if not credentials:
         raise denied()
     return verified_account(request, credentials.credentials)
@@ -144,19 +140,7 @@ def bearer_account(request: Request, credentials: BearerCredentials) -> Account:
     },
 )
 def account(
-    request: Request,
-    response: Response,
-    credentials: BearerCredentials,
-    cookie: WebAccessCookie,
+    response: Response, current: Annotated[Account, Depends(bearer_account)]
 ) -> Account:
-    if "Authorization" in request.headers:
-        if not credentials or cookie:
-            raise denied()
-        token = credentials.credentials
-    elif cookie:
-        token = cookie
-    else:
-        raise denied()
-    result = verified_account(request, token)
     response.headers["Cache-Control"] = "no-store"
-    return result
+    return current
