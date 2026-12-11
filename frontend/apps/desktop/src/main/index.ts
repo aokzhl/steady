@@ -60,7 +60,13 @@ async function openWindow() {
   })
 
   mainWindow = window
-  if (background) window.showInactive()
+  if (background) {
+    // showInactive still orders the window in front of other apps' windows on macOS. The checks
+    // drive the page over CDP, so the window stays invisible and lets clicks through instead.
+    window.setOpacity(0)
+    window.setIgnoreMouseEvents(true)
+    window.showInactive()
+  }
   window.on('closed', () => {
     mainWindow = null
   })
