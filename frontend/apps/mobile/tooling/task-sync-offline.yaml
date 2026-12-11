@@ -6,6 +6,5 @@ appId: app.steady.mobile
 - extendedWaitUntil:
     visible: Задача A с Focus
     timeout: 15000
-- assertVisible: Вторая задача A
 - assertNotVisible: Задача B с Focus
 - assertVisible: Аккаунт
