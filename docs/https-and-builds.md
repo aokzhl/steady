@@ -1,0 +1,67 @@
+# Вход по HTTPS и готовые сборки
+
+Как настроить sso, Focus и PowerSync по HTTPS для входа из приложений и как собрать Release-версии клиентов. Для повседневной разработки достаточно команд из [README](../README.md).
+
+## Контракты входа и продления
+
+Пути в таблице указаны относительно адреса сервиса.
+
+| Клиент | Вход по email и паролю | Продление | Защищённое чтение в Focus |
+| --- | --- | --- | --- |
+| Mac, iPhone | `POST /sessions` | `POST /sessions/refresh` с JSON-полем `refresh_token` | `GET /account` с `Authorization: Bearer <JWT>` |
+
+Обе операции возвращают пару токенов в JSON. sso и Focus могут работать на общем домене или на отдельных поддоменах. `mise run auth:smoke` проверяет этот HTTP-контракт на стенде `tooling/stand.sh`, включая ротацию, повторное предъявление и независимость сессий.
+
+## Настройка HTTPS
+
+Для входа нужен HTTPS и подтверждённый аккаунт в базе sso. Например, на общем домене прокси направляет `/sso/*` в sso и `/focus/*` в Focus, удаляя префикс перед передачей запроса. Для отдельных поддоменов укажите их базовые HTTPS-адреса.
+
+| Процесс | Переменные окружения |
+| --- | --- |
+| sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше) |
+| Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
+| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync` |
+
+При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
+
+Подтверждённый аккаунт создаёт команда в `backend/services/sso` с настроенным `SSO_DATABASE_URL` после миграций sso. Она запросит пароль и выведет идентификатор аккаунта.
+
+```sh
+PYTHONPATH=src uv run python -m sso.accounts test@example.test
+```
+
+Сквозные проверки запускают приложение с временным профилем и тестовым Keychain Electron. В обычном запуске Steady использует системную Связку ключей macOS.
+
+## Готовая мобильная сборка
+
+Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` и `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` во время сборки. Для тестового устройства укажите доступные ему HTTPS-адреса. Запускайте команды из корня репозитория.
+
+```sh
+# Собрать iOS .app для симулятора
+mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
+  --device generic --no-bundler --output test-results/release/ios-build
+
+# Собрать и установить Android Release. APK сохраняется в android/app/build/outputs/apk/release/.
+mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
+```
+
+Сборка для физического iPhone компилирует нативные модули PowerSync и op-sqlite под `iphoneos`. После `expo prebuild` подставьте команду разработчика Apple:
+
+```sh
+mise exec -- pnpm --dir frontend/apps/mobile exec expo prebuild --platform ios
+mise exec -- xcodebuild -workspace frontend/apps/mobile/ios/Steady.xcworkspace -scheme Steady \
+  -configuration Release -destination generic/platform=iOS \
+  DEVELOPMENT_TEAM=<TEAM_ID> -allowProvisioningUpdates build
+```
+
+При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Для тестирования локальных сервисов Compose по HTTP на `127.0.0.1` используйте `adb reverse` и эмулятор Android 17 (API 37). В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
+
+```sh
+mise exec -- adb -s emulator-5554 reverse tcp:8001 tcp:8001
+mise exec -- adb -s emulator-5554 reverse tcp:8002 tcp:8002
+EXPO_PUBLIC_STEADY_SSO_ORIGIN=http://127.0.0.1:8001 \
+  EXPO_PUBLIC_STEADY_FOCUS_ORIGIN=http://127.0.0.1:8002 \
+  mise exec -- bash -c 'cd frontend/apps/mobile/android && ./gradlew \
+    :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease \
+    -PreactNativeArchitectures=arm64-v8a'
+```
