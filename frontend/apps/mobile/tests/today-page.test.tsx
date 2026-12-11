@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { router } from 'expo-router'
+import { runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
 import { TodayPage } from '@/pages/today-page'
 
@@ -27,4 +29,15 @@ test('Today offers to check the account again when the device could not read it'
   await act(() => fireEvent.press(screen.getByTestId('retry-account-check')))
   expect(accountStore.ready).toBe(true)
   expect(screen.queryByTestId('retry-account-check')).toBeNull()
+})
+
+test('Today opens the sign-in once sso has closed the session', async () => {
+  await render(<TodayPage />)
+  expect(router.push).not.toHaveBeenCalled()
+  await act(() =>
+    runInAction(() => {
+      accountStore.needsSignIn = true
+    }),
+  )
+  expect(router.push).toHaveBeenCalledWith('/account')
 })
