@@ -262,7 +262,7 @@ mise run design:dev
 
 ## Совместимость локальных данных
 
-Прежний клиент сохранял гостевые данные в `~/Library/Application Support/Steady/guest/steady.sqlite`. У задачи и выполнения разные UUID. В существующих базах заметка содержит RTF и текст для поиска. Сценарии сохранения и восстановления описаны в [спецификации локальных задач](docs/specs/2026-11-14-issue-2-local-tasks.md). [SQL-фикстура v13 в истории Git](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Tests/SteadyCoreTests/Fixtures/workspace-v13.sql)
+Прежний клиент сохранял гостевые данные в `~/Library/Application Support/Steady/guest/steady.sqlite`. У задачи и выполнения разные UUID. В существующих базах заметка содержит RTF и текст для поиска. Сценарии сохранения и восстановления описаны в [спецификации локальных задач](docs/specs/archive/2026-11-14-issue-2-local-tasks.md). [SQL-фикстура v13 в истории Git](https://github.com/aokzhl/steady/blob/2070c69eb0338eefd65931cf60bebf48e59defb8/apps/focus/macos/Tests/SteadyCoreTests/Fixtures/workspace-v13.sql)
 
 ## Материалы для разработки
 

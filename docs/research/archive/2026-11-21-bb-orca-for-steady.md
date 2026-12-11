@@ -1,6 +1,6 @@
 # Что применить из bb и Orca при разработке Steady
 
-21 ноября 2026. Проверены исходники текущих веток main на ревизиях [bb 35a03bb](https://github.com/get-bb/bb/commit/35a03bbbb3f4d8dc814c1a152db5a463102b4250) и [Orca 19f87b2](https://github.com/stablyai/orca/commit/19f87b2e9f9964549af06900bfb2c5efe27a286f). Это разбор кода, конфигурации и тестовых сценариев. Сборки этих двух приложений не запускались. Более ранний [разбор мобильных оболочек](2026-11-17-electron-react-native.md) относится к ревизиям 17 ноября. Выводы ниже учитывают выбор Electron с TanStack Router, React Native, MobX и отдельных реализаций UI в [ADR Steady](../adr/0011-electron-react-native.md).
+21 ноября 2026. Проверены исходники текущих веток main на ревизиях [bb 35a03bb](https://github.com/get-bb/bb/commit/35a03bbbb3f4d8dc814c1a152db5a463102b4250) и [Orca 19f87b2](https://github.com/stablyai/orca/commit/19f87b2e9f9964549af06900bfb2c5efe27a286f). Это разбор кода, конфигурации и тестовых сценариев. Сборки этих двух приложений не запускались. Более ранний [разбор мобильных оболочек](2026-11-17-electron-react-native.md) относится к ревизиям 17 ноября. Выводы ниже учитывают выбор Electron с TanStack Router, React Native, MobX и отдельных реализаций UI в [ADR Steady](../../adr/0011-electron-react-native.md).
 
 ## bb — три решения для первого клиента
 

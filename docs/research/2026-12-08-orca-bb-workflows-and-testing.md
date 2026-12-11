@@ -1,6 +1,6 @@
 # Orca и BB — workflow, тесты и релизные сборки для Steady
 
-8 декабря 2026 года. Разбор исходников Orca на [`9ff0428`](https://github.com/stablyai/orca/tree/9ff042859e51331ecff03ad44590e49d060aace2), BB на [`e2445b0`](https://github.com/get-bb/bb/tree/e2445b06cf7e37a233c074d3c9abfc65d5497684) и Steady на [`f3dee5b`](https://github.com/aokzhl/steady/tree/f3dee5b9045c173feaeca5aa9800b6be9523e068). Публичные прогоны подтверждают отдельные пути на указанных в GitHub Actions коммитах. Сборки проектов в ходе исследования не запускались. Архитектуру и интерфейсы сопоставляли в [предыдущем разборе](2026-11-21-bb-orca-for-steady.md).
+8 декабря 2026 года. Разбор исходников Orca на [`9ff0428`](https://github.com/stablyai/orca/tree/9ff042859e51331ecff03ad44590e49d060aace2), BB на [`e2445b0`](https://github.com/get-bb/bb/tree/e2445b06cf7e37a233c074d3c9abfc65d5497684) и Steady на [`f3dee5b`](https://github.com/aokzhl/steady/tree/f3dee5b9045c173feaeca5aa9800b6be9523e068). Публичные прогоны подтверждают отдельные пути на указанных в GitHub Actions коммитах. Сборки проектов в ходе исследования не запускались. Архитектуру и интерфейсы сопоставляли в [предыдущем разборе](archive/2026-11-21-bb-orca-for-steady.md).
 
 **Приоритет для Steady — локальный smoke автономных сборок iOS и Android по примеру BB.** Steady уже проверяет упакованный `.app` и production-сборку веба. Следующий выигрыш в CI дают один web build на прогон и запуск macOS-упаковки только для затрагивающих её изменений. Нативные mobile jobs в GitHub Actions пока отложены.
 
