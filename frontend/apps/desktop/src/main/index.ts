@@ -35,6 +35,8 @@ const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? 'http://127.0.0.1:8003'
 // the focus, switch screens or show up in the Dock.
 const background = process.env.STEADY_BACKGROUND === '1'
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
+// A window behind other apps' windows keeps rendering at full speed for the checks.
+if (background) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
@@ -56,6 +58,7 @@ async function openWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      backgroundThrottling: !background,
     },
   })
 
