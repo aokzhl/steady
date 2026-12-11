@@ -226,6 +226,8 @@ try {
   // and this Mac keeps its own with the conflict and does not let it change.
   page = await openToday(offlineEnv)
   await completion(page, 'Создано на Mac').check()
+  // The note comes with the saved mark; the checkbox alone shows the request.
+  await expect(deliveryNote(page, 'Создано на Mac')).toHaveText('Ожидает отправки')
   await app.close()
   await markFromAnotherDevice('Создано на Mac', true)
   await markFromAnotherDevice('Создано на Mac', false)
