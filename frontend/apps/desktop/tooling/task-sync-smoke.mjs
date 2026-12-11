@@ -1,4 +1,4 @@
-// Run through `bash tooling/task-sync-smoke.sh` with the packaged app: real sso, Focus and PowerSync.
+// Run by `bash tooling/stand.sh sync desktop` with the packaged app: real sso, Focus and PowerSync.
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

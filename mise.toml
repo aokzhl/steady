@@ -87,21 +87,25 @@ description = "Проверить готовность sso и Focus из соб�
 dir = "frontend/apps/desktop"
 run = "pnpm smoke"
 
+[tasks."auth:smoke"]
+description = "Проверить сессии sso и Focus по HTTPS на стенде"
+run = "bash tooling/stand.sh auth"
+
 [tasks."sync:smoke"]
 description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
-run = "bash tooling/task-sync-smoke.sh"
+run = "bash tooling/stand.sh sync"
+
+[tasks."stand:smoke"]
+description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI"
+run = "bash tooling/stand.sh auth sync"
 
 [tasks."desktop:sync-smoke"]
 description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
-run = "bash tooling/task-sync-smoke.sh --desktop"
+run = "bash tooling/stand.sh sync desktop"
 
 [tasks."mobile:sync-smoke"]
 description = "Проверить задачи аккаунта через PowerSync в Release-сборке на симуляторе iOS"
-run = "bash tooling/task-sync-smoke.sh bash tooling/mobile-task-sync-smoke.sh"
-
-[tasks."auth:smoke"]
-description = "Проверить Bearer API с HTTPS и PostgreSQL"
-run = "bash tooling/desktop-auth-smoke.sh --api-only"
+run = "bash tooling/stand.sh bash tooling/mobile-task-sync-smoke.sh"
 
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
@@ -172,7 +176,7 @@ depends = ["sso:check", "focus:check", "frontend:lint", "desktop:check", "mobile
 [tasks.verify]
 description = "Запустить все проверки PR с Docker"
 depends = ["check", "mobile:bundle"]
-run = ["mise run auth:smoke", "mise run sync:smoke"]
+run = "mise run stand:smoke"
 
 [tasks."design:check"]
 description = "Проверить типы и дизайн-токены интерактивного макета"

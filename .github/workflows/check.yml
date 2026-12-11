@@ -20,8 +20,7 @@ jobs:
       - run: mise run setup
       - run: mise run check
       - run: mise run mobile:bundle
-      - run: mise run auth:smoke
-      - run: mise run sync:smoke
+      - run: mise run stand:smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
