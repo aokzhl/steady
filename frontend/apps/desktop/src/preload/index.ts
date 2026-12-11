@@ -7,7 +7,6 @@ import {
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
-  readinessChannel,
   watchDayTasksChannel,
   unwatchDayTasksChannel,
   dayTasksChangedChannel,
@@ -42,7 +41,6 @@ const api: DesktopApi = {
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),
-  readServiceReadiness: (service) => ipcRenderer.invoke(readinessChannel, service),
 }
 
 contextBridge.exposeInMainWorld('steady', api)

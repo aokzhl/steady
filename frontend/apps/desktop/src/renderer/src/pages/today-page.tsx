@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router'
 import { observer } from 'mobx-react-lite'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
@@ -14,14 +13,12 @@ export const TodayPage = observer(function TodayPage() {
         aria-label="Разделы"
         className="today-nav flex shrink-0 items-start justify-center gap-3 bg-[var(--rail)]"
       >
-        <Link
-          to="/"
-          title="К сервисам Steady"
-          aria-label="К сервисам Steady"
+        <span
+          aria-hidden
           className="h-fit rounded-lg bg-primary px-2 py-1 font-semibold text-primary-foreground"
         >
           S
-        </Link>
+        </span>
         <Dialog>
           <DialogTrigger asChild>
             <Button variant="ghost" className="today-lists-trigger">

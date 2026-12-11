@@ -6,11 +6,6 @@ declare global {
   }
 }
 
-export const readServiceReadiness: DesktopApi['readServiceReadiness'] = (service) =>
-  window.steady.readServiceReadiness(service)
-
-export type { ServiceId, ServiceStatus } from '../../../../ipc'
-
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
 export const readDemoTask: DesktopApi['readDemoTask'] = (scope) => window.steady.readDemoTask(scope)

@@ -1,4 +1,4 @@
-import { StatusPage } from '@/pages/status-page'
+import { TodayPage } from '@/pages/today-page'
 
-export { StatusPage }
-export default StatusPage
+export { TodayPage }
+export default TodayPage

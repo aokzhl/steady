@@ -8,7 +8,7 @@ jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/inde
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   Stack: { Screen: () => null },
-  usePathname: () => '/today',
+  usePathname: () => '/',
 }))
 // Today of the account is not reached until the device knows whose tasks to open.
 jest.mock('@/modules/tasks', () => ({ TodayTasks: () => null }))
