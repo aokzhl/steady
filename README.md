@@ -44,7 +44,7 @@ Compose использует один экземпляр PostgreSQL и отде�
 
 ### Проверки
 
-`mise run hooks:install` устанавливает Git-хуки через Lefthook. При коммите они проверяют пробелы в индексе, форматирование и линт изменённых файлов фронтенда и Python-сервисов. При `git push` запускается `mise run check` с проверкой типов, тестами и проверкой OpenAPI. Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. Форматтеры в хуках работают в режиме проверки.
+`mise run hooks:install` устанавливает Git-хуки через Lefthook. При коммите они проверяют пробелы в индексе, форматирование и линт изменённых файлов фронтенда и Python-сервисов. При `git push` запускается только `mise run typecheck`: проверка типов фронтенда и Python-сервисов за несколько секунд, без тестов и Docker. Тесты, проверку OpenAPI и проверки на стенде выполняет CI в pull request, а `main` принимает изменения только через PR с зелёными `check` и `desktop`. Перед PR всё можно проверить вручную: `mise run check` или `mise run verify`. Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. Форматтеры в хуках работают в режиме проверки.
 
 ```sh
 mise exec -- pnpm --dir frontend/apps/web exec playwright install chromium

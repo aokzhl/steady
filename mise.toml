@@ -173,6 +173,25 @@ description = "Проверить общий пакет синхронизаци
 dir = "frontend/packages/task-sync"
 run = ["pnpm typecheck", "pnpm test"]
 
+[tasks."sso:typecheck"]
+description = "Проверить типы сервиса sso"
+dir = "backend/services/sso"
+run = "uv run --locked ty check --error-on-warning"
+
+[tasks."focus:typecheck"]
+description = "Проверить типы сервиса Focus"
+dir = "backend/services/focus"
+run = "uv run --locked ty check --error-on-warning"
+
+[tasks."frontend:typecheck"]
+description = "Проверить типы приложений и пакетов фронтенда"
+dir = "frontend"
+run = "pnpm --recursive --if-present typecheck"
+
+[tasks.typecheck]
+description = "Быстро проверить типы всего репозитория без тестов и Docker (pre-push)"
+depends = ["sso:typecheck", "focus:typecheck", "frontend:typecheck"]
+
 [tasks.check]
 description = "Проверить код приложений и API"
 depends = ["sso:check", "focus:check", "web:check", "desktop:check", "mobile:check", "native-session:check", "task-sync:check", "ci:check", "contracts:check"]
