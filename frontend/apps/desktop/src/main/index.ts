@@ -15,7 +15,6 @@ import {
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
-  readinessChannel,
   watchDayTasksChannel,
   unwatchDayTasksChannel,
   dayTasksChangedChannel,
@@ -23,7 +22,6 @@ import {
   setTaskCompletedChannel,
   unsentTaskChangesChannel,
 } from '../ipc'
-import { readServiceReadiness } from './modules/service-health'
 
 const origins = {
   sso: process.env.STEADY_SSO_ORIGIN ?? 'http://127.0.0.1:8001',
@@ -203,13 +201,6 @@ function startApplication() {
   ipcMain.handle(flushRevocationsChannel, (event) => {
     assertTrustedSender(event)
     return flushRevocations()
-  })
-  ipcMain.handle(readinessChannel, (event, service: unknown) => {
-    assertTrustedSender(event)
-    if (service !== 'sso' && service !== 'focus') {
-      throw new Error('Unrecognized service')
-    }
-    return readServiceReadiness(service, origins)
   })
 
   startWindow()

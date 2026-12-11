@@ -13,7 +13,6 @@ let testPassword = ''
 async function openToday(env) {
   app = await openPackagedApp(scratch, env)
   app.window.setDefaultTimeout(15000)
-  await app.window.getByRole('link', { name: 'Сегодня' }).click()
   return app.window
 }
 

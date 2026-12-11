@@ -5,25 +5,17 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 
-import { StatusPage } from '@/pages/status-page'
-
 import { TodayPage } from '@/pages/today-page'
 
 const rootRoute = createRootRoute()
-const statusRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: StatusPage,
-})
-
 const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/today',
+  path: '/',
   component: TodayPage,
 })
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([statusRoute, todayRoute]),
+  routeTree: rootRoute.addChildren([todayRoute]),
   history: createMemoryHistory({ initialEntries: ['/'] }),
 })
 

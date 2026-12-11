@@ -4,8 +4,6 @@ import type { TaskOccurrence } from '@steady/task-sync'
 export type { Account, Credentials } from '@steady/native-session'
 export type { TaskOccurrence } from '@steady/task-sync'
 
-export const readinessChannel = 'service:readiness'
-
 export const accountContextChannel = 'account:context'
 export const readDemoTaskChannel = 'demoTask:read'
 export const updateDemoTaskChannel = 'demoTask:update'
@@ -18,9 +16,6 @@ export const dayTasksChangedChannel = 'dayTasks:changed'
 export const createTaskChannel = 'dayTasks:create'
 export const setTaskCompletedChannel = 'dayTasks:setCompleted'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
-
-export type ServiceId = 'sso' | 'focus'
-export type ServiceStatus = 'ready' | 'unavailable'
 
 export type AccountContext =
   | { kind: 'guest'; scope: string }
@@ -53,5 +48,4 @@ export interface DesktopApi {
   signIn(credentials: Credentials): Promise<Account | null>
   signOut(): Promise<void>
   flushRevocations(): Promise<void>
-  readServiceReadiness(service: ServiceId): Promise<ServiceStatus>
 }

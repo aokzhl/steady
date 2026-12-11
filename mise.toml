@@ -131,15 +131,6 @@ description = "Собрать JS-бандл Steady для iOS"
 dir = "frontend/apps/mobile"
 run = "pnpm bundle"
 
-[tasks."mobile:smoke"]
-description = "Проверить оба API из dev-сборки с помощью Maestro"
-dir = "frontend/apps/mobile"
-run = "bash tooling/smoke.sh"
-
-[tasks."mobile:smoke:release"]
-description = "Проверить готовую сборку iOS или Android с помощью Maestro"
-run = "bash frontend/apps/mobile/tooling/release-smoke.sh"
-
 [tasks."native-session:check"]
 description = "Проверить общий жизненный цикл нативной сессии"
 dir = "frontend/packages/native-session"

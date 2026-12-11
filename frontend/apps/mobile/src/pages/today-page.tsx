@@ -11,7 +11,7 @@ export const TodayPage = observer(function TodayPage() {
   const pathname = usePathname()
   const needsSignIn = accountStore.needsSignIn
   useEffect(() => {
-    if (needsSignIn && pathname === '/today') router.push('/account')
+    if (needsSignIn && pathname === '/') router.push('/account')
   }, [needsSignIn, pathname])
   return (
     <Screen title="Сегодня">

@@ -67,7 +67,6 @@ async function openToday(env) {
   app = await openPackagedApp(scratch, env)
   const page = app.window
   page.setDefaultTimeout(30_000)
-  await page.getByRole('link', { name: 'Сегодня' }).click()
   return page
 }
 
