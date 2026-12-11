@@ -12,7 +12,11 @@ class AccountStore {
   /** Set while signing out: the account's tasks close before its session ends. */
   leaving = false
   needsSignIn = false
+  /** Why signing in or out failed. */
   error = ''
+  /** Why the account could not be read on the device or checked with Focus. Signing out does
+   * not need that check, so its confirmation leaves this out. */
+  checkError = ''
   private revision = 0
   private restoring: Promise<void> | null = null
 
@@ -58,12 +62,12 @@ class AccountStore {
         this.lapsed = owner ? null : lapsed
         this.account = owner
         this.confirmed = !!owner
-        this.error = ''
+        this.checkError = ''
       })
     } catch {
       if (revision === this.revision)
         runInAction(() => {
-          this.error = 'Не удалось проверить аккаунт. Повторите попытку.'
+          this.checkError = 'Не удалось проверить аккаунт. Повторите попытку.'
         })
     }
   }
@@ -74,6 +78,7 @@ class AccountStore {
     this.restoring = null
     this.busy = true
     this.error = ''
+    this.checkError = ''
     try {
       const owner = await mobileSession.signIn(credentials)
       runInAction(() => {
@@ -106,6 +111,7 @@ class AccountStore {
     this.busy = true
     this.leaving = true
     this.error = ''
+    this.checkError = ''
     try {
       await signOutDevice()
       runInAction(() => {
@@ -129,6 +135,7 @@ class AccountStore {
   dismissSignIn() {
     this.needsSignIn = false
     this.error = ''
+    this.checkError = ''
   }
 }
 

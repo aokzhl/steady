@@ -20,6 +20,7 @@ const accountA = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example
 const warning =
   'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
   'когда вы снова войдёте в аккаунт a@example.test.'
+const checkError = 'Не удалось проверить аккаунт. Повторите попытку.'
 
 /** Each test starts as the guest that the previous one left and signs in to A. */
 beforeEach(async () => {
@@ -85,6 +86,37 @@ test('sign-out without unsent task changes asks nothing', async () => {
   expect(await screen.findByText(accountA.email)).toBeVisible()
   await act(() => fireEvent.press(screen.getByTestId('sign-out')))
   expect(screen.queryByText(warning)).toBeNull()
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
+})
+
+test('an account check that Focus cannot answer still shows on the account screen', async () => {
+  // Focus answers but cannot tell the account; sso still accepts the sign-out.
+  mockRequest.mockImplementation(async (request) =>
+    new URL(request.url).pathname.endsWith('/account')
+      ? new Response(null, { status: 503 })
+      : new Response(null, { status: 204 }),
+  )
+  const close = await openMenu(async () => 0)
+  expect(await screen.findByText(checkError)).toBeVisible()
+  expect(screen.getByText(accountA.email)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(close).toHaveBeenCalled()
+})
+
+test('sign-out without network warns about unsent changes without an account check error', async () => {
+  // The device is offline: sso and Focus are unreachable, so the account check fails.
+  mockRequest.mockImplementation(async () => {
+    throw new TypeError('Network request failed')
+  })
+  const close = await openMenu(async () => 1)
+  // The account screen still tells the check failed.
+  expect(await screen.findByText(checkError)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(screen.getByText(warning)).toBeVisible()
+  // Signing out does not need the check, so its confirmation does not repeat the failure.
+  expect(screen.queryByText(checkError)).toBeNull()
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
   expect(accountStore.workspaceOwner).toBe('guest')
   expect(close).toHaveBeenCalled()
 })

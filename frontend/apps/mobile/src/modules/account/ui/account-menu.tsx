@@ -10,6 +10,15 @@ import { TextField } from '@/shared/ui/text-field'
 import { useColors } from '@/shared/ui/theme'
 import { accountStore as store } from '../model/account-store'
 
+function ErrorNote({ message }: { message: string }) {
+  const colors = useColors()
+  return message ? (
+    <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
+      {message}
+    </Text>
+  ) : null
+}
+
 const SignInForm = observer(function SignInForm({
   close,
   requestSignIn,
@@ -24,7 +33,6 @@ const SignInForm = observer(function SignInForm({
   const { control, handleSubmit } = useForm<Credentials>({
     defaultValues: { email: '', password: '' },
   })
-  const colors = useColors()
   const submit = handleSubmit(async ({ email, password }) => {
     Keyboard.dismiss()
     await requestSignIn({ email: email.trim(), password })
@@ -70,11 +78,7 @@ const SignInForm = observer(function SignInForm({
           />
         )}
       />
-      {store.error ? (
-        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-          {store.error}
-        </Text>
-      ) : null}
+      <ErrorNote message={store.error || store.checkError} />
       <Action
         label="Войти"
         testID="submit-sign-in"
@@ -165,11 +169,8 @@ export const AccountMenu = observer(function AccountMenu({
     return (
       <Screen title="Выйти из аккаунта?">
         <Text style={{ color: colors.foreground }}>{warning.note}</Text>
-        {store.error ? (
-          <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-            {store.error}
-          </Text>
-        ) : null}
+        {/* Signing out needs no account check: only its own failure shows here. */}
+        <ErrorNote message={store.error} />
         <Action
           label="Выйти"
           testID="confirm-sign-out"
@@ -213,11 +214,7 @@ export const AccountMenu = observer(function AccountMenu({
           {store.account.id}
         </Text>
       )}
-      {store.error ? (
-        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-          {store.error}
-        </Text>
-      ) : null}
+      <ErrorNote message={store.error || store.checkError} />
       <Action
         label="Выйти"
         testID="sign-out"
