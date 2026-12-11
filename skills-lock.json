@@ -79,13 +79,6 @@
       "computedHash": "141f0146e357365d518029ccc74e5b0a256f9a352573c65856780995d1bea52c",
       "installMode": "copy"
     },
-    "git-guardrails-claude-code": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/misc/git-guardrails-claude-code/SKILL.md",
-      "computedHash": "7aa92e9d469c6cd0b24ed8accb2e4be681c44c1524d71604c06b4055b7b56482",
-      "installMode": "copy"
-    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -147,41 +140,6 @@
       "sourceType": "github",
       "skillPath": "plugins/backend-development/skills/microservices-patterns/SKILL.md",
       "computedHash": "6bd575e75894f828f8c922b55d3d10a118849d37db7d69185c4fc0476372a5e8",
-      "installMode": "copy"
-    },
-    "migrate-oxfmt": {
-      "source": "oxc-project/oxc",
-      "sourceType": "github",
-      "skillPath": ".agents/skills/migrate-oxfmt/SKILL.md",
-      "computedHash": "4e40d4e4cc2ce876ef468dd53a7cd62782d23f79d698f8902604af5c622d2db3",
-      "installMode": "copy"
-    },
-    "migrate-oxlint": {
-      "source": "oxc-project/oxc",
-      "sourceType": "github",
-      "skillPath": ".agents/skills/migrate-oxlint/SKILL.md",
-      "computedHash": "a80950bd59f0c4370731be1a87c9d44863aba61f3f58175b2ba0b4dcf0c669ee",
-      "installMode": "copy"
-    },
-    "migrate-to-shoehorn": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/misc/migrate-to-shoehorn/SKILL.md",
-      "computedHash": "a63549df6d5b5c6595029f8c504ccf31a12f01312f03db70da4b45cb10ba5ca8",
-      "installMode": "copy"
-    },
-    "openapi-ts-client": {
-      "source": "bm629/agent-skills",
-      "sourceType": "github",
-      "skillPath": "skills/openapi-ts-client/SKILL.md",
-      "computedHash": "82c0083e833581b683925246d53fc635d4401cef836ae8fca637872e842d8b69",
-      "installMode": "copy"
-    },
-    "orval": {
-      "source": "orval-labs/orval",
-      "sourceType": "github",
-      "skillPath": "skills/orval/SKILL.md",
-      "computedHash": "62eab3dc83d510c6e791379a0315fbfdf6592d77967db67d172d7cc49f716ad0",
       "installMode": "copy"
     },
     "playwright-cli": {
@@ -278,25 +236,11 @@
       "computedHash": "7d86c254afb798e1d902439498829b1a4c954c7c0188d30251e33bf4abd1ffc6",
       "installMode": "copy"
     },
-    "scaffold-exercises": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/misc/scaffold-exercises/SKILL.md",
-      "computedHash": "019bbcc250992c776244aa1c818aed4015364f65bb9d1dbfd3bef9bae196b065",
-      "installMode": "copy"
-    },
     "setup-matt-pocock-skills": {
       "source": "mattpocock/skills",
       "sourceType": "github",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "computedHash": "9659e7025d4cf1c0a0b40ddff32ed4b8debb87a4b20d7a52ff89c506a638df69",
-      "installMode": "copy"
-    },
-    "setup-pre-commit": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/misc/setup-pre-commit/SKILL.md",
-      "computedHash": "98523a8db5977c41a095834df8697123bb845ff6ddbb9500733b161f11441a37",
       "installMode": "copy"
     },
     "setup-ts-deep-modules": {
