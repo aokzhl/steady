@@ -6,6 +6,8 @@ Repository paths in this file are relative to the Git root. For work that spans 
 
 Checks run while the user works in other apps. Never bring an app to the front: start Docker Desktop with `open -g -a Docker`, leave the iOS simulator headless (`xcrun simctl boot`, no `open -a Simulator`) and launch the packaged Steady.app through the stand tooling, which keeps it in the background.
 
+Verify a ticket with the fastest checks that cover it: unit and component tests, plus `mise run sync:smoke` when sync behaviour changes. Run the iOS simulator or packaged Steady.app checks only when a change touches what those tests cannot see (navigation, keyboard, native modules, layout), and then only the relevant flows. Full `mise run mobile:sync-smoke` and `mise run desktop:sync-smoke` runs are for acceptance.
+
 Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
 
 ## Issue tracker
