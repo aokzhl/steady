@@ -142,6 +142,14 @@
       "computedHash": "6bd575e75894f828f8c922b55d3d10a118849d37db7d69185c4fc0476372a5e8",
       "installMode": "copy"
     },
+    "modular-frontend": {
+      "source": "aokzhl/skills",
+      "commit": "113350e2c1287e39ae09f3d7df6a569b893f038f",
+      "sourceType": "github",
+      "skillPath": "skills/frontend/modular-frontend/SKILL.md",
+      "computedHash": "a0c9daa5061a2b0c594d2169917c93abde05cd987976334be005c38486a67245",
+      "installMode": "copy"
+    },
     "playwright-cli": {
       "source": "microsoft/playwright-cli",
       "sourceType": "github",
