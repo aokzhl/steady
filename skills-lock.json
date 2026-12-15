@@ -135,13 +135,6 @@
       "computedHash": "5dac8f9919f3e1a528a4f1f00db07c81c3e6092e706376d81c697d16422ab163",
       "installMode": "copy"
     },
-    "microservices-patterns": {
-      "source": "wshobson/agents",
-      "sourceType": "github",
-      "skillPath": "plugins/backend-development/skills/microservices-patterns/SKILL.md",
-      "computedHash": "6bd575e75894f828f8c922b55d3d10a118849d37db7d69185c4fc0476372a5e8",
-      "installMode": "copy"
-    },
     "modular-frontend": {
       "source": "aokzhl/skills",
       "commit": "113350e2c1287e39ae09f3d7df6a569b893f038f",
@@ -244,20 +237,6 @@
       "computedHash": "7d86c254afb798e1d902439498829b1a4c954c7c0188d30251e33bf4abd1ffc6",
       "installMode": "copy"
     },
-    "setup-matt-pocock-skills": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
-      "computedHash": "9659e7025d4cf1c0a0b40ddff32ed4b8debb87a4b20d7a52ff89c506a638df69",
-      "installMode": "copy"
-    },
-    "setup-ts-deep-modules": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/in-progress/setup-ts-deep-modules/SKILL.md",
-      "computedHash": "8a3136caaea8fa439521917a624496769eba40cf8c59f62b4113a0dc916288a3",
-      "installMode": "copy"
-    },
     "shadcn": {
       "source": "shadcn-ui/ui",
       "sourceType": "github",
@@ -276,13 +255,6 @@
       "sourceType": "github",
       "skillPath": "skills/sqlalchemy/SKILL.md",
       "computedHash": "378b2235a49b1c4111743fafbb35c8f9a9ced42ed37fb5848f37aeff359e1d4a",
-      "installMode": "copy"
-    },
-    "supabase-postgres-best-practices": {
-      "source": "supabase/agent-skills",
-      "sourceType": "github",
-      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
-      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
       "installMode": "copy"
     },
     "tailwind-design-system": {
