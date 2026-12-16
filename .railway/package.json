@@ -1,0 +1,9 @@
+{
+  "name": "steady-railway",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "dependencies": {
+    "railway": "3.22.0"
+  }
+}
