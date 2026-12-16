@@ -46,7 +46,16 @@ class ErrorDetail(BaseModel):
 
 class SigningKey:
     def __init__(self, path: str):
-        key = serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
+        self._load(Path(path).read_bytes())
+
+    @classmethod
+    def from_pem(cls, data: bytes) -> "SigningKey":
+        signing_key = cls.__new__(cls)
+        signing_key._load(data)
+        return signing_key
+
+    def _load(self, data: bytes) -> None:
+        key = serialization.load_pem_private_key(data, password=None)
         if not isinstance(key, RSAPrivateKey) or key.key_size < 2048:
             raise ValueError("Expected RSA signing key of at least 2048 bits")
         self.private = key

@@ -18,7 +18,7 @@
 
 | Процесс | Переменные окружения |
 | --- | --- |
-| sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше) |
+| sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше). Если секреты передаются только переменными, как на Railway, задайте сам PEM в `SSO_SIGNING_KEY` вместо файла |
 | Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
 | Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync` |
 

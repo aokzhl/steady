@@ -32,9 +32,18 @@ def create_app(database_url: str | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.issuer = os.environ.get("SSO_ISSUER")
         key_file = os.environ.get("SSO_SIGNING_KEY_FILE")
-        if key_file and urlsplit(app.state.issuer or "").scheme != "https":
+        # Hosts without secret files, such as Railway, pass the PEM itself.
+        key_pem = os.environ.get("SSO_SIGNING_KEY")
+        if key_file and key_pem:
+            raise ValueError("Set SSO_SIGNING_KEY_FILE or SSO_SIGNING_KEY, not both")
+        if (key_file or key_pem) and urlsplit(app.state.issuer or "").scheme != "https":
             raise ValueError("SSO_ISSUER must be an HTTPS origin")
-        app.state.signer = SigningKey(key_file) if key_file else None
+        if key_file:
+            app.state.signer = SigningKey(key_file)
+        elif key_pem:
+            app.state.signer = SigningKey.from_pem(key_pem.encode("ascii"))
+        else:
+            app.state.signer = None
         engine = open_database(database_url or configured_database_url())
         app.state.database = engine
         try:
