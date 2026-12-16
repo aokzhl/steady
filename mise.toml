@@ -178,3 +178,10 @@ run = "npm run check"
 description = "Открыть интерактивный макет в режиме разработки"
 dir = "design/steady-focus/shadcn-prototype"
 run = "npm run dev"
+
+[tasks."railway:plan"]
+description = "Показать изменения Railway по .railway/railway.ts"
+run = [
+  "pnpm --dir .railway install --frozen-lockfile",
+  "mise exec npm:@railway/cli@5.81.1 -- railway config plan",
+]
