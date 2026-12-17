@@ -25,9 +25,11 @@ const limits = (memoryMB: number, cpu = 1) => ({
   limitOverride: { containers: { cpu, memoryBytes: memoryMB * 1024 * 1024 } },
 });
 
-const dockerfile = (watched: string) => ({
-  builder: "DOCKERFILE" as const,
-  watchPatterns: [`/${watched}/**`],
+// Railway builds the Dockerfile it finds in the root directory and, on a push to main, rebuilds a
+// service only when its own folder changed. The builder is not set here: Railway does not store
+// it, so every apply would see a change and restart all services, PostgreSQL included.
+const onlyWhenChanged = (folder: string) => ({
+  watchPatterns: [`/${folder}/**`],
 });
 
 export default defineRailway(() => {
@@ -41,11 +43,13 @@ export default defineRailway(() => {
   // redeploy powersync and check in its logs that replication resumed.
   const postgres = service("postgres", {
     source: fromRepo("infra/postgres"),
-    build: dockerfile("infra/postgres"),
+    build: onlyWhenChanged("infra/postgres"),
     replicas: { [REGION]: 1 },
     deploy: limits(1024),
+    // Backups are scheduled in the dashboard (postgres → Backups → Daily). Railway does not keep
+    // a schedule set from this file, and the change would restart PostgreSQL on every apply.
     volumeMounts: {
-      "/var/lib/postgresql/data": { ...postgresData, backupSchedules: ["DAILY"] },
+      "/var/lib/postgresql/data": postgresData,
     },
     env: {
       // The volume root holds lost+found, which initdb refuses, so data lives one level down.
@@ -66,7 +70,7 @@ export default defineRailway(() => {
   // run `export LANG=C.UTF-8` first so that a corrected typo leaves no stray bytes.
   const sso = service("sso", {
     source: fromRepo("backend/services/sso"),
-    build: dockerfile("backend/services/sso"),
+    build: onlyWhenChanged("backend/services/sso"),
     replicas: { [REGION]: 1 },
     deploy: limits(512),
     preDeploy: "alembic upgrade head",
@@ -84,7 +88,7 @@ export default defineRailway(() => {
 
   const focus = service("focus", {
     source: fromRepo("backend/services/focus"),
-    build: dockerfile("backend/services/focus"),
+    build: onlyWhenChanged("backend/services/focus"),
     replicas: { [REGION]: 1 },
     deploy: limits(512),
     preDeploy: "alembic upgrade head",
@@ -99,7 +103,7 @@ export default defineRailway(() => {
 
   const powersync = service("powersync", {
     source: fromRepo("infra/powersync"),
-    build: dockerfile("infra/powersync"),
+    build: onlyWhenChanged("infra/powersync"),
     replicas: { [REGION]: 1 },
     deploy: limits(1024),
     healthcheck: "/probes/readiness",
