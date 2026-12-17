@@ -1,11 +1,16 @@
 // Steady production on Railway: sso, Focus, PowerSync and their PostgreSQL.
 // .github/workflows/railway.yml posts the plan on a pull request and applies it on merge.
 // Public domains and SSO_SIGNING_KEY are set once in the dashboard: neither belongs in this file.
+// Why Railway and a self-run PostgreSQL: docs/adr/0014-railway-with-own-postgres.md.
 import { defineRailway, github, preserve, project, service, volume } from "railway/iac";
 
 const REPO = "aokzhl/steady";
 const BRANCH = "main";
+// Amsterdam. Railway stores the volume under the newer region name and the services under the
+// older one. Renaming the service region may move the PostgreSQL volume with downtime, so both
+// names match the live project until that move is planned on purpose.
 const REGION = "europe-west4";
+const VOLUME_REGION = "europe-west4-drams3a";
 
 // Passwords go into connection URLs, so they use URL-safe characters only.
 const password = {
@@ -26,8 +31,14 @@ const dockerfile = (watched: string) => ({
 });
 
 export default defineRailway(() => {
-  const postgresData = volume("postgres-data", { region: REGION });
+  const postgresData = volume("postgres-data", {
+    region: VOLUME_REGION,
+    // The Hobby plan maximum, which Railway set when it created the volume.
+    sizeMB: 5000,
+  });
 
+  // Roles and databases are created only on an empty volume. After restoring a backup,
+  // redeploy powersync and check in its logs that replication resumed.
   const postgres = service("postgres", {
     source: fromRepo("infra/postgres"),
     build: dockerfile("infra/postgres"),
@@ -49,6 +60,10 @@ export default defineRailway(() => {
   const database = (role: string, name: string, driver = "postgresql+psycopg") =>
     `${driver}://${role}:\${{postgres.${role.toUpperCase()}_DB_PASSWORD}}@\${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${name}`;
 
+  // There is no sign-up yet. Create a confirmed account from a `railway ssh -s sso` session:
+  //   cd /app && PYTHONPATH=src /opt/venv/bin/python -m sso.accounts <email>
+  // The SSH shell does not inherit the image PATH and locale, hence the full Python path;
+  // run `export LANG=C.UTF-8` first so that a corrected typo leaves no stray bytes.
   const sso = service("sso", {
     source: fromRepo("backend/services/sso"),
     build: dockerfile("backend/services/sso"),
@@ -61,7 +76,8 @@ export default defineRailway(() => {
       SSO_DATABASE_URL: database("sso", "sso"),
       // The Railway domain is generated in the dashboard.
       SSO_ISSUER: "https://${{sso.RAILWAY_PUBLIC_DOMAIN}}",
-      // RSA private key in PEM, set once in the dashboard as a sealed variable.
+      // RSA private key in PEM, set once in the dashboard as a sealed variable. Replacing it
+      // keeps users signed in: refresh tokens live in the sso database, not in the key.
       SSO_SIGNING_KEY: preserve(),
     },
   });
