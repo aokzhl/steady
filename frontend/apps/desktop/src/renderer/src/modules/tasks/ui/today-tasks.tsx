@@ -1,126 +1,53 @@
 import { createContext, use, type ReactNode } from 'react'
-import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
-import { useAccountDayTasks } from '../model/account-day-tasks'
-import { useDemoTask } from '../model/demo-task'
-import { AccountDayTasks } from './account-day-tasks'
-import { useDetailsFocus } from './details-focus'
-import { TaskDetails } from './task-details'
-import { TaskRow } from './task-row'
+import { useDayTasks } from '../model/day-tasks'
+import { DayTasks } from './day-tasks'
 import { TodayHeading } from './today-heading'
 
-const title = 'Подготовить план на день'
+type Today = ReturnType<typeof useDayTasks> | null
 
-type Today =
-  | { kind: 'guest'; demo: ReturnType<typeof useDemoTask> }
-  | { kind: 'account'; account: ReturnType<typeof useAccountDayTasks> }
-
-const TodayContext = createContext<Today | null>(null)
+const TodayContext = createContext<Today | undefined>(undefined)
 
 function useToday() {
   const today = use(TodayContext)
-  if (!today) throw new Error('Today is read outside TodayTasksProvider')
+  if (today === undefined) throw new Error('Today is read outside TodayTasksProvider')
   return today
 }
 
-type TodayTasksProviderProps = { scope: string | null; accountTasks: boolean; children: ReactNode }
+type TodayTasksProviderProps = { scope: string | null; children: ReactNode }
 
 /**
- * Opens the tasks of Today for the list and the sidebar count. An account works with its synced
- * tasks; the demo task belongs to the guest only. A new scope opens its tasks anew.
+ * Opens the task space of the account context for the list and the sidebar count: the guest's
+ * or the account's, which main chooses by `scope`. A new scope opens its tasks anew; without one,
+ * as while the context is checked, there are no tasks to show.
  */
-export function TodayTasksProvider({ scope, accountTasks, children }: TodayTasksProviderProps) {
-  if (accountTasks && scope)
-    return (
-      <AccountToday key={scope} scope={scope}>
-        {children}
-      </AccountToday>
-    )
+export function TodayTasksProvider({ scope, children }: TodayTasksProviderProps) {
+  if (!scope) return <TodayContext value={null}>{children}</TodayContext>
   return (
-    <GuestToday key={scope} scope={scope}>
+    <OpenToday key={scope} scope={scope}>
       {children}
-    </GuestToday>
+    </OpenToday>
   )
 }
 
-function AccountToday({ scope, children }: { scope: string; children: ReactNode }) {
-  const account = useAccountDayTasks(scope)
-  return <TodayContext value={{ kind: 'account', account }}>{children}</TodayContext>
-}
-
-function GuestToday({ scope, children }: { scope: string | null; children: ReactNode }) {
-  const demo = useDemoTask(scope)
-  return <TodayContext value={{ kind: 'guest', demo }}>{children}</TodayContext>
+function OpenToday({ scope, children }: { scope: string; children: ReactNode }) {
+  const today = useDayTasks(scope)
+  return <TodayContext value={today}>{children}</TodayContext>
 }
 
 /** The number of open tasks of Today, for the sidebar; nothing when none are open. */
 export function TodayCount() {
   const today = useToday()
-  const open =
-    today.kind === 'guest'
-      ? today.demo.task && !today.demo.task.completed
-        ? 1
-        : 0
-      : (today.account.tasks?.filter((task) => !task.completed).length ?? 0)
+  const open = today?.tasks?.filter((task) => !task.completed).length ?? 0
   return open ? <small>{open}</small> : null
 }
 
-/** The list of Today with the details of the guest task beside it. */
+/** The list of Today with the details of the selected task beside it. */
 export function TodayTasks() {
   const today = useToday()
-  if (today.kind === 'account') return <AccountDayTasks {...today.account} />
-  return <GuestTasks {...today.demo} />
-}
-
-function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
-  const saveError = error === 'write' && (
-    <p role="alert" className="text-sm text-destructive">
-      Не удалось сохранить задачу. Повторите попытку.
-    </p>
-  )
-  const details = useDetailsFocus()
-
+  if (today) return <DayTasks {...today} />
   return (
-    <>
-      <main data-task-list="" className="workspace">
-        <TodayHeading />
-        <div className="desk-content">
-          {error === 'read' && <p role="alert">Не удалось открыть задачу.</p>}
-          {!details.inDetails && saveError}
-          {task && (
-            <section aria-label="Задачи на сегодня">
-              <TaskRow
-                title={title}
-                completed={task.completed}
-                onCompletedChange={(completed) => void update({ completed })}
-                minutes={parsePlannedTime(task.time)}
-                details={{
-                  ref: details.trigger,
-                  // The only task of the guest is always the selected one.
-                  selected: true,
-                  open: details.open,
-                }}
-              />
-            </section>
-          )}
-        </div>
-      </main>
-      {task && (
-        <TaskDetails
-          title={title}
-          minutes={parsePlannedTime(task.time)}
-          completed={task.completed}
-          open={details.inDetails}
-          focusRequest={details.focusRequest}
-          saveError={saveError}
-          // The guest task always has a time.
-          saveTime={async (minutes) =>
-            minutes !== null && update({ time: formatPlannedTime(minutes) })
-          }
-          setCompleted={(completed) => void update({ completed })}
-          onEnter={details.enter}
-          onLeave={details.leave}
-        />
-      )}
-    </>
+    <main data-task-list="" className="workspace">
+      <TodayHeading />
+    </main>
   )
 }

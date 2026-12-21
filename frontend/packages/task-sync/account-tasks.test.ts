@@ -359,6 +359,16 @@ test('the queue of A is never sent while the session belongs to B', async () => 
   expect(await tasks.unsentChanges()).toBe(2)
 })
 
+test('a task without a date goes to Focus without a day', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const created = await tasks.createTask({ title: 'Когда-нибудь', day: null })
+  expect(created).toMatchObject({ scheduledOn: null, delivery: { state: 'pending' } })
+  await delivered(tasks)
+  expect(focus.created.get(created.id)).toEqual({ task_id: created.taskId, completed: false })
+  expect(focus.scheduled.get(created.id)).toEqual({ task_id: created.taskId, scheduled_on: null })
+})
+
 test('a task needs a title and a calendar day', async () => {
   const tasks = open()
   await expect(tasks.createTask({ title: '   ', day: '2026-12-10' })).rejects.toThrow()

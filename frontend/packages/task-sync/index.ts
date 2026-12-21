@@ -1,4 +1,5 @@
 export {
+  guestTaskSchema,
   taskSchema,
   type RefusalReason,
   type TaskDelivery,
@@ -10,4 +11,6 @@ export type {
   TaskChangeOutcome,
   TaskSyncPorts,
 } from './api/task-sync-ports.ts'
-export { openAccountTasks, type AccountTasks, type TaskSpace } from './service/account-tasks.ts'
+export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'
+export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
+export type { TaskSpace } from './service/task-space.ts'

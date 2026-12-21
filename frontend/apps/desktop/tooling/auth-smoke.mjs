@@ -44,13 +44,16 @@ async function signIn(page, address, { tryWrongPassword = false } = {}) {
   await expect(form, 'Successful sign-in for ' + address).toBeHidden({ timeout: 15000 })
 }
 
-// An account sees its synced tasks instead of the guest demo task.
+const guestTask = 'Задача гостя'
+const guestCompletion = (page) => page.getByRole('checkbox', { name: 'Выполнено: ' + guestTask })
+
+// An account sees its own tasks, never the guest's.
 async function expectAccountTasks(page) {
   await expect(page.getByLabel('Новая задача')).toBeVisible()
-  await expect(
-    page.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' }),
-  ).toHaveCount(0)
+  await expect(guestCompletion(page)).toHaveCount(0)
 }
+
+const accountTask = 'Задача аккаунта A'
 
 async function verifyConcurrentRefresh(page, account) {
   const initial = fixture.refreshFor(account)
@@ -68,13 +71,15 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const [accountA, accountB] = fixture.accounts
   await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
   await signIn(reopened, accountB.email)
+  // Commands of the scope of A no longer reach any task space.
   await expect(
-    reopened.evaluate((scope) => window.steady.readDemoTask(scope), scopeA),
-  ).rejects.toThrow()
-  await expect(
-    reopened.evaluate((scope) => window.steady.updateDemoTask(scope, { time: '18:30' }), scopeA),
+    reopened.evaluate(
+      (scope) => window.steady.createTask(scope, { title: 'Задача A', day: null }),
+      scopeA,
+    ),
   ).rejects.toThrow()
   await expectAccountTasks(reopened)
+  await expect(reopened.getByText(accountTask)).toHaveCount(0)
   await verifyAccount(reopened, accountB)
   await app.close()
   app = undefined
@@ -101,6 +106,10 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
   await expectAccountTasks(guest)
+  // A keeps its task, which waits in its file for delivery, across the other sign-ins.
+  await expect(
+    guest.getByRole('region', { name: 'Задачи на сегодня' }).getByText(accountTask),
+  ).toBeVisible()
   // An older renderer may have left these unverified values in this profile.
   await guest.evaluate((owner) => {
     localStorage.setItem('steady.last-account', JSON.stringify(owner))
@@ -130,7 +139,10 @@ try {
   testPassword = password
   const accountA = { email, id }
   const page = await openToday(env)
-  const completed = page.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' })
+  const quickAdd = page.getByLabel('Новая задача')
+  await quickAdd.fill(guestTask)
+  await quickAdd.press('Enter')
+  const completed = guestCompletion(page)
   await completed.press('Space')
   await expect(completed).toBeChecked()
   fixture.acceptSignIn(false)
@@ -145,6 +157,10 @@ try {
   await expect(completed).toBeChecked()
   fixture.acceptSignIn(true)
   await signIn(page, email, { tryWrongPassword: true })
+  await expect(page.getByRole('heading', { name: 'На сегодня задач нет' })).toBeVisible()
+  await expect(guestCompletion(page)).toHaveCount(0)
+  await quickAdd.fill(accountTask)
+  await quickAdd.press('Enter')
   await expectAccountTasks(page)
   await verifyAccount(page, accountA)
   await verifyConcurrentRefresh(page, accountA)
@@ -169,11 +185,15 @@ try {
   expect(latestA).toBeTruthy()
   await expectAccountTasks(reopened)
   await reopened.getByRole('button', { name: 'Выйти' }).click()
+  // The fixture has no PowerSync: the task of A waits in its file, and leaving A warns of it.
+  const warning = reopened.getByRole('dialog')
+  await expect(warning).toContainText('Изменения задач ещё не отправлены.')
+  await warning.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
   expect(await readAccount(reopened)).toBe('guest')
-  await expect(
-    reopened.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' }),
-  ).toBeChecked()
+  // Back as a guest, Today shows the guest's own task again and none of A.
+  await expect(guestCompletion(reopened)).toBeChecked()
+  await expect(reopened.getByText(accountTask)).toHaveCount(0)
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
   console.log(
     'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
