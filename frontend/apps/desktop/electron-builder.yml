@@ -1,5 +1,10 @@
 appId: app.steady.desktop
 productName: Steady
+# The packaged app takes its name, and with it the data folder and the Keychain entry, from
+# productName in its package.json. A development run keeps the package name, so the two never
+# share a session file that each encrypts with a different key.
+extraMetadata:
+  productName: Steady
 directories:
   output: release
 files:
