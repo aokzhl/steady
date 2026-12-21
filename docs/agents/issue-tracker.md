@@ -14,6 +14,15 @@ Use the `gh` CLI with an explicit repository argument. Before the first write of
 - Close completed work according to the invoked skill or agreed workflow. When an explanation is required, post it before `gh issue close <number> --repo aokzhl/steady`; an already-closed issue must still receive the explanation.
 - Fetch a specification or ticket by reading its full body and comments. Publishing to the tracker means creating a GitHub issue; it does not deploy an application.
 
+## Design in UI tickets
+
+A ticket that changes what a screen looks like carries a `## Дизайн` section, and its specification does too.
+
+- Embed the reference images of every screen and state the ticket touches, for its platforms, in the light and dark theme. Capture them from the approved prototype with `node design/steady-focus/references/capture.mjs`, or extend that script for new screens. Commit the images under `design/steady-focus/references/` and embed them by commit SHA: `https://raw.githubusercontent.com/aokzhl/steady/<sha>/<path>`. A link by commit keeps the image when the file changes later.
+- Under each image, say what the ticket builds and what the image shows but the ticket leaves out, for example "нижнюю панель, ☰, поиск и «+» не делаем". The prototype shows more than the MVP; an unmarked difference is a question, not a decision.
+- Link the prototype file and the tokens the screen uses.
+- Add an acceptance criterion: the pull request shows screenshots of the result next to these references, in both themes, and lists every remaining difference as either out of scope or agreed with the user. Do not close the ticket without them.
+
 ## Parents and blocking dependencies
 
 Prefer GitHub's native sub-issues and blocking dependencies. Check `gh issue create --help` and `gh issue edit --help` before using version-dependent flags.
