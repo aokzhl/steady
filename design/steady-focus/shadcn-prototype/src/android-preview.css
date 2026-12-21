@@ -59,7 +59,7 @@
 .android-preview .ios-nav-button svg { position: relative; }
 .android-preview .ios-add { bottom: calc(90px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 17px; }
 .android-preview :is(.workspace-heading, .module-heading, .ios-calendar-heading) h1 { font-weight: 630; letter-spacing: -.04em; }
-.android-preview .task-group, .android-preview .ios-agenda { border-radius: 16px; }
+.android-preview .task-group, .android-preview .ios-agenda { border-radius: var(--surface-radius-android); }
 .android-preview .ios-group-toggle { min-height: 48px; }
 .android-preview .task-row + .task-row { border-radius: 0; }
 .android-preview .task-row > [role="checkbox"]::before { border-radius: 4px; }

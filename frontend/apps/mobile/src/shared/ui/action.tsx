@@ -1,13 +1,89 @@
-import { Button, Host, type ButtonProps } from '@expo/ui'
-import { useColors } from './theme'
+import type { LucideProps } from 'lucide-react-native'
+import type { ComponentType, Ref } from 'react'
+import { Pressable, Text, View, type HostInstance } from 'react-native'
+import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
 
-export function Action(
-  props: Pick<ButtonProps, 'label' | 'onPress' | 'variant' | 'testID' | 'disabled'>,
-) {
+export type ActionProps = {
+  label: string
+  /** The accessible name when it should say more than the visible label. */
+  accessibilityLabel?: string
+  onPress: () => void
+  /** filled: the main action; secondary: a quiet surface; text: no surface. */
+  variant?: 'filled' | 'secondary' | 'text'
+  icon?: ComponentType<LucideProps>
+  trailingIcon?: ComponentType<LucideProps>
+  testID?: string
+  disabled?: boolean
+  /** Stretches the button across its row instead of hugging its label. */
+  wide?: boolean
+  /** The pressable view, for a menu that opens beside the button. */
+  ref?: Ref<HostInstance>
+}
+
+/**
+ * A button of variant A, drawn as high as the mockups draw it with the platform's touch target
+ * around it; its label scales with the system text size.
+ */
+export function Action({
+  label,
+  accessibilityLabel = label,
+  onPress,
+  variant = 'filled',
+  icon: Icon,
+  trailingIcon: Trailing,
+  testID,
+  disabled = false,
+  wide = false,
+  ref,
+}: ActionProps) {
   const colors = useColors()
+  const surface = {
+    filled: { background: colors.primary, foreground: colors['primary-foreground'] },
+    secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
+    text: { background: 'transparent', foreground: colors.foreground },
+  }[variant]
   return (
-    <Host matchContents={{ vertical: true }} seedColor={colors.primary}>
-      <Button {...props} />
-    </Host>
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      testID={testID}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={touchSlop}
+      style={({ pressed }) => ({
+        minHeight: controlHeight,
+        alignSelf: wide ? 'stretch' : 'flex-start',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing['space-4'],
+        paddingVertical: spacing['space-2'],
+        borderRadius: dimensions['surface-radius'] - 2,
+        backgroundColor: surface.background,
+        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+      })}
+    >
+      {Icon && <Icon size={dimensions['icon-small']} color={surface.foreground} />}
+      <Text
+        style={{
+          color: surface.foreground,
+          fontSize: typography.body.size + 1,
+          lineHeight: typography.body.lineHeight + 2,
+          fontWeight: '600',
+          textAlign: 'center',
+          flexShrink: 1,
+        }}
+      >
+        {label}
+      </Text>
+      {Trailing && (
+        <View style={{ opacity: 0.7 }}>
+          <Trailing size={dimensions['icon-small'] - 2} color={surface.foreground} />
+        </View>
+      )}
+    </Pressable>
   )
 }

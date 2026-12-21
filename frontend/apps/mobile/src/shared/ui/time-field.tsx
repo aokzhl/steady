@@ -1,37 +1,123 @@
+import ChevronDown from 'lucide-react-native/icons/chevron-down'
+import Clock from 'lucide-react-native/icons/clock'
 import { useState } from 'react'
-import { Platform } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
-import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
-import { Action } from './action'
-import { useColors } from './theme'
+import { dimensions, spacing, touchTarget, typography, useColors, useColorTheme } from './theme'
 
-/** A time of day as the interface shows it: 24-hour whatever the device locale. */
-export function formatTime(date: Date) {
-  return formatPlannedTime(minutesOfDay(date))
-}
-
-export function TimeField({ value, onChange }: { value: Date; onChange: (time: Date) => void }) {
-  const [open, setOpen] = useState(false)
+/** The row of a time field: a clock and its label, the value at the end. */
+function TimeRow({
+  label,
+  valueText,
+  chevron,
+}: {
+  label: string
+  valueText: string
+  chevron: boolean
+}) {
   const colors = useColors()
   return (
+    <View
+      style={{
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+      }}
+    >
+      <Clock size={dimensions['icon-small']} color={colors.foreground} />
+      <Text
+        style={{
+          flex: 1,
+          color: colors.foreground,
+          fontSize: typography.body.size + 2,
+          fontWeight: '500',
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          color: colors['muted-foreground'],
+          fontSize: typography.label.size,
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {valueText}
+      </Text>
+      {chevron && (
+        <ChevronDown size={dimensions['icon-small'] - 2} color={colors['muted-foreground']} />
+      )}
+    </View>
+  )
+}
+
+/**
+ * A time of day in a form, shown as a row with its value. iOS shows the wheel under the row;
+ * on Android the row opens the Material clock. Both use 24 hours; `valueText` is the value as
+ * the row shows it.
+ */
+export function TimeField({
+  label,
+  value,
+  valueText,
+  onChange,
+}: {
+  label: string
+  value: Date
+  valueText: string
+  onChange: (time: Date) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const colors = useColors()
+  const theme = useColorTheme()
+  if (Platform.OS === 'ios')
+    return (
+      <View>
+        <TimeRow label={label} valueText={valueText} chevron={false} />
+        <DateTimePicker
+          testID="time-picker"
+          value={value}
+          mode="time"
+          display="spinner"
+          locale="ru_RU"
+          themeVariant={theme}
+          accentColor={colors.primary}
+          onValueChange={(_, time) => onChange(time)}
+        />
+      </View>
+    )
+  return (
     <>
-      <Action
-        label={'Выбрать время · ' + formatTime(value)}
-        variant="outlined"
-        onPress={() => setOpen((visible) => !visible)}
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${valueText}`}
+        testID="time-field"
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({
+          borderRadius: 10,
+          marginHorizontal: -spacing['space-2'],
+          paddingHorizontal: spacing['space-2'],
+          backgroundColor: pressed ? colors.accent : 'transparent',
+        })}
+      >
+        <TimeRow label={label} valueText={valueText} chevron />
+      </Pressable>
       {open && (
         <DateTimePicker
           testID="time-picker"
           value={value}
           mode="time"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+          is24Hour
           presentation="dialog"
+          themeVariant={theme}
           accentColor={colors.primary}
+          positiveButton={{ label: 'ОК' }}
+          negativeButton={{ label: 'Отмена' }}
           onDismiss={() => setOpen(false)}
           onValueChange={(_, time) => {
+            setOpen(false)
             onChange(time)
-            if (Platform.OS === 'android') setOpen(false)
           }}
         />
       )}

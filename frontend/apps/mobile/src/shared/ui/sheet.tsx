@@ -1,0 +1,129 @@
+import ArrowLeft from 'lucide-react-native/icons/arrow-left'
+import X from 'lucide-react-native/icons/x'
+import type { PropsWithChildren, ReactNode } from 'react'
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { IconButton } from './icon-button'
+import { dimensions, spacing, useColors } from './theme'
+
+/**
+ * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
+ * system back closes it. With `onBack` it is a page: it fills the screen under the status bar
+ * and its header starts with «←». Otherwise its header ends with ×.
+ */
+export function Sheet({
+  title,
+  onClose,
+  onBack,
+  footer,
+  children,
+}: PropsWithChildren<{
+  title: string
+  onClose: () => void
+  onBack?: () => void
+  /** A row of actions fixed under the content. */
+  footer?: ReactNode
+}>) {
+  const colors = useColors()
+  const insets = useSafeAreaInsets()
+  const page = onBack !== undefined
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Pressable
+          // Screen readers close the sheet with its own ← or ×, so the backdrop stays silent.
+          accessible={false}
+          importantForAccessibility="no"
+          onPress={onClose}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: colors['shadow-color'] + '99',
+          }}
+        />
+        <View
+          accessibilityViewIsModal
+          // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
+          onAccessibilityEscape={onClose}
+          style={{
+            flex: page ? 1 : 0,
+            maxHeight: page ? undefined : '92%',
+            marginTop: insets.top + (page ? spacing['space-3'] : spacing['space-6']),
+            paddingBottom: insets.bottom,
+            borderTopLeftRadius: dimensions['dialog-radius'],
+            borderTopRightRadius: dimensions['dialog-radius'],
+            borderWidth: 1,
+            borderBottomWidth: 0,
+            borderColor: colors['shell-edge'],
+            backgroundColor: colors.card,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['space-2'],
+              paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
+              paddingRight: page ? spacing['space-4'] : spacing['space-2'],
+              paddingTop: spacing['space-2'],
+              paddingBottom: page ? spacing['space-2'] : 0,
+              borderBottomWidth: page ? 1 : 0,
+              borderBottomColor: colors.border,
+            }}
+          >
+            {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
+            <Text
+              accessibilityRole="header"
+              style={{
+                flex: 1,
+                color: colors.foreground,
+                fontSize: page ? 16 : 15,
+                fontWeight: '700',
+                letterSpacing: -0.3,
+              }}
+            >
+              {title}
+            </Text>
+            {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
+          </View>
+          <ScrollView
+            style={page ? { flex: 1 } : { flexGrow: 0 }}
+            contentContainerStyle={{
+              paddingHorizontal: spacing['space-5'],
+              paddingVertical: page ? spacing['space-5'] : spacing['space-3'],
+              gap: spacing['space-4'],
+            }}
+          >
+            {children}
+          </ScrollView>
+          {footer ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: spacing['space-2'],
+                paddingHorizontal: spacing['space-4'],
+                paddingVertical: spacing['space-2'],
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+              }}
+            >
+              {footer}
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </Modal>
+  )
+}

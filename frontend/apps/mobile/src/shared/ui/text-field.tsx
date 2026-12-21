@@ -1,5 +1,5 @@
 import { Text, TextInput, View, type TextInputProps } from 'react-native'
-import { spacing, useColors } from './theme'
+import { spacing, touchTarget, typography, useColors } from './theme'
 
 export function TextField({
   label,
@@ -10,18 +10,32 @@ export function TextField({
   const colors = useColors()
   return (
     <View style={{ gap: spacing['space-2'] }}>
-      <Text style={{ color: colors.foreground }}>{label}</Text>
+      <Text
+        style={{
+          color: colors.foreground,
+          fontSize: typography.label.size,
+          lineHeight: typography.label.lineHeight,
+          fontWeight: '600',
+        }}
+      >
+        {label}
+      </Text>
       <TextInput
+        placeholderTextColor={colors['muted-foreground']}
         {...props}
         accessibilityLabel={label}
         accessibilityHint={error}
         style={[
           {
+            minHeight: touchTarget + spacing['space-1'],
             color: colors.foreground,
-            borderColor: error ? colors.destructive : colors['muted-foreground'],
+            backgroundColor: colors.card,
+            borderColor: error ? colors.destructive : colors.input,
             borderWidth: 1,
-            borderRadius: spacing['space-2'],
-            padding: spacing['space-3'],
+            borderRadius: 12,
+            paddingHorizontal: spacing['space-3'],
+            paddingVertical: spacing['space-2'],
+            fontSize: 16,
           },
           style,
         ]}
@@ -30,7 +44,7 @@ export function TextField({
         <Text
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          style={{ color: colors.destructive }}
+          style={{ color: colors.destructive, fontSize: typography.label.size }}
         >
           {error}
         </Text>

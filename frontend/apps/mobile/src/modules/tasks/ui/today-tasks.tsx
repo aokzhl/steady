@@ -1,51 +1,142 @@
+import CalendarDays from 'lucide-react-native/icons/calendar-days'
+import Check from 'lucide-react-native/icons/check'
+import { formatPlannedTime, minutesOfDay, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { useState } from 'react'
-import { Text, View, Pressable } from 'react-native'
-import { Controller, useForm } from 'react-hook-form'
+import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
-import { CheckField } from '@/shared/ui/checkbox'
-import { FormSheet } from '@/shared/ui/form-sheet'
-import { formatTime, TimeField } from '@/shared/ui/time-field'
-import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
+import { Sheet } from '@/shared/ui/sheet'
+import { TimeField } from '@/shared/ui/time-field'
+import {
+  controlHeight,
+  dimensions,
+  spacing,
+  touchSlop,
+  typography,
+  useColors,
+} from '@/shared/ui/theme'
 import { AccountDayTasks } from './account-day-tasks'
+import { TaskList, TaskRow } from './task-row'
 import { DemoTaskProvider, useDemoTask } from './task-session'
+import { ToolMenu } from './tool-menu'
 
 const title = 'Подготовить план на день'
 
-function TaskDetails({
-  time,
-  status,
-  saveFailed,
-  onSave,
-  onClose,
-}: {
-  time: Date
-  status: string
-  saveFailed: boolean
-  onSave: (time: Date) => Promise<void>
-  onClose: () => void
-}) {
+function SaveError() {
   const colors = useColors()
-  const { control, handleSubmit, formState } = useForm({ defaultValues: { time } })
   return (
-    <FormSheet title={title} visible onClose={onClose}>
-      <Text style={{ color: colors.foreground }}>{status}</Text>
-      <Controller
-        name="time"
-        control={control}
-        render={({ field }) => <TimeField value={field.value} onChange={field.onChange} />}
+    <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
+      Не удалось сохранить задачу. Повторите попытку.
+    </Text>
+  )
+}
+
+/** «Расписание»: the time changes only when «Готово» saves it. */
+function ScheduleSheet({ onClose }: { onClose: () => void }) {
+  const { time, setTime, saveFailed } = useDemoTask()
+  const [draft, setDraft] = useState(time)
+  const [saving, setSaving] = useState(false)
+  async function save() {
+    setSaving(true)
+    const saved = await setTime(draft)
+    setSaving(false)
+    if (saved) onClose()
+  }
+  return (
+    <Sheet
+      title="Расписание"
+      onClose={onClose}
+      footer={
+        <>
+          <View style={{ flex: 1 }} />
+          <Action label="Отмена" variant="text" onPress={onClose} />
+          <Action label="Готово" disabled={saving} onPress={() => void save()} />
+        </>
+      }
+    >
+      <TimeField
+        label="Время"
+        value={draft}
+        valueText={formatPlannedTime(minutesOfDay(draft))}
+        onChange={setDraft}
       />
-      {saveFailed && (
-        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-          Не удалось сохранить задачу. Повторите попытку.
-        </Text>
-      )}
-      <Action
-        label="Готово"
-        disabled={formState.isSubmitting}
-        onPress={handleSubmit(({ time }) => onSave(time))}
-      />
-      <Action label="Назад" variant="text" onPress={onClose} />
-    </FormSheet>
+      {saveFailed && <SaveError />}
+    </Sheet>
+  )
+}
+
+function ScheduleChip({ minutes, onPress }: { minutes: number; onPress: () => void }) {
+  const colors = useColors()
+  const label = scheduleChipLabel(minutes)
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Открывает расписание"
+      onPress={onPress}
+      hitSlop={touchSlop}
+      style={({ pressed }) => ({
+        alignSelf: 'flex-start',
+        minHeight: controlHeight,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing['space-3'],
+        borderRadius: 12,
+        backgroundColor: pressed ? colors.accent : colors.secondary,
+      })}
+    >
+      <CalendarDays size={dimensions['icon-small']} color={colors['secondary-foreground']} />
+      <Text
+        style={{
+          color: colors['secondary-foreground'],
+          fontSize: typography.body.size,
+          fontWeight: '500',
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
+function TaskDetails({ onClose }: { onClose: () => void }) {
+  const { time, completed, setCompleted, saveFailed } = useDemoTask()
+  const [scheduling, setScheduling] = useState(false)
+  const colors = useColors()
+  return (
+    <Sheet
+      title="Детали задачи"
+      onClose={onClose}
+      onBack={onClose}
+      footer={
+        <>
+          <ToolMenu title={title} variant="details" />
+          <Action
+            label={completed ? 'Выполнено' : 'Выполнить'}
+            variant="text"
+            icon={Check}
+            onPress={() => void setCompleted(!completed)}
+          />
+        </>
+      }
+    >
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: colors.foreground,
+          fontSize: dimensions['detail-title'] + 2,
+          lineHeight: (dimensions['detail-title'] + 2) * 1.25,
+          fontWeight: '700',
+          letterSpacing: -0.8,
+          textDecorationLine: completed ? 'line-through' : 'none',
+        }}
+      >
+        {title}
+      </Text>
+      <ScheduleChip minutes={minutesOfDay(time)} onPress={() => setScheduling(true)} />
+      {saveFailed && <SaveError />}
+      {scheduling && <ScheduleSheet onClose={() => setScheduling(false)} />}
+    </Sheet>
   )
 }
 
@@ -60,60 +151,20 @@ export function TodayTasks({ owner }: { owner: string }) {
 }
 
 function TodayTaskList() {
-  const { time, setTime, completed, setCompleted, saveFailed } = useDemoTask()
-  const status = completed ? 'Выполнено' : 'Запланировано'
-  const [panel, setPanel] = useState<'details' | 'tools' | null>(null)
-  const colors = useColors()
+  const { time, completed, setCompleted } = useDemoTask()
+  const [details, setDetails] = useState(false)
   return (
     <>
-      <View
-        style={{
-          backgroundColor: colors.card,
-          borderRadius: dimensions['surface-radius'],
-          padding: spacing['space-4'],
-          gap: spacing['space-3'],
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          onPress={() => setPanel('details')}
-          style={{ minHeight: 48, justifyContent: 'center' }}
-        >
-          <Text
-            style={{
-              color: colors.foreground,
-              fontSize: typography.heading.size,
-              fontWeight: '600',
-              textDecorationLine: completed ? 'line-through' : 'none',
-            }}
-          >
-            {title}
-          </Text>
-        </Pressable>
-        <Text style={{ color: colors['muted-foreground'] }}>{formatTime(time)}</Text>
-        <Text style={{ color: colors.foreground }}>{status}</Text>
-        <CheckField label="Отметить выполнение" value={completed} onValueChange={setCompleted} />
-        <Action label="Инструменты времени" variant="outlined" onPress={() => setPanel('tools')} />
-      </View>
-      {panel === 'details' && (
-        <TaskDetails
-          time={time}
-          status={status}
-          saveFailed={saveFailed}
-          onSave={async (value) => {
-            if (await setTime(value)) setPanel(null)
-          }}
-          onClose={() => setPanel(null)}
+      <TaskList label="Задачи на сегодня">
+        <TaskRow
+          title={title}
+          completed={completed}
+          minutes={minutesOfDay(time)}
+          onCompletedChange={(value) => void setCompleted(value)}
+          onOpen={() => setDetails(true)}
         />
-      )}
-      {panel === 'tools' && (
-        <FormSheet title="Инструменты времени" visible onClose={() => setPanel(null)}>
-          <Text style={{ color: colors.foreground }}>Помодоро</Text>
-          <Text style={{ color: colors.foreground }}>Секундомер</Text>
-          <Action label="Назад" onPress={() => setPanel(null)} />
-        </FormSheet>
-      )}
+      </TaskList>
+      {details && <TaskDetails onClose={() => setDetails(false)} />}
     </>
   )
 }
