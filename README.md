@@ -65,7 +65,7 @@ mise run backend:dev
 mise run desktop:dev
 ```
 
-Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Это локальная сборка с ad-hoc подписью. Вход из приложения требует HTTPS: настройка sso, Focus и PowerSync описана в [отдельном документе](docs/https-and-builds.md).
+Команда `mise run desktop:package` создаёт `Steady.app` в `frontend/apps/desktop/release/`. Сборка подписывается сертификатом Apple Development, если он есть в Связке ключей, иначе ad-hoc; подробности в [разделе о подписи](docs/https-and-builds.md#подпись-steadyapp). Вход из приложения требует HTTPS: настройка sso, Focus и PowerSync описана в [отдельном документе](docs/https-and-builds.md).
 
 ## React Native на iOS и Android
 
