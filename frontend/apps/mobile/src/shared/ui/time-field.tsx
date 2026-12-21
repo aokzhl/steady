@@ -1,11 +1,61 @@
+import ChevronDown from 'lucide-react-native/icons/chevron-down'
+import Clock from 'lucide-react-native/icons/clock'
 import { useState } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
-import { spacing, touchTarget, typography, useColors, useColorTheme } from './theme'
+import { dimensions, spacing, touchTarget, typography, useColors, useColorTheme } from './theme'
+
+/** The row of a time field: a clock and its label, the value at the end. */
+function TimeRow({
+  label,
+  valueText,
+  chevron,
+}: {
+  label: string
+  valueText: string
+  chevron: boolean
+}) {
+  const colors = useColors()
+  return (
+    <View
+      style={{
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+      }}
+    >
+      <Clock size={dimensions['icon-small']} color={colors.foreground} />
+      <Text
+        style={{
+          flex: 1,
+          color: colors.foreground,
+          fontSize: typography.body.size + 2,
+          fontWeight: '500',
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          color: colors['muted-foreground'],
+          fontSize: typography.label.size,
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {valueText}
+      </Text>
+      {chevron && (
+        <ChevronDown size={dimensions['icon-small'] - 2} color={colors['muted-foreground']} />
+      )}
+    </View>
+  )
+}
 
 /**
- * A time of day in a form. iOS shows the wheel in place; Android shows a row with the value that
- * opens the Material clock. Both use 24 hours; `valueText` is the value as the row shows it.
+ * A time of day in a form, shown as a row with its value. iOS shows the wheel under the row;
+ * on Android the row opens the Material clock. Both use 24 hours; `valueText` is the value as
+ * the row shows it.
  */
 export function TimeField({
   label,
@@ -23,16 +73,8 @@ export function TimeField({
   const theme = useColorTheme()
   if (Platform.OS === 'ios')
     return (
-      <View style={{ gap: spacing['space-1'] }}>
-        <Text
-          style={{
-            color: colors['muted-foreground'],
-            fontSize: typography.label.size,
-            fontWeight: '600',
-          }}
-        >
-          {label}
-        </Text>
+      <View>
+        <TimeRow label={label} valueText={valueText} chevron={false} />
         <DateTimePicker
           testID="time-picker"
           value={value}
@@ -53,29 +95,13 @@ export function TimeField({
         testID="time-field"
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
-          minHeight: touchTarget + spacing['space-1'],
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: spacing['space-3'],
-          paddingHorizontal: spacing['space-4'],
-          borderRadius: 12,
-          backgroundColor: pressed ? colors.accent : colors.secondary,
+          borderRadius: 10,
+          marginHorizontal: -spacing['space-2'],
+          paddingHorizontal: spacing['space-2'],
+          backgroundColor: pressed ? colors.accent : 'transparent',
         })}
       >
-        <Text style={{ color: colors.foreground, fontSize: typography.body.size + 1 }}>
-          {label}
-        </Text>
-        <Text
-          style={{
-            color: colors.primary,
-            fontSize: typography.body.size + 1,
-            fontWeight: '600',
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {valueText}
-        </Text>
+        <TimeRow label={label} valueText={valueText} chevron />
       </Pressable>
       {open && (
         <DateTimePicker

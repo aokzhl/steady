@@ -1,13 +1,15 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
+import X from 'lucide-react-native/icons/x'
 import type { PropsWithChildren, ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
-import { dimensions, spacing, touchTarget, useColors } from './theme'
+import { dimensions, spacing, useColors } from './theme'
 
 /**
- * A sheet from the bottom of the screen over a dimmed backdrop. A tap on the backdrop or the
- * system back closes it. With `onBack` its header starts with «←», like a sub-page.
+ * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
+ * system back closes it. With `onBack` it is a page: it fills the screen under the status bar
+ * and its header starts with «←». Otherwise its header ends with ×.
  */
 export function Sheet({
   title,
@@ -24,6 +26,7 @@ export function Sheet({
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const page = onBack !== undefined
   return (
     <Modal
       visible
@@ -35,8 +38,9 @@ export function Sheet({
     >
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable
-          accessibilityLabel="Закрыть"
-          accessibilityRole="button"
+          // Screen readers close the sheet with its own ← or ×, so the backdrop stays silent.
+          accessible={false}
+          importantForAccessibility="no"
           onPress={onClose}
           style={{
             position: 'absolute',
@@ -52,8 +56,9 @@ export function Sheet({
           // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
           onAccessibilityEscape={onClose}
           style={{
-            maxHeight: '92%',
-            marginTop: insets.top + spacing['space-6'],
+            flex: page ? 1 : 0,
+            maxHeight: page ? undefined : '92%',
+            marginTop: insets.top + (page ? spacing['space-3'] : spacing['space-6']),
             paddingBottom: insets.bottom,
             borderTopLeftRadius: dimensions['dialog-radius'],
             borderTopRightRadius: dimensions['dialog-radius'],
@@ -65,29 +70,37 @@ export function Sheet({
         >
           <View
             style={{
-              minHeight: touchTarget + spacing['space-4'],
               flexDirection: 'row',
               alignItems: 'center',
               gap: spacing['space-2'],
-              paddingHorizontal: onBack ? spacing['space-2'] : spacing['space-5'],
-              paddingVertical: spacing['space-2'],
-              borderBottomWidth: 1,
+              paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
+              paddingRight: page ? spacing['space-4'] : spacing['space-2'],
+              paddingTop: spacing['space-2'],
+              paddingBottom: page ? spacing['space-2'] : 0,
+              borderBottomWidth: page ? 1 : 0,
               borderBottomColor: colors.border,
             }}
           >
-            {onBack && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
+            {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
             <Text
               accessibilityRole="header"
-              style={{ flex: 1, color: colors.foreground, fontSize: 16, fontWeight: '700' }}
+              style={{
+                flex: 1,
+                color: colors.foreground,
+                fontSize: page ? 16 : 15,
+                fontWeight: '700',
+                letterSpacing: -0.3,
+              }}
             >
               {title}
             </Text>
+            {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
           </View>
           <ScrollView
-            style={{ flexGrow: 0 }}
+            style={page ? { flex: 1 } : { flexGrow: 0 }}
             contentContainerStyle={{
               paddingHorizontal: spacing['space-5'],
-              paddingVertical: spacing['space-4'],
+              paddingVertical: page ? spacing['space-5'] : spacing['space-3'],
               gap: spacing['space-4'],
             }}
           >
@@ -101,7 +114,7 @@ export function Sheet({
                 alignItems: 'center',
                 gap: spacing['space-2'],
                 paddingHorizontal: spacing['space-4'],
-                paddingVertical: spacing['space-3'],
+                paddingVertical: spacing['space-2'],
                 borderTopWidth: 1,
                 borderTopColor: colors.border,
               }}

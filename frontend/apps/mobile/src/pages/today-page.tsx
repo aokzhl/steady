@@ -7,10 +7,9 @@ import { Action } from '@/shared/ui/action'
 import { Screen, ScreenHeading } from '@/shared/ui/screen'
 import { TopBar } from '@/shared/ui/top-bar'
 
-/** «Понедельник, 21 декабря»: the day Today shows, above its heading. */
+/** «понедельник, 21 декабря»: the day Today shows, lowercase above its heading. */
 function dayCaption(day: Date) {
-  const text = day.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
-  return text.charAt(0).toUpperCase() + text.slice(1)
+  return day.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 export const TodayPage = observer(function TodayPage() {

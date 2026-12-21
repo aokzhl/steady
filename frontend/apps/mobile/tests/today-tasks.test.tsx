@@ -223,6 +223,10 @@ test('▶ opens the time tools, none of which is available yet', async () => {
   for (const tool of ['Помодоро', 'Настроить помодоро…', 'Секундомер'])
     expect(screen.getByRole('menuitem', { name: tool + ', появится позже' })).toBeDisabled()
   expect(screen.getAllByText('Появится позже')).toHaveLength(3)
+
+  // A tap outside closes the menu.
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Закрыть меню' })))
+  expect(screen.queryByRole('menuitem', { name: 'Помодоро, появится позже' })).toBeNull()
 })
 
 test('the guest marks the task with its checkbox and plans its time in «Расписание»', async () => {
@@ -254,6 +258,13 @@ test('the guest marks the task with its checkbox and plans its time in «Рас�
     'steady.today.demo.guest',
     expect.stringContaining('630'),
   )
+
+  // × closes it without saving too.
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня · 09:00' })))
+  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Закрыть' })))
+  expect(screen.queryByText('Расписание')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Сегодня · 09:00' })).toBeVisible()
 
   // «Готово» saves the new time.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня · 09:00' })))

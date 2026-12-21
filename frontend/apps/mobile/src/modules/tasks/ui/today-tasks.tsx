@@ -66,9 +66,11 @@ function ScheduleChip({ minutes, onPress }: { minutes: number; onPress: () => vo
       accessibilityLabel={label}
       accessibilityHint="Открывает расписание"
       onPress={onPress}
+      // The chip is drawn 40 high; its touch area still reaches the platform's target.
+      hitSlop={(touchTarget - 40) / 2}
       style={({ pressed }) => ({
         alignSelf: 'flex-start',
-        minHeight: touchTarget,
+        minHeight: 40,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing['space-2'],
@@ -82,7 +84,7 @@ function ScheduleChip({ minutes, onPress }: { minutes: number; onPress: () => vo
         style={{
           color: colors['secondary-foreground'],
           fontSize: typography.body.size,
-          fontWeight: '600',
+          fontWeight: '500',
         }}
       >
         {label}

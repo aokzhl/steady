@@ -1,5 +1,6 @@
-import type { LucideIcon } from 'lucide-react-native'
-import { Pressable, Text, View } from 'react-native'
+import type { LucideProps } from 'lucide-react-native'
+import type { ComponentType, Ref } from 'react'
+import { Pressable, Text, View, type HostInstance } from 'react-native'
 import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
 
 export type ActionProps = {
@@ -9,12 +10,14 @@ export type ActionProps = {
   onPress: () => void
   /** filled: the main action; secondary: a quiet surface; text: no surface. */
   variant?: 'filled' | 'secondary' | 'text'
-  icon?: LucideIcon
-  trailingIcon?: LucideIcon
+  icon?: ComponentType<LucideProps>
+  trailingIcon?: ComponentType<LucideProps>
   testID?: string
   disabled?: boolean
   /** Stretches the button across its row instead of hugging its label. */
   wide?: boolean
+  /** The pressable view, for a menu that opens beside the button. */
+  ref?: Ref<HostInstance>
 }
 
 /** A button of variant A: one touch target high, its label scaling with the system text size. */
@@ -28,15 +31,17 @@ export function Action({
   testID,
   disabled = false,
   wide = false,
+  ref,
 }: ActionProps) {
   const colors = useColors()
   const surface = {
     filled: { background: colors.primary, foreground: colors['primary-foreground'] },
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
-    text: { background: 'transparent', foreground: colors.primary },
+    text: { background: 'transparent', foreground: colors.foreground },
   }[variant]
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
@@ -52,7 +57,7 @@ export function Action({
         gap: spacing['space-2'],
         paddingHorizontal: spacing['space-4'],
         paddingVertical: spacing['space-2'],
-        borderRadius: dimensions['surface-radius'] - 1,
+        borderRadius: dimensions['surface-radius'] - 2,
         backgroundColor: surface.background,
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
       })}

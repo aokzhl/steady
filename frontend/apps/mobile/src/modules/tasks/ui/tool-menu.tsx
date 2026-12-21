@@ -1,91 +1,61 @@
+import type { LucideProps } from 'lucide-react-native'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import Clock3 from 'lucide-react-native/icons/clock-3'
 import Play from 'lucide-react-native/icons/play'
 import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
-import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { useRef, useState } from 'react'
+import type { HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
-import { Sheet } from '@/shared/ui/sheet'
-import { dimensions, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
+import { measureAnchor, Menu, MenuItem, MenuSeparator, type Rect } from '@/shared/ui/menu'
 
-// The time tools of the mockup's menu. None runs yet, so each shows that it comes later.
-const tools = [
-  { label: 'Помодоро', icon: Timer },
-  { label: 'Настроить помодоро…', icon: Settings2 },
-  { label: 'Секундомер', icon: Clock3 },
-] as const
-
-function ToolItems() {
-  const colors = useColors()
-  return tools.map(({ label, icon: Icon }, index) => (
-    <View
-      key={label}
-      accessible
-      accessibilityRole="menuitem"
-      accessibilityLabel={`${label}, появится позже`}
-      accessibilityState={{ disabled: true }}
-      style={{
-        minHeight: touchTarget + spacing['space-1'],
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing['space-3'],
-        borderTopWidth: index === 2 ? 1 : 0,
-        borderTopColor: colors.border,
-        opacity: 0.55,
-      }}
-    >
-      <Icon size={dimensions['icon-control']} color={colors['muted-foreground']} />
-      <View style={{ flex: 1, paddingVertical: spacing['space-2'] }}>
-        <Text style={{ color: colors.foreground, fontSize: typography.body.size + 1 }}>
-          {label}
-        </Text>
-        <Text
-          style={{
-            color: colors['muted-foreground'],
-            fontSize: typography.caption.size,
-            lineHeight: typography.caption.lineHeight,
-          }}
-        >
-          Появится позже
-        </Text>
-      </View>
-    </View>
-  ))
+/** ▶ as the mockup draws it: filled with its colour. */
+function FilledPlay(props: LucideProps) {
+  return <Play {...props} fill={props.color ?? 'currentColor'} />
 }
 
+// None of the mockup's time tools runs yet, so each says it comes later.
+const later = 'Появится позже'
+
 /**
- * The time tools of a task: ▶ in its row or «Фокус ▾» in its details. Both open the menu of the
- * mockup, whose tools are not available yet.
+ * The time tools of a task: ▶ in its row or «Фокус ▾» in its details. Both open the mockup's
+ * menu beside the button, whose tools are not available yet.
  */
 export function ToolMenu({ title, variant }: { title: string; variant: 'row' | 'details' }) {
+  const trigger = useRef<HostInstance>(null)
   const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<Rect | null>(null)
   const label = timeToolsLabel(title)
+  function show() {
+    setAnchor(null)
+    setOpen(true)
+    measureAnchor(trigger, setAnchor)
+  }
   return (
     <>
       {variant === 'row' ? (
-        <IconButton label={label} icon={Play} filled onPress={() => setOpen(true)} />
+        <IconButton ref={trigger} label={label} icon={FilledPlay} subtle onPress={show} />
       ) : (
         <Action
+          ref={trigger}
           label="Фокус"
           accessibilityLabel={label}
           testID="details-focus"
           variant="secondary"
-          icon={Play}
+          icon={FilledPlay}
           trailingIcon={ChevronDown}
-          onPress={() => setOpen(true)}
+          onPress={show}
         />
       )}
       {open && (
-        <Sheet
-          title="Инструменты времени"
-          onClose={() => setOpen(false)}
-          footer={<Action label="Закрыть" variant="text" onPress={() => setOpen(false)} />}
-        >
-          <ToolItems />
-        </Sheet>
+        <Menu anchor={anchor} label="Инструменты времени" onClose={() => setOpen(false)}>
+          <MenuItem label="Помодоро" caption={later} icon={Timer} />
+          <MenuItem label="Настроить помодоро…" caption={later} icon={Settings2} />
+          <MenuSeparator />
+          <MenuItem label="Секундомер" caption={later} icon={Clock3} />
+        </Menu>
       )}
     </>
   )

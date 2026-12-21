@@ -11,7 +11,7 @@ export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>)
   const colors = useColors()
   const insets = useSafeAreaInsets()
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.workspace }}>
       {bar}
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

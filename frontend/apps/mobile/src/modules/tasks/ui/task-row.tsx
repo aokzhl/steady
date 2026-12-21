@@ -4,7 +4,7 @@ import type { TaskDelivery } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { ToolMenu } from './tool-menu'
@@ -87,8 +87,9 @@ export function TaskRow({
         minHeight: dimensions['row-touch'],
         flexDirection: 'row',
         alignItems: 'center',
-        gap: spacing['space-1'],
+        gap: spacing['space-1'] + 2,
         paddingVertical: spacing['space-1'],
+        paddingLeft: 3,
       }}
     >
       <Checkbox
@@ -118,6 +119,9 @@ export function TaskRow({
   )
 }
 
+/** The corner of Today's card: the mockups round it more on iPhone than on Android. */
+const listRadius = Platform.OS === 'ios' ? 19 : 16
+
 /** The card that holds Today's rows, a separator between each two. */
 export function TaskList({ label, children }: PropsWithChildren<{ label: string }>) {
   const colors = useColors()
@@ -125,11 +129,12 @@ export function TaskList({ label, children }: PropsWithChildren<{ label: string 
     <View
       accessibilityLabel={label}
       style={{
-        paddingVertical: spacing['space-1'] - 1,
+        paddingTop: spacing['space-1'] - 1,
+        paddingBottom: spacing['space-1'] + 2,
         paddingHorizontal: spacing['space-2'],
         borderWidth: 1,
         borderColor: colors.border,
-        borderRadius: dimensions['surface-radius'],
+        borderRadius: listRadius,
         backgroundColor: colors.card,
       }}
     >
@@ -155,7 +160,7 @@ export function EmptyDay() {
         paddingHorizontal: spacing['space-4'],
         borderWidth: 1,
         borderColor: colors.border,
-        borderRadius: dimensions['surface-radius'],
+        borderRadius: listRadius,
         backgroundColor: colors.card,
       }}
     >
