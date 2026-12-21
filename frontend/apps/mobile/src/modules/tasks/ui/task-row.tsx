@@ -69,7 +69,12 @@ export function TaskRow({
           <Text style={[caption, { color: colors['muted-foreground'] }]}>{meta.schedule}</Text>
         </View>
         {meta.note && (
-          <Text style={[caption, { color: unaccepted ? colors.destructive : colors.primary }]}>
+          <Text
+            style={[
+              caption,
+              { color: unaccepted ? colors.destructive : colors['muted-foreground'] },
+            ]}
+          >
             {meta.note}
           </Text>
         )}
@@ -97,7 +102,7 @@ export function TaskRow({
       {onOpen ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={title}
+          accessibilityLabel={title + ', ' + meta.schedule}
           accessibilityHint="Открывает детали задачи"
           testID="task-title"
           onPress={onOpen}

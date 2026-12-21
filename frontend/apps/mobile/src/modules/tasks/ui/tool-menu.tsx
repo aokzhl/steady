@@ -70,6 +70,8 @@ export function ToolMenu({ title, variant }: { title: string; variant: 'row' | '
       ) : (
         <Action
           label="Фокус"
+          accessibilityLabel={label}
+          testID="details-focus"
           variant="secondary"
           icon={Play}
           trailingIcon={ChevronDown}
@@ -77,7 +79,11 @@ export function ToolMenu({ title, variant }: { title: string; variant: 'row' | '
         />
       )}
       {open && (
-        <Sheet title="Инструменты времени" onClose={() => setOpen(false)}>
+        <Sheet
+          title="Инструменты времени"
+          onClose={() => setOpen(false)}
+          footer={<Action label="Закрыть" variant="text" onPress={() => setOpen(false)} />}
+        >
           <ToolItems />
         </Sheet>
       )}

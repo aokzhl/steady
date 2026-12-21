@@ -4,6 +4,8 @@ import { dimensions, spacing, touchTarget, typography, useColors } from './theme
 
 export type ActionProps = {
   label: string
+  /** The accessible name when it should say more than the visible label. */
+  accessibilityLabel?: string
   onPress: () => void
   /** filled: the main action; secondary: a quiet surface; text: no surface. */
   variant?: 'filled' | 'secondary' | 'text'
@@ -18,6 +20,7 @@ export type ActionProps = {
 /** A button of variant A: one touch target high, its label scaling with the system text size. */
 export function Action({
   label,
+  accessibilityLabel = label,
   onPress,
   variant = 'filled',
   icon: Icon,
@@ -35,7 +38,7 @@ export function Action({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
       testID={testID}
       disabled={disabled}

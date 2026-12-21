@@ -25,10 +25,9 @@ export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: 
       accessibilityState={{ checked, disabled: !!disabled }}
       testID={testID}
       disabled={disabled}
-      hitSlop={4}
       onPress={() => onCheckedChange(!checked)}
       style={{
-        width: touchTarget - 4,
+        width: touchTarget,
         minHeight: touchTarget,
         alignItems: 'center',
         justifyContent: 'center',

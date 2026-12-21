@@ -44,11 +44,13 @@ export function Sheet({
             right: 0,
             bottom: 0,
             left: 0,
-            backgroundColor: '#05050980',
+            backgroundColor: colors['shadow-color'] + '99',
           }}
         />
         <View
           accessibilityViewIsModal
+          // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
+          onAccessibilityEscape={onClose}
           style={{
             maxHeight: '92%',
             marginTop: insets.top + spacing['space-6'],

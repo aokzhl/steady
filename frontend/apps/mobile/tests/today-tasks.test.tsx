@@ -236,7 +236,11 @@ test('the guest marks the task with its checkbox and plans its time in «Рас�
   await act(() => fireEvent.press(done))
 
   // The title opens the details with the schedule chip.
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Подготовить план на день' })))
+  await act(() =>
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Подготовить план на день, Сегодня, 09:00' }),
+    ),
+  )
   expect(screen.getByText('Детали задачи')).toBeVisible()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня · 09:00' })))
   expect(screen.getByText('Расписание')).toBeVisible()
