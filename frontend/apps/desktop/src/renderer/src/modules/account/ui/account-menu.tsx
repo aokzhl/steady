@@ -12,7 +12,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 import { currentAccount } from '../model/current-account'
 
 // The dialog's actions, the main one last as macOS places it.
-const actions = 'flex flex-wrap justify-end gap-2'
+const actionRow = 'flex flex-wrap justify-end gap-2'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
@@ -126,7 +126,7 @@ export const AccountMenu = observer(function AccountMenu() {
         {unsentWarning?.leaveBy === 'signIn' ? (
           <>
             <p className="text-sm text-muted-foreground">{unsentWarning.note}</p>
-            <div className={actions}>
+            <div className={actionRow}>
               <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
@@ -139,7 +139,7 @@ export const AccountMenu = observer(function AccountMenu() {
           <>
             <p className="text-sm text-muted-foreground">{unsentWarning.note}</p>
             {leaveError}
-            <div className={actions}>
+            <div className={actionRow}>
               <Button variant="outline" disabled={leaving} onClick={() => logout.mutate()}>
                 Выйти
               </Button>
@@ -174,7 +174,7 @@ export const AccountMenu = observer(function AccountMenu() {
               </div>
             )}
             {leaveError}
-            <div className={actions}>
+            <div className={actionRow}>
               <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
                 Выйти
               </Button>
@@ -227,7 +227,7 @@ export const AccountMenu = observer(function AccountMenu() {
               </p>
             )}
             {leaveError}
-            <div className={actions}>
+            <div className={actionRow}>
               {lapsed && (
                 <Button
                   type="button"

@@ -45,7 +45,8 @@ const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 
 let mainWindow: BrowserWindow | null = null
 
-// The background of the design tokens in the system appearance, shown before the page paints.
+// --background of the design tokens in the system appearance, shown before the page paints.
+// Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
 function windowBackground() {
   return nativeTheme.shouldUseDarkColors ? '#191a1e' : '#f7f8fc'
 }

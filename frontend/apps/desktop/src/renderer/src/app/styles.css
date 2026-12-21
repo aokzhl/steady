@@ -194,7 +194,7 @@
   outline-offset: 2px;
 }
 .task-title {
-  font-size: 13px;
+  font-size: var(--type-label);
   line-height: 1.35;
   font-weight: 550;
   overflow-wrap: anywhere;
@@ -265,7 +265,7 @@
   padding: 30px 12px;
   text-align: center;
   color: var(--muted-foreground);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 .empty-state svg {
   width: var(--icon-control);
@@ -292,7 +292,7 @@
   min-height: 24px;
   margin: 23px 23px 0;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--type-caption);
   font-weight: 560;
 }
 .inspector-caption {
@@ -361,8 +361,8 @@
   font-size: var(--type-label);
 }
 .schedule-row svg {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-small);
+  height: var(--icon-small);
   color: var(--muted-foreground);
 }
 .schedule-error {
@@ -395,7 +395,6 @@
   .inspector-back {
     display: inline-flex;
   }
-  .inspector-caption,
   .inspector-close {
     display: none;
   }

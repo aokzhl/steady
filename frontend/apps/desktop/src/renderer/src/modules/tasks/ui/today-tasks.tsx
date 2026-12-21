@@ -1,5 +1,5 @@
 import { createContext, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { parsePlannedTime, taskRowMeta } from '@steady/task-sync/task-row'
+import { parsePlannedTime } from '@steady/task-sync/task-row'
 import { useAccountDayTasks } from '../model/account-day-tasks'
 import { useDemoTask } from '../model/demo-task'
 import { AccountDayTasks } from './account-day-tasks'
@@ -103,7 +103,7 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
                 title={title}
                 completed={task.completed}
                 onCompletedChange={(completed) => void update({ completed })}
-                meta={taskRowMeta({ minutes: parsePlannedTime(task.time) })}
+                minutes={parsePlannedTime(task.time)}
                 details={{
                   ref: trigger,
                   expanded: inspecting,

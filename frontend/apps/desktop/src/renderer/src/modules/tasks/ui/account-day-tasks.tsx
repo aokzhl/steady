@@ -1,7 +1,5 @@
 import { useForm } from 'react-hook-form'
 import { ListChecks, Plus } from 'lucide-react'
-import { awaitsChoice } from '@steady/task-sync/delivery-note'
-import { taskRowMeta } from '@steady/task-sync/task-row'
 import type { useAccountDayTasks } from '../model/account-day-tasks'
 import { TaskRow } from './task-row'
 import { TodayHeading } from './today-heading'
@@ -14,7 +12,10 @@ function QuickAdd({ create }: { create: AccountTasks['create'] }) {
   return (
     <form
       className="quick-add-form"
-      onSubmit={handleSubmit(({ title }) => create.mutate(title, { onSuccess: () => reset() }))}
+      onSubmit={handleSubmit(({ title }) => {
+        // Enter again while the task is being added must not add it twice.
+        if (!create.isPending) create.mutate(title, { onSuccess: () => reset() })
+      })}
     >
       <div className="quick-add">
         <Plus aria-hidden />
@@ -62,14 +63,8 @@ export function AccountDayTasks({ tasks, failed, create, complete }: AccountTask
                 data-task-id={task.id}
                 title={task.title}
                 completed={task.completed}
-                locked={awaitsChoice(task.delivery)}
                 onCompletedChange={(completed) => complete.mutate({ id: task.id, completed })}
-                meta={taskRowMeta({ delivery: task.delivery })}
-                delivery={{
-                  id: 'delivery-' + task.id,
-                  state: task.delivery.state,
-                  alarming: awaitsChoice(task.delivery),
-                }}
+                delivery={task.delivery}
               />
             ))}
           </section>

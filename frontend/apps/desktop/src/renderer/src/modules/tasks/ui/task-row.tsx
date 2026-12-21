@@ -1,6 +1,8 @@
 import { useId, type ComponentProps, type Ref } from 'react'
 import { CalendarDays } from 'lucide-react'
-import { completionLabel, type TaskRowMeta } from '@steady/task-sync/task-row'
+import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
+import type { TaskOccurrence } from '@/shared/api'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { TimeToolsMenu } from './time-tools-menu'
 
@@ -8,11 +10,10 @@ type TaskRowProps = {
   title: string
   completed: boolean
   onCompletedChange: (completed: boolean) => void
-  meta: TaskRowMeta
-  /** The delivery note of an account task: its id names it for the checkbox. */
-  delivery?: { id: string; state: string; alarming: boolean }
-  /** Locks the mark while the user cannot change it. */
-  locked?: boolean
+  /** The planned time in minutes since midnight, if the task has one. */
+  minutes?: number | null
+  /** The delivery of an account task; its note follows the day in the metadata line. */
+  delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
   details?: { open: () => void; expanded: boolean; ref: Ref<HTMLButtonElement> }
 } & Omit<ComponentProps<'div'>, 'title'>
@@ -25,13 +26,15 @@ export function TaskRow({
   title,
   completed,
   onCompletedChange,
-  meta,
+  minutes = null,
   delivery,
-  locked = false,
   details,
   ...row
 }: TaskRowProps) {
   const id = useId()
+  const meta = taskRowMeta(delivery ? { minutes, delivery } : { minutes })
+  // Until the user can choose between the local and Focus's value, the mark stays locked.
+  const unaccepted = delivery ? awaitsChoice(delivery) : false
   const text = (
     <>
       <span
@@ -47,9 +50,9 @@ export function TaskRow({
         </span>
         {meta.note && delivery && (
           <span
-            id={delivery.id}
+            id={id + 'note'}
             data-delivery={delivery.state}
-            className={delivery.alarming ? 'text-destructive' : undefined}
+            className={unaccepted ? 'text-destructive' : undefined}
           >
             {meta.note}
           </span>
@@ -62,8 +65,8 @@ export function TaskRow({
       <Checkbox
         aria-label={completionLabel(title)}
         checked={completed}
-        disabled={locked}
-        aria-describedby={meta.note && delivery ? delivery.id : undefined}
+        disabled={unaccepted}
+        aria-describedby={meta.note ? id + 'note' : undefined}
         onCheckedChange={(checked) => onCompletedChange(checked === true)}
       />
       {details ? (
