@@ -1,0 +1,231 @@
+import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
+
+import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
+import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
+
+export type Values = Record<string, StoredValue>
+
+/** A change of one group of fields of a row (ADR-0012). */
+export type GroupChange = {
+  table: SyncedTableName
+  rowId: string
+  group: string
+  values: Values
+  /**
+   * Whether a change over one Focus did not accept joins its local side; otherwise it is
+   * refused. Only the account keeps changes Focus did not accept.
+   */
+  joinUnaccepted: boolean
+}
+
+/**
+ * How a space writes its rows, inside the writing transaction of a command. The account records
+ * an operation for Focus with each write; the guest writes the rows as they are.
+ */
+export type ChangeWriter = {
+  insert(tx: Transaction, table: SyncedTableName, values: Values): Promise<void>
+  /** Changes a group of a row; setting the values the row already shows records nothing. */
+  change(tx: Transaction, change: GroupChange): Promise<void>
+}
+
+/** How a space lists the occurrences of a day: its query and how a row reads. */
+export type DayListing<Row> = {
+  query: string
+  params: (day: string) => unknown[]
+  toOccurrence: (row: Row) => TaskOccurrence
+  /** The delivery of a task just created. */
+  created: TaskDelivery
+}
+
+export type TaskSpace = {
+  /**
+   * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
+   * null, in one local transaction.
+   */
+  createTask(input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  /**
+   * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it.
+   * An account sends the change to Focus with the revision of the completion it was made on.
+   * Setting the current value records nothing.
+   */
+  setCompleted(occurrence: string, completed: boolean): Promise<void>
+  /**
+   * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
+   * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
+   * schedule Focus did not accept, it changes the local side, which stays on this device
+   * (ADR-0012).
+   */
+  setPlannedTime(occurrence: string, minutes: number | null): Promise<void>
+  /** Calls `listener` with the day's tasks now and after every local or synced change. */
+  watchDay(
+    day: string,
+    listener: (tasks: TaskOccurrence[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
+  unsentChanges(): Promise<number>
+  /** Ends the commands and watches and closes the file, which keeps everything written. */
+  close(): Promise<void>
+}
+
+const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+
+/**
+ * The commands and the day watch of a task space, written once for the guest and the account.
+ * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
+ * an upgrade of the file, before they touch it.
+ */
+export function openTaskSpace<Row>({
+  database,
+  owner,
+  newId,
+  now,
+  writer,
+  listing,
+  ready = Promise.resolve(),
+}: {
+  database: CommonPowerSyncDatabase
+  /** The account that owns the rows; null for the guest. */
+  owner: string | null
+  newId: () => string
+  now: () => Date
+  writer: ChangeWriter
+  listing: DayListing<Row>
+  ready?: Promise<unknown>
+}) {
+  const watches = new Set<AbortController>()
+  const listings = new Set<() => void>()
+  let closed = false
+  function assertOpen() {
+    if (closed) throw new Error('Пространство задач закрыто.')
+  }
+
+  const space: Omit<TaskSpace, 'unsentChanges' | 'close'> = {
+    async createTask({ title, day }) {
+      assertOpen()
+      const name = title.trim()
+      if (name.length < 1 || name.length > 500)
+        throw new Error('Название задачи должно содержать от 1 до 500 символов.')
+      if (day !== null && !calendarDay.test(day))
+        throw new Error('Дата задачи должна быть в формате ГГГГ-ММ-ДД.')
+      const task = { id: newId(), taskId: newId(), title: name }
+      const createdAt = now().toISOString()
+      await ready
+      await database.writeTransaction(async (tx) => {
+        await writer.insert(tx, 'tasks', {
+          id: task.taskId,
+          owner_id: owner,
+          title: name,
+          created_at: createdAt,
+        })
+        await writer.insert(tx, 'task_occurrences', {
+          id: task.id,
+          task_id: task.taskId,
+          owner_id: owner,
+          scheduled_on: day,
+          completed: 0,
+        })
+      })
+      return {
+        ...task,
+        completed: false,
+        delivery: listing.created,
+        scheduledOn: day,
+        plannedTime: null,
+        completedAt: null,
+      }
+    },
+    async setCompleted(occurrence, completed) {
+      assertOpen()
+      await ready
+      // The moment of the mark changes with it; unmarking clears it.
+      const values = {
+        completed: completed ? 1 : 0,
+        completed_at: completed ? now().toISOString() : null,
+      }
+      await database.writeTransaction((tx) =>
+        writer.change(tx, {
+          table: 'task_occurrences',
+          rowId: occurrence,
+          group: 'completed',
+          values,
+          // Until the user can choose between the local and Focus's completion, it stays.
+          joinUnaccepted: false,
+        }),
+      )
+    },
+    async setPlannedTime(occurrence, minutes) {
+      assertOpen()
+      if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes < 1440))
+        throw new Error('Время задачи должно быть от 00:00 до 23:59.')
+      await ready
+      await database.writeTransaction(async (tx) => {
+        const row = await tx.getOptional<{ scheduled_on: string | null }>(
+          'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
+          [occurrence],
+        )
+        // A time of day means nothing without a day.
+        if (row && row.scheduled_on === null && minutes !== null)
+          throw new Error('Время можно задать только задаче с датой.')
+        await writer.change(tx, {
+          table: 'task_occurrences',
+          rowId: occurrence,
+          group: 'schedule',
+          values: { planned_time: minutes },
+          joinUnaccepted: true,
+        })
+      })
+    },
+    watchDay(day, listener, onError) {
+      assertOpen()
+      const watch = new AbortController()
+      watches.add(watch)
+      let rows: Row[] | null = null
+      const list = () => {
+        if (rows && !watch.signal.aborted) listener(rows.map(listing.toOccurrence))
+      }
+      listings.add(list)
+      watch.signal.addEventListener('abort', () => listings.delete(list))
+      void ready.then(() => {
+        if (watch.signal.aborted) return
+        database.watch(
+          listing.query,
+          listing.params(day),
+          {
+            onResult: (result) => {
+              if (watch.signal.aborted) return
+              rows = (result.rows?._array ?? []) as Row[]
+              list()
+            },
+            onError: (error) => {
+              if (!watch.signal.aborted) onError?.(error)
+            },
+          },
+          { signal: watch.signal },
+        )
+      })
+      return () => {
+        watch.abort()
+        watches.delete(watch)
+      }
+    },
+  }
+
+  return {
+    space,
+    assertOpen,
+    get closed() {
+      return closed
+    },
+    /** Lists every watched day anew, as after a change the rows do not show. */
+    relist() {
+      for (const list of listings) list()
+    },
+    /** Ends the commands and watches; the file stays open for the caller to close. */
+    end() {
+      closed = true
+      for (const watch of watches) watch.abort()
+      watches.clear()
+    },
+  }
+}

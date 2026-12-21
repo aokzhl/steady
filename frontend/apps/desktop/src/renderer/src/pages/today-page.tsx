@@ -23,7 +23,7 @@ export const TodayPage = observer(function TodayPage() {
           <AccountMenu />
         </div>
       </header>
-      <TodayTasksProvider scope={scope} accountTasks={currentAccount.hasAccountTasks}>
+      <TodayTasksProvider scope={scope}>
         <nav aria-label="Разделы Steady" className="rail">
           <span className="module-current" aria-current="page" title="Задачи">
             <ListChecks aria-hidden />

@@ -71,8 +71,8 @@ const plannedInFocus = (title) =>
 /** The title of the titled task in the open Today, which opens its details. */
 const taskTitle = (page, title) => page.getByRole('button', { name: title, exact: true })
 
-/** The list of account tasks in the open Today, without the details beside it. */
-const accountList = (page) => page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
+/** The list of tasks in the open Today, without the details beside it. */
+const accountList = (page) => page.getByRole('region', { name: 'Задачи на сегодня' })
 
 /** Opens the details of the titled task and sets its time in «Расписание». */
 async function setTimeInDetails(page, title, time) {
@@ -98,8 +98,13 @@ try {
   addTask(accountA.id, 'Задача A с Focus')
   addTask(accountB.id, 'Задача B с Focus')
   let page = await openToday({ ...process.env })
+  // The guest's task stays in the guest's file: it never reaches Focus, nor the account.
+  await createTask(page, 'Задача гостя')
+  await expect(accountList(page).getByText('Задача гостя')).toBeVisible()
+  await expect(deliveryNote(page, 'Задача гостя')).toHaveCount(0)
   const list = await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
   await expect(list.getByText('Задача A с Focus')).toBeVisible()
+  await expect(page.getByText('Задача гостя')).toHaveCount(0)
 
   addTask(accountA.id, 'Вторая задача A')
   await expect(list.getByText('Вторая задача A')).toBeVisible()
@@ -132,6 +137,7 @@ try {
     .all()
     .map((row) => row.owner)
   file.close()
+  expect(storedInFocus('Задача гостя')).toBe('')
   if (owners.length < 4 || owners.some((owner) => owner !== accountA.id))
     throw new Error('The file of A holds foreign rows: ' + JSON.stringify(owners))
 
@@ -144,7 +150,7 @@ try {
     STEADY_SYNC_ORIGIN: offline,
   }
   page = await openToday(offlineEnv)
-  const reopened = page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
+  const reopened = accountList(page)
   await expect(reopened.getByText('Задача A с Focus')).toBeVisible()
   await expect(reopened.getByText('Вторая задача A')).toBeVisible()
   await expect(reopened.getByText('Создано на Mac')).toBeVisible()

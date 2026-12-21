@@ -49,7 +49,7 @@ export async function signInToday(page, email, password) {
   await form.getByLabel('Пароль').fill(password)
   await form.getByRole('button', { name: 'Войти' }).click()
   await expect(form).toBeHidden()
-  return page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
+  return page.getByRole('region', { name: 'Задачи на сегодня' })
 }
 
 /** Adds the titled task for today from the quick add line, which saves it on Enter. */

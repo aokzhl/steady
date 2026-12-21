@@ -10,9 +10,13 @@ export function awaitsChoice(delivery: TaskDelivery) {
   return delivery.state === 'conflict' && 'confirmed' in delivery
 }
 
-/** The note Today shows next to a task about its delivery; none once Focus has confirmed it. */
+/**
+ * The note Today shows next to a task about its delivery; none once Focus has confirmed it, and
+ * none for a guest task, which is never sent.
+ */
 export function deliveryNote(delivery: TaskDelivery): string | null {
   switch (delivery.state) {
+    case 'local':
     case 'confirmed':
       return null
     case 'pending':

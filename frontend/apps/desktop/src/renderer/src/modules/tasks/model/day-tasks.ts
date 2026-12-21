@@ -53,8 +53,11 @@ function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
   return { mutation, requested, listed }
 }
 
-/** Account tasks for today in the open account scope, live from the account's local copy. */
-export function useAccountDayTasks(scope: string) {
+/**
+ * Tasks for today in the space of `scope`, the guest's or the account's, live from its local
+ * file. Commands keep what the user typed when they fail, so the user can repeat them.
+ */
+export function useDayTasks(scope: string) {
   const [day] = useState(() => localDay(new Date()))
   const [tasks, setTasks] = useState<TaskOccurrence[] | null>(null)
   const [failed, setFailed] = useState(false)

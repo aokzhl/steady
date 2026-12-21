@@ -8,8 +8,6 @@ type TaskDetailsProps = {
   title: string
   /** The planned time in minutes since midnight; null without a time. */
   minutes: number | null
-  /** Whether «Расписание» can remove the time. */
-  clearable?: boolean
   completed: boolean
   /** Until the user can choose between the local and Focus's completion, it stays. */
   completionLocked?: boolean
@@ -34,7 +32,6 @@ type TaskDetailsProps = {
 export function TaskDetails({
   title,
   minutes,
-  clearable = false,
   completed,
   completionLocked = false,
   open,
@@ -86,7 +83,6 @@ export function TaskDetails({
         <SchedulePicker
           chipRef={chip}
           minutes={minutes}
-          clearable={clearable}
           open={scheduling}
           onOpenChange={setScheduling}
           onSave={saveTime}

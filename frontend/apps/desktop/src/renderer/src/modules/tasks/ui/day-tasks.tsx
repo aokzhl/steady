@@ -2,16 +2,16 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { ListChecks, Plus } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
-import type { useAccountDayTasks } from '../model/account-day-tasks'
+import type { useDayTasks } from '../model/day-tasks'
 import { useDetailsFocus } from './details-focus'
 import { TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { TodayHeading } from './today-heading'
 
-type AccountTasks = ReturnType<typeof useAccountDayTasks>
+type DayTasksState = ReturnType<typeof useDayTasks>
 
 /** The quick add line: Enter adds the task for today, Escape clears the line. */
-function QuickAdd({ create }: { create: AccountTasks['create'] }) {
+function QuickAdd({ create }: { create: DayTasksState['create'] }) {
   const { register, handleSubmit, reset } = useForm({ defaultValues: { title: '' } })
   return (
     <form
@@ -44,14 +44,11 @@ function QuickAdd({ create }: { create: AccountTasks['create'] }) {
   )
 }
 
-export function AccountDayTasks({
-  tasks,
-  failed,
-  create,
-  complete,
-  saveTime,
-  timeFailed,
-}: AccountTasks) {
+/**
+ * Today of the guest or an account: the quick add line, the list and the details of the selected
+ * task beside it. Guest tasks have no delivery note.
+ */
+export function DayTasks({ tasks, failed, create, complete, saveTime, timeFailed }: DayTasksState) {
   // The first task is selected until the user opens another one.
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = tasks?.find((task) => task.id === selectedId) ?? tasks?.[0] ?? null
@@ -67,7 +64,7 @@ export function AccountDayTasks({
         <TodayHeading />
         <div className="desk-content">
           <QuickAdd create={create} />
-          {failed && <p role="alert">Не удалось открыть задачи аккаунта.</p>}
+          {failed && <p role="alert">Не удалось открыть задачи.</p>}
           {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
           {tasks && tasks.length === 0 && (
             <div className="empty-state">
@@ -77,7 +74,7 @@ export function AccountDayTasks({
             </div>
           )}
           {tasks && tasks.length > 0 && (
-            <section aria-label="Задачи аккаунта на сегодня">
+            <section aria-label="Задачи на сегодня">
               {tasks.map((task) => (
                 <TaskRow
                   key={task.id}
@@ -106,7 +103,6 @@ export function AccountDayTasks({
           key={selected.id}
           title={selected.title}
           minutes={selected.plannedTime ?? null}
-          clearable
           completed={selected.completed}
           completionLocked={awaitsChoice(selected.delivery)}
           open={details.inDetails}

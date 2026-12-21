@@ -2,14 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 import {
   accountContextChannel,
-  readDemoTaskChannel,
-  updateDemoTaskChannel,
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
   watchDayTasksChannel,
-  unwatchDayTasksChannel,
-  dayTasksChangedChannel,
+  unwatchTasksChannel,
+  tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
@@ -20,8 +18,6 @@ import {
 
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
-  readDemoTask: (scope) => ipcRenderer.invoke(readDemoTaskChannel, scope),
-  updateDemoTask: (scope, patch) => ipcRenderer.invoke(updateDemoTaskChannel, scope, patch),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
@@ -33,11 +29,11 @@ const api: DesktopApi = {
     const changed = (_event: unknown, watch: unknown, tasks: TaskOccurrence[] | null) => {
       if (watch === id) listener(tasks)
     }
-    ipcRenderer.on(dayTasksChangedChannel, changed)
+    ipcRenderer.on(tasksChangedChannel, changed)
     ipcRenderer.invoke(watchDayTasksChannel, scope, day, id).catch(() => listener(null))
     return () => {
-      ipcRenderer.removeListener(dayTasksChangedChannel, changed)
-      ipcRenderer.invoke(unwatchDayTasksChannel, id).catch(() => {})
+      ipcRenderer.removeListener(tasksChangedChannel, changed)
+      ipcRenderer.invoke(unwatchTasksChannel, id).catch(() => {})
     }
   },
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),

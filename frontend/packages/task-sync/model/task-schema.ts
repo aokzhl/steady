@@ -9,7 +9,7 @@ const columnOf = (kind: ColumnKind) => (kind === 'text' ? column.text : column.i
  * Focus Sync Stream selects them. Writes carry their operation in `_metadata`, which reaches
  * the upload queue only.
  */
-function syncedTable({ columns, groups, indexes }: SyncedTableSpec) {
+function syncedTable({ columns, groups, indexes }: SyncedTableSpec, local = false) {
   return new Table(
     {
       owner_id: column.text,
@@ -18,7 +18,11 @@ function syncedTable({ columns, groups, indexes }: SyncedTableSpec) {
         Object.values(groups).map(({ revision }) => [revision, column.integer]),
       ),
     },
-    { ...(indexes ? { indexes: { ...indexes } } : {}), trackMetadata: true },
+    {
+      ...(indexes ? { indexes: { ...indexes } } : {}),
+      // PowerSync does not allow `_metadata` on a local-only table, nor needs it there.
+      ...(local ? { localOnly: true } : { trackMetadata: true }),
+    },
   )
 }
 
@@ -58,11 +62,24 @@ export const taskSchema = new Schema({
   ),
 })
 
+/**
+ * The schema of the guest's file: the synced tables with the same names and columns, local only.
+ * Nothing of it reaches the upload queue, and it has no record of changes for Focus. The rows
+ * have no owner (`owner_id` null) until the guest's tasks move into an account (#145).
+ */
+export const guestTaskSchema = new Schema(
+  Object.fromEntries(
+    Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec, true)]),
+  ),
+)
+
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */
 export type RefusalReason = 'refused' | 'invalid'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
+  /** A guest task: it stays on this device and is never sent. */
+  | { state: 'local' }
   /** Focus holds every change and this device has the checkpoint with them. */
   | { state: 'confirmed' }
   /** A change waits in the upload queue or for the checkpoint that includes it. */
