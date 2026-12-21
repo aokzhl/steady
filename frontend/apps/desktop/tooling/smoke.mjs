@@ -23,6 +23,16 @@ async function unavailableServices() {
   }
 }
 
+async function expectUnavailableTools(window) {
+  const menu = window.getByRole('menu')
+  await expect(menu).toBeVisible()
+  for (const tool of ['Помодоро', 'Настроить помодоро…', 'Секундомер']) {
+    const item = menu.getByRole('menuitem', { name: tool, exact: true })
+    await expect(item).toBeDisabled()
+    await expect(item).toHaveAccessibleDescription('Появится позже')
+  }
+}
+
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
 let services
 let app
@@ -36,12 +46,22 @@ try {
   })
   const { window } = app
   expect(await window.evaluate(() => typeof window.require)).toBe('undefined')
-  const title = window.getByRole('button', { name: 'Подготовить план на день' })
-  const completed = window.getByRole('checkbox', { name: 'Отметить выполнение' })
+  const task = 'Подготовить план на день'
+  const title = window.getByRole('button', { name: task, exact: true })
+  const completed = window.getByRole('checkbox', { name: 'Выполнено: ' + task })
+  const details = window.getByRole('complementary', { name: 'Детали задачи' })
+  const chip = window.getByRole('button', { name: /^Расписание: / })
+  const time = window.getByLabel('Время', { exact: true })
+  const done = window.getByRole('button', { name: 'Готово' })
+  await expect(title).toHaveAccessibleDescription('Сегодня, 09:00')
   await completed.press('Space')
   await expect(completed).toBeChecked()
+
+  // The details open with the focus on the schedule chip; «Расписание» on the time field.
   await title.press('Enter')
-  const time = window.getByLabel('Плановое время')
+  await expect(chip).toBeFocused()
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · 09:00')
+  await chip.press('Enter')
   await expect(time).toBeFocused()
   await time.press('ArrowUp')
   const changedTime = await time.inputValue()
@@ -49,7 +69,7 @@ try {
   const blocker = new DatabaseSync(join(scratch, 'profile', 'demo-task.sqlite'))
   try {
     blocker.exec('BEGIN IMMEDIATE')
-    await window.getByRole('button', { name: 'Готово' }).press('Enter')
+    await done.press('Enter')
     await expect(window.getByRole('alert')).toHaveText(
       'Не удалось сохранить задачу. Повторите попытку.',
     )
@@ -57,29 +77,52 @@ try {
   } finally {
     blocker.close()
   }
-
-  await window.getByRole('button', { name: 'Готово' }).press('Enter')
+  await done.press('Enter')
+  await expect(time).toBeHidden()
+  await expect(chip).toBeFocused()
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
+  await chip.press('Escape')
+  await expect(details).toBeHidden()
   await expect(title).toBeFocused()
+  await expect(title).toHaveAccessibleDescription('Сегодня, ' + changedTime)
+
+  // «Выполнить» in the details marks and unmarks the task together with its checkbox.
   await expect(completed).toBeChecked()
   await title.press('Enter')
-  await expect(
-    window.getByRole('complementary', { name: 'Детали задачи' }).getByText('Выполнено'),
-  ).toBeVisible()
-  await expect(time).toHaveValue(changedTime)
+  const unmark = details.getByRole('button', { name: 'Выполнено', exact: true })
+  await unmark.press('Enter')
+  await expect(completed).not.toBeChecked()
+  const mark = details.getByRole('button', { name: 'Выполнить', exact: true })
+  await mark.press('Enter')
+  await expect(completed).toBeChecked()
+  await expect(unmark).toBeVisible()
+
+  // Escape leaves «Расписание» without a change.
+  await chip.press('Enter')
   await time.press('ArrowUp')
   await time.press('Escape')
-  await expect(title).toBeFocused()
-  await title.press('Enter')
-  await expect(time).toHaveValue(changedTime)
-  await time.press('Escape')
-  await window.getByRole('button', { name: 'Инструменты времени' }).press('Enter')
-  await expect(window.getByRole('dialog')).toBeVisible()
+  await expect(time).toBeHidden()
+  await expect(chip).toBeFocused()
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
+
+  // Focus sessions come later: both menus show their tools as unavailable.
+  await details.getByRole('button', { name: 'Фокус', exact: true }).press('Enter')
+  await expectUnavailableTools(window)
   await window.keyboard.press('Escape')
+  await expect(details).toBeVisible()
+  await window.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  await expect(title).toBeFocused()
+  await window.getByRole('button', { name: 'Инструменты времени: ' + task }).press('Enter')
+  await expectUnavailableTools(window)
+  await window.keyboard.press('Escape')
+  await expect(window.getByRole('menu')).toBeHidden()
+
   await expect(completed).toBeChecked()
   await window.reload()
   await expect(completed).toBeChecked()
   await title.press('Enter')
-  await expect(time).toHaveValue(changedTime)
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
   console.log('Packaged Steady.app verified with local HTTP fixtures.')
 } finally {
   await app?.close()

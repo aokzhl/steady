@@ -3,7 +3,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { createAccountTaskSpaces, createDemoTaskStore } from './modules/tasks'
@@ -34,6 +34,8 @@ const background = process.env.STEADY_BACKGROUND === '1'
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // A window behind other apps' windows keeps rendering at full speed for the checks.
 if (background) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+// The interface is Russian only: native controls such as the time field follow it, in 24 hours.
+app.commandLine.appendSwitch('lang', 'ru')
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
@@ -43,13 +45,22 @@ const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 
 let mainWindow: BrowserWindow | null = null
 
+// The background of the design tokens in the system appearance, shown before the page paints.
+function windowBackground() {
+  return nativeTheme.shouldUseDarkColors ? '#191a1e' : '#f7f8fc'
+}
+
 async function openWindow() {
+  // The renderer draws its own 54 px title bar under the inset traffic lights and drags by it.
   const window = new BrowserWindow({
     title: 'Steady',
-    width: 720,
-    height: 480,
+    width: 1280,
+    height: 820,
+    minWidth: 480,
+    minHeight: 560,
+    titleBarStyle: 'hiddenInset',
     show: !background,
-    backgroundColor: '#191a1e',
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -209,6 +220,7 @@ function startApplication() {
     return flushRevocations()
   })
 
+  nativeTheme.on('updated', () => mainWindow?.setBackgroundColor(windowBackground()))
   startWindow()
   app.on('activate', () => {
     if (!mainWindow) startWindow()

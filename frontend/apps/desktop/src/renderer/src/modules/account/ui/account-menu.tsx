@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
+import { CircleUserRound, LogIn } from 'lucide-react'
 import { signOutWarning } from '@steady/task-sync/delivery-note'
 import type { Credentials } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -9,6 +10,9 @@ import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
 import { currentAccount } from '../model/current-account'
+
+// The dialog's actions, the main one last as macOS places it.
+const actions = 'flex flex-wrap justify-end gap-2'
 
 export const AccountMenu = observer(function AccountMenu() {
   const [open, setOpen] = useState(false)
@@ -91,6 +95,11 @@ export const AccountMenu = observer(function AccountMenu() {
       checkUnsent.reset()
     }
   }
+  const leaveError = logout.isError && (
+    <p role="alert" className="text-sm text-destructive">
+      Не удалось сохранить выход на устройстве. Повторите попытку.
+    </p>
+  )
   return (
     <Dialog
       open={open}
@@ -99,12 +108,13 @@ export const AccountMenu = observer(function AccountMenu() {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost" disabled={state.kind === 'checking'}>
+        <Button variant="ghost" size="sm" disabled={state.kind === 'checking'}>
+          {showAccount ? <CircleUserRound /> : <LogIn />}
           {showAccount ? 'Аккаунт' : 'Войти'}
         </Button>
       </DialogTrigger>
-      <DialogContent aria-describedby={undefined}>
-        <DialogTitle className="text-heading font-semibold">
+      <DialogContent aria-describedby={undefined} className="w-[min(24rem,calc(100vw-2rem))] gap-4">
+        <DialogTitle>
           {unsentWarning?.leaveBy === 'signIn'
             ? 'Войти в другой аккаунт?'
             : unsentWarning
@@ -115,93 +125,123 @@ export const AccountMenu = observer(function AccountMenu() {
         </DialogTitle>
         {unsentWarning?.leaveBy === 'signIn' ? (
           <>
-            <p>{unsentWarning.note}</p>
-            <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
-              {login.isPending ? 'Входим…' : 'Войти'}
-            </Button>
-            <Button disabled={signingIn} onClick={() => setUnsentWarning(null)}>
-              Отмена
-            </Button>
+            <p className="text-sm text-muted-foreground">{unsentWarning.note}</p>
+            <div className={actions}>
+              <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
+                {login.isPending ? 'Входим…' : 'Войти'}
+              </Button>
+              <Button disabled={signingIn} onClick={() => setUnsentWarning(null)}>
+                Отмена
+              </Button>
+            </div>
           </>
         ) : unsentWarning ? (
           <>
-            <p>{unsentWarning.note}</p>
-            <Button variant="outline" disabled={leaving} onClick={() => logout.mutate()}>
-              Выйти
-            </Button>
-            {logout.isError && (
-              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
-            )}
-            <Button disabled={leaving} onClick={() => setUnsentWarning(null)}>
-              Отмена
-            </Button>
+            <p className="text-sm text-muted-foreground">{unsentWarning.note}</p>
+            {leaveError}
+            <div className={actions}>
+              <Button variant="outline" disabled={leaving} onClick={() => logout.mutate()}>
+                Выйти
+              </Button>
+              <Button disabled={leaving} onClick={() => setUnsentWarning(null)}>
+                Отмена
+              </Button>
+            </div>
           </>
         ) : showAccount ? (
           <>
-            {state.account && <p>{state.account.email}</p>}
+            {state.account && (
+              <p className="flex items-center gap-2 text-sm">
+                <CircleUserRound className="size-4 text-muted-foreground" aria-hidden />
+                {state.account.email}
+              </p>
+            )}
             {state.kind === 'unavailable' && (
-              <>
-                <p role="alert">
+              <div className="grid gap-2">
+                <p role="alert" className="text-sm text-destructive">
                   {state.scope
                     ? 'Не удалось проверить аккаунт в Focus.'
                     : 'Не удалось открыть локальный контекст аккаунта.'}
                 </p>
-                <Button onClick={() => void currentAccount.refresh()}>Повторить</Button>
-              </>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-fit"
+                  onClick={() => void currentAccount.refresh()}
+                >
+                  Повторить
+                </Button>
+              </div>
             )}
-            <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
-              Выйти
-            </Button>
-            {logout.isError && (
-              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
-            )}
-            <DialogClose asChild>
-              <Button>Готово</Button>
-            </DialogClose>
+            {leaveError}
+            <div className={actions}>
+              <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
+                Выйти
+              </Button>
+              <DialogClose asChild>
+                <Button>Готово</Button>
+              </DialogClose>
+            </div>
           </>
         ) : (
-          <form className="grid gap-3" onSubmit={form.handleSubmit(() => checkSwitch.mutate())}>
+          <form className="grid gap-4" onSubmit={form.handleSubmit(() => checkSwitch.mutate())}>
             {lapsed && (
-              <p>
+              <p className="text-sm text-muted-foreground">
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
               </p>
             )}
-            <label htmlFor="account-email">Email</label>
-            <Input
-              id="account-email"
-              type="email"
-              autoComplete="username"
-              required
-              maxLength={320}
-              {...form.register('email')}
-            />
-            <label htmlFor="account-password">Пароль</label>
-            <Input
-              id="account-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              maxLength={1024}
-              {...form.register('password')}
-            />
-            {login.isSuccess && !login.data && <p role="alert">Проверьте email и пароль.</p>}
-            {login.isError && <p role="alert">Не удалось войти. Повторите попытку.</p>}
-            <Button type="submit" disabled={signingIn}>
-              {login.isPending ? 'Входим…' : 'Войти'}
-            </Button>
-            {lapsed && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={leaving || signingIn}
-                onClick={() => checkUnsent.mutate()}
-              >
-                Выйти
+            <div className="grid gap-2">
+              <label htmlFor="account-email" className="text-sm font-medium">
+                Email
+              </label>
+              <Input
+                id="account-email"
+                type="email"
+                autoComplete="username"
+                required
+                maxLength={320}
+                {...form.register('email')}
+              />
+            </div>
+            <div className="grid gap-2">
+              <label htmlFor="account-password" className="text-sm font-medium">
+                Пароль
+              </label>
+              <Input
+                id="account-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                maxLength={1024}
+                {...form.register('password')}
+              />
+            </div>
+            {login.isSuccess && !login.data && (
+              <p role="alert" className="text-sm text-destructive">
+                Проверьте email и пароль.
+              </p>
+            )}
+            {login.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                Не удалось войти. Повторите попытку.
+              </p>
+            )}
+            {leaveError}
+            <div className={actions}>
+              {lapsed && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={leaving || signingIn}
+                  onClick={() => checkUnsent.mutate()}
+                >
+                  Выйти
+                </Button>
+              )}
+              <Button type="submit" disabled={signingIn}>
+                {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
-            )}
-            {logout.isError && (
-              <p role="alert">Не удалось сохранить выход на устройстве. Повторите попытку.</p>
-            )}
+            </div>
           </form>
         )}
       </DialogContent>
