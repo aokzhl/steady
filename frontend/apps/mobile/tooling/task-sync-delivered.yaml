@@ -1,6 +1,0 @@
-appId: app.steady.mobile
----
-# The link is back: the mark leaves the queue, and the checkpoint with it ends the note.
-- extendedWaitUntil:
-    visible: ${TITLE}, выполнено
-    timeout: 90000

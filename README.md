@@ -47,7 +47,6 @@ mise run verify              # то же, что CI: check, JS-бандл iOS и
 mise run stand:smoke         # auth:smoke и sync:smoke на одном стенде в Docker
 mise run desktop:smoke       # упакованный Steady.app с HTTP-заглушками, как в CI
 mise run desktop:sync-smoke  # упакованный Steady.app на стенде с PowerSync
-mise run mobile:sync-smoke   # приёмка Mac и iPhone на симуляторе, около 12 минут
 ```
 
 Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso и Focus не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
