@@ -183,6 +183,23 @@ function TaskGroup({ title, count, glyph, children }: { title: string; count: nu
   );
 }
 
+// An empty storage and an empty list read differently, so the user can tell a fresh start from a list with nothing in it.
+function EmptyList({ scope, storageEmpty }: { scope: string; storageEmpty: boolean }) {
+  const [title, hint] =
+    scope === "done" ? ["Нет выполненных задач"] :
+    scope === "trash" ? ["Удалённых задач нет"] :
+    storageEmpty ? ["Задач пока нет", "Добавьте первую задачу в строке выше"] :
+    scope === "today" ? ["На сегодня задач нет"] :
+    scope === "tomorrow" ? ["На завтра задач нет"] :
+    ["Здесь пока пусто"];
+  return (
+    <div className="empty-state">
+      <Inbox />
+      <div className="grid gap-1"><h2>{title}</h2>{hint && <p>{hint}</p>}</div>
+    </div>
+  );
+}
+
 export function DeskWorkspace(props: WorkspaceProps) {
   const { scope, tasks, createTask, onScope, quickAdd, quickDate, sidebarHidden } = props;
   const [quick, setQuick] = useState("");
@@ -216,7 +233,7 @@ export function DeskWorkspace(props: WorkspaceProps) {
             {quick.trim() && <Button type="submit" size="xs">Добавить</Button>}
           </form>
         )}
-        {!visible.length && <div className="empty-state"><Inbox /><h2>{scope === "done" ? "Нет выполненных задач" : scope === "trash" ? "Удалённых задач нет" : "Здесь пока пусто"}</h2></div>}
+        {!visible.length && <EmptyList scope={scope} storageEmpty={!tasks.some(task => !task.deleted)} />}
         {overdue.length > 0 && <TaskGroup title="Просроченные" count={overdue.length}>{overdue.map(row)}</TaskGroup>}
         {grouped ? grouped.map(group => (
           <TaskGroup key={group.id} title={group.name} count={group.items.length}
