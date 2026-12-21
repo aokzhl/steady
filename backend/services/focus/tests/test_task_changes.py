@@ -1,3 +1,5 @@
+import os
+import re
 from uuid import uuid4
 
 import pytest
@@ -6,6 +8,11 @@ from sqlalchemy import create_engine, text
 from tokens import headers
 
 from focus.app import create_app
+from focus.task_tables import TASK_TABLES
+
+SERVICE_YAML = os.path.join(
+    os.path.dirname(__file__), *[os.pardir] * 4, "infra", "powersync", "service.yaml"
+)
 
 
 @pytest.fixture
@@ -268,3 +275,222 @@ def test_a_conflict_in_a_transaction_keeps_the_other_changes(focus, rows, keys):
         a=first,
         b=second,
     ) == [{"completed": True}, {"completed": True}]
+
+
+def schedule(occurrence, revision, **fields):
+    return {
+        "id": str(uuid4()),
+        "table": "task_occurrences",
+        "op": "patch",
+        "row_id": occurrence,
+        "data": fields,
+        "expected": {"schedule": revision},
+    }
+
+
+def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
+    focus, rows, keys
+):
+    account = headers(keys[0])
+    created = "2026-12-01T08:30:00.000Z"
+    task, inbox, operations = new_task()
+    operations[0]["data"]["created_at"] = created
+    operations[1]["data"] = {"task_id": task, "scheduled_on": None}
+    timed = {**operations[1], "id": str(uuid4()), "row_id": str(uuid4())}
+    timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
+    response = send(focus, account, [*operations, timed])
+    assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
+        {"title": 1},
+        {"schedule": 1, "completed": 1},
+        {"schedule": 1, "completed": 1},
+    ]
+    assert rows(
+        "SELECT created_at = :at AS kept FROM tasks WHERE id = :id",
+        id=task,
+        at=created,
+    ) == [{"kept": True}]
+    assert rows(
+        "SELECT scheduled_on::text, planned_time, schedule_revision"
+        " FROM task_occurrences WHERE task_id = :id ORDER BY planned_time NULLS FIRST",
+        id=task,
+    ) == [
+        {"scheduled_on": None, "planned_time": None, "schedule_revision": 1},
+        {"scheduled_on": "2026-12-10", "planned_time": 540, "schedule_revision": 1},
+    ]
+
+
+def test_a_time_and_a_mark_from_two_devices_are_both_kept(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    # The Mac sets the time and the phone marks the task, each from what it saw.
+    timed = send(focus, account, [schedule(occurrence, 1, planned_time=540)])
+    assert timed.json()["outcomes"][0]["revisions"] == {"schedule": 2}
+    marked = send(focus, account, [mark(occurrence, True, 1)])
+    assert marked.json()["outcomes"][0]["revisions"] == {"completed": 3}
+    assert rows(
+        "SELECT scheduled_on::text, planned_time, schedule_revision, completed,"
+        " completed_revision FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [
+        {
+            "scheduled_on": "2026-12-10",
+            "planned_time": 540,
+            "schedule_revision": 2,
+            "completed": True,
+            "completed_revision": 3,
+        }
+    ]
+    # Clearing the time is a change of the schedule made on its last revision.
+    cleared = send(focus, account, [schedule(occurrence, 2, planned_time=None)])
+    assert outcomes(cleared) == ["applied"]
+    assert rows(
+        "SELECT planned_time FROM task_occurrences WHERE id = :id", id=occurrence
+    ) == [{"planned_time": None}]
+
+
+def test_two_different_times_conflict_and_keep_the_confirmed_schedule(
+    focus, rows, keys
+):
+    account = headers(keys[0])
+    _, first, operations = new_task()
+    _, second, more = new_task(title="Купить хлеб")
+    send(focus, account, operations + more)
+    send(focus, account, [schedule(first, 1, planned_time=540)])
+    stale = schedule(first, 1, planned_time=600)
+    response = send(focus, account, [stale, mark(second, True, 1)])
+    assert response.json()["outcomes"][0] == {
+        "id": stale["id"],
+        "status": "conflict",
+        "confirmed": {"scheduled_on": "2026-12-10", "planned_time": 540},
+        "revisions": {"schedule": 2},
+    }
+    # The other task of the transaction is still marked.
+    assert outcomes(response) == ["conflict", "applied"]
+    assert rows(
+        "SELECT planned_time FROM task_occurrences WHERE id = :id", id=first
+    ) == [{"planned_time": 540}]
+
+
+def test_values_that_make_no_sense_refuse_only_their_operation(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    _, other, more = new_task(title="Купить хлеб")
+    # A time without a day, an unmark that keeps its moment, a change of no group.
+    timeless = {**more[1], "data": {**more[1]["data"], "scheduled_on": None}}
+    timeless["data"]["planned_time"] = 540
+    unmarked = mark(occurrence, False, 1)
+    unmarked["data"]["completed_at"] = "2026-12-10T09:00:00Z"
+    unexpected = schedule(occurrence, 1, planned_time=540)
+    unexpected["expected"] = {"completed": 1}
+    response = send(
+        focus,
+        account,
+        [more[0], timeless, unmarked, unexpected, mark(occurrence, True, 1)],
+    )
+    assert [
+        (outcome["status"], outcome.get("reason"))
+        for outcome in response.json()["outcomes"]
+    ] == [
+        ("applied", None),
+        ("rejected", "invalid"),
+        ("rejected", "invalid"),
+        ("rejected", "invalid"),
+        ("applied", None),
+    ]
+    assert rows("SELECT count(*) FROM task_occurrences WHERE id = :id", id=other) == [
+        {"count": 0}
+    ]
+    # A time out of the day is invalid data of the whole transaction, as before.
+    assert (
+        send(focus, account, [schedule(occurrence, 1, planned_time=1440)]).status_code
+        == 422
+    )
+
+
+def test_a_new_operation_repeating_a_creation_changes_nothing(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    again = [{**operation, "id": str(uuid4())} for operation in operations]
+    assert outcomes(send(focus, account, again)) == ["applied", "applied"]
+    taken = {**operations[0], "id": str(uuid4()), "data": {"title": "Другое"}}
+    response = send(focus, account, [taken])
+    assert response.json()["outcomes"] == [
+        {"id": taken["id"], "status": "rejected", "reason": "refused"}
+    ]
+    assert rows("SELECT title FROM tasks WHERE id = :id", id=task) == [
+        {"title": "Позвонить врачу"}
+    ]
+    assert rows(
+        "SELECT count(*) FROM task_occurrences WHERE task_id = :id", id=task
+    ) == [{"count": 1}]
+
+
+def test_no_table_allows_deleting_rows_yet(focus, rows, keys):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    send(focus, account, operations)
+    delete = {"id": str(uuid4()), "table": "tasks", "op": "delete", "row_id": task}
+    assert send(focus, account, [delete]).json()["outcomes"] == [
+        {"id": delete["id"], "status": "rejected", "reason": "refused"}
+    ]
+    assert rows("SELECT count(*) FROM tasks WHERE id = :id", id=task) == [{"count": 1}]
+
+
+def test_the_publication_carries_the_client_columns_and_group_revisions(rows):
+    published = {
+        row["tablename"]: set(row["attnames"])
+        for row in rows(
+            "SELECT tablename, attnames FROM pg_publication_tables"
+            " WHERE pubname = 'powersync'"
+        )
+    }
+    assert published == {
+        table.name: {"id", "owner_id"}
+        | {column.name for column in table.columns}
+        | {group.revision for group in table.groups}
+        for table in TASK_TABLES
+    }
+
+
+def test_the_sync_stream_selects_the_published_columns(rows):
+    published = {
+        row["tablename"]: set(row["attnames"])
+        for row in rows(
+            "SELECT tablename, attnames FROM pg_publication_tables"
+            " WHERE pubname = 'powersync'"
+        )
+    }
+    with open(SERVICE_YAML, encoding="utf-8") as file:
+        queries = re.findall(
+            r"SELECT (.+?) FROM (\w+) WHERE owner_id = auth\.user_id\(\)", file.read()
+        )
+    assert {table: set(columns.split(", ")) for columns, table in queries} == published
+
+
+def test_operations_of_the_previous_shape_get_their_moments_from_focus(
+    focus, rows, keys
+):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    assert outcomes(send(focus, account, operations)) == ["applied", "applied"]
+    assert rows(
+        "SELECT now() - created_at < interval '1 min' AS recent FROM tasks"
+        " WHERE id = :id",
+        id=task,
+    ) == [{"recent": True}]
+
+    marked = send(focus, account, [mark(occurrence, True, 1)])
+    assert marked.json()["outcomes"][0]["revisions"] == {"completed": 2}
+    assert rows(
+        "SELECT completed, now() - completed_at < interval '1 min' AS recent"
+        " FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [{"completed": True, "recent": True}]
+    send(focus, account, [mark(occurrence, False, 2)])
+    assert rows(
+        "SELECT completed, completed_at FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [{"completed": False, "completed_at": None}]
