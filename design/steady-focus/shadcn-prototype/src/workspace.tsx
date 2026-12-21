@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { Tool } from "./focus-state";
-import { dateLabel, dateOf, doneAt, keyOf, occurs, projects, tags, today, todayKey, type Task, type TaskRef } from "./model";
+import { checkedMoment, dateLabel, dateOf, doneAt, keyOf, occurs, projects, tags, today, todayKey, type Task, type TaskRef } from "./model";
 import { monthLabel, PriorityFlag, ProjectDot, TaskMeta, ToolMenu } from "./task-panels";
 import { isPhonePreview } from "./preview-platform";
 
@@ -50,30 +50,56 @@ export function findOccurrence(task: Task, scope: string) {
   return "";
 }
 
+const dayRanges: Record<string, [string, string]> = {
+  today: [todayKey, todayKey],
+  tomorrow: [tomorrow, tomorrow],
+  next: [todayKey, keyOf(weekDays[6])],
+};
+
+// Q3 (#136): the day lists keep the completions of their days with a check mark, the other lists
+// show open tasks only. Rows go by planned day («Без даты» last), then timed rows by time, then
+// untimed ones, then by creation, which is the order of the tasks array. «Выполненные» and
+// «Удалённые» list the newest first.
 export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
-  if (scope === "trash") return tasks.filter(task => task.deleted).map(task => ({ task, date: task.schedule.date }));
+  if (scope === "trash") return tasks.filter(task => task.deleted)
+    .map(task => ({ task, date: task.schedule.date }))
+    .sort((a, b) => (b.task.deletedAt ?? 0) - (a.task.deletedAt ?? 0));
   if (scope === "done") return tasks.filter(task => !task.deleted).flatMap(task =>
     task.schedule.repeat === "none"
       ? (task.done ? [{ task, date: task.schedule.date }] : [])
-      : [...task.completedDates].sort().reverse().map(date => ({ task, date }))
-  );
-  const active = tasks.filter(task => !task.deleted && !(task.done && task.schedule.repeat === "none"));
-  if (scope === "today" || scope === "tomorrow" || scope === "next") {
-    return active.flatMap(task => {
-      const date = findOccurrence(task, scope);
-      if (!date) return [];
-      const match = scope === "today" ? date <= todayKey : scope === "tomorrow" ? date === tomorrow : date >= todayKey && date <= keyOf(weekDays[6]);
-      return match ? [{ task, date }] : [];
-    });
-  }
-  return active.filter(task =>
-    scope === "all" || (scope === "inbox" && !task.project) ||
-    (scope.startsWith("tag:") ? task.tags.includes(scope.slice(4)) : task.project === scope)
+      : task.completedDates.map(date => ({ task, date }))
+  ).sort((a, b) => checkedMoment(b.task, b.date) - checkedMoment(a.task, a.date) || b.date.localeCompare(a.date));
+  const created = new Map(tasks.map((task, index) => [task.id, index]));
+  const live = tasks.filter(task => !task.deleted);
+  const range = dayRanges[scope];
+  const items: RowItem[] = range ? live.flatMap(task => {
+    const [from, to] = range;
+    if (task.schedule.repeat === "none") {
+      const date = task.schedule.date;
+      const inRange = date >= from && date <= to;
+      const overdue = scope === "today" && !task.done && date && date < todayKey;
+      return inRange || overdue ? [{ task, date }] : [];
+    }
+    const open = findOccurrence(task, scope);
+    const done = task.completedDates.filter(date => date >= from && date <= to);
+    return [...(open ? [open] : []), ...done].map(date => ({ task, date }));
+  }) : live.filter(task =>
+    !(task.done && task.schedule.repeat === "none") && (
+      scope === "all" || (scope === "inbox" && !task.project) ||
+      (scope.startsWith("tag:") ? task.tags.includes(scope.slice(4)) : task.project === scope))
   ).flatMap(task => {
     const date = findOccurrence(task, scope);
     return date || task.schedule.repeat === "none" ? [{ task, date }] : [];
   });
+  const day = (date: string) => date || "9999-99-99";
+  const time = (item: RowItem) => item.task.schedule.time || "99:99";
+  return items.sort((a, b) =>
+    day(a.date).localeCompare(day(b.date)) || time(a).localeCompare(time(b)) ||
+    (created.get(a.task.id) ?? 0) - (created.get(b.task.id) ?? 0)
+  );
 }
+
+export const openCount = (items: RowItem[]) => items.filter(item => !doneAt(item.task, item.date)).length;
 
 type ScopeProps = { scope: string; onScope: (scope: string) => void };
 
@@ -83,7 +109,7 @@ export function Sidebar({ scope, onScope, tasks }: ScopeProps & { tasks: Task[] 
       <nav className="sidebar-nav" aria-label="Списки">
         {periods.map(([id, name, Icon]) => (
           <Button key={id} variant="ghost" aria-current={scope === id ? "page" : undefined} onClick={() => onScope(id)} className="side-link">
-            <Icon /> <span>{name}</span><small>{scopedTasks(tasks, id).length || ""}</small>
+            <Icon /> <span>{name}</span><small>{openCount(scopedTasks(tasks, id)) || ""}</small>
           </Button>
         ))}
       </nav>
@@ -183,6 +209,25 @@ function TaskGroup({ title, count, glyph, children }: { title: string; count: nu
   );
 }
 
+// An empty storage and an empty list read differently, so the user can tell a fresh start from a list with nothing in it.
+// The phone has no quick add line, so its hints point to ＋ (#147).
+function EmptyList({ scope, storageEmpty }: { scope: string; storageEmpty: boolean }) {
+  const dayHint = isPhonePreview ? "Добавьте задачу кнопкой ＋" : undefined;
+  const [title, hint] =
+    scope === "done" ? ["Нет выполненных задач"] :
+    scope === "trash" ? ["Удалённых задач нет"] :
+    storageEmpty ? ["Задач пока нет", isPhonePreview ? "Добавьте первую задачу кнопкой ＋" : "Добавьте первую задачу в строке выше"] :
+    scope === "today" ? ["На сегодня задач нет", dayHint] :
+    scope === "tomorrow" ? ["На завтра задач нет", dayHint] :
+    ["Здесь пока пусто"];
+  return (
+    <div className="empty-state">
+      <Inbox />
+      <div className="grid gap-1"><h2>{title}</h2>{hint && <p>{hint}</p>}</div>
+    </div>
+  );
+}
+
 export function DeskWorkspace(props: WorkspaceProps) {
   const { scope, tasks, createTask, onScope, quickAdd, quickDate, sidebarHidden } = props;
   const [quick, setQuick] = useState("");
@@ -216,10 +261,10 @@ export function DeskWorkspace(props: WorkspaceProps) {
             {quick.trim() && <Button type="submit" size="xs">Добавить</Button>}
           </form>
         )}
-        {!visible.length && <div className="empty-state"><Inbox /><h2>{scope === "done" ? "Нет выполненных задач" : scope === "trash" ? "Удалённых задач нет" : "Здесь пока пусто"}</h2></div>}
+        {!visible.length && <EmptyList scope={scope} storageEmpty={!tasks.some(task => !task.deleted)} />}
         {overdue.length > 0 && <TaskGroup title="Просроченные" count={overdue.length}>{overdue.map(row)}</TaskGroup>}
         {grouped ? grouped.map(group => (
-          <TaskGroup key={group.id} title={group.name} count={group.items.length}
+          <TaskGroup key={group.id} title={group.name} count={openCount(group.items)}
             glyph={isPhonePreview && !group.id ? undefined : <ProjectDot project={group.id} />}>{group.items.map(row)}</TaskGroup>
         )) : remaining.map(row)}
       </div>

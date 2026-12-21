@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   addDays, addMonths, addYears, eachDayOfInterval, endOfMonth, endOfWeek, format,
   startOfMonth, startOfWeek, startOfYear,
@@ -9,6 +9,7 @@ import {
   Coffee, Grid3X3, List, Menu, Pause, Plus, Search, Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup,
@@ -107,6 +108,35 @@ export function PhoneFocusScreen({ children, focus, open, onOpenChange }: {
 
 export function PhoneNewTask({ onClick }: { onClick: () => void }) {
   return <Button className="ios-add" size="icon" aria-label="Новая задача" onClick={onClick}><Plus /></Button>;
+}
+
+// The MVP create sheet of the phone (#147): a title and «Готово». The task goes to the day and
+// project of the list, which the line under the field names like the Mac quick add.
+export function PhoneQuickCreate({ draft, update, save }: {
+  draft: Task;
+  update: (patch: Partial<Task>) => void;
+  save: () => void;
+}) {
+  const titleId = useId();
+  const titleRef = useRef<HTMLInputElement>(null);
+  const project = projects.find(item => item.id === draft.project);
+  useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
+  return (
+    <form className="task-details ios-quick-create" onSubmit={event => {
+      event.preventDefault();
+      if (draft.title.trim()) save();
+    }}>
+      <label className="setting-label" htmlFor={titleId}>
+        Название
+        <Input ref={titleRef} id={titleId} placeholder="Что нужно сделать?" value={draft.title}
+          onChange={event => update({ title: event.target.value })} />
+      </label>
+      <div className="ios-quick-create-footer">
+        <span className="ios-quick-create-context">{project?.name ?? "Входящие"} · {dateLabel(draft.schedule.date, true)}</span>
+        <Button type="submit" disabled={!draft.title.trim()}>Готово</Button>
+      </div>
+    </form>
+  );
 }
 
 const views = [

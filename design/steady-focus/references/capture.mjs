@@ -1,7 +1,10 @@
-// Captures the Today references that UI tickets attach: the approved variant A prototype on
-// Mac, iPhone and Android, in the light and dark theme.
+// Captures the references that UI tickets attach: the approved variant A prototype in the light and
+// dark theme.
 //
-//   node design/steady-focus/references/capture.mjs
+//   node design/steady-focus/references/capture.mjs              # every set
+//   node design/steady-focus/references/capture.mjs today        # Today on Mac, iPhone and Android
+//   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
+//                                                                 # an id is ios-tasks-all, or ios for all of iPhone
 //
 // Needs `npm ci` in shadcn-prototype and `pnpm install` in frontend (Playwright comes from there).
 // The Mac prototype is built from the current sources, because the approved steady.html has no
@@ -16,21 +19,24 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '../../..')
 const prototype = join(here, '../shadcn-prototype')
-const out = join(here, 'today')
 const { chromium } = createRequire(join(root, 'frontend/apps/desktop/package.json'))('@playwright/test')
 
 const task = 'Подготовить первый экран лендинга'
+const storagePrefix = 'steady-shadcn-a-v1:'
+const [set, ...only] = process.argv.slice(2)
+
 const build = mkdtempSync(join(tmpdir(), 'steady-prototype-'))
 execFileSync('npx', ['vite', 'build', '--outDir', build, '--emptyOutDir', '--logLevel', 'error'], {
   cwd: prototype,
   stdio: 'inherit',
 })
-mkdirSync(out, { recursive: true })
+const macFile = join(build, 'index.html')
 
 const browser = await chromium.launch()
-async function capture(platform, file, [width, height], theme, scale, steps) {
+async function capture({ file, query = '', size: [width, height], theme, scale, out, steps }) {
+  mkdirSync(dirname(out), { recursive: true })
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
-  await page.goto('file://' + file)
+  await page.goto('file://' + file + query)
   await page.waitForTimeout(800)
   // The prototypes start dark; the phone settings and the Mac sources switch this attribute.
   const applyTheme = () =>
@@ -41,49 +47,188 @@ async function capture(platform, file, [width, height], theme, scale, steps) {
   await applyTheme()
   const button = (name) => page.getByRole('button', { name }).filter({ visible: true }).first()
   const settle = () => page.waitForTimeout(450)
+  const reload = async () => (await page.reload(), await page.waitForTimeout(800), applyTheme())
   await steps({
     page,
+    settle,
+    reload,
     click: async (name) => (await button(name).click(), settle()),
+    side: async (name) => (
+      await page.getByRole('complementary', { name: 'Списки и проекты' }).getByRole('button', { name }).click(),
+      settle()
+    ),
     escape: async () => (await page.keyboard.press('Escape'), settle()),
-    shot: async (name) => {
+    // The Mac prototype keeps tasks, the list and the selection in localStorage; each MVP shot
+    // starts from the demo data.
+    resetStorage: async () => {
+      await page.evaluate((prefix) => {
+        for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key)
+      }, storagePrefix)
+      await reload()
+    },
+    shot: async (name = out) => {
       await applyTheme()
       await page.waitForTimeout(150)
-      await page.screenshot({ path: join(out, `${platform}-${theme}-${name}.png`) })
+      await page.screenshot({ path: name })
     },
   })
   await page.close()
 }
 
-async function phone({ page, click, escape, shot }) {
-  await click('Списки и проекты')
-  await page.getByRole('navigation', { name: 'Списки' }).getByRole('button', { name: /^Сегодня/ }).click()
-  await page.waitForTimeout(450)
-  await shot('1-list')
-  await click('Инструменты времени: ' + task)
-  await shot('2-tools-menu')
-  await escape()
-  await click(new RegExp('^' + task))
-  await shot('3-details')
-  await click(/^Расписание/)
-  await shot('4-schedule')
+const phones = {
+  ios: { file: join(prototype, 'steady-ios.html'), size: [402, 874] },
+  android: { file: join(prototype, 'steady-android.html'), size: [412, 915] },
 }
 
-async function mac({ click, escape, shot }) {
-  await click(/^Сегодня\s*\d+$/)
-  await click(new RegExp('^' + task))
-  await shot('1-list-details')
-  await click('Инструменты времени: ' + task)
-  await shot('2-tools-menu')
-  await escape()
-  await click(/^Расписание/)
-  await shot('3-schedule')
+// Today on every platform, attached since #130.
+async function today(theme) {
+  const out = (platform, name) => join(here, 'today', `${platform}-${theme}-${name}.png`)
+  const phone = (platform) => async ({ page, click, escape, shot }) => {
+    await click('Списки и проекты')
+    await page.getByRole('navigation', { name: 'Списки' }).getByRole('button', { name: /^Сегодня/ }).click()
+    await page.waitForTimeout(450)
+    await shot(out(platform, '1-list'))
+    await click('Инструменты времени: ' + task)
+    await shot(out(platform, '2-tools-menu'))
+    await escape()
+    await click(new RegExp('^' + task))
+    await shot(out(platform, '3-details'))
+    await click(/^Расписание/)
+    await shot(out(platform, '4-schedule'))
+  }
+  const mac = async ({ click, escape, shot }) => {
+    await click(/^Сегодня\s*\d+$/)
+    await click(new RegExp('^' + task))
+    await shot(out('mac', '1-list-details'))
+    await click('Инструменты времени: ' + task)
+    await shot(out('mac', '2-tools-menu'))
+    await escape()
+    await click(/^Расписание/)
+    await shot(out('mac', '3-schedule'))
+  }
+  const common = { theme, scale: 2, out: '' }
+  for (const [platform, { file, size }] of Object.entries(phones)) await capture({ ...common, file, size, steps: phone(platform) })
+  await capture({ ...common, file: macFile, size: [1440, 900], scale: 1, steps: mac })
 }
 
+// MVP screens of #137, one entry per reference id. Each shot opens a new page and starts from the
+// demo data; `size` overrides the 1440×900 window on Mac, `height` the screen height of a phone.
+const macShots = {
+  // #148
+  'tasks-today': async ({ side, click }) => {
+    await side(/^Сегодня\s*\d+$/)
+    await click(new RegExp('^' + task))
+  },
+  'tasks-tomorrow': ({ side }) => side(/^Завтра/),
+  'tasks-next7': ({ side }) => side(/^Следующие 7 дней/),
+  'sidebar-hidden': async ({ side, click }) => {
+    await side(/^Сегодня/)
+    await click('Скрыть боковую панель')
+  },
+  'scope-menu': async ({ side, click }) => {
+    await side(/^Сегодня/)
+    await click('Скрыть боковую панель')
+    await click('Списки и проекты')
+  },
+  // #149
+  // Taller than 1440×900, so that the «Входящие» group under the projects is in the reference too.
+  'tasks-all': Object.assign(({ side }) => side(/^Все задачи/), { size: [1440, 1120] }),
+  'tasks-inbox': ({ side }) => side(/^Входящие/),
+  'tasks-done': ({ side }) => side(/^Выполненные/),
+  // #150
+  'empty-storage': async ({ page, reload, side }) => {
+    await page.evaluate((prefix) => {
+      localStorage.setItem(prefix + 'tasks', '[]')
+      localStorage.setItem(prefix + 'selected', 'null')
+    }, storagePrefix)
+    await reload()
+    await side(/^Сегодня/)
+  },
+  'empty-list': async ({ page, side, click }) => {
+    // «Провести дизайн-ревью» is the only task for tomorrow, 21.11.2026. Deleting it empties the
+    // list; a checked task would stay in «Завтра» (Q3 (#136)).
+    await side(/^Завтра/)
+    await click('Удалить задачу')
+    await page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
+  },
+}
+
+// The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. They keep
+// no localStorage, so the states that the Mac sets up there come from URL flags of the prototype.
+const list = async ({ click, side }, name) => (await click('Списки и проекты'), side(name))
+const phoneShots = {
+  // #148
+  // Taller than the phone screen, so that every group down to «Обучение» is in the reference.
+  'tasks-today': Object.assign((actions) => list(actions, /^Сегодня/), { height: { ios: 1140, android: 1160 } }),
+  'tasks-tomorrow': (actions) => list(actions, /^Завтра/),
+  'tasks-next7': (actions) => list(actions, /^Следующие 7 дней/),
+  'lists-drawer': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Списки и проекты')
+  },
+  // #149
+  'tasks-all': Object.assign((actions) => list(actions, /^Все задачи/), { height: { ios: 1370, android: 1380 } }),
+  'tasks-inbox': (actions) => list(actions, /^Входящие/),
+  'tasks-done': (actions) => list(actions, /^Выполненные/),
+  // #150
+  'empty-storage': Object.assign((actions) => list(actions, /^Сегодня/), { query: '?tasks=empty' }),
+  'empty-list': async (actions) => {
+    // The same deletion as on the Mac, from the details sheet of the task.
+    await list(actions, /^Завтра/)
+    await actions.click(/^Провести дизайн-ревью/)
+    await actions.click('Удалить задачу')
+    await actions.page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
+  },
+  // #147: the minimal create sheet that ＋ opens in the phone MVP; the full form stays for #152.
+  'create-sheet': Object.assign(
+    async (actions) => {
+      await list(actions, /^Сегодня/)
+      await actions.click('Новая задача')
+      await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+    },
+    { query: '?create=minimal' },
+  ),
+}
+
+const mvpShots = Object.fromEntries([
+  ...Object.entries(macShots).map(([id, steps]) => [`mac-${id}`, { platform: 'mac', id, steps }]),
+  ...Object.keys(phones).flatMap((platform) =>
+    Object.entries(phoneShots).map(([id, steps]) => [`${platform}-${id}`, { platform, id, steps }]),
+  ),
+])
+
+async function mvp(theme) {
+  // A platform name stands for all of its references.
+  const keys = Object.keys(mvpShots)
+  const ids = only.length ? only.flatMap((arg) => (arg in phones || arg === 'mac' ? keys.filter((key) => key.startsWith(arg + '-')) : [arg])) : keys
+  for (const key of ids) {
+    if (!mvpShots[key]) throw new Error(`Unknown reference ${key}; use mac, ios, android or <platform>-<id>`)
+    const { platform, id, steps } = mvpShots[key]
+    const phone = phones[platform]
+    const [width, height] = phone?.size ?? [1440, 900]
+    await capture({
+      file: phone?.file ?? macFile,
+      query: steps.query,
+      size: steps.size ?? [width, steps.height?.[platform] ?? height],
+      theme,
+      scale: phone ? 2 : 1,
+      out: join(here, 'mvp', `${platform}-${theme}-${id}.png`),
+      steps: async (actions) => {
+        await actions.resetStorage()
+        await steps(actions)
+        // Keep the pointer off the controls so no hover state lands in the reference.
+        await actions.page.mouse.move(0, 0)
+        await actions.shot()
+      },
+    })
+  }
+}
+
+const sets = { today, mvp }
 try {
-  for (const theme of ['light', 'dark']) {
-    await capture('ios', join(prototype, 'steady-ios.html'), [402, 874], theme, 2, phone)
-    await capture('android', join(prototype, 'steady-android.html'), [412, 915], theme, 2, phone)
-    await capture('mac', join(build, 'index.html'), [1440, 900], theme, 1, mac)
+  for (const name of set ? [set] : Object.keys(sets)) {
+    if (!sets[name]) throw new Error(`Unknown set ${name}; use ${Object.keys(sets).join(' or ')}`)
+    for (const theme of ['light', 'dark']) await sets[name](theme)
   }
 } finally {
   await browser.close()

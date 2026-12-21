@@ -11,13 +11,13 @@ import { DesignSystem } from "./design-system";
 import { FocusPanel, FocusShelf, ReportPanel } from "./focus-panels";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
-import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask } from "./phone-preview";
+import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
 import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
 import { completionPatch, demoTasks, doneAt, keyOf, newTask, projects, today, todayKey, type PomodoroPlan, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
 import { ProjectDot, TaskDetails, TaskForm } from "./task-panels";
 import { DeskWorkspace, findOccurrence, MonthWorkspace, scopedTasks, Sidebar } from "./workspace";
-import { isAndroidPreview, isPhonePreview } from "./preview-platform";
+import { emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
 import "./index.css";
 import "./phone-preview.css";
 import "./android-preview.css";
@@ -122,9 +122,9 @@ function contextualDate(scope: string) {
 
 function App() {
   const [module, setModule] = useStoredState<Module>("module", "tasks");
-  const [tasks, setTasks] = useStoredState("tasks", demoTasks);
+  const [tasks, setTasks] = useStoredState("tasks", emptyStorage ? [] : demoTasks);
   const [scope, setScope] = useStoredState("scope", "all");
-  const [selected, setSelected] = useStoredState<TaskRef | null>("selected", { id: "landing", date: todayKey });
+  const [selected, setSelected] = useStoredState<TaskRef | null>("selected", emptyStorage ? null : { id: "landing", date: todayKey });
   const [sidebarHidden, setSidebarHidden] = useStoredState("sidebar-hidden", false);
   const [draft, setDraft] = useStoredState<Task | null>("draft", null);
   const [focusTask, setFocusTask] = useState("");
@@ -245,7 +245,7 @@ function App() {
     if (focus.session?.owner?.id === task.id) {
       focus.stop();
     }
-    updateTask(task.id, { deleted: true });
+    updateTask(task.id, { deleted: true, deletedAt: Date.now() });
     setDetailsOpen(false);
     setSelected(null);
     setNotice({ label: "Задача перемещена в «Удалённые»", undo: () => updateTask(task.id, { deleted: false }) });
@@ -262,7 +262,8 @@ function App() {
   }
 
   function createTask(date?: string) {
-    if (!draft) setDraft(contextualTask("", date));
+    // The minimal sheet has no way to discard a draft, so it always starts on the current list.
+    if (!draft || minimalCreate) setDraft(contextualTask("", date));
     setCreateOpen(true);
     setDetailsOpen(false);
   }
@@ -331,9 +332,12 @@ function App() {
       records={focus.records.filter(record => record.owner?.id === activeTask.id)}
     />
   );
-  const form = createOpen && draft && (
+  const form = createOpen && draft && (minimalCreate ? (
+    <PhoneQuickCreate draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)}
+      save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
+  ) : (
     <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)} />
-  );
+  ));
 
   return (
     <TooltipProvider delayDuration={350}>
@@ -405,7 +409,7 @@ function App() {
           <SheetHeader className="flex-row items-center gap-2 border-b">
             <Button variant="ghost" size="icon-sm" aria-label="Назад" onClick={() => { setDetailsOpen(false); setCreateOpen(false); }}><ArrowLeft /></Button>
             <SheetTitle>{createOpen ? "Новая задача" : "Детали задачи"}</SheetTitle>
-            <SheetDescription className="sr-only">Расписание, приоритет, метки, подзадачи и заметка</SheetDescription>
+            <SheetDescription className="sr-only">{createOpen && minimalCreate ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
           </SheetHeader>
           {form || details}
         </SheetContent>
