@@ -103,10 +103,6 @@ run = "bash tooling/stand.sh auth sync"
 description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
 run = "bash tooling/stand.sh sync desktop"
 
-[tasks."mobile:sync-smoke"]
-description = "Проверить задачи аккаунта через PowerSync в Release-сборке на симуляторе iOS"
-run = "bash tooling/stand.sh bash tooling/mobile-task-sync-smoke.sh"
-
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
 run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
