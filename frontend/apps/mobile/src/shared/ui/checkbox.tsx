@@ -1,6 +1,6 @@
 import Check from 'lucide-react-native/icons/check'
 import { Pressable, View } from 'react-native'
-import { checkboxRadius, dimensions, touchTarget, useColors } from './theme'
+import { checkboxRadius, controlHeight, dimensions, touchSlop, useColors } from './theme'
 
 type CheckboxProps = {
   /** The accessible name; the square itself shows no text. */
@@ -13,7 +13,8 @@ type CheckboxProps = {
 
 /**
  * The square checkbox of variant A on both platforms. Expo UI's checkbox renders a switch on
- * iOS, so this one draws the token square itself inside a full touch target.
+ * iOS, so this one draws the token square itself. Its column is as wide as the mockups draw it,
+ * and its touch target still reaches the platform's.
  */
 export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: CheckboxProps) {
   const colors = useColors()
@@ -26,9 +27,10 @@ export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: 
       testID={testID}
       disabled={disabled}
       onPress={() => onCheckedChange(!checked)}
+      hitSlop={touchSlop}
       style={{
-        width: touchTarget,
-        minHeight: touchTarget,
+        width: controlHeight,
+        minHeight: controlHeight,
         alignItems: 'center',
         justifyContent: 'center',
         opacity: disabled ? 0.5 : 1,

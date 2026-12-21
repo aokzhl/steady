@@ -4,9 +4,9 @@ import type { TaskDelivery } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { Checkbox } from '@/shared/ui/checkbox'
-import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
+import { dimensions, spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {
@@ -119,9 +119,6 @@ export function TaskRow({
   )
 }
 
-/** The corner of Today's card: the mockups round it more on iPhone than on Android. */
-const listRadius = Platform.OS === 'ios' ? 19 : 16
-
 /** The card that holds Today's rows, a separator between each two. */
 export function TaskList({ label, children }: PropsWithChildren<{ label: string }>) {
   const colors = useColors()
@@ -134,7 +131,7 @@ export function TaskList({ label, children }: PropsWithChildren<{ label: string 
         paddingHorizontal: spacing['space-2'],
         borderWidth: 1,
         borderColor: colors.border,
-        borderRadius: listRadius,
+        borderRadius: surfaceRadius,
         backgroundColor: colors.card,
       }}
     >
@@ -160,7 +157,7 @@ export function EmptyDay() {
         paddingHorizontal: spacing['space-4'],
         borderWidth: 1,
         borderColor: colors.border,
-        borderRadius: listRadius,
+        borderRadius: surfaceRadius,
         backgroundColor: colors.card,
       }}
     >

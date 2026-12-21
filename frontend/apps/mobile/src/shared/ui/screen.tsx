@@ -1,7 +1,7 @@
 import type { PropsWithChildren, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { spacing, typography, useColors } from './theme'
+import { screenTitle, spacing, typography, useColors } from './theme'
 
 /**
  * A screen under its own top bar. The bar stays in place while the content scrolls; the
@@ -58,10 +58,11 @@ export function ScreenHeading({ caption, title }: { caption?: string; title: str
         style={{
           marginTop: spacing['space-1'],
           color: colors.foreground,
-          fontSize: typography.screen.size,
-          lineHeight: typography.screen.lineHeight,
-          fontWeight: '700',
-          letterSpacing: Platform.OS === 'ios' ? -2 : -1.4,
+          fontSize: screenTitle.size,
+          lineHeight: screenTitle.lineHeight,
+          // The mockups draw Android's title a little lighter and less tight than iPhone's.
+          fontWeight: Platform.OS === 'ios' ? '700' : '600',
+          letterSpacing: screenTitle.size * (Platform.OS === 'ios' ? -0.055 : -0.04),
         }}
       >
         {title}

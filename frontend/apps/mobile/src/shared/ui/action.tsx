@@ -1,7 +1,7 @@
 import type { LucideProps } from 'lucide-react-native'
 import type { ComponentType, Ref } from 'react'
 import { Pressable, Text, View, type HostInstance } from 'react-native'
-import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
+import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
 
 export type ActionProps = {
   label: string
@@ -20,7 +20,10 @@ export type ActionProps = {
   ref?: Ref<HostInstance>
 }
 
-/** A button of variant A: one touch target high, its label scaling with the system text size. */
+/**
+ * A button of variant A, drawn as high as the mockups draw it with the platform's touch target
+ * around it; its label scales with the system text size.
+ */
 export function Action({
   label,
   accessibilityLabel = label,
@@ -48,8 +51,9 @@ export function Action({
       testID={testID}
       disabled={disabled}
       onPress={onPress}
+      hitSlop={touchSlop}
       style={({ pressed }) => ({
-        minHeight: touchTarget,
+        minHeight: controlHeight,
         alignSelf: wide ? 'stretch' : 'flex-start',
         flexDirection: 'row',
         alignItems: 'center',

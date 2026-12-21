@@ -67,10 +67,15 @@
   --type-screen: 40px;
   --leading-screen: 44px;
   --weight-screen: 665;
+  --type-screen-phone: 35px;
+  --leading-screen-phone: 40px;
+  --weight-screen-phone: 700;
   --type-timer: 60px;
   --leading-timer: 60px;
   --weight-timer: 575;
   --surface-radius: 14px;
+  --surface-radius-ios: 19px;
+  --surface-radius-android: 16px;
   --dialog-radius: 24px;
   --row-compact: 46px;
   --row-touch: 56px;

@@ -6,7 +6,14 @@ import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Sheet } from '@/shared/ui/sheet'
 import { TimeField } from '@/shared/ui/time-field'
-import { dimensions, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
+import {
+  controlHeight,
+  dimensions,
+  spacing,
+  touchSlop,
+  typography,
+  useColors,
+} from '@/shared/ui/theme'
 import { AccountDayTasks } from './account-day-tasks'
 import { TaskList, TaskRow } from './task-row'
 import { DemoTaskProvider, useDemoTask } from './task-session'
@@ -66,11 +73,10 @@ function ScheduleChip({ minutes, onPress }: { minutes: number; onPress: () => vo
       accessibilityLabel={label}
       accessibilityHint="Открывает расписание"
       onPress={onPress}
-      // The chip is drawn 40 high; its touch area still reaches the platform's target.
-      hitSlop={(touchTarget - 40) / 2}
+      hitSlop={touchSlop}
       style={({ pressed }) => ({
         alignSelf: 'flex-start',
-        minHeight: 40,
+        minHeight: controlHeight,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing['space-2'],

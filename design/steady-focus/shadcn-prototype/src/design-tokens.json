@@ -117,6 +117,11 @@
       "lineHeight": 44,
       "weight": 665
     },
+    "screen-phone": {
+      "size": 35,
+      "lineHeight": 40,
+      "weight": 700
+    },
     "timer": {
       "size": 60,
       "lineHeight": 60,
@@ -125,6 +130,8 @@
   },
   "dimensions": {
     "surface-radius": 14,
+    "surface-radius-ios": 19,
+    "surface-radius-android": 16,
     "dialog-radius": 24,
     "row-compact": 46,
     "row-touch": 56,

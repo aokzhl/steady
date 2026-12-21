@@ -9,6 +9,22 @@ export const touchTarget =
     ? tokens.platforms.Android.controlTarget
     : tokens.platforms.iPhone.controlTarget
 
+/**
+ * How high the phone mockups draw a button or the checkbox column. The touch target stays the
+ * platform's: `touchSlop` reaches past the drawn edge up to it.
+ */
+export const controlHeight = 40
+export const touchSlop = (touchTarget - controlHeight) / 2
+
+/** The corner radius of a card: the phone mockups round it more on iPhone than on Android. */
+export const surfaceRadius =
+  Platform.OS === 'android'
+    ? dimensions['surface-radius-android']
+    : dimensions['surface-radius-ios']
+
+/** The large title of a phone screen; the Mac keeps `typography.screen`. */
+export const screenTitle = typography['screen-phone']
+
 /** The corner radius of a checkbox square, which differs between iOS and Android. */
 export const checkboxRadius =
   Platform.OS === 'android' ? dimensions['checkbox-radius'] : dimensions['checkbox-radius-ios']
