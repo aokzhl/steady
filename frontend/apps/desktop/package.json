@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && tsc -p tsconfig.renderer.json",
     "lint:renderer": "oxlint --config oxlint.renderer.config.mjs src/renderer/src",
     "test": "vitest run",
-    "package": "electron-vite build && electron-builder --mac --dir",
+    "package": "electron-vite build && node tooling/package.mjs",
     "smoke": "node tooling/smoke.mjs"
   },
   "devDependencies": {
