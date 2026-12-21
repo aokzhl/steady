@@ -15,6 +15,7 @@ export const unwatchDayTasksChannel = 'dayTasks:unwatch'
 export const dayTasksChangedChannel = 'dayTasks:changed'
 export const createTaskChannel = 'dayTasks:create'
 export const setTaskCompletedChannel = 'dayTasks:setCompleted'
+export const setTaskPlannedTimeChannel = 'dayTasks:setPlannedTime'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 
 export type AccountContext =
@@ -40,6 +41,11 @@ export interface DesktopApi {
   createTask(scope: string, input: { title: string; day: string }): Promise<TaskOccurrence>
   /** Marks or unmarks an account task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
+  /**
+   * Sets the planned time of an account task occurrence in minutes since midnight, or clears it
+   * with null; the live list shows it at once.
+   */
+  setTaskPlannedTime(scope: string, occurrence: string, minutes: number | null): Promise<void>
   /**
    * Task changes of the signed-in or lapsed account that Focus has not accepted yet. Sign-out
    * leaves them on this device until the next sign-in to that account; 0 for a guest.

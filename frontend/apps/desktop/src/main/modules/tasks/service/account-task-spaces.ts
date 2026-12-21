@@ -6,7 +6,7 @@ import { PowerSyncDatabase } from '@powersync/node'
 import {
   openAccountTasks,
   taskSchema,
-  type AccountTasks,
+  type TaskSpace,
   type TaskOccurrence,
   type TaskSyncPorts,
 } from '@steady/task-sync'
@@ -25,7 +25,7 @@ export function createAccountTaskSpaces({
   endpoint: string
   session: SessionPorts
 }) {
-  let current: { owner: string; tasks: AccountTasks } | null = null
+  let current: { owner: string; tasks: TaskSpace } | null = null
   const watches = new Map<string, () => void>()
 
   function open(owner: string) {
@@ -76,6 +76,9 @@ export function createAccountTaskSpaces({
     },
     setCompleted(owner: string, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
+    },
+    setPlannedTime(owner: string, occurrence: string, minutes: number | null) {
+      return open(owner).setPlannedTime(occurrence, minutes)
     },
     /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
     unsentChanges(owner: string) {
