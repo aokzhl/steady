@@ -54,7 +54,9 @@ try {
   const time = window.getByLabel('Время', { exact: true })
   const done = window.getByRole('button', { name: 'Готово' })
   await expect(title).toHaveAccessibleDescription('Сегодня, 09:00')
-  // A wide window always shows the details of the selected guest task beside the list.
+  // A wide window always shows the details of the selected guest task beside the list. The
+  // window opens at 1280×820, but a smaller screen (as on CI runners) can make it narrower.
+  await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
   await completed.press('Space')
   await expect(completed).toBeChecked()
