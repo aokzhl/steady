@@ -45,6 +45,10 @@ export type Task = {
   subtasks: {id: string; title: string; done: boolean}[];
   done: boolean;
   completedDates: string[];
+  // When each completion was checked, by occurrence date ("" for a one-off task), and when the
+  // task went to «Удалённые»: «Выполненные» and «Удалённые» list the newest first (Q3 (#136)).
+  checkedAt?: Record<string, number>;
+  deletedAt?: number;
   pomodoro?: PomodoroPlan;
   deleted: boolean;
 };
@@ -61,6 +65,10 @@ export const newTask = (title = ""): Task => ({
   id: crypto.randomUUID(), title, project: "", priority: "none", tags: [],
   schedule: emptySchedule(), note: "", subtasks: [], done: false, completedDates: [], deleted: false,
 });
+
+function demoMoment(hours: number, minutes: number) {
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate(), hours, minutes).getTime();
+}
 
 function demo(id: string, title: string, project: string, offset: number | null, priority: Priority, extra: Partial<Task> = {}): Task {
   return {
@@ -94,8 +102,8 @@ export const demoTasks = [
   }),
   demo("course", "Посмотреть лекцию", "learning", -2, "low"),
   demo("hand-off", "Отправить прототип команде", "studio", -1, "high"),
-  demo("email", "Ответить на письмо команды", "studio", 0, "none", { done: true }),
-  demo("folder", "Перенести старую папку", "personal", -1, "none", { deleted: true }),
+  demo("email", "Ответить на письмо команды", "studio", 0, "none", { done: true, checkedAt: { "": demoMoment(9, 40) } }),
+  demo("folder", "Перенести старую папку", "personal", -1, "none", { deleted: true, deletedAt: demoMoment(9, 10) }),
 ];
 
 export function keyOf(date: Date) {
@@ -166,9 +174,16 @@ export function doneAt(task: Task, date: string) {
   return task.schedule.repeat === "none" ? task.done : task.completedDates.includes(date);
 }
 
+export function checkedMoment(task: Task, date: string) {
+  return task.checkedAt?.[task.schedule.repeat === "none" ? "" : date] ?? 0;
+}
+
 export function completionPatch(task: Task, date: string, done: boolean): Partial<Task> {
-  if (task.schedule.repeat === "none") return { done };
-  return { completedDates: done ? [...new Set([...task.completedDates, date])] : task.completedDates.filter(day => day !== date) };
+  const key = task.schedule.repeat === "none" ? "" : date;
+  const { [key]: _previous, ...checkedAt } = task.checkedAt ?? {};
+  if (done) checkedAt[key] = Date.now();
+  if (task.schedule.repeat === "none") return { done, checkedAt };
+  return { checkedAt, completedDates: done ? [...new Set([...task.completedDates, date])] : task.completedDates.filter(day => day !== date) };
 }
 export type FocusSettings = { count: number; work: number; short: number; long: number; after: number };
 export type PomodoroPlan = { settings: FocusSettings; autoBreak: boolean; autoNext: boolean };

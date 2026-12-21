@@ -139,12 +139,12 @@ const mvpShots = {
     await reload()
     await side(/^Сегодня/)
   },
-  'mac-empty-list': async ({ page, side, settle }) => {
-    // «Провести дизайн-ревью» is the only task for tomorrow, 21.11.2026.
-    await side(/^Следующие 7 дней/)
-    await page.getByRole('checkbox', { name: 'Выполнено: Провести дизайн-ревью' }).click()
-    await settle()
+  'mac-empty-list': async ({ page, side, click }) => {
+    // «Провести дизайн-ревью» is the only task for tomorrow, 21.11.2026. Deleting it empties the
+    // list; a checked task would stay in «Завтра» (Q3 (#136)).
     await side(/^Завтра/)
+    await click('Удалить задачу')
+    await page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
   },
 }
 

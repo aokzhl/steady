@@ -245,7 +245,7 @@ function App() {
     if (focus.session?.owner?.id === task.id) {
       focus.stop();
     }
-    updateTask(task.id, { deleted: true });
+    updateTask(task.id, { deleted: true, deletedAt: Date.now() });
     setDetailsOpen(false);
     setSelected(null);
     setNotice({ label: "Задача перемещена в «Удалённые»", undo: () => updateTask(task.id, { deleted: false }) });
