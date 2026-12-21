@@ -1,1 +1,2 @@
-export { createTaskSpaces, removeDemoTask } from './service/task-spaces'
+export { removeDemoTask } from './api/demo-task-file'
+export { createTaskSpaces } from './service/task-spaces'

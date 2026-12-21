@@ -1,7 +1,14 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
-import { tableSpec, type StoredValue } from '../model/task-tables.ts'
-import { openTaskSpace, type ChangeWriter, type TaskSpace } from './task-space.ts'
+import {
+  changesShown,
+  insertRow,
+  openTaskSpace,
+  updateRow,
+  type ChangeWriter,
+  type TaskSpace,
+  type Values,
+} from './task-space.ts'
 
 export type GuestTaskPorts = {
   /** The guest's own database file, opened with `guestTaskSchema` and never connected. */
@@ -12,28 +19,14 @@ export type GuestTaskPorts = {
   now?: () => Date
 }
 
-type Values = Record<string, StoredValue>
-
 /** The guest writes rows as they are: nothing is recorded for Focus. */
 const guestWriter: ChangeWriter = {
-  async insert(tx, table, values) {
-    const columns = Object.keys(values)
-    await tx.execute(
-      `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
-      columns.map((column) => values[column] ?? null),
-    )
-  },
-  async change(tx, { table, rowId, group: name, values }) {
-    const group = tableSpec(table).groups[name]!
+  insert: insertRow,
+  async change(tx, change) {
+    const { table, rowId, values } = change
     const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
     if (!row) throw new Error('Задача не найдена.')
-    const compared = (group.compare ?? group.columns).filter((column) => column in values)
-    if (compared.every((column) => (row[column] ?? null) === (values[column] ?? null))) return
-    const columns = Object.keys(values)
-    await tx.execute(
-      `UPDATE ${table} SET ${columns.map((column) => column + ' = ?').join(', ')} WHERE id = ?`,
-      [...columns.map((column) => values[column] ?? null), rowId],
-    )
+    if (changesShown(change, row)) await updateRow(tx, table, rowId, values)
   },
 }
 

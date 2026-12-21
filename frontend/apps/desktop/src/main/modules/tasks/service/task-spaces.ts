@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { PowerSyncDatabase } from '@powersync/node'
@@ -20,15 +20,6 @@ type SessionPorts = Pick<TaskSyncPorts, 'issueSyncToken' | 'authorized' | 'apply
 
 /** Whose tasks a command works with: the guest's or an account's, by its id. */
 export type TaskOwner = 'guest' | (string & {})
-
-/**
- * Removes the file of the demo task that versions before real guest tasks kept in the profile.
- * Its value is not carried over: the guest starts with an empty Today.
- */
-export function removeDemoTask(profile: string) {
-  for (const suffix of ['', '-journal', '-wal', '-shm'])
-    rmSync(join(profile, 'demo-task.sqlite' + suffix), { force: true })
-}
 
 /**
  * One open task space for the current context and the renderer watches on it: the guest's file
@@ -114,7 +105,7 @@ export function createTaskSpaces({
       return open(owner).setPlannedTime(occurrence, minutes)
     },
     /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
-    unsentChanges(owner: string) {
+    unsentChanges(owner: TaskOwner) {
       return open(owner).unsentChanges()
     },
     /** Closes the open space unless it belongs to `owner`, as after signing in. */

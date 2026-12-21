@@ -6,7 +6,16 @@ import { tableSpec } from '../model/task-tables.ts'
 import { dayQuery, toOccurrence, type DayRow } from './delivery.ts'
 import { recordGroupChange, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
-import { openTaskSpace, type ChangeWriter, type GroupChange, type TaskSpace } from './task-space.ts'
+import {
+  changesShown,
+  insertRow,
+  openTaskSpace,
+  updateRow,
+  type ChangeWriter,
+  type GroupChange,
+  type TaskSpace,
+  type Values,
+} from './task-space.ts'
 import { stillUnaccepted, upgradeUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
@@ -25,10 +34,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   )
   // Choosing between a refused or conflicting change and Focus's value is a later stage.
   if (refused) throw new Error('Сервер не принял изменение этой задачи.')
-  const row = await tx.getOptional<Record<string, string | number | null>>(
-    `SELECT * FROM ${table} WHERE id = ?`,
-    [rowId],
-  )
+  const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
   if (!row) throw new Error('Задача не найдена.')
   const kept = await tx.getOptional<Unaccepted>(
     'SELECT * FROM unaccepted_changes WHERE row_table = ? AND row_id = ? AND field_group = ?',
@@ -36,9 +42,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   )
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error('Сервер не принял изменение этой задачи.')
-  const shown = { ...row, ...local }
-  const compared = (group.compare ?? group.columns).filter((column) => column in values)
-  if (compared.every((column) => (shown[column] ?? null) === (values[column] ?? null))) return
+  if (!changesShown(change, { ...row, ...local })) return
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
@@ -49,12 +53,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
     confirmedRevision: Math.max(Number(row[group.revision] ?? 1), kept?.confirmed_revision ?? 0),
     onUnaccepted: local !== null,
   })
-  const columns = Object.keys(values)
-  await tx.execute(
-    `UPDATE ${table} SET ${columns.map((column) => column + ' = ?').join(', ')}, _metadata = ?
-     WHERE id = ?`,
-    [...columns.map((column) => values[column] ?? null), JSON.stringify(metadata), rowId],
-  )
+  await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
 }
 
 /** Pause before the next attempt after `failures` failed ones in a row: 1 s, doubling to 1 min. */
@@ -102,17 +101,8 @@ export type { TaskSpace }
  */
 function accountWriter(newId: () => string): ChangeWriter {
   return {
-    async insert(tx, table, values) {
-      const columns = Object.keys(values)
-      await tx.execute(
-        `INSERT INTO ${table} (${columns.join(', ')}, _metadata)
-         VALUES (${columns.map(() => '?').join(', ')}, ?)`,
-        [
-          ...columns.map((column) => values[column] ?? null),
-          JSON.stringify({ operation: newId() }),
-        ],
-      )
-    },
+    insert: (tx, table, values) =>
+      insertRow(tx, table, { ...values, _metadata: JSON.stringify({ operation: newId() }) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
   }
 }

@@ -1,9 +1,40 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
-import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
+import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
 
 export type Values = Record<string, StoredValue>
+
+/** Inserts a row of `table` with `values` as its columns. */
+export async function insertRow(tx: Transaction, table: SyncedTableName, values: Values) {
+  const columns = Object.keys(values)
+  await tx.execute(
+    `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+    columns.map((column) => values[column] ?? null),
+  )
+}
+
+/** Writes `values` into the row `rowId` of `table`. */
+export async function updateRow(
+  tx: Transaction,
+  table: SyncedTableName,
+  rowId: string,
+  values: Values,
+) {
+  const columns = Object.keys(values)
+  await tx.execute(
+    `UPDATE ${table} SET ${columns.map((column) => column + ' = ?').join(', ')} WHERE id = ?`,
+    [...columns.map((column) => values[column] ?? null), rowId],
+  )
+}
+
+/** Whether `values` change what the group `change.group` of a row showing `shown` shows. */
+export function changesShown(change: GroupChange, shown: Values) {
+  const group = tableSpec(change.table).groups[change.group]!
+  return (group.compare ?? group.columns)
+    .filter((column) => column in change.values)
+    .some((column) => (shown[column] ?? null) !== (change.values[column] ?? null))
+}
 
 /** A change of one group of fields of a row (ADR-0012). */
 export type GroupChange = {
