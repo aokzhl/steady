@@ -3,19 +3,19 @@ import { tableSpec, type StoredValue } from '../model/task-tables.ts'
 import { stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
 
 /**
- * The occurrences of a day with what their delivery state is made of: the queue, the applied
- * changes whose checkpoint has not arrived and the kept changes Focus did not accept of the
- * occurrence and its task. A refused creation has no synced rows after the next checkpoint, so
- * it comes from its kept copy alone.
+ * Listed occurrences with what their delivery state is made of: the queue, the applied changes
+ * whose checkpoint has not arrived and the kept changes Focus did not accept of the occurrence
+ * and its task. A refused creation has no synced rows after the next checkpoint, so it comes
+ * from its kept copy alone. `where` and `order` work on the items `i`.
  */
-export const dayQuery = `WITH items AS (
-    SELECT o.id, o.task_id, t.title, o.scheduled_on, o.planned_time, o.completed,
+export const listQuery = (where: string, order: string) => `WITH items AS (
+    SELECT o.id, o.task_id, t.title, t.created_at, o.scheduled_on, o.planned_time, o.completed,
       o.completed_at, o.schedule_revision, o.completed_revision, t.title_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
-    WHERE o.scheduled_on = ?
     UNION ALL
     SELECT u.row_id, json_extract(u.local_values, '$.task_id'),
       COALESCE(t.title, json_extract(k.local_values, '$.title')),
+      COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')),
       json_extract(u.local_values, '$.scheduled_on'), json_extract(u.local_values, '$.planned_time'),
       json_extract(u.local_values, '$.completed'), json_extract(u.local_values, '$.completed_at'),
       NULL, NULL, t.title_revision
@@ -24,7 +24,6 @@ export const dayQuery = `WITH items AS (
     LEFT JOIN unaccepted_changes k ON k.row_table = 'tasks' AND k.field_group IS NULL
       AND k.row_id = json_extract(u.local_values, '$.task_id')
     WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL
-      AND json_extract(u.local_values, '$.scheduled_on') = ?
       AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.id = u.row_id)
   )
   SELECT i.*,
@@ -39,12 +38,18 @@ export const dayQuery = `WITH items AS (
         'confirmed_values', u.confirmed_values, 'confirmed_revision', u.confirmed_revision))
       FROM unaccepted_changes u WHERE u.row_id IN (i.id, i.task_id)) AS unaccepted
   FROM items i
-  ORDER BY i.title, i.id`
+  WHERE ${where}
+  ORDER BY ${order}`
+
+/** An item with a kept change: what it shows may differ from its synced row. */
+export const keptChange =
+  'EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (i.id, i.task_id))'
 
 export type DayRow = {
   id: string
   task_id: string
   title: string
+  created_at: string | null
   scheduled_on: string | null
   planned_time: number | null
   completed: number
