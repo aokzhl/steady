@@ -63,6 +63,27 @@ async function markFromAnotherDevice(title, completed) {
   expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
 }
 
+/** The planned time Focus holds for the titled task, in minutes; '' without one. */
+const plannedInFocus = (title) =>
+  focusSql(`SELECT o.planned_time FROM tasks t JOIN task_occurrences o ON o.task_id = t.id
+    WHERE t.title = '${title}'`)
+
+/** The title of the titled task in the open Today, which opens its details. */
+const taskTitle = (page, title) => page.getByRole('button', { name: title, exact: true })
+
+/** Opens the details of the titled task and sets its time in «Расписание». */
+async function setTimeInDetails(page, title, time) {
+  await taskTitle(page, title).click()
+  const details = page.getByRole('complementary', { name: 'Детали задачи' })
+  await expect(details.getByRole('heading', { name: title })).toBeVisible()
+  await details.getByRole('button', { name: /^Расписание: / }).click()
+  await page.getByLabel('Время', { exact: true }).fill(time)
+  await page.getByRole('button', { name: 'Готово' }).click()
+  await expect(details.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
+    'Расписание: Сегодня · ' + time,
+  )
+}
+
 async function openToday(env) {
   app = await openPackagedApp(scratch, env)
   const page = app.window
@@ -131,15 +152,24 @@ try {
   await expect(deliveryNote(page, 'Создано без сети')).toHaveText('Ожидает отправки')
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
   await expect(deliveryNote(page, 'Вторая задача A')).toHaveCount(0)
+  // The details of an account task change its planned time at once, also without a network.
+  await setTimeInDetails(page, 'Вторая задача A', '09:30')
+  await expect(taskTitle(page, 'Вторая задача A')).toHaveAccessibleDescription(
+    'Сегодня, 09:30 Ожидает отправки',
+  )
   await app.close()
 
   page = await openToday(offlineEnv)
   await expect(completion(page, 'Задача A с Focus')).toBeChecked()
   await expect(deliveryNote(page, 'Создано без сети')).toHaveText('Ожидает отправки')
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
+  await expect(taskTitle(page, 'Вторая задача A')).toHaveAccessibleDescription(
+    'Сегодня, 09:30 Ожидает отправки',
+  )
   await app.close()
   expect(storedInFocus('Создано без сети')).toBe('')
   expect(completedInFocus('Задача A с Focus')).toBe('f')
+  expect(plannedInFocus('Вторая задача A')).toBe('')
 
   // Back online, the queued task and mark reach Focus, and the checkpoint with them ends the note.
   page = await openToday({ ...process.env })
@@ -147,6 +177,8 @@ try {
     .poll(() => storedInFocus('Создано без сети'), { timeout: 30_000 })
     .toBe(`${accountA.id} ${today}`)
   await expect.poll(() => completedInFocus('Задача A с Focus'), { timeout: 30_000 }).toBe('t')
+  await expect.poll(() => plannedInFocus('Вторая задача A'), { timeout: 30_000 }).toBe('570')
+  await expect(taskTitle(page, 'Вторая задача A')).toHaveAccessibleDescription('Сегодня, 09:30')
   await expect(page.getByText('Создано без сети')).toBeVisible()
   await expect(deliveryNote(page, 'Создано без сети')).toHaveCount(0)
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0)
