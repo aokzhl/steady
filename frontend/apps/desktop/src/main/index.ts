@@ -36,6 +36,10 @@ if (background && process.platform === 'darwin') app.setActivationPolicy('access
 if (background) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 // The interface is Russian only: native controls such as the time field follow it, in 24 hours.
 app.commandLine.appendSwitch('lang', 'ru')
+// A development run is the unsigned Electron binary, which the macOS Keychain does not recognise
+// from launch to launch and asks the password for every time. Like the checks, it encrypts the
+// session with Electron's test Keychain instead; the packaged app keeps the system Keychain.
+if (!app.isPackaged) app.commandLine.appendSwitch('use-mock-keychain')
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
