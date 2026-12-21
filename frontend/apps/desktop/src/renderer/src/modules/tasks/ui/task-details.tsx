@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, Check, PanelRight } from 'lucide-react'
+import { Button } from '@/shared/ui/button'
+import { SchedulePicker } from './schedule-picker'
+import { TimeToolsMenu } from './time-tools-menu'
+
+type TaskDetailsProps = {
+  title: string
+  time: string
+  completed: boolean
+  /** Whether the user works in the details; below 1080 px they show only then. */
+  open: boolean
+  /** Each new request moves the focus to the schedule chip. */
+  focusRequest: number
+  /** The save error; it shows in «Расписание» while that is open, else here once open. */
+  saveError: ReactNode
+  saveTime: (time: string) => Promise<boolean>
+  setCompleted: (completed: boolean) => void
+  /** The focus entered the details, by the row or directly. */
+  onEnter: () => void
+  /** Escape or «Назад»: the focus goes back to the row. */
+  onLeave: () => void
+}
+
+/**
+ * The inspector of the guest task: always docked beside the list in a wide window, in place of
+ * the list below 1080 px while open.
+ */
+export function TaskDetails({
+  title,
+  time,
+  completed,
+  open,
+  focusRequest,
+  saveError,
+  saveTime,
+  setCompleted,
+  onEnter,
+  onLeave,
+}: TaskDetailsProps) {
+  const [scheduling, setScheduling] = useState(false)
+  const chip = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (focusRequest) chip.current?.focus()
+  }, [focusRequest])
+  return (
+    <aside
+      data-inspector=""
+      data-open={open || undefined}
+      aria-label="Детали задачи"
+      className="today-inspector"
+      onFocus={() => {
+        if (!open) onEnter()
+      }}
+      onKeyDown={(event) => {
+        // «Расписание» and the menus close themselves first: their Escape arrives handled.
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault()
+          onLeave()
+        }
+      }}
+    >
+      <div className="inspector-label">
+        <Button
+          className="inspector-back -ml-2"
+          variant="ghost"
+          size="sm"
+          type="button"
+          onClick={onLeave}
+        >
+          <ArrowLeft /> Назад
+        </Button>
+        <span className="inspector-caption">
+          <PanelRight aria-hidden /> Детали
+        </span>
+      </div>
+      <div className="task-details">
+        <h2 className="detail-title">{title}</h2>
+        <SchedulePicker
+          chipRef={chip}
+          time={time}
+          open={scheduling}
+          onOpenChange={setScheduling}
+          onSave={saveTime}
+          error={scheduling && saveError}
+        />
+        {open && !scheduling && saveError}
+      </div>
+      <div className="detail-actions">
+        <TimeToolsMenu title={title} variant="details" />
+        <Button variant="ghost" size="sm" type="button" onClick={() => setCompleted(!completed)}>
+          {completed ? (
+            <>
+              Выполнено <Check />
+            </>
+          ) : (
+            <>
+              <Check /> Выполнить
+            </>
+          )}
+        </Button>
+      </div>
+    </aside>
+  )
+}

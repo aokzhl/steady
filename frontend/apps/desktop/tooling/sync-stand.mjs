@@ -52,10 +52,12 @@ export async function signInToday(page, email, password) {
   return page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
 }
 
+/** Adds the titled task for today from the quick add line, which saves it on Enter. */
 export async function createTask(page, title) {
-  await page.getByLabel('Новая задача').fill(title)
-  await page.getByRole('button', { name: 'Добавить' }).click()
-  await expect(page.getByLabel('Новая задача')).toHaveValue('')
+  const line = page.getByLabel('Новая задача')
+  await line.fill(title)
+  await line.press('Enter')
+  await expect(line).toHaveValue('')
 }
 
 /** The completion checkbox of the titled task in the open Today. */

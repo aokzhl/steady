@@ -1,0 +1,90 @@
+import { useId, type ComponentProps, type Ref } from 'react'
+import { CalendarDays } from 'lucide-react'
+import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
+import type { TaskOccurrence } from '@/shared/api'
+import { Checkbox } from '@/shared/ui/checkbox'
+import { TimeToolsMenu } from './time-tools-menu'
+
+type TaskRowProps = {
+  title: string
+  completed: boolean
+  onCompletedChange: (completed: boolean) => void
+  /** The planned time in minutes since midnight, if the task has one. */
+  minutes?: number | null
+  /** The delivery of an account task; its note follows the day in the metadata line. */
+  delivery?: TaskOccurrence['delivery']
+  /** Opens the details of a task that has them; the title of any other task is plain text. */
+  details?: { open: () => void; selected: boolean; ref: Ref<HTMLButtonElement> }
+} & Omit<ComponentProps<'div'>, 'title'>
+
+/**
+ * A task in a list of variant A: the completion checkbox, the title over the metadata line and
+ * ▶ with the time tools. Guest and account tasks share it.
+ */
+export function TaskRow({
+  title,
+  completed,
+  onCompletedChange,
+  minutes = null,
+  delivery,
+  details,
+  ...row
+}: TaskRowProps) {
+  const id = useId()
+  const meta = taskRowMeta(delivery ? { minutes, delivery } : { minutes })
+  // Until the user can choose between the local and Focus's value, the mark stays locked.
+  const unaccepted = delivery ? awaitsChoice(delivery) : false
+  const text = (
+    <>
+      <span
+        id={id + 'title'}
+        className={'task-title ' + (completed ? 'text-muted-foreground line-through' : '')}
+      >
+        {title}
+      </span>
+      <span id={id + 'meta'} className="task-meta">
+        <span>
+          <CalendarDays aria-hidden />
+          {meta.schedule}
+        </span>
+        {meta.note && delivery && (
+          <span
+            id={id + 'note'}
+            data-delivery={delivery.state}
+            className={unaccepted ? 'text-destructive' : undefined}
+          >
+            {meta.note}
+          </span>
+        )}
+      </span>
+    </>
+  )
+  return (
+    <div {...row} data-selected={details?.selected || undefined} className="task-row">
+      <Checkbox
+        aria-label={completionLabel(title)}
+        checked={completed}
+        disabled={unaccepted}
+        aria-describedby={meta.note ? id + 'note' : undefined}
+        onCheckedChange={(checked) => onCompletedChange(checked === true)}
+      />
+      {details ? (
+        <button
+          ref={details.ref}
+          type="button"
+          aria-labelledby={id + 'title'}
+          aria-describedby={id + 'meta'}
+          aria-current={details.selected || undefined}
+          className="task-open"
+          onClick={details.open}
+        >
+          {text}
+        </button>
+      ) : (
+        <div className="task-open">{text}</div>
+      )}
+      <TimeToolsMenu title={title} variant="row" />
+    </div>
+  )
+}
