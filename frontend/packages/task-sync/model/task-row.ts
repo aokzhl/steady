@@ -1,12 +1,20 @@
 import { deliveryNote } from './delivery-note.ts'
 import type { TaskDelivery } from './task-schema.ts'
 
-/**
- * How a task row reads on every client of variant A: its metadata line, the label of its
- * schedule chip and the accessible names of its actions. Today lists only today's tasks, so the
- * day is always «Сегодня».
- */
-const today = 'Сегодня'
+// How a task row reads on every client of variant A: its metadata line, the label of its
+// schedule chip and the accessible names of its actions.
+
+/** The day of every row: Today lists only today's tasks. */
+const todayLabel = 'Сегодня'
+
+/** The day with its planned time, joined by `separator`; the day alone without a time. */
+function scheduled(minutes: number | null, separator: string) {
+  return minutes === null ? todayLabel : todayLabel + separator + formatPlannedTime(minutes)
+}
+
+function noteOf(delivery: TaskDelivery | undefined) {
+  return delivery ? deliveryNote(delivery) : null
+}
 
 /**
  * A planned time of day in minutes since midnight as the interface shows it: always 24-hour
@@ -48,15 +56,12 @@ export function taskRowMeta({
   minutes?: number | null
   delivery?: TaskDelivery
 }): TaskRowMeta {
-  return {
-    schedule: minutes === null ? today : `${today}, ${formatPlannedTime(minutes)}`,
-    note: delivery ? deliveryNote(delivery) : null,
-  }
+  return { schedule: scheduled(minutes, ', '), note: noteOf(delivery) }
 }
 
 /** The schedule chip of the task details: «Сегодня · 09:00». */
 export function scheduleChipLabel(minutes: number | null): string {
-  return minutes === null ? today : `${today} · ${formatPlannedTime(minutes)}`
+  return scheduled(minutes, ' · ')
 }
 
 /** The accessible name of a row's completion checkbox. */
@@ -82,6 +87,6 @@ export function phoneCompletionLabel({
   completed: boolean
   delivery?: TaskDelivery
 }): string {
-  const note = delivery ? deliveryNote(delivery) : null
+  const note = noteOf(delivery)
   return title + (completed ? ', выполнено' : '') + (note ? ', ' + note : '')
 }
