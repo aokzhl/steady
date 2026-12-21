@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PowerSyncDatabase } from '@powersync/node'
@@ -53,7 +53,13 @@ type FakeFocus = {
   tasks: Map<string, { title: string }>
   /** Confirmed completion of each occurrence and the revision it was last changed in. */
   occurrences: Map<string, { completed: boolean; revision: number }>
-  scheduled: Map<string, { task_id: string; scheduled_on: string }>
+  /** Confirmed planned time of each occurrence and the revision of its schedule. */
+  times: Map<string, { plannedTime: number | null; revision: number }>
+  /** The version of each occurrence, which a change of any group moves on. */
+  versions: Map<string, number>
+  scheduled: Map<string, { task_id: string; scheduled_on: string | null }>
+  /** The data of every creation Focus received, by row. */
+  created: Map<string, Record<string, unknown>>
   respond: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid'>
   /** Makes Focus answer 401 to every access token issued so far, as after their 10 minutes. */
   expireAccess: () => void
@@ -80,7 +86,10 @@ function fakeFocus() {
     pauses: [],
     tasks: new Map(),
     occurrences: new Map(),
+    times: new Map(),
+    versions: new Map(),
     scheduled: new Map(),
+    created: new Map(),
     respond: async (operations) => operations.map(applyByRevision),
     expireAccess: () => {
       expiredUpTo = issued
@@ -120,38 +129,60 @@ function fakeFocus() {
     const known = answered.get(operation.id)
     if (known) return known
     let outcome: TaskChangeOutcome
+    const row = operation.row_id
     if (operation.op === 'put') {
+      focus.created.set(row, operation.data)
       if (operation.table === 'task_occurrences') {
-        focus.occurrences.set(operation.row_id, {
-          completed: operation.data.completed,
-          revision: 1,
-        })
-        focus.scheduled.set(operation.row_id, {
-          task_id: operation.data.task_id,
-          scheduled_on: operation.data.scheduled_on,
-        })
-      } else focus.tasks.set(operation.row_id, { title: operation.data.title })
+        const { data } = operation
+        focus.occurrences.set(row, { completed: data.completed ?? false, revision: 1 })
+        focus.times.set(row, { plannedTime: data.planned_time ?? null, revision: 1 })
+        focus.versions.set(row, 1)
+        focus.scheduled.set(row, { task_id: data.task_id, scheduled_on: data.scheduled_on ?? null })
+      } else focus.tasks.set(row, { title: operation.data.title })
       outcome = { id: operation.id, status: 'applied', revisions: {} }
-    } else {
-      const current = focus.occurrences.get(operation.row_id)
-      if (!current) outcome = { id: operation.id, status: 'rejected' }
-      else if (current.revision !== operation.expected.completed)
+    } else if (operation.table === 'task_occurrences' && operation.op === 'patch') {
+      const completion = focus.occurrences.get(row)
+      // Tests that set a completion directly leave the schedule at its first revision.
+      const time = completion && (focus.times.get(row) ?? { plannedTime: null, revision: 1 })
+      if (time) focus.times.set(row, time)
+      const { data, expected } = operation
+      const groups = {
+        ...('completed' in data ? { completed: completion } : {}),
+        ...('planned_time' in data ? { schedule: time } : {}),
+      }
+      if (!completion || !time)
+        outcome = { id: operation.id, status: 'rejected', reason: 'refused' }
+      else if (
+        Object.entries(groups).some(
+          ([name, group]) => group!.revision !== expected[name as 'schedule'],
+        )
+      )
         outcome = {
           id: operation.id,
           status: 'conflict',
-          confirmed: { completed: current.completed },
-          revisions: { completed: current.revision },
+          confirmed: {
+            ...('completed' in groups ? { completed: completion.completed } : {}),
+            ...('schedule' in groups ? { planned_time: time.plannedTime } : {}),
+          },
+          revisions: Object.fromEntries(
+            Object.entries(groups).map(([name, group]) => [name, group!.revision]),
+          ),
         }
       else {
-        current.completed = operation.data.completed
-        current.revision += 1
+        const version =
+          Math.max(focus.versions.get(row) ?? 1, completion.revision, time.revision) + 1
+        focus.versions.set(row, version)
+        if ('completed' in groups)
+          Object.assign(completion, { completed: data.completed, revision: version })
+        if ('schedule' in groups)
+          Object.assign(time, { plannedTime: data.planned_time, revision: version })
         outcome = {
           id: operation.id,
           status: 'applied',
-          revisions: { completed: current.revision },
+          revisions: Object.fromEntries(Object.keys(groups).map((name) => [name, version])),
         }
       }
-    }
+    } else outcome = { id: operation.id, status: 'rejected', reason: 'refused' }
     answered.set(operation.id, outcome)
     return outcome
   }
@@ -260,7 +291,7 @@ test('a created task travels to Focus as one transaction and leaves the queue', 
         table: 'tasks',
         op: 'put',
         row_id: created.taskId,
-        data: { title: 'Позвонить врачу' },
+        data: { title: 'Позвонить врачу', created_at: expect.any(String) },
       },
       {
         id: expect.any(String),
@@ -294,10 +325,10 @@ test('a failed upload stays queued and is retried after growing pauses with the 
   await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
   await delivered(tasks)
   expect(focus.pauses).toEqual([1000, 2000, 4000, 1000])
-  expect(focus.uploads.map((upload) => upload[0]!.data)).toEqual([
-    ...Array(4).fill({ title: 'Позвонить врачу' }),
-    { title: 'Купить хлеб' },
-    { title: 'Купить хлеб' },
+  expect(focus.uploads.map((upload) => titleOf(upload[0]!))).toEqual([
+    ...Array(4).fill('Позвонить врачу'),
+    'Купить хлеб',
+    'Купить хлеб',
   ])
 })
 
@@ -312,9 +343,9 @@ test('a rejected operation leaves the queue so the next task is sent', async () 
   focus.respond = reply
   await tasks.createTask({ title: 'Следующая задача', day: '2026-12-10' })
   await eventually(async () => (await tasks.unsentChanges()) === 0)
-  expect(focus.uploads.map((upload) => upload[0]!.data)).toEqual([
-    { title: 'Отклонённая задача' },
-    { title: 'Следующая задача' },
+  expect(focus.uploads.map((upload) => titleOf(upload[0]!))).toEqual([
+    'Отклонённая задача',
+    'Следующая задача',
   ])
 })
 
@@ -341,9 +372,29 @@ function sentMarks(focus: FakeFocus) {
   return focus.uploads
     .flat()
     .flatMap((operation) =>
-      operation.op === 'patch' ? [[operation.data.completed, operation.expected.completed]] : [],
+      operation.table === 'task_occurrences' &&
+      operation.op === 'patch' &&
+      'completed' in operation.data
+        ? [[operation.data.completed, operation.expected.completed]]
+        : [],
     )
 }
+
+/** Changes of the planned time sent to Focus, as `[minutes, expected schedule revision]`. */
+function sentTimes(focus: FakeFocus) {
+  return focus.uploads
+    .flat()
+    .flatMap((operation) =>
+      operation.table === 'task_occurrences' &&
+      operation.op === 'patch' &&
+      'planned_time' in operation.data
+        ? [[operation.data.planned_time, operation.expected.schedule]]
+        : [],
+    )
+}
+
+const titleOf = (operation: TaskChangeOperation) =>
+  'data' in operation && 'title' in operation.data ? operation.data.title : undefined
 
 async function delivered(tasks: AccountTasks) {
   await eventually(async () => (await tasks.unsentChanges()) === 0)
@@ -373,7 +424,7 @@ test('marking and unmarking is listed at once and sent with the revision it was 
       table: 'task_occurrences',
       op: 'patch',
       row_id: created.id,
-      data: { completed: true },
+      data: { completed: true, completed_at: expect.any(String) },
       expected: { completed: 1 },
     },
   ])
@@ -498,6 +549,8 @@ async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
           owner_id: accountA,
           completed: completed ? 1 : 0,
           completed_revision: revision,
+          planned_time: focus.times.get(id)?.plannedTime ?? null,
+          schedule_revision: focus.times.get(id)?.revision ?? 1,
         }),
       ])
   })
@@ -584,7 +637,7 @@ test('a refused creation keeps its task and reason and does not hold back the ne
   const focus = fakeFocus()
   const reply = focus.respond
   focus.respond = async (operations) =>
-    operations[0]?.table === 'tasks' && operations[0].data.title === 'Отклонённая задача'
+    operations[0] && titleOf(operations[0]) === 'Отклонённая задача'
       ? operations.map((operation) => ({ id: operation.id, status: 'rejected' }))
       : reply(operations)
   const tasks = open(accountA, focus)
@@ -625,9 +678,7 @@ test('a transaction Focus refuses as invalid data leaves the queue with that rea
   const focus = fakeFocus()
   const reply = focus.respond
   focus.respond = async (operations) =>
-    operations[0]?.table === 'tasks' && operations[0].data.title === 'Неверная задача'
-      ? 'invalid'
-      : reply(operations)
+    operations[0] && titleOf(operations[0]) === 'Неверная задача' ? 'invalid' : reply(operations)
   const tasks = open(accountA, focus)
   const invalid = await tasks.createTask({ title: 'Неверная задача', day: '2026-12-10' })
   const next = await tasks.createTask({ title: 'Следующая задача', day: '2026-12-10' })
@@ -780,4 +831,158 @@ test('the unsent change count tells sign-out what stays on the device until the 
     { id: occurrence, delivery: { state: 'rejected' } },
   ])
   expect(await back.unsentChanges()).toBe(0)
+})
+
+const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+test('a task is created with its moment and a mark keeps the moment it was made', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const created = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await tasks.setCompleted(created.id, true)
+  const [marked] = await listed(tasks)
+  expect(marked).toMatchObject({ completed: true, completedAt: expect.stringMatching(iso) })
+  await tasks.setCompleted(created.id, false)
+  expect(await listed(tasks)).toMatchObject([{ completed: false, completedAt: null }])
+  await delivered(tasks)
+  expect(focus.created.get(created.taskId)).toEqual({
+    title: 'Позвонить врачу',
+    created_at: expect.stringMatching(iso),
+  })
+  const marks = focus.uploads.flat().filter((operation) => operation.op === 'patch')
+  expect(marks.map((operation) => 'data' in operation && operation.data)).toEqual([
+    { completed: true, completed_at: marked!.completedAt },
+    { completed: false, completed_at: null },
+  ])
+})
+
+test('a planned time shows at once, waits offline and leaves as a change of the schedule', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  const tasks = open(accountA, focus)
+  const today = nextList(tasks, '2026-12-10')
+  const created = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await tasks.setPlannedTime(created.id, 9 * 60)
+  expect(await today.until((list) => list[0]?.plannedTime === 540)).toMatchObject([
+    { id: created.id, scheduledOn: '2026-12-10', plannedTime: 540 },
+  ])
+  // Changing the time again offline, and to the same time, makes a chain of one more change.
+  await tasks.setPlannedTime(created.id, 10 * 60)
+  await tasks.setPlannedTime(created.id, 10 * 60)
+  expect(await tasks.unsentChanges()).toBe(4)
+  await closeLast()
+
+  const reopened = open(accountA, focus)
+  expect(await listed(reopened)).toMatchObject([{ plannedTime: 600 }])
+  focus.session = accountA
+  await delivered(reopened)
+  expect(sentTimes(focus)).toEqual([
+    [540, 1],
+    [600, 2],
+  ])
+  expect(focus.times.get(created.id)).toEqual({ plannedTime: 600, revision: 3 })
+  await checkpoint(reopened, focus)
+  await reopened.setPlannedTime(created.id, null)
+  expect(await listed(reopened)).toMatchObject([
+    { plannedTime: null, delivery: { state: 'pending' } },
+  ])
+  await delivered(reopened)
+  expect(sentTimes(focus).at(-1)).toEqual([null, 3])
+  await expect(reopened.setPlannedTime(created.id, 1440)).rejects.toThrow()
+})
+
+test('a time conflict keeps both times while the completion of the task is still sent', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  // Another device has set another time since this one last synced.
+  focus.times.set(occurrence, { plannedTime: 13 * 60, revision: 2 })
+  focus.versions.set(occurrence, 2)
+  await tasks.setPlannedTime(occurrence, 9 * 60)
+  await delivered(tasks)
+  const conflict = {
+    id: occurrence,
+    plannedTime: 540,
+    delivery: { state: 'conflict', group: 'schedule' },
+  }
+  expect(await listed(tasks)).toMatchObject([conflict])
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([conflict])
+
+  // The completion is another group: it is sent and applied on its own revision.
+  await tasks.setCompleted(occurrence, true)
+  // A later time made over the conflict is its local side and is not sent (ADR-0012).
+  await tasks.setPlannedTime(occurrence, 10 * 60)
+  await delivered(tasks)
+  expect(sentMarks(focus)).toEqual([[true, 1]])
+  expect(sentTimes(focus)).toEqual([[540, 1]])
+  expect(focus.occurrences.get(occurrence)).toEqual({ completed: true, revision: 3 })
+  expect(focus.times.get(occurrence)).toEqual({ plannedTime: 780, revision: 2 })
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([{ ...conflict, plannedTime: 600, completed: true }])
+  await closeLast()
+  expect(await listed(open(accountA, focus))).toMatchObject([
+    { ...conflict, plannedTime: 600, completed: true },
+  ])
+})
+
+test('a file of the version before the registry sends its queued mark and keeps its kept changes', async () => {
+  // fixtures/account-v1.sqlite was written by this package at 106b5e7 for account A: a task
+  // whose mark Focus found in conflict (Focus unmarked, revision 3), a creation Focus refused
+  // and a synced task marked without a session, still queued.
+  await copyFile(
+    new URL('./fixtures/account-v1.sqlite', import.meta.url),
+    join(dir, accountA + '.sqlite'),
+  )
+  const focus = fakeFocus()
+  const unsent = '22222222-2222-4222-8222-222222222222'
+  focus.occurrences.set(unsent, { completed: false, revision: 1 })
+  const tasks = open(accountA, focus)
+  expect(await tasks.unsentChanges()).toBe(1)
+  await delivered(tasks)
+  expect(focus.uploads).toEqual([
+    [
+      {
+        id: expect.any(String),
+        table: 'task_occurrences',
+        op: 'patch',
+        row_id: unsent,
+        data: { completed: true },
+        expected: { completed: 1 },
+      },
+    ],
+  ])
+  const kept = [
+    {
+      title: 'Конфликт отметки',
+      completed: true,
+      delivery: { state: 'conflict', confirmed: false },
+    },
+    {
+      title: 'Неотправленная отметка',
+      completed: true,
+      delivery: { state: 'pending' },
+    },
+    {
+      title: 'Отклонённая задача',
+      completed: false,
+      scheduledOn: '2026-12-10',
+      delivery: { state: 'rejected', reason: 'refused' },
+    },
+  ]
+  expect(await listed(tasks)).toMatchObject(kept)
+  // The next checkpoint removes the refused creation; the device keeps it with its reason.
+  focus.tasks.set('11111111-1111-4111-8111-111111111111', { title: 'Конфликт отметки' })
+  focus.tasks.set('22222222-2222-4222-8222-111111111111', { title: 'Неотправленная отметка' })
+  focus.occurrences.set('11111111-1111-4111-8111-222222222222', { completed: false, revision: 3 })
+  for (const [occurrence, task] of [
+    ['11111111-1111-4111-8111-222222222222', '11111111-1111-4111-8111-111111111111'],
+    [unsent, '22222222-2222-4222-8222-111111111111'],
+  ] as const)
+    focus.scheduled.set(occurrence, { task_id: task, scheduled_on: '2026-12-10' })
+  await checkpoint(tasks, focus)
+  kept[1]!.delivery = { state: 'confirmed' }
+  expect(await listed(tasks)).toMatchObject(kept)
+  await closeLast()
+  expect(await listed(open(accountA, focus))).toMatchObject(kept)
 })

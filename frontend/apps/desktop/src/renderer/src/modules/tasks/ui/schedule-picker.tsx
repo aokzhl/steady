@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { CalendarDays, ChevronDown, Clock3, X } from 'lucide-react'
-import { parsePlannedTime, scheduleChipLabel } from '@steady/task-sync/task-row'
+import { formatPlannedTime, parsePlannedTime, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
@@ -21,10 +21,15 @@ function useDocked() {
 }
 
 type SchedulePickerProps = {
-  /** The planned time as stored: «HH:MM». */
-  time: string
-  /** Saves the time; «Расписание» closes once it is saved and keeps the typed time otherwise. */
-  onSave: (time: string) => Promise<boolean>
+  /** The planned time in minutes since midnight; null without a time. */
+  minutes: number | null
+  /** Whether the time can be removed: an empty field saves no time. */
+  clearable?: boolean
+  /**
+   * Saves the time, null to remove it; «Расписание» closes once it is saved and keeps the typed
+   * time otherwise.
+   */
+  onSave: (minutes: number | null) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   open: boolean
   /** The save error, shown inside «Расписание» while it is open. */
@@ -34,7 +39,8 @@ type SchedulePickerProps = {
 
 /** The schedule chip of the task details and «Расписание» with the planned time. */
 export function SchedulePicker({
-  time,
+  minutes,
+  clearable = false,
   onSave,
   open,
   onOpenChange,
@@ -43,7 +49,7 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(parsePlannedTime(time))
+  const label = scheduleChipLabel(minutes)
   const chip = (
     <Button
       ref={chipRef}
@@ -66,7 +72,8 @@ export function SchedulePicker({
   const form = (title: ReactNode) => (
     <ScheduleForm
       title={title}
-      time={time}
+      time={minutes === null ? '' : formatPlannedTime(minutes)}
+      clearable={clearable}
       fieldRef={fieldRef}
       error={error}
       onSave={async (value) => {
@@ -106,24 +113,33 @@ export function SchedulePicker({
 function ScheduleForm({
   title,
   time,
+  clearable,
   fieldRef,
   error,
   onSave,
   onCancel,
 }: {
   title: ReactNode
+  /** «HH:MM», or empty without a time. */
   time: string
+  clearable: boolean
   fieldRef: RefObject<HTMLInputElement | null>
   error: ReactNode
-  onSave: (time: string) => Promise<void>
+  onSave: (minutes: number | null) => Promise<void>
   onCancel: () => void
 }) {
   // The form lives as long as «Расписание» is open: closing it drops the unsaved time.
-  const { register, handleSubmit } = useForm({ defaultValues: { time } })
+  const { register, handleSubmit, setValue, control } = useForm({ defaultValues: { time } })
   const id = useId()
-  const { ref, ...timeField } = register('time', { required: true })
+  const { ref, ...timeField } = register('time', {
+    required: !clearable,
+    validate: (value) => value === '' || parsePlannedTime(value) !== null,
+  })
+  const hasTime = useWatch({ control, name: 'time' }) !== ''
   return (
-    <form onSubmit={handleSubmit(({ time }) => onSave(time))}>
+    <form
+      onSubmit={handleSubmit(({ time }) => onSave(time === '' ? null : parsePlannedTime(time)))}
+    >
       <div className="schedule-heading">
         {title}
         <Button
@@ -146,7 +162,7 @@ function ScheduleForm({
           <input
             id={id}
             type="time"
-            required
+            required={!clearable}
             ref={(element) => {
               ref(element)
               fieldRef.current = element
@@ -158,6 +174,19 @@ function ScheduleForm({
       </div>
       {error && <div className="schedule-error">{error}</div>}
       <div className="schedule-footer">
+        {clearable && (
+          // As in the prototype, removing the time empties the field; «Готово» saves it.
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 text-muted-foreground"
+            disabled={!hasTime}
+            onClick={() => setValue('time', '', { shouldDirty: true })}
+          >
+            Убрать время
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={onCancel}>
           Отмена
         </Button>

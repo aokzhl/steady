@@ -20,6 +20,7 @@ import {
   dayTasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  setTaskPlannedTimeChannel,
   unsentTaskChangesChannel,
 } from '../ipc'
 
@@ -194,6 +195,15 @@ function startApplication() {
       assertTrustedSender(event)
       const owner = accountOwner(scope)
       return spaces.setCompleted(owner, ...completionChange.parse([occurrence, completed]))
+    },
+  )
+  const plannedTimeChange = z.tuple([z.uuid(), z.number().int().min(0).max(1439).nullable()])
+  ipcMain.handle(
+    setTaskPlannedTimeChannel,
+    (event, scope: unknown, occurrence: unknown, minutes: unknown) => {
+      assertTrustedSender(event)
+      const owner = accountOwner(scope)
+      return spaces.setPlannedTime(owner, ...plannedTimeChange.parse([occurrence, minutes]))
     },
   )
   ipcMain.handle(unwatchDayTasksChannel, (event, id: unknown) => {

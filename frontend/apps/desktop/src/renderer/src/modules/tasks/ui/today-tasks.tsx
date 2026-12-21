@@ -1,8 +1,9 @@
-import { createContext, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { parsePlannedTime } from '@steady/task-sync/task-row'
+import { createContext, use, type ReactNode } from 'react'
+import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import { useAccountDayTasks } from '../model/account-day-tasks'
 import { useDemoTask } from '../model/demo-task'
 import { AccountDayTasks } from './account-day-tasks'
+import { useDetailsFocus } from './details-focus'
 import { TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { TodayHeading } from './today-heading'
@@ -76,22 +77,7 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
       Не удалось сохранить задачу. Повторите попытку.
     </p>
   )
-  // A wide window always shows the details of the guest task beside the list; a narrower one
-  // shows them in place of the list while the user works in them.
-  const [inDetails, setInDetails] = useState(false)
-  const [focusRequest, setFocusRequest] = useState(0)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
-  useLayoutEffect(() => {
-    if (!inDetails && restoreFocus.current) {
-      trigger.current?.focus()
-      restoreFocus.current = false
-    }
-  }, [inDetails])
-  function leaveDetails() {
-    restoreFocus.current = true
-    setInDetails(false)
-  }
+  const details = useDetailsFocus()
 
   return (
     <>
@@ -99,7 +85,7 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
         <TodayHeading />
         <div className="desk-content">
           {error === 'read' && <p role="alert">Не удалось открыть задачу.</p>}
-          {!inDetails && saveError}
+          {!details.inDetails && saveError}
           {task && (
             <section aria-label="Задачи на сегодня">
               <TaskRow
@@ -108,13 +94,10 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
                 onCompletedChange={(completed) => void update({ completed })}
                 minutes={parsePlannedTime(task.time)}
                 details={{
-                  ref: trigger,
+                  ref: details.trigger,
                   // The only task of the guest is always the selected one.
                   selected: true,
-                  open: () => {
-                    setInDetails(true)
-                    setFocusRequest((request) => request + 1)
-                  },
+                  open: details.open,
                 }}
               />
             </section>
@@ -124,15 +107,18 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
       {task && (
         <TaskDetails
           title={title}
-          time={task.time}
+          minutes={parsePlannedTime(task.time)}
           completed={task.completed}
-          open={inDetails}
-          focusRequest={focusRequest}
+          open={details.inDetails}
+          focusRequest={details.focusRequest}
           saveError={saveError}
-          saveTime={(time) => update({ time })}
+          // The guest task always has a time.
+          saveTime={async (minutes) =>
+            minutes !== null && update({ time: formatPlannedTime(minutes) })
+          }
           setCompleted={(completed) => void update({ completed })}
-          onEnter={() => setInDetails(true)}
-          onLeave={leaveDetails}
+          onEnter={details.enter}
+          onLeave={details.leave}
         />
       )}
     </>

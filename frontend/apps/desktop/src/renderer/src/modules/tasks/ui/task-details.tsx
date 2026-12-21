@@ -6,15 +6,20 @@ import { TimeToolsMenu } from './time-tools-menu'
 
 type TaskDetailsProps = {
   title: string
-  time: string
+  /** The planned time in minutes since midnight; null without a time. */
+  minutes: number | null
+  /** Whether «Расписание» can remove the time. */
+  clearable?: boolean
   completed: boolean
+  /** Until the user can choose between the local and Focus's completion, it stays. */
+  completionLocked?: boolean
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip. */
   focusRequest: number
   /** The save error; it shows in «Расписание» while that is open, else here once open. */
   saveError: ReactNode
-  saveTime: (time: string) => Promise<boolean>
+  saveTime: (minutes: number | null) => Promise<boolean>
   setCompleted: (completed: boolean) => void
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
@@ -23,13 +28,15 @@ type TaskDetailsProps = {
 }
 
 /**
- * The inspector of the guest task: always docked beside the list in a wide window, in place of
- * the list below 1080 px while open.
+ * The inspector of the selected task, guest or account: always docked beside the list in a wide
+ * window, in place of the list below 1080 px while open.
  */
 export function TaskDetails({
   title,
-  time,
+  minutes,
+  clearable = false,
   completed,
+  completionLocked = false,
   open,
   focusRequest,
   saveError,
@@ -78,7 +85,8 @@ export function TaskDetails({
         <h2 className="detail-title">{title}</h2>
         <SchedulePicker
           chipRef={chip}
-          time={time}
+          minutes={minutes}
+          clearable={clearable}
           open={scheduling}
           onOpenChange={setScheduling}
           onSave={saveTime}
@@ -88,7 +96,13 @@ export function TaskDetails({
       </div>
       <div className="detail-actions">
         <TimeToolsMenu title={title} variant="details" />
-        <Button variant="ghost" size="sm" type="button" onClick={() => setCompleted(!completed)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          disabled={completionLocked}
+          onClick={() => setCompleted(!completed)}
+        >
           {completed ? (
             <>
               Выполнено <Check />

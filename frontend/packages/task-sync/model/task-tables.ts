@@ -1,0 +1,98 @@
+// The registry of synced tables, as the Focus registry (`backend/services/focus/src/focus/
+// task_tables.py`) describes them. `taskSchema` takes its columns from here, and the upload
+// builds Focus operations, expected revisions and unaccepted changes from it: a new column
+// or table needs its description here, not new upload code (docs/task-sync.md).
+
+/** How a column is stored on the device; a boolean is an integer 0 or 1 in SQLite. */
+export type ColumnKind = 'text' | 'integer' | 'boolean'
+
+export type SyncedGroup = {
+  /** The column with the revision of the group, which the Sync Stream brings. */
+  revision: string
+  /** Columns that change together and are checked by one revision (ADR-0012). */
+  columns: readonly string[]
+  /**
+   * The columns that tell whether two values of the group differ for the user; all by default.
+   * A completion made on two devices is the same completion at different moments.
+   */
+  compare?: readonly string[]
+}
+
+export type SyncedTableSpec = {
+  /** The columns a row is created with, besides `id` and `owner_id`. */
+  columns: Readonly<Record<string, ColumnKind>>
+  /** The groups a change is made in; none for a table whose rows are only created. */
+  groups: Readonly<Record<string, SyncedGroup>>
+  indexes?: Readonly<Record<string, string[]>>
+}
+
+export const taskTables = {
+  tasks: {
+    columns: { title: 'text', created_at: 'text' },
+    groups: { title: { revision: 'title_revision', columns: ['title'] } },
+  },
+  task_occurrences: {
+    columns: {
+      task_id: 'text',
+      // `YYYY-MM-DD`; null is «Без даты».
+      scheduled_on: 'text',
+      // Minutes since midnight; null is no time.
+      planned_time: 'integer',
+      completed: 'boolean',
+      // ISO 8601 UTC moment of the completion; null while not completed.
+      completed_at: 'text',
+    },
+    groups: {
+      schedule: { revision: 'schedule_revision', columns: ['scheduled_on', 'planned_time'] },
+      completed: {
+        revision: 'completed_revision',
+        columns: ['completed', 'completed_at'],
+        compare: ['completed'],
+      },
+    },
+    indexes: { day: ['scheduled_on'] },
+  },
+} as const satisfies Record<string, SyncedTableSpec>
+
+export type SyncedTableName = keyof typeof taskTables
+
+/** A value as SQLite holds it. */
+export type StoredValue = string | number | null
+
+export function tableSpec(name: string): SyncedTableSpec {
+  const spec = (taskTables as Record<string, SyncedTableSpec>)[name]
+  if (!spec) throw new Error(`Таблица ${name} не синхронизируется.`)
+  return spec
+}
+
+/** The groups of `spec` with any of `columns`, in the order of the registry. */
+export function groupsOf(spec: SyncedTableSpec, columns: Iterable<string>): string[] {
+  const changed = new Set(columns)
+  return Object.entries(spec.groups)
+    .filter(([, group]) => group.columns.some((column) => changed.has(column)))
+    .map(([name]) => name)
+}
+
+/** A stored value as Focus takes it: booleans as booleans. */
+export function toWire(kind: ColumnKind | undefined, value: unknown): unknown {
+  if (value === null || value === undefined) return null
+  return kind === 'boolean' ? value === 1 || value === true || value === '1' : value
+}
+
+/** A value from Focus as SQLite stores it: booleans as 0 or 1. */
+export function toStored(kind: ColumnKind | undefined, value: unknown): StoredValue {
+  if (value === null || value === undefined) return null
+  if (kind === 'boolean' || typeof value === 'boolean') return value === true || value === 1 ? 1 : 0
+  return typeof value === 'number' ? value : String(value)
+}
+
+/** Whether two values of a group differ for the user. */
+export function sameGroupValues(
+  group: SyncedGroup,
+  a: Readonly<Record<string, StoredValue>>,
+  b: Readonly<Record<string, StoredValue>>,
+) {
+  return (group.compare ?? group.columns).every(
+    (column) => (a[column] ?? null) === (b[column] ?? null),
+  )
+}

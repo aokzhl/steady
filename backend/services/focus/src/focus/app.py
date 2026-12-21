@@ -15,7 +15,8 @@ from focus.auth import SigningKeys
 from focus.auth import router as auth_router
 from focus.database import database_url as configured_database_url
 from focus.database import open_database
-from focus.tasks import router as tasks_router
+from focus.task_tables import TASK_TABLES, SyncedTable
+from focus.tasks import task_changes_router
 
 
 class ReadyStatus(BaseModel):
@@ -26,7 +27,9 @@ class UnavailableStatus(BaseModel):
     status: Literal["unavailable"]
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None, tables: tuple[SyncedTable, ...] = TASK_TABLES
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         engine = open_database(database_url or configured_database_url())
@@ -56,7 +59,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app = FastAPI(title="Steady Focus", version="0.1.0", lifespan=lifespan)
 
     app.include_router(auth_router)
-    app.include_router(tasks_router)
+    app.include_router(task_changes_router(tables))
 
     @app.get(
         "/health/ready",

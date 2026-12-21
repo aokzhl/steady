@@ -1,11 +1,13 @@
 import type { TaskDelivery } from './task-schema.ts'
 
 /**
- * Whether Focus finally did not accept the task's change. Until the user can choose between
- * the local and Focus's value, which is a later stage, its completion cannot be changed.
+ * Whether Focus finally did not accept the task's completion or creation. Until the user can
+ * choose between the local and Focus's value, which is a later stage, its completion cannot be
+ * changed. A conflict of the schedule leaves the completion free: it is sent on its own.
  */
 export function awaitsChoice(delivery: TaskDelivery) {
-  return delivery.state === 'rejected' || delivery.state === 'conflict'
+  if (delivery.state === 'rejected') return delivery.group !== 'schedule'
+  return delivery.state === 'conflict' && 'confirmed' in delivery
 }
 
 /** The note Today shows next to a task about its delivery; none once Focus has confirmed it. */
@@ -22,6 +24,7 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
         ? 'Не отправлено: сервер не принял данные'
         : 'Не отправлено: сервер отклонил изменение'
     case 'conflict':
+      if (!('confirmed' in delivery)) return 'Конфликт: на сервере другое время'
       return delivery.confirmed
         ? 'Конфликт: на сервере задача выполнена'
         : 'Конфликт: на сервере задача не выполнена'

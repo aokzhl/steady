@@ -1,6 +1,10 @@
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { ListChecks, Plus } from 'lucide-react'
+import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import type { useAccountDayTasks } from '../model/account-day-tasks'
+import { useDetailsFocus } from './details-focus'
+import { TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { TodayHeading } from './today-heading'
 
@@ -40,36 +44,80 @@ function QuickAdd({ create }: { create: AccountTasks['create'] }) {
   )
 }
 
-export function AccountDayTasks({ tasks, failed, create, complete }: AccountTasks) {
+export function AccountDayTasks({
+  tasks,
+  failed,
+  create,
+  complete,
+  saveTime,
+  timeFailed,
+}: AccountTasks) {
+  // The first task is selected until the user opens another one.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selected = tasks?.find((task) => task.id === selectedId) ?? tasks?.[0] ?? null
+  const details = useDetailsFocus()
+  const saveError = timeFailed && (
+    <p role="alert" className="text-sm text-destructive">
+      Не удалось сохранить задачу. Повторите попытку.
+    </p>
+  )
   return (
-    <main data-task-list="" className="workspace">
-      <TodayHeading />
-      <div className="desk-content">
-        <QuickAdd create={create} />
-        {failed && <p role="alert">Не удалось открыть задачи аккаунта.</p>}
-        {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
-        {tasks && tasks.length === 0 && (
-          <div className="empty-state">
-            <ListChecks aria-hidden />
-            <h2>На сегодня задач нет</h2>
-            <p>Добавьте задачу в строке выше</p>
-          </div>
-        )}
-        {tasks && tasks.length > 0 && (
-          <section aria-label="Задачи аккаунта на сегодня">
-            {tasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                data-task-id={task.id}
-                title={task.title}
-                completed={task.completed}
-                onCompletedChange={(completed) => complete.mutate({ id: task.id, completed })}
-                delivery={task.delivery}
-              />
-            ))}
-          </section>
-        )}
-      </div>
-    </main>
+    <>
+      <main data-task-list="" className="workspace">
+        <TodayHeading />
+        <div className="desk-content">
+          <QuickAdd create={create} />
+          {failed && <p role="alert">Не удалось открыть задачи аккаунта.</p>}
+          {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
+          {tasks && tasks.length === 0 && (
+            <div className="empty-state">
+              <ListChecks aria-hidden />
+              <h2>На сегодня задач нет</h2>
+              <p>Добавьте задачу в строке выше</p>
+            </div>
+          )}
+          {tasks && tasks.length > 0 && (
+            <section aria-label="Задачи аккаунта на сегодня">
+              {tasks.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  data-task-id={task.id}
+                  title={task.title}
+                  completed={task.completed}
+                  onCompletedChange={(completed) => complete.mutate({ id: task.id, completed })}
+                  minutes={task.plannedTime ?? null}
+                  delivery={task.delivery}
+                  details={{
+                    ref: task.id === selected?.id ? details.trigger : null,
+                    selected: task.id === selected?.id,
+                    open: () => {
+                      setSelectedId(task.id)
+                      details.open()
+                    },
+                  }}
+                />
+              ))}
+            </section>
+          )}
+        </div>
+      </main>
+      {selected && (
+        <TaskDetails
+          key={selected.id}
+          title={selected.title}
+          minutes={selected.plannedTime ?? null}
+          clearable
+          completed={selected.completed}
+          completionLocked={awaitsChoice(selected.delivery)}
+          open={details.inDetails}
+          focusRequest={details.focusRequest}
+          saveError={saveError}
+          saveTime={(minutes) => saveTime(selected.id, minutes)}
+          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          onEnter={details.enter}
+          onLeave={details.leave}
+        />
+      )}
+    </>
   )
 }
