@@ -1,37 +1,29 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
+import type { components } from '@steady/native-session/focus'
+
+import type { RefusalReason } from '../model/task-schema.ts'
+
+type FocusSchemas = components['schemas']
 
 /** A short-lived PowerSync token from sso for the signed-in device session. */
 export type SyncToken = { token: string; expires_in: number }
 
-/** One operation of an upload transaction, as Focus `POST /task-changes` accepts it. */
-export type TaskChangeOperation =
-  | { id: string; table: 'tasks'; op: 'put'; row_id: string; data: { title: string } }
-  | {
-      id: string
-      table: 'task_occurrences'
-      op: 'put'
-      row_id: string
-      data: { task_id: string; scheduled_on: string; completed: boolean }
-    }
-  | {
-      id: string
-      table: 'task_occurrences'
-      op: 'patch'
-      row_id: string
-      data: { completed: boolean }
-      /** The revision of each changed field that the change was made on. */
-      expected: { completed: number }
-    }
+/**
+ * One operation of an upload transaction, as Focus `POST /task-changes` accepts it: the union
+ * of every table and operation of the Focus registry, generated from its OpenAPI.
+ */
+export type TaskChangeOperation = FocusSchemas['TaskChanges']['operations'][number]
 
-/** Revisions are versions of the entity in which each field last changed. */
+/** Revisions are versions of the entity in which each group of fields last changed. */
 export type TaskChangeOutcome =
   | { id: string; status: 'applied'; revisions: Record<string, number> }
-  | { id: string; status: 'rejected' }
+  /** Without a reason from a Focus before the registry: `refused`. */
+  | { id: string; status: 'rejected'; reason?: RefusalReason | undefined }
   | {
       id: string
       status: 'conflict'
-      /** Values Focus holds for the changed fields; nothing of the operation was applied. */
-      confirmed: Record<string, string | boolean>
+      /** Values Focus holds for the changed groups; nothing of the operation was applied. */
+      confirmed: Record<string, string | number | boolean | null>
       revisions: Record<string, number>
     }
 
@@ -57,6 +49,8 @@ export type TaskSyncPorts = {
   ) => Promise<TaskChangeOutcome[] | 'invalid' | null>
   /** A new random UUID for rows and operations. */
   newId: () => string
+  /** The current moment, for the moments of creation and completion; the clock by default. */
+  now?: () => Date
   /**
    * Waits `ms` before the next upload attempt and returns early once `signal` aborts.
    * Defaults to a timer; tests replace it to observe the intervals.

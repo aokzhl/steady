@@ -1,21 +1,33 @@
 import { column, Schema, Table } from '@powersync/common'
 
-// The synced tables mirror the columns that the Focus Sync Stream selects.
-// Writes carry their operation in `_metadata`, which reaches the upload queue only.
-export const taskSchema = new Schema({
-  tasks: new Table({ owner_id: column.text, title: column.text }, { trackMetadata: true }),
-  task_occurrences: new Table(
+import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
+
+const columnOf = (kind: ColumnKind) => (kind === 'text' ? column.text : column.integer)
+
+/**
+ * A synced table: the columns of its registry entry and the revision of each group, as the
+ * Focus Sync Stream selects them. Writes carry their operation in `_metadata`, which reaches
+ * the upload queue only.
+ */
+function syncedTable({ columns, groups, indexes }: SyncedTableSpec) {
+  return new Table(
     {
-      task_id: column.text,
       owner_id: column.text,
-      scheduled_on: column.text,
-      completed: column.integer,
-      completed_revision: column.integer,
+      ...Object.fromEntries(Object.entries(columns).map(([name, kind]) => [name, columnOf(kind)])),
+      ...Object.fromEntries(
+        Object.values(groups).map(({ revision }) => [revision, column.integer]),
+      ),
     },
-    { indexes: { day: ['scheduled_on'] }, trackMetadata: true },
+    { ...(indexes ? { indexes: { ...indexes } } : {}), trackMetadata: true },
+  )
+}
+
+export const taskSchema = new Schema({
+  ...Object.fromEntries(
+    Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
   ),
-  // Field changes of this device, local only: the last one of each field and the
-  // ones a queued change was made on. See `service/field-changes.ts`.
+  // Group changes of this device, local only: the last one of each group of a row and the
+  // ones a queued change was made on. `field` names the group. See `service/field-changes.ts`.
   field_changes: new Table(
     {
       row_id: column.text,
@@ -26,20 +38,23 @@ export const taskSchema = new Schema({
     },
     { localOnly: true, indexes: { field: ['row_id', 'field', 'sequence'] } },
   ),
-  // Local only: occurrences whose change Focus finally refused or found in conflict, keyed by
-  // the occurrence. It keeps the local value and the reason after the queue moved on, and the
-  // task and day of a refused creation, whose synced rows the next checkpoint removes.
+  // Local only: changes Focus finally refused or found in conflict. A change of a group keeps
+  // the local values of the group, the reason and, for a conflict, Focus's values and their
+  // revision. A refused creation keeps a copy of the row (`field_group` null), whose synced row
+  // the next checkpoint removes. See `service/unaccepted-changes.ts`.
   unaccepted_changes: new Table(
     {
-      task_id: column.text,
-      title: column.text,
-      scheduled_on: column.text,
-      completed: column.integer,
+      row_table: column.text,
+      row_id: column.text,
+      field_group: column.text,
       reason: column.text,
-      confirmed: column.integer,
+      /** JSON object of the local values as SQLite stores them. */
+      local_values: column.text,
+      /** JSON object of the values Focus holds, for a conflict. */
+      confirmed_values: column.text,
       confirmed_revision: column.integer,
     },
-    { localOnly: true, indexes: { day: ['scheduled_on'] } },
+    { localOnly: true, indexes: { row: ['row_id'] } },
   ),
 })
 
@@ -58,6 +73,11 @@ export type TaskDelivery =
   | { state: 'rejected'; reason: RefusalReason }
   /** Focus holds another completion made on another device; the task keeps the local value. */
   | { state: 'conflict'; confirmed: boolean }
+  /**
+   * Focus holds another day or time made on another device; the task keeps the local one, and
+   * later changes of the time on this device change it. The completion is still sent.
+   */
+  | { state: 'conflict'; group: 'schedule' }
 
 /** A task occurrence on the requested day, with the title of its task. */
 export type TaskOccurrence = {
@@ -67,4 +87,10 @@ export type TaskOccurrence = {
   /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
   delivery: TaskDelivery
+  /** The planned day, `YYYY-MM-DD`; null is «Без даты». */
+  scheduledOn?: string | null
+  /** The planned time in minutes since midnight; null is no time. */
+  plannedTime?: number | null
+  /** The ISO 8601 moment of the completion, if completed and known. */
+  completedAt?: string | null
 }
