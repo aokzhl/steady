@@ -76,18 +76,21 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
       Не удалось сохранить задачу. Повторите попытку.
     </p>
   )
-  const [inspecting, setInspecting] = useState(false)
+  // A wide window always shows the details of the guest task beside the list; a narrower one
+  // shows them in place of the list while the user works in them.
+  const [inDetails, setInDetails] = useState(false)
+  const [focusRequest, setFocusRequest] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   useLayoutEffect(() => {
-    if (!inspecting && restoreFocus.current) {
+    if (!inDetails && restoreFocus.current) {
       trigger.current?.focus()
       restoreFocus.current = false
     }
-  }, [inspecting])
-  function closeInspector() {
+  }, [inDetails])
+  function leaveDetails() {
     restoreFocus.current = true
-    setInspecting(false)
+    setInDetails(false)
   }
 
   return (
@@ -96,7 +99,7 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
         <TodayHeading />
         <div className="desk-content">
           {error === 'read' && <p role="alert">Не удалось открыть задачу.</p>}
-          {!inspecting && saveError}
+          {!inDetails && saveError}
           {task && (
             <section aria-label="Задачи на сегодня">
               <TaskRow
@@ -106,23 +109,30 @@ function GuestTasks({ task, error, update }: ReturnType<typeof useDemoTask>) {
                 minutes={parsePlannedTime(task.time)}
                 details={{
                   ref: trigger,
-                  expanded: inspecting,
-                  open: () => setInspecting(true),
+                  // The only task of the guest is always the selected one.
+                  selected: true,
+                  open: () => {
+                    setInDetails(true)
+                    setFocusRequest((request) => request + 1)
+                  },
                 }}
               />
             </section>
           )}
         </div>
       </main>
-      {inspecting && task && (
+      {task && (
         <TaskDetails
           title={title}
           time={task.time}
           completed={task.completed}
+          open={inDetails}
+          focusRequest={focusRequest}
           saveError={saveError}
           saveTime={(time) => update({ time })}
           setCompleted={(completed) => void update({ completed })}
-          onClose={closeInspector}
+          onEnter={() => setInDetails(true)}
+          onLeave={leaveDetails}
         />
       )}
     </>

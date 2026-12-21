@@ -54,6 +54,8 @@ try {
   const time = window.getByLabel('Время', { exact: true })
   const done = window.getByRole('button', { name: 'Готово' })
   await expect(title).toHaveAccessibleDescription('Сегодня, 09:00')
+  // A wide window always shows the details of the selected guest task beside the list.
+  await expect(details).toBeVisible()
   await completed.press('Space')
   await expect(completed).toBeChecked()
 
@@ -82,8 +84,8 @@ try {
   await expect(chip).toBeFocused()
   await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
   await chip.press('Escape')
-  await expect(details).toBeHidden()
   await expect(title).toBeFocused()
+  await expect(details).toBeVisible()
   await expect(title).toHaveAccessibleDescription('Сегодня, ' + changedTime)
 
   // «Выполнить» in the details marks and unmarks the task together with its checkbox.
@@ -117,15 +119,29 @@ try {
   await expectUnavailableTools(window)
   await window.keyboard.press('Escape')
   await expect(details).toBeVisible()
-  // The menu hands focus back to its button once closed; the details close on the next Escape.
+  // The menu hands focus back to its button once closed; the next Escape returns to the row.
   await expect(focus).toBeFocused()
   await window.keyboard.press('Escape')
-  await expect(details).toBeHidden()
   await expect(title).toBeFocused()
   await window.getByRole('button', { name: 'Инструменты времени: ' + task }).press('Enter')
   await expectUnavailableTools(window)
   await window.keyboard.press('Escape')
   await expect(window.getByRole('menu')).toBeHidden()
+
+  // Below 1080 px the details take the place of the list while the user works in them.
+  const list = window.getByRole('region', { name: 'Задачи на сегодня' })
+  await window.setViewportSize({ width: 900, height: 800 })
+  await expect(details).toBeHidden()
+  await title.press('Enter')
+  await expect(chip).toBeFocused()
+  await expect(list).toBeHidden()
+  await chip.press('Escape')
+  await expect(details).toBeHidden()
+  await expect(title).toBeFocused()
+  await title.press('Enter')
+  await details.getByRole('button', { name: 'Назад' }).click()
+  await expect(title).toBeFocused()
+  await window.setViewportSize({ width: 1280, height: 820 })
 
   await expect(completed).toBeChecked()
   await window.reload()

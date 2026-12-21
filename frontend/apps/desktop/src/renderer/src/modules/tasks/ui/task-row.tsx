@@ -15,7 +15,7 @@ type TaskRowProps = {
   /** The delivery of an account task; its note follows the day in the metadata line. */
   delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
-  details?: { open: () => void; expanded: boolean; ref: Ref<HTMLButtonElement> }
+  details?: { open: () => void; selected: boolean; ref: Ref<HTMLButtonElement> }
 } & Omit<ComponentProps<'div'>, 'title'>
 
 /**
@@ -61,7 +61,7 @@ export function TaskRow({
     </>
   )
   return (
-    <div {...row} data-selected={details?.expanded || undefined} className="task-row">
+    <div {...row} data-selected={details?.selected || undefined} className="task-row">
       <Checkbox
         aria-label={completionLabel(title)}
         checked={completed}
@@ -75,7 +75,7 @@ export function TaskRow({
           type="button"
           aria-labelledby={id + 'title'}
           aria-describedby={id + 'meta'}
-          aria-expanded={details.expanded}
+          aria-current={details.selected || undefined}
           className="task-open"
           onClick={details.open}
         >
