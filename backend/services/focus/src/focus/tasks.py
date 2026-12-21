@@ -138,8 +138,9 @@ def operation_kind(value: object) -> str | None:
 
 
 def json_value(value: Any) -> Value:
+    """A confirmed value as JSON; a moment in the text PowerSync gives clients."""
     if isinstance(value, datetime):
-        return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     if isinstance(value, date | UUID):
         return str(value)
     return value

@@ -494,3 +494,19 @@ def test_operations_of_the_previous_shape_get_their_moments_from_focus(
         "SELECT completed, completed_at FROM task_occurrences WHERE id = :id",
         id=occurrence,
     ) == [{"completed": False, "completed_at": None}]
+
+
+def test_a_conflict_of_a_mark_with_its_moment_confirms_the_moment(focus, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    marked = mark(occurrence, True, 1)
+    marked["data"]["completed_at"] = "2026-12-10T09:00:00.5+03:00"
+    send(focus, account, [marked])
+    stale = mark(occurrence, False, 1)
+    stale["data"]["completed_at"] = None
+    # The moment reads as PowerSync gives it to the clients: UTC with microseconds.
+    assert send(focus, account, [stale]).json()["outcomes"][0]["confirmed"] == {
+        "completed": True,
+        "completed_at": "2026-12-10T06:00:00.500000Z",
+    }
