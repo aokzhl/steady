@@ -34,6 +34,10 @@ const background = process.env.STEADY_BACKGROUND === '1'
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // A window behind other apps' windows keeps rendering at full speed for the checks.
 if (background) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+// A development run is the unsigned Electron binary, which the macOS Keychain does not recognise
+// from launch to launch and asks the password for every time. Like the checks, it encrypts the
+// session with Electron's test Keychain instead; the packaged app keeps the system Keychain.
+if (!app.isPackaged) app.commandLine.appendSwitch('use-mock-keychain')
 
 const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
