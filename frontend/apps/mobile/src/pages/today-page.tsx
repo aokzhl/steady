@@ -1,23 +1,29 @@
 import { observer } from 'mobx-react-lite'
-import { router, Stack, usePathname } from 'expo-router'
-import { useEffect } from 'react'
+import { router, usePathname } from 'expo-router'
+import { useEffect, useState } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
 import { TodayTasks } from '@/modules/tasks'
-import { Screen } from '@/shared/ui/screen'
 import { Action } from '@/shared/ui/action'
+import { Screen, ScreenHeading } from '@/shared/ui/screen'
+import { TopBar } from '@/shared/ui/top-bar'
+
+/** «Понедельник, 21 декабря»: the day Today shows, above its heading. */
+function dayCaption(day: Date) {
+  const text = day.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 
 export const TodayPage = observer(function TodayPage() {
   const owner = accountStore.workspaceOwner
   const pathname = usePathname()
   const needsSignIn = accountStore.needsSignIn
+  const [day] = useState(() => new Date())
   useEffect(() => {
     if (needsSignIn && pathname === '/') router.push('/account')
   }, [needsSignIn, pathname])
   return (
-    <Screen title="Сегодня">
-      <Stack.Screen
-        options={{ headerRight: () => <AccountAction onOpen={() => router.push('/account')} /> }}
-      />
+    <Screen bar={<TopBar action={<AccountAction onOpen={() => router.push('/account')} />} />}>
+      <ScreenHeading caption={dayCaption(day)} title="Сегодня" />
       {!accountStore.ready && accountStore.checkError ? (
         <Action
           label="Повторить проверку аккаунта"

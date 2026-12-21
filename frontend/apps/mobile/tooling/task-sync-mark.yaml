@@ -5,7 +5,10 @@ appId: app.steady.mobile
 - extendedWaitUntil:
     visible: ${TITLE}
     timeout: 30000
-- tapOn: ${TITLE}
+# Only the checkbox marks a task; its label is the title while the task is open.
+- tapOn:
+    id: task-checkbox
+    text: ${TITLE}
 - extendedWaitUntil:
     visible: ${TITLE}, выполнено
     timeout: 10000

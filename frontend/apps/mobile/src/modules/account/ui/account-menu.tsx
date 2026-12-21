@@ -1,14 +1,40 @@
 import type { Credentials } from '@steady/native-session'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type PropsWithChildren } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Keyboard, Text } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Screen } from '@/shared/ui/screen'
 import { TextField } from '@/shared/ui/text-field'
-import { useColors } from '@/shared/ui/theme'
+import { typography, useColors } from '@/shared/ui/theme'
+import { PageBar } from '@/shared/ui/top-bar'
 import { accountStore as store } from '../model/account-store'
+
+/** A step of the account screen: a sub-page whose «←» leaves the step. */
+function Page({
+  title,
+  onBack,
+  children,
+}: PropsWithChildren<{ title: string; onBack: () => void }>) {
+  return <Screen bar={<PageBar title={title} onBack={onBack} />}>{children}</Screen>
+}
+
+function Note({ children, muted = false }: PropsWithChildren<{ muted?: boolean }>) {
+  const colors = useColors()
+  return (
+    <Text
+      selectable={muted}
+      style={{
+        color: muted ? colors['muted-foreground'] : colors.foreground,
+        fontSize: typography.body.size + 1,
+        lineHeight: typography.body.lineHeight + 2,
+      }}
+    >
+      {children}
+    </Text>
+  )
+}
 
 function ErrorNote({ message }: { message: string }) {
   const colors = useColors()
@@ -80,12 +106,13 @@ const SignInForm = observer(function SignInForm({
       />
       <ErrorNote message={store.error || store.checkError} />
       <Action
+        wide
         label="Войти"
         testID="submit-sign-in"
         onPress={submit}
         disabled={store.busy || checking}
       />
-      <Action label="Отмена" variant="text" onPress={close} disabled={store.busy} />
+      <Action wide label="Отмена" variant="text" onPress={close} disabled={store.busy} />
     </>
   )
 })
@@ -98,7 +125,6 @@ export const AccountMenu = observer(function AccountMenu({
   /** Task changes of the account that leaving it would leave unsent on the device. */
   unsentChanges: (owner: string) => Promise<number>
 }) {
-  const colors = useColors()
   // While confirming: the account whose unsent task changes leaving it would leave behind, the
   // note, and how it is left: by signing out, or by signing in to another account.
   const [warning, setWarning] = useState<
@@ -147,56 +173,61 @@ export const AccountMenu = observer(function AccountMenu({
   if (warning?.leaveBy === 'signIn' && warning.owner === store.lapsed?.id && !store.account) {
     const { credentials } = warning
     return (
-      <Screen title="Войти в другой аккаунт?">
-        <Text style={{ color: colors.foreground }}>{warning.note}</Text>
+      <Page title="Войти в другой аккаунт?" onBack={() => setWarning(null)}>
+        <Note>{warning.note}</Note>
         <Action
+          wide
           label="Войти"
           testID="confirm-sign-in"
           disabled={store.busy}
           onPress={() => void signIn(credentials)}
         />
         <Action
+          wide
           label="Отмена"
           testID="cancel-sign-in"
           variant="text"
           disabled={store.busy}
           onPress={() => setWarning(null)}
         />
-      </Screen>
+      </Page>
     )
   }
   if (warning?.leaveBy === 'signOut' && warning.owner === leaving?.id)
     return (
-      <Screen title="Выйти из аккаунта?">
-        <Text style={{ color: colors.foreground }}>{warning.note}</Text>
+      <Page title="Выйти из аккаунта?" onBack={() => setWarning(null)}>
+        <Note>{warning.note}</Note>
         {/* Signing out needs no account check: only its own failure shows here. */}
         <ErrorNote message={store.error} />
         <Action
+          wide
           label="Выйти"
           testID="confirm-sign-out"
           disabled={store.busy}
           onPress={() => void signOut()}
         />
         <Action
+          wide
           label="Отмена"
           testID="cancel-sign-out"
           variant="text"
           disabled={store.busy}
           onPress={() => setWarning(null)}
         />
-      </Screen>
+      </Page>
     )
   if (!store.account)
     return (
-      <Screen title="Вход в Steady">
+      <Page title="Вход в Steady" onBack={close}>
         {store.lapsed && (
-          <Text style={{ color: colors.foreground }}>
+          <Note>
             Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
-          </Text>
+          </Note>
         )}
         <SignInForm close={close} requestSignIn={requestSignIn} checking={checking} />
         {store.lapsed && (
           <Action
+            wide
             label="Выйти"
             testID="sign-out"
             variant="text"
@@ -204,24 +235,21 @@ export const AccountMenu = observer(function AccountMenu({
             onPress={() => void requestSignOut()}
           />
         )}
-      </Screen>
+      </Page>
     )
   return (
-    <Screen title="Аккаунт Steady">
-      <Text style={{ color: colors.foreground }}>{store.account.email}</Text>
-      {store.confirmed && (
-        <Text selectable style={{ color: colors['muted-foreground'] }}>
-          {store.account.id}
-        </Text>
-      )}
+    <Page title="Аккаунт Steady" onBack={close}>
+      <Note>{store.account.email}</Note>
+      {store.confirmed && <Note muted>{store.account.id}</Note>}
       <ErrorNote message={store.error || store.checkError} />
       <Action
+        wide
         label="Выйти"
         testID="sign-out"
         disabled={store.busy || checking}
         onPress={() => void requestSignOut()}
       />
-      <Action label="Назад" testID="close-account" variant="text" onPress={close} />
-    </Screen>
+      <Action wide label="Назад" testID="close-account" variant="text" onPress={close} />
+    </Page>
   )
 })

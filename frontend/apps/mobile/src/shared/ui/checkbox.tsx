@@ -1,31 +1,53 @@
-import { Checkbox, Host } from '@expo/ui'
+import Check from 'lucide-react-native/icons/check'
 import { Pressable, View } from 'react-native'
-import { useColors } from './theme'
+import { checkboxRadius, dimensions, touchTarget, useColors } from './theme'
 
-type CheckFieldProps = {
+type CheckboxProps = {
+  /** The accessible name; the square itself shows no text. */
   label: string
-  value: boolean
-  onValueChange: (value: boolean) => void
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  disabled?: boolean
+  testID?: string
 }
 
-export function CheckField({ label, value, onValueChange }: CheckFieldProps) {
+/**
+ * The square checkbox of variant A on both platforms. Expo UI's checkbox renders a switch on
+ * iOS, so this one draws the token square itself inside a full touch target.
+ */
+export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: CheckboxProps) {
   const colors = useColors()
+  const size = dimensions['checkbox-touch']
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
-      onPress={() => onValueChange(!value)}
-      style={{ minHeight: 48, justifyContent: 'center' }}
+      accessibilityState={{ checked, disabled: !!disabled }}
+      testID={testID}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={() => onCheckedChange(!checked)}
+      style={{
+        width: touchTarget - 4,
+        minHeight: touchTarget,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: disabled ? 0.5 : 1,
+      }}
     >
       <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: checkboxRadius,
+          borderWidth: 1.5,
+          borderColor: checked ? colors.primary : colors['control-outline'],
+          backgroundColor: checked ? colors.primary : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
-        <Host matchContents={{ vertical: true }} seedColor={colors.primary}>
-          <Checkbox value={value} label={label} onValueChange={onValueChange} />
-        </Host>
+        {checked && <Check size={size - 5} strokeWidth={3} color={colors['primary-foreground']} />}
       </View>
     </Pressable>
   )
