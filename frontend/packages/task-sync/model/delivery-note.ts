@@ -6,7 +6,8 @@ import type { TaskDelivery } from './task-schema.ts'
  * changed. A conflict of the schedule leaves the completion free: it is sent on its own.
  */
 export function awaitsChoice(delivery: TaskDelivery) {
-  return delivery.state === 'rejected' || (delivery.state === 'conflict' && 'confirmed' in delivery)
+  if (delivery.state === 'rejected') return delivery.group !== 'schedule'
+  return delivery.state === 'conflict' && 'confirmed' in delivery
 }
 
 /** The note Today shows next to a task about its delivery; none once Focus has confirmed it. */

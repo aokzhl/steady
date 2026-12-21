@@ -4,7 +4,7 @@ A synced table or column joins by its description here, a migration and a Sync S
 the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md).
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from types import EllipsisType
@@ -60,6 +60,10 @@ class SyncedTable:
 
     def column(self, name: str) -> Column:
         return next(column for column in self.columns if column.name == name)
+
+    def known_to(self, name: str, sent: Iterable[str]) -> bool:
+        """Whether the client knows the value of `name`: it sent it or Focus never sets it."""
+        return name in sent or self.column(name).server is None
 
 
 Title = Annotated[

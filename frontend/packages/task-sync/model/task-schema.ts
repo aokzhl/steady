@@ -70,7 +70,12 @@ export type TaskDelivery =
   /** A change waits because the device session is closed; it leaves after a sign-in. */
   | { state: 'signInRequired' }
   /** Focus finally refused a change; the task keeps the local value. */
-  | { state: 'rejected'; reason: RefusalReason }
+  | {
+      state: 'rejected'
+      reason: RefusalReason
+      /** Set when only a change of the schedule was refused; the completion is still sent. */
+      group?: 'schedule'
+    }
   /** Focus holds another completion made on another device; the task keeps the local value. */
   | { state: 'conflict'; confirmed: boolean }
   /**

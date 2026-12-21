@@ -93,7 +93,12 @@ export function toOccurrence(row: DayRow, signInRequired: boolean): TaskOccurren
     const local = stillUnaccepted(change, own)
     if (!local) continue
     Object.assign(shown[change.row_table] ?? {}, local)
-    if (change.reason !== 'conflict') waiting.push({ state: 'rejected', reason: change.reason })
+    if (change.reason !== 'conflict')
+      waiting.push(
+        change.field_group === 'schedule'
+          ? { state: 'rejected', reason: change.reason, group: 'schedule' }
+          : { state: 'rejected', reason: change.reason },
+      )
     else if (change.field_group === 'completed')
       waiting.push({ state: 'conflict', confirmed: confirmedCompletion(change, own) })
     else if (change.field_group === 'schedule')

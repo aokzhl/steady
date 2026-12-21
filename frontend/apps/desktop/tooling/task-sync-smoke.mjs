@@ -71,6 +71,9 @@ const plannedInFocus = (title) =>
 /** The title of the titled task in the open Today, which opens its details. */
 const taskTitle = (page, title) => page.getByRole('button', { name: title, exact: true })
 
+/** The list of account tasks in the open Today, without the details beside it. */
+const accountList = (page) => page.getByRole('region', { name: 'Задачи аккаунта на сегодня' })
+
 /** Opens the details of the titled task and sets its time in «Расписание». */
 async function setTimeInDetails(page, title, time) {
   await taskTitle(page, title).click()
@@ -179,7 +182,7 @@ try {
   await expect.poll(() => completedInFocus('Задача A с Focus'), { timeout: 30_000 }).toBe('t')
   await expect.poll(() => plannedInFocus('Вторая задача A'), { timeout: 30_000 }).toBe('570')
   await expect(taskTitle(page, 'Вторая задача A')).toHaveAccessibleDescription('Сегодня, 09:30')
-  await expect(page.getByText('Создано без сети')).toBeVisible()
+  await expect(accountList(page).getByText('Создано без сети')).toBeVisible()
   await expect(deliveryNote(page, 'Создано без сети')).toHaveCount(0)
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0)
   await expect(completion(page, 'Задача A с Focus')).toBeChecked()
@@ -240,7 +243,7 @@ try {
   await signInToB()
   await menu.getByRole('button', { name: 'Войти' }).click()
   await expect(menu).toBeHidden()
-  await expect(page.getByText('Задача B с Focus')).toBeVisible()
+  await expect(accountList(page).getByText('Задача B с Focus')).toBeVisible()
   await expect(page.getByText('Вторая задача A')).toHaveCount(0)
   await page.waitForTimeout(3000)
   expect(completedInFocus('Вторая задача A')).toBe('t')

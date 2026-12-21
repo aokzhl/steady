@@ -34,6 +34,7 @@ Revisions = Annotated[
     Field(description="Revision of each changed group of fields, keyed by its name."),
 ]
 Value = bool | int | str | None
+Reason = Literal["refused", "invalid"]
 
 
 class Applied(BaseModel):
@@ -47,7 +48,7 @@ class Rejected(BaseModel):
 
     id: UUID
     status: Literal["rejected"]
-    reason: Literal["refused", "invalid"] = Field(
+    reason: Reason = Field(
         description="`refused`: a missing row or reference, a row of another account, an id "
         "taken by other data or an operation the table does not allow. `invalid`: the "
         "values of this operation make no sense together."
@@ -158,58 +159,68 @@ class AccountChanges:
     def apply(
         self, table: SyncedTable, operation: Any
     ) -> Applied | Rejected | Conflict:
-        op = Op(operation.id, table, operation.row_id)
+        target = Target(operation.id, table, operation.row_id)
         if operation.op == "put":
-            return self.put(op, operation.data)
+            return self.put(target, operation.data)
         if not table.groups:
             # An insert-only table takes no change of its rows.
-            return op.rejected("invalid")
+            return target.rejected("invalid")
         if operation.op == "patch":
             data = operation.data
             changed = {name: getattr(data, name) for name in data.model_fields_set}
-            return self.patch(op, changed, operation.expected.model_dump())
+            return self.patch(target, changed, operation.expected.model_dump())
         if table.delete:
-            return self.delete(op)
-        return op.rejected("refused")
+            return self.delete(target)
+        return target.rejected("refused")
 
-    def put(self, op: "Op", data: BaseModel) -> Applied | Rejected | Conflict:
-        table, sent = op.table, data.model_fields_set
+    def fill_server_values(
+        self,
+        table: SyncedTable,
+        row: dict[str, Any],
+        names: Iterable[str],
+        sent: Iterable[str],
+    ) -> None:
+        """Sets the columns among `names` that Focus computes and the operation did not send."""
+        for name in names:
+            if not table.known_to(name, sent):
+                row[name] = table.column(name).server(row, self.now)  # ty: ignore[not-callable]
+
+    def put(self, target: "Target", data: BaseModel) -> Applied | Rejected | Conflict:
+        table, sent = target.table, data.model_fields_set
         row = {
             column.name: getattr(data, column.name)
             for column in table.columns
-            if column.server is None or column.name in sent
+            if table.known_to(column.name, sent)
         }
-        for column in table.columns:
-            if column.server and column.name not in sent:
-                row[column.name] = column.server(row, self.now)
+        self.fill_server_values(table, row, [c.name for c in table.columns], sent)
         if not all(group.valid(row) for group in table.groups):
-            return op.rejected("invalid")
+            return target.rejected("invalid")
         # A missing row and a row of another account give the same refusal.
-        for name, target in table.references.items():
+        for name, referenced in table.references.items():
             if (
                 row[name] is not None
                 and not self.run(
-                    f"SELECT 1 FROM {target} WHERE id = :id AND owner_id = :owner",
+                    f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner",
                     id=row[name],
                 ).first()
             ):
-                return op.rejected("refused")
+                return target.rejected("refused")
         try:
             with self.connection.begin_nested():
                 created = self.run(
                     f"INSERT INTO {table.name} (id, owner_id, {', '.join(row)})"
                     f" VALUES (:row_id, :owner, {', '.join(':' + name for name in row)})"
                     " ON CONFLICT (id) DO NOTHING RETURNING id",
-                    row_id=op.row_id,
+                    row_id=target.row_id,
                     **row,
                 ).first()
         except IntegrityError:
-            return op.rejected("invalid")
+            return target.rejected("invalid")
         if created:
-            return op.applied({group.name: 1 for group in table.groups})
-        existing = self.select(op, owned=False)
+            return target.applied({group.name: 1 for group in table.groups})
+        existing = self.select(target, owned=False)
         if existing is None or existing["owner_id"] != self.owner:
-            return op.rejected("refused")
+            return target.rejected("refused")
         if table.merge:
             changed = {
                 name: row[name]
@@ -218,19 +229,17 @@ class AccountChanges:
                 if name in sent
             }
             created_at = {group.name: 1 for group in table.groups}
-            return self.patch(op, changed, created_at)
+            return self.patch(target, changed, created_at)
         # A repeated creation with a new operation id changes nothing; other data is refused.
-        compared = [
-            name for name in row if name in sent or not table.column(name).server
-        ]
+        compared = [name for name in row if table.known_to(name, sent)]
         if any(existing[name] != row[name] for name in compared):
-            return op.rejected("refused")
-        return op.applied(
+            return target.rejected("refused")
+        return target.applied(
             {group.name: existing[group.revision] for group in table.groups}
         )
 
-    def select(self, op: "Op", owned: bool = True):
-        table = op.table
+    def select(self, target: "Target", owned: bool = True):
+        table = target.table
         columns = [column.name for column in table.columns]
         columns += [group.revision for group in table.groups]
         # Locking the row makes concurrent changes of one entity check and write in turn.
@@ -239,23 +248,26 @@ class AccountChanges:
                 f"SELECT owner_id, version, {', '.join(columns)} FROM {table.name}"
                 f" WHERE id = :row_id {'AND owner_id = :owner' if owned else ''}"
                 " FOR UPDATE",
-                row_id=op.row_id,
+                row_id=target.row_id,
             )
             .mappings()
             .first()
         )
 
     def patch(
-        self, op: "Op", changed: Mapping[str, Any], expected: Mapping[str, int | None]
+        self,
+        target: "Target",
+        changed: Mapping[str, Any],
+        expected: Mapping[str, int | None],
     ) -> Applied | Rejected | Conflict:
         """Applies a change if every changed group still has the revision it was made on."""
-        table = op.table
+        table = target.table
         groups = [group for group in table.groups if set(changed) & set(group.columns)]
         if not groups or any(expected.get(group.name) is None for group in groups):
-            return op.rejected("invalid")
-        current = self.select(op)
+            return target.rejected("invalid")
+        current = self.select(target)
         if current is None:
-            return op.rejected("refused")
+            return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
         if any(revision != expected[name] for name, revision in revisions.items()):
             # A server value the operation did not send stays out of the answer, as earlier
@@ -264,44 +276,43 @@ class AccountChanges:
                 name: json_value(current[name])
                 for group in groups
                 for name in group.columns
-                if name in changed or not table.column(name).server
+                if table.known_to(name, changed)
             }
             return Conflict(
-                id=op.id, status="conflict", confirmed=confirmed, revisions=revisions
+                id=target.id,
+                status="conflict",
+                confirmed=confirmed,
+                revisions=revisions,
             )
         row = {name: current[name] for group in groups for name in group.columns}
         row.update(changed)
-        for group in groups:
-            for name in group.columns:
-                server = table.column(name).server
-                if server and name not in changed:
-                    row[name] = server(row, self.now)
+        self.fill_server_values(table, row, list(row), changed)
         if not all(group.valid(row) for group in groups):
-            return op.rejected("invalid")
+            return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]
         assignments += [f"{group.revision} = :version" for group in groups]
         self.run(
             f"UPDATE {table.name} SET version = :version, {', '.join(assignments)}"
             " WHERE id = :row_id",
-            row_id=op.row_id,
+            row_id=target.row_id,
             version=version,
             **row,
         )
-        return op.applied({group.name: version for group in groups})
+        return target.applied({group.name: version for group in groups})
 
-    def delete(self, op: "Op") -> Applied:
+    def delete(self, target: "Target") -> Applied:
         # A missing row, or one of another account, is as deleted as a deleted one.
         self.run(
-            f"DELETE FROM {op.table.name} WHERE id = :row_id AND owner_id = :owner",
-            row_id=op.row_id,
+            f"DELETE FROM {target.table.name} WHERE id = :row_id AND owner_id = :owner",
+            row_id=target.row_id,
         )
-        return op.applied({})
+        return target.applied({})
 
 
 @dataclass(frozen=True)
-class Op:
-    """The operation being applied: its id, table and row."""
+class Target:
+    """The row an operation changes, with the id of the operation."""
 
     id: UUID
     table: SyncedTable
@@ -310,7 +321,7 @@ class Op:
     def applied(self, revisions: dict[str, int]) -> Applied:
         return Applied(id=self.id, status="applied", revisions=revisions)
 
-    def rejected(self, reason: Literal["refused", "invalid"]) -> Rejected:
+    def rejected(self, reason: Reason) -> Rejected:
         return Rejected(id=self.id, status="rejected", reason=reason)
 
 
