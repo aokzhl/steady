@@ -210,13 +210,15 @@ function TaskGroup({ title, count, glyph, children }: { title: string; count: nu
 }
 
 // An empty storage and an empty list read differently, so the user can tell a fresh start from a list with nothing in it.
+// The phone has no quick add line, so its hints point to ＋ (#147).
 function EmptyList({ scope, storageEmpty }: { scope: string; storageEmpty: boolean }) {
+  const dayHint = isPhonePreview ? "Добавьте задачу кнопкой ＋" : undefined;
   const [title, hint] =
     scope === "done" ? ["Нет выполненных задач"] :
     scope === "trash" ? ["Удалённых задач нет"] :
-    storageEmpty ? ["Задач пока нет", "Добавьте первую задачу в строке выше"] :
-    scope === "today" ? ["На сегодня задач нет"] :
-    scope === "tomorrow" ? ["На завтра задач нет"] :
+    storageEmpty ? ["Задач пока нет", isPhonePreview ? "Добавьте первую задачу кнопкой ＋" : "Добавьте первую задачу в строке выше"] :
+    scope === "today" ? ["На сегодня задач нет", dayHint] :
+    scope === "tomorrow" ? ["На завтра задач нет", dayHint] :
     ["Здесь пока пусто"];
   return (
     <div className="empty-state">
