@@ -47,7 +47,9 @@ async function signIn(page, address, { tryWrongPassword = false } = {}) {
 // An account sees its synced tasks instead of the guest demo task.
 async function expectAccountTasks(page) {
   await expect(page.getByLabel('Новая задача')).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: 'Отметить выполнение' })).toHaveCount(0)
+  await expect(
+    page.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' }),
+  ).toHaveCount(0)
 }
 
 async function verifyConcurrentRefresh(page, account) {
@@ -128,7 +130,7 @@ try {
   testPassword = password
   const accountA = { email, id }
   const page = await openToday(env)
-  const completed = page.getByRole('checkbox', { name: 'Отметить выполнение' })
+  const completed = page.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' })
   await completed.press('Space')
   await expect(completed).toBeChecked()
   fixture.acceptSignIn(false)
@@ -169,7 +171,9 @@ try {
   await reopened.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
   expect(await readAccount(reopened)).toBe('guest')
-  await expect(reopened.getByRole('checkbox', { name: 'Отметить выполнение' })).toBeChecked()
+  await expect(
+    reopened.getByRole('checkbox', { name: 'Выполнено: Подготовить план на день' }),
+  ).toBeChecked()
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
   console.log(
     'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',

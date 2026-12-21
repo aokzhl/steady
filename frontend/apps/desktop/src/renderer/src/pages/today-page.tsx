@@ -1,49 +1,44 @@
 import { observer } from 'mobx-react-lite'
-import { Button } from '@/shared/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
+import { Activity, CircleDot, ListChecks } from 'lucide-react'
 import { AccountMenu, currentAccount } from '@/modules/account'
-import { TodayTasks } from '@/modules/tasks'
+import { TodayCount, TodayTasks, TodayTasksProvider } from '@/modules/tasks'
 
+/**
+ * The window of variant A with what works today: the title bar with the account, the module
+ * rail with «Задачи», the sidebar with «Сегодня» and the list with its details.
+ */
 export const TodayPage = observer(function TodayPage() {
   const { state } = currentAccount
   const scope = state.kind === 'checking' ? null : state.scope
   return (
-    <div className="today-window flex min-h-screen">
-      <nav
-        aria-label="Разделы"
-        className="today-nav flex shrink-0 items-start justify-center gap-3 bg-[var(--rail)]"
-      >
-        <span
-          aria-hidden
-          className="h-fit rounded-lg bg-primary px-2 py-1 font-semibold text-primary-foreground"
-        >
-          S
-        </span>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button variant="ghost" className="today-lists-trigger">
-              Списки
-            </Button>
-          </DialogTrigger>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle className="text-heading font-semibold">Списки задач</DialogTitle>
-            <DialogClose asChild>
-              <Button variant="secondary">Сегодня</Button>
-            </DialogClose>
-          </DialogContent>
-        </Dialog>
-      </nav>
-      <aside className="today-lists w-44 shrink-0 border-r bg-[var(--side)] p-4">
-        <h2 className="mb-5 text-heading font-semibold">Задачи</h2>
-        <div aria-current="page" className="rounded-md bg-[var(--active)] px-3 py-2">
-          Сегодня
+    <div className="today-window">
+      <header className="titlebar">
+        <div className="brand">
+          <span className="brand-icon" aria-hidden>
+            <Activity />
+          </span>
+          <span>Steady</span>
         </div>
-      </aside>
-      <TodayTasks
-        scope={scope}
-        accountTasks={currentAccount.hasAccountTasks}
-        accountMenu={<AccountMenu />}
-      />
+        <div className="top-actions">
+          <AccountMenu />
+        </div>
+      </header>
+      <TodayTasksProvider scope={scope} accountTasks={currentAccount.hasAccountTasks}>
+        <nav aria-label="Разделы Steady" className="rail">
+          <span className="module-current" aria-current="page" title="Задачи">
+            <ListChecks aria-hidden />
+            <span className="sr-only">Задачи</span>
+          </span>
+        </nav>
+        <aside aria-label="Списки" className="sidebar">
+          <div className="side-link" aria-current="page">
+            <CircleDot aria-hidden />
+            <span>Сегодня</span>
+            <TodayCount />
+          </div>
+        </aside>
+        <TodayTasks />
+      </TodayTasksProvider>
     </div>
   )
 })

@@ -1,0 +1,170 @@
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useForm } from 'react-hook-form'
+import { CalendarDays, ChevronDown, Clock3, X } from 'lucide-react'
+import { parsePlannedTime, scheduleChipLabel } from '@steady/task-sync/task-row'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+
+// Next to a docked inspector «Расписание» opens beside it; a narrower window shows a dialog.
+const docked = '(width >= 1080px)'
+
+function useDocked() {
+  const [matches, setMatches] = useState(() => matchMedia(docked).matches)
+  useEffect(() => {
+    const media = matchMedia(docked)
+    const update = () => setMatches(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return matches
+}
+
+type SchedulePickerProps = {
+  /** The planned time as stored: «HH:MM». */
+  time: string
+  /** Saves the time; «Расписание» closes once it is saved and keeps the typed time otherwise. */
+  onSave: (time: string) => Promise<boolean>
+  onOpenChange: (open: boolean) => void
+  open: boolean
+  /** The save error, shown inside «Расписание» while it is open. */
+  error: ReactNode
+  chipRef?: Ref<HTMLButtonElement>
+}
+
+/** The schedule chip of the task details and «Расписание» with the planned time. */
+export function SchedulePicker({
+  time,
+  onSave,
+  open,
+  onOpenChange,
+  error,
+  chipRef,
+}: SchedulePickerProps) {
+  const isDocked = useDocked()
+  const heading = useId()
+  const label = scheduleChipLabel(parsePlannedTime(time))
+  const chip = (
+    <Button
+      ref={chipRef}
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="w-fit min-w-0 gap-2 text-xs"
+      aria-label={'Расписание: ' + label}
+    >
+      <CalendarDays />
+      <span className="truncate">{label}</span>
+    </Button>
+  )
+  // «Расписание» opens with the focus in its time field, past the close button before it.
+  const fieldRef = useRef<HTMLInputElement>(null)
+  const focusTime = (event: Event) => {
+    event.preventDefault()
+    fieldRef.current?.focus()
+  }
+  const form = (title: ReactNode) => (
+    <ScheduleForm
+      title={title}
+      time={time}
+      fieldRef={fieldRef}
+      error={error}
+      onSave={async (value) => {
+        if (await onSave(value)) onOpenChange(false)
+      }}
+      onCancel={() => onOpenChange(false)}
+    />
+  )
+  return isDocked ? (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>{chip}</PopoverTrigger>
+      <PopoverContent
+        aria-labelledby={heading}
+        side="left"
+        sideOffset={8}
+        collisionPadding={12}
+        onOpenAutoFocus={focusTime}
+        className="schedule-popover p-0"
+      >
+        {form(<h3 id={heading}>Расписание</h3>)}
+      </PopoverContent>
+    </Popover>
+  ) : (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>{chip}</DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        onOpenAutoFocus={focusTime}
+        className="schedule-popover gap-0 rounded-md p-0"
+      >
+        {form(<DialogTitle>Расписание</DialogTitle>)}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ScheduleForm({
+  title,
+  time,
+  fieldRef,
+  error,
+  onSave,
+  onCancel,
+}: {
+  title: ReactNode
+  time: string
+  fieldRef: RefObject<HTMLInputElement | null>
+  error: ReactNode
+  onSave: (time: string) => Promise<void>
+  onCancel: () => void
+}) {
+  // The form lives as long as «Расписание» is open: closing it drops the unsaved time.
+  const { register, handleSubmit } = useForm({ defaultValues: { time } })
+  const id = useId()
+  const { ref, ...timeField } = register('time', { required: true })
+  return (
+    <form onSubmit={handleSubmit(({ time }) => onSave(time))}>
+      <div className="schedule-heading">
+        {title}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Закрыть"
+          onClick={onCancel}
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="schedule-controls">
+        {/* A quiet row as in the design: its label stretches to the time field at its end. */}
+        <div className="schedule-time">
+          <label htmlFor={id}>
+            <Clock3 aria-hidden />
+            Время
+          </label>
+          <input
+            id={id}
+            type="time"
+            required
+            ref={(element) => {
+              ref(element)
+              fieldRef.current = element
+            }}
+            {...timeField}
+          />
+          <ChevronDown aria-hidden />
+        </div>
+      </div>
+      {error && <div className="schedule-error">{error}</div>}
+      <div className="schedule-footer">
+        <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={onCancel}>
+          Отмена
+        </Button>
+        <Button type="submit" size="sm" className="h-7">
+          Готово
+        </Button>
+      </div>
+    </form>
+  )
+}
