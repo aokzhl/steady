@@ -1,13 +1,18 @@
 import type { PropsWithChildren, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { screenTitle, spacing, typography, useColors } from './theme'
+import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
 
 /**
  * A screen under its own top bar. The bar stays in place while the content scrolls; the
- * keyboard shortens the content on iOS, and Android resizes the window for it.
+ * keyboard shortens the content on iOS, and Android resizes the window for it. `floating` stays
+ * over the content in the bottom right corner, which scrolls clear of it.
  */
-export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>) {
+export function Screen({
+  bar,
+  floating,
+  children,
+}: PropsWithChildren<{ bar: ReactNode; floating?: ReactNode }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   return (
@@ -22,7 +27,10 @@ export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>)
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingTop: spacing['space-3'],
-            paddingBottom: insets.bottom + spacing['space-6'],
+            paddingBottom:
+              insets.bottom +
+              spacing['space-6'] +
+              (floating ? floatingSize + spacing['space-4'] : 0),
             paddingLeft: Math.max(insets.left, spacing['space-4']),
             paddingRight: Math.max(insets.right, spacing['space-4']),
             gap: spacing['space-4'],
@@ -31,6 +39,17 @@ export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>)
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
+      {floating ? (
+        <View
+          style={{
+            position: 'absolute',
+            right: Math.max(insets.right, spacing['space-5']),
+            bottom: insets.bottom + spacing['space-4'],
+          }}
+        >
+          {floating}
+        </View>
+      ) : null}
     </View>
   )
 }
