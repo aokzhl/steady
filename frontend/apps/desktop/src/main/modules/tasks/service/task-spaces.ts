@@ -9,8 +9,10 @@ import {
   openAccountTasks,
   openGuestTasks,
   taskSchema,
+  type TaskList,
+  type TaskListCounts,
+  type TaskListItem,
   type TaskSpace,
-  type TaskOccurrence,
   type TaskSyncPorts,
 } from '@steady/task-sync'
 
@@ -72,6 +74,20 @@ export function createTaskSpaces({
     return tasks
   }
 
+  /** Opens a watch of the open space; a failure to read sends null. */
+  function watch<T>(
+    id: string,
+    send: (value: T | null) => void,
+    start: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
+  ) {
+    if (watches.has(id)) throw new Error('Подписка на задачи уже открыта.')
+    const stop = start(send, (error) => {
+      console.error('Steady tasks', error)
+      send(null)
+    })
+    watches.set(id, stop)
+  }
+
   async function close() {
     for (const stop of watches.values()) stop()
     watches.clear()
@@ -82,18 +98,24 @@ export function createTaskSpaces({
   }
 
   return {
-    watchDay(
+    /** Watches the items of `list` for `today` under the renderer's watch `id`. */
+    watchList(
       owner: TaskOwner,
-      day: string,
+      list: TaskList,
+      today: string,
       id: string,
-      send: (tasks: TaskOccurrence[] | null) => void,
+      send: (items: TaskListItem[] | null) => void,
     ) {
-      if (watches.has(id)) throw new Error('Подписка на задачи уже открыта.')
-      const stop = open(owner).watchDay(day, send, (error) => {
-        console.error('Steady tasks', error)
-        send(null)
-      })
-      watches.set(id, stop)
+      watch(id, send, (listener, onError) => open(owner).watchList(list, today, listener, onError))
+    },
+    /** Watches the open tasks of each list for `today` under the renderer's watch `id`. */
+    watchCounts(
+      owner: TaskOwner,
+      today: string,
+      id: string,
+      send: (counts: TaskListCounts | null) => void,
+    ) {
+      watch(id, send, (listener, onError) => open(owner).watchCounts(today, listener, onError))
     },
     createTask(owner: TaskOwner, input: { title: string; day: string | null }) {
       return open(owner).createTask(input)

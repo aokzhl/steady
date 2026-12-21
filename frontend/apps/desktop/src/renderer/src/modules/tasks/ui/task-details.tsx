@@ -6,6 +6,10 @@ import { TimeToolsMenu } from './time-tools-menu'
 
 type TaskDetailsProps = {
   title: string
+  /** The planned day, `YYYY-MM-DD`, or null without a date. */
+  day: string | null
+  /** The current local day, which the planned day reads relative to. */
+  today: string
   /** The planned time in minutes since midnight; null without a time. */
   minutes: number | null
   completed: boolean
@@ -13,8 +17,9 @@ type TaskDetailsProps = {
   completionLocked?: boolean
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
-  /** Each new request moves the focus to the schedule chip. */
+  /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
+  takeFocus: (request: number) => boolean
   /** The save error; it shows in «Расписание» while that is open, else here once open. */
   saveError: ReactNode
   saveTime: (minutes: number | null) => Promise<boolean>
@@ -31,11 +36,14 @@ type TaskDetailsProps = {
  */
 export function TaskDetails({
   title,
+  day,
+  today,
   minutes,
   completed,
   completionLocked = false,
   open,
   focusRequest,
+  takeFocus,
   saveError,
   saveTime,
   setCompleted,
@@ -45,8 +53,8 @@ export function TaskDetails({
   const [scheduling, setScheduling] = useState(false)
   const chip = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (focusRequest) chip.current?.focus()
-  }, [focusRequest])
+    if (takeFocus(focusRequest)) chip.current?.focus()
+  }, [focusRequest, takeFocus])
   return (
     <aside
       data-inspector=""
@@ -82,6 +90,8 @@ export function TaskDetails({
         <h2 className="detail-title">{title}</h2>
         <SchedulePicker
           chipRef={chip}
+          day={day}
+          today={today}
           minutes={minutes}
           open={scheduling}
           onOpenChange={setScheduling}

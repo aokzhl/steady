@@ -49,6 +49,14 @@ test('a check after waking or a change of the time zone moves the day on at once
   clock.stop()
 })
 
+test('a day shown before the clock started is reported at once when it is over', () => {
+  vi.setSystemTime(new Date(2026, 11, 22, 0, 0, 1))
+  const days: string[] = []
+  const clock = followToday((day) => days.push(day), '2026-12-21')
+  expect(days).toEqual(['2026-12-22'])
+  clock.stop()
+})
+
 test('Today shows «Просроченные» and «Входящие» with their open tasks, other lists are flat', () => {
   const item = (title: string, overdue: boolean, completed = false): TaskListItem => ({
     id: title,

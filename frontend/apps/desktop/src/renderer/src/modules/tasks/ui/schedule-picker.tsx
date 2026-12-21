@@ -33,6 +33,10 @@ function useDocked() {
 }
 
 type SchedulePickerProps = {
+  /** The planned day, `YYYY-MM-DD`, or null without a date. */
+  day: string | null
+  /** The current local day, which the planned day reads relative to. */
+  today: string
   /** The planned time in minutes since midnight; null without a time. */
   minutes: number | null
   /**
@@ -49,6 +53,8 @@ type SchedulePickerProps = {
 
 /** The schedule chip of the task details and «Расписание» with the planned time. */
 export function SchedulePicker({
+  day,
+  today,
   minutes,
   onSave,
   open,
@@ -58,7 +64,7 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(minutes)
+  const label = scheduleChipLabel(minutes, { day, today })
   const chip = (
     <Button
       ref={chipRef}

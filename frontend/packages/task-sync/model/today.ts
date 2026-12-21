@@ -12,8 +12,12 @@ const longestWait = 60_000
  * once on `check()`, which the client calls after the device wakes up or the app comes back, as
  * timers do not run during sleep. Works with the timers of any JavaScript platform.
  */
-export function followToday(onChange: (today: string) => void) {
-  let today = localDay(new Date())
+export function followToday(
+  onChange: (today: string) => void,
+  /** The day the caller shows already; a different current one is reported at once. */
+  shown: string = localDay(new Date()),
+) {
+  let today = shown
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function check() {
