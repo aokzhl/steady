@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Platform } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
+import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
 import { Action } from './action'
 import { useColors } from './theme'
 
+/** A time of day as the interface shows it: 24-hour whatever the device locale. */
 export function formatTime(date: Date) {
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return formatPlannedTime(minutesOfDay(date))
 }
 
 export function TimeField({ value, onChange }: { value: Date; onChange: (time: Date) => void }) {

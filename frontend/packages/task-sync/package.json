@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./delivery-note": "./model/delivery-note.ts"
+    "./delivery-note": "./model/delivery-note.ts",
+    "./task-row": "./model/task-row.ts"
   },
   "scripts": {
     "test": "vitest run",

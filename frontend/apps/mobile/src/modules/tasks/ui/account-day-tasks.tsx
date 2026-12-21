@@ -1,6 +1,7 @@
 import { Checkbox, Host } from '@expo/ui'
 import type { TaskOccurrence } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { phoneCompletionLabel } from '@steady/task-sync/task-row'
 import { Pressable, Text, View } from 'react-native'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useAccountDayTasks } from '../model/account-day-tasks'
@@ -19,9 +20,7 @@ function TaskRow({
     <Pressable
       accessibilityRole="checkbox"
       // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
-      accessibilityLabel={
-        task.title + (task.completed ? ', выполнено' : '') + (note ? ', ' + note : '')
-      }
+      accessibilityLabel={phoneCompletionLabel(task)}
       accessibilityState={{ checked: task.completed, disabled: unaccepted }}
       disabled={unaccepted}
       onPress={() => onCompletedChange(!task.completed)}

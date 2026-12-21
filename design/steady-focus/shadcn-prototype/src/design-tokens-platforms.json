@@ -131,7 +131,13 @@
     "focus-outline": 2,
     "icon-small": 16,
     "icon-control": 20,
-    "icon-navigation": 23
+    "icon-navigation": 23,
+    "titlebar-height": 54,
+    "detail-title": 23,
+    "checkbox-compact": 16,
+    "checkbox-touch": 18,
+    "checkbox-radius": 4,
+    "checkbox-radius-ios": 6
   },
   "motion": {
     "motion-quick": 160,
