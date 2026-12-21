@@ -333,6 +333,11 @@
 .phone-preview .task-details .detail-title { font-size: 25px; }
 .phone-preview .task-details button { min-height: 40px; }
 .phone-preview .task-form [data-slot="input"] { min-height: 42px; }
+.phone-preview .ios-quick-create { padding-block: 16px 20px; }
+.phone-preview .ios-quick-create [data-slot="input"] { min-height: 46px; font-size: 16px; }
+.ios-quick-create-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ios-quick-create-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 2px; font-size: 13px; color: var(--muted-foreground); }
+.phone-preview .ios-quick-create-footer button { min-width: 96px; min-height: var(--touch-target); border-radius: 13px; }
 .phone-preview .schedule-dialog {
   --schedule-day-height: 36px;
   padding-bottom: var(--safe-bottom);
