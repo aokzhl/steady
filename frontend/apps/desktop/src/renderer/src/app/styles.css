@@ -468,6 +468,11 @@
   color: var(--muted-foreground);
   pointer-events: none;
 }
+.schedule-note {
+  padding: 2px 10px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
 .schedule-error {
   padding: 2px 15px 8px;
 }

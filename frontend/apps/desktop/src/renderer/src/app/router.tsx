@@ -8,14 +8,14 @@ import {
 import { TasksPage } from '@/pages/tasks-page'
 
 const rootRoute = createRootRoute()
-const todayRoute = createRoute({
+const tasksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: TasksPage,
 })
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([todayRoute]),
+  routeTree: rootRoute.addChildren([tasksRoute]),
   history: createMemoryHistory({ initialEntries: ['/'] }),
 })
 

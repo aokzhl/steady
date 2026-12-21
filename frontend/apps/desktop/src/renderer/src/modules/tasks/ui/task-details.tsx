@@ -19,6 +19,7 @@ type TaskDetailsProps = {
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
+  /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
   /** The save error; it shows in «Расписание» while that is open, else here once open. */
   saveError: ReactNode

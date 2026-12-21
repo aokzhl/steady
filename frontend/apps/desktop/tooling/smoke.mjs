@@ -317,6 +317,15 @@ try {
     'true',
   )
   await expect(inbox.getByRole('checkbox')).toHaveCount(3)
+  // A task without a date takes no time until it gets a day.
+  const undatedChip = inspector.getByRole('button', { name: 'Расписание: Без даты' })
+  await undatedChip.click()
+  await expect(window.getByLabel('Время', { exact: true })).toBeDisabled()
+  await expect(window.getByLabel('Время', { exact: true })).toHaveAccessibleDescription(
+    'Время можно задать только задаче с датой.',
+  )
+  await window.keyboard.press('Escape')
+  await expect(window.getByLabel('Время', { exact: true })).toBeHidden()
 
   // A long title wraps inside its row, the details and the sidebar stay in place.
   const long = 'Очень длинное название задачи '.repeat(12).trim()

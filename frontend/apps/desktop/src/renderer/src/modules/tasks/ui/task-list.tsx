@@ -164,7 +164,8 @@ function OpenList({ space }: { space: Space }) {
             <div className="empty-state">
               <ListChecks aria-hidden />
               <h2>{emptyListTitle(list)}</h2>
-              {(list === 'today' || list === 'tomorrow') && <p>Добавьте задачу в строке выше</p>}
+              {/* A list with a day shows the task added in the line above. */}
+              {quickAddDay(list, today) !== null && <p>Добавьте задачу в строке выше</p>}
             </div>
           )}
           {items && items.length > 0 && (

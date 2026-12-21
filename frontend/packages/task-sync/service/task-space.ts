@@ -141,14 +141,10 @@ export type TaskSpace = {
 
 const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
-/**
- * The commands and the day watch of a task space, written once for the guest and the account.
- * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
- * an upgrade of the file, before they touch it.
- */
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string) =>
   `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR ${mayDiffer}`
+// No day is before '', so an empty bound keeps no overdue occurrences.
 const listParams = ({ from, to, openBefore, open }: ListDays) => [
   from,
   to,
@@ -162,6 +158,11 @@ function assertDay(day: string) {
   if (!calendarDay.test(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
 }
 
+/**
+ * The commands and the watches of a task space, written once for the guest and the account.
+ * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
+ * an upgrade of the file, before they touch it.
+ */
 export function openTaskSpace<Row extends ListedRow>({
   database,
   owner,

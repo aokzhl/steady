@@ -148,7 +148,7 @@ export function listSections(list: TaskList, items: TaskListItem[]): TaskListSec
   const inbox = items.filter((item) => item.group.kind === 'project' && item.group.project === null)
   return [
     { key: 'overdue', title: 'Просроченные', open: open(overdue), items: overdue },
-    { key: 'inbox', title: 'Входящие', open: open(inbox), items: inbox },
+    { key: 'inbox', title: listTitle('inbox'), open: open(inbox), items: inbox },
   ].filter((section) => section.items.length > 0)
 }
 
