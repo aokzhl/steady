@@ -106,10 +106,13 @@ try {
   await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
 
   // Focus sessions come later: both menus show their tools as unavailable.
-  await details.getByRole('button', { name: 'Фокус', exact: true }).press('Enter')
+  const focus = details.getByRole('button', { name: 'Фокус', exact: true })
+  await focus.press('Enter')
   await expectUnavailableTools(window)
   await window.keyboard.press('Escape')
   await expect(details).toBeVisible()
+  // The menu hands focus back to its button once closed; the details close on the next Escape.
+  await expect(focus).toBeFocused()
   await window.keyboard.press('Escape')
   await expect(details).toBeHidden()
   await expect(title).toBeFocused()
