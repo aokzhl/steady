@@ -78,6 +78,12 @@
   --icon-small: 16px;
   --icon-control: 20px;
   --icon-navigation: 23px;
+  --titlebar-height: 54px;
+  --detail-title: 23px;
+  --checkbox-compact: 16px;
+  --checkbox-touch: 18px;
+  --checkbox-radius: 4px;
+  --checkbox-radius-ios: 6px;
   --motion-quick: 160ms;
   --motion-fade: 180ms;
   --motion-disclosure: 220ms;

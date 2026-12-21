@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
+import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import { useDemoTask } from '../model/demo-task'
 import { AccountDayTasks } from './account-day-tasks'
 import { Badge } from '@/shared/ui/badge'
@@ -9,6 +10,12 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 import { Input } from '@/shared/ui/input'
 
 const title = 'Подготовить план на день'
+
+/** The planned time as the interface shows it: 24-hour, or the stored value if malformed. */
+function plannedTime(value: string) {
+  const minutes = parsePlannedTime(value)
+  return minutes === null ? value : formatPlannedTime(minutes)
+}
 
 function TimeInspector({
   time,
@@ -119,7 +126,7 @@ function ScopedTaskList({ scope, accountMenu }: { scope: string | null; accountM
               >
                 {title}
               </button>
-              <Badge variant="secondary">{task.time}</Badge>
+              <Badge variant="secondary">{plannedTime(task.time)}</Badge>
               <Dialog>
                 <span className="group relative inline-flex">
                   <DialogTrigger asChild>
