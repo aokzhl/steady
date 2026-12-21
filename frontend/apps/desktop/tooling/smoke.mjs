@@ -97,13 +97,19 @@ try {
   await expect(completed).toBeChecked()
   await expect(unmark).toBeVisible()
 
-  // Escape leaves «Расписание» without a change.
-  await chip.press('Enter')
-  await time.press('ArrowUp')
-  await time.press('Escape')
-  await expect(time).toBeHidden()
-  await expect(chip).toBeFocused()
-  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
+  // Escape and × leave «Расписание» without a change.
+  for (const close of [
+    () => time.press('Escape'),
+    () => window.getByRole('button', { name: 'Закрыть', exact: true }).press('Enter'),
+  ]) {
+    await chip.press('Enter')
+    await expect(time).toBeFocused()
+    await time.press('ArrowUp')
+    await close()
+    await expect(time).toBeHidden()
+    await expect(chip).toBeFocused()
+    await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
+  }
 
   // Focus sessions come later: both menus show their tools as unavailable.
   const focus = details.getByRole('button', { name: 'Фокус', exact: true })

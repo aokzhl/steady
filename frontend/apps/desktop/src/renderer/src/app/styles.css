@@ -335,38 +335,82 @@
   box-shadow: 0 -4px 12px color-mix(in srgb, var(--inspector) 45%, transparent);
 }
 
+/* «Расписание» of the design without its calendar and repeat: see SchedulePicker there. */
 .schedule-popover {
   display: flex;
   flex-direction: column;
   width: min(316px, calc(100vw - 24px));
+  overflow: hidden;
 }
 .schedule-heading {
-  padding: 10px 12px 6px;
-  font-size: var(--type-label);
-  line-height: var(--leading-label);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px 0 10px;
+}
+.schedule-heading > :first-child {
+  font-size: var(--type-body);
+  line-height: var(--leading-body);
   font-weight: 600;
   letter-spacing: normal;
 }
-.schedule-row {
+.schedule-controls {
+  padding: 3px 5px;
+}
+.schedule-time {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px 8px 12px;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--type-body);
+  font-weight: 500;
 }
-.schedule-row label {
+.schedule-time:hover {
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.schedule-time label {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 8px;
-  font-size: var(--type-label);
+  align-self: stretch;
+  cursor: pointer;
 }
-.schedule-row svg {
+.schedule-time svg {
+  flex: none;
   width: var(--icon-small);
   height: var(--icon-small);
+}
+.schedule-time input {
+  field-sizing: content;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.schedule-time input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.schedule-time input::-webkit-datetime-edit-hour-field:focus,
+.schedule-time input::-webkit-datetime-edit-minute-field:focus {
+  border-radius: 3px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.schedule-time > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  pointer-events: none;
 }
 .schedule-error {
-  padding: 0 12px 8px;
+  padding: 2px 15px 8px;
 }
 .schedule-footer {
   display: flex;
