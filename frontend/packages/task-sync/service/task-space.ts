@@ -6,6 +6,7 @@ import {
   listCounts,
   listDays,
   listItems,
+  type ListDays,
   type TaskList,
   type TaskListCounts,
   type TaskListItem,
@@ -145,9 +146,15 @@ const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
  * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
  * an upgrade of the file, before they touch it.
  */
-/** The condition of the items of a range of days: see `listDays`. */
-const rangeCondition = (mayDiffer: string) =>
-  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND i.scheduled_on < ?) OR ${mayDiffer}`
+/** The items a list stores, see `listDays`, and those whose shown values may differ. */
+const listCondition = (mayDiffer: string) =>
+  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR ${mayDiffer}`
+const listParams = ({ from, to, openBefore, open }: ListDays) => [
+  from,
+  to,
+  open ? 1 : 0,
+  openBefore ?? '',
+]
 /** Occurrences of the same day are ordered by `compareListed` after they are read. */
 const byDay = 'i.scheduled_on, i.id'
 
@@ -268,10 +275,9 @@ export function openTaskSpace<Row extends ListedRow>({
     watchList(list, today, listener, onError) {
       if (!isTaskList(list)) throw new Error('Неизвестный список задач.')
       assertDay(today)
-      const { from, to, overdueBefore } = listDays(list, today)
       return watchRows(
-        listing.query(rangeCondition(listing.mayDiffer), byDay),
-        [from, to, overdueBefore ?? ''],
+        listing.query(listCondition(listing.mayDiffer), byDay),
+        listParams(listDays(list, today)),
         (rows) => listItems(list, today, listed(rows)),
         listener,
         onError,
@@ -279,10 +285,9 @@ export function openTaskSpace<Row extends ListedRow>({
     },
     watchCounts(today, listener, onError) {
       assertDay(today)
-      const { from, to, overdueBefore } = allListDays(today)
       return watchRows(
-        listing.query(rangeCondition(listing.mayDiffer), byDay),
-        [from, to, overdueBefore],
+        listing.query(listCondition(listing.mayDiffer), byDay),
+        listParams(allListDays(today)),
         (rows) => listCounts(today, listed(rows)),
         listener,
         onError,

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { TaskListItem } from '@steady/task-sync'
 import {
   followToday,
+  listAfterAdding,
   listSections,
   listTitle,
   quickAddContext,
@@ -85,5 +86,21 @@ test('the quick add of a list puts the task on its day, the next 7 days without 
   expect(quickAddContext('today', '2026-12-31')).toBe('Входящие · Сегодня')
   expect(quickAddContext('tomorrow', '2026-12-31')).toBe('Входящие · Завтра')
   expect(quickAddContext('next7', '2026-12-31')).toBe('Входящие · Без даты')
+  expect(quickAddContext('inbox', '2026-12-31')).toBe('Входящие · Без даты')
   expect(listTitle('next7')).toBe('Следующие 7 дней')
+})
+
+test('a task the list does not show after adding opens «Входящие»', () => {
+  const added = (scheduledOn: string | null) => ({
+    id: 'a',
+    taskId: 't',
+    title: 'A',
+    completed: false,
+    delivery: { state: 'local' } as const,
+    scheduledOn,
+  })
+  expect(listAfterAdding('today', '2026-12-21', added('2026-12-21'))).toBe('today')
+  expect(listAfterAdding('tomorrow', '2026-12-21', added('2026-12-22'))).toBe('tomorrow')
+  expect(listAfterAdding('next7', '2026-12-21', added(null))).toBe('inbox')
+  expect(listAfterAdding('inbox', '2026-12-21', added(null))).toBe('inbox')
 })
