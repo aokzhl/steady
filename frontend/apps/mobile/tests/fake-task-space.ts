@@ -77,6 +77,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     watchList: (list, today, listener) => watch(() => listener(listItems(list, today, stored()))),
     watchCounts: (today, listener) => watch(() => listener(listCounts(today, stored()))),
     watchEmpty: (listener) => watch(() => listener(tasks().length === 0)),
+    watchFirstLoad: (listener) => watch(() => listener('loaded')),
     // The phone returns to its last list with #200.
     readViewState: async () => firstView,
     saveViewState: async () => {},

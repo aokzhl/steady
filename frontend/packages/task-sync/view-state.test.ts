@@ -156,6 +156,7 @@ describe.each(['guest', accountA])('the space of %s', (owner) => {
       failure((fail) => broken.watchList('today', '2026-12-22', () => {}, fail)),
       failure((fail) => broken.watchCounts('2026-12-22', () => {}, fail)),
       failure((fail) => broken.watchEmpty(() => {}, fail)),
+      failure((fail) => broken.watchFirstLoad(() => {}, fail)),
       failure((fail) => broken.readViewState().catch(fail)),
       failure((fail) => broken.saveViewState({ list: 'today' }).catch(fail)),
       failure((fail) => broken.createTask({ title: 'Дело', day: null }).catch(fail)),
