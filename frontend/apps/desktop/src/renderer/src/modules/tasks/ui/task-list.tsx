@@ -334,6 +334,13 @@ function OpenList({ space }: { space: Space }) {
             })
           }
           removeFailed={space.remove.failed === selected.id}
+          discard={async () => {
+            if (!(await space.discard.run(selected))) return false
+            details.close()
+            focusList()
+            return true
+          }}
+          discardFailed={space.discard.failed === selected.id}
           restore={() => void space.restore.run(selected)}
           restoreFailed={space.restore.failed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
