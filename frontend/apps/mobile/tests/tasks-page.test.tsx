@@ -445,6 +445,33 @@ test('the details of an account tell how far a title and a priority got', async 
   expect(screen.getByRole('button', { name: 'Приоритет: Без приоритета' })).toBeDisabled()
 })
 
+test('the guest and each account have a draft of their own', async () => {
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  async function leaveDraft(title: string) {
+    await press('Новая задача')
+    await act(() => fireEvent.changeText(screen.getByLabelText('Название'), title))
+    await press('Подробнее')
+    await press('Назад')
+  }
+  async function expectDraft(title: string) {
+    await press('Новая задача')
+    await press('Продолжить черновик')
+    expect(screen.getByLabelText('Название')).toHaveDisplayValue(title)
+    await press('Назад')
+  }
+  await renderToday()
+  await leaveDraft('Черновик гостя')
+  await signIn(accountA)
+  await leaveDraft('Черновик A')
+  await act(() => accountStore.signOut())
+  await expectDraft('Черновик гостя')
+  await signIn(accountB)
+  await leaveDraft('Черновик B')
+  await act(() => accountStore.signOut())
+  await signIn(accountA)
+  await expectDraft('Черновик A')
+})
+
 test('▶ opens the time tools, none of which is available yet', async () => {
   await renderToday()
   await createTask('Позвонить в банк')

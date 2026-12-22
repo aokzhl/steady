@@ -70,17 +70,20 @@ function OpenList({ space }: { space: Space }) {
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = items?.find((item) => item.id === openId) ?? null
   const sections = items ? listSections(list, items) : []
-  const addedTo = sections.find((section) => section.items.some((item) => item.id === added))?.key
+  const addedTo = sections.find((section) =>
+    section.items.some((item) => item.id === added?.id),
+  )?.key
   useEffect(() => scroll.toStart(), [scroll])
   // A task added to a folded group unfolds it.
   if (addedTo !== undefined && folded.includes(addedTo))
     setFolded(folded.filter((key) => key !== addedTo))
+  if (addedTo !== undefined && added?.details && openId !== added.id) setOpenId(added.id)
   useEffect(() => {
-    if (addedTo === undefined) return
-    // A new task has no time and is the latest, so it ends its list.
-    scroll.toEnd()
+    if (addedTo === undefined || added === null) return
+    // A task added with its title only has no time and is the latest, so it ends its list.
+    if (!added.details) scroll.toEnd()
     clearAdded()
-  }, [scroll, addedTo, clearAdded])
+  }, [scroll, addedTo, added, clearAdded])
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
