@@ -105,10 +105,14 @@ export function createTaskSpaces({
     unwatchAll()
     const closing = current
     current = null
-    // An account's file and its upload queue stay on disk for the next sign-in.
-    await closing?.tasks.close()
-    // PowerSync leaves the workers of a file it could not open running, with the file open.
-    await Promise.all(closing?.workers.map((worker) => worker.terminate()) ?? [])
+    if (!closing) return
+    try {
+      // An account's file and its upload queue stay on disk for the next sign-in.
+      await closing.tasks.close()
+    } finally {
+      // PowerSync leaves the workers of a file it could not open running, with the file open.
+      await Promise.all(closing.workers.map((worker) => worker.terminate()))
+    }
   }
 
   return {

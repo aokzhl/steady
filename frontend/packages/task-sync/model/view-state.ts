@@ -1,5 +1,3 @@
-import { column, Table } from '@powersync/common'
-
 import { isTaskList, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
 
@@ -11,7 +9,8 @@ const viewModules: readonly ViewModule[] = ['tasks']
 /**
  * The place the user left a space at, which the next start returns to. A client restores the
  * parts its screen has: the phone only the list. A new part, such as the month of the calendar,
- * is a new column of `view_state` with its first value in `readView`.
+ * is a new column of `view_state` with its first value in `firstView`. Pure: no database, no
+ * platform. `@steady/task-sync/view-state` exports it for every client.
  */
 export type ViewState = {
   module: ViewModule
@@ -21,17 +20,15 @@ export type ViewState = {
   sidebarHidden: boolean
 }
 
-/** Local only, in the file of the guest and of each account: one row, never sent. */
-export const viewStateTable = new Table(
-  {
-    module: column.text,
-    list: column.text,
-    occurrence: column.text,
-    sidebar_hidden: column.integer,
-  },
-  { localOnly: true },
-)
+/** The place of the first run: Today with nothing selected. */
+export const firstView: ViewState = {
+  module: 'tasks',
+  list: 'today',
+  occurrence: null,
+  sidebarHidden: false,
+}
 
+/** The row of `view_state`; see `task-schema.ts`. */
 export type StoredView = {
   module: string | null
   list: string | null
@@ -44,12 +41,13 @@ export type StoredView = {
  * or a module only a later version knows.
  */
 export function readView(row: StoredView | null): ViewState {
-  const module = viewModules.find((known) => known === row?.module)
+  if (!row) return firstView
+  const module = viewModules.find((known) => known === row.module)
   return {
-    module: module ?? 'tasks',
-    list: isTaskList(row?.list) ? row.list : 'today',
-    occurrence: row?.occurrence ?? null,
-    sidebarHidden: row?.sidebar_hidden === 1,
+    module: module ?? firstView.module,
+    list: isTaskList(row.list) ? row.list : firstView.list,
+    occurrence: row.occurrence,
+    sidebarHidden: row.sidebar_hidden === 1,
   }
 }
 

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Inbox, Plus } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
@@ -19,6 +19,7 @@ import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 type Space = NonNullable<ReturnType<typeof useTasks>['space']>
+type Draft = { title: string }
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -32,12 +33,13 @@ const regionNames: Record<TaskList, string> = {
 
 /**
  * The quick add line: Enter adds the task with the day of the list and Escape clears the line. A
- * task the list does not show, as one without a day, opens «Входящие» with it selected.
+ * task the list does not show, as one without a day, opens «Входящие» with it selected. The
+ * typed title in `draft` outlives the line, which «Выполненные» does not have.
  */
-function QuickAdd({ space }: { space: Space }) {
+function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   const { list, today, showList } = useTasks()
   const { create } = space
-  const { register, handleSubmit, reset } = useForm({ defaultValues: { title: '' } })
+  const { register, handleSubmit, reset } = draft
   return (
     <form
       className="quick-add-form"
@@ -121,7 +123,7 @@ function EmptyList({ list, storageEmpty }: { list: TaskList; storageEmpty: boole
 }
 
 /** The space could not be opened or read; «Повторить» opens it anew. */
-function ReadError({ space }: { space: Space }) {
+function ReadError({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   return (
     <div className="empty-state read-error">
       <CircleAlert aria-hidden />
@@ -130,8 +132,8 @@ function ReadError({ space }: { space: Space }) {
         type="button"
         variant="secondary"
         size="sm"
-        disabled={space.reopening}
-        onClick={() => void space.retry()}
+        disabled={space.reopen.isPending}
+        onClick={() => space.retry(draft.getValues('title').trim() !== '')}
       >
         Повторить
       </Button>
@@ -159,6 +161,7 @@ export function TaskWorkspace() {
 
 function OpenList({ space }: { space: Space }) {
   const { list, today, visit } = useTasks()
+  const draft = useForm<Draft>({ defaultValues: { title: '' } })
   const { items, failed, empty, complete, saveTime, timeFailed, selectedId, select } = space
   const selected = items?.find((item) => item.id === selectedId) ?? null
   const details = useDetailsFocus(selected?.id ?? null, visit)
@@ -194,8 +197,8 @@ function OpenList({ space }: { space: Space }) {
       <main data-task-list="" className="workspace">
         <ListHeading />
         <div className="desk-content">
-          {hasQuickAdd(list) && <QuickAdd space={space} />}
-          {failed && <ReadError space={space} />}
+          {hasQuickAdd(list) && <QuickAdd space={space} draft={draft} />}
+          {failed && <ReadError space={space} draft={draft} />}
           {complete.isError && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
@@ -232,7 +235,12 @@ function OpenList({ space }: { space: Space }) {
           saveError={saveError}
           saveTime={(minutes) => saveTime(selected.id, minutes)}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
-          onEnter={details.enter}
+          onEnter={() => {
+            details.enter()
+            // The first task shown by default is the user's choice once they work in it: another
+            // one that comes before it now does not take its place.
+            select(selected.id)
+          }}
           onExit={details.exit}
           onLeave={details.leave}
         />

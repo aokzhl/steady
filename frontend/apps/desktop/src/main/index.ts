@@ -16,6 +16,7 @@ import {
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
+import type { ViewState } from '@steady/task-sync'
 import { z } from 'zod'
 import {
   accountContextChannel,
@@ -24,7 +25,7 @@ import {
   flushRevocationsChannel,
   watchTaskListChannel,
   watchTaskCountsChannel,
-  watchNoTasksChannel,
+  watchTasksEmptyChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -192,7 +193,7 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
     })
   })
-  ipcMain.handle(watchNoTasksChannel, (event, scope: unknown, id: unknown) => {
+  ipcMain.handle(watchTasksEmptyChannel, (event, scope: unknown, id: unknown) => {
     assertTrustedSender(event)
     const owner = account.taskOwner(scope)
     const watch = z.uuid().parse(id)
@@ -211,12 +212,13 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.readViewState(account.taskOwner(scope))
   })
+  // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
     module: z.literal('tasks').exactOptional(),
     list: z.string().refine(isTaskList).exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
-  })
+  } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)
     return spaces.saveViewState(account.taskOwner(scope), viewChange.parse(change))

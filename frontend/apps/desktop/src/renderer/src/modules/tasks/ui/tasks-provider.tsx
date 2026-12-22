@@ -1,8 +1,9 @@
 import { createContext, use, useState, type ReactNode } from 'react'
+import { firstView } from '@steady/task-sync/view-state'
 import type { TaskList, ViewState } from '@/shared/api'
 import { useTaskSpace } from '../model/task-space'
 import { useToday } from '../model/today'
-import { firstView, useViewState } from '../model/view-state'
+import { useViewState } from '../model/view-state'
 
 /** Where the user is in the tasks: the list, the selected task and the sidebar. */
 type Navigation = {
@@ -21,8 +22,11 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** The selected task: the one the user opened if the list shows it, else the first. */
   selectedId: string | null
   select: (id: string) => void
-  /** Reads the tasks and the place anew after they could not be read. */
-  retry: () => Promise<void>
+  /**
+   * Reads the tasks and the place anew after they could not be read; with `keepList`, as for a
+   * title typed for the day of the list, the list stays.
+   */
+  retry: (keepList: boolean) => void
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
@@ -64,7 +68,7 @@ export function TasksProvider({ scope, checking, children }: TasksProviderProps)
       </OpenTasks>
     )
   if (checking) return <TasksContext value={null}>{children}</TasksContext>
-  return <NoTasks>{children}</NoTasks>
+  return <NoSpace>{children}</NoSpace>
 }
 
 function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => void): Navigation {
@@ -84,7 +88,7 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
 }
 
 /** The window without a space, as when the account cannot be read: a place it does not keep. */
-function NoTasks({ children }: { children: ReactNode }) {
+function NoSpace({ children }: { children: ReactNode }) {
   const [view, setView] = useState(firstView)
   const navigation = useNavigation(view, (change) => setView({ ...view, ...change }))
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
@@ -104,8 +108,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
         space: {
           ...space,
           selectedId: selected?.id ?? null,
-          select: (occurrence) => move({ occurrence }),
-          retry: () => space.reopen(restore),
+          select(occurrence) {
+            if (occurrence !== view.occurrence) move({ occurrence })
+          },
+          retry(keepList) {
+            if (keepList) move({ list: view.list })
+            space.reopen.mutate(restore)
+          },
         },
       }}
     >

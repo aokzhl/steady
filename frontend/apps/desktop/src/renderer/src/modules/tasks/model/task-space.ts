@@ -5,7 +5,7 @@ import {
   reopenTasks,
   setTaskCompleted,
   setTaskPlannedTime,
-  watchNoTasks,
+  watchTasksEmpty,
   watchTaskCounts,
   watchTaskList,
   type TaskList,
@@ -66,7 +66,6 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   const [empty, setEmpty] = useState<boolean | null>(null)
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
-  const [reopening, setReopening] = useState(false)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
   const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
   const times = useListedChange((id, minutes: number | null) =>
@@ -79,7 +78,6 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     if (list === null) return
     return watchTaskList(scope, list, today, (next) => {
       setFailed(next === null)
-      setReopening(false)
       if (!next) return
       setListed({ key, items: next })
       markListed()
@@ -88,10 +86,22 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   }, [scope, list, today, key, opening, markListed, timeListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
-  useEffect(() => watchNoTasks(scope, (next) => setEmpty(next ?? false)), [scope, opening])
+  useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
     mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  // Opens the space anew after it could not be read, then `restore` and the watches with it: also
+  // after a refusal, which they report. The failure shows until the list answers.
+  const reopen = useMutation({
+    mutationFn: async (restore: () => Promise<void>) => {
+      await reopenTasks(scope).catch(() => {})
+      await restore()
+    },
+    onSettled: () => setOpening((openings) => openings + 1),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -126,23 +136,11 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       return false
     }
   }
-  /**
-   * Opens the space anew after it could not be read, then `restore` and the watches with it. The
-   * failure shows until the list answers.
-   */
-  async function reopen(restore: () => Promise<void>) {
-    setReopening(true)
-    // A space that is no longer current refuses, and the watches report it.
-    await reopenTasks(scope).catch(() => {})
-    await restore()
-    setOpening((openings) => openings + 1)
-  }
   return {
     items: shown,
     failed,
     empty,
     reopen,
-    reopening,
     counts,
     create,
     complete,

@@ -24,7 +24,7 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
-export const watchNoTasksChannel = 'tasks:watchEmpty'
+export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
@@ -63,7 +63,7 @@ export interface DesktopApi {
     listener: (counts: TaskListCounts | null) => void,
   ): () => void
   /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
-  watchNoTasks(scope: string, listener: (empty: boolean | null) => void): () => void
+  watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after
    * it could not be read.

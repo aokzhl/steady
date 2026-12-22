@@ -1,7 +1,6 @@
 import { column, Schema, Table } from '@powersync/common'
 
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
-import { viewStateTable } from './view-state.ts'
 
 const columnOf = (kind: ColumnKind) => (kind === 'text' ? column.text : column.integer)
 
@@ -26,6 +25,20 @@ function syncedTable({ columns, groups, indexes }: SyncedTableSpec, local = fals
     },
   )
 }
+
+/**
+ * The place the user left the space at, in the file of the guest and of each account: one local
+ * row, never sent. See `view-state.ts`.
+ */
+const viewStateTable = new Table(
+  {
+    module: column.text,
+    list: column.text,
+    occurrence: column.text,
+    sidebar_hidden: column.integer,
+  },
+  { localOnly: true },
+)
 
 export const taskSchema = new Schema({
   ...Object.fromEntries(
