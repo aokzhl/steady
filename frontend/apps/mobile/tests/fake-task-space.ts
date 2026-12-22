@@ -1,4 +1,4 @@
-import type { FirstLoad, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
 import { listCounts, listItems } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 
@@ -18,6 +18,8 @@ export const device = {
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
   places: new Map<string, TaskList>(),
+  /** The draft of «Новая задача» of each file. */
+  drafts: new Map<string, TaskDraft>(),
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -31,6 +33,7 @@ export const device = {
     device.spaces = []
     device.firstLoad = 'loaded'
     device.places = new Map()
+    device.drafts = new Map()
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -77,20 +80,26 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
   }
   const update = (id: string, patch: Partial<TaskOccurrence>) =>
     write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+  const newTask = (
+    title: string,
+    day: string | null,
+    { priority = null, plannedTime = null }: Partial<TaskDraft> = {},
+  ): TaskOccurrence => ({
+    id: `${file}#${tasks().length + 1}`,
+    taskId: `${file}#task-${tasks().length + 1}`,
+    title: title.trim(),
+    priority,
+    completed: false,
+    delivery: created,
+    scheduledOn: day,
+    plannedTime,
+    completedAt: null,
+  })
   const updateTask = (taskId: string, patch: Partial<TaskOccurrence>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? { ...task, ...patch } : task)))
   return {
     async createTask({ title, day }) {
-      const task: TaskOccurrence = {
-        id: `${file}#${tasks().length + 1}`,
-        taskId: `${file}#task-${tasks().length + 1}`,
-        title: title.trim(),
-        completed: false,
-        delivery: created,
-        scheduledOn: day,
-        plannedTime: null,
-        completedAt: null,
-      }
+      const task = newTask(title, day)
       await write((all) => [...all, task])
       return task
     },
@@ -139,6 +148,26 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (list) device.places.set(file, list)
+    },
+    async readDraft() {
+      assertOpened()
+      return device.drafts.get(file) ?? null
+    },
+    async saveDraft(draft) {
+      await write((all) => all)
+      device.drafts.set(file, draft)
+    },
+    async deleteDraft() {
+      await write((all) => all)
+      device.drafts.delete(file)
+    },
+    async createTaskFromDraft() {
+      const draft = device.drafts.get(file)
+      if (!draft) throw new Error('Черновика нет.')
+      const task = newTask(draft.title, draft.day, draft)
+      await write((all) => [...all, task])
+      device.drafts.delete(file)
+      return task
     },
     unsentChanges: async () => 0,
     async close() {

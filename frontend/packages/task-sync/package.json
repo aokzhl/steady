@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./delivery-note": "./model/delivery-note.ts",
+    "./task-draft": "./model/task-draft.ts",
     "./task-list": "./model/task-lists.ts",
     "./task-priority": "./model/task-priority.ts",
     "./task-row": "./model/task-row.ts",

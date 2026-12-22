@@ -1,19 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { PowerSyncDatabase } from '@powersync/node'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
-import {
-  guestTaskSchema,
-  openAccountTasks,
-  openGuestTasks,
-  taskSchema,
-  type TaskDetails,
-  type TaskPriority,
-  type TaskSpace,
-} from '@steady/task-sync'
+import type { TaskDetails, TaskPriority, TaskSpace } from '@steady/task-sync'
 import {
   priorityFlagLabel,
   priorityLabel,
@@ -21,50 +9,10 @@ import {
   taskPriorities,
 } from './model/task-priority.ts'
 import { titleProblem } from './model/task-title.ts'
+import { accountA, testSpaces } from './tooling/test-spaces.ts'
 
-const account = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const today = '2026-12-10'
-let dir: string
-const opened: TaskSpace[] = []
-
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'steady-task-fields-'))
-})
-
-afterEach(async () => {
-  await closeAll()
-  await rm(dir, { recursive: true, force: true })
-})
-
-/** Opens the space of the guest or of an account without a device session. */
-function open(owner: string) {
-  const database = new PowerSyncDatabase({
-    schema: owner === 'guest' ? guestTaskSchema : taskSchema,
-    database: {
-      dbFilename: owner + '.sqlite',
-      dbLocation: dir,
-      implementation: { type: 'node:sqlite' },
-    },
-  })
-  const tasks =
-    owner === 'guest'
-      ? openGuestTasks({ database, newId: randomUUID })
-      : openAccountTasks({
-          database,
-          owner,
-          endpoint: 'https://steady.test/sync',
-          issueSyncToken: async () => null,
-          authorized: async () => null,
-          applyTaskChanges: async () => null,
-          newId: randomUUID,
-        })
-  opened.push(tasks)
-  return tasks
-}
-
-async function closeAll() {
-  await Promise.all(opened.splice(0).map((tasks) => tasks.close()))
-}
+const { open, closeAll } = testSpaces()
 
 /** The details of an occurrence once they satisfy `expected`. */
 function detailsWhen(
@@ -99,7 +47,7 @@ function listed(tasks: TaskSpace) {
   })
 }
 
-describe.each(['guest', account])('the title and the priority of %s', (owner) => {
+describe.each(['guest', accountA])('the title and the priority of %s', (owner) => {
   test('are changed and kept after reopening the file, the rest of the task stays', async () => {
     const tasks = open(owner)
     const task = await tasks.createTask({

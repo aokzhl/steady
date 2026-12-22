@@ -16,6 +16,7 @@ export type {
 export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'
 export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
 export type { TaskSpace } from './service/task-space.ts'
+export type { TaskDraft } from './model/task-draft.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { ViewModule, ViewState } from './model/view-state.ts'

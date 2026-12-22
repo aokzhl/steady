@@ -606,6 +606,29 @@ try {
   await listed(phoneA, 'inbox', has)
   assert.equal(has(await listed(phoneA, 'completed', () => true)), false)
 
+  // The draft of the Mac stays in its file; the task created from it reaches the iPhone whole.
+  await macA.saveDraft({
+    title: 'Из черновика Mac',
+    priority: 'low',
+    note: null,
+    day,
+    plannedTime: 615,
+  })
+  assert.equal(await macA.unsentChanges(), 0)
+  assert.equal(await phoneA.readDraft(), null)
+  const drafted = await macA.createTaskFromDraft()
+  assert.equal(await macA.readDraft(), null)
+  await phoneA.until((list) =>
+    list.some(
+      (task) =>
+        task.id === drafted.id &&
+        task.title === 'Из черновика Mac' &&
+        task.priority === 'low' &&
+        task.plannedTime === 615 &&
+        task.delivery.state === 'confirmed',
+    ),
+  )
+
   // A client with the schema of the previous version lists a task for today that the new Mac
   // creates, and its mark of that task reaches the Mac.
   const legacyDevice = device('legacy', stand, dir)
@@ -656,7 +679,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
   )
 } finally {
   link?.stop()

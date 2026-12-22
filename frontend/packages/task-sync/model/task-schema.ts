@@ -41,6 +41,18 @@ const viewStateTable = new Table(
   { localOnly: true },
 )
 
+/** The draft of «Новая задача», one local row, never sent. See `task-draft.ts`. */
+const taskDraftTable = new Table(
+  {
+    title: column.text,
+    priority: column.text,
+    note: column.text,
+    scheduled_on: column.text,
+    planned_time: column.integer,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -76,6 +88,7 @@ export const taskSchema = new Schema({
     { localOnly: true, indexes: { row: ['row_id'] } },
   ),
   view_state: viewStateTable,
+  task_draft: taskDraftTable,
 })
 
 /**
@@ -88,6 +101,7 @@ export const guestTaskSchema = new Schema({
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec, true)]),
   ),
   view_state: viewStateTable,
+  task_draft: taskDraftTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */

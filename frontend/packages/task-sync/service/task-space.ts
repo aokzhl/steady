@@ -12,6 +12,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
 } from '../model/task-lists.ts'
+import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
@@ -20,8 +21,8 @@ import { readView, storedView, type StoredView, type ViewState } from '../model/
 
 export type Values = Record<string, StoredValue>
 
-/** The tables a space writes: the synced ones and the local place of the user. */
-type WrittenTable = SyncedTableName | 'view_state'
+/** The tables a space writes: the synced ones, the local place of the user and their draft. */
+type WrittenTable = SyncedTableName | 'view_state' | 'task_draft'
 
 /** Inserts a row of `table` with `values` as its columns. */
 export async function insertRow(tx: Transaction, table: WrittenTable, values: Values) {
@@ -167,6 +168,22 @@ export type TaskSpace = {
   readViewState(): Promise<ViewState>
   /** Keeps the named parts of the place the user is at, on this device only. */
   saveViewState(change: Partial<ViewState>): Promise<void>
+  /** The unfinished «Новая задача» of this space, null without one. */
+  readDraft(): Promise<TaskDraft | null>
+  /**
+   * Keeps the whole draft on this device, in place of the previous one. Its title is kept as
+   * typed, valid or not. A client does not save a form that is still untouched (`sameDraft` with
+   * its `newDraft`).
+   */
+  saveDraft(draft: TaskDraft): Promise<void>
+  /** Removes the draft; without one it does nothing. */
+  deleteDraft(): Promise<void>
+  /**
+   * Creates the task of the saved draft and removes the draft in one local transaction, so a
+   * failure keeps the draft and creates nothing. Without a saved draft it fails: a repeated
+   * command creates no second task.
+   */
+  createTaskFromDraft(): Promise<TaskOccurrence>
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
   unsentChanges(): Promise<number>
   /** Ends the commands and watches and closes the file, which keeps everything written. */
@@ -194,12 +211,21 @@ const listParams = ({ from, to, openBefore, open, completed }: ListDays) => [
 ]
 /** The only row of `view_state`. */
 const viewRow = 'view'
+/** The only row of `task_draft`. */
+const draftRow = 'draft'
 /** The rules of the lists order the occurrences after they are read, see `listItems`. */
 const byDay = 'i.scheduled_on, i.id'
 
 function assertDay(day: string) {
   if (!calendarDay.test(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
 }
+
+function assertPlannedTime(minutes: number | null) {
+  if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes < 1440))
+    throw new Error('Время задачи должно быть от 00:00 до 23:59.')
+}
+
+const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
 /**
  * The commands and the watches of a task space, written once for the guest and the account.
@@ -239,35 +265,11 @@ export function openTaskSpace<Row extends ListedRow>({
     async createTask({ title, day }) {
       assertOpen()
       const name = validTitle(title)
-      if (day !== null && !calendarDay.test(day))
-        throw new Error('Дата задачи должна быть в формате ГГГГ-ММ-ДД.')
-      const task = { id: newId(), taskId: newId(), title: name }
-      const createdAt = now().toISOString()
+      if (day !== null) assertDay(day)
       await opening
-      await database.writeTransaction(async (tx) => {
-        await writer.insert(tx, 'tasks', {
-          id: task.taskId,
-          owner_id: owner,
-          title: name,
-          created_at: createdAt,
-        })
-        await writer.insert(tx, 'task_occurrences', {
-          id: task.id,
-          task_id: task.taskId,
-          owner_id: owner,
-          scheduled_on: day,
-          completed: 0,
-        })
-      })
-      return {
-        ...task,
-        completed: false,
-        delivery: listing.created,
-        priority: null,
-        scheduledOn: day,
-        plannedTime: null,
-        completedAt: null,
-      }
+      return database.writeTransaction((tx) =>
+        addTask(tx, { title: name, day, priority: null, plannedTime: null }),
+      )
     },
     async setCompleted(occurrence, completed) {
       assertOpen()
@@ -290,8 +292,7 @@ export function openTaskSpace<Row extends ListedRow>({
     },
     async setPlannedTime(occurrence, minutes) {
       assertOpen()
-      if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes < 1440))
-        throw new Error('Время задачи должно быть от 00:00 до 23:59.')
+      assertPlannedTime(minutes)
       await opening
       await database.writeTransaction(async (tx) => {
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
@@ -299,8 +300,7 @@ export function openTaskSpace<Row extends ListedRow>({
           [occurrence],
         )
         // A time of day means nothing without a day.
-        if (row && row.scheduled_on === null && minutes !== null)
-          throw new Error('Время можно задать только задаче с датой.')
+        if (row && row.scheduled_on === null && minutes !== null) throw new Error(timeWithoutDay)
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -416,12 +416,84 @@ export function openTaskSpace<Row extends ListedRow>({
       const values = storedView(change)
       if (Object.keys(values).length === 0) return
       await opening
-      await database.writeTransaction(async (tx) => {
-        const kept = await tx.getOptional('SELECT id FROM view_state WHERE id = ?', [viewRow])
-        if (kept) await updateRow(tx, 'view_state', viewRow, values)
-        else await insertRow(tx, 'view_state', { id: viewRow, ...values })
+      await database.writeTransaction((tx) => writeOnly(tx, 'view_state', viewRow, values))
+    },
+    async readDraft() {
+      assertOpen()
+      await opening
+      const row = await storedDraftOf(database)
+      return row && readDraft(row)
+    },
+    async saveDraft(draft) {
+      assertOpen()
+      assertPriority(draft.priority)
+      if (draft.day !== null) assertDay(draft.day)
+      assertPlannedTime(draft.plannedTime)
+      if (draft.day === null && draft.plannedTime !== null) throw new Error(timeWithoutDay)
+      await opening
+      await database.writeTransaction((tx) =>
+        writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)),
+      )
+    },
+    async deleteDraft() {
+      assertOpen()
+      await opening
+      await database.execute('DELETE FROM task_draft WHERE id = ?', [draftRow])
+    },
+    async createTaskFromDraft() {
+      assertOpen()
+      await opening
+      return database.writeTransaction(async (tx) => {
+        const row = await storedDraftOf(tx)
+        if (!row) throw new Error('Черновика нет.')
+        const draft = readDraft(row)
+        const created = await addTask(tx, { ...draft, title: validTitle(draft.title) })
+        await tx.execute('DELETE FROM task_draft WHERE id = ?', [draftRow])
+        return created
       })
     },
+  }
+
+  /** Writes a new task with its occurrence in the transaction of a command. */
+  async function addTask(
+    tx: Transaction,
+    { title, day, priority, plannedTime }: Omit<TaskDraft, 'note'>,
+  ): Promise<TaskOccurrence> {
+    const task = { id: newId(), taskId: newId(), title }
+    await writer.insert(tx, 'tasks', {
+      id: task.taskId,
+      owner_id: owner,
+      title,
+      ...(priority !== null ? { priority } : {}),
+      created_at: now().toISOString(),
+    })
+    await writer.insert(tx, 'task_occurrences', {
+      id: task.id,
+      task_id: task.taskId,
+      owner_id: owner,
+      scheduled_on: day,
+      ...(plannedTime !== null ? { planned_time: plannedTime } : {}),
+      completed: 0,
+    })
+    return {
+      ...task,
+      completed: false,
+      delivery: listing.created,
+      priority,
+      scheduledOn: day,
+      plannedTime,
+      completedAt: null,
+    }
+  }
+
+  const storedDraftOf = (from: Pick<Transaction, 'getOptional'>) =>
+    from.getOptional<StoredDraft>('SELECT * FROM task_draft WHERE id = ?', [draftRow])
+
+  /** Writes `values` into the only row `id` of a local table, which its first write creates. */
+  async function writeOnly(tx: Transaction, table: WrittenTable, id: string, values: Values) {
+    const kept = await tx.getOptional(`SELECT id FROM ${table} WHERE id = ?`, [id])
+    if (kept) await updateRow(tx, table, id, values)
+    else await insertRow(tx, table, { id, ...values })
   }
 
   /** Changes one group of a task; over one Focus did not accept, its local side. */
