@@ -6,7 +6,7 @@ Repository paths in this file are relative to the Git root. For work that spans 
 
 Checks run while the user works in other apps. Never bring an app to the front: start Docker Desktop with `open -g -a Docker`, leave the iOS simulator headless (`xcrun simctl boot`, no `open -a Simulator`) and launch the packaged Steady.app through the stand tooling, which keeps it in the background.
 
-Verify a ticket with the fastest checks that cover it: unit and component tests, plus `mise run sync:smoke` when sync behaviour changes. Run the iOS simulator or packaged Steady.app checks only when a change touches what those tests cannot see (navigation, keyboard, native modules, layout), and then only the relevant flows. A full `mise run desktop:sync-smoke` run is for acceptance.
+Verify a ticket with the fastest checks that cover it: unit and component tests, plus `mise run sync:smoke` when sync behaviour changes. Run the iOS simulator or packaged Steady.app checks only when a change touches what those tests cannot see (navigation, keyboard, native modules, layout), and then only the relevant flows. For mobile, use `mise run mobile:smoke [ios|android] [dark] [flow...]`: it prepares its own device, dev build and Metro, so do not set them up by hand or touch devices it did not create (README, «Проверка на симуляторе и эмуляторе»). A full `mise run desktop:sync-smoke` run is for acceptance.
 
 Tests do not show whether a screen matches the design. Before handing over a change to what a screen looks like, screenshot the result in the light and dark theme and compare it with the references in the ticket's `## Дизайн` section; see `docs/agents/issue-tracker.md`.
 

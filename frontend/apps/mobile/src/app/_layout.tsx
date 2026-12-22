@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { useEffect } from 'react'
-import { StatusBar } from 'react-native'
+import { LogBox, StatusBar } from 'react-native'
 
 import { useSessionLifecycle } from '@/modules/account'
 import { followWorkspaceTasks } from '@/modules/tasks'
 import { useColors, useColorTheme } from '@/shared/ui/theme'
 
 const queryClient = new QueryClient()
+
+// `mise run mobile:smoke` checks a dev build, where LogBox notices would cover the screen.
+if (process.env.EXPO_PUBLIC_STEADY_SMOKE) LogBox.ignoreAllLogs()
 
 export function AppLayout() {
   useSessionLifecycle()

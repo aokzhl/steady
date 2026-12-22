@@ -1,0 +1,144 @@
+// An Android emulator of this command's own, without a window.
+import { spawn } from 'node:child_process'
+import { mkdirSync, openSync, readdirSync } from 'node:fs'
+import { connect } from 'node:net'
+import { join } from 'node:path'
+
+import { appId, cache, run, say, succeeds, tryLock, until } from './host.mjs'
+
+const sdk = (...path) => join(process.env.ANDROID_HOME, ...path)
+const adb = (args, options) =>
+  run(sdk('platform-tools/adb'), args, { timeout: 300_000, ...options })
+
+/** The newest installed plain Android image. */
+function systemImage() {
+  const abi = process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'
+  const image = readdirSync(sdk('system-images'))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .flatMap((api) => readdirSync(sdk('system-images', api)).map((tag) => [api, tag]))
+    .filter(([, tag]) => tag === 'default')
+    .at(-1)
+  if (!image) throw new Error('В Android SDK нет образа эмулятора с тегом default.')
+  return ['system-images', ...image, abi].join(';')
+}
+
+function occupied(port) {
+  return new Promise((done) => {
+    const socket = connect(port, '127.0.0.1')
+    socket.on('connect', () => done(true) || socket.destroy())
+    socket.on('error', () => done(false))
+  })
+}
+
+/** Boots the first emulator that no other run uses. */
+export async function startAndroid({ build }) {
+  let slot = 0
+  let release
+  let port
+  let name
+  let id
+  let running = false
+  for (;;) {
+    slot++
+    release = tryLock(`android-${slot}`)
+    if (!release) continue
+    // The usual 5554 and 5556 stay free for emulators started by hand.
+    port = 5558 + slot * 2
+    id = `emulator-${port}`
+    name = `Steady_smoke_${slot}`
+    if (!(await occupied(port))) break
+    // A run that was killed leaves its emulator behind; any other one is not ours.
+    const avd = await adb(['-s', id, 'emu', 'avd', 'name']).catch(() => '')
+    if (avd.startsWith(name)) {
+      await shutdown()
+      break
+    }
+    release()
+  }
+
+  async function shutdown() {
+    await adb(['-s', id, 'emu', 'kill']).catch(() => {})
+    await until(async () => !(await occupied(port)), {
+      timeout: 60_000,
+      failure: `Эмулятор ${name} не остановился.`,
+    })
+  }
+  const device = (args, options) => adb(['-s', id, ...args], options)
+  const shell = (command, options) => device(['shell', command], options)
+
+  async function start() {
+    if (!(await run(sdk('emulator/emulator'), ['-list-avds'])).split('\n').includes(name)) {
+      const image = systemImage()
+      say(`android: создаю эмулятор ${name}, ${image}`)
+      await run(
+        sdk('cmdline-tools/latest/bin/avdmanager'),
+        ['create', 'avd', '-n', name, '-k', image, '-d', 'pixel_7'],
+        { input: 'no\n' },
+      )
+    }
+    mkdirSync(cache, { recursive: true })
+    const log = join(cache, name + '.log')
+    const file = openSync(log, 'w')
+    const emulator = spawn(
+      sdk('emulator/emulator'),
+      [
+        ...['-avd', name, '-port', String(port)],
+        ...['-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'],
+      ],
+      { detached: true, stdio: ['ignore', file, file] },
+    )
+    emulator.unref()
+    return () => {
+      if (emulator.exitCode !== null) throw new Error('Эмулятор не запустился. Лог: ' + log)
+    }
+  }
+
+  return {
+    platform: 'android',
+    id,
+    async boot() {
+      const check = await start()
+      running = true
+      await until(
+        async () => {
+          check()
+          const booted = await shell('getprop sys.boot_completed').catch(() => '')
+          return booted.trim() === '1'
+        },
+        { timeout: 300_000, failure: `Эмулятор ${name} не загрузился за 5 минут.` },
+      )
+      // «System UI isn't responding» of a slow boot would cover the app.
+      await shell('settings put global hide_error_dialogs 1')
+      await device(['install', '-r', build])
+      say(`android: эмулятор ${name} запущен`)
+    },
+    async reset({ theme, metro }) {
+      await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
+      await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
+      await shell(`pm clear ${appId}`)
+      // The dev client asks for it on its first launch.
+      await shell(`pm grant ${appId} android.permission.ACCESS_LOCAL_NETWORK`)
+      // The floating button of the dev menu covers the app.
+      const preferences = 'shared_prefs/expo.modules.devmenu.sharedpreferences.xml'
+      await shell(
+        `run-as ${appId} sh -c 'mkdir -p shared_prefs && chmod 771 shared_prefs && cat > ${preferences}'`,
+        { input: '<map><boolean name="showFab" value="false" /></map>\n' },
+      )
+    },
+    async open(url) {
+      const link = `exp+steady-mobile://?__expo_url=${encodeURIComponent(url)}`
+      await shell(`am start -W -a android.intent.action.VIEW -d '${link}' ${appId}`)
+    },
+    /** Whether the dev client remembers Metro, so a relaunch by a flow returns to it. */
+    connected() {
+      const file = 'shared_prefs/expo.modules.devlauncher.recentyopenedapps.xml'
+      return succeeds(sdk('platform-tools/adb'), [
+        ...['-s', id, 'shell', `run-as ${appId} grep -q http ${file}`],
+      ])
+    },
+    async stop() {
+      if (running) await shutdown()
+      release()
+    },
+  }
+}
