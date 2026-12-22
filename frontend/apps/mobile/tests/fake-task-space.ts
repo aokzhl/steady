@@ -110,6 +110,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       return task
     },
     undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
+    discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),

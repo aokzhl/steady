@@ -5,6 +5,7 @@ import type { TaskDelivery } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
 import {
   insertRow,
+  notRefused,
   openTaskSpace,
   updateRow,
   type ChangeWriter,
@@ -109,6 +110,10 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
   })
   return {
     ...core.space,
+    async discardRefused() {
+      core.assertOpen()
+      throw new Error(notRefused)
+    },
     async unsentChanges() {
       core.assertOpen()
       return 0

@@ -8,6 +8,7 @@ import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
+  notRefused,
   openTaskSpace,
   updateRow,
   type ChangeWriter,
@@ -86,6 +87,31 @@ async function removeRow(
     JSON.stringify(metadata),
     rowId,
   ])
+}
+
+/**
+ * Forgets a task whose creation Focus refused, with its occurrences. Until the next checkpoint the
+ * rows are still in the synced tables: they go from under the views, so nothing is queued.
+ */
+async function discardRefused(tx: Transaction, task: string) {
+  const refused = await tx.getOptional(
+    `SELECT id FROM unaccepted_changes
+     WHERE row_table = 'tasks' AND row_id = ? AND field_group IS NULL`,
+    [task],
+  )
+  if (!refused) throw new Error(notRefused)
+  const occurrences = await tx.getAll<{ id: string }>(
+    `SELECT id FROM task_occurrences WHERE task_id = ?
+     UNION SELECT row_id FROM unaccepted_changes WHERE row_table = 'task_occurrences'
+       AND field_group IS NULL AND json_extract(local_values, '$.task_id') = ?`,
+    [task, task],
+  )
+  for (const id of [task, ...occurrences.map((occurrence) => occurrence.id)]) {
+    await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
+    await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
+    await tx.execute('DELETE FROM ps_data__task_occurrences WHERE id = ?', [id])
+    await tx.execute('DELETE FROM ps_data__tasks WHERE id = ?', [id])
+  }
 }
 
 /** Pause before the next attempt after `failures` failed ones in a row: 1 s, doubling to 1 min. */
@@ -239,6 +265,11 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
 
   return {
     ...core.space,
+    async discardRefused(task) {
+      assertOpen()
+      await upgraded
+      await database.writeTransaction((tx) => discardRefused(tx, task))
+    },
     async unsentChanges() {
       assertOpen()
       return (await database.getUploadQueueStats()).count
