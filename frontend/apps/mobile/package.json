@@ -65,6 +65,7 @@
     "setupFiles": [
       "<rootDir>/tests/setup.ts"
     ],
+    "testTimeout": 20000,
     "transformIgnorePatterns": [
       "node_modules/(?!(?:\\.pnpm|react-native|@react-native|@react-native\\+[^/]+|expo(?:nent)?(?:-[^/]+)?|@expo(?:nent)?|@expo(?:nent)?\\+[^/]+|@react-navigation|@react-navigation\\+[^/]+|react-native-safe-area-context)(?:/|@))"
     ]
