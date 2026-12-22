@@ -206,6 +206,8 @@ function OpenDetails({
       title="Детали задачи"
       onClose={() => void close()}
       onBack={() => void close()}
+      notice={space.notice}
+      testID="task-details"
       footer={
         <>
           <ToolMenu title={task.title} variant="details" />

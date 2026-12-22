@@ -385,6 +385,21 @@ test('the guest and an account never see each other’s tasks, and the account k
   expect(screen.queryByText('Задача гостя')).toBeNull()
 })
 
+test('an account undoes only what it added itself: the notice of the guest is gone', async () => {
+  await renderToday()
+  await createTask('Задача гостя')
+  expect(screen.getByRole('button', { name: 'Отменить' })).toBeVisible()
+  await signIn()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
+
+  await createTask('Задача A')
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Отменить' })))
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  expect(device.files.get(accountFile)).toEqual([])
+  expect(device.files.get('guest')).toEqual([expect.objectContaining({ title: 'Задача гостя' })])
+})
+
 test('tasks from Focus arrive in the open list with how far each change got', async () => {
   await renderToday()
   await signIn()
