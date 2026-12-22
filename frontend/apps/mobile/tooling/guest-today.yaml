@@ -11,9 +11,9 @@ appId: app.steady.mobile
           clearState: true
 - launchApp
 - extendedWaitUntil:
-    visible: На сегодня задач нет
+    visible: Задач пока нет
     timeout: 30000
-- assertVisible: Добавьте задачу кнопкой ＋
+- assertVisible: Добавьте первую задачу кнопкой ＋
 
 # ＋ opens the minimal sheet: «Готово» waits for a title and adds the task for today.
 - tapOn:
@@ -26,7 +26,7 @@ appId: app.steady.mobile
 - assertNotVisible:
     id: new-task-title
 - assertVisible: Позвонить в банк
-- assertNotVisible: На сегодня задач нет
+- assertNotVisible: Задач пока нет
 
 # The title opens the details; «Расписание» plans the time and «Выполнить» marks the task.
 - tapOn:

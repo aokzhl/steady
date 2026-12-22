@@ -6,7 +6,7 @@ tags:
 ---
 - runFlow: auth-sign-in.yaml
 - extendedWaitUntil:
-    visible: На сегодня задач нет
+    visible: Задач пока нет
     timeout: 15000
 - tapOn:
     id: new-task

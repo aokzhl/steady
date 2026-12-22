@@ -8,7 +8,7 @@ import type {
 import { quickAddDay } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { tasksFor } from '../service/task-spaces'
+import { reopenTasks, tasksFor } from '../service/task-spaces'
 
 /** A command of the task space: its result arrives through the live list. */
 const command = { retry: false, gcTime: 0, networkMode: 'always' } as const
@@ -40,11 +40,44 @@ function watchSpace(
 }
 
 /**
- * The items of `list` for the local day `today` in the space of `owner`, the guest's or an
- * account's, live from its local file. A failed command keeps what the user entered, so the user
- * can repeat it.
+ * The file of `owner`: whether it holds no task at all, live, and whether it cannot be read.
+ * `reopen` opens it anew, then runs `restore` and starts the watches; they report a file that
+ * still cannot be opened.
  */
-export function useTaskList(owner: string, list: TaskList, today: string) {
+export function useStorage(owner: string) {
+  const [empty, setEmpty] = useState<boolean | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
+  const [opening, setOpening] = useState(0)
+  useEffect(
+    () =>
+      watchSpace(
+        owner,
+        (space, onError) =>
+          space.watchEmpty((next) => {
+            setEmpty(next)
+            setUnreadable(false)
+          }, onError),
+        () => setUnreadable(true),
+      ),
+    [owner, opening],
+  )
+  const reopen = useMutation({
+    mutationFn: async (restore: () => Promise<void>) => {
+      await reopenTasks(owner).catch((error: unknown) => console.error('Steady tasks', error))
+      await restore()
+    },
+    onSettled: () => setOpening((openings) => openings + 1),
+    ...command,
+  })
+  return { empty, unreadable, opening, reopen }
+}
+
+/**
+ * The items of `list` for the local day `today` in the space of `owner`, the guest's or an
+ * account's, live from its local file; each `opening` of the file is watched anew. A failed
+ * command keeps what the user entered, so the user can repeat it.
+ */
+export function useTaskList(owner: string, list: TaskList, today: string, opening: number) {
   // After midnight the items stay those of the day they were read for until the new ones arrive.
   const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -64,7 +97,7 @@ export function useTaskList(owner: string, list: TaskList, today: string) {
           ),
         () => setFailed(true),
       ),
-    [owner, list, today],
+    [owner, list, today, opening],
   )
   const complete = useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>

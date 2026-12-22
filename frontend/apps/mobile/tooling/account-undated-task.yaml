@@ -2,16 +2,26 @@ appId: app.steady.mobile
 tags:
   - account
 # A task added without a day in «Входящие» of an account leaves the phone, and
-# account-undated-task.sql finds it in Focus without a day.
+# account-undated-task.sql finds it in Focus without a day. The guest and the account each return
+# to their own last list.
 ---
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible:
+    text: Завтра
+    below: Steady
+# The first sign-in opens Today of the account, as auth-sign-in.yaml checks at its end.
 - runFlow: auth-sign-in.yaml
 - tapOn:
     id: open-lists
 - tapOn:
     id: list-inbox
-- assertVisible: Здесь пока пусто
+- assertVisible: Задач пока нет
 - tapOn:
     id: new-task
+- assertVisible: Входящие · Без даты
 - inputText: Разобрать фотографии
 - tapOn:
     id: create-task
@@ -21,3 +31,12 @@ tags:
 - extendedWaitUntil:
     notVisible: .*Ожидает отправки.*
     timeout: 15000
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Войти
+    timeout: 15000
+- assertVisible:
+    text: Завтра
+    below: Steady

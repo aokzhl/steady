@@ -12,7 +12,7 @@ import { useState } from 'react'
 import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { useTaskCounts } from '../model/task-list'
-import { useTasks } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
 const openLists = ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const satisfies TaskList[]
@@ -34,8 +34,8 @@ const title = 'Списки и проекты'
  * drawer.
  */
 function ListsDrawer({ onClose }: { onClose: () => void }) {
-  const { owner, today, list: current, showList } = useTasks()
-  const counts = useTaskCounts(owner, today)
+  const { space, today, list: current, showList } = useTasks()
+  const counts = useTaskCounts(space?.owner ?? null, today)
   const item = (list: TaskList, count: number) => (
     <DrawerItem
       key={list}
@@ -60,13 +60,14 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** ☰ of the top bar, which opens «Списки и проекты». */
+/** ☰ of the top bar, which opens «Списки и проекты» once the current list is known. */
 export function ListsButton() {
+  const restored = useRestoredTasks() !== null
   const [open, setOpen] = useState(false)
   return (
     <>
       <BarIcon label={title} icon={Menu} testID="open-lists" onPress={() => setOpen(true)} />
-      {open && <ListsDrawer onClose={() => setOpen(false)} />}
+      {open && restored && <ListsDrawer onClose={() => setOpen(false)} />}
     </>
   )
 }

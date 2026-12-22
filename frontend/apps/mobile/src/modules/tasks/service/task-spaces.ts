@@ -44,6 +44,18 @@ export function tasksFor(owner: TaskOwner) {
   return open(owner)
 }
 
+/**
+ * Opens the space of the owner on screen anew: a file that could not be opened does not recover
+ * by itself.
+ */
+export async function reopenTasks(owner: TaskOwner) {
+  const failed = tasksFor(owner)
+  current = null
+  // The new space opens the file only after the old one has let it go.
+  await failed.close()
+  tasksFor(owner)
+}
+
 /** Changes of the signed-in or lapsed account that Focus has not accepted yet. */
 export function unsentAccountChanges(owner: string) {
   return tasksFor(owner).unsentChanges()

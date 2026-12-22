@@ -3,7 +3,7 @@ appId: app.steady.mobile
 # tasks show it and Today does not; marking moves it to «Выполненные» and unmarking returns it.
 ---
 - extendedWaitUntil:
-    visible: На сегодня задач нет
+    visible: Задач пока нет
     timeout: 30000
 - tapOn:
     id: open-lists

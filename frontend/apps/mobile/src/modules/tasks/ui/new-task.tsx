@@ -8,7 +8,7 @@ import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useCreateTask } from '../model/task-list'
-import { useTasks } from './tasks-provider'
+import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 /**
  * The minimal create sheet of the MVP: a title and «Готово», which adds the task to the day of
@@ -16,11 +16,11 @@ import { useTasks } from './tasks-provider'
  * «Входящие». The full «Новая задача» form comes later (#152). A failed write
  * keeps the title for another «Готово».
  */
-function CreateSheet({ owner, onClose }: { owner: string; onClose: () => void }) {
-  const { list, today, showAdded } = useTasks()
+function CreateSheet({ space, onClose }: { space: Space; onClose: () => void }) {
+  const { list, today } = useTasks()
   const colors = useColors()
   const [title, setTitle] = useState('')
-  const create = useCreateTask(owner, list, today, showAdded)
+  const create = useCreateTask(space.owner, list, today, space.showAdded)
   const ready = title.trim() !== '' && !create.isPending
   function save() {
     // A second «Готово» while the task is being written must not add it twice.
@@ -67,13 +67,17 @@ function CreateSheet({ owner, onClose }: { owner: string; onClose: () => void })
 }
 
 /**
- * «＋» in the bottom right corner of a list, which opens the create sheet; «Выполненные» has none.
+ * «＋» in the bottom right corner of a list, which opens the create sheet. «Выполненные» and a file
+ * that cannot be read have none: a task could not be added there.
  */
 export function NewTask() {
-  const { owner, list } = useTasks()
+  const tasks = useRestoredTasks()
   const colors = useColors()
   const [open, setOpen] = useState(false)
-  if (!hasQuickAdd(list)) return null
+  if (!tasks?.space) return null
+  const { list, space } = tasks
+  // A sheet already open keeps what the user typed.
+  if (!open && (!hasQuickAdd(list) || space.unreadable)) return null
   return (
     <>
       <Pressable
@@ -94,7 +98,7 @@ export function NewTask() {
       >
         <Plus size={25} color={colors['primary-foreground']} />
       </Pressable>
-      {open && owner && <CreateSheet owner={owner} onClose={() => setOpen(false)} />}
+      {open && <CreateSheet space={space} onClose={() => setOpen(false)} />}
     </>
   )
 }

@@ -11,7 +11,7 @@ appId: app.steady.mobile
           clearState: true
 - launchApp
 - extendedWaitUntil:
-    visible: На сегодня задач нет
+    visible: Задач пока нет
     timeout: 30000
 
 # The drawer closes with × and, on Android, with the system back.
@@ -34,7 +34,7 @@ appId: app.steady.mobile
       - back
       - assertNotVisible:
           id: list-today
-      - assertVisible: На сегодня задач нет
+      - assertVisible: Задач пока нет
 
 # Tomorrow: ＋ plans the task for tomorrow, and the list shows it at once.
 - tapOn:
@@ -43,7 +43,7 @@ appId: app.steady.mobile
     id: list-tomorrow
 - assertNotVisible:
     id: list-today
-- assertVisible: На завтра задач нет
+- assertVisible: Задач пока нет
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Завтра

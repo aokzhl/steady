@@ -1,11 +1,13 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
+import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
 import type { TaskDelivery } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
   dimensions,
@@ -237,22 +239,48 @@ export function TaskGroup({
   )
 }
 
+const placeholder = {
+  alignItems: 'center',
+  gap: spacing['space-1'],
+  paddingVertical: spacing['space-6'],
+  paddingHorizontal: spacing['space-4'],
+} as const
+const placeholderText = { fontSize: typography.body.size + 1, textAlign: 'center' } as const
+
 /** A list without tasks: what it lacks and, if ＋ adds to it, how to add one. */
 export function EmptyList({ title, hint }: { title: string; hint: string | null }) {
   const colors = useColors()
-  const line = { color: colors['muted-foreground'], fontSize: typography.body.size + 1 } as const
+  const line = [placeholderText, { color: colors['muted-foreground'] }]
   return (
-    <View
-      style={{
-        alignItems: 'center',
-        gap: spacing['space-1'],
-        paddingVertical: spacing['space-6'],
-        paddingHorizontal: spacing['space-4'],
-      }}
-    >
+    <View style={placeholder}>
       <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
       <Text style={[line, { marginTop: spacing['space-3'] }]}>{title}</Text>
       {hint !== null && <Text style={line}>{hint}</Text>}
+    </View>
+  )
+}
+
+/** Instead of a list whose file could not be opened or read; «Повторить» opens it anew. */
+export function ReadError({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+  const colors = useColors()
+  return (
+    <View style={placeholder}>
+      <CircleAlert size={dimensions['icon-navigation']} color={colors.destructive} />
+      <Text
+        accessibilityRole="alert"
+        style={[placeholderText, { marginVertical: spacing['space-3'], color: colors.destructive }]}
+      >
+        Не удалось открыть задачи
+      </Text>
+      <View>
+        <Action
+          label="Повторить"
+          variant="secondary"
+          testID="retry-tasks"
+          disabled={retrying}
+          onPress={onRetry}
+        />
+      </View>
     </View>
   )
 }
