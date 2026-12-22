@@ -2,6 +2,7 @@ import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
+import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import type { TaskDelivery, TaskPriority } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
@@ -33,6 +34,11 @@ type TaskRowProps = {
   minutes?: number | null
   /** The moment of the mark, which a row of «Выполненные» shows instead of its planned day. */
   completedAt?: string | null
+  /**
+   * A deleted task: when it was deleted and how to bring it back. Its row has «Восстановить» in
+   * place of the checkbox and no ▶.
+   */
+  deleted?: { at: string; restore: () => void } | null
   /** How far the task's change got; a guest task is local and has no note. */
   delivery?: TaskDelivery
   onCompletedChange: (completed: boolean) => void
@@ -52,6 +58,7 @@ export function TaskRow({
   today,
   minutes = null,
   completedAt = null,
+  deleted = null,
   delivery,
   onCompletedChange,
   onOpen,
@@ -59,7 +66,15 @@ export function TaskRow({
   const colors = useColors()
   // exactOptionalPropertyTypes: the guest's task passes no delivery at all.
   const delivered = delivery ? { delivery } : {}
-  const meta = taskRowMeta({ day, today, completed, minutes, completedAt, ...delivered })
+  const meta = taskRowMeta({
+    day,
+    today,
+    completed,
+    minutes,
+    completedAt,
+    deletedAt: deleted?.at ?? null,
+    ...delivered,
+  })
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
   const scheduleColor = meta.overdue ? colors.destructive : colors['muted-foreground']
@@ -119,14 +134,18 @@ export function TaskRow({
         paddingLeft: 3,
       }}
     >
-      <Checkbox
-        // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
-        label={phoneCompletionLabel({ title, completed, ...delivered })}
-        checked={completed}
-        disabled={unaccepted}
-        testID="task-checkbox"
-        onCheckedChange={onCompletedChange}
-      />
+      {deleted ? (
+        <RestoreButton title={title} onPress={deleted.restore} />
+      ) : (
+        <Checkbox
+          // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
+          label={phoneCompletionLabel({ title, completed, ...delivered })}
+          checked={completed}
+          disabled={unaccepted}
+          testID="task-checkbox"
+          onCheckedChange={onCompletedChange}
+        />
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={meta.schedule === null ? title : title + ', ' + meta.schedule}
@@ -145,9 +164,34 @@ export function TaskRow({
       {priority !== null && <PriorityMark priority={priority} />}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && <ToolMenu title={title} variant="row" />}
-      {completed && priority !== null && <View style={{ width: touchTarget }} />}
+      {!completed && !deleted && <ToolMenu title={title} variant="row" />}
+      {completed && !deleted && priority !== null && <View style={{ width: touchTarget }} />}
     </View>
+  )
+}
+
+/** «Восстановить» of a deleted task, as narrow as the mockups draw it; its touch target is larger. */
+function RestoreButton({ title, onPress }: { title: string; onPress: () => void }) {
+  const colors = useColors()
+  const width = 24
+  const slop = (touchTarget - width) / 2
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={'Восстановить: ' + title}
+      testID="restore-task"
+      onPress={onPress}
+      hitSlop={{ left: slop, right: slop }}
+      style={({ pressed }) => ({
+        width,
+        height: touchTarget,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: pressed ? 0.5 : 1,
+      })}
+    >
+      <RotateCcw size={dimensions['icon-small'] - 2} color={colors.foreground} />
+    </Pressable>
   )
 }
 

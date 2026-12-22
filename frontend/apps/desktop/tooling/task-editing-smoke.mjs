@@ -460,6 +460,30 @@ try {
   await expect(row('😀'.repeat(500))).toBeVisible()
   // The guest has nothing to send.
   expect(await page.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
+  // The next title counts from the moment the line clears, before the window renders again: typed
+  // and entered right then, it is added as well.
+  const [third, fourth] = ['Полить цветы', 'Вынести мусор']
+  await line.evaluate(
+    (input, [title, next]) => {
+      const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+      const enter = (text) => {
+        set.call(input, text)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.form.requestSubmit()
+      }
+      return new Promise((resolve) => {
+        input.form.addEventListener('reset', () => queueMicrotask(() => resolve(enter(next))), {
+          once: true,
+        })
+        enter(title)
+      })
+    },
+    [third, fourth],
+  )
+  await expect(row(third)).toBeVisible()
+  await expect(row(fourth)).toBeVisible()
+  await expect(line).toHaveValue('')
+  await expect(alert()).toHaveCount(0)
   console.log(
     'Packaged Steady.app edited the title and the priority of a guest task and created tasks from the draft of «Новая задача».',
   )

@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
-import { Alert } from 'react-native'
+import { Alert, AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
 import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
@@ -30,6 +30,14 @@ jest.mock('@steady/task-sync', () => ({
 }))
 
 const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+/** Who follows the app going to the background and back. */
+const appStateListeners = new Set<(state: AppStateStatus) => void>()
+jest.spyOn(AppState, 'addEventListener').mockImplementation((_, listener) => {
+  appStateListeners.add(listener as (state: AppStateStatus) => void)
+  return {
+    remove: () => appStateListeners.delete(listener as (state: AppStateStatus) => void),
+  } as ReturnType<typeof AppState.addEventListener>
+})
 
 beforeEach(async () => {
   device.reset()
@@ -51,6 +59,8 @@ async function submitTitle() {
 }
 const detailsAreOpen = () => screen.queryByRole('header', { name: 'Детали задачи' }) !== null
 const stored = () => device.files.get('guest')!
+const appBecomes = (state: AppStateStatus) =>
+  act(async () => [...appStateListeners].forEach((listener) => listener(state)))
 /** Answers the system dialog on screen. */
 const answer = (name: string) =>
   act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress!())
@@ -167,6 +177,67 @@ test('what is typed while the previous title is being written is kept too', asyn
   await act(async () => write())
   expect(detailsAreOpen()).toBe(false)
   expect(stored()[0]!.title).toBe('Банк и страховая')
+})
+
+test('the details stay open for what is typed while closing them writes the title', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await typeTitle('Банк и')
+  await press('Назад')
+  await typeTitle('Банк и страховая')
+  await act(async () => write())
+  expect(stored()[0]!.title).toBe('Банк и')
+  expect(detailsAreOpen()).toBe(true)
+  expect(title()).toHaveDisplayValue('Банк и страховая')
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк и страховая')
+  expect(alert).not.toHaveBeenCalled()
+})
+
+test('«Повторить» keeps what was typed while closing the details failed to write', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  device.failWrites = true
+  await typeTitle('Банк и')
+  await press('Назад')
+  await typeTitle('Банк и страховая')
+  await act(async () => write())
+  expect(alert).toHaveBeenCalledTimes(1)
+  device.failWrites = false
+  await answer('Повторить')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк и страховая')
+})
+
+test('a typed title is kept when the app leaves the foreground, where it may be unloaded', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  await typeTitle('Страховая')
+  await appBecomes('active')
+  expect(stored()[0]!.title).toBe('Банк')
+  await appBecomes('inactive')
+  await appBecomes('background')
+  expect(device.renames).toEqual([{ title: 'Страховая', basedOn: 1 }])
+  expect(detailsAreOpen()).toBe(true)
+  await restartApp()
+  expect(screen.getByRole('button', { name: 'Страховая, Сегодня' })).toBeVisible()
+})
+
+test('an invalid title stays typed without a question when the app leaves the foreground', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  await typeTitle(' ')
+  await appBecomes('background')
+  await appBecomes('active')
+  expect(stored()[0]!.title).toBe('Банк')
+  expect(device.renames).toEqual([])
+  expect(title()).toHaveDisplayValue(' ')
+  expect(alert).not.toHaveBeenCalled()
 })
 
 test('the title typed back while another one is being written wins', async () => {

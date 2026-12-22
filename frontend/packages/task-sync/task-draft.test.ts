@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import type { TaskDraft, TaskListItem, TaskSpace } from '@steady/task-sync'
-import { newDraft, sameDraft } from './model/task-draft.ts'
+import { isEmptyDraft, newDraft, sameDraft } from './model/task-draft.ts'
 import { accountA, accountB, testSpaces } from './tooling/test-spaces.ts'
 
 const today = '2026-12-22'
@@ -50,7 +50,7 @@ test('a new form takes its day from the list it is opened in', () => {
     expect(newDraft(list, today)).toEqual({ ...blank, day: null })
 })
 
-test('a form is touched once any of its fields differs', () => {
+test('two forms are the same until any of their fields differs', () => {
   const blank = newDraft('today', today)
   expect(sameDraft(blank, { ...blank })).toBe(true)
   for (const change of [
@@ -61,6 +61,19 @@ test('a form is touched once any of its fields differs', () => {
     { plannedTime: 540 },
   ] satisfies Partial<TaskDraft>[])
     expect(sameDraft(blank, { ...blank, ...change })).toBe(false)
+})
+
+test('a draft without a title, priority, note and time is empty, whatever its day', () => {
+  const blank = newDraft('today', today)
+  for (const change of [{}, { day: null }, { title: ' ' }, { note: '' }])
+    expect(isEmptyDraft({ ...blank, ...change })).toBe(true)
+  for (const change of [
+    { title: 'П' },
+    { priority: 'low' },
+    { note: 'Заметка' },
+    { plannedTime: 0 },
+  ] satisfies Partial<TaskDraft>[])
+    expect(isEmptyDraft({ ...blank, ...change })).toBe(false)
 })
 
 describe.each(['guest', accountA])('the draft of %s', (owner) => {

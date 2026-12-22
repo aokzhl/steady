@@ -92,7 +92,12 @@ export function useTaskList(owner: string, list: TaskList, today: string, openin
       tasksFor(owner).setCompleted(id, completed),
     ...command,
   })
-  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete }
+  /** Brings a deleted task back by its `taskId`. */
+  const restore = useMutation({
+    mutationFn: (taskId: string) => tasksFor(owner).restoreTask(taskId),
+    ...command,
+  })
+  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, restore }
 }
 
 /**

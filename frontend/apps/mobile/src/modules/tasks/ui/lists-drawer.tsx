@@ -17,8 +17,7 @@ import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
 const openLists = ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const satisfies TaskList[]
-// «Удалённые» joins the archive with its rows and details (#207).
-const archiveLists = ['completed'] as const satisfies TaskList[]
+const archiveLists = ['completed', 'deleted'] as const satisfies TaskList[]
 
 const icons: Record<TaskList, LucideIcon> = {
   all: Layers,

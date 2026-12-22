@@ -4,6 +4,7 @@ import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
 import {
   deleteTask,
+  discardRefusedTask,
   restoreTask,
   undoTaskCreation,
   type TaskDetails,
@@ -59,6 +60,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   created: (task: TaskOccurrence) => void
   /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
   remove: Command
+  /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
+  discard: Command
   /** Brings a deleted task back; its details stay open with it. */
   restore: Command
   /** Tells about an edit of the title of the selected task, null once there is none. */
@@ -210,6 +213,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       undo: () => restoreTask(scope, task.taskId),
     })
   })
+  const discard = useCommand((task) => takeAway(task, discardRefusedTask))
   const restore = useCommand(async (task) => {
     selection.hold(task.id)
     await restoreTask(scope, task.taskId)
@@ -272,6 +276,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             showCreated(task)
           },
           remove,
+          discard,
           restore,
           setTitleEdit,
           afterTitle,

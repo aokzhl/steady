@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Plus } from 'lucide-react'
 import {
@@ -11,7 +19,7 @@ import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { isCreateShortcut } from '../model/create-shortcut'
-import { AppNotice } from './app-notice'
+import { AppNotice, NoticeStatus } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
@@ -42,28 +50,38 @@ const regionNames: Record<TaskList, string> = {
 function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   const { list, today } = useTasks()
   const { create } = space
-  const { register, handleSubmit, reset, formState } = draft
+  const { register, handleSubmit, getValues, reset, formState } = draft
   const id = useId()
+  const form = useRef<HTMLFormElement>(null)
+  // The title being added, and whether Enter has come for the next one meanwhile.
+  const adding = useRef<string | null>(null)
+  const addNext = useRef(false)
+  async function add(title: string) {
+    adding.current = title
+    addNext.current = false
+    // The failure shows below the line and keeps the title for a repeat.
+    const task = await create
+      .mutateAsync({ title, day: quickAddDay(list, today) })
+      .catch(() => null)
+    adding.current = null
+    if (!task) return
+    // The next title may be typed already, or before the next render: it stays, and so does its
+    // registered field.
+    if (getValues('title') === title) reset(undefined, { keepFieldsRef: true })
+    if (!form.current) return
+    space.added(task)
+    if (addNext.current) form.current.requestSubmit()
+  }
+  const submit = (event: FormEvent) =>
+    handleSubmit(({ title }) => {
+      // Enter again while the task is being added must not add it twice.
+      if (adding.current === null) void add(title)
+      else addNext.current = title !== adding.current
+    })(event)
   // An empty line says nothing: there is nothing to add.
   const problem = formState.errors.title?.message
   return (
-    <form
-      className="quick-add-form"
-      onSubmit={handleSubmit(({ title }) => {
-        // Enter again while the task is being added must not add it twice.
-        if (create.isPending) return
-        create.mutate(
-          { title, day: quickAddDay(list, today) },
-          {
-            onSuccess: (task) => {
-              // The field stays registered: the next title may be typed before the next render.
-              reset(undefined, { keepFieldsRef: true })
-              space.added(task)
-            },
-          },
-        )
-      })}
-    >
+    <form ref={form} className="quick-add-form" onSubmit={(event) => void submit(event)}>
       <div className="quick-add">
         <Plus aria-hidden />
         <input
@@ -258,6 +276,7 @@ function OpenList({ space }: { space: Space }) {
   )
   return (
     <>
+      <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
         <ListHeading addTask={{ ref: addButton, open: openForm }} />
         <div className="desk-content">
@@ -335,6 +354,13 @@ function OpenList({ space }: { space: Space }) {
             })
           }
           removeFailed={space.remove.failed === selected.id}
+          discard={async () => {
+            if (!(await space.discard.run(selected))) return false
+            details.close()
+            focusList()
+            return true
+          }}
+          discardFailed={space.discard.failed === selected.id}
           restore={() => void space.restore.run(selected)}
           restoreFailed={space.restore.failed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}

@@ -5,6 +5,7 @@ import { isDeleted } from '@steady/task-sync/task-list'
 import type { TaskDetails as Details, TaskListItem, TaskPriority, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { TitleEdit } from '../model/title-edit'
+import { DiscardTask } from './discard-task'
 import { Inspector } from './inspector'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
@@ -44,6 +45,9 @@ type TaskDetailsProps = {
   /** Moves the task to «Удалённые». */
   remove: () => void
   removeFailed: boolean
+  /** Removes a task whose creation Focus refused from this Mac; true once it is gone. */
+  discard: () => Promise<boolean>
+  discardFailed: boolean
   /** Brings the deleted task back; its details stay with it. */
   restore: () => void
   restoreFailed: boolean
@@ -107,6 +111,8 @@ export function TaskDetails({
   setCompleted,
   remove,
   removeFailed,
+  discard,
+  discardFailed,
   restore,
   restoreFailed,
   onEnter,
@@ -150,7 +156,7 @@ export function TaskDetails({
         <TitleField
           title={title}
           revision={titleRevision}
-          readOnly={deleted}
+          deleted={deleted}
           locked={deliveries !== null && awaitsChoice(deliveries.title)}
           note={notes.title}
           save={saveTitle}
@@ -226,18 +232,21 @@ export function TaskDetails({
               </>
             )}
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            type="button"
-            className="ml-auto text-muted-foreground hover:text-destructive"
-            aria-label="Удалить задачу"
-            title="Удалить задачу"
-            disabled={deliveries !== null && awaitsChoice(deliveries.deleted)}
-            onClick={remove}
-          >
-            <Trash2 />
-          </Button>
+          {deliveries !== null && awaitsChoice(deliveries.deleted) ? (
+            <DiscardTask discard={discard} failure={discardFailed ? notDeleted : null} />
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              className="ml-auto text-muted-foreground hover:text-destructive"
+              aria-label="Удалить задачу"
+              title="Удалить задачу"
+              onClick={remove}
+            >
+              <Trash2 />
+            </Button>
+          )}
         </div>
       )}
     </Inspector>

@@ -84,7 +84,6 @@ function useListedChange<T>(
 }
 
 /**
-/**
  * Every field of the occurrence `id`, how far each got on its way to Focus and their revisions,
  * live, for its details. Null until it is known. A new `opening` of the space watches it anew.
  */

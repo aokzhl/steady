@@ -41,6 +41,7 @@ export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
 export const undoTaskCreationChannel = 'tasks:undoCreation'
+export const discardRefusedTaskChannel = 'tasks:discardRefused'
 export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
@@ -116,6 +117,8 @@ export interface DesktopApi {
   createTask(scope: string, input: { title: string; day: string | null }): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>
+  /** Removes a task whose creation the server refused from this Mac, by the id of the task. */
+  discardRefusedTask(scope: string, task: string): Promise<void>
   /** Moves a task to «Удалённые», by the id of the task. */
   deleteTask(scope: string, task: string): Promise<void>
   /** Brings a deleted task back to its lists as it was. */

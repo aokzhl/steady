@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
+import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { followWorkspaceTasks } from '@/modules/tasks'
 import { TasksPage } from '@/pages/tasks-page'
@@ -385,6 +386,21 @@ test('the guest and an account never see each other’s tasks, and the account k
   expect(screen.queryByText('Задача гостя')).toBeNull()
 })
 
+test('an account undoes only what it added itself: the notice of the guest is gone', async () => {
+  await renderToday()
+  await createTask('Задача гостя')
+  expect(screen.getByRole('button', { name: 'Отменить' })).toBeVisible()
+  await signIn()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
+
+  await createTask('Задача A')
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Отменить' })))
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  expect(device.files.get(accountFile)).toEqual([])
+  expect(device.files.get('guest')).toEqual([expect.objectContaining({ title: 'Задача гостя' })])
+})
+
 test('tasks from Focus arrive in the open list with how far each change got', async () => {
   await renderToday()
   await signIn()
@@ -445,6 +461,43 @@ test('the details of an account tell how far a title and a priority got', async 
   expect(screen.getByRole('button', { name: 'Приоритет: Без приоритета' })).toBeDisabled()
 })
 
+test('a task whose creation Focus refused is discarded from this device after a question', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  const answer = (name: string) =>
+    act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress?.())
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  await renderToday()
+  await signIn()
+  await synced([
+    { title: 'Чужая задача', delivery: { state: 'rejected', reason: 'refused' } },
+    { title: 'Своя задача' },
+  ])
+  await press('Чужая задача, Сегодня')
+  await press('Удалить задачу')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Удалить задачу с этого устройства?',
+    'Сервер её не принял, восстановить будет нельзя.',
+  ])
+  expect(alert.mock.lastCall![2]!.map(({ text }) => text)).toEqual(['Отмена', 'Удалить'])
+  await answer('Отмена')
+  expect(screen.getByRole('header', { name: 'Детали задачи' })).toBeVisible()
+
+  device.failWrites = true
+  await press('Удалить задачу')
+  await answer('Удалить')
+  expect(await screen.findByText('Не удалось удалить задачу. Повторите попытку.')).toBeVisible()
+  device.failWrites = false
+  await press('Удалить задачу')
+  await answer('Удалить')
+  // Nothing of it stays, so there is nothing to undo.
+  expect(screen.queryByRole('header', { name: 'Детали задачи' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
+  expect(device.files.get(accountFile)).toEqual([expect.objectContaining({ title: 'Своя задача' })])
+  await showList('deleted')
+  expect(await screen.findByText('Удалённых задач нет')).toBeVisible()
+  alert.mockRestore()
+})
+
 test('the guest and each account have a draft of their own', async () => {
   const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
   async function leaveDraft(title: string) {
@@ -470,6 +523,28 @@ test('the guest and each account have a draft of their own', async () => {
   await act(() => accountStore.signOut())
   await signIn(accountA)
   await expectDraft('Черновик A')
+})
+
+test('a title typed before «Продолжить черновик» does not move to another space', async () => {
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  const typed = () => screen.getByLabelText('Название')
+  await renderToday()
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(typed(), 'Черновик гостя'))
+  await press('Подробнее')
+  await press('Назад')
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(typed(), 'Купить билеты'))
+  await press('Продолжить черновик')
+  await press('Назад')
+
+  await signIn()
+  await press('Новая задача')
+  expect(typed()).toHaveDisplayValue('')
+  await press('Назад')
+  await act(() => accountStore.signOut())
+  await press('Новая задача')
+  expect(typed()).toHaveDisplayValue('')
 })
 
 test('▶ opens the time tools, none of which is available yet', async () => {
