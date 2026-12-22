@@ -16,7 +16,6 @@ jest.mock('expo-router', () => ({
 jest.mock('@/modules/tasks', () => ({
   TodayTasks: () => null,
   NewTask: () => null,
-  localDay: () => '2026-12-21',
 }))
 const mockKeychain = jest.fn<Promise<string | null>, [string]>()
 jest.mock('expo-secure-store', () => ({

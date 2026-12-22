@@ -2,12 +2,11 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
-import { tableSpec } from '../model/task-tables.ts'
+import { changesGroup, tableSpec } from '../model/task-tables.ts'
 import { keptChange, listQuery, toOccurrence, type DayRow } from './delivery.ts'
 import { recordGroupChange, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
-  changesShown,
   insertRow,
   openTaskSpace,
   updateRow,
@@ -42,7 +41,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   )
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error('Сервер не принял изменение этой задачи.')
-  if (!changesShown(change, { ...row, ...local })) return
+  if (!changesGroup(group, { ...row, ...local }, values)) return
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }

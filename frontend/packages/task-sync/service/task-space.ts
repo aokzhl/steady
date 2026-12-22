@@ -12,7 +12,7 @@ import {
   type TaskListItem,
 } from '../model/task-lists.ts'
 import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
-import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
+import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 
 export type Values = Record<string, StoredValue>
 
@@ -37,14 +37,6 @@ export async function updateRow(
     `UPDATE ${table} SET ${columns.map((column) => column + ' = ?').join(', ')} WHERE id = ?`,
     [...columns.map((column) => values[column] ?? null), rowId],
   )
-}
-
-/** Whether `values` change what the group `change.group` of a row showing `shown` shows. */
-export function changesShown(change: GroupChange, shown: Values) {
-  const group = tableSpec(change.table).groups[change.group]!
-  return (group.compare ?? group.columns)
-    .filter((column) => column in change.values)
-    .some((column) => (shown[column] ?? null) !== (change.values[column] ?? null))
 }
 
 /** A change of one group of fields of a row (ADR-0012). */

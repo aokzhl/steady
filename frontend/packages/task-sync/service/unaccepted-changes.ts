@@ -2,8 +2,8 @@ import { UpdateType, type CrudEntry, type Transaction } from '@powersync/common'
 
 import type { RefusalReason } from '../model/task-schema.ts'
 import {
+  changesGroup,
   groupsOf,
-  sameGroupValues,
   tableSpec,
   toStored,
   type StoredValue,
@@ -149,7 +149,7 @@ export function stillUnaccepted(change: Unaccepted, synced: Values | null): Valu
     synced && typeof revision === 'number' && revision >= (change.confirmed_revision ?? 0)
       ? synced
       : (JSON.parse(change.confirmed_values ?? '{}') as Values)
-  return sameGroupValues(group, local, confirmed) ? null : local
+  return changesGroup(group, confirmed, local) ? local : null
 }
 
 /**

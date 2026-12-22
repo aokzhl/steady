@@ -1,7 +1,7 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
+import { changesGroup, tableSpec } from '../model/task-tables.ts'
 import {
-  changesShown,
   insertRow,
   openTaskSpace,
   updateRow,
@@ -26,7 +26,8 @@ const guestWriter: ChangeWriter = {
     const { table, rowId, values } = change
     const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
     if (!row) throw new Error('Задача не найдена.')
-    if (changesShown(change, row)) await updateRow(tx, table, rowId, values)
+    const group = tableSpec(table).groups[change.group]!
+    if (changesGroup(group, row, values)) await updateRow(tx, table, rowId, values)
   },
 }
 
