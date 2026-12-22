@@ -174,7 +174,7 @@ function OpenDetails({
   const field = useRef<TextInputInstance>(null)
   /** The user restored the task here, so it stays open wherever it is listed now. */
   const [restored, setRestored] = useState(false)
-  const { rename, saveTime, priority, remove } = useTaskChanges(space.owner, task, () => {
+  const { rename, saveTime, priority, remove, discard } = useTaskChanges(space.owner, task, () => {
     onClose()
     space.tellDeleted(task)
   })
@@ -182,7 +182,7 @@ function OpenDetails({
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
   const edit = useTitleEdit(task.title, details?.revisions.title, rename)
-  // Focus refused the task itself, so its title and priority stay.
+  // Focus refused the task itself, so its title and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
@@ -204,6 +204,19 @@ function OpenDetails({
   async function moveToDeleted() {
     if ((await edit.save()) !== null) return field.current?.focus()
     if (!edit.isUnsavedNow()) remove.mutate()
+  }
+
+  /** A task only this device has cannot be brought back, so the user is asked first. */
+  function askToDiscard() {
+    SystemDialog.alert(
+      'Удалить задачу с этого устройства?',
+      'Сервер её не принял, восстановить будет нельзя.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Удалить', style: 'destructive', onPress: () => discard.mutate() },
+      ],
+      { cancelable: true },
+    )
   }
 
   /**
@@ -277,10 +290,8 @@ function OpenDetails({
                 subtle
                 iconSize={dimensions['icon-small']}
                 testID="delete-task"
-                disabled={
-                  remove.isPending || (deliveries !== null && awaitsChoice(deliveries.deleted))
-                }
-                onPress={() => void moveToDeleted()}
+                disabled={remove.isPending || discard.isPending}
+                onPress={() => (refused ? askToDiscard() : void moveToDeleted())}
               />
             </View>
           </>
@@ -308,7 +319,9 @@ function OpenDetails({
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {complete.isError && <Alert>{markFailed}</Alert>}
-      {remove.isError && !deleted && <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>}
+      {(refused ? discard : remove).isError && !deleted && (
+        <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
+      )}
       {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
       {scheduling && !deleted && (
         <ScheduleSheet

@@ -50,6 +50,10 @@ export function useTaskChanges(
     onSuccess: onDeleted,
     ...command,
   })
+  const discard = useMutation({
+    mutationFn: () => tasksFor(owner).discardRefused(taskId),
+    ...command,
+  })
   return {
     /** Tells whether the local file holds the title, typed over the revision `basedOn`. */
     rename: (value: string, basedOn: number | undefined) =>
@@ -59,6 +63,8 @@ export function useTaskChanges(
     priority,
     /** Moves the task to «Удалённые». */
     remove,
+    /** Removes a task whose creation Focus refused from this device for good. */
+    discard,
   }
 }
 
