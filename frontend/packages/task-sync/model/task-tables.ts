@@ -86,13 +86,17 @@ export function toStored(kind: ColumnKind | undefined, value: unknown): StoredVa
   return typeof value === 'number' ? value : String(value)
 }
 
-/** Whether two values of a group differ for the user. */
-export function sameGroupValues(
+/**
+ * Whether `values` show the user something other than `shown` in `group`. Only the columns that
+ * tell two values apart (`compare`, all by default) and that `values` holds count: a change may
+ * set part of its group.
+ */
+export function changesGroup(
   group: SyncedGroup,
-  a: Readonly<Record<string, StoredValue>>,
-  b: Readonly<Record<string, StoredValue>>,
+  shown: Readonly<Record<string, StoredValue>>,
+  values: Readonly<Record<string, StoredValue>>,
 ) {
-  return (group.compare ?? group.columns).every(
-    (column) => (a[column] ?? null) === (b[column] ?? null),
-  )
+  return (group.compare ?? group.columns)
+    .filter((column) => column in values)
+    .some((column) => (shown[column] ?? null) !== (values[column] ?? null))
 }
