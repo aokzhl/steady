@@ -1,29 +1,38 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, LayoutGrid, PanelRight } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, LayoutGrid } from 'lucide-react'
+import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import type { TaskDetails as Details, TaskListItem, TaskPriority } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import type { TitleEdit } from '../model/title-edit'
+import { Inspector } from './inspector'
+import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
 import { TimeToolsMenu } from './time-tools-menu'
+import { TitleField } from './title-field'
+
+const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
+const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
 
 type TaskDetailsProps = {
-  title: string
-  /** The planned day, `YYYY-MM-DD`, or null without a date. */
-  day: string | null
+  task: TaskListItem
   /** The current local day, which the planned day reads relative to. */
   today: string
-  /** The planned time in minutes since midnight; null without a time. */
-  minutes: number | null
-  completed: boolean
-  /** Until the user can choose between the local and Focus's completion, it stays. */
-  completionLocked?: boolean
+  /** The delivery of each field; null until it is known. */
+  deliveries: Details['deliveries'] | null
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
-  /** The save error; it shows in «Расписание» while that is open, else here once open. */
-  saveError: ReactNode
+  saveTitle: (title: string) => Promise<boolean>
+  /** Tells about an edit of the title that is not saved yet, null once there is none. */
+  onTitleEdit: (edit: TitleEdit | null) => void
+  savePriority: (priority: TaskPriority | null) => void
+  priorityFailed: boolean
   saveTime: (minutes: number | null) => Promise<boolean>
+  /** The time was not saved: it tells in «Расписание» while that is open, else here once open. */
+  timeFailed: boolean
   setCompleted: (completed: boolean) => void
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
@@ -33,103 +42,116 @@ type TaskDetailsProps = {
   onLeave: () => void
 }
 
-function InspectorCaption() {
-  return (
-    <span className="inspector-caption">
-      <PanelRight aria-hidden /> Детали
-    </span>
-  )
-}
-
 /**
  * The inspector without a task: it keeps its place in a wide window, and with `choose`, in an
  * empty list, says what it is for.
  */
 export function NoDetails({ choose = false }: { choose?: boolean }) {
   return (
-    <aside data-inspector="" aria-label="Детали задачи" className="today-inspector">
-      <div className="inspector-label">
-        <InspectorCaption />
-      </div>
+    <Inspector label="Детали задачи" caption="Детали">
       {choose && (
         <div className="empty-state">
           <LayoutGrid aria-hidden />
           <h2>Выберите задачу</h2>
         </div>
       )}
-    </aside>
+    </Inspector>
   )
+}
+
+/** What to tell about the delivery of each field: one that all of them share is told once. */
+function deliveryNotes(deliveries: Details['deliveries'] | null) {
+  if (!deliveries) return { title: null, others: [] }
+  const title = deliveryNote(deliveries.title)
+  const others = [deliveries.schedule, deliveries.priority, deliveries.completed].map(deliveryNote)
+  return {
+    title,
+    others: [...new Set(others)].filter((note) => note !== null && note !== title),
+  }
 }
 
 /**
  * The inspector of the selected task, guest or account: always docked beside the list in a wide
- * window, in place of the list below 1080 px while open.
+ * window, in place of the list below 1080 px while open. Every change is saved at once.
  */
 export function TaskDetails({
-  title,
-  day,
+  task,
   today,
-  minutes,
-  completed,
-  completionLocked = false,
+  deliveries,
   open,
   focusRequest,
   takeFocus,
-  saveError,
+  saveTitle,
+  onTitleEdit,
+  savePriority,
+  priorityFailed,
   saveTime,
+  timeFailed,
   setCompleted,
   onEnter,
   onExit,
   onLeave,
 }: TaskDetailsProps) {
+  const { title, completed } = task
   const [scheduling, setScheduling] = useState(false)
   const chip = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (takeFocus(focusRequest)) chip.current?.focus()
   }, [focusRequest, takeFocus])
+  const notes = deliveryNotes(deliveries)
+  const timeError = timeFailed && (
+    <p role="alert" className="text-sm text-destructive">
+      {notSaved}
+    </p>
+  )
   return (
-    <aside
-      data-inspector=""
-      data-open={open || undefined}
-      aria-label="Детали задачи"
-      className="today-inspector"
+    <Inspector
+      label="Детали задачи"
+      caption="Детали"
+      open={open}
+      onLeave={onLeave}
       onFocus={onEnter}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onExit()
       }}
-      onKeyDown={(event) => {
-        // «Расписание» and the menus close themselves first: their Escape arrives handled.
-        if (event.key === 'Escape' && !event.defaultPrevented) {
-          event.preventDefault()
-          onLeave()
-        }
-      }}
     >
-      <div className="inspector-label">
-        <Button
-          className="inspector-back -ml-2"
-          variant="ghost"
-          size="sm"
-          type="button"
-          onClick={onLeave}
-        >
-          <ArrowLeft /> Назад
-        </Button>
-        <InspectorCaption />
-      </div>
       <div className="task-details">
-        <h2 className="detail-title">{title}</h2>
-        <SchedulePicker
-          chipRef={chip}
-          day={day}
-          today={today}
-          minutes={minutes}
-          open={scheduling}
-          onOpenChange={setScheduling}
-          onSave={saveTime}
-          error={scheduling && saveError}
+        <h2 className="sr-only">{title}</h2>
+        <TitleField
+          title={title}
+          locked={deliveries !== null && awaitsChoice(deliveries.title)}
+          note={notes.title}
+          save={saveTitle}
+          onEdit={onTitleEdit}
         />
-        {open && !scheduling && saveError}
+        <div className="detail-chips">
+          <SchedulePicker
+            chipRef={chip}
+            day={task.scheduledOn}
+            today={today}
+            minutes={task.plannedTime}
+            open={scheduling}
+            onOpenChange={setScheduling}
+            onSave={saveTime}
+            error={scheduling && timeError}
+          />
+          <PriorityPicker
+            value={task.priority}
+            onChange={savePriority}
+            disabled={deliveries !== null && awaitsChoice(deliveries.priority)}
+          />
+        </div>
+        {notes.others.map((note) => (
+          <p key={note} className="detail-note">
+            {note}
+          </p>
+        ))}
+        {open && !scheduling && timeError}
+        {priorityFailed && (
+          <p role="alert" className="text-sm text-destructive">
+            {priorityNotSaved}
+          </p>
+        )}
       </div>
       <div className="detail-actions">
         <TimeToolsMenu title={title} variant="details" />
@@ -137,7 +159,7 @@ export function TaskDetails({
           variant="ghost"
           size="sm"
           type="button"
-          disabled={completionLocked}
+          disabled={awaitsChoice(task.delivery)}
           onClick={() => setCompleted(!completed)}
         >
           {completed ? (
@@ -151,6 +173,6 @@ export function TaskDetails({
           )}
         </Button>
       </div>
-    </aside>
+    </Inspector>
   )
 }

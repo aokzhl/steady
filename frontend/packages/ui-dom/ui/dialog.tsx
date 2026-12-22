@@ -16,6 +16,19 @@ export function DialogTitle({ className, ...props }: ComponentProps<typeof Dialo
   )
 }
 
+export function DialogDescription({
+  className,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Description>) {
+  return (
+    <DialogPrimitive.Description
+      data-slot="dialog-description"
+      className={cn('text-sm text-muted-foreground', className)}
+      {...props}
+    />
+  )
+}
+
 export function DialogContent({
   children,
   className,

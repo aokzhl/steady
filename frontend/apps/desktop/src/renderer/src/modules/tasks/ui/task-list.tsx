@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Plus } from 'lucide-react'
-import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   hasQuickAdd,
   listAfterAdding,
@@ -152,31 +151,15 @@ export function TaskWorkspace() {
 function OpenList({ space }: { space: Space }) {
   const { list, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const {
-    items,
-    day,
-    failed,
-    empty,
-    firstLoad,
-    complete,
-    saveTime,
-    timeFailed,
-    selectedId,
-    select,
-  } = space
-  const selected = items?.find((item) => item.id === selectedId) ?? null
+  const { items, day, failed, empty, firstLoad, complete, selected, select } = space
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
-  const saveError = selected !== null && timeFailed === selected.id && (
-    <p role="alert" className="text-sm text-destructive">
-      Не удалось сохранить задачу. Повторите попытку.
-    </p>
-  )
   const row = (item: TaskListItem) => (
     <TaskRow
       key={item.id}
       data-task-id={item.id}
       title={item.title}
+      priority={item.priority}
       completed={item.completed}
       onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
       day={item.scheduledOn}
@@ -187,10 +170,11 @@ function OpenList({ space }: { space: Space }) {
       details={{
         ref: item.id === selected?.id ? details.trigger : null,
         selected: item.id === selected?.id,
-        open: () => {
-          select(item.id)
-          details.open(item.id)
-        },
+        open: () =>
+          space.afterTitle(() => {
+            select(item.id)
+            details.open(item.id)
+          }),
       }}
     />
   )
@@ -227,17 +211,18 @@ function OpenList({ space }: { space: Space }) {
       {selected ? (
         <TaskDetails
           key={selected.id}
-          title={selected.title}
-          day={selected.scheduledOn}
+          task={selected}
           today={day}
-          minutes={selected.plannedTime}
-          completed={selected.completed}
-          completionLocked={awaitsChoice(selected.delivery)}
+          deliveries={space.deliveries}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          saveError={saveError}
-          saveTime={(minutes) => saveTime(selected.id, minutes)}
+          saveTitle={(title) => space.saveTitle(selected.taskId, title)}
+          onTitleEdit={space.setTitleEdit}
+          savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
+          priorityFailed={space.priorityFailed === selected.taskId}
+          saveTime={(minutes) => space.saveTime(selected.id, minutes)}
+          timeFailed={space.timeFailed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={() => {
             details.enter()
@@ -246,7 +231,7 @@ function OpenList({ space }: { space: Space }) {
             select(selected.id)
           }}
           onExit={details.exit}
-          onLeave={details.leave}
+          onLeave={() => space.afterTitle(details.leave)}
         />
       ) : (
         <NoDetails choose={!failed && noItems} />

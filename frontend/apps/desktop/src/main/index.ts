@@ -16,6 +16,7 @@ import {
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
+import { taskPriorities } from '@steady/task-sync/task-priority'
 import type { ViewState } from '@steady/task-sync'
 import { z } from 'zod'
 import {
@@ -33,6 +34,12 @@ import {
   createTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
+  watchTaskChannel,
+  renameTaskChannel,
+  setTaskPriorityChannel,
+  unsavedInputChannel,
+  leaveRequestedChannel,
+  answerLeaveChannel,
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
@@ -66,6 +73,12 @@ const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 let mainWindow: BrowserWindow | null = null
 /** Ends the watches of a page that is gone: the window closed or loaded another one. */
 let endPageWatches = () => {}
+/** Whether the page holds input that is not saved, such as a draft after a failed write. */
+let unsavedInput = false
+/** Whether the window closes for the app to quit. */
+let quitting = false
+/** Whether the user chose to leave the unsaved input behind. */
+let leaving = false
 
 // --background of the design tokens in the system appearance, shown before the page paints.
 // Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
@@ -101,13 +114,25 @@ async function openWindow() {
     window.setIgnoreMouseEvents(true)
     window.showInactive()
   }
+  // Quitting closes the window first, so both ask the page here and wait for its answer.
+  window.on('close', (event) => {
+    if (!unsavedInput || leaving) return
+    event.preventDefault()
+    if (window.isMinimized()) window.restore()
+    window.webContents.send(leaveRequestedChannel)
+  })
   window.on('closed', () => {
     mainWindow = null
+    unsavedInput = false
+    leaving = false
     endPageWatches()
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   // A reload replaces the page without its unsubscribing; the new page watches after this.
-  window.webContents.on('did-navigate', () => endPageWatches())
+  window.webContents.on('did-navigate', () => {
+    unsavedInput = false
+    endPageWatches()
+  })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit') return
@@ -212,6 +237,15 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, load)
     })
   })
+  ipcMain.handle(watchTaskChannel, (event, scope: unknown, occurrence: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([z.uuid(), z.uuid()]).parse([occurrence, id])
+    const sender = event.sender
+    spaces.watchTask(owner, shown, watch, (details) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, details)
+    })
+  })
   ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
     // The next command of the scope opens the file anew; a stale scope closes nothing.
@@ -256,6 +290,31 @@ function startApplication() {
       return spaces.setPlannedTime(owner, ...plannedTimeChange.parse([occurrence, minutes]))
     },
   )
+  // The package tells what to correct in a title.
+  const titleChange = z.tuple([z.uuid(), z.string()])
+  ipcMain.handle(renameTaskChannel, (event, scope: unknown, task: unknown, title: unknown) => {
+    assertTrustedSender(event)
+    return spaces.rename(account.taskOwner(scope), ...titleChange.parse([task, title]))
+  })
+  const priorityChange = z.tuple([z.uuid(), z.literal(taskPriorities)])
+  ipcMain.handle(
+    setTaskPriorityChannel,
+    (event, scope: unknown, task: unknown, chosen: unknown) => {
+      assertTrustedSender(event)
+      return spaces.setPriority(account.taskOwner(scope), ...priorityChange.parse([task, chosen]))
+    },
+  )
+  ipcMain.handle(unsavedInputChannel, (event, unsaved: unknown) => {
+    assertTrustedSender(event)
+    unsavedInput = z.boolean().parse(unsaved)
+  })
+  ipcMain.handle(answerLeaveChannel, (event, leave: unknown) => {
+    assertTrustedSender(event)
+    leaving = z.boolean().parse(leave)
+    if (!leaving) quitting = false
+    else if (quitting) app.quit()
+    else mainWindow?.close()
+  })
   ipcMain.handle(unwatchTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)
     if (typeof id === 'string') spaces.unwatch(id)
@@ -310,6 +369,10 @@ if (app.requestSingleInstanceLock()) {
 } else {
   app.quit()
 }
+
+app.on('before-quit', () => {
+  quitting = true
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

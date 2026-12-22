@@ -1,0 +1,61 @@
+import type { ComponentProps, KeyboardEvent } from 'react'
+import { ArrowLeft, PanelRight } from 'lucide-react'
+import { Button } from '@/shared/ui/button'
+
+type InspectorProps = {
+  /** The name of the region for assistive technologies. */
+  label: string
+  caption: string
+  /**
+   * Whether the user works in it: below 1080 px it shows only then, in place of the list, and has
+   * «Назад».
+   */
+  open?: boolean
+  /** Escape or «Назад». Without it the inspector stays. */
+  onLeave?: () => void
+} & ComponentProps<'aside'>
+
+/** The place of the details: docked beside the list in a wide window. */
+export function Inspector({
+  label,
+  caption,
+  open = false,
+  onLeave,
+  children,
+  ...props
+}: InspectorProps) {
+  const leaveOnEscape = (event: KeyboardEvent) => {
+    // «Расписание», the menus and dialogs close themselves first: their Escape arrives handled.
+    if (event.key !== 'Escape' || event.defaultPrevented || !onLeave) return
+    event.preventDefault()
+    onLeave()
+  }
+  return (
+    <aside
+      data-inspector=""
+      data-open={open || undefined}
+      aria-label={label}
+      className="today-inspector"
+      onKeyDown={leaveOnEscape}
+      {...props}
+    >
+      <div className="inspector-label">
+        {onLeave && (
+          <Button
+            className="inspector-back -ml-2"
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={onLeave}
+          >
+            <ArrowLeft /> Назад
+          </Button>
+        )}
+        <span className="inspector-caption">
+          <PanelRight aria-hidden /> {caption}
+        </span>
+      </div>
+      {children}
+    </aside>
+  )
+}

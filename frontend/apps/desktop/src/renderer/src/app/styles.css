@@ -285,6 +285,10 @@
   color: var(--destructive);
 }
 
+.task-flag {
+  flex: none;
+}
+
 .quick-add-form {
   margin-bottom: 18px;
 }
@@ -380,12 +384,52 @@
   gap: 16px;
   padding: 20px 23px 22px;
 }
+/* The title is edited in place: it looks like a heading until it has the focus. */
+.title-field {
+  display: grid;
+  gap: 8px;
+}
 .detail-title {
+  field-sizing: content;
+  width: 100%;
+  border-radius: 2px;
+  background: transparent;
   font-size: var(--detail-title);
   font-weight: 640;
   line-height: 1.25;
   letter-spacing: -0.042em;
   overflow-wrap: anywhere;
+  resize: none;
+}
+.detail-title:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 4px;
+}
+.detail-title[aria-invalid] {
+  outline: 1px solid var(--destructive);
+  outline-offset: 4px;
+}
+.title-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.title-error {
+  margin-top: 4px;
+}
+.title-error > p {
+  flex-basis: 100%;
+}
+.detail-note {
+  color: var(--muted-foreground);
+  font-size: var(--type-caption);
+}
+.detail-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .detail-actions {
   position: sticky;
