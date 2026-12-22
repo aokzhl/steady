@@ -43,13 +43,17 @@ export async function startIos({ build }) {
       await simctl('bootstatus', id, '-b')
       say(`ios: симулятор «${name}» запущен`)
     },
-    /** Reinstalls the app, so neither its files nor its Keychain items are left. */
-    async reset({ theme, ca }) {
+    /**
+     * Reinstalls the app, so neither its files nor its Keychain items are left. Without `metro` the
+     * build is a release one: it has no dev client to set up.
+     */
+    async reset({ theme, metro, ca }) {
       await simctl('ui', id, 'appearance', theme)
       await succeeds('xcrun', ['simctl', 'uninstall', id, appId])
       await simctl('keychain', id, 'reset')
       if (ca) await simctl('keychain', id, 'add-root-cert', ca)
       await simctl('install', id, build)
+      if (!metro) return
       preferences = join(
         (await simctl('get_app_container', id, appId, 'data')).trim(),
         `Library/Preferences/${appId}.plist`,
@@ -59,7 +63,7 @@ export async function startIos({ build }) {
       await run('defaults', ['write', preferences, button, '-bool', 'false'])
     },
     async open(url) {
-      await simctl('launch', id, appId, '--initialUrl', url)
+      await simctl('launch', id, appId, ...(url ? ['--initialUrl', url] : []))
     },
     /** Whether the dev client remembers Metro, so a relaunch by a flow returns to it. */
     connected() {

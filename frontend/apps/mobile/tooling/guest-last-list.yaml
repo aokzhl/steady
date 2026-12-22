@@ -14,6 +14,7 @@ appId: app.steady.mobile
     id: list-tomorrow
 - tapOn:
     id: new-task
+- waitForAnimationToEnd
 - inputText: Провести ревью
 - tapOn:
     id: create-task

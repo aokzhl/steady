@@ -29,6 +29,11 @@ async function open() {
 }
 
 const row = (title) => page.getByRole('button', { name: title, exact: true })
+/** Selects the task and waits for its details: until then the title field is of the last one. */
+async function openDetails(title) {
+  await row(title).click()
+  await expect(titleField()).toHaveValue(title)
+}
 const link = (list) =>
   page.getByRole('navigation', { name: 'Списки' }).getByRole('button', { name: list, exact: true })
 const heading = () => page.getByRole('heading', { level: 1 })
@@ -140,7 +145,7 @@ try {
   await expect(row(first)).toBeVisible()
 
   // What is typed on while Enter saves is not lost with the choice of another task.
-  await row(first).click()
+  await openDetails(first)
   await titleField().fill('Позвонить врачу по')
   await titleField().press('End')
   await titleField().evaluate((field, next) => {
@@ -154,7 +159,7 @@ try {
   }, second)
   await expect(titleField()).toHaveValue(second)
   await expect(row('Позвонить врачу позже')).toBeVisible()
-  await row('Позвонить врачу позже').click()
+  await openDetails('Позвонить врачу позже')
   await titleField().fill(first)
   await titleField().press('Enter')
   await expect(row(first)).toBeVisible()
@@ -203,7 +208,7 @@ try {
 
   // The longest title keeps its row and details in place.
   const long = 'Очень длинное название '.repeat(25).slice(0, 499) + 'я'
-  await row(second).click()
+  await openDetails(second)
   await titleField().fill(long)
   await titleField().press('Enter')
   await expect(row(long)).toBeVisible()
@@ -229,7 +234,7 @@ try {
 
   // An edit is not lost with its task: marked elsewhere, it leaves «Входящие» only after it.
   await link('Входящие').click()
-  await row(first).click()
+  await openDetails(first)
   await titleField().fill('')
   await page.evaluate(async (id) => {
     const { scope } = await window.steady.getAccountContext()
@@ -437,7 +442,7 @@ try {
 
   // The flag keeps its column when the task is completed and has no ▶ anymore.
   await link('Сегодня').click()
-  await row(second).click()
+  await openDetails(second)
   await flag().press('Enter')
   await page.getByRole('menuitemradio', { name: 'Средний' }).press('Enter')
   const mark = page.locator('.task-row', { has: row(second) }).locator('.task-flag')
