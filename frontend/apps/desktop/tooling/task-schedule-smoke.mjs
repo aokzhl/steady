@@ -1,5 +1,5 @@
 // «Расписание» of the guest in the packaged app (#156): the day and the time in the details and in
-// «Новая задача». Run by `smoke.mjs`.
+// «Новая задача». Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

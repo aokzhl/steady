@@ -1,5 +1,5 @@
 // The note of a guest task in the packaged app (#154): its format, saving by itself, failures and
-// «Новая задача». Run by `smoke.mjs`.
+// «Новая задача». Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -426,9 +426,6 @@ try {
   await expect(form().getByRole('textbox', { name: 'Название' })).toHaveValue('')
   await expect(note()).toHaveText('')
   console.log('Packaged Steady.app verified the note of a guest task.')
-} catch (error) {
-  await page?.screenshot({ path: join(tmpdir(), 'steady-task-note-failure.png') }).catch(() => {})
-  throw error
 } finally {
   await app?.close()
   services.close()
