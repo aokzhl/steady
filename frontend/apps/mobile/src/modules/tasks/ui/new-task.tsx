@@ -171,7 +171,7 @@ function NewTaskSheet({ space, onClose }: { space: Space; onClose: () => void })
               label="Удалить черновик"
               variant="quiet"
               testID="discard-draft"
-              disabled={form.untouched || creating}
+              disabled={form.empty || creating}
               onPress={askToDiscard}
             />
             <View style={{ flex: 1 }} />

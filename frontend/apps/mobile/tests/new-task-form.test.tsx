@@ -146,6 +146,26 @@ test.each([
   expect(screen.getByRole('button', { name: 'Подробнее' })).toBeVisible()
 })
 
+test('a draft emptied in a list of another day is gone', async () => {
+  await openLists()
+  await press('Новая задача')
+  await typeTitle('Позвонить в банк')
+  await press('Подробнее')
+  await press('Назад')
+  await showList(/^Входящие/)
+  await press('Новая задача')
+  await press('Продолжить черновик')
+  await typeTitle('')
+  // Its day alone, which is not the one of the list, makes no draft.
+  expect(screen.getByRole('button', { name: 'Сегодня' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Удалить черновик' })).toBeDisabled()
+  expect(draft()).toBeUndefined()
+  await press('Назад')
+  await press('Новая задача')
+  await press('Подробнее')
+  expect(screen.getByRole('button', { name: 'Без даты' })).toBeVisible()
+})
+
 test('«Удалить черновик» asks first: «Оставить» keeps the values, «Удалить» clears them', async () => {
   await openLists()
   await press('Новая задача')
