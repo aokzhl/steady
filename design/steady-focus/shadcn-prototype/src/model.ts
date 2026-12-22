@@ -40,7 +40,9 @@ export function projectColor(project: string) {
   return color ? `var(--${color})` : undefined;
 }
 export type Priority = (typeof priorities)[number][0];
-export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom";
+// The MVP kinds (#164, #167) are none, daily, weekdays, days (chosen weekdays) and week (once a
+// week on any day); the other kinds stay for the earlier prototype data.
+export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom" | "days" | "week";
 export type RepeatUnit = "days" | "weeks" | "months" | "years";
 export type Schedule = {
   date: string;
@@ -73,6 +75,10 @@ export type Task = {
   // task went to «Удалённые»: «Выполненные» and «Удалённые» list the newest first (Q3 (#136)).
   checkedAt?: Record<string, number>;
   deletedAt?: number;
+  // A weekly series (#167): the occurrence of a week is keyed by its Monday, may get a day of that
+  // week, and may be skipped.
+  weekDays?: Record<string, string>;
+  skipped?: string[];
   pomodoro?: PomodoroPlan;
   deleted: boolean;
 };
@@ -82,7 +88,9 @@ export type Subtask = { id: string; title: string; done: boolean; tags?: string[
 export const repeatLabels: Record<Repeat, string> = {
   none: "Не повторять", daily: "Каждый день", weekly: "Каждую неделю",
   monthly: "Каждый месяц", yearly: "Каждый год", weekdays: "По будням", custom: "Свой повтор",
+  days: "По дням недели", week: "Раз в неделю",
 };
+export const mvpRepeats: Repeat[] = ["none", "daily", "weekdays", "days", "week"];
 export const emptySchedule = (): Schedule => ({
   date: "", time: "", repeat: "none", step: 1, unit: "weeks", weekdays: [], dates: [],
   customMode: "interval", monthMode: "day", ending: "never", until: "", limit: 5,
@@ -130,7 +138,28 @@ export const demoTasks = [
   demo("hand-off", "Отправить прототип команде", "studio", -1, "high"),
   demo("email", "Ответить на письмо команды", "studio", 0, "none", { done: true, checkedAt: { "": demoMoment(9, 40) } }),
   demo("folder", "Перенести старую папку", "personal", -1, "none", { deleted: true, deletedAt: demoMoment(9, 10) }),
+  // Once a week on any day (#167, #169): the series started on Monday, this week has no day yet.
+  demo("week-review", "Подвести итоги недели", "studio", -4, "none", {
+    schedule: { ...emptySchedule(), date: keyOf(addDays(today, -4)), repeat: "week" },
+  }),
+  demo("week-call", "Позвонить родителям", "personal", -4, "none", {
+    schedule: { ...emptySchedule(), date: keyOf(addDays(today, -4)), repeat: "week" },
+  }),
 ];
+
+export const weekOf = (date: Date) => keyOf(startOfWeek(date, { weekStartsOn: 1 }));
+export const thisWeek = weekOf(today);
+export const isWeekly = (task: Task) => task.schedule.repeat === "week";
+export const weekDayOf = (task: Task, week: string) => task.weekDays?.[week] ?? "";
+export const skippedAt = (task: Task, date: string) => isWeekly(task) && !!task.skipped?.includes(date);
+export function weekLabel(week: string) {
+  const monday = dateOf(week) ?? today;
+  return week === thisWeek ? "Эта неделя" : `Неделя ${format(monday, "d", { locale: ru })}–${format(addDays(monday, 6), "d MMM", { locale: ru })}`;
+}
+export function skipPatch(task: Task, week: string, skip: boolean): Partial<Task> {
+  const skipped = (task.skipped ?? []).filter(day => day !== week);
+  return { skipped: skip ? [...skipped, week] : skipped, completedDates: skip ? task.completedDates.filter(day => day !== week) : task.completedDates };
+}
 
 export function keyOf(date: Date) {
   return format(date, "yyyy-MM-dd");
@@ -169,6 +198,9 @@ function matchesSchedule(schedule: Schedule, start: Date, date: Date) {
   switch (schedule.repeat) {
     case "none": return distance === 0;
     case "weekdays": return date.getDay() !== 0 && date.getDay() !== 6;
+    case "days": return schedule.weekdays.includes(date.getDay());
+    // A weekly occurrence has no day of its own; its day comes from Task.weekDays.
+    case "week": return false;
     case "daily": return true;
     case "weekly": return distance % 7 === 0;
     case "monthly": return keyOf(addMonths(start, differenceInCalendarMonths(date, start))) === keyOf(date);

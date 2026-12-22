@@ -363,6 +363,38 @@
 .search-path > span { color: var(--muted-foreground); }
 .search-path svg { width: 12px !important; height: 12px !important; color: var(--muted-foreground); }
 
+/* Series occurrences (#164–#167). */
+.schedule-note { display: grid; gap: 2px; padding: 2px 10px 6px; font-size: 11px; line-height: 15px; color: var(--muted-foreground); }
+.schedule-note .is-active { color: var(--foreground); font-weight: 560; }
+.schedule-note .is-error { color: var(--destructive); }
+.schedule-calendar .off-week-day button { opacity: .35; }
+.schedule-calendar .in-week-day:not([data-selected="true"]) button { background: color-mix(in srgb, var(--accent) 70%, transparent); }
+.skip-mark { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--muted-foreground); }
+.skip-mark svg { width: 14px; height: 14px; }
+.task-row.is-skipped .task-title { color: var(--muted-foreground); }
+.skip-badge { border-color: var(--border); background: transparent; }
+.skip-status { display: inline-flex; align-items: center; gap: 5px; padding-inline: 6px; color: var(--muted-foreground); font-size: 12px; }
+.skip-status svg { width: 14px; height: 14px; }
+
+/* «Без даты» and «На этой неделе · день не выбран» beside the month, drag and drop (#169). */
+.calendar-page { container-type: inline-size; }
+.calendar-layout.has-side { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 16px; align-items: start; }
+@container (max-width: 900px) { .calendar-layout.has-side { grid-template-columns: minmax(0, 1fr); } }
+.calendar-side { display: grid; gap: 10px; }
+.calendar-group { padding: 4px; border: 1px solid var(--border); border-radius: 11px; background: var(--workspace); transition: box-shadow var(--motion-quick); }
+.calendar-group-heading { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 6px; border-radius: 7px; font-size: 12px; font-weight: 620; text-align: left; }
+.calendar-group-heading:hover { background: color-mix(in srgb, var(--secondary) 70%, transparent); }
+.calendar-group-heading svg { width: 14px; height: 14px; color: var(--muted-foreground); transition: transform var(--motion-quick); }
+.calendar-group-heading[aria-expanded="true"] svg { transform: rotate(90deg); }
+.calendar-group-heading small { margin-left: auto; color: var(--muted-foreground); font-size: 10px; font-weight: 500; }
+.calendar-group-items { display: grid; gap: 2px; padding: 0 2px 2px; }
+.calendar-side-task { display: flex; align-items: center; gap: 5px; padding: 6px 7px; border-radius: 7px; background: color-mix(in srgb, var(--secondary) 55%, transparent); font-size: 11.5px; text-align: left; }
+.calendar-side-task span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-side-empty { padding: 4px 7px 6px; color: var(--muted-foreground); font-size: 11px; }
+.month-task[draggable="true"], .calendar-side-task[draggable="true"] { cursor: grab; }
+.month-day.is-drop-target, .calendar-group.is-drop-target { box-shadow: inset 0 0 0 2px var(--ring); background: color-mix(in srgb, var(--accent) 60%, var(--workspace)); }
+.month-task.just-moved, .calendar-side-task.just-moved { box-shadow: 0 0 0 1.5px var(--ring); background: var(--accent); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

@@ -366,6 +366,85 @@ const macShots = {
   },
 }
 
+Object.assign(macShots, {
+  // #164
+  'today-recurring': (actions) => walk(actions),
+  // The kinds of the MVP in the open list of «Повторение».
+  'schedule-repeat': async (actions) => {
+    await repeatPanel(actions)
+    await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+    await actions.settle()
+  },
+  'schedule-repeat-days': async (actions) => {
+    await repeatPanel(actions)
+    await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+    await actions.page.getByRole('option', { name: 'По дням недели' }).click()
+    await actions.settle()
+  },
+  'schedule-repeat-narrow': Object.assign((actions) => repeatPanel(actions), { size: [900, 900] }),
+  // #165–#167: the series occurrence of 20.11, without «Убрать дату».
+  'schedule-occurrence': async (actions) => {
+    await walk(actions)
+    await actions.click(/^Расписание/)
+  },
+  // #167: «Позвонить родителям» is skipped for this week. Taller than 1440×900, so that the skipped
+  // row at the end of «Личное» is in the reference.
+  'today-weekly': Object.assign(
+    async ({ page, reload, side, click }) => {
+      await patchTasks(page, reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await side(/^Сегодня/)
+      await click(/^Подвести итоги недели/)
+    },
+    { size: [1440, 1040] },
+  ),
+  'details-skip': Object.assign(
+    async ({ page, reload, side, click }) => {
+      await patchTasks(page, reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await side(/^Сегодня/)
+      await click(/^Подвести итоги недели/)
+      await click('Инструменты времени: Подвести итоги недели')
+    },
+    { size: [1440, 1040] },
+  ),
+  // #168
+  'calendar-month': ({ click }) => click('Календарь'),
+  'calendar-day': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: /^Ещё \d/ }).click()
+    await settle()
+  },
+  'calendar-details': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: task }).click()
+    await settle()
+  },
+  'calendar-create': async ({ click }) => {
+    await click('Календарь')
+    await click('Добавить задачу на 20 нояб.')
+  },
+  'calendar-month-narrow': Object.assign(({ click }) => click('Календарь'), { size: [900, 900] }),
+  // #169
+  'calendar-undated': ({ click }) => click('Календарь'),
+  // «лендинг» is dragged from 20.11 to 25.11; the moved preview is outlined under the notice.
+  'calendar-drag': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: task }).dragTo(page.getByRole('button', { name: 'Задачи на 25 нояб.' }))
+    await page.getByRole('status').waitFor()
+    await settle()
+  },
+})
+
+async function walk({ side, click }) {
+  await side(/^Сегодня/)
+  await click(/^Прогулка перед работой/)
+}
+
+async function repeatPanel(actions) {
+  await walk(actions)
+  await actions.click(/^Расписание/)
+  await actions.click(/^Повтор/)
+}
+
 // Changes demo tasks in the stored prototype data and reloads, for states the demo data lacks.
 async function patchTasks(page, reload, patches) {
   await page.evaluate(([prefix, patches]) => {

@@ -1,14 +1,14 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Archive, ArrowLeft, BarChart3, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Hash, Inbox, Layers, List, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, BarChart3, SkipForward, Undo2, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Hash, Inbox, Layers, List, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { Tool } from "./focus-state";
-import { activeProjects, checkedMoment, dateLabel, dateOf, doneAt, isArchived, keyOf, occurs, projects, tags, today, todayKey, type Subtask, type Task, type TaskRef } from "./model";
+import { activeProjects, checkedMoment, dateLabel, dateOf, doneAt, isArchived, isWeekly, keyOf, occurs, projects, skippedAt, tags, thisWeek, today, todayKey, weekDayOf, weekOf, type Subtask, type Task, type TaskRef } from "./model";
 import { InlineName, LabelMenu, ProjectMenu, type CatalogActions } from "./catalog";
 import { LabelBadges, monthLabel, PriorityFlag, ProjectDot, TaskMeta, ToolMenu } from "./task-panels";
 import { isPhonePreview } from "./preview-platform";
@@ -44,8 +44,21 @@ export function scopeName(scope: string) {
     (scope.startsWith("tag:") ? `#${scope.slice(4)}` : "Все задачи");
 }
 
+// The occurrence of a weekly series is keyed by its Monday (#167): this week's while it is open, the
+// next week's after it is checked or skipped.
+function weekOccurrence(task: Task, scope: string) {
+  const open = (week: string) => !doneAt(task, week) && !skippedAt(task, week);
+  const day = weekDayOf(task, thisWeek);
+  if (scope === "today") return open(thisWeek) && (!day || day === todayKey) ? thisWeek : "";
+  if (scope === "tomorrow") return open(thisWeek) && day === tomorrow ? thisWeek : "";
+  const first = task.schedule.date > thisWeek ? weekOf(dateOf(task.schedule.date) ?? today) : thisWeek;
+  if (scope === "next") return open(first) ? first : "";
+  return open(first) ? first : keyOf(addDays(dateOf(first) ?? today, 7));
+}
+
 export function findOccurrence(task: Task, scope: string) {
   if (task.schedule.repeat === "none" || !task.schedule.date) return task.schedule.date;
+  if (isWeekly(task)) return weekOccurrence(task, scope);
   if (scope === "today") return occurs(task.schedule, today) && !doneAt(task, todayKey) ? todayKey : "";
   if (scope === "tomorrow") return occurs(task.schedule, addDays(today, 1)) && !doneAt(task, tomorrow) ? tomorrow : "";
   const first = task.schedule.date > todayKey ? dateOf(task.schedule.date) ?? today : today;
@@ -96,6 +109,12 @@ export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
       const overdue = scope === "today" && !task.done && date && date < todayKey;
       return inRange || overdue ? [{ task, date }] : [];
     }
+    if (isWeekly(task)) {
+      // The week without a day stays in «Сегодня» all week, checked or skipped too (Q3 (#136)).
+      const day = weekDayOf(task, thisWeek);
+      const started = task.schedule.date <= keyOf(addDays(dateOf(thisWeek) ?? today, 6));
+      return started && (day ? day >= from && day <= to : scope !== "tomorrow") ? [{ task, date: thisWeek }] : [];
+    }
     const open = findOccurrence(task, scope);
     const done = task.completedDates.filter(date => date >= from && date <= to);
     return [...(open ? [open] : []), ...done].map(date => ({ task, date }));
@@ -108,15 +127,15 @@ export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
     const date = findOccurrence(task, scope);
     return date || task.schedule.repeat === "none" ? [{ task, date }] : [];
   });
-  const day = (date: string) => date || "9999-99-99";
+  const day = (item: RowItem) => (isWeekly(item.task) ? weekDayOf(item.task, item.date) || (item.date === thisWeek ? todayKey : item.date) : item.date) || "9999-99-99";
   const time = (item: RowItem) => item.task.schedule.time || "99:99";
   return items.sort((a, b) =>
-    day(a.date).localeCompare(day(b.date)) || time(a).localeCompare(time(b)) ||
+    day(a).localeCompare(day(b)) || time(a).localeCompare(time(b)) ||
     (created.get(a.task.id) ?? 0) - (created.get(b.task.id) ?? 0)
   );
 }
 
-export const openCount = (items: RowItem[]) => items.filter(item => !doneAt(item.task, item.date)).length;
+export const openCount = (items: RowItem[]) => items.filter(item => !doneAt(item.task, item.date) && !skippedAt(item.task, item.date)).length;
 
 // The rows of a list under the filters of the workspace (#160): a project or a label narrowed by a
 // period, and labels with «Любая» or «Все» in every list. A parent that only a child matches comes
@@ -268,6 +287,7 @@ export function ScopeMenu({ scope, onScope }: ScopeProps) {
 
 export type RowActions = {
   selected: TaskRef | null;
+  setSkipped?: (ref: TaskRef, skipped: boolean) => void;
   openTask: (ref: TaskRef) => void;
   setDone: (ref: TaskRef, done: boolean) => void;
   setChildDone?: (task: Task, child: string, done: boolean) => void;
@@ -283,11 +303,12 @@ type WorkspaceProps = ScopeProps & RowActions & {
   projectSummary?: { seconds: number; pomodoros: number }; openReport?: (project: string) => void;
 };
 
-export function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro, setChildDone, expanded = [], toggleExpanded, readOnly = false }: RowActions & { item: RowItem; readOnly?: boolean }) {
+export function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro, setChildDone, setSkipped, expanded = [], toggleExpanded, readOnly = false }: RowActions & { item: RowItem; readOnly?: boolean }) {
   const { task, date } = item;
   const ref = { id: task.id, date };
   const active = selected?.id === task.id && !selected.child && (task.schedule.repeat === "none" || selected.date === date);
   const done = doneAt(task, date);
+  const skipped = skippedAt(task, date);
   // Children are a desktop list feature (#161): the phones keep the rows of the approved prototype.
   const nested = !isPhonePreview && task.subtasks.length > 0 && !task.deleted;
   const openChildren = task.subtasks.some(child => !child.done);
@@ -295,20 +316,23 @@ export function TaskRow({ item, selected, openTask, setDone, restoreTask, startT
   const children = item.children ? task.subtasks.filter(child => item.children?.includes(child.id)) : task.subtasks;
   return (
     <>
-      <div className={cn("task-row", active && "selected", item.context && "is-context")}>
+      <div className={cn("task-row", active && "selected", item.context && "is-context", skipped && "is-skipped")}>
         {nested && (
           <Button variant="ghost" size="icon-xs" className="row-expand" aria-expanded={open}
             aria-label={`Подзадачи: ${task.title}`} disabled={!!item.context} onClick={() => toggleExpanded?.(task.id)}><ChevronRight /></Button>
         )}
         {task.deleted ?
           <Button variant="ghost" size="icon-xs" aria-label={`Восстановить: ${task.title}`} onClick={() => restoreTask(task.id)}><RotateCcw /></Button> :
+          skipped ? <span className="skip-mark" aria-label="Пропущено"><SkipForward /></span> :
           <Checkbox checked={done} disabled={readOnly || item.context} onCheckedChange={value => setDone(ref, value === true)} aria-label={`Выполнено: ${task.title}`} />}
         <button className="task-open" onClick={() => openTask(ref)} aria-current={active ? "true" : undefined}>
           <span className={cn("task-title", done && "line-through text-muted-foreground")}>{task.title}</span>
           <TaskMeta task={task} date={date} />
         </button>
         {task.priority !== "none" && <PriorityFlag priority={task.priority} />}
-        {!task.deleted && !done && !readOnly && !item.context && <ToolMenu iconOnly label={task.title} start={tool => startTool(ref, tool)} configure={() => configurePomodoro(ref)} />}
+        {skipped && !readOnly && <Button variant="ghost" size="xs" className="text-muted-foreground" aria-label={`Вернуть: ${task.title}`} onClick={() => setSkipped?.(ref, false)}><Undo2 /> Вернуть</Button>}
+        {!task.deleted && !done && !skipped && !readOnly && !item.context && <ToolMenu iconOnly label={task.title} start={tool => startTool(ref, tool)} configure={() => configurePomodoro(ref)}
+          skip={isWeekly(task) && setSkipped ? () => setSkipped(ref, true) : undefined} />}
       </div>
       {open && children.map(child => (
         <ChildRow key={child.id} task={task} child={child} active={selected?.id === task.id && selected.child === child.id} readOnly={readOnly}
@@ -510,13 +534,69 @@ export function DeskWorkspace(props: WorkspaceProps) {
   );
 }
 
-export function MonthWorkspace({ tasks, createTask, ...actions }: RowActions & { tasks: Task[]; createTask: (date?: string) => void }) {
+type Drag = { ref: TaskRef; weekly: boolean };
+
+// Beside the month (#169): open tasks without a day and this week's weekly occurrences without a
+// day, both collapsible, both drop targets for «Без даты» (Q8 (#136)).
+function CalendarGroup({ title, items, open, toggle, over, drop, children }: {
+  title: string; items: number; open: boolean; toggle: () => void; over?: boolean;
+  drop?: { onDragOver: (event: DragEvent) => void; onDragLeave: () => void; onDrop: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <section className={cn("calendar-group", over && "is-drop-target")} {...drop}>
+      <button className="calendar-group-heading" aria-expanded={open} onClick={toggle}>
+        <ChevronRight /><span>{title}</span><small>{items}</small>
+      </button>
+      {open && <div className="calendar-group-items">{children}</div>}
+    </section>
+  );
+}
+
+export function MonthWorkspace({ tasks, createTask, moveTask, ...actions }: RowActions & {
+  tasks: Task[]; createTask: (date?: string) => void; moveTask?: (ref: TaskRef, day: string) => void;
+}) {
   const [month, setMonth] = useState(today);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [groups, setGroups] = useState({ undated: true, week: true });
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [moved, setMoved] = useState<TaskRef | null>(null);
   const days = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), { weekStartsOn: 1 }), end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }) });
-  const itemsFor = (day: Date) => tasks.filter(task =>
-    !task.deleted && !isArchived(task.project) && occurs(task.schedule, day) && (showDone || !doneAt(task, keyOf(day)))
+  const live = tasks.filter(task => !task.deleted && !isArchived(task.project));
+  // A weekly occurrence shows on a day only once it has one (#167).
+  const occursOn = (task: Task, day: Date) => isWeekly(task) ? weekDayOf(task, weekOf(day)) === keyOf(day) : occurs(task.schedule, day);
+  const refOn = (task: Task, day: Date) => ({ id: task.id, date: isWeekly(task) ? weekOf(day) : keyOf(day) });
+  const itemsFor = (day: Date) => live.filter(task =>
+    occursOn(task, day) && (showDone || !doneAt(task, refOn(task, day).date))
+  );
+  const undated = live.filter(task => task.schedule.repeat === "none" && !task.schedule.date && !task.done);
+  const weekly = live.filter(task => isWeekly(task) && task.schedule.date <= keyOf(addDays(dateOf(thisWeek) ?? today, 6)) &&
+    !weekDayOf(task, thisWeek) && !doneAt(task, thisWeek) && !skippedAt(task, thisWeek));
+  // Previews of a one-off task and of a weekly occurrence move; a daily occurrence moves in
+  // «Расписание» (#165).
+  const draggable = (task: Task) => !isPhonePreview && !!moveTask && (task.schedule.repeat === "none" || isWeekly(task));
+  const dragProps = (task: Task, ref: TaskRef) => draggable(task) ? {
+    draggable: true,
+    onDragStart: (event: DragEvent) => { event.dataTransfer.effectAllowed = "move"; setDrag({ ref, weekly: isWeekly(task) }); },
+    onDragEnd: () => { setDrag(null); setOver(null); },
+  } : {};
+  function dropOn(day: string) {
+    if (!drag || !moveTask) return;
+    moveTask(drag.ref, day);
+    setMoved({ id: drag.ref.id, date: day || drag.ref.date });
+    setDrag(null);
+    setOver(null);
+  }
+  const target = (key: string) => moveTask ? {
+    onDragOver: (event: DragEvent) => { if (!drag) return; event.preventDefault(); setOver(key); },
+    onDragLeave: () => setOver(current => current === key ? null : current),
+    onDrop: () => dropOn(key === "undated" ? "" : key),
+  } : undefined;
+  const sideRow = (task: Task, ref: TaskRef) => (
+    <button key={task.id} className={cn("calendar-side-task", moved?.id === task.id && "just-moved")} {...dragProps(task, ref)}
+      onClick={() => actions.openTask(ref)}><ProjectDot project={task.project} /><span>{task.title}</span></button>
   );
 
   return (
@@ -535,30 +615,48 @@ export function MonthWorkspace({ tasks, createTask, ...actions }: RowActions & {
       <label className="calendar-filter"><Checkbox checked={showDone} onCheckedChange={value => setShowDone(value === true)} /> Показывать выполненные</label>
       {selectedDay ? (
         <div className="calendar-day-list">
-          {itemsFor(selectedDay).map(task => <TaskRow key={task.id} item={{ task, date: keyOf(selectedDay) }} {...actions} />)}
+          {itemsFor(selectedDay).map(task => <TaskRow key={task.id} item={{ task, date: refOn(task, selectedDay).date }} {...actions} />)}
           <Button variant="secondary" size="sm" className="mt-4" onClick={() => createTask(keyOf(selectedDay))}><Plus /> Добавить задачу</Button>
         </div>
       ) : (
-        <div className="month-scroller">
-          <div className="month-grid">
-            {days.slice(0, 7).map(day => <div className="month-weekday" key={keyOf(day)}>{format(day, "EEEEEE", { locale: ru })}</div>)}
-            {days.map(day => {
-              const date = keyOf(day);
-              const items = itemsFor(day);
-              return (
-                <div className={cn("month-day", date === todayKey && "is-today", day.getMonth() !== month.getMonth() && "outside")} key={date}>
-                  <div className="flex items-center justify-between gap-1">
-                    <Button variant="ghost" size="icon-xs" aria-label={`Задачи на ${dateLabel(date)}`} onClick={() => setSelectedDay(day)}>{day.getDate()}</Button>
-                    <Button variant="ghost" size="icon-xs" aria-label={`Добавить задачу на ${dateLabel(date)}`} onClick={() => createTask(date)}><Plus /></Button>
+        <div className={cn("calendar-layout", !isPhonePreview && moveTask && "has-side")}>
+          <div className="month-scroller">
+            <div className={cn("month-grid", drag && "is-dragging")}>
+              {days.slice(0, 7).map(day => <div className="month-weekday" key={keyOf(day)}>{format(day, "EEEEEE", { locale: ru })}</div>)}
+              {days.map(day => {
+                const date = keyOf(day);
+                const items = itemsFor(day);
+                return (
+                  <div className={cn("month-day", date === todayKey && "is-today", day.getMonth() !== month.getMonth() && "outside", over === date && "is-drop-target")} key={date} {...target(date)}>
+                    <div className="flex items-center justify-between gap-1">
+                      <Button variant="ghost" size="icon-xs" aria-label={`Задачи на ${dateLabel(date)}`} onClick={() => setSelectedDay(day)}>{day.getDate()}</Button>
+                      <Button variant="ghost" size="icon-xs" aria-label={`Добавить задачу на ${dateLabel(date)}`} onClick={() => createTask(date)}><Plus /></Button>
+                    </div>
+                    {items.slice(0, 2).map(task => {
+                      const ref = refOn(task, day);
+                      return (
+                        <button key={task.id} className={cn("month-task", doneAt(task, ref.date) && "line-through text-muted-foreground", moved?.id === task.id && moved.date === date && "just-moved")}
+                          {...dragProps(task, ref)} onClick={() => actions.openTask(ref)}><ProjectDot project={task.project} /><span>{task.title}</span></button>
+                      );
+                    })}
+                    {items.length > 2 && <Button variant="ghost" size="xs" onClick={() => setSelectedDay(day)}>Ещё {items.length - 2}</Button>}
                   </div>
-                  {items.slice(0, 2).map(task => (
-                    <button key={task.id} className={cn("month-task", doneAt(task, date) && "line-through text-muted-foreground")} onClick={() => actions.openTask({ id: task.id, date })}><ProjectDot project={task.project} /><span>{task.title}</span></button>
-                  ))}
-                  {items.length > 2 && <Button variant="ghost" size="xs" onClick={() => setSelectedDay(day)}>Ещё {items.length - 2}</Button>}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
+          {!isPhonePreview && moveTask && (
+            <aside className="calendar-side" aria-label="Задачи без дня">
+              <CalendarGroup title="Без даты" items={undated.length} open={groups.undated} over={over === "undated"} drop={target("undated")}
+                toggle={() => setGroups(value => ({ ...value, undated: !value.undated }))}>
+                {undated.length ? undated.map(task => sideRow(task, { id: task.id, date: "" })) : <p className="calendar-side-empty">Все задачи с датой</p>}
+              </CalendarGroup>
+              <CalendarGroup title="На этой неделе · день не выбран" items={weekly.length} open={groups.week}
+                toggle={() => setGroups(value => ({ ...value, week: !value.week }))}>
+                {weekly.length ? weekly.map(task => sideRow(task, { id: task.id, date: thisWeek })) : <p className="calendar-side-empty">Недельных дел без дня нет</p>}
+              </CalendarGroup>
+            </aside>
+          )}
         </div>
       )}
     </section>

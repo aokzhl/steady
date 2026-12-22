@@ -14,7 +14,7 @@ import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
 import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
 import { addDays as shiftDays, startOfWeek } from "date-fns";
-import { completionPatch, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
+import { completionPatch, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
 import { sameLabel, type CatalogActions } from "./catalog";
 import { ChildDetails, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
@@ -253,6 +253,33 @@ function App() {
     updateTask(task.id, completionPatch(task, ref.date, done));
   }
 
+  function setSkipped(ref: TaskRef, skipped: boolean) {
+    const task = tasks.find(item => item.id === ref.id);
+    if (task) updateTask(task.id, skipPatch(task, ref.date, skipped));
+  }
+
+  // A drop in the calendar (#169): a one-off task changes its day, a weekly occurrence takes a day
+  // of its week or none; the notice undoes the move.
+  function moveTask(ref: TaskRef, day: string) {
+    const task = tasks.find(item => item.id === ref.id);
+    if (!task) return;
+    if (isWeekly(task)) {
+      if (day && weekOf(new Date(day + "T00:00")) !== ref.date) {
+        setNotice({ label: "Недельное дело можно перенести только на день его недели (пн–вс)" });
+        return;
+      }
+      setWeekDay(task, ref.date, day);
+    } else if (task.schedule.repeat === "none") {
+      updateTask(task.id, { schedule: { ...task.schedule, date: day, time: day ? task.schedule.time : "" } });
+    } else return;
+    setNotice({ label: "Перенесено", undo: () => updateTask(task.id, { schedule: task.schedule, weekDays: task.weekDays }) });
+  }
+
+  function setWeekDay(task: Task, week: string, day: string) {
+    const { [week]: _previous, ...weekDays } = task.weekDays ?? {};
+    updateTask(task.id, { weekDays: day ? { ...weekDays, [week]: day } : weekDays });
+  }
+
   function setChildDone(task: Task, child: string, done: boolean) {
     updateTask(task.id, { subtasks: task.subtasks.map(item => item.id === child ? { ...item, done } : item) });
   }
@@ -383,7 +410,7 @@ function App() {
     tasks, scope, onScope: selectScope, selected: isPhonePreview && !detailsOpen ? null : selected, openTask, createTask, sidebarHidden, startTool, configurePomodoro, quickDate: contextualDate(scope),
     setDone: markDone, restoreTask: (id: string) => updateTask(id, { deleted: false }),
     quickAdd: (title: string) => saveTask(contextualTask(title), true),
-    filter, onFilter: setFilter, actions: catalog, expanded, setChildDone, projectSummary,
+    filter, onFilter: setFilter, actions: catalog, expanded, setChildDone, projectSummary, setSkipped, moveTask,
     toggleExpanded: (id: string) => setExpanded(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]),
     openReport: (project: string) => { setReportProject(project); selectModule("report"); },
   };
@@ -408,6 +435,8 @@ function App() {
       records={focus.records.filter(record => record.owner?.id === activeTask.id)}
       createLabel={catalog.createLabel}
       openChild={child => openTask({ id: activeTask.id, date: selected?.date ?? "", child })}
+      toggleSkip={() => setSkipped(activeRef, !activeTask.skipped?.includes(activeRef.date))}
+      onWeekDay={day => setWeekDay(activeTask, activeRef.date, day)}
     />
   ));
   const form = createOpen && draft && (minimalCreate ? (

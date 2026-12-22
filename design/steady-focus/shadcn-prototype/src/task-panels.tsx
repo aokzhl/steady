@@ -17,6 +17,8 @@ import {
   Repeat2,
   RotateCcw,
   Settings2,
+  SkipForward,
+  Undo2,
   Timer,
   Trash2,
   X,
@@ -62,6 +64,12 @@ import {
   dateOf,
   emptySchedule,
   isArchived,
+  isWeekly,
+  mvpRepeats,
+  skippedAt,
+  weekDayOf,
+  weekLabel,
+  weekOf,
   keyOf,
   occurs,
   parseDateInput,
@@ -174,21 +182,37 @@ function PriorityPicker({
   );
 }
 
+// The occurrence a series opens with (#165–#167): a day moves only this occurrence, the repeat and
+// the time change the series from its source day; a weekly occurrence takes a day of its week.
+export type ScheduleOccurrence = { source: string; week?: string; day?: string };
+
+const weekOutside = "Недельное дело можно перенести только на день его недели (пн–вс)";
+
 export function SchedulePicker({
   value,
   onChange,
+  occurrence,
+  onWeekDay,
 }: {
   value: Schedule;
   onChange: (value: Schedule) => void;
+  occurrence?: ScheduleOccurrence;
+  onWeekDay?: (day: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
+  const week = value.repeat === "week" ? occurrence?.week : undefined;
+  const [weekDay, setWeekDay] = useState(occurrence?.day ?? "");
+  const [weekError, setWeekError] = useState(false);
+  const series = !!occurrence && value.repeat !== "none";
+  // The day of a daily occurrence: the grid starts on it, a new one moves only this occurrence.
+  const [occurrenceDay, setOccurrenceDay] = useState(occurrence?.source ?? "");
   const [month, setMonth] = useState(dateOf(value.date) ?? today);
   const [panel, setPanel] = useState<"time" | "repeat" | null>(null);
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState<{ text: string; error: boolean } | null>(null);
   const exactDates = draft.repeat === "custom" && draft.customMode === "dates";
-  const selected = exactDates ? undefined : dateOf(draft.date);
+  const selected = exactDates ? undefined : week ? dateOf(weekDay) : series ? dateOf(occurrenceDay) : dateOf(draft.date);
   const canSave =
     !manual?.error &&
     !(exactDates && draft.dates.length === 0) &&
@@ -211,6 +235,22 @@ export function SchedulePicker({
 
   function setDate(date: Date | undefined) {
     const dateKey = date ? keyOf(date) : "";
+    if (week) {
+      // A weekly occurrence stays in its week (#167); outside it the grid explains why.
+      const inWeek = !date || weekOf(date) === week;
+      setWeekError(!inWeek);
+      if (inWeek) setWeekDay(dateKey);
+      setManual(null);
+      return;
+    }
+    if (series) {
+      if (date) {
+        setOccurrenceDay(dateKey);
+        setMonth(date);
+      }
+      setManual(null);
+      return;
+    }
     setDraft((previous) =>
       dateKey ? { ...previous, date: dateKey } : emptySchedule(),
     );
@@ -240,6 +280,10 @@ export function SchedulePicker({
       setPanel(null);
       setCopied(false);
       setManual(null);
+      setWeekDay(occurrence?.day ?? "");
+      setWeekError(false);
+      setOccurrenceDay(occurrence?.source ?? "");
+      if (occurrence?.source && value.repeat !== "none" && value.repeat !== "week") setMonth(dateOf(occurrence.source) ?? today);
     }
     setOpen(next);
   }
@@ -250,11 +294,11 @@ export function SchedulePicker({
       variant="secondary"
       size="sm"
       className="min-w-0 gap-2 text-xs"
-      aria-label={`Расписание: ${dateLabel(value.date, true)}`}
+      aria-label={`Расписание: ${week ? weekLabel(week) : dateLabel(occurrence && series ? occurrence.source : value.date, true)}`}
     >
       <CalendarDays />{" "}
       <span className="truncate">
-        {dateLabel(value.date, true)}
+        {week ? (occurrence?.day ? dateLabel(occurrence.day, true) : weekLabel(week)) : dateLabel(occurrence && series ? occurrence.source : value.date, true)}
         {value.time ? ` · ${value.time}` : ""}
       </span>
       {value.repeat !== "none" && (
@@ -269,16 +313,25 @@ export function SchedulePicker({
           <div className="schedule-main">
             <div className="schedule-heading">
               <h3 className="text-sm font-semibold">Расписание</h3>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Убрать дату"
-                disabled={!draft.date}
-                onClick={() => setDate(undefined)}
-              >
-                <X />
-              </Button>
+              {/* Q8 (#136): a series occurrence has no «Убрать дату»; a weekly one with a day can drop the day. */}
+              {week ? (
+                weekDay && (
+                  <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { setWeekDay(""); setWeekError(false); }}>
+                    Убрать день
+                  </Button>
+                )
+              ) : !series && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Убрать дату"
+                  disabled={!draft.date}
+                  onClick={() => setDate(undefined)}
+                >
+                  <X />
+                </Button>
+              )}
             </div>
             <div className="schedule-shortcuts">
               {[
@@ -354,9 +407,30 @@ export function SchedulePicker({
               modifiers={{
                 recurrence: (date) =>
                   draft.repeat !== "none" && occurs(draft, date),
+                offWeek: (date) => !!week && weekOf(date) !== week,
+                inWeek: (date) => !!week && weekOf(date) === week,
               }}
-              modifiersClassNames={{ recurrence: "recurrence-day" }}
+              modifiersClassNames={{ recurrence: "recurrence-day", offWeek: "off-week-day", inWeek: "in-week-day" }}
             />
+            {series && (
+              <div className="schedule-note" aria-live="polite">
+                {week ? (
+                  weekError ? <p className="is-error">{weekOutside}</p> :
+                    <p>{weekDay ? "День выбран внутри недели." : "День не выбран: дело видно в «Сегодня» всю неделю."} Доступны дни {weekRange(week)}.</p>
+                ) : (
+                  <>
+                    <p className={cn(occurrenceDay !== occurrence.source && "is-active")}>
+                      {occurrenceDay !== occurrence.source ? "Перенесёт только это выполнение" : "Новый день перенесёт только это выполнение"}
+                    </p>
+                    <p className={cn((draft.repeat !== value.repeat || draft.time !== value.time) && "is-active")}>
+                      {draft.repeat === "none" && value.repeat !== "none"
+                        ? `Серия закончится перед ${dateLabel(occurrence.source)}, это выполнение станет разовым`
+                        : `Повтор и время изменятся с ${dateLabel(occurrence.source)}`}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             <div className="schedule-controls">
               <Button
                 type="button"
@@ -439,7 +513,7 @@ export function SchedulePicker({
                     <Select
                       value={draft.repeat}
                       onValueChange={(repeat) =>
-                        change({ repeat: repeat as Repeat })
+                        change({ repeat: repeat as Repeat, ...(repeat === "days" && !draft.weekdays.length ? { weekdays: draft.repeat === "weekdays" ? [1, 2, 3, 4, 5] : [(dateOf(draft.date) ?? today).getDay()] } : {}) })
                       }
                     >
                       <SelectTrigger
@@ -448,10 +522,10 @@ export function SchedulePicker({
                       >
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(repeatLabels).map(([key, label]) => (
+                      <SelectContent position="popper">
+                        {[...new Set([...mvpRepeats, draft.repeat])].map((key) => (
                           <SelectItem key={key} value={key}>
-                            {label}
+                            {repeatLabels[key]}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -476,6 +550,12 @@ export function SchedulePicker({
                       </Select>
                     )}
                   </div>
+                  {draft.repeat === "days" && (
+                    <WeekdayToggles value={draft.weekdays} onChange={(weekdays) => change({ weekdays })} />
+                  )}
+                  {draft.repeat === "week" && (
+                    <p className="text-xs text-muted-foreground">Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.</p>
+                  )}
                   {draft.repeat === "custom" && (
                     <>
                       {exactDates ? (
@@ -677,6 +757,7 @@ export function SchedulePicker({
           size="sm"
           disabled={!canSave}
           onClick={() => {
+            if (week && weekDay !== (occurrence?.day ?? "")) onWeekDay?.(weekDay);
             onChange(exactDates ? { ...draft, date: draft.dates[0] } : draft);
             setOpen(false);
           }}
@@ -715,6 +796,37 @@ export function SchedulePicker({
         {content}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function weekRange(week: string) {
+  const monday = dateOf(week) ?? today;
+  return `${format(monday, "d", { locale: ru })}–${format(addDays(monday, 6), "d MMM", { locale: ru })}`;
+}
+
+// «По дням недели» (#164): at least one day stays on.
+function WeekdayToggles({ value, onChange }: { value: number[]; onChange: (days: number[]) => void }) {
+  return (
+    <div className="flex justify-between gap-1" role="group" aria-label="Дни недели">
+      {[1, 2, 3, 4, 5, 6, 0].map((day) => {
+        const on = value.includes(day);
+        return (
+          <Button
+            type="button"
+            key={day}
+            variant={on ? "default" : "secondary"}
+            size="icon-xs"
+            aria-pressed={on}
+            onClick={() => {
+              if (on && value.length === 1) return;
+              onChange(on ? value.filter((item) => item !== day) : [...value, day]);
+            }}
+          >
+            {["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][day]}
+          </Button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -757,11 +869,15 @@ export function ToolMenu({
   start,
   configure,
   iconOnly = false,
+  skip,
+  compact = false,
 }: {
   label: string;
   start: (tool: Tool) => void;
   configure: () => void;
   iconOnly?: boolean;
+  skip?: () => void;
+  compact?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -769,7 +885,7 @@ export function ToolMenu({
         <Button
           type="button"
           variant={iconOnly ? "ghost" : "secondary"}
-          size={iconOnly ? "icon-sm" : "sm"}
+          size={iconOnly || compact ? "icon-sm" : "sm"}
           aria-label={`Инструменты времени: ${label}`}
           title="Запустить фокус"
           className={iconOnly ? "row-tools" : undefined}
@@ -777,8 +893,8 @@ export function ToolMenu({
           <Play className="size-3.5 fill-current" />
           {!iconOnly && (
             <>
-              <span>Фокус</span>
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <span className={cn(compact && "sr-only")}>Фокус</span>
+              {!compact && <ChevronDown className="size-3.5 text-muted-foreground" />}
             </>
           )}
         </Button>
@@ -794,6 +910,14 @@ export function ToolMenu({
         <DropdownMenuItem onSelect={() => start("stopwatch")}>
           <Clock3 /> Секундомер
         </DropdownMenuItem>
+        {skip && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={skip}>
+              <SkipForward /> Пропустить неделю
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -904,10 +1028,14 @@ export function TaskDetails({
   records,
   createLabel,
   openChild,
+  toggleSkip,
+  onWeekDay,
 }: {
   task: Task;
   occurrence: TaskRef;
   done: boolean;
+  toggleSkip?: () => void;
+  onWeekDay?: (day: string) => void;
   update: (patch: Partial<Task>) => void;
   toggleDone: () => void;
   start: (tool: Tool) => void;
@@ -924,7 +1052,9 @@ export function TaskDetails({
         <ProjectDot project={task.project} />
         {project?.name ?? "Входящие"}
         {task.schedule.repeat !== "none" && occurrence.date && (
-          <span className="text-xs">· {dateLabel(occurrence.date, true)}</span>
+          <span className="text-xs">
+            · {isWeekly(task) ? (weekDayOf(task, occurrence.date) ? dateLabel(weekDayOf(task, occurrence.date), true) : `${weekLabel(occurrence.date)} · день не выбран`) : dateLabel(occurrence.date, true)}
+          </span>
         )}
       </div>
       <Textarea
@@ -983,6 +1113,8 @@ export function TaskDetails({
             <SchedulePicker
               value={task.schedule}
               onChange={(schedule) => update({ schedule })}
+              occurrence={{ source: occurrence.date, week: isWeekly(task) ? occurrence.date : undefined, day: weekDayOf(task, occurrence.date) }}
+              onWeekDay={onWeekDay}
             />
             <PriorityPicker
               value={task.priority}
@@ -1031,10 +1163,28 @@ export function TaskDetails({
             </div>
           )}
           <div className="detail-actions">
-            <ToolMenu label={task.title} start={start} configure={configure} />
-            <Button variant="ghost" size="sm" onClick={toggleDone}>
-              <Check /> {done ? "Вернуть" : "Выполнить"}
-            </Button>
+            {/* The weekly row has «Пропустить» too, so «Фокус» keeps its icon only to fit the inspector. */}
+            <ToolMenu label={task.title} start={start} configure={configure} compact={isWeekly(task)} />
+            {skippedAt(task, occurrence.date) ? (
+              // #167: a skipped week reads apart from a checked one, «Вернуть» lifts the skip.
+              <>
+                <span className="skip-status"><SkipForward /> Пропущено</span>
+                <Button variant="ghost" size="sm" onClick={toggleSkip}>
+                  <Undo2 /> Вернуть
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" className={cn(isWeekly(task) && "has-[>svg]:px-2")} onClick={toggleDone}>
+                  <Check /> {done ? "Вернуть" : "Выполнить"}
+                </Button>
+                {isWeekly(task) && !done && (
+                  <Button variant="ghost" size="sm" className="has-[>svg]:px-2" onClick={toggleSkip}>
+                    <SkipForward /> Пропустить
+                  </Button>
+                )}
+              </>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -1146,13 +1296,20 @@ export function TaskMeta({
 }) {
   return (
     <div className="task-meta">
-      {date && (
+      {date && isWeekly(task) ? (
+        <span className="task-date">
+          <CalendarDays />
+          {weekDayOf(task, date) ? dateLabel(weekDayOf(task, date), true) : `${weekLabel(date)} · день не выбран`}
+          {task.schedule.time && `, ${task.schedule.time}`}
+        </span>
+      ) : date && (
         <span className="task-date" data-overdue={date < todayKey && task.schedule.repeat === "none" && !task.done || undefined}>
           <CalendarDays />
           {dateLabel(date, true)}
           {task.schedule.time && `, ${task.schedule.time}`}
         </span>
       )}
+      {skippedAt(task, date) && <Badge variant="outline" className="task-tag skip-badge">Пропущено</Badge>}
       {task.schedule.repeat !== "none" && (
         <span title={repeatLabels[task.schedule.repeat]}>
           <Repeat2 />
