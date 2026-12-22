@@ -101,7 +101,7 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
             expected={"body": 1},
         ),
     ) == [
-        {"status": "applied", "revisions": {"title": 1}},
+        {"status": "applied", "revisions": {"title": 1, "priority": 1}},
         {"status": "applied", "revisions": {"body": 1}},
         {"status": "applied", "revisions": {"body": 2}},
     ]

@@ -63,6 +63,10 @@ async function addLocal(tx: Transaction, id: string, local: string, values: Valu
   ])
 }
 
+/** Adds the values of a later change of the same group to the local side of a kept one. */
+export const joinUnaccepted = (tx: Transaction, kept: Unaccepted, values: Values) =>
+  addLocal(tx, kept.id, kept.local_values, values)
+
 /**
  * Keeps the local values of a change and why Focus did not accept it in `unaccepted_changes`,
  * inside the transaction that completes the queue entry. The next checkpoint replaces the

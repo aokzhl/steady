@@ -60,7 +60,6 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
 function unlessClosed<T>(request: Promise<T>, closing: AbortSignal) {
   return new Promise<T | 'closed'>((resolve, reject) => {
     const closed = () => resolve('closed')
-    if (closing.aborted) return closed()
     closing.addEventListener('abort', closed, { once: true })
     request.then(resolve, reject).finally(() => closing.removeEventListener('abort', closed))
   })
@@ -82,6 +81,8 @@ export async function uploadTaskChanges(
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
+  // A space that closed meanwhile sends nothing: nobody would wait for the answer.
+  if (closing.aborted) return 'closed'
   const operations = prepared.flatMap((entry) => (entry.operation ? [entry.operation] : []))
   const outcomes =
     operations.length === 0

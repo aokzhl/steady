@@ -77,6 +77,8 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
   }
   const update = (id: string, patch: Partial<TaskOccurrence>) =>
     write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+  const updateTask = (taskId: string, patch: Partial<TaskOccurrence>) =>
+    write((all) => all.map((task) => (task.taskId === taskId ? { ...task, ...patch } : task)))
   return {
     async createTask({ title, day }) {
       const task: TaskOccurrence = {
@@ -95,6 +97,30 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
+    renameTask: (taskId, title) => updateTask(taskId, { title: title.trim() }),
+    setPriority: (taskId, priority) => updateTask(taskId, { priority }),
+    watchTask: (id, listener, onError) =>
+      watch(() => {
+        const task = tasks().find((stored) => stored.id === id)
+        const { delivery } = task ?? {}
+        listener(
+          task && delivery
+            ? {
+                priority: null,
+                scheduledOn: null,
+                plannedTime: null,
+                completedAt: null,
+                ...task,
+                deliveries: {
+                  title: delivery,
+                  priority: delivery,
+                  schedule: delivery,
+                  completed: delivery,
+                },
+              }
+            : null,
+        )
+      }, onError),
     watchDay: (day, listener, onError) =>
       watch(() => listener(tasks().filter((task) => task.scheduledOn === day)), onError),
     watchList: (list, today, listener, onError) =>

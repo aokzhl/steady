@@ -22,6 +22,7 @@ import {
   taskSchema,
   type TaskChangeOperation,
   type TaskChangeOutcome,
+  type TaskDetails,
   type TaskList,
   type TaskListItem,
   type TaskOccurrence,
@@ -247,6 +248,7 @@ function addTask(owner: string, title: string): TaskOccurrence {
     id: occurrence,
     taskId: task,
     title,
+    priority: null,
     completed: false,
     delivery: { state: 'confirmed' },
     scheduledOn: day,
@@ -505,6 +507,75 @@ try {
   await macA.until((list) => item(list)?.completed === false && showsTime(720)(list))
   assert.equal(schedule(), '720 5')
 
+  // The title set on the Mac and the priority set on the iPhone, each before it heard of the
+  // other, are both kept; the open lists and the open details of both devices follow.
+  const details = (tasks: TaskSpace, expected: (shown: TaskDetails) => boolean) =>
+    new Promise<TaskDetails>((resolve, reject) => {
+      let last: TaskDetails | null = null
+      const timer = setTimeout(
+        () => reject(new Error('Timed out, last details: ' + JSON.stringify(last))),
+        30_000,
+      )
+      const stop = tasks.watchTask(
+        timed.id,
+        (shown) => {
+          last = shown
+          if (!shown || !expected(shown)) return
+          clearTimeout(timer)
+          stop()
+          resolve(shown)
+        },
+        reject,
+      )
+    })
+  const edited = () =>
+    focusSql(`SELECT title || ' ' || COALESCE(priority, '-') || ' ' || title_revision || ' ' ||
+      priority_revision FROM tasks WHERE id = '${timed.taskId}'`)
+  await link.offline()
+  await phoneA.setPriority(timed.taskId, 'highest')
+  assert.deepEqual(
+    (await details(phoneA, ({ priority }) => priority === 'highest')).deliveries.priority,
+    { state: 'pending' },
+  )
+  await macA.renameTask(timed.taskId, 'Новое название с Mac')
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA]) {
+    const shown = await details(
+      tasks,
+      ({ title, priority, deliveries }) =>
+        title === 'Новое название с Mac' &&
+        priority === 'highest' &&
+        deliveries.title.state === 'confirmed' &&
+        deliveries.priority.state === 'confirmed',
+    )
+    assert.equal(shown.plannedTime, tasks === macA ? 720 : 660)
+    await tasks.until(
+      (list) => item(list)?.title === shown.title && item(list)?.priority === 'highest',
+    )
+  }
+  assert.equal(edited(), 'Новое название с Mac highest 2 3')
+  // Two titles of one task conflict: the iPhone keeps its own, and its later one stays there too.
+  await link.offline()
+  await phoneA.renameTask(timed.taskId, 'Название с iPhone')
+  await macA.renameTask(timed.taskId, 'Ещё одно с Mac')
+  await delivered(macA)
+  await link.online()
+  const titleConflict = { state: 'conflict', group: 'title' }
+  const inConflict = await details(
+    phoneA,
+    ({ deliveries }) => deliveries.title.state === 'conflict',
+  )
+  assert.deepEqual(inConflict.deliveries.title, titleConflict)
+  assert.equal(inConflict.title, 'Название с iPhone')
+  await phoneA.renameTask(timed.taskId, 'Снова с iPhone')
+  assert.equal(await phoneA.unsentChanges(), 0)
+  assert.deepEqual(
+    (await details(phoneA, ({ title }) => title === 'Снова с iPhone')).deliveries.title,
+    titleConflict,
+  )
+  assert.equal(edited(), 'Ещё одно с Mac highest 4 3')
+
   // A task the Mac creates without a date has no day on the iPhone either: it is in «Входящие»
   // and «Все задачи», and in no list by days, nor in the Today of the installed phone build.
   const undated = await macA.createTask({ title: 'Без даты с Mac', day: null })
@@ -585,7 +656,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
   )
 } finally {
   link?.stop()

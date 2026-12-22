@@ -6,7 +6,9 @@
     ".": "./index.ts",
     "./delivery-note": "./model/delivery-note.ts",
     "./task-list": "./model/task-lists.ts",
+    "./task-priority": "./model/task-priority.ts",
     "./task-row": "./model/task-row.ts",
+    "./task-title": "./model/task-title.ts",
     "./view-state": "./model/view-state.ts"
   },
   "scripts": {

@@ -277,6 +277,90 @@ def test_a_conflict_in_a_transaction_keeps_the_other_changes(focus, rows, keys):
     ) == [{"completed": True}, {"completed": True}]
 
 
+def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, keys):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    created = send(focus, account, operations)
+    assert created.json()["outcomes"][0]["revisions"] == {"title": 1, "priority": 1}
+    stored = "SELECT title, priority FROM tasks WHERE id = :id"
+    # A task has no priority until one is chosen.
+    assert rows(stored, id=task) == [{"title": "Позвонить врачу", "priority": None}]
+
+    # The Mac renames the task and the phone sets its priority, each from what it saw.
+    renamed = change("tasks", task, "title", "  Позвонить врачу утром\n", 1)
+    urgent = change("tasks", task, "priority", "highest", 1)
+    assert outcomes(send(focus, account, [renamed])) == ["applied"]
+    first = send(focus, account, [urgent])
+    assert first.json()["outcomes"][0]["revisions"] == {"priority": 3}
+    assert rows(stored, id=task) == [
+        {"title": "Позвонить врачу утром", "priority": "highest"}
+    ]
+
+    # The Mac chooses another priority from its stale view; the retry of the first is not one.
+    stale = change("tasks", task, "priority", "low", 1)
+    assert send(focus, account, [stale]).json()["outcomes"] == [
+        {
+            "id": stale["id"],
+            "status": "conflict",
+            "confirmed": {"priority": "highest"},
+            "revisions": {"priority": 3},
+        }
+    ]
+    assert send(focus, account, [urgent]).json() == first.json()
+
+    cleared = send(focus, account, [change("tasks", task, "priority", None, 3)])
+    assert outcomes(cleared) == ["applied"]
+    assert rows(stored, id=task) == [
+        {"title": "Позвонить врачу утром", "priority": None}
+    ]
+
+
+def test_a_task_is_created_with_a_priority(focus, rows, keys):
+    task, _, operations = new_task()
+    operations[0]["data"]["priority"] = "lowest"
+    assert outcomes(send(focus, headers(keys[0]), operations)) == ["applied", "applied"]
+    assert rows("SELECT priority FROM tasks WHERE id = :id", id=task) == [
+        {"priority": "lowest"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("priority", "critical"),
+        ("priority", ""),
+        ("title", "  "),
+        ("title", "Позвонить\0врачу"),
+        ("title", "я" * 501),
+    ],
+)
+def test_an_invalid_title_or_priority_is_invalid_data(focus, rows, keys, field, value):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    send(focus, account, operations)
+    response = send(focus, account, [change("tasks", task, field, value, 1)])
+    assert response.status_code == 422
+    assert rows("SELECT title, priority FROM tasks WHERE id = :id", id=task) == [
+        {"title": "Позвонить врачу", "priority": None}
+    ]
+
+
+def test_b_cannot_change_the_title_or_the_priority_of_a(focus, rows, keys):
+    task, _, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    for field, value in [("title", "Чужое"), ("priority", "high")]:
+        stranger = send(
+            focus, headers(keys[0]), [change("tasks", task, field, value, 1)]
+        )
+        missing = send(
+            focus, headers(keys[0]), [change("tasks", str(uuid4()), field, value, 1)]
+        )
+        assert outcomes(stranger) == outcomes(missing) == ["rejected"]
+    assert rows("SELECT title, priority FROM tasks WHERE id = :id", id=task) == [
+        {"title": "Позвонить врачу", "priority": None}
+    ]
+
+
 def schedule(occurrence, revision, **fields):
     return {
         "id": str(uuid4()),
@@ -300,7 +384,7 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
     timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
     response = send(focus, account, [*operations, timed])
     assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
-        {"title": 1},
+        {"title": 1, "priority": 1},
         {"schedule": 1, "completed": 1},
         {"schedule": 1, "completed": 1},
     ]

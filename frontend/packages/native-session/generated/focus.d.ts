@@ -314,6 +314,8 @@ export interface components {
         };
         /** TasksExpected */
         TasksExpected: {
+            /** Priority */
+            priority?: number;
             /** Title */
             title?: number;
         };
@@ -346,6 +348,8 @@ export interface components {
         };
         /** TasksPatchData */
         TasksPatchData: {
+            /** Priority */
+            priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */
             title?: string;
         };
@@ -381,6 +385,8 @@ export interface components {
              * Format: date-time
              */
             created_at?: string;
+            /** Priority */
+            priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */
             title: string;
         };

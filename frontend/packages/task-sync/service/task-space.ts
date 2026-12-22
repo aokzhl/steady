@@ -12,8 +12,10 @@ import {
   type TaskListCounts,
   type TaskListItem,
 } from '../model/task-lists.ts'
-import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
+import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
+import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
+import { validTitle } from '../model/task-title.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 
 export type Values = Record<string, StoredValue>
@@ -82,6 +84,7 @@ export type Listing<Row extends ListedRow> = {
    */
   mayDiffer: string
   toOccurrence: (row: Row) => TaskOccurrence
+  toDetails: (row: Row) => TaskDetails
   /** Selects `present`: 1 if the space has any task it could list, else 0. */
   anyTask: string
   /** The delivery of a task just created. */
@@ -107,6 +110,24 @@ export type TaskSpace = {
    * (ADR-0012).
    */
   setPlannedTime(occurrence: string, minutes: number | null): Promise<void>
+  /**
+   * Changes the title of a task (`taskId`) to a valid one, see `titleProblem`; an invalid one is
+   * refused with what to correct. It shows at once in every list and in the details; an account
+   * sends it to Focus with the revision of the title it was made on. Over a title Focus did not
+   * accept, it changes the local side, which stays on this device (ADR-0012).
+   */
+  renameTask(task: string, title: string): Promise<void>
+  /** Sets the priority of a task (`taskId`), or clears it with null, as `renameTask` its title. */
+  setPriority(task: string, priority: TaskPriority | null): Promise<void>
+  /**
+   * Calls `listener` with one occurrence for its details, live, whatever list shows it; null once
+   * the space has no such occurrence.
+   */
+  watchTask(
+    occurrence: string,
+    listener: (details: TaskDetails | null) => void,
+    onError?: (error: Error) => void,
+  ): () => void
   /**
    * Calls `listener` with the day's tasks now and after every local or synced change. Kept for
    * the installed phone build; the lists use `watchList`.
@@ -217,9 +238,7 @@ export function openTaskSpace<Row extends ListedRow>({
   const space: Omit<TaskSpace, 'unsentChanges' | 'close'> = {
     async createTask({ title, day }) {
       assertOpen()
-      const name = title.trim()
-      if (name.length < 1 || name.length > 500)
-        throw new Error('Название задачи должно содержать от 1 до 500 символов.')
+      const name = validTitle(title)
       if (day !== null && !calendarDay.test(day))
         throw new Error('Дата задачи должна быть в формате ГГГГ-ММ-ДД.')
       const task = { id: newId(), taskId: newId(), title: name }
@@ -244,6 +263,7 @@ export function openTaskSpace<Row extends ListedRow>({
         ...task,
         completed: false,
         delivery: listing.created,
+        priority: null,
         scheduledOn: day,
         plannedTime: null,
         completedAt: null,
@@ -289,6 +309,24 @@ export function openTaskSpace<Row extends ListedRow>({
           joinUnaccepted: true,
         })
       })
+    },
+    async renameTask(task, title) {
+      assertOpen()
+      await changeTask(task, 'title', { title: validTitle(title) })
+    },
+    async setPriority(task, priority) {
+      assertOpen()
+      assertPriority(priority)
+      await changeTask(task, 'priority', { priority })
+    },
+    watchTask(occurrence, listener, onError) {
+      return watchRows(
+        listing.query('i.id = ?', byDay),
+        [occurrence],
+        ([row]) => (row ? listing.toDetails(row) : null),
+        listener,
+        onError,
+      )
     },
     watchDay(day, listener, onError) {
       return watchRows(
@@ -384,6 +422,20 @@ export function openTaskSpace<Row extends ListedRow>({
         else await insertRow(tx, 'view_state', { id: viewRow, ...values })
       })
     },
+  }
+
+  /** Changes one group of a task; over one Focus did not accept, its local side. */
+  async function changeTask(task: string, group: string, values: Values) {
+    await opening
+    await database.writeTransaction((tx) =>
+      writer.change(tx, {
+        table: 'tasks',
+        rowId: task,
+        group,
+        values,
+        joinUnaccepted: true,
+      }),
+    )
   }
 
   /** The occurrences of rows with the moments their tasks were created, for the order. */
