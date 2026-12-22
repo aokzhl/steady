@@ -4,41 +4,12 @@ import type {
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
-  TaskSpace,
 } from '@steady/task-sync'
 import { quickAddDay } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { reopenTasks, tasksFor } from '../service/task-spaces'
-
-/** A command of the task space: its result arrives through the live list. */
-const command = { retry: false, gcTime: 0, networkMode: 'always' } as const
-
-/**
- * Watches the space of `owner` until the returned stop is called. Opening the file or the watch
- * can fail as well as reading it: `onError` hears of each.
- */
-function watchSpace(
-  owner: string,
-  watch: (space: TaskSpace, onError: (error: unknown) => void) => () => void,
-  onError: () => void,
-) {
-  let active = true
-  let stop = () => {}
-  const fail = (error: unknown) => {
-    console.error('Steady tasks', error)
-    if (active) onError()
-  }
-  void Promise.resolve()
-    .then(() => {
-      if (active) stop = watch(tasksFor(owner), fail)
-    })
-    .catch(fail)
-  return () => {
-    active = false
-    stop()
-  }
-}
+import { command, watchSpace } from './space-access'
 
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {
@@ -121,21 +92,7 @@ export function useTaskList(owner: string, list: TaskList, today: string, openin
       tasksFor(owner).setCompleted(id, completed),
     ...command,
   })
-  const time = useMutation({
-    mutationFn: ({ id, minutes }: { id: string; minutes: number | null }) =>
-      tasksFor(owner).setPlannedTime(id, minutes),
-    ...command,
-  })
-  /** Saves the planned time, null to remove it; true once the local file holds it. */
-  async function saveTime(id: string, minutes: number | null) {
-    try {
-      await time.mutateAsync({ id, minutes })
-      return true
-    } catch {
-      return false
-    }
-  }
-  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, saveTime }
+  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete }
 }
 
 /**

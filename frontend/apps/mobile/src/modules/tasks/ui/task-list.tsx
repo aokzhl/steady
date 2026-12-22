@@ -1,7 +1,4 @@
-import CalendarDays from 'lucide-react-native/icons/calendar-days'
-import Check from 'lucide-react-native/icons/check'
-import type { TaskList, TaskListItem } from '@steady/task-sync'
-import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import type { TaskList } from '@steady/task-sync'
 import {
   emptyListTitle,
   firstLoadTitle,
@@ -11,205 +8,16 @@ import {
   quickAddDay,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
-import { formatPlannedTime, minutesOfDay, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { useEffect, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
-import { Action } from '@/shared/ui/action'
+import { View } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
-import { Sheet } from '@/shared/ui/sheet'
-import { TimeField } from '@/shared/ui/time-field'
-import {
-  controlHeight,
-  dimensions,
-  spacing,
-  touchSlop,
-  typography,
-  useColors,
-} from '@/shared/ui/theme'
+import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
+import { markFailed, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
-import { ToolMenu } from './tool-menu'
-
-const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
-
-/** A time of day held as minutes since midnight, on today's date, for the time field. */
-function timeOfDay(minutes: number) {
-  const time = new Date()
-  time.setHours(0, minutes, 0, 0)
-  return time
-}
-
-/** Where the time field starts when the task has no time yet. */
-const firstTime = 9 * 60
-
-/**
- * «Расписание»: the time changes only when «Готово» saves it, and «Убрать время» empties it
- * first. A failed save keeps «Расписание» open with the chosen time. An undated task cannot have a
- * time; choosing its day is #139.
- */
-function ScheduleSheet({
-  minutes,
-  undated,
-  save,
-  onClose,
-}: {
-  minutes: number | null
-  undated: boolean
-  save: (minutes: number | null) => Promise<boolean>
-  onClose: () => void
-}) {
-  const colors = useColors()
-  const [draft, setDraft] = useState(minutes)
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  async function done() {
-    setSaving(true)
-    const saved = await save(draft)
-    setSaving(false)
-    setFailed(!saved)
-    if (saved) onClose()
-  }
-  return (
-    <Sheet
-      title="Расписание"
-      onClose={onClose}
-      footer={
-        <>
-          <Action
-            label="Убрать время"
-            variant="text"
-            disabled={draft === null}
-            onPress={() => setDraft(null)}
-          />
-          <View style={{ flex: 1 }} />
-          <Action label="Отмена" variant="text" onPress={onClose} />
-          <Action label="Готово" disabled={saving || undated} onPress={() => void done()} />
-        </>
-      }
-    >
-      <TimeField
-        label="Время"
-        value={draft === null ? null : timeOfDay(draft)}
-        initial={timeOfDay(firstTime)}
-        valueText={draft === null ? 'Не задано' : formatPlannedTime(draft)}
-        disabled={undated}
-        onChange={(time) => setDraft(minutesOfDay(time))}
-      />
-      {undated && (
-        <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
-          Время можно задать только задаче с датой.
-        </Text>
-      )}
-      {failed && <Alert>Не удалось сохранить задачу. Повторите попытку.</Alert>}
-    </Sheet>
-  )
-}
-
-function ScheduleChip({ label, onPress }: { label: string; onPress: () => void }) {
-  const colors = useColors()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint="Открывает расписание"
-      testID="schedule-chip"
-      onPress={onPress}
-      hitSlop={touchSlop}
-      style={({ pressed }) => ({
-        alignSelf: 'flex-start',
-        minHeight: controlHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing['space-2'],
-        paddingHorizontal: spacing['space-3'],
-        borderRadius: 12,
-        backgroundColor: pressed ? colors.accent : colors.secondary,
-      })}
-    >
-      <CalendarDays size={dimensions['icon-small']} color={colors['secondary-foreground']} />
-      <Text
-        style={{
-          color: colors['secondary-foreground'],
-          fontSize: typography.body.size,
-          fontWeight: '500',
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  )
-}
-
-type OpenedList = ReturnType<typeof useTaskList>
-
-/** The details of a task: its title, the schedule chip with «Расписание», «Фокус ▾» and the mark. */
-function TaskDetails({
-  task,
-  today,
-  complete,
-  saveTime,
-  onClose,
-}: {
-  task: TaskListItem
-  today: string
-  complete: OpenedList['complete']
-  saveTime: OpenedList['saveTime']
-  onClose: () => void
-}) {
-  const [scheduling, setScheduling] = useState(false)
-  const colors = useColors()
-  const minutes = task.plannedTime
-  return (
-    <Sheet
-      title="Детали задачи"
-      onClose={onClose}
-      onBack={onClose}
-      footer={
-        <>
-          <ToolMenu title={task.title} variant="details" />
-          <Action
-            label={task.completed ? 'Выполнено' : 'Выполнить'}
-            variant="text"
-            icon={Check}
-            // Until the user can choose between the local and Focus's mark, it stays.
-            disabled={awaitsChoice(task.delivery)}
-            onPress={() => complete.mutate({ id: task.id, completed: !task.completed })}
-          />
-        </>
-      }
-    >
-      <Text
-        accessibilityRole="header"
-        style={{
-          color: colors.foreground,
-          fontSize: dimensions['detail-title'] + 2,
-          lineHeight: (dimensions['detail-title'] + 2) * 1.25,
-          fontWeight: '700',
-          letterSpacing: -0.8,
-          textDecorationLine: task.completed ? 'line-through' : 'none',
-        }}
-      >
-        {task.title}
-      </Text>
-      <ScheduleChip
-        label={scheduleChipLabel(minutes, { day: task.scheduledOn, today })}
-        onPress={() => setScheduling(true)}
-      />
-      {complete.isError && <Alert>{markFailed}</Alert>}
-      {scheduling && (
-        <ScheduleSheet
-          minutes={minutes}
-          undated={task.scheduledOn === null}
-          save={(value) => saveTime(task.id, value)}
-          onClose={() => setScheduling(false)}
-        />
-      )}
-    </Sheet>
-  )
-}
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -256,35 +64,32 @@ function OpenList({ space }: { space: Space }) {
   const { list, today } = useTasks()
   const { added, clearAdded } = space
   const scroll = useScreenScroll()
-  const { items, day, failed, complete, saveTime } = useTaskList(
-    space.owner,
-    list,
-    today,
-    space.opening,
-  )
+  const { items, day, failed, complete } = useTaskList(space.owner, list, today, space.opening)
   const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = items?.find((item) => item.id === openId) ?? null
-  // The details close with a task that left the list, and stay closed if it comes back.
-  if (items && openId !== null && !opened) setOpenId(null)
   const sections = items ? listSections(list, items) : []
-  const addedTo = sections.find((section) => section.items.some((item) => item.id === added))?.key
+  const addedTo = sections.find((section) =>
+    section.items.some((item) => item.id === added?.id),
+  )?.key
   useEffect(() => scroll.toStart(), [scroll])
   // A task added to a folded group unfolds it.
   if (addedTo !== undefined && folded.includes(addedTo))
     setFolded(folded.filter((key) => key !== addedTo))
+  if (addedTo !== undefined && added?.details && openId !== added.id) setOpenId(added.id)
   useEffect(() => {
-    if (addedTo === undefined) return
-    // A new task has no time and is the latest, so it ends its list.
-    scroll.toEnd()
+    if (addedTo === undefined || added === null) return
+    // A task added with its title only has no time and is the latest, so it ends its list.
+    if (!added.details) scroll.toEnd()
     clearAdded()
-  }, [scroll, addedTo, clearAdded])
+  }, [scroll, addedTo, added, clearAdded])
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
         key={item.id}
         title={item.title}
+        priority={item.priority ?? null}
         completed={item.completed}
         day={item.scheduledOn}
         today={day}
@@ -297,7 +102,7 @@ function OpenList({ space }: { space: Space }) {
     ))
   return (
     <>
-      {complete.isError && !opened && <Alert>{markFailed}</Alert>}
+      {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {!unreadable && items?.length === 0 && space.storage && (
         <EmptyList {...emptyList(list, today, space.storage)} />
@@ -327,12 +132,14 @@ function OpenList({ space }: { space: Space }) {
           )}
         </View>
       )}
-      {opened && (
+      {openId !== null && (
         <TaskDetails
-          task={opened}
+          key={openId}
+          id={openId}
+          listed={opened}
+          space={space}
           today={today}
           complete={complete}
-          saveTime={saveTime}
           onClose={() => setOpenId(null)}
         />
       )}

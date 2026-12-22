@@ -1,8 +1,8 @@
 import type { LucideIcon } from 'lucide-react-native'
-import { useState, type PropsWithChildren, type RefObject } from 'react'
+import { useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import { Modal, Pressable, Text, useWindowDimensions, View, type HostInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { dimensions, spacing, typography, useColors } from './theme'
+import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -12,7 +12,6 @@ export function measureAnchor(trigger: RefObject<HostInstance | null>, done: (re
 }
 
 const gap = 4
-const width = 224
 
 /**
  * A small menu that opens at its trigger, its end aligned with the trigger's end as far as the
@@ -22,9 +21,15 @@ const width = 224
 export function Menu({
   anchor,
   label,
+  width = 224,
   onClose,
   children,
-}: PropsWithChildren<{ anchor: Rect | null; label: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  anchor: Rect | null
+  label: string
+  width?: number
+  onClose: () => void
+}>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
@@ -132,6 +137,60 @@ export function MenuItem({
         </Text>
       </View>
     </View>
+  )
+}
+
+/** One of the values a menu chooses from; a dot marks the current one. */
+export function MenuChoice({
+  label,
+  icon,
+  selected,
+  onPress,
+}: {
+  label: string
+  icon: ReactNode
+  selected: boolean
+  onPress: () => void
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingLeft: spacing['space-3'],
+        paddingRight: spacing['space-1'],
+        borderRadius: 7,
+        backgroundColor: pressed ? colors.accent : 'transparent',
+      })}
+    >
+      <View
+        style={{
+          width: 8,
+          height: 8,
+          marginRight: spacing['space-1'],
+          borderRadius: 4,
+          backgroundColor: selected ? colors['popover-foreground'] : 'transparent',
+        }}
+      />
+      {icon}
+      <Text
+        style={{
+          flex: 1,
+          color: colors['popover-foreground'],
+          fontSize: typography.body.size + 1,
+          lineHeight: typography.body.lineHeight,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
   )
 }
 

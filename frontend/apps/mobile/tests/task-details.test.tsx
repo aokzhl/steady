@@ -1,0 +1,279 @@
+import { act, fireEvent, screen } from '@testing-library/react-native'
+import { Alert } from 'react-native'
+import { accountStore } from '@/modules/account'
+import { device, fakeSpace } from './fake-task-space'
+import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+
+// Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
+jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
+jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
+jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getAllKeys: async () => [],
+  multiRemove: async () => {},
+}))
+// Nobody is signed in: the details of the guest follow the same rules as an account's.
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}))
+jest.mock('@powersync/react-native', () => ({
+  PowerSyncDatabase: jest.fn((options: unknown) => ({ options })),
+}))
+jest.mock('@steady/task-sync', () => ({
+  openAccountTasks: jest.fn(),
+  openGuestTasks: ({ database }: { database: unknown }) =>
+    jest.requireActual<{ fakeSpace: typeof fakeSpace }>('./fake-task-space').fakeSpace(database, {
+      state: 'local',
+    }),
+}))
+
+const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+
+beforeEach(async () => {
+  device.reset()
+  alert.mockClear()
+  await accountStore.restore()
+})
+
+afterEach(() => stopApp())
+
+const today = () => new Date().toLocaleDateString('sv-SE')
+const title = () => screen.getByLabelText('Название задачи')
+const typeTitle = (text: string) => act(() => fireEvent.changeText(title(), text))
+/** The user presses «Готово» on the keyboard, which also leaves the field. */
+async function submitTitle() {
+  await act(async () => {
+    fireEvent(title(), 'submitEditing')
+    fireEvent(title(), 'blur')
+  })
+}
+const detailsAreOpen = () => screen.queryByRole('header', { name: 'Детали задачи' }) !== null
+const stored = () => device.files.get('guest')!
+/** Answers the system dialog on screen. */
+const answer = (name: string) =>
+  act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress!())
+
+test('a title typed in the details is kept by «Готово» and stays after a restart', async () => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
+  const before = stored()[0]!
+  await press('Позвонить в банк, Сегодня')
+  expect(title()).toHaveDisplayValue('Позвонить в банк')
+  await typeTitle('  Позвонить\nв страховую ')
+  await submitTitle()
+  expect(title()).toHaveDisplayValue('Позвонить в страховую')
+  await press('Назад')
+  expect(screen.getByRole('button', { name: 'Позвонить в страховую, Сегодня' })).toBeVisible()
+
+  await restartApp()
+  await press('Позвонить в страховую, Сегодня')
+  expect(title()).toHaveDisplayValue('Позвонить в страховую')
+  // Only the title changed.
+  expect(stored()).toEqual([{ ...before, title: 'Позвонить в страховую' }])
+})
+
+test('closing the details keeps the typed title: with «Назад» and with the system back', async () => {
+  await openLists([{ title: 'Позвонить в банк' }])
+  await showList(/^Входящие/)
+  await press('Позвонить в банк')
+  await typeTitle('Позвонить в страховую')
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(false)
+  await press('Позвонить в страховую')
+  await typeTitle('Написать в страховую')
+  await systemBack('Детали задачи')
+  expect(detailsAreOpen()).toBe(false)
+  expect(screen.getByRole('button', { name: 'Написать в страховую' })).toBeVisible()
+  expect(alert).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['', 'Введите название задачи.'],
+  ['  \n ', 'Введите название задачи.'],
+  ['Банк\0', 'Удалите из названия недопустимый символ (NUL).'],
+  ['я'.repeat(501), 'Сократите название до 500 символов. Сейчас 501.'],
+])('the title %j is not kept and tells what to correct', async (typed, problem) => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
+  await press('Позвонить в банк, Сегодня')
+  await typeTitle(typed)
+  await submitTitle()
+  expect(screen.getByRole('alert', { name: problem })).toBeVisible()
+  expect(title()).toHaveDisplayValue(typed)
+  expect(stored()[0]!.title).toBe('Позвонить в банк')
+
+  // Closing does not lose the text silently, and «Повторить» leaves it to be corrected.
+  await press('Назад')
+  expect(alert).toHaveBeenCalledTimes(1)
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual(['Название не сохранено', problem])
+  await answer('Повторить')
+  expect(detailsAreOpen()).toBe(true)
+  expect(title()).toHaveDisplayValue(typed)
+  expect(alert).toHaveBeenCalledTimes(1)
+
+  await press('Назад')
+  await answer('Отменить правку')
+  expect(detailsAreOpen()).toBe(false)
+  expect(screen.getByRole('button', { name: 'Позвонить в банк, Сегодня' })).toBeVisible()
+})
+
+test('a title that could not be written stays typed and is kept by «Повторить»', async () => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
+  await press('Позвонить в банк, Сегодня')
+  device.failWrites = true
+  await typeTitle('Позвонить в страховую')
+  await submitTitle()
+  const failed = 'Не удалось сохранить название. Повторите попытку.'
+  expect(await screen.findByRole('alert', { name: failed })).toBeVisible()
+  expect(title()).toHaveDisplayValue('Позвонить в страховую')
+
+  await systemBack('Детали задачи')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual(['Название не сохранено', failed])
+  await answer('Повторить')
+  // It failed again, so the question comes again.
+  expect(alert).toHaveBeenCalledTimes(2)
+  device.failWrites = false
+  await answer('Повторить')
+  expect(detailsAreOpen()).toBe(false)
+  expect(screen.getByRole('button', { name: 'Позвонить в страховую, Сегодня' })).toBeVisible()
+  expect(stored()).toHaveLength(1)
+})
+
+test('a typed title that could not be kept outlives the task leaving the list', async () => {
+  await openLists([{ title: 'Позвонить в банк' }])
+  await showList(/^Входящие/)
+  await press('Позвонить в банк')
+  await typeTitle(' ')
+  // «Входящие» lists only open tasks.
+  await press('Выполнить')
+  expect(screen.getByText('Здесь пока пусто')).toBeVisible()
+  expect(title()).toHaveDisplayValue(' ')
+  await typeTitle('Позвонить в страховую')
+  await submitTitle()
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]).toMatchObject({ title: 'Позвонить в страховую', completed: true })
+})
+
+test('what is typed while the previous title is being written is kept too', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await typeTitle('Банк и')
+  await submitTitle()
+  await typeTitle('Банк и страховая')
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(true)
+  await act(async () => write())
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк и страховая')
+})
+
+test('the title typed back while another one is being written wins', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await typeTitle('Страховая')
+  await submitTitle()
+  await typeTitle('Банк')
+  await press('Назад')
+  await act(async () => write())
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк')
+})
+
+test('a title is based on the revision the user began to type over', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  await typeTitle('Банк и')
+  // Another device changed the title meanwhile: the typed one stays and is not based on it.
+  device.titleRevision = 2
+  device.files.set('guest', [{ ...stored()[0]!, title: 'Аптека' }])
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(title()).toHaveDisplayValue('Банк и')
+  await typeTitle('Банк и страховая')
+  await submitTitle()
+  await typeTitle('Банк')
+  await submitTitle()
+  expect(device.renames).toEqual([
+    { title: 'Банк и страховая', basedOn: 1 },
+    { title: 'Банк', basedOn: 2 },
+  ])
+})
+
+const flag = (name: string) => screen.getByRole('button', { name: 'Приоритет: ' + name })
+const choose = (name: string) =>
+  act(() => fireEvent.press(screen.getByRole('radio', { name: name })))
+
+test('the flag opens the six priorities, and the chosen one stays after a restart', async () => {
+  await openLists([
+    { title: 'Позвонить в банк', scheduledOn: today() },
+    { title: 'Купить билеты', scheduledOn: today() },
+  ])
+  await press('Купить билеты, Сегодня')
+  await act(() => fireEvent.press(flag('Без приоритета')))
+  expect(screen.getAllByRole('radio').map((item) => item.props.accessibilityLabel)).toEqual([
+    'Без приоритета',
+    'Самый высокий',
+    'Высокий',
+    'Средний',
+    'Низкий',
+    'Самый низкий',
+  ])
+  expect(screen.getByRole('radio', { name: 'Без приоритета' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Высокий' })).not.toBeChecked()
+
+  // The system back closes the menu first, then the details.
+  await act(() => fireEvent(screen.getByLabelText('Приоритет'), 'requestClose'))
+  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(detailsAreOpen()).toBe(true)
+
+  await act(() => fireEvent.press(flag('Без приоритета')))
+  await choose('Высокий')
+  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(flag('Высокий')).toBeVisible()
+  await systemBack('Детали задачи')
+  expect(detailsAreOpen()).toBe(false)
+
+  await restartApp()
+  // Only a chosen priority has a flag, and it does not move the task up.
+  expect(screen.getAllByRole('image', { name: /^Приоритет/ })).toHaveLength(1)
+  expect(screen.getByRole('image', { name: 'Приоритет: Высокий' })).toBeVisible()
+  expect(screen.getAllByRole('checkbox').map((box) => box.props.accessibilityLabel)).toEqual([
+    'Позвонить в банк',
+    'Купить билеты',
+  ])
+
+  await press('Купить билеты, Сегодня')
+  await act(() => fireEvent.press(flag('Высокий')))
+  expect(screen.getByRole('radio', { name: 'Высокий' })).toBeChecked()
+  await choose('Без приоритета')
+  await press('Назад')
+  expect(screen.queryByRole('image', { name: /^Приоритет/ })).toBeNull()
+})
+
+test('a priority that could not be written tells so and keeps the previous one', async () => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today(), priority: 'low' }])
+  await press('Позвонить в банк, Сегодня')
+  device.failWrites = true
+  await act(() => fireEvent.press(flag('Низкий')))
+  await choose('Высокий')
+  expect(await screen.findByText('Не удалось изменить приоритет. Повторите попытку.')).toBeVisible()
+  expect(flag('Низкий')).toBeVisible()
+  device.failWrites = false
+  await act(() => fireEvent.press(flag('Низкий')))
+  await choose('Высокий')
+  expect(flag('Высокий')).toBeVisible()
+  expect(screen.queryByText('Не удалось изменить приоритет. Повторите попытку.')).toBeNull()
+})
+
+test('opening the priorities leaves the title, which is kept', async () => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
+  await press('Позвонить в банк, Сегодня')
+  await typeTitle('Позвонить в страховую')
+  await act(() => fireEvent.press(flag('Без приоритета')))
+  expect(stored()[0]!.title).toBe('Позвонить в страховую')
+  await choose('Самый низкий')
+  expect(stored()[0]).toMatchObject({ title: 'Позвонить в страховую', priority: 'lowest' })
+})
