@@ -135,8 +135,10 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # Not API 37, which mobile:smoke uses: without a GPU its graphics driver aborts system_server
+          # when the system saves the snapshot of a closed app (hasReadColorBufferDma in logcat).
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            emulator 'system-images;android-37.0;default;x86_64' > /dev/null
+            emulator 'system-images;android-35;default;x86_64' > /dev/null
           # The runner sets XDG_CONFIG_HOME, and avdmanager and the emulator read it differently.
           mkdir -p "$HOME/.android/avd"
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
