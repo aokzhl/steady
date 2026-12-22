@@ -8,6 +8,7 @@ import {
   priorityToken,
   taskPriorities,
 } from './model/task-priority.ts'
+import { noteProblem } from './model/task-note.ts'
 import { titleProblem } from './model/task-title.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 
@@ -122,10 +123,50 @@ describe.each(['guest', accountA])('the title and the priority of %s', (owner) =
     expect((await detailsWhen(tasks, task.id))!.title).toBe('Купить хлеб')
   })
 
+  test('the note is kept exactly, also after reopening the file, and no list carries it', async () => {
+    const tasks = open(owner)
+    const task = await tasks.createTask({ title: 'Позвонить врачу', day: today })
+    expect((await detailsWhen(tasks, task.id))!.note).toBeNull()
+    const note = '  Взять **справку**\n\n- 健康保険証 😀\n# не разметка\n'
+    await tasks.setNote(task.taskId, note)
+    await tasks.renameTask(task.taskId, 'Позвонить врачу утром')
+    await closeAll()
+    const reopened = open(owner)
+    expect(await detailsWhen(reopened, task.id)).toMatchObject({
+      note,
+      title: 'Позвонить врачу утром',
+    })
+    const [item] = await new Promise<object[]>((resolve, reject) => {
+      const stop = reopened.watchList(
+        'today',
+        today,
+        (items) => {
+          stop()
+          resolve(items)
+        },
+        reject,
+      )
+    })
+    expect(item).not.toHaveProperty('note')
+    await reopened.setNote(task.taskId, ' \n')
+    expect((await detailsWhen(reopened, task.id))!.note).toBeNull()
+  })
+
+  test('a note that is too long or has a NUL is refused, and the saved one stays', async () => {
+    const tasks = open(owner)
+    const task = await tasks.createTask({ title: 'Позвонить врачу', day: null })
+    const longest = '😀'.repeat(50_000)
+    await tasks.setNote(task.taskId, longest)
+    for (const note of [longest + 'я', 'a\0b'])
+      await expect(tasks.setNote(task.taskId, note)).rejects.toThrow(noteProblem(note)!)
+    expect((await detailsWhen(tasks, task.id))!.note).toBe(longest)
+  })
+
   test('changing a missing task fails, and it has no details', async () => {
     const tasks = open(owner)
     await expect(tasks.renameTask(randomUUID(), 'Дело')).rejects.toThrow('Задача не найдена.')
     await expect(tasks.setPriority(randomUUID(), 'low')).rejects.toThrow('Задача не найдена.')
+    await expect(tasks.setNote(randomUUID(), 'Текст')).rejects.toThrow('Задача не найдена.')
     expect(await detailsWhen(tasks, randomUUID())).toBeNull()
   })
 

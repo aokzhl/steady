@@ -12,7 +12,7 @@ import type { StoredValue } from './task-tables.ts'
 export type TaskDraft = {
   title: string
   priority: TaskPriority | null
-  /** Kept with the draft; tasks get their note in #154. */
+  /** The text of the note as entered; the task gets a valid one, see `task-note.ts`. */
   note: string | null
   /** The planned day, `YYYY-MM-DD`; null is «Без даты». */
   day: string | null

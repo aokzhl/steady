@@ -514,7 +514,11 @@ try {
 
   // The title set on the Mac and the priority set on the iPhone, each before it heard of the
   // other, are both kept; the open lists and the open details of both devices follow.
-  const details = (tasks: TaskSpace, expected: (shown: TaskDetails) => boolean) =>
+  const details = (
+    tasks: TaskSpace,
+    expected: (shown: TaskDetails) => boolean,
+    occurrence = timed.id,
+  ) =>
     new Promise<TaskDetails>((resolve, reject) => {
       let last: TaskDetails | null = null
       const timer = setTimeout(
@@ -522,7 +526,7 @@ try {
         30_000,
       )
       const stop = tasks.watchTask(
-        timed.id,
+        occurrence,
         (shown) => {
           last = shown
           if (!shown || !expected(shown)) return
@@ -613,6 +617,45 @@ try {
   )
   assert.equal(edited(), 'Ещё одно с Mac highest 4 3')
 
+  // A note as long as it can be reaches the iPhone whole and stays when another field changes:
+  // PostgreSQL keeps such a value apart and does not repeat it in the change of a title.
+  const noted = await macA.createTask({ title: 'С заметкой', day })
+  const line = '- **важно** и ==ярко== [ссылка](https://example.com) 😀\n'
+  const note = [...line.repeat(1000)].slice(0, 50_000).join('')
+  const noteOf = (tasks: TaskSpace, expected: (shown: TaskDetails) => boolean) =>
+    details(tasks, expected, noted.id)
+  await macA.setNote(noted.taskId, 'Черновой текст')
+  await macA.setNote(noted.taskId, note)
+  await noteOf(
+    phoneA,
+    (shown) => shown.note === note && shown.deliveries.note.state === 'confirmed',
+  )
+  await macA.renameTask(noted.taskId, 'С длинной заметкой')
+  const renamed = await noteOf(phoneA, ({ title }) => title === 'С длинной заметкой')
+  assert.ok(renamed.note === note)
+  assert.equal(renamed.revisions.note, 3)
+  // Written offline one after another on the iPhone, the notes arrive without a conflict.
+  await link.offline()
+  for (const text of ['Раз', 'Раз два', 'Раз два **три**'])
+    await phoneA.setNote(noted.taskId, text, renamed.revisions.note)
+  await link.online()
+  await noteOf(macA, (shown) => shown.note === 'Раз два **три**')
+  await noteOf(phoneA, ({ deliveries }) => deliveries.note.state === 'confirmed')
+  // Two notes written apart conflict, and the iPhone keeps its own.
+  await link.offline()
+  await phoneA.setNote(noted.taskId, 'С iPhone')
+  await macA.setNote(noted.taskId, 'С Mac')
+  await delivered(macA)
+  await link.online()
+  const ownNote = await noteOf(phoneA, ({ deliveries }) => deliveries.note.state === 'conflict')
+  assert.deepEqual(
+    [ownNote.note, ownNote.delivery],
+    ['С iPhone', { state: 'conflict', group: 'note' }],
+  )
+  assert.equal(focusSql(`SELECT note FROM tasks WHERE id = '${noted.taskId}'`), 'С Mac')
+  await macA.setNote(noted.taskId, 'С iPhone')
+  await noteOf(phoneA, ({ delivery }) => delivery.state === 'confirmed')
+
   // A task the Mac creates without a date has no day on the iPhone either: it is in «Входящие»
   // and «Все задачи», and in no list by days, nor in the Today of the installed phone build.
   const undated = await macA.createTask({ title: 'Без даты с Mac', day: null })
@@ -647,7 +690,7 @@ try {
   await macA.saveDraft({
     title: 'Из черновика Mac',
     priority: 'low',
-    note: null,
+    note: 'Взять **полис**',
     day,
     plannedTime: 615,
   })
@@ -665,6 +708,8 @@ try {
         task.delivery.state === 'confirmed',
     ),
   )
+
+  await details(phoneA, (shown) => shown.note === 'Взять **полис**', drafted.id)
 
   // Undoing a creation leaves nothing of the task in Focus and on the iPhone, though the iPhone
   // changed it meanwhile; a task undone at once never reaches the iPhone.
@@ -803,7 +848,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
   )
 } finally {
   link?.stop()

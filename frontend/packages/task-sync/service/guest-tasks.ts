@@ -8,6 +8,7 @@ import {
   openTaskSpace,
   updateRow,
   type ChangeWriter,
+  type ItemFields,
   type TaskSpace,
   type Values,
 } from './task-space.ts'
@@ -41,6 +42,8 @@ type GuestRow = {
   task_id: string
   title: string
   priority: string | null
+  /** Only in the details. */
+  note?: string | null
   created_at: string | null
   deleted_at: string | null
   scheduled_on: string | null
@@ -49,8 +52,8 @@ type GuestRow = {
   completed_at: string | null
 }
 
-const guestQuery = (where: string, order: string) => `SELECT * FROM (
-    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, t.deleted_at,
+const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
+    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       o.scheduled_on, o.planned_time, o.completed, o.completed_at
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
   ) i
@@ -92,15 +95,17 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
       toOccurrence: toItem,
       toDetails: (row) => ({
         ...toItem(row),
+        note: row.note ?? null,
         deliveries: {
           title: local,
           priority: local,
+          note: local,
           schedule: local,
           deleted: local,
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
-        revisions: { title: 1, schedule: 1 },
+        revisions: { title: 1, schedule: 1, note: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
         WHERE t.deleted_at IS NULL) AS present`,

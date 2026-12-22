@@ -108,7 +108,7 @@ export const guestTaskSchema = new Schema({
 export type RefusalReason = 'refused' | 'invalid'
 
 /** A group of fields that changes apart from the completion; see `task-tables.ts`. */
-export type EditedField = 'title' | 'priority' | 'schedule' | 'deleted'
+export type EditedField = 'title' | 'priority' | 'note' | 'schedule' | 'deleted'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
@@ -130,7 +130,7 @@ export type TaskDelivery =
   /** Focus holds another completion made on another device; the task keeps the local value. */
   | { state: 'conflict'; confirmed: boolean }
   /**
-   * Focus holds another title, priority, day or time made on another device; the task keeps the
+   * Focus holds another title, priority, note, day or time made on another device; the task keeps the
    * local one, and later changes of the field on this device change it. The others are still sent.
    */
   | { state: 'conflict'; group: Exclude<EditedField, 'deleted'> }
@@ -165,10 +165,12 @@ export type TaskOccurrence = {
  * delivery of its own, so the details tell which of them waits or was not accepted.
  */
 export type TaskDetails = Required<TaskOccurrence> & {
+  /** The note of the task, one for all its occurrences, see `task-note.ts`; null without one. */
+  note: string | null
   deliveries: Record<EditedField | 'completed', TaskDelivery>
   /**
    * The revisions of the fields the user changes for a while. The client keeps the one from when
    * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
    */
-  revisions: { title: number; schedule: number }
+  revisions: { title: number; schedule: number; note: number }
 }

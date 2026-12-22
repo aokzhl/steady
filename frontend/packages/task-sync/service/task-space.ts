@@ -15,6 +15,7 @@ import {
   type TaskListItem,
 } from '../model/task-lists.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
+import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
 import type { TaskSchedule } from '../model/task-schedule.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
@@ -84,11 +85,17 @@ export type ChangeWriter = {
 export type ListedRow = { created_at: string | null }
 
 /**
+ * Whether the items have the `note` of their task. It may be long and no list shows it, so only the
+ * details read it.
+ */
+export type ItemFields = { note: boolean }
+
+/**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
  * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
  */
 export type Listing<Row extends ListedRow> = {
-  query: (where: string, order: string) => string
+  query: (where: string, order: string, fields?: ItemFields) => string
   /**
    * A condition on an item whose shown values may differ from its stored ones, so a list keeps
    * it whatever its stored day, completion or deletion; false for the guest.
@@ -162,6 +169,13 @@ export type TaskSpace = {
   renameTask(task: string, title: string, basedOn?: number): Promise<void>
   /** Sets the priority of a task (`taskId`), or clears it with null, as `renameTask` its title. */
   setPriority(task: string, priority: TaskPriority | null): Promise<void>
+  /**
+   * Changes the note of a task (`taskId`), the same for all its occurrences, or removes it with null
+   * or a text of spaces. The text is kept exactly; an invalid one is refused, see `noteProblem`.
+   * `basedOn` is `TaskDetails.revisions.note` from when the user began to type, as in `renameTask`.
+   * A client saves what the user types through `createNoteKeeper`.
+   */
+  setNote(task: string, note: string | null, basedOn?: number): Promise<void>
   /**
    * Calls `listener` with one occurrence for its details, live, whatever list shows it; null once
    * the space has no such occurrence.
@@ -317,7 +331,7 @@ export function openTaskSpace<Row extends ListedRow>({
       if (day !== null) assertDay(day)
       await opening
       return database.writeTransaction((tx) =>
-        addTask(tx, { title: name, day, priority: null, plannedTime: null }),
+        addTask(tx, { title: name, day, priority: null, note: null, plannedTime: null }),
       )
     },
     async undoCreation(task) {
@@ -407,9 +421,13 @@ export function openTaskSpace<Row extends ListedRow>({
       assertPriority(priority)
       await changeTask(task, 'priority', { priority })
     },
+    async setNote(task, note, basedOn) {
+      assertOpen()
+      await changeTask(task, 'note', { note: validNote(note) }, basedOn)
+    },
     watchTask(occurrence, listener, onError) {
       return watchRows(
-        listing.query('i.id = ?', byDay),
+        listing.query('i.id = ?', byDay, { note: true }),
         [occurrence],
         ([row]) => (row ? listing.toDetails(row) : null),
         listener,
@@ -533,7 +551,11 @@ export function openTaskSpace<Row extends ListedRow>({
         const row = await storedDraftOf(tx)
         if (!row) throw new Error('Черновика нет.')
         const draft = readDraft(row)
-        const created = await addTask(tx, { ...draft, title: validTitle(draft.title) })
+        const created = await addTask(tx, {
+          ...draft,
+          title: validTitle(draft.title),
+          note: validNote(draft.note),
+        })
         await tx.execute('DELETE FROM task_draft WHERE id = ?', [draftRow])
         return created
       })
@@ -543,7 +565,7 @@ export function openTaskSpace<Row extends ListedRow>({
   /** Writes a new task with its occurrence in the transaction of a command. */
   async function addTask(
     tx: Transaction,
-    { title, day, priority, plannedTime }: Omit<TaskDraft, 'note'>,
+    { title, day, priority, note, plannedTime }: TaskDraft,
   ): Promise<TaskOccurrence> {
     const task = { id: newId(), taskId: newId(), title }
     await writer.insert(tx, 'tasks', {
@@ -551,6 +573,7 @@ export function openTaskSpace<Row extends ListedRow>({
       owner_id: owner,
       title,
       ...(priority !== null ? { priority } : {}),
+      ...(note !== null ? { note } : {}),
       created_at: now().toISOString(),
     })
     await writer.insert(tx, 'task_occurrences', {

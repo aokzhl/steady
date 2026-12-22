@@ -162,6 +162,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
         const {
           deliveries: _deliveries,
           revisions: _revisions,
+          note: _note,
           ...occurrence
         } = toDetails(row, signInRequired)
         return occurrence

@@ -316,6 +316,8 @@ export interface components {
         TasksExpected: {
             /** Deleted */
             deleted?: number;
+            /** Note */
+            note?: number;
             /** Priority */
             priority?: number;
             /** Title */
@@ -352,6 +354,8 @@ export interface components {
         TasksPatchData: {
             /** Deleted At */
             deleted_at?: string | null;
+            /** Note */
+            note?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */
@@ -391,6 +395,8 @@ export interface components {
             created_at?: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /** Note */
+            note?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */
