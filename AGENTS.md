@@ -6,9 +6,16 @@ Repository paths in this file are relative to the Git root. For work that spans 
 
 Checks run while the user works in other apps. Never bring an app to the front: start Docker Desktop with `open -g -a Docker`, leave the iOS simulator headless (`xcrun simctl boot`, no `open -a Simulator`) and launch the packaged Steady.app through the stand tooling, which keeps it in the background.
 
-Verify a ticket with the fastest checks that cover it: unit and component tests, plus `mise run sync:smoke` when sync behaviour changes. Run the iOS simulator or packaged Steady.app checks only when a change touches what those tests cannot see (navigation, keyboard, native modules, layout), and then only the relevant flows. For mobile, use `mise run mobile:smoke [ios|android] [dark] [flow...]`: it prepares its own device, dev build and Metro, so do not set them up by hand or touch devices it did not create (README, «Проверка на симуляторе и эмуляторе»). A full `mise run desktop:sync-smoke` run is for acceptance.
+Every check runs once, at the cheapest stage that can catch the problem:
 
-Packaging, the smokes and the stand run one at a time on this Mac: `mise run` queues them across worktrees, so a waiting command is not stuck. Start them through `mise run`, not directly. While you write code, stay with unit and component tests; run the devices and the packaged app once, when the code of the whole group of tickets is ready.
+- **While writing code:** only the tests of what changed, in seconds: `task-sync:check`, `mobile:check`, `desktop:check`, `focus:check`, `sso:check`, plus `frontend:lint` and `typecheck`.
+- **When the code of a group of tickets is ready, once:** `desktop:smoke` if Mac screens changed; `mobile:smoke [ios|android] [dark] [flow...]` if phone screens changed, on both platforms, with the flows of the changed screens; `sync:smoke` if sync behaviour changed. The commands prepare the app, the devices and the stand themselves: do not set them up by hand or touch devices they did not create (README, «Проверка на симуляторе и эмуляторе»).
+- **Before the pull request, once:** `desktop:sync-smoke`, which includes `sync:smoke`, if tasks or accounts changed.
+- **CI** repeats everything except `mobile:smoke` and `desktop:sync-smoke`. Do not run its other suites locally to be safe, and after a merge without conflicts run only `typecheck` and the tests of the merged part. Open a pull request as a draft while more pushes are coming: CI packages the Mac app only for a ready one.
+
+Repeat a passed check only to prove a fix of a flaky one. When a simulator flow is stuck for 15 minutes and unit tests cover the behaviour, simplify the flow and say so. Review a group of tickets once, before its pull request.
+
+Packaging, the smokes and the stand run one at a time on this Mac: `mise run` queues them across worktrees, so a waiting command is not stuck. Start them through `mise run`, not directly.
 
 Tests do not show whether a screen matches the design. Before handing over a change to what a screen looks like, screenshot the result in the light and dark theme and compare it with the references in the ticket's `## Дизайн` section; see `docs/agents/issue-tracker.md`.
 

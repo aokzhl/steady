@@ -56,13 +56,15 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   return { metadata, operation: operation as TaskChangeOperation }
 }
 
-/** Settles with `request`, or with `closed` as soon as the space closes. */
-function unlessClosed<T>(request: Promise<T>, closing: AbortSignal) {
+/** Settles with `request`, or with `closed` as soon as the space closes; starts none after it. */
+function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
   return new Promise<T | 'closed'>((resolve, reject) => {
     const closed = () => resolve('closed')
     if (closing.aborted) return closed()
     closing.addEventListener('abort', closed, { once: true })
-    request.then(resolve, reject).finally(() => closing.removeEventListener('abort', closed))
+    request()
+      .then(resolve, reject)
+      .finally(() => closing.removeEventListener('abort', closed))
   })
 }
 
@@ -87,12 +89,13 @@ export async function uploadTaskChanges(
     operations.length === 0
       ? []
       : await unlessClosed(
-          authorized(async (access) => {
-            // Focus takes the owner from the token: the queue of A must never go out as B.
-            if (jwtSubject(access) !== owner)
-              throw new Error('Сессия принадлежит другому аккаунту.')
-            return applyTaskChanges(access, operations)
-          }),
+          () =>
+            authorized(async (access) => {
+              // Focus takes the owner from the token: the queue of A must never go out as B.
+              if (jwtSubject(access) !== owner)
+                throw new Error('Сессия принадлежит другому аккаунту.')
+              return applyTaskChanges(access, operations)
+            }),
           closing,
         )
   if (outcomes === 'closed' || closing.aborted) return 'closed'

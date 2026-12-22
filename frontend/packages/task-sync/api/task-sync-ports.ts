@@ -56,4 +56,9 @@ export type TaskSyncPorts = {
    * Defaults to a timer; tests replace it to observe the intervals.
    */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  /**
+   * PowerSync's own pauses: 5 s after a failed request and 1 s between uploads by default. Tests
+   * shorten them.
+   */
+  syncDelays?: { retryDelayMs: number; crudUploadThrottleMs: number }
 }

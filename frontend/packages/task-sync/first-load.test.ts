@@ -125,6 +125,7 @@ function open(owner: 'guest' | 'account', service = fakeService()) {
           authorized: async () => null,
           applyTaskChanges: async () => null,
           newId: randomUUID,
+          syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
         })
   opened.push(tasks)
   return tasks
