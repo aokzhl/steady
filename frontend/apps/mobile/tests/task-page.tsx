@@ -1,0 +1,65 @@
+import type { TaskOccurrence } from '@steady/task-sync'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import type { ReactNode } from 'react'
+import { followWorkspaceTasks } from '@/modules/tasks'
+import { TasksPage } from '@/pages/tasks-page'
+import { device } from './fake-task-space'
+
+// How the tests of the tasks page start the app and use it. A test file brings the mocks of the
+// device itself.
+
+let stopFollowing = () => {}
+
+/** The page of a guest whose file holds `tasks`, in the order they were created. */
+export async function openLists(tasks: (Partial<TaskOccurrence> & { title: string })[] = []) {
+  device.files.set(
+    'guest',
+    tasks.map((task, index) => ({
+      id: 'occurrence-' + index,
+      taskId: 'task-' + index,
+      completed: false,
+      delivery: { state: 'local' },
+      scheduledOn: null,
+      plannedTime: null,
+      completedAt: null,
+      ...task,
+    })),
+  )
+  await startApp()
+}
+
+/** The app starts with what the files on the device hold. */
+export async function startApp() {
+  stopFollowing = followWorkspaceTasks()
+  const client = new QueryClient()
+  await render(<TasksPage />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  await act(async () => {})
+}
+
+/** The app is gone, as when the system unloads it. */
+export const stopApp = () => stopFollowing()
+
+export async function restartApp() {
+  await screen.unmount()
+  stopApp()
+  await startApp()
+}
+
+export const press = (name: string | RegExp) =>
+  act(() => fireEvent.press(screen.getByRole('button', { name })))
+
+/** The system back while the sheet or the drawer with the heading `name` is open. */
+export const systemBack = (name: string) =>
+  act(() => fireEvent(screen.getByRole('header', { name }), 'requestClose'))
+
+/** ☰ opens the drawer and its item `name` shows that list. */
+export async function showList(name: string | RegExp) {
+  await press('Списки и проекты')
+  // The drawer comes before the list it covers, where a group may have the same name.
+  await act(() => fireEvent.press(screen.getAllByRole('button', { name })[0]!))
+}

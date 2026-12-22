@@ -1,5 +1,6 @@
 import { column, Schema, Table } from '@powersync/common'
 
+import type { TaskPriority } from './task-priority.ts'
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
 
 const columnOf = (kind: ColumnKind) => (kind === 'text' ? column.text : column.integer)
@@ -40,6 +41,18 @@ const viewStateTable = new Table(
   { localOnly: true },
 )
 
+/** The draft of «Новая задача», one local row, never sent. See `task-draft.ts`. */
+const taskDraftTable = new Table(
+  {
+    title: column.text,
+    priority: column.text,
+    note: column.text,
+    scheduled_on: column.text,
+    planned_time: column.integer,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -75,6 +88,7 @@ export const taskSchema = new Schema({
     { localOnly: true, indexes: { row: ['row_id'] } },
   ),
   view_state: viewStateTable,
+  task_draft: taskDraftTable,
 })
 
 /**
@@ -87,10 +101,14 @@ export const guestTaskSchema = new Schema({
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec, true)]),
   ),
   view_state: viewStateTable,
+  task_draft: taskDraftTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */
 export type RefusalReason = 'refused' | 'invalid'
+
+/** A group of fields that changes apart from the completion; see `task-tables.ts`. */
+export type EditedField = 'title' | 'priority' | 'schedule'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
@@ -106,22 +124,24 @@ export type TaskDelivery =
   | {
       state: 'rejected'
       reason: RefusalReason
-      /** Set when only a change of the schedule was refused; the completion is still sent. */
-      group?: 'schedule'
+      /** Set when only a change of this field was refused; the other fields are still sent. */
+      group?: EditedField
     }
   /** Focus holds another completion made on another device; the task keeps the local value. */
   | { state: 'conflict'; confirmed: boolean }
   /**
-   * Focus holds another day or time made on another device; the task keeps the local one, and
-   * later changes of the time on this device change it. The completion is still sent.
+   * Focus holds another title, priority, day or time made on another device; the task keeps the
+   * local one, and later changes of the field on this device change it. The others are still sent.
    */
-  | { state: 'conflict'; group: 'schedule' }
+  | { state: 'conflict'; group: EditedField }
 
 /** A task occurrence on the requested day, with the title of its task. */
 export type TaskOccurrence = {
   id: string
   taskId: string
   title: string
+  /** The priority of the task; null is «Без приоритета». */
+  priority?: TaskPriority | null
   /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
   delivery: TaskDelivery
@@ -131,4 +151,17 @@ export type TaskOccurrence = {
   plannedTime?: number | null
   /** The ISO 8601 moment of the completion, if completed and known. */
   completedAt?: string | null
+}
+
+/**
+ * One task occurrence for its details: every field is known, and each group of fields has a
+ * delivery of its own, so the details tell which of them waits or was not accepted.
+ */
+export type TaskDetails = Required<TaskOccurrence> & {
+  deliveries: Record<EditedField | 'completed', TaskDelivery>
+  /**
+   * The revisions of the fields the user types in for a while. The client keeps the one from when
+   * the typing began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
+   */
+  revisions: { title: number }
 }

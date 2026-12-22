@@ -1,5 +1,7 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
+import { readPriority } from '../model/task-priority.ts'
+import type { TaskDelivery } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
 import {
   insertRow,
@@ -35,6 +37,7 @@ type GuestRow = {
   id: string
   task_id: string
   title: string
+  priority: string | null
   created_at: string | null
   scheduled_on: string | null
   planned_time: number | null
@@ -43,12 +46,27 @@ type GuestRow = {
 }
 
 const guestQuery = (where: string, order: string) => `SELECT * FROM (
-    SELECT o.id, o.task_id, t.title, t.created_at, o.scheduled_on, o.planned_time, o.completed,
-      o.completed_at
+    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, o.scheduled_on,
+      o.planned_time, o.completed, o.completed_at
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
   ) i
   WHERE ${where}
   ORDER BY ${order}`
+
+/** A guest task stays on this device, and so does every field of it. */
+const local: TaskDelivery = { state: 'local' }
+
+const toItem = (row: GuestRow) => ({
+  id: row.id,
+  taskId: row.task_id,
+  title: row.title,
+  priority: readPriority(row.priority),
+  completed: row.completed === 1,
+  delivery: local,
+  scheduledOn: row.scheduled_on,
+  plannedTime: row.planned_time,
+  completedAt: row.completed_at,
+})
 
 /**
  * The guest's task space: the same commands and watches as an account's, in a file of its own,
@@ -66,18 +84,20 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
       query: guestQuery,
       // The guest keeps no changes apart from its rows.
       mayDiffer: '0',
-      toOccurrence: (row) => ({
-        id: row.id,
-        taskId: row.task_id,
-        title: row.title,
-        completed: row.completed === 1,
-        delivery: { state: 'local' },
-        scheduledOn: row.scheduled_on,
-        plannedTime: row.planned_time,
-        completedAt: row.completed_at,
+      toOccurrence: toItem,
+      toDetails: (row) => ({
+        ...toItem(row),
+        deliveries: {
+          title: local,
+          priority: local,
+          schedule: local,
+          completed: local,
+        },
+        // Nobody else changes the tasks of the guest.
+        revisions: { title: 1 },
       }),
       anyTask: 'SELECT EXISTS (SELECT 1 FROM task_occurrences) AS present',
-      created: { state: 'local' },
+      created: local,
     },
   })
   return {

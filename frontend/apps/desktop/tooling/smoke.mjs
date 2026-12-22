@@ -1,28 +1,14 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 
 import { expect } from '@playwright/test'
-
-// The guest works without sso and Focus; a running local backend stays out of the check.
-async function unavailableServices() {
-  const server = createServer((_request, response) => response.writeHead(503).end())
-  await new Promise((resolveListen, rejectListen) => {
-    server.once('error', rejectListen)
-    server.listen(0, '127.0.0.1', resolveListen)
-  })
-
-  return {
-    origin: `http://127.0.0.1:${server.address().port}`,
-    close: () => server.close(),
-  }
-}
 
 async function expectUnavailableTools(window) {
   const menu = window.getByRole('menu')
@@ -31,17 +17,6 @@ async function expectUnavailableTools(window) {
     const item = menu.getByRole('menuitem', { name: tool, exact: true })
     await expect(item).toBeDisabled()
     await expect(item).toHaveAccessibleDescription('Появится позже')
-  }
-}
-
-/** Holds the write lock of the SQLite file at `path` while `action` runs, as another process would. */
-async function whileLocked(path, action) {
-  const blocker = new DatabaseSync(path)
-  try {
-    blocker.exec('BEGIN IMMEDIATE')
-    await action()
-  } finally {
-    blocker.close()
   }
 }
 
@@ -60,11 +35,6 @@ function listedTasks(window) {
       })
     })
   })
-}
-
-/** Whether the content of `locator` fits its width, as long titles must. */
-function fitsWidth(locator) {
-  return locator.evaluate((element) => element.scrollWidth <= element.clientWidth)
 }
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
@@ -721,5 +691,7 @@ try {
   await rm(scratch, { recursive: true, force: true })
 }
 
-const authSmoke = fileURLToPath(new URL('./auth-smoke.mjs', import.meta.url))
-execFileSync(process.execPath, [authSmoke], { stdio: 'inherit' })
+for (const smoke of ['./task-editing-smoke.mjs', './auth-smoke.mjs'])
+  execFileSync(process.execPath, [fileURLToPath(new URL(smoke, import.meta.url))], {
+    stdio: 'inherit',
+  })

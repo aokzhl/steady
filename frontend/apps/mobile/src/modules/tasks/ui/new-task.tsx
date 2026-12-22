@@ -1,90 +1,304 @@
 import Plus from 'lucide-react-native/icons/plus'
+import type { TaskDraft } from '@steady/task-sync'
 import { hasQuickAdd, quickAddContext } from '@steady/task-sync/task-list'
-import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { titleProblem } from '@steady/task-sync/task-title'
+import { useRef, useState } from 'react'
+import {
+  Alert as SystemDialog,
+  Keyboard,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type TextInputInstance,
+} from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
+import { useNewTaskForm } from '../model/new-task'
 import { useCreateTask } from '../model/task-list'
+import { PriorityPicker } from './priority'
+import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
+const createFailed = 'Не удалось создать задачу. Повторите попытку.'
+
+/** The schedule and the priority of the form; the day comes from the list until #208. */
+function DraftFields({
+  draft,
+  disabled,
+  onChange,
+}: {
+  draft: TaskDraft
+  disabled: boolean
+  onChange: (change: Partial<TaskDraft>) => void
+}) {
+  const { today } = useTasks()
+  const [scheduling, setScheduling] = useState(false)
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
+      <ScheduleChip
+        label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
+        disabled={disabled}
+        onPress={() => {
+          Keyboard.dismiss()
+          setScheduling(true)
+        }}
+      />
+      <PriorityPicker
+        priority={draft.priority}
+        disabled={disabled}
+        onOpen={Keyboard.dismiss}
+        onChange={(priority) => onChange({ priority })}
+      />
+      {scheduling && (
+        <ScheduleSheet
+          minutes={draft.plannedTime}
+          undated={draft.day === null}
+          save={async (plannedTime) => {
+            onChange({ plannedTime })
+            return true
+          }}
+          onClose={() => setScheduling(false)}
+        />
+      )}
+    </View>
+  )
+}
+
 /**
- * The minimal create sheet of the MVP: a title and «Готово», which adds the task to the day of
- * the list, without a project; a task the list does not show, as one without a day, opens
- * «Входящие». The full «Новая задача» form comes later (#152). A failed write
- * keeps the title for another «Готово».
+ * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
+ * day of the list, without a project. «Подробнее» turns the same sheet into the full form with
+ * that title, and «Продолжить черновик» with the draft of the space, which stays as it was left
+ * (M9 (#136)). A task the list does not show, as one without a day, opens «Входящие».
  */
-function CreateSheet({ space, onClose }: { space: Space; onClose: () => void }) {
+function NewTaskSheet({
+  space,
+  firstTitle,
+  onSetAside,
+  onClose,
+}: {
+  space: Space
+  firstTitle: string
+  /** The draft opened instead of the title typed before it, which the next sheet starts with. */
+  onSetAside: (title: string) => void
+  onClose: () => void
+}) {
   const { list, today } = useTasks()
   const colors = useColors()
-  const [title, setTitle] = useState('')
-  const create = useCreateTask(space.owner, list, today, space.showAdded)
-  const ready = title.trim() !== '' && !create.isPending
-  function save() {
-    // A second «Готово» while the task is being written must not add it twice.
-    if (ready) create.mutate(title, { onSuccess: onClose })
+  const field = useRef<TextInputInstance>(null)
+  const [title, setTitle] = useState(firstTitle)
+  /** What to correct in the title the user tried to create a task with. */
+  const [problem, setProblem] = useState<string | null>(null)
+  const quick = useCreateTask(space.owner, list, today, space.showAdded)
+  const form = useNewTaskForm(space.owner, list, today, (task) => {
+    onClose()
+    space.showAdded(task, { details: true })
+  })
+  const { draft } = form
+  const typed = draft?.title ?? title
+  const creating = quick.isPending || form.create.isPending
+  const ready = typed.trim() !== '' && !creating
+
+  function type(text: string) {
+    setProblem(null)
+    if (draft) form.change({ title: text })
+    else setTitle(text)
   }
+
+  function create() {
+    // A second press while the task is being written must not add it twice.
+    if (!ready) return
+    const invalid = titleProblem(typed)
+    setProblem(invalid)
+    if (invalid !== null) return
+    if (draft) form.create.mutate()
+    else quick.mutate(title, { onSuccess: onClose })
+  }
+
+  /** Closes the sheet once the draft is saved or the input that could not be is given up. */
+  async function close() {
+    if (draft === null || (await form.save())) return onClose()
+    SystemDialog.alert(
+      'Черновик не сохранён',
+      'Не удалось записать последние изменения. Если закрыть форму без сохранения, они пропадут.',
+      [
+        { text: 'Не сохранять', style: 'destructive', onPress: onClose },
+        { text: 'Повторить', onPress: () => void close() },
+      ],
+      { cancelable: true },
+    )
+  }
+
+  /**
+   * Android gives the keyboard only to a field focused once the window of the sheet has the focus,
+   * which may come a moment after the sheet is on screen.
+   */
+  function showKeyboard() {
+    if (Platform.OS !== 'android') return
+    const focusAnew = () => {
+      field.current?.blur()
+      field.current?.focus()
+    }
+    focusAnew()
+    setTimeout(() => {
+      if (field.current?.isFocused() && !Keyboard.isVisible()) focusAnew()
+    }, 250)
+  }
+
+  function askToDiscard() {
+    SystemDialog.alert(
+      'Удалить черновик?',
+      'Название, расписание и приоритет новой задачи будут удалены.',
+      [
+        { text: 'Оставить', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress() {
+            setProblem(null)
+            form.discard()
+          },
+        },
+      ],
+      { cancelable: true },
+    )
+  }
+
   return (
-    <Sheet title="Новая задача" onClose={onClose} onBack={onClose} fit>
+    <Sheet
+      title="Новая задача"
+      onClose={() => void close()}
+      onBack={() => void close()}
+      fit
+      onShow={showKeyboard}
+      footer={
+        draft && (
+          <>
+            <Action
+              label="Удалить черновик"
+              variant="quiet"
+              testID="discard-draft"
+              disabled={form.empty || creating}
+              onPress={askToDiscard}
+            />
+            <View style={{ flex: 1 }} />
+            <Action
+              label="Создать задачу"
+              testID="create-from-draft"
+              disabled={!ready}
+              onPress={create}
+            />
+          </>
+        )
+      }
+    >
       <TextField
+        ref={field}
         label="Название"
         placeholder="Что нужно сделать?"
-        value={title}
-        onChangeText={setTitle}
+        value={typed}
+        error={problem ?? undefined}
+        onChangeText={type}
+        editable={!creating}
         autoFocus
-        maxLength={500}
         returnKeyType="done"
-        submitBehavior="submit"
-        onSubmitEditing={save}
+        // In the form only «Создать задачу» creates the task.
+        submitBehavior={draft ? 'blurAndSubmit' : 'submit'}
+        onSubmitEditing={draft ? undefined : create}
         testID="new-task-title"
       />
-      {create.isError && <Alert>Не удалось создать задачу. Повторите попытку.</Alert>}
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: spacing['space-3'],
-        }}
-      >
-        <Text
-          numberOfLines={1}
+      {draft && <DraftFields draft={draft} disabled={creating} onChange={form.change} />}
+      {draft && form.failed && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Не сохранено. Повторить"
+          testID="retry-draft"
+          onPress={() => void form.save()}
+          hitSlop={spacing['space-3']}
+          style={{ alignSelf: 'flex-start' }}
+        >
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={{ color: colors.destructive, fontSize: typography.label.size }}
+          >
+            Не сохранено · Повторить
+          </Text>
+        </Pressable>
+      )}
+      {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
+      {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
+      {!draft && (
+        <View
           style={{
-            flexShrink: 1,
-            paddingHorizontal: 2,
-            color: colors['muted-foreground'],
-            fontSize: typography.label.size,
+            flexDirection: 'row',
+            // «Продолжить черновик» leaves no room for the day of the task, which goes above it.
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: spacing['space-2'],
           }}
         >
-          {quickAddContext(list, today)}
-        </Text>
-        <Action label="Готово" testID="create-task" disabled={!ready} onPress={save} />
-      </View>
+          <Text
+            style={{
+              flexGrow: 1,
+              paddingHorizontal: 2,
+              color: colors['muted-foreground'],
+              fontSize: typography.label.size,
+            }}
+          >
+            {quickAddContext(list, today)}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: spacing['space-2'] }}>
+            {form.hasDraft !== null && (
+              <Action
+                label={form.hasDraft ? 'Продолжить черновик' : 'Подробнее'}
+                variant="text"
+                testID="full-form"
+                disabled={creating}
+                onPress={() => {
+                  quick.reset()
+                  form.open(title, { onSuccess: (stored) => stored && onSetAside(title) })
+                  field.current?.focus()
+                }}
+              />
+            )}
+            <Action label="Готово" testID="create-task" disabled={!ready} onPress={create} />
+          </View>
+        </View>
+      )}
     </Sheet>
   )
 }
 
 /**
- * «＋» in the bottom right corner of a list, which opens the create sheet. «Выполненные» and a file
+ * «＋» in the bottom right corner of a list, which opens «Новая задача». «Выполненные» and a file
  * that cannot be read have none: a task could not be added there.
  */
 export function NewTask() {
   const tasks = useRestoredTasks()
   const colors = useColors()
-  const [open, setOpen] = useState(false)
+  const [sheet, setSheet] = useState<{ firstTitle: string } | null>(null)
+  /** The title for the next sheet; another space starts the screen, and so this, anew. */
+  const [setAside, keepAside] = useState('')
   if (!tasks?.space) return null
   const { list, space } = tasks
   // A sheet already open keeps what the user typed.
-  if (!open && (!hasQuickAdd(list) || space.unreadable)) return null
+  if (!sheet && (!hasQuickAdd(list) || space.unreadable)) return null
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Новая задача"
         testID="new-task"
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          setSheet({ firstTitle: setAside })
+          keepAside('')
+        }}
         style={({ pressed }) => ({
           width: floatingSize,
           height: floatingSize,
@@ -98,7 +312,14 @@ export function NewTask() {
       >
         <Plus size={25} color={colors['primary-foreground']} />
       </Pressable>
-      {open && <CreateSheet space={space} onClose={() => setOpen(false)} />}
+      {sheet && (
+        <NewTaskSheet
+          space={space}
+          firstTitle={sheet.firstTitle}
+          onSetAside={keepAside}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </>
   )
 }

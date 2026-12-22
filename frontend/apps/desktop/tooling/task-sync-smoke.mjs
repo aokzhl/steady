@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
 const unsentWarning = 'Изменения задач ещё не отправлены. Они сохранены на этом устройстве'
@@ -37,30 +38,34 @@ const storedInFocus = (title) =>
   focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
-/** Marks or unmarks the titled task through Focus with the session of A, as a second device would. */
-async function markFromAnotherDevice(title, completed) {
+/** Sends an operation to Focus with a session of A of its own, as a second device would. */
+async function sendFromAnotherDevice(operation) {
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email: accountA.email, password: env('STEADY_TEST_PASSWORD') }),
   })
   const { access_token: access } = await signIn.json()
-  const [occurrence, revision] = focusSql(`SELECT o.id || ' ' || o.completed_revision
-    FROM tasks t JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`).split(' ')
-  const operation = {
-    id: randomUUID(),
-    table: 'task_occurrences',
-    op: 'patch',
-    row_id: occurrence,
-    data: { completed },
-    expected: { completed: Number(revision) },
-  }
   const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
     body: JSON.stringify({ operations: [operation] }),
   })
   expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
+}
+
+/** Marks or unmarks the titled task on another device. */
+async function markFromAnotherDevice(title, completed) {
+  const [occurrence, revision] = focusSql(`SELECT o.id || ' ' || o.completed_revision
+    FROM tasks t JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`).split(' ')
+  await sendFromAnotherDevice({
+    id: randomUUID(),
+    table: 'task_occurrences',
+    op: 'patch',
+    row_id: occurrence,
+    data: { completed },
+    expected: { completed: Number(revision) },
+  })
 }
 
 /** The planned time Focus holds for the titled task, in minutes; '' without one. */
@@ -281,6 +286,23 @@ try {
   expect(completedInFocus('Создано на Mac')).toBe('f')
   await app.close()
 
+  // The title, the priority and the draft of A.
+  await checkTaskEditing({
+    async openToday(network) {
+      await app.close()
+      return openToday(network === 'online' ? { ...process.env } : offlineEnv)
+    },
+    changeTask: (task, data) => sendFromAnotherDevice(taskPatch(task, data)),
+    async signOut(page) {
+      await page.getByRole('button', { name: 'Аккаунт' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+      await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+    },
+    signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
+    today,
+  })
+  await app.close()
+
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
   // A, and the unmark stays with A until the next sign-in to A, which sends it.
   page = await openToday(offlineEnv)
@@ -303,7 +325,7 @@ try {
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, and delivered tasks and marks to Focus, also after signing in to the account again.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()

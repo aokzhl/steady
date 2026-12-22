@@ -11,9 +11,11 @@ import {
   type AccountTasks,
   type TaskChangeOperation,
   type TaskChangeOutcome,
+  type TaskDetails,
   type TaskList,
   type TaskListItem,
   type TaskOccurrence,
+  type TaskSpace,
   type TaskSyncPorts,
 } from '@steady/task-sync'
 
@@ -53,6 +55,8 @@ type FakeFocus = {
   /** Pauses the package asked for between upload attempts. */
   pauses: number[]
   tasks: Map<string, { title: string }>
+  /** The groups of each task, `title` and `priority`, with their values and revisions. */
+  edited: Map<string, Record<'title' | 'priority', { value: string | null; revision: number }>>
   /** Confirmed completion of each occurrence and the revision it was last changed in. */
   occurrences: Map<string, { completed: boolean; revision: number }>
   /** Confirmed planned time of each occurrence and the revision of its schedule. */
@@ -87,6 +91,7 @@ function fakeFocus() {
     senders: [],
     pauses: [],
     tasks: new Map(),
+    edited: new Map(),
     occurrences: new Map(),
     times: new Map(),
     versions: new Map(),
@@ -140,8 +145,29 @@ function fakeFocus() {
         focus.times.set(row, { plannedTime: data.planned_time ?? null, revision: 1 })
         focus.versions.set(row, 1)
         focus.scheduled.set(row, { task_id: data.task_id, scheduled_on: data.scheduled_on ?? null })
-      } else focus.tasks.set(row, { title: operation.data.title })
+      } else {
+        const { title, priority = null } = operation.data
+        focus.tasks.set(row, { title })
+        focus.edited.set(row, {
+          title: { value: title, revision: 1 },
+          priority: { value: priority, revision: 1 },
+        })
+      }
       outcome = { id: operation.id, status: 'applied', revisions: {} }
+    } else if (operation.table === 'tasks' && operation.op === 'patch' && focus.edited.has(row)) {
+      const task = focus.edited.get(row)!
+      const [name, value] = Object.entries(operation.data)[0] as ['title' | 'priority', string]
+      if (task[name].revision === operation.expected[name]) {
+        const revision = Math.max(task.title.revision, task.priority.revision) + 1
+        task[name] = { value, revision }
+        outcome = { id: operation.id, status: 'applied', revisions: { [name]: revision } }
+      } else
+        outcome = {
+          id: operation.id,
+          status: 'conflict',
+          confirmed: { [name]: task[name].value },
+          revisions: { [name]: task[name].revision },
+        }
     } else if (operation.table === 'task_occurrences' && operation.op === 'patch') {
       const completion = focus.occurrences.get(row)
       // Tests that set a completion directly leave the schedule at its first revision.
@@ -563,11 +589,19 @@ async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
   await database(tasks).writeTransaction(async (tx) => {
     await tx.execute('DELETE FROM ps_data__tasks')
     await tx.execute('DELETE FROM ps_data__task_occurrences')
-    for (const [id, { title }] of focus.tasks)
+    for (const [id, { title }] of focus.tasks) {
+      const edited = focus.edited.get(id)
       await tx.execute('INSERT INTO ps_data__tasks (id, data) VALUES (?, ?)', [
         id,
-        JSON.stringify({ owner_id: accountA, title }),
+        JSON.stringify({
+          owner_id: accountA,
+          title: edited?.title.value ?? title,
+          priority: edited?.priority.value ?? null,
+          title_revision: edited?.title.revision ?? 1,
+          priority_revision: edited?.priority.revision ?? 1,
+        }),
       ])
+    }
     for (const [id, { completed, revision }] of focus.occurrences)
       await tx.execute('INSERT INTO ps_data__task_occurrences (id, data) VALUES (?, ?)', [
         id,
@@ -865,6 +899,9 @@ test('switching A → B → A keeps the queue of A for A and sends it after the 
   focus.senders.length = 0
   focus.uploads.length = 0
   focus.respond = reply
+  // An attempt of A before the sign-out reached no Focus.
+  focus.senders = []
+  focus.uploads = []
   focus.signIn(accountB)
   const b = open(accountB, focus)
   expect(await listed(b)).toEqual([])
@@ -1007,6 +1044,193 @@ test('a time conflict keeps both times while the completion of the task is still
   expect(await listed(open(accountA, focus))).toMatchObject([
     { ...conflict, plannedTime: 600, completed: true },
   ])
+})
+
+/** The details of a task once they satisfy `expected`. */
+function detailsWhen(
+  tasks: TaskSpace,
+  occurrence: string,
+  expected: (details: TaskDetails) => boolean,
+) {
+  return new Promise<TaskDetails>((resolve, reject) => {
+    const stop = tasks.watchTask(
+      occurrence,
+      (details) => {
+        if (!details || !expected(details)) return
+        stop()
+        resolve(details)
+      },
+      reject,
+    )
+  })
+}
+
+test('a title and a priority show at once, wait offline and leave as changes of their groups', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  focus.session = null
+  await tasks.renameTask(task.taskId, 'Позвонить врачу утром')
+  await tasks.renameTask(task.taskId, 'Позвонить врачу вечером')
+  // Repeating the shown value records nothing.
+  await tasks.renameTask(task.taskId, ' Позвонить врачу вечером ')
+  await tasks.setPriority(task.taskId, 'high')
+  await tasks.setPriority(task.taskId, null)
+  await tasks.setPriority(task.taskId, 'low')
+  expect(await tasks.unsentChanges()).toBe(5)
+  const waiting = await detailsWhen(
+    tasks,
+    task.id,
+    ({ priority, delivery }) => priority === 'low' && delivery.state === 'signInRequired',
+  )
+  // Only the changed fields wait.
+  expect(waiting).toMatchObject({
+    title: 'Позвонить врачу вечером',
+    deliveries: {
+      title: { state: 'signInRequired' },
+      priority: { state: 'signInRequired' },
+      schedule: { state: 'confirmed' },
+      completed: { state: 'confirmed' },
+    },
+  })
+
+  focus.signIn(accountA)
+  await delivered(tasks)
+  const sent = focus.uploads.slice(1).map(([operation]) => operation)
+  // Offline changes of one group go in a chain, each on the revision of the previous one.
+  expect(sent.map((operation) => operation?.op === 'patch' && operation.data)).toEqual([
+    { title: 'Позвонить врачу утром' },
+    { title: 'Позвонить врачу вечером' },
+    { priority: 'high' },
+    { priority: null },
+    { priority: 'low' },
+  ])
+  expect(sent.map((operation) => operation?.op === 'patch' && operation.expected)).toEqual([
+    { title: 1 },
+    { title: 2 },
+    { priority: 1 },
+    { priority: 4 },
+    { priority: 5 },
+  ])
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'confirmed')
+})
+
+test('a title conflict keeps the local title while the priority and the mark are still sent', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  // Another device renames the task and this one has not heard of it.
+  focus.edited.get(task.taskId)!.title = { value: 'С другого устройства', revision: 2 }
+  await tasks.renameTask(task.taskId, 'С этого устройства')
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const conflict = { state: 'conflict', group: 'title' }
+  const inConflict = await detailsWhen(
+    tasks,
+    task.id,
+    ({ delivery }) => delivery.state === 'conflict',
+  )
+  expect(inConflict).toMatchObject({
+    title: 'С этого устройства',
+    delivery: conflict,
+    deliveries: { title: conflict, priority: { state: 'confirmed' } },
+  })
+  const [listedTask] = await listed(tasks)
+  expect(listedTask).toMatchObject({ title: 'С этого устройства', delivery: conflict })
+
+  // Later titles join the local side and stay here; the other groups go on as usual.
+  await tasks.renameTask(task.taskId, 'Снова с этого')
+  await tasks.renameTask(task.taskId, 'Ещё раз с этого')
+  expect(await tasks.unsentChanges()).toBe(0)
+  await tasks.setPriority(task.taskId, 'highest')
+  await tasks.setCompleted(task.id, true)
+  await delivered(tasks)
+  expect(focus.edited.get(task.taskId)).toEqual({
+    title: { value: 'С другого устройства', revision: 2 },
+    priority: { value: 'highest', revision: 3 },
+  })
+  expect(focus.occurrences.get(task.id)?.completed).toBe(true)
+  await closeLast()
+  const reopened = open(accountA, focus)
+  expect(await detailsWhen(reopened, task.id, () => true)).toMatchObject({
+    title: 'Ещё раз с этого',
+    priority: 'highest',
+    completed: true,
+    deliveries: { title: conflict },
+  })
+
+  // Once Focus holds the same title, there is nothing to choose.
+  focus.edited.get(task.taskId)!.title = { value: 'Ещё раз с этого', revision: 4 }
+  await checkpoint(reopened, focus)
+  await detailsWhen(reopened, task.id, ({ deliveries }) => deliveries.title.state === 'confirmed')
+})
+
+test('a title typed while another device renamed the task conflicts instead of replacing it', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const { revisions } = await detailsWhen(tasks, task.id, () => true)
+  // While the user types, the title of another device reaches this one.
+  focus.edited.get(task.taskId)!.title = { value: 'С другого устройства', revision: 2 }
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, (details) => details.revisions.title === 2)
+  await tasks.renameTask(task.taskId, 'С этого устройства', revisions.title)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(
+    await detailsWhen(tasks, task.id, ({ deliveries }) => deliveries.title.state === 'conflict'),
+  ).toMatchObject({ title: 'С этого устройства' })
+  expect(focus.edited.get(task.taskId)!.title.value).toBe('С другого устройства')
+  const kept = await database(tasks).get<{ confirmed_values: string }>(
+    'SELECT confirmed_values FROM unaccepted_changes',
+  )
+  expect(JSON.parse(kept.confirmed_values)).toEqual({ title: 'С другого устройства' })
+})
+
+test('a title typed on over the own one saved meanwhile does not conflict with it', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  // Focus creates a task at revision 1, also while this device waits for it.
+  const { revisions } = await detailsWhen(tasks, task.id, () => true)
+  expect(revisions.title).toBe(1)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  await tasks.renameTask(task.taskId, 'Утром', revisions.title)
+  await tasks.renameTask(task.taskId, 'Утром в 9', revisions.title)
+  await delivered(tasks)
+  await tasks.renameTask(task.taskId, 'Утром в 10', revisions.title)
+  await delivered(tasks)
+  expect(focus.edited.get(task.taskId)!.title).toEqual({ value: 'Утром в 10', revision: 4 })
+})
+
+test('a refused title keeps the local one with its reason and leaves the mark free', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const answer = focus.respond
+  focus.respond = async () => 'invalid'
+  await tasks.renameTask(task.taskId, 'Не приняли')
+  await delivered(tasks)
+  focus.respond = answer
+  const refused = await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'rejected')
+  expect(refused).toMatchObject({
+    title: 'Не приняли',
+    delivery: { state: 'rejected', reason: 'invalid', group: 'title' },
+    deliveries: { completed: { state: 'confirmed' } },
+  })
+  await tasks.setCompleted(task.id, true)
+  await delivered(tasks)
+  expect(focus.occurrences.get(task.id)?.completed).toBe(true)
 })
 
 test('a file of the version before the registry sends its queued mark and keeps its kept changes', async () => {

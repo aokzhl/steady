@@ -1,18 +1,38 @@
-import { useState } from 'react'
-import { Text, TextInput, View, type TextInputProps } from 'react-native'
+import { useState, type Ref } from 'react'
+import {
+  Platform,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+  type TextInputProps,
+} from 'react-native'
 import { spacing, touchTarget, typography, useColors } from './theme'
 
 /** The ring around a focused field, as the mockups draw `--ring` around an input. */
 const ringWidth = 3
 
+/**
+ * The return key `key` of a field. React Native on iOS reuses the native view of a closed field
+ * and loses the key if the number of its lines changes, unless the key is set once more later.
+ */
+export function returnKey(key: TextInputProps['returnKeyType'], focused: boolean) {
+  return Platform.OS === 'ios' && !focused ? 'default' : (key ?? 'default')
+}
+
 export function TextField({
   label,
   error,
+  returnKeyType,
   style,
   onFocus,
   onBlur,
   ...props
-}: TextInputProps & { label: string; error?: string | undefined }) {
+}: TextInputProps & {
+  label: string
+  error?: string | undefined
+  ref?: Ref<TextInputInstance>
+}) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
   return (
@@ -38,6 +58,7 @@ export function TextField({
         <TextInput
           placeholderTextColor={colors['muted-foreground']}
           {...props}
+          returnKeyType={returnKey(returnKeyType, focused)}
           onFocus={(event) => {
             setFocused(true)
             onFocus?.(event)
@@ -59,6 +80,8 @@ export function TextField({
               paddingHorizontal: spacing['space-3'],
               paddingVertical: spacing['space-2'],
               fontSize: 16,
+              // On iOS it would stay from the title in the task details, see `returnKey`.
+              letterSpacing: 0,
             },
             style,
           ]}

@@ -10,9 +10,12 @@ import {
   openAccountTasks,
   openGuestTasks,
   taskSchema,
+  type TaskDetails,
+  type TaskDraft,
   type TaskList,
   type TaskListCounts,
   type TaskListItem,
+  type TaskPriority,
   type TaskSpace,
   type TaskSyncPorts,
   type FirstLoad,
@@ -144,6 +147,17 @@ export function createTaskSpaces({
     watchFirstLoad(owner: TaskOwner, id: string, send: (load: FirstLoad | null) => void) {
       watch(id, send, (listener, onError) => open(owner).watchFirstLoad(listener, onError))
     },
+    /** Watches one occurrence for its details under the renderer's watch `id`. */
+    watchTask(
+      owner: TaskOwner,
+      occurrence: string,
+      id: string,
+      send: (details: TaskDetails | null) => void,
+    ) {
+      watch<TaskDetails | null>(id, send, (listener, onError) =>
+        open(owner).watchTask(occurrence, listener, onError),
+      )
+    },
     readViewState(owner: TaskOwner) {
       return open(owner).readViewState()
     },
@@ -158,6 +172,24 @@ export function createTaskSpaces({
     },
     setPlannedTime(owner: TaskOwner, occurrence: string, minutes: number | null) {
       return open(owner).setPlannedTime(occurrence, minutes)
+    },
+    rename(owner: TaskOwner, task: string, title: string, basedOn?: number) {
+      return open(owner).renameTask(task, title, basedOn)
+    },
+    setPriority(owner: TaskOwner, task: string, priority: TaskPriority | null) {
+      return open(owner).setPriority(task, priority)
+    },
+    readDraft(owner: TaskOwner) {
+      return open(owner).readDraft()
+    },
+    saveDraft(owner: TaskOwner, draft: TaskDraft) {
+      return open(owner).saveDraft(draft)
+    },
+    deleteDraft(owner: TaskOwner) {
+      return open(owner).deleteDraft()
+    },
+    createTaskFromDraft(owner: TaskOwner) {
+      return open(owner).createTaskFromDraft()
     },
     /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
     unsentChanges(owner: TaskOwner) {

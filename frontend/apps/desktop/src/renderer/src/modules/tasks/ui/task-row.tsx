@@ -1,13 +1,17 @@
 import { useId, type ComponentProps, type Ref } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
-import type { TaskOccurrence } from '@/shared/api'
+import type { TaskOccurrence, TaskPriority } from '@/shared/api'
 import { Checkbox } from '@/shared/ui/checkbox'
+import { PriorityFlag } from './priority-picker'
 import { TimeToolsMenu } from './time-tools-menu'
 
 type TaskRowProps = {
   title: string
+  /** The priority of the task; its flag shows only when it has one. */
+  priority?: TaskPriority | null
   completed: boolean
   onCompletedChange: (completed: boolean) => void
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
@@ -25,11 +29,12 @@ type TaskRowProps = {
 } & Omit<ComponentProps<'div'>, 'title'>
 
 /**
- * A task in a list of variant A: the completion checkbox, the title over the metadata line and
- * ▶ with the time tools. Guest and account tasks share it.
+ * A task in a list of variant A: the completion checkbox, the title over the metadata line,
+ * the flag of its priority and ▶ with the time tools. Guest and account tasks share it.
  */
 export function TaskRow({
   title,
+  priority = null,
   completed,
   onCompletedChange,
   day,
@@ -94,7 +99,7 @@ export function TaskRow({
           ref={details.ref}
           type="button"
           aria-labelledby={id + 'title'}
-          aria-describedby={id + 'meta'}
+          aria-describedby={id + 'meta' + (priority ? ` ${id}flag` : '')}
           aria-current={details.selected || undefined}
           className="task-open"
           onClick={details.open}
@@ -104,8 +109,21 @@ export function TaskRow({
       ) : (
         <div className="task-open">{text}</div>
       )}
-      {/* A completed task has no time to spend on it, as in the design. */}
+      {priority && (
+        <span
+          id={id + 'flag'}
+          role="img"
+          aria-label={priorityFlagLabel(priority)}
+          title={priorityLabel(priority)}
+          className="task-flag"
+        >
+          <PriorityFlag priority={priority} />
+        </span>
+      )}
+      {/* A completed task has no time to spend on it, as in the design; its flag stays in the
+          column of the others. */}
       {!completed && <TimeToolsMenu title={title} variant="row" />}
+      {completed && priority && <span aria-hidden className="task-tools-gap" />}
     </div>
   )
 }

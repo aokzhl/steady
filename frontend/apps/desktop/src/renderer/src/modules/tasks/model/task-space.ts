@@ -1,18 +1,24 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
+  renameTask,
   reopenTasks,
   setTaskCompleted,
   setTaskPlannedTime,
+  setTaskPriority,
+  watchTask,
   watchTasksEmpty,
   watchTaskCounts,
   watchTaskList,
   watchFirstLoad,
   type FirstLoad,
+  type TaskDetails,
   type TaskList,
   type TaskListCounts,
   type TaskListItem,
+  type TaskPriority,
 } from '@/shared/api'
 
 /** A change the user made that the live list may not show yet. */
@@ -27,17 +33,22 @@ function keepRequested<T>(
 
 /**
  * A command whose result arrives through the live list. Until then the screen keeps showing the
- * requested value instead of flipping back; a failed command drops it and reports itself.
+ * requested value instead of flipping back; a failed command drops it and reports itself. With
+ * `saved` it shows the value only once it is saved, as text the user still has in its field.
  */
-function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
+function useListedChange<T>(
+  send: (id: string, value: T) => Promise<void>,
+  { saved = false }: { saved?: boolean } = {},
+) {
   const [requested, setRequested] = useState<Requested<T>>(new Map())
   const mutation = useMutation({
     mutationFn: ({ id, value }: { id: string; value: T }) => send(id, value),
-    onMutate: ({ id, value }) =>
-      setRequested((current) => new Map(current).set(id, { value, settled: false })),
+    onMutate({ id, value }) {
+      if (!saved) setRequested((current) => new Map(current).set(id, { value, settled: false }))
+    },
     onSuccess: (_result, { id, value }) =>
       setRequested((current) =>
-        current.get(id)?.value === value
+        saved || current.get(id)?.value === value
           ? new Map(current).set(id, { value, settled: true })
           : current,
       ),
@@ -52,7 +63,36 @@ function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
     () => setRequested((current) => keepRequested(current, (_id, settled) => !settled)),
     [],
   )
-  return { mutation, requested, listed }
+  /** Sends the change; true once the local copy holds it. */
+  async function change(id: string, value: T) {
+    try {
+      await mutation.mutateAsync({ id, value })
+      return true
+    } catch {
+      return false
+    }
+  }
+  return {
+    mutation,
+    requested,
+    listed,
+    change,
+    /** The id whose change was not saved the last time; null after a saved one. */
+    failed: mutation.isError ? mutation.variables.id : null,
+  }
+}
+
+/**
+ * What the list does not tell about the occurrence `id`, live, for its details: how far each field
+ * got on its way to Focus and the revisions. Null until it is known. A new `opening` of the space
+ * watches it anew.
+ */
+export function useSelectedDetails(scope: string, id: string | null, opening: number) {
+  const [details, setDetails] = useState<TaskDetails | null>(null)
+  useEffect(() => {
+    if (id !== null) return watchTask(scope, id, setDetails)
+  }, [scope, id, opening])
+  return details !== null && details.id === id ? details : null
 }
 
 /**
@@ -80,8 +120,19 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   const times = useListedChange((id, minutes: number | null) =>
     setTaskPlannedTime(scope, id, minutes),
   )
+  // The title and the priority are the task's, so their changes go by its id.
+  const titles = useListedChange(
+    (task, { title, basedOn }: { title: string; basedOn: number | undefined }) =>
+      renameTask(scope, task, title, basedOn),
+    { saved: true },
+  )
+  const priorities = useListedChange((task, priority: TaskPriority | null) =>
+    setTaskPriority(scope, task, priority),
+  )
   const { listed: markListed } = marks
   const { listed: timeListed } = times
+  const { listed: titleListed } = titles
+  const { listed: priorityListed } = priorities
   useEffect(() => {
     if (list === null) return
     return watchTaskList(scope, list, today, (next) => {
@@ -90,8 +141,10 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       setListed({ list, day: today, items: next })
       markListed()
       timeListed()
+      titleListed()
+      priorityListed()
     })
-  }, [scope, list, today, opening, markListed, timeListed])
+  }, [scope, list, today, opening, markListed, timeListed, titleListed, priorityListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
@@ -128,23 +181,18 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       items.map((item) => {
         const mark = marks.requested.get(item.id)
         const time = times.requested.get(item.id)
+        const title = titles.requested.get(item.taskId)
+        const priority = priorities.requested.get(item.taskId)
         return {
           ...item,
           ...(mark ? { completed: mark.value } : {}),
           ...(time ? { plannedTime: time.value } : {}),
+          ...(title ? { title: title.value.title } : {}),
+          ...(priority ? { priority: priority.value } : {}),
         }
       }),
-    [items, marks.requested, times.requested],
+    [items, marks.requested, times.requested, titles.requested, priorities.requested],
   )
-  /** Saves the planned time; true once the local copy holds it. */
-  async function saveTime(id: string, minutes: number | null) {
-    try {
-      await times.mutation.mutateAsync({ id, value: minutes })
-      return true
-    } catch {
-      return false
-    }
-  }
   return {
     items: shown,
     /** The day the items were read for, which their days read relative to. */
@@ -156,8 +204,12 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     counts,
     create,
     complete,
-    saveTime,
-    /** The occurrence whose time was not saved the last time; null after a saved one. */
-    timeFailed: times.mutation.isError ? times.mutation.variables.id : null,
+    opening,
+    saveTime: times.change,
+    timeFailed: times.failed,
+    saveTitle: (task: string, title: string, basedOn: number | undefined) =>
+      titles.change(task, { title: normalTitle(title), basedOn }),
+    savePriority: priorities.change,
+    priorityFailed: priorities.failed,
   }
 }

@@ -1,12 +1,8 @@
-import type { TaskOccurrence } from '@steady/task-sync'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
-import type { ReactNode } from 'react'
+import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { followWorkspaceTasks } from '@/modules/tasks'
-import { TasksPage } from '@/pages/tasks-page'
 import { device, fakeSpace } from './fake-task-space'
+import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -33,7 +29,6 @@ jest.mock('@steady/task-sync', () => ({
     }),
 }))
 
-let stopFollowing = () => {}
 /** Who follows the app going to the background and back. */
 const appStateListeners = new Set<(state: AppStateStatus) => void>()
 
@@ -51,56 +46,10 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  stopFollowing()
+  stopApp()
   jest.restoreAllMocks()
   jest.useRealTimers()
 })
-
-/** Opens the page of a guest whose file holds `tasks`, in the order they were created. */
-async function openLists(tasks: (Partial<TaskOccurrence> & { title: string })[] = []) {
-  device.files.set(
-    'guest',
-    tasks.map((task, index) => ({
-      id: 'occurrence-' + index,
-      taskId: 'task-' + index,
-      completed: false,
-      delivery: { state: 'local' },
-      scheduledOn: null,
-      plannedTime: null,
-      completedAt: null,
-      ...task,
-    })),
-  )
-  await startApp()
-}
-
-/** The app starts with what the files on the device hold. */
-async function startApp() {
-  stopFollowing = followWorkspaceTasks()
-  const client = new QueryClient()
-  await render(<TasksPage />, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  })
-  await act(async () => {})
-}
-
-async function restartApp() {
-  await screen.unmount()
-  stopFollowing()
-  await startApp()
-}
-
-const press = (name: string | RegExp) =>
-  act(() => fireEvent.press(screen.getByRole('button', { name })))
-
-/** ☰ opens the drawer and its item `name` shows that list. */
-async function showList(name: string | RegExp) {
-  await press('Списки и проекты')
-  // The drawer comes before the list it covers, where a group may have the same name.
-  await act(() => fireEvent.press(screen.getAllByRole('button', { name })[0]!))
-}
 
 const heading = () =>
   screen.getByRole('header', {
@@ -455,14 +404,12 @@ test('a task without a day has no time until it gets one', async () => {
 test('the system back closes the drawer and the details', async () => {
   await openLists([{ title: 'Прошлое', scheduledOn: '2026-12-20' }])
   await press('Списки и проекты')
-  await act(() =>
-    fireEvent(screen.getByRole('header', { name: 'Списки и проекты' }), 'requestClose'),
-  )
+  await systemBack('Списки и проекты')
   expect(screen.queryByRole('header', { name: 'Списки и проекты' })).toBeNull()
 
   await press('Прошлое, 20 дек.')
   expect(screen.getByRole('button', { name: '20 дек.' })).toBeVisible()
-  await act(() => fireEvent(screen.getByRole('header', { name: 'Детали задачи' }), 'requestClose'))
+  await systemBack('Детали задачи')
   expect(screen.queryByText('Детали задачи')).toBeNull()
 
   // Marking an overdue task in its details closes them: it leaves Today, and coming back it
