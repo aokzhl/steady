@@ -556,6 +556,18 @@ Object.assign(macShots, {
   },
 })
 
+// #179–#181: the menu bar and notch demo of the prototype, `?demo=<state>`, on a smaller screen than
+// the window, because it shows the top of the screen only.
+for (const [id, size] of [
+  ['menubar-panel', [1424, 584]],
+  ['notch-collapsed', [1024, 400]],
+  ['notch-expanded', [1024, 584]],
+  ['notch-adjust', [1024, 584]],
+  ['notch-idle', [1024, 584]],
+]) {
+  macShots[id] = Object.assign(() => {}, { query: `?demo=${id === 'menubar-panel' ? 'menubar' : id}`, size })
+}
+
 // The owner in the session shelf opens «Фокус»; the start notice may still cover it.
 async function openOwner({ page, settle }) {
   await page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: task }).dispatchEvent('click')

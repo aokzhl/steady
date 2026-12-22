@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { DesignSystem } from "./design-system";
+import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
 import { FocusPanel, FocusShelf, ReportPanel } from "./focus-panels";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
@@ -585,4 +586,8 @@ if (isPhonePreview) {
 }
 const designSystem = import.meta.env.MODE === "design-system";
 if (designSystem) document.title = "Steady · Дизайн-система";
-createRoot(document.getElementById("root")!).render(designSystem ? <DesignSystem /> : <App />);
+// `?demo=<state>` opens the menu bar and notch demo of #179–#181 instead of the window.
+const menuBarDemo = new URLSearchParams(location.search).get("demo") as MenuBarState | null;
+const showMenuBar = !isPhonePreview && !!menuBarDemo && menuBarStates.includes(menuBarDemo);
+if (showMenuBar) document.title = "Steady · Строка меню и вырез";
+createRoot(document.getElementById("root")!).render(designSystem ? <DesignSystem /> : showMenuBar ? <MenuBarDemo state={menuBarDemo!} /> : <App />);

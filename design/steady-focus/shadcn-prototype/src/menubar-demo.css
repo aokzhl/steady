@@ -1,0 +1,52 @@
+/* The menu bar and notch demo of #179–#181. The screen is a plain backdrop: the menu bar is only a
+   strip with the clock, so that the panel and the ears have their place on it. */
+.mb-scene { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px; min-height: 100dvh; padding: 32px; background: var(--outer); color: var(--foreground); }
+.mb-scene.is-stacked { flex-direction: column; gap: 18px; }
+.mb-screen { position: relative; margin: 0; overflow: hidden; border: 1px solid var(--shell-edge); border-radius: 14px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent) 70%, var(--outer)) 0%, var(--outer) 80%); }
+.mb-screen.is-wide { width: 960px; height: 520px; }
+.mb-screen.is-strip { width: 960px; height: 64px; }
+.mb-screen figcaption { position: absolute; left: 14px; bottom: 7px; color: var(--muted-foreground); font-size: 11px; font-weight: 560; }
+.mb-bar { position: relative; display: flex; align-items: center; height: 32px; padding: 0 12px; background: color-mix(in srgb, var(--side) 82%, transparent); border-bottom: 1px solid var(--border); font-size: 12px; }
+.mb-status { display: flex; align-items: center; gap: 12px; margin-left: auto; color: var(--foreground); font-weight: 520; }
+.mb-status svg { width: 15px; height: 15px; }
+.mb-icon { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 5px; font-weight: 600; }
+.mb-icon.is-open { background: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.mb-icon svg { width: 14px; height: 14px; }
+
+/* The notch and its black ears: black in both themes, like the notch itself. */
+.mb-notch { position: absolute; z-index: 2; top: 0; left: 50%; width: 190px; height: 32px; transform: translateX(-50%); border-radius: 0 0 11px 11px; background: #000; }
+.mb-ears { position: absolute; z-index: 1; top: 0; left: 50%; display: flex; justify-content: space-between; align-items: center; width: 440px; height: 32px; padding: 0 14px; transform: translateX(-50%); border-radius: 0 0 13px 13px; background: #000; color: #f2f2f4; font-size: 12px; font-weight: 600; }
+.mb-ear-left { display: inline-flex; align-items: center; gap: 6px; }
+.mb-ear-left svg { width: 14px; height: 14px; }
+.mb-ear-right { font-size: 13px; letter-spacing: .01em; }
+.mb-ears.is-paused .mb-ear-right { color: #a5a7b2; }
+
+/* Panels: themed under the menu bar icon, black from the notch. */
+.mb-panel, .mb-notch-panel { display: grid; gap: 10px; width: 312px; padding: 14px; }
+.mb-panel { border: 1px solid var(--shell-edge); border-radius: 14px; background: var(--popover); box-shadow: var(--elevation-popover); }
+.mb-under-icon { position: absolute; top: 38px; right: 132px; }
+.mb-notch-panel {
+  /* The dark theme values of the tokens, because the panel grows out of the black notch. */
+  --foreground: #f2f2f4; --muted-foreground: #a5a7b2; --primary: #b8c6ff; --primary-foreground: #181d35;
+  --secondary: #26272e; --secondary-foreground: #ecedf3; --accent: #2e3141; --accent-foreground: #f0f1ff; --border: #ffffff17; --destructive: #ee8a8f;
+  position: absolute; z-index: 1; top: 32px; left: 50%; width: 440px; padding: 16px 18px 12px; transform: translateX(-50%);
+  border-radius: 0 0 24px 24px; background: #000; color: var(--foreground); box-shadow: 0 18px 40px #0007;
+}
+.mb-variants { display: flex; flex-direction: column; gap: 18px; }
+.mb-variants h2 { margin-bottom: 8px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.mb-owner { display: grid; gap: 2px; min-width: 0; }
+.mb-owner small { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted-foreground); font-size: 11px; }
+.mb-owner small svg { width: 12px; height: 12px; flex: none; }
+.mb-owner strong { font-size: 14px; font-weight: 640; }
+.mb-stage { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 12px; }
+.mb-stage svg { width: 14px; height: 14px; }
+.mb-time { margin: -2px 0 -4px; font-size: 44px; font-weight: 600; line-height: 1.05; letter-spacing: -.05em; }
+.mb-actions, .mb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mb-tools [data-slot="button"] { flex: 1; }
+.mb-separator { height: 1px; margin: 2px -4px; background: var(--border); }
+.mb-open { justify-content: flex-start; width: 100%; }
+.mb-adjust { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--secondary) 70%, transparent); }
+.mb-adjust-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+.mb-adjust-row output { flex: 1; height: 32px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; color: var(--foreground); font-size: 14px; font-weight: 600; }
+.mb-error { display: flex; align-items: flex-start; gap: 7px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); font-size: 12px; font-weight: 550; }
+.mb-error svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
