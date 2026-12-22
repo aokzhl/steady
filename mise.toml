@@ -117,6 +117,10 @@ description = "Собрать и открыть Steady на эмуляторе A
 dir = "frontend/apps/mobile"
 run = "pnpm android"
 
+[tasks."mobile:smoke"]
+description = "Прогнать сценарии Maestro в dev-сборке: [ios|android] [dark] [сценарий...]"
+run = "node --no-warnings frontend/apps/mobile/tooling/smoke.mjs"
+
 [tasks."mobile:check"]
 description = "Проверить типы и Jest мобильного клиента"
 dir = "frontend/apps/mobile"

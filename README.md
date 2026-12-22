@@ -88,6 +88,23 @@ Steady открывается на «Сегодня». `localhost` на симу
 
 `mise run mobile:check` запускает TypeScript и Jest. `mise run mobile:bundle` собирает JS для iOS. GitHub Actions выполняет обе команды в каждом PR.
 
+### Проверка на симуляторе и эмуляторе
+
+`mise run mobile:smoke` прогоняет сценарии Maestro из `frontend/apps/mobile/tooling/` в dev-сборке. Команда сама создаёт свои устройства без окон, собирает и ставит приложение, поднимает и гасит Metro. Нужны Maestro, JDK 17, Xcode и Android SDK с образом эмулятора `default`.
+
+```sh
+mise run mobile:smoke                          # все сценарии гостя на iOS и Android
+mise run mobile:smoke ios guest-today          # один сценарий на одной платформе
+mise run mobile:smoke ios account-new-task     # сценарий аккаунта, поднимет стенд в Docker
+mise run mobile:smoke ios dark ~/shots.yaml    # тёмная тема и сценарий из любого файла
+```
+
+- Каждый сценарий получает чистое приложение, уже открытое и подключённое к Metro. Отдельная подготовка не нужна.
+- Снимки и логи лежат в `frontend/apps/mobile/test-results/smoke/<платформа>/<сценарий>/`. При падении команда выводит этот путь и завершается с ненулевым кодом.
+- Нативная часть собирается, только если для текущего Expo Fingerprint ещё нет сборки. Сборки общие для всех worktree и лежат в `~/Library/Caches/steady-mobile-smoke/`. Сборка заново генерирует `ios/` или `android/` в текущем worktree.
+- Несколько worktree могут запускать команду одновременно: у каждого прогона своё устройство и свой порт Metro.
+- Сценарии с тегом `account` работают только на iOS: Android не доверяет сертификату стенда. Такой сценарий получает стенд `tooling/stand.sh` и новый аккаунт в `EMAIL` и `PASSWORD`. Если рядом лежит SQL-файл с тем же именем, его запрос после сценария должен вернуть `t` в базе Focus.
+
 Мобильный workspace использует React 19.3.0 из матрицы совместимости Expo SDK 58. Release-сборки для симулятора, iPhone и Android описаны в [отдельном документе](docs/https-and-builds.md#готовая-мобильная-сборка).
 
 ## Интерактивный макет
