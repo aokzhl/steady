@@ -14,7 +14,15 @@ import { currentAccount } from '../model/current-account'
 // The dialog's actions, the main one last as macOS places it.
 const actionRow = 'flex flex-wrap justify-end gap-2'
 
-export const AccountMenu = observer(function AccountMenu() {
+type AccountMenuProps = {
+  /**
+   * Whether the user may leave the task space, asked before every sign-in and sign-out: it saves
+   * what they entered, or asks them about it. It comes first, as what it saves may wait to be sent.
+   */
+  mayLeave: () => Promise<boolean>
+}
+
+export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   // Leaving an account waits for a confirmation while its task changes are not sent: by signing
   // out, or from a closed session by signing in to another account.
@@ -50,12 +58,14 @@ export const AccountMenu = observer(function AccountMenu() {
   // Before signing in from a closed session, the email and its unsent changes decide whether to
   // warn first.
   const checkSwitch = useMutation({
-    mutationFn: () => currentAccount.signInWarning(form.getValues('email')),
+    mutationFn: async () =>
+      (await mayLeave()) && { note: await currentAccount.signInWarning(form.getValues('email')) },
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    onSuccess(note) {
-      if (note) setUnsentWarning({ note, leaveBy: 'signIn' })
+    onSuccess(left) {
+      if (!left) return
+      if (left.note) setUnsentWarning({ note: left.note, leaveBy: 'signIn' })
       else login.mutate()
     },
   })
@@ -68,13 +78,15 @@ export const AccountMenu = observer(function AccountMenu() {
   })
   // Before signing out, the count of unsent task changes decides whether to warn first.
   const checkUnsent = useMutation({
-    mutationFn: () => currentAccount.unsentTaskChanges(),
+    mutationFn: async () =>
+      (await mayLeave()) && { unsent: await currentAccount.unsentTaskChanges() },
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    onSuccess(unsent) {
+    onSuccess(left) {
+      if (!left) return
       const email = 'account' in state ? (state.account?.email ?? null) : null
-      const note = signOutWarning(unsent, email)
+      const note = signOutWarning(left.unsent, email)
       if (note) setUnsentWarning({ note, leaveBy: 'signOut' })
       else logout.mutate()
     },
