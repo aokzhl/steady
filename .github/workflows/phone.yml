@@ -137,6 +137,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             emulator 'system-images;android-37.0;default;x86_64' > /dev/null
+          # The runner sets XDG_CONFIG_HOME, and avdmanager and the emulator read it differently.
+          mkdir -p "$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
       - name: Run the flows
         timeout-minutes: 30
         run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM"
@@ -148,6 +151,7 @@ jobs:
             ${{ env.RESULTS }}
             !${{ env.RESULTS }}/native
             !${{ env.RESULTS }}/repacked
+            ~/.cache/steady-mobile-smoke/*.log
 
   # One issue tells which platforms fail now; it closes once none does.
   report:
