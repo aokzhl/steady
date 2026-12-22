@@ -84,8 +84,13 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     device.files.set(file, change(tasks()))
     space.publish()
   }
+  /** As in the package, a deleted task takes only its restoration. */
+  const changed = (task: TaskOccurrence, patch: Partial<TaskOccurrence>) => {
+    if (isDeleted(task) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
+    return { ...task, ...patch }
+  }
   const update = (id: string, patch: Partial<TaskOccurrence>) =>
-    write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+    write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
   const newTask = (
     title: string,
     day: string | null,
@@ -102,7 +107,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     completedAt: null,
   })
   const updateTask = (taskId: string, patch: Partial<TaskOccurrence>) =>
-    write((all) => all.map((task) => (task.taskId === taskId ? { ...task, ...patch } : task)))
+    write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   return {
     async createTask({ title, day }) {
       const task = newTask(title, day)
@@ -110,6 +115,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       return task
     },
     undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
+    discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),

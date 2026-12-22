@@ -2,7 +2,14 @@ import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { useEffect } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
-import { ListHeading, ListsButton, NewTask, TaskListView, TasksProvider } from '@/modules/tasks'
+import {
+  ListHeading,
+  ListsButton,
+  NewTask,
+  TaskListView,
+  TaskNotice,
+  TasksProvider,
+} from '@/modules/tasks'
 import { Action } from '@/shared/ui/action'
 import { Screen } from '@/shared/ui/screen'
 import { TopBar } from '@/shared/ui/top-bar'
@@ -26,6 +33,7 @@ export const TasksPage = observer(function TasksPage() {
           />
         }
         floating={<NewTask />}
+        notice={<TaskNotice />}
       >
         <ListHeading />
         {checkFailed ? (

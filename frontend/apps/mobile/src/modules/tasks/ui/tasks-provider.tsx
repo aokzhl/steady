@@ -2,9 +2,11 @@ import type { TaskList, TaskOccurrence } from '@steady/task-sync'
 import { listAfterAdding } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
+import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
 import { useToday } from '../model/today'
+import { tasksFor } from '../service/task-spaces'
 
 type AddedTask = {
   id: string
@@ -26,9 +28,16 @@ export type Space = {
   retrying: boolean
   /** The task just added, until its list has brought it into view or opened its details. */
   added: AddedTask | null
-  /** Shows a task just added: in «Входящие» if the current list has no place for it. */
+  /**
+   * Shows a task just added, in «Входящие» if the current list has no place for it, and offers to
+   * undo it.
+   */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
+  /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
+  tellDeleted: (task: { taskId: string }) => void
+  /** What the last command did, with «Отменить». */
+  notice: ReturnType<typeof useNotice>
 }
 
 /** Whose tasks the screen shows and where the user is in them. */
@@ -94,6 +103,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const { list, restore, show } = useLastList(owner)
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
+  const notice = useNotice()
   // A task may be written after its sheet was closed and another list opened.
   const current = useRef(list)
   useEffect(() => {
@@ -113,8 +123,26 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       const next = listAfterAdding(shown, today, task)
       if (next !== shown) show(next)
       setAdded({ id: task.id, details })
+      notice.show({
+        label: 'Задача создана',
+        failure: 'Не удалось отменить добавление.',
+        undo: () => tasksFor(owner).undoCreation(task.taskId),
+      })
     },
     clearAdded: () => setAdded(null),
+    tellDeleted: ({ taskId }) =>
+      notice.show({
+        label: 'Задача перемещена в «Удалённые»',
+        failure: 'Не удалось восстановить задачу.',
+        undo: () => tasksFor(owner).restoreTask(taskId),
+      }),
+    notice,
   }
   return <TasksContext value={{ today, list, showList: show, space }}>{children}</TasksContext>
+}
+
+/** What the last command did, at the bottom of the screen until its details show it. */
+export function TaskNotice() {
+  const space = useRestoredTasks()?.space
+  return space && <NoticeBar notice={space.notice} />
 }

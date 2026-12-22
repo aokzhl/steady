@@ -1444,6 +1444,69 @@ test('an undone creation does not come back when Focus refuses it', async () => 
   expect(await tasks.unsentChanges()).toBe(0)
 })
 
+test.each(['before', 'after'])(
+  'a task whose creation Focus refused is discarded without a trace %s the next checkpoint',
+  async (moment) => {
+    const focus = fakeFocus()
+    const { respond } = focus
+    const tasks = open(accountA, focus)
+    const kept = await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
+    await delivered(tasks)
+    await expect(tasks.discardRefused(kept.taskId)).rejects.toThrow('Сервер не отклонял')
+    focus.respond = async (operations) =>
+      operations.map(({ id }) => ({ id, status: 'rejected', reason: 'refused' }))
+    const refused = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+    await delivered(tasks)
+    focus.respond = respond
+    if (moment === 'after') await checkpoint(tasks, focus)
+    expect(await listed(tasks)).toMatchObject([
+      { id: kept.id },
+      { id: refused.id, delivery: { state: 'rejected' } },
+    ])
+    const { length } = focus.uploads
+
+    await tasks.discardRefused(refused.taskId)
+    expect(await tasks.unsentChanges()).toBe(0)
+    const gone = async (space: TaskSpace) => {
+      expect(await itemsOf(space, 'today')).toMatchObject([{ id: kept.id }])
+      expect(await itemsOf(space, 'deleted')).toEqual([])
+    }
+    await gone(tasks)
+    expect(await database(tasks).getAll('SELECT id FROM unaccepted_changes')).toEqual([])
+    // Nothing is left to discard, and nothing brings it back.
+    await expect(tasks.discardRefused(refused.taskId)).rejects.toThrow('Сервер не отклонял')
+    await checkpoint(tasks, focus)
+    await gone(tasks)
+    await closeLast()
+    const reopened = open(accountA, focus)
+    await gone(reopened)
+    await delivered(reopened)
+    expect(focus.uploads).toHaveLength(length)
+  },
+)
+
+test('changes that waited behind a discarded creation do not bring it back', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.renameTask(task.taskId, 'Позвонить в банк утром')
+  // Focus refuses the creation at once and keeps the answer to the title back.
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  focus.respond = async (operations) => {
+    if (operations[0]!.op === 'patch') await released
+    return operations.map(({ id }) => ({ id, status: 'rejected', reason: 'refused' }))
+  }
+  focus.signIn(accountA)
+  await eventually(() => focus.uploads.length === 2)
+  await tasks.discardRefused(task.taskId)
+  release()
+  await delivered(tasks)
+  expect(await listed(tasks)).toEqual([])
+  expect(await database(tasks).getAll('SELECT id FROM unaccepted_changes')).toEqual([])
+})
+
 test('a file of the version before the registry sends its queued mark and keeps its kept changes', async () => {
   // fixtures/account-v1.sqlite was written by this package at 106b5e7 for account A: a task
   // whose mark Focus found in conflict (Focus unmarked, revision 3), a creation Focus refused

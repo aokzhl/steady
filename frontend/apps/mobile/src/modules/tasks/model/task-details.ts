@@ -23,8 +23,15 @@ export function useTaskDetails(owner: string, id: string, opening: number) {
   return details
 }
 
-/** The changes of a task in its details; each shows through the live details and lists. */
-export function useTaskChanges(owner: string, { id, taskId }: { id: string; taskId: string }) {
+/**
+ * The changes of a task in its details; each shows through the live details and lists.
+ * `onDeleted` hears of the deletion even if the details closed with the task.
+ */
+export function useTaskChanges(
+  owner: string,
+  { id, taskId }: { id: string; taskId: string },
+  onDeleted: () => void,
+) {
   const title = useMutation({
     mutationFn: ({ value, basedOn }: { value: string; basedOn: number | undefined }) =>
       tasksFor(owner).renameTask(taskId, value, basedOn),
@@ -38,6 +45,15 @@ export function useTaskChanges(owner: string, { id, taskId }: { id: string; task
     mutationFn: (value: TaskPriority | null) => tasksFor(owner).setPriority(taskId, value),
     ...command,
   })
+  const remove = useMutation({
+    mutationFn: () => tasksFor(owner).deleteTask(taskId),
+    onSuccess: onDeleted,
+    ...command,
+  })
+  const discard = useMutation({
+    mutationFn: () => tasksFor(owner).discardRefused(taskId),
+    ...command,
+  })
   return {
     /** Tells whether the local file holds the title, typed over the revision `basedOn`. */
     rename: (value: string, basedOn: number | undefined) =>
@@ -45,6 +61,10 @@ export function useTaskChanges(owner: string, { id, taskId }: { id: string; task
     /** Tells whether the local file holds the time, null for none. */
     saveTime: (minutes: number | null) => written(time.mutateAsync(minutes)),
     priority,
+    /** Moves the task to «Удалённые». */
+    remove,
+    /** Removes a task whose creation Focus refused from this device for good. */
+    discard,
   }
 }
 

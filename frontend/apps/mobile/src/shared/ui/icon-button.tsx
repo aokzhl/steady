@@ -10,6 +10,7 @@ export function IconButton({
   onPress,
   subtle = false,
   iconSize = subtle ? dimensions['icon-small'] - 2 : dimensions['icon-control'],
+  disabled = false,
   testID,
   ref,
 }: {
@@ -19,6 +20,7 @@ export function IconButton({
   /** A smaller, muted icon, as a row's ▶ is drawn. */
   subtle?: boolean
   iconSize?: number
+  disabled?: boolean
   testID?: string
   /** The pressable view, for a menu that opens beside the button. */
   ref?: Ref<HostInstance>
@@ -29,6 +31,8 @@ export function IconButton({
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       testID={testID}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -38,6 +42,7 @@ export function IconButton({
         justifyContent: 'center',
         borderRadius: 12,
         backgroundColor: pressed ? colors.accent : 'transparent',
+        opacity: disabled ? 0.5 : 1,
       })}
     >
       <Icon size={iconSize} color={subtle ? colors['muted-foreground'] : colors.foreground} />
