@@ -19,6 +19,7 @@ jest.mock('@/modules/tasks', () => ({
   TaskListView: () => null,
   TasksProvider: ({ children }: { children: unknown }) => children,
   NewTask: () => null,
+  TaskNotice: () => null,
 }))
 const mockKeychain = jest.fn<Promise<string | null>, [string]>()
 jest.mock('expo-secure-store', () => ({

@@ -1,0 +1,125 @@
+appId: app.steady.mobile
+# «Отменить» leaves nothing of a task just added. A deleted task moves to «Удалённые» and comes back
+# with «Отменить», from its row and from its details; both states outlive a restart. The screenshots
+# are for comparing with the mockups.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-deleted
+- assertVisible: Удалённых задач нет
+- assertNotVisible:
+    id: new-task
+- takeScreenshot: trash-empty
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+
+# The notice goes away by itself; the next one undoes its task.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Купить хлеб
+- tapOn:
+    id: create-task
+- assertVisible: Задача создана
+- takeScreenshot: create-undo
+- extendedWaitUntil:
+    notVisible: Задача создана
+    timeout: 8000
+- assertVisible: Купить хлеб, Сегодня
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Позвонить в банк
+- tapOn:
+    id: create-task
+- tapOn: Отменить
+- assertNotVisible: Задача создана
+- assertNotVisible: Позвонить в банк.*
+- assertVisible: Купить хлеб, Сегодня
+
+# After the full form the notice is in the details, which close with the undone task.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Забрать посылку
+- tapOn: Подробнее
+- tapOn: Создать задачу
+- assertVisible: Детали задачи
+- takeScreenshot: create-undo-details
+- tapOn: Отменить
+- assertNotVisible: Детали задачи
+- assertNotVisible: Забрать посылку.*
+
+# Deleted, the task is only in «Удалённые»; «Отменить» brings it back.
+- tapOn:
+    id: task-title
+- takeScreenshot: task-details
+- tapOn: Удалить задачу
+- assertVisible: Задача перемещена в «Удалённые»
+- takeScreenshot: delete-notice
+- tapOn: Отменить
+- assertVisible: Купить хлеб, Сегодня
+- tapOn:
+    id: task-title
+- tapOn: Удалить задачу
+- assertNotVisible: Детали задачи
+- assertNotVisible: Купить хлеб.*
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- assertVisible:
+    id: list-deleted
+- assertNotVisible: .*открытых.*
+- takeScreenshot: drawer
+- tapOn:
+    id: list-deleted
+- assertVisible: Купить хлеб, Сегодня
+- assertNotVisible:
+    id: task-checkbox
+- takeScreenshot: trash-list
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- takeScreenshot: trash-details
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertNotVisible: Детали задачи
+      - assertVisible: Купить хлеб, Сегодня
+      - tapOn:
+          id: task-title
+
+# Restored from its details, the task stays open; from its row, it leaves the list.
+- tapOn:
+    id: restore-details
+- assertVisible:
+    id: delete-task
+- tapOn:
+    id: delete-task
+- tapOn: 'Восстановить: Купить хлеб'
+- assertVisible: Удалённых задач нет
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Удалённых задач нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+- assertVisible: Купить хлеб, Сегодня
