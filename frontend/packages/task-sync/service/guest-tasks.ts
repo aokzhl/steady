@@ -31,6 +31,9 @@ const guestWriter: ChangeWriter = {
     const group = tableSpec(table).groups[change.group]!
     if (changesGroup(group, row, values)) await updateRow(tx, table, rowId, values)
   },
+  async remove(tx, table, rowId) {
+    await tx.execute(`DELETE FROM ${table} WHERE id = ?`, [rowId])
+  },
 }
 
 type GuestRow = {

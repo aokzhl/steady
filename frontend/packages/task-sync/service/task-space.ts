@@ -68,6 +68,8 @@ export type ChangeWriter = {
   insert(tx: Transaction, table: SyncedTableName, values: Values): Promise<void>
   /** Changes a group of a row; setting the values the row already shows records nothing. */
   change(tx: Transaction, change: GroupChange): Promise<void>
+  /** Removes a row for good with everything the space keeps about it; a missing one is none. */
+  remove(tx: Transaction, table: SyncedTableName, rowId: string): Promise<void>
 }
 
 /** A listed row: an occurrence with the moment its task was created. */
@@ -98,6 +100,13 @@ export type TaskSpace = {
    * null, in one local transaction.
    */
   createTask(input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  /**
+   * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
+   * and its occurrence are gone for good, not moved to «Удалённые», with every change made
+   * since, on another device too. An account sends the deletion to Focus after the creation if that
+   * still waits. Without such a task it does nothing, so it can be repeated.
+   */
+  undoCreation(task: string): Promise<void>
   /**
    * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it.
    * An account sends the change to Focus with the revision of the completion it was made on.
@@ -270,6 +279,19 @@ export function openTaskSpace<Row extends ListedRow>({
       return database.writeTransaction((tx) =>
         addTask(tx, { title: name, day, priority: null, plannedTime: null }),
       )
+    },
+    async undoCreation(task) {
+      assertOpen()
+      await opening
+      await database.writeTransaction(async (tx) => {
+        // The listing knows a creation Focus refused as well, whose rows are gone.
+        const occurrences = await tx.getAll<{ id: string }>(
+          `SELECT id FROM (${listing.query('i.task_id = ?', byDay)})`,
+          [task],
+        )
+        for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
+        await writer.remove(tx, 'tasks', task)
+      })
     },
     async setCompleted(occurrence, completed) {
       assertOpen()

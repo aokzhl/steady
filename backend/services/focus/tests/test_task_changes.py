@@ -512,15 +512,78 @@ def test_a_new_operation_repeating_a_creation_changes_nothing(focus, rows, keys)
     ) == [{"count": 1}]
 
 
-def test_no_table_allows_deleting_rows_yet(focus, rows, keys):
+def delete(table, row):
+    return {"id": str(uuid4()), "table": table, "op": "delete", "row_id": row}
+
+
+def undo(task, occurrence):
+    """The deletion of a task just created, as «Отменить» sends it."""
+    return [delete("task_occurrences", occurrence), delete("tasks", task)]
+
+
+STORED = """SELECT (SELECT count(*) FROM tasks WHERE id = :task) AS tasks,
+    (SELECT count(*) FROM task_occurrences WHERE id = :occurrence) AS occurrences"""
+
+
+def test_undoing_a_creation_deletes_its_rows_once(focus, rows, keys):
     account = headers(keys[0])
-    task, _, operations = new_task()
-    send(focus, account, operations)
-    delete = {"id": str(uuid4()), "table": "tasks", "op": "delete", "row_id": task}
-    assert send(focus, account, [delete]).json()["outcomes"] == [
-        {"id": delete["id"], "status": "rejected", "reason": "refused"}
+    task, occurrence, operations = new_task()
+    kept, kept_occurrence, others = new_task("Купить хлеб")
+    send(focus, account, [*operations, *others])
+    undone = undo(task, occurrence)
+    first = send(focus, account, undone)
+    assert first.json()["outcomes"] == [
+        {"id": operation["id"], "status": "applied", "revisions": {}}
+        for operation in undone
     ]
-    assert rows("SELECT count(*) FROM tasks WHERE id = :id", id=task) == [{"count": 1}]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    # A retry after a lost answer repeats it, and so does a deletion of the missing rows.
+    assert send(focus, account, undone).json() == first.json()
+    assert outcomes(send(focus, account, undo(task, occurrence))) == [
+        "applied",
+        "applied",
+    ]
+    # The retried creation has its first answer too: the task does not come back.
+    assert outcomes(send(focus, account, operations)) == ["applied", "applied"]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    assert rows(STORED, task=kept, occurrence=kept_occurrence) == [
+        {"tasks": 1, "occurrences": 1}
+    ]
+
+
+def test_undoing_a_creation_ignores_changes_of_another_device(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    send(focus, account, [change("tasks", task, "title", "С телефона", 1)])
+    send(focus, account, [mark(occurrence, True, 1)])
+    assert outcomes(send(focus, account, undo(task, occurrence))) == [
+        "applied",
+        "applied",
+    ]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    # A change that comes after the deletion finds no row.
+    late = send(focus, account, [mark(occurrence, False, 2)])
+    assert outcomes(late) == ["rejected"]
+
+
+def test_b_cannot_delete_the_rows_of_a(focus, rows, keys):
+    task, occurrence, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    undone = undo(task, occurrence)
+    assert send(focus, headers(keys[0]), undone).json()["outcomes"] == [
+        {"id": operation["id"], "status": "rejected", "reason": "refused"}
+        for operation in undone
+    ]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 1, "occurrences": 1}
+    ]
 
 
 def test_the_publication_carries_the_client_columns_and_group_revisions(rows):

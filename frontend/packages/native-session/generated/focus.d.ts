@@ -152,7 +152,7 @@ export interface components {
             id: string;
             /**
              * Reason
-             * @description `refused`: a missing row or reference, a row of another account, an id taken by other data or an operation the table does not allow. `invalid`: the values of this operation make no sense together.
+             * @description `refused`: a missing row or reference, a row of another account, an id taken by other data, a deletion of a row that others refer to or an operation the table does not allow. `invalid`: the values of this operation make no sense together.
              * @enum {string}
              */
             reason: "refused" | "invalid";

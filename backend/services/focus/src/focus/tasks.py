@@ -50,8 +50,8 @@ class Rejected(BaseModel):
     status: Literal["rejected"]
     reason: Reason = Field(
         description="`refused`: a missing row or reference, a row of another account, an id "
-        "taken by other data or an operation the table does not allow. `invalid`: the "
-        "values of this operation make no sense together."
+        "taken by other data, a deletion of a row that others refer to or an operation the "
+        "table does not allow. `invalid`: the values of this operation make no sense together."
     )
 
 
@@ -301,12 +301,26 @@ class AccountChanges:
         )
         return target.applied({group.name: version for group in groups})
 
-    def delete(self, target: "Target") -> Applied:
-        # A missing row, or one of another account, is as deleted as a deleted one.
-        self.run(
-            f"DELETE FROM {target.table.name} WHERE id = :row_id AND owner_id = :owner",
-            row_id=target.row_id,
-        )
+    def delete(self, target: "Target") -> Applied | Rejected:
+        """Deletes a row of the account whatever its revisions; a missing one is deleted already.
+
+        Unlike a change, it is not checked against what the client saw (ADR-0012, 22 December
+        2026): undoing a creation leaves nothing of the row, later changes included.
+        """
+        existing = self.select(target, owned=False)
+        if existing is None:
+            return target.applied({})
+        if existing["owner_id"] != self.owner:
+            return target.rejected("refused")
+        try:
+            with self.connection.begin_nested():
+                self.run(
+                    f"DELETE FROM {target.table.name} WHERE id = :row_id",
+                    row_id=target.row_id,
+                )
+        except IntegrityError:
+            # Rows that must outlive this one still refer to it.
+            return target.rejected("refused")
         return target.applied({})
 
 

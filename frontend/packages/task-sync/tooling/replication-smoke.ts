@@ -260,6 +260,10 @@ function addTask(owner: string, title: string): TaskOccurrence {
 const confirmed = (list: TaskOccurrence[]) =>
   list.every((task) => task.delivery.state === 'confirmed')
 
+/** Whether every task but `id`, which is in conflict, is confirmed. */
+const confirmedBut = (id: string) => (list: TaskOccurrence[]) =>
+  confirmed(list.filter((task) => task.id !== id))
+
 /** How PowerSync 1.29 gives a timestamptz to clients: ISO 8601 in UTC with microseconds. */
 const powerSyncMoment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
 
@@ -629,6 +633,30 @@ try {
     ),
   )
 
+  // Undoing a creation leaves nothing of the task in Focus and on the iPhone, though the iPhone
+  // changed it meanwhile; a task undone at once never reaches the iPhone.
+  const undone = await macA.createTask({ title: 'Отменённая на Mac', day })
+  const showsUndone = (list: TaskOccurrence[]) => list.some((task) => task.id === undone.id)
+  await phoneA.until(showsUndone)
+  await link.offline()
+  await phoneA.renameTask(undone.taskId, 'Изменена на iPhone')
+  await macA.undoCreation(undone.taskId)
+  const atOnce = await macA.createTask({ title: 'Отменённая сразу', day })
+  await macA.undoCreation(atOnce.taskId)
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA]) await tasks.until((list) => !showsUndone(list))
+  await delivered(phoneA)
+  assert.equal(
+    (await phoneA.until(confirmedBut(timed.id))).some(({ id }) => id === atOnce.id),
+    false,
+  )
+  assert.equal(
+    focusSql(`SELECT (SELECT count(*) FROM tasks WHERE id IN ('${undone.taskId}', '${atOnce.taskId}'))
+      + (SELECT count(*) FROM task_occurrences WHERE id IN ('${undone.id}', '${atOnce.id}'))`),
+    '0',
+  )
+
   // A client with the schema of the previous version lists a task for today that the new Mac
   // creates, and its mark of that task reaches the Mac.
   const legacyDevice = device('legacy', stand, dir)
@@ -679,7 +707,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
   )
 } finally {
   link?.stop()

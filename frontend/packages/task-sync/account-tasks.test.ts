@@ -210,6 +210,16 @@ function fakeFocus() {
           revisions: Object.fromEntries(Object.keys(groups).map((name) => [name, version])),
         }
       }
+    } else if (operation.op === 'delete') {
+      for (const rows of [
+        focus.tasks,
+        focus.edited,
+        focus.occurrences,
+        focus.times,
+        focus.scheduled,
+      ])
+        rows.delete(row)
+      outcome = { id: operation.id, status: 'applied', revisions: {} }
     } else outcome = { id: operation.id, status: 'rejected', reason: 'refused' }
     answered.set(operation.id, outcome)
     return outcome
@@ -1190,6 +1200,93 @@ test('a refused title keeps the local one with its reason and leaves the mark fr
   await tasks.setCompleted(task.id, true)
   await delivered(tasks)
   expect(focus.occurrences.get(task.id)?.completed).toBe(true)
+})
+
+/** The table and the kind of each operation Focus received, in order. */
+const received = (focus: FakeFocus) =>
+  focus.uploads.map((upload) => upload.map(({ table, op }) => `${op} ${table}`))
+
+test('undoing a creation that waits offline sends the creation and the deletion in order', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  const tasks = open(accountA, focus)
+  const added = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.renameTask(added.taskId, 'Позвонить')
+  await tasks.renameTask(added.taskId, 'Позвонить в банк утром')
+  await tasks.undoCreation(added.taskId)
+  expect(await listed(tasks)).toEqual([])
+  await closeLast()
+
+  const reopened = open(accountA, focus)
+  focus.signIn(accountA)
+  await delivered(reopened)
+  expect(received(focus)).toEqual([
+    ['put tasks', 'put task_occurrences'],
+    ['patch tasks'],
+    ['delete task_occurrences', 'delete tasks'],
+  ])
+  expect([focus.tasks.size, focus.occurrences.size]).toEqual([0, 0])
+  await checkpoint(reopened, focus)
+  expect(await listed(reopened)).toEqual([])
+})
+
+test('undoing a delivered creation is retried after a lost answer with the same operations', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const kept = await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
+  const added = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  // Another device has changed the task; the undo does not depend on it.
+  focus.occurrences.set(added.id, { completed: true, revision: 2 })
+  const reply = focus.respond
+  let lost = 1
+  focus.respond = async (operations) => {
+    const answer = await reply(operations)
+    if (lost-- > 0) throw new Error('The answer is lost')
+    return answer
+  }
+  await tasks.undoCreation(added.taskId)
+  await delivered(tasks)
+  const undone = [
+    { id: expect.any(String), table: 'task_occurrences', op: 'delete', row_id: added.id },
+    { id: expect.any(String), table: 'tasks', op: 'delete', row_id: added.taskId },
+  ]
+  expect(focus.uploads.slice(2)).toEqual([undone, undone])
+  expect(focus.uploads[3]).toEqual(focus.uploads[2])
+  await checkpoint(tasks, focus)
+  expect((await listed(tasks)).map(({ id }) => id)).toEqual([kept.id])
+})
+
+test('an undone creation does not come back when Focus refuses it', async () => {
+  const focus = fakeFocus()
+  const { respond } = focus
+  const refusing = async (operations: TaskChangeOperation[]) =>
+    operations.map(({ id, op }): TaskChangeOutcome =>
+      op === 'delete'
+        ? { id, status: 'applied', revisions: {} }
+        : { id, status: 'rejected', reason: 'invalid' },
+    )
+  // The refusal of the creation arrives after the undo.
+  focus.session = null
+  focus.respond = refusing
+  const tasks = open(accountA, focus)
+  const early = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.undoCreation(early.taskId)
+  focus.signIn(accountA)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toEqual([])
+
+  // And before it: the device keeps the refused task until the undo.
+  const refused = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([{ id: refused.id, delivery: { state: 'rejected' } }])
+  focus.respond = respond
+  await tasks.undoCreation(refused.taskId)
+  expect(await listed(tasks)).toEqual([])
+  expect(await tasks.unsentChanges()).toBe(0)
 })
 
 test('a file of the version before the registry sends its queued mark and keeps its kept changes', async () => {

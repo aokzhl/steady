@@ -56,6 +56,7 @@ class SyncedTable:
     references: Mapping[str, str] = field(default_factory=dict)
     """Columns that name a row of another table of the same account."""
     delete: bool = False
+    """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     merge: bool = False
     """Whether a `put` of an existing row applies its data as a change from the revisions
     of creation instead of being refused for different data."""
@@ -96,6 +97,7 @@ TASK_TABLES = (
             Group("title", "title_revision", ("title",)),
             Group("priority", "priority_revision", ("priority",)),
         ),
+        delete=True,
     ),
     SyncedTable(
         "task_occurrences",
@@ -131,5 +133,6 @@ TASK_TABLES = (
             ),
         ),
         references={"task_id": "tasks"},
+        delete=True,
     ),
 )
