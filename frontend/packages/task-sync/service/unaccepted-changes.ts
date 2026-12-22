@@ -1,4 +1,9 @@
-import { UpdateType, type CrudEntry, type Transaction } from '@powersync/common'
+import {
+  UpdateType,
+  type CommonPowerSyncDatabase,
+  type CrudEntry,
+  type Transaction,
+} from '@powersync/common'
 
 import type { RefusalReason } from '../model/task-schema.ts'
 import {
@@ -7,8 +12,10 @@ import {
   tableSpec,
   toStored,
   type StoredValue,
+  type SyncedGroup,
   type SyncedTableSpec,
 } from '../model/task-tables.ts'
+import { waitsForAnswer } from './field-changes.ts'
 
 type Values = Record<string, StoredValue>
 
@@ -63,9 +70,29 @@ async function addLocal(tx: Transaction, id: string, local: string, values: Valu
   ])
 }
 
-/** Adds the values of a later change of the same group to the local side of a kept one. */
-export const joinUnaccepted = (tx: Transaction, kept: Unaccepted, values: Values) =>
-  addLocal(tx, kept.id, kept.local_values, values)
+/**
+ * Adds the values of a later change of the same group to the local side of a kept one. A conflict
+ * is from then on with what Focus holds now (`synced` is the row), and ends if that is the same.
+ */
+export async function joinUnaccepted(
+  tx: Transaction,
+  kept: Unaccepted,
+  synced: Values,
+  values: Values,
+) {
+  await addLocal(tx, kept.id, kept.local_values, values)
+  const group = tableSpec(kept.row_table).groups[kept.field_group ?? '']
+  if (kept.reason !== 'conflict' || !group) return
+  await tx.execute(
+    'UPDATE unaccepted_changes SET confirmed_values = ?, confirmed_revision = ? WHERE id = ?',
+    [
+      JSON.stringify(pick(heldByFocus(kept, group, synced), group.columns)),
+      Math.max(revisionIn(synced, group), kept.confirmed_revision ?? 0),
+      kept.id,
+    ],
+  )
+  await dropSettled(tx)
+}
 
 /**
  * Keeps the local values of a change and why Focus did not accept it in `unaccepted_changes`,
@@ -138,24 +165,67 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
   }
 }
 
+const revisionIn = (synced: Values | null, group: SyncedGroup) =>
+  Number(synced?.[group.revision] ?? 0)
+
+const confirmedBy = (change: Unaccepted) => JSON.parse(change.confirmed_values ?? '{}') as Values
+
 /**
- * The local values a kept change shows, or null when it no longer matters: Focus now holds
- * the values this device kept after a conflict. `synced` is the row as the last checkpoint or
- * local write left it.
+ * The values of `group` Focus holds, as far as this device knows, for a change it keeps after a
+ * conflict. A synced row newer than the conflict came with a checkpoint. At the revision of the
+ * conflict the row may still hold the local write, but Focus answered with its values.
+ */
+export function heldByFocus(change: Unaccepted, group: SyncedGroup, synced: Values | null): Values {
+  if (synced && revisionIn(synced, group) > (change.confirmed_revision ?? 0)) return synced
+  return { ...synced, ...confirmedBy(change) }
+}
+
+/**
+ * The local values a kept change shows, or null when it no longer matters: Focus holds the values
+ * this device kept after a conflict, or held them when they were kept, and what it has now came
+ * after. `synced` is the row as the last checkpoint or local write left it.
  */
 export function stillUnaccepted(change: Unaccepted, synced: Values | null): Values | null {
   const local = JSON.parse(change.local_values) as Values
   if (change.reason !== 'conflict' || !change.field_group) return local
   const group = tableSpec(change.row_table).groups[change.field_group]
   if (!group) return local
-  // Until a checkpoint at least as new as the conflict arrives, the synced row still holds
-  // the local write; afterwards it holds what Focus has, which may have changed again since.
-  const revision = synced?.[group.revision]
-  const confirmed =
-    synced && typeof revision === 'number' && revision >= (change.confirmed_revision ?? 0)
-      ? synced
-      : (JSON.parse(change.confirmed_values ?? '{}') as Values)
-  return changesGroup(group, confirmed, local) ? local : null
+  const differs = [{ ...synced, ...confirmedBy(change) }, heldByFocus(change, group, synced)].every(
+    (held) => changesGroup(group, held, local),
+  )
+  return differs ? local : null
+}
+
+/**
+ * Forgets the conflicts that no longer matter, so a later change on another device does not revive
+ * them. Until the synced row shows the same values at the revision of the conflict, its record
+ * stays: the next change here takes the revision from it.
+ */
+export async function dropSettled(tx: Transaction) {
+  const conflicts = await tx.getAll<Unaccepted>(
+    "SELECT * FROM unaccepted_changes WHERE reason = 'conflict' AND field_group IS NOT NULL",
+  )
+  for (const change of conflicts) {
+    const group = tableSpec(change.row_table).groups[change.field_group!]
+    const synced = await tx.getOptional<Values>(`SELECT * FROM ${change.row_table} WHERE id = ?`, [
+      change.row_id,
+    ])
+    if (!group || !synced || stillUnaccepted(change, synced)) continue
+    const newer = revisionIn(synced, group) - (change.confirmed_revision ?? 0)
+    const local = JSON.parse(change.local_values) as Values
+    if (newer < 0 || (newer === 0 && changesGroup(group, synced, local))) continue
+    // Changes queued on top of the conflicting one still join its record.
+    if (await waitsForAnswer(tx, change.row_id, change.field_group!)) continue
+    await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [change.id])
+  }
+}
+
+/** `dropSettled` for a checkpoint; without kept conflicts it only reads. */
+export async function dropSettledIn(database: CommonPowerSyncDatabase) {
+  const conflict = await database.getOptional(
+    "SELECT id FROM unaccepted_changes WHERE reason = 'conflict' LIMIT 1",
+  )
+  if (conflict) await database.writeTransaction(dropSettled)
 }
 
 /**

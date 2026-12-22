@@ -34,6 +34,7 @@ import {
   createTaskChannel,
   setTaskCompletedChannel,
   undoTaskCreationChannel,
+  discardRefusedTaskChannel,
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskPlannedTimeChannel,
@@ -283,6 +284,10 @@ function startApplication() {
   ipcMain.handle(undoTaskCreationChannel, (event, scope: unknown, task: unknown) => {
     assertTrustedSender(event)
     return spaces.undoCreation(account.taskOwner(scope), z.uuid().parse(task))
+  })
+  ipcMain.handle(discardRefusedTaskChannel, (event, scope: unknown, task: unknown) => {
+    assertTrustedSender(event)
+    return spaces.discardRefused(account.taskOwner(scope), z.uuid().parse(task))
   })
   ipcMain.handle(deleteTaskChannel, (event, scope: unknown, task: unknown) => {
     assertTrustedSender(event)
