@@ -146,6 +146,70 @@ test.each([
   expect(screen.getByRole('button', { name: 'Подробнее' })).toBeVisible()
 })
 
+test('a draft emptied in a list of another day is gone', async () => {
+  await openLists()
+  await press('Новая задача')
+  await typeTitle('Позвонить в банк')
+  await press('Подробнее')
+  await press('Назад')
+  await showList(/^Входящие/)
+  await press('Новая задача')
+  await press('Продолжить черновик')
+  await typeTitle('')
+  // Its day alone, which is not the one of the list, makes no draft.
+  expect(screen.getByRole('button', { name: 'Сегодня' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Удалить черновик' })).toBeDisabled()
+  expect(draft()).toBeUndefined()
+  await press('Назад')
+  await press('Новая задача')
+  await press('Подробнее')
+  expect(screen.getByRole('button', { name: 'Без даты' })).toBeVisible()
+})
+
+test.each([
+  ['«Назад»', () => press('Назад')],
+  [
+    '«Создать задачу»',
+    async () => {
+      await press('Создать задачу')
+      // The created task opens its details.
+      await press('Назад')
+    },
+  ],
+  [
+    '«Удалить черновик»',
+    async () => {
+      await press('Удалить черновик')
+      await answer('Удалить')
+      await press('Назад')
+    },
+  ],
+])('a title typed before «Продолжить черновик» is back in «＋» after %s', async (_, leave) => {
+  await openLists()
+  await press('Новая задача')
+  await typeTitle('Черновик')
+  await press('Подробнее')
+  await press('Назад')
+
+  await press('Новая задача')
+  await typeTitle('Купить билеты')
+  await press('Продолжить черновик')
+  // The draft opens as it was left.
+  expect(title()).toHaveDisplayValue('Черновик')
+  expect(draft()).toMatchObject({ title: 'Черновик' })
+  await leave()
+  expect(formIsOpen()).toBe(false)
+
+  await press('Новая задача')
+  expect(formIsOpen()).toBe(false)
+  expect(title()).toHaveDisplayValue('Купить билеты')
+  await press('Готово')
+  expect(stored()).toContainEqual(expect.objectContaining({ title: 'Купить билеты' }))
+  // It is a task now, so the next «＋» starts anew.
+  await press('Новая задача')
+  expect(title()).toHaveDisplayValue('')
+})
+
 test('«Удалить черновик» asks first: «Оставить» keeps the values, «Удалить» clears them', async () => {
   await openLists()
   await press('Новая задача')
@@ -174,6 +238,11 @@ test('input that could not be saved stays, and closing the form asks what to do 
   device.failWrites = true
   await typeTitle('Позвонить в банк')
   expect(await screen.findByText('Не сохранено · Повторить')).toBeVisible()
+  // A screen reader announces it, as the other errors.
+  expect(screen.getByRole('alert', { name: 'Не сохранено · Повторить' })).toHaveProp(
+    'accessibilityLiveRegion',
+    'polite',
+  )
   expect(title()).toHaveDisplayValue('Позвонить в банк')
   device.failWrites = false
   await press('Не сохранено. Повторить')

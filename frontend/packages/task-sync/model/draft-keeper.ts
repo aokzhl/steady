@@ -1,4 +1,4 @@
-import { sameDraft, type TaskDraft } from './task-draft.ts'
+import { isEmptyDraft, sameDraft, type TaskDraft } from './task-draft.ts'
 import type { TaskOccurrence } from './task-schema.ts'
 
 /** The draft of an open task space: its commands, called directly or over IPC. */
@@ -19,6 +19,8 @@ export type DraftState = {
 const same = (a: TaskDraft | null, b: TaskDraft | null) =>
   a === null || b === null ? a === b : sameDraft(a, b)
 
+const orNone = (draft: TaskDraft | null) => (draft && isEmptyDraft(draft) ? null : draft)
+
 /**
  * Keeps the input of «Новая задача» in the file as it changes: one write at a time, each with the
  * last input. Input that could not be written stays here for a retry, also while the form is
@@ -28,7 +30,7 @@ const same = (a: TaskDraft | null, b: TaskDraft | null) =>
 export function createDraftKeeper(file: DraftFile) {
   /** What the file holds; undefined until it was read. */
   let kept: TaskDraft | null | undefined
-  /** The last input; null for an untouched form, which keeps no draft. */
+  /** The last input; null for an empty form, which keeps no draft. */
   let input: TaskDraft | null = null
   let writing: Promise<boolean> | null = null
   let state: DraftState = { unsaved: false, failed: false }
@@ -74,14 +76,16 @@ export function createDraftKeeper(file: DraftFile) {
         // A second opening may have read it meanwhile.
         if (kept === undefined) {
           kept = stored
-          input = stored
+          input = orNone(stored)
+          // Earlier versions kept a form that had only a day.
+          if (stored && !input) void save()
         }
       }
       return input
     },
-    /** Takes the input after each change; null once the form is untouched again. */
+    /** Takes the input after each change; an empty form deletes the draft, as null does. */
     change(draft: TaskDraft | null) {
-      input = draft
+      input = orNone(draft)
       update(state.failed)
       void save()
     },
