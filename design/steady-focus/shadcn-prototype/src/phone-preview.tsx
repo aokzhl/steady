@@ -1,24 +1,18 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import {
-  addDays, addMonths, addYears, eachDayOfInterval, endOfMonth, endOfWeek, format,
-  startOfMonth, startOfWeek, startOfYear,
-} from "date-fns";
+import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
 import {
-  Activity, ArrowLeft, CalendarDays, CalendarRange, CalendarSearch, ChevronDown, ChevronLeft, ChevronRight,
-  Coffee, Grid3X3, List, Menu, Pause, Plus, Search, Timer,
+  Activity, ArrowLeft, CalendarSearch, ChevronDown, ChevronLeft, ChevronRight, Coffee, Menu, Pause, Plus, Search,
+  SlidersHorizontal, Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup,
-  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { AndroidFocusChip } from "./android-preview";
 import { clockText, type Focus } from "./focus-state";
-import { dateLabel, doneAt, keyOf, occurs, projectColor, projects, today, todayKey, type Task } from "./model";
+import { dateLabel, dateOf, doneAt, isArchived, isWeekly, keyOf, occurs, projectColor, projects, skippedAt, thisWeek, today, todayKey, weekDayOf, weekOf, type Task } from "./model";
 import { isAndroidPreview } from "./preview-platform";
 import { monthLabel } from "./task-panels";
 import { TaskRow, type RowActions } from "./workspace";
@@ -142,16 +136,6 @@ export function PhoneQuickCreate({ draft, update, save, more }: {
   );
 }
 
-const views = [
-  ["list", "Список", List],
-  ["year", "Год", Grid3X3],
-  ["month", "Месяц", CalendarDays],
-  ["week", "Неделя", CalendarRange],
-  ["three", "3 дня", CalendarRange],
-  ["day", "День", CalendarDays],
-] as const;
-type CalendarView = (typeof views)[number][0];
-
 const weekOptions = { weekStartsOn: 1 } as const;
 const weekdays = eachDayOfInterval({ start: startOfWeek(today, weekOptions), end: endOfWeek(today, weekOptions) });
 
@@ -166,45 +150,32 @@ function eventDayLabel(date: Date) {
   return format(date, "d MMMM yyyy", { locale: ru });
 }
 
+// The calendar of the phone MVP is a month with the chosen day under it (M6 (#136)); the menu of the
+// view keeps «Показывать выполненные» only. Under the day: open tasks without a day and this week's
+// weekly occurrences without a day (#221), moved by «Расписание», not by dragging (M7).
 export function PhoneCalendar({ tasks, createTask, ...actions }: RowActions & {
   tasks: Task[];
   createTask: (date: string) => void;
 }) {
-  const [view, setView] = useState<CalendarView>("month");
   const [date, setDate] = useState(today);
-  const [threeDayStart, setThreeDayStart] = useState(today);
   const [showDone, setShowDone] = useState(false);
-  const [, modeLabel, ModeIcon] = views.find(([id]) => id === view) ?? views[2];
+  const [groups, setGroups] = useState({ undated: true, week: true });
   const dateKey = keyOf(date);
-  const year = view === "year";
-  const month = view === "month";
-  const threeDays = view === "three";
-  const day = view === "day";
-  const week = eachDayOfInterval({ start: startOfWeek(date, weekOptions), end: endOfWeek(date, weekOptions) });
-  const agendaDays = view === "week" ? week :
-    threeDays ? [threeDayStart, addDays(threeDayStart, 1), addDays(threeDayStart, 2)] : [date];
-  const gridDays = month ? monthDays(date) : threeDays ? agendaDays : week;
-  const heading = year ? date.getFullYear() : day ? format(date, "d MMMM", { locale: ru }) : monthLabel(date);
+  const live = tasks.filter(task => !task.deleted && !isArchived(task.project));
+  const undated = live.filter(task => task.schedule.repeat === "none" && !task.schedule.date && !task.done);
+  const weekly = live.filter(task => isWeekly(task) && task.schedule.date <= keyOf(addDays(dateOf(thisWeek) ?? today, 6)) &&
+    !weekDayOf(task, thisWeek) && !doneAt(task, thisWeek) && !skippedAt(task, thisWeek));
 
+  // A weekly occurrence shows on a day only once it has one (#167).
   function tasksFor(day: Date) {
-    return tasks.filter(task => !task.deleted && occurs(task.schedule, day) &&
-      (showDone || !doneAt(task, keyOf(day))));
-  }
-
-  function navigate(step: number) {
-    if (year) setDate(value => addYears(value, step));
-    else if (month) setDate(value => addMonths(value, step));
-    else if (threeDays) {
-      const next = addDays(threeDayStart, step * 3);
-      setThreeDayStart(next);
-      setDate(next);
-    } else setDate(value => addDays(value, step * (day ? 1 : 7)));
+    return live.filter(task => (isWeekly(task) ? weekDayOf(task, weekOf(day)) === keyOf(day) : occurs(task.schedule, day)) &&
+      (showDone || !doneAt(task, isWeekly(task) ? weekOf(day) : keyOf(day))));
   }
 
   function dateButton(day: Date) {
     const key = keyOf(day);
     const items = tasksFor(day);
-    const outside = month && day.getMonth() !== date.getMonth();
+    const outside = day.getMonth() !== date.getMonth();
     return (
       <button key={key} className="ios-date" data-outside={outside || undefined} aria-current={key === todayKey ? "date" : undefined}
         aria-pressed={key === dateKey} aria-label={eventDayLabel(day)} onClick={() => setDate(day)}>
@@ -215,71 +186,48 @@ export function PhoneCalendar({ tasks, createTask, ...actions }: RowActions & {
     );
   }
 
+  const items = tasksFor(date);
+  const group = (id: keyof typeof groups, title: string, rows: Task[], refDate: string, empty: string) => (
+    <section className="ios-agenda ios-calendar-group">
+      <h2><button className="group-heading ios-group-toggle" aria-expanded={groups[id]} onClick={() => setGroups(value => ({ ...value, [id]: !value[id] }))}>
+        <span>{title}</span><small>{rows.length}</small><ChevronDown />
+      </button></h2>
+      {groups[id] && (rows.length ? rows.map(task => <TaskRow key={task.id} item={{ task, date: refDate }} {...actions} />) :
+        <p className="ios-agenda-empty">{empty}</p>)}
+    </section>
+  );
+
   return (
     <section className="module-page ios-calendar">
       <div className="ios-calendar-heading">
-        <div><p className="meta-line">Календарь</p><h1>{heading}</h1></div>
+        <div><p className="meta-line">Календарь</p><h1>{monthLabel(date)}</h1></div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" aria-label={`Вид календаря: ${modeLabel}`} className="ios-view-button"><ModeIcon /><ChevronDown /></Button>
+            <Button variant="secondary" aria-label="Вид календаря" className="ios-view-button"><SlidersHorizontal /><ChevronDown /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="ios-calendar-menu">
-            <DropdownMenuRadioGroup value={view} onValueChange={value => {
-              if (value === "three") setThreeDayStart(date);
-              setView(value as CalendarView);
-            }}>
-              {views.map(([id, label, Icon]) =>
-                <DropdownMenuRadioItem value={id} key={id}><Icon />{label}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem checked={showDone} onCheckedChange={setShowDone}>Показывать выполненные</DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
       <div className="ios-calendar-controls">
-        <Button variant="ghost" size="icon" aria-label="Предыдущий период" onClick={() => navigate(-1)}><ChevronLeft /></Button>
-        <Button variant="ghost" onClick={() => { setDate(today); setThreeDayStart(today); }}><CalendarSearch />Сегодня</Button>
-        <Button variant="ghost" size="icon" aria-label="Следующий период" onClick={() => navigate(1)}><ChevronRight /></Button>
+        <Button variant="ghost" size="icon" aria-label="Предыдущий месяц" onClick={() => setDate(value => addMonths(value, -1))}><ChevronLeft /></Button>
+        <Button variant="ghost" onClick={() => setDate(today)}><CalendarSearch />Сегодня</Button>
+        <Button variant="ghost" size="icon" aria-label="Следующий месяц" onClick={() => setDate(value => addMonths(value, 1))}><ChevronRight /></Button>
       </div>
-      {year ? (
-        <div className="ios-year-grid">
-          {Array.from({ length: 12 }, (_, index) => {
-            const first = addMonths(startOfYear(date), index);
-            return <button key={index} aria-label={monthLabel(first)} onClick={() => {
-              setDate(first.getMonth() === today.getMonth() && first.getFullYear() === today.getFullYear() ? today : first);
-              setView("month");
-            }}>
-              <strong>{format(first, "LLL", { locale: ru })}</strong>
-              <span className="ios-year-days" aria-hidden="true">
-                {monthDays(first).map(day => {
-                  const inMonth = day.getMonth() === index;
-                  return <span key={keyOf(day)} data-today={inMonth && keyOf(day) === todayKey || undefined}
-                    data-has-tasks={inMonth && tasksFor(day).length > 0 || undefined}>{inMonth ? day.getDate() : ""}</span>;
-                })}
-              </span>
-            </button>;
-          })}
-        </div>
-      ) : (
-        <>
-          {!day && <div className="ios-date-grid" data-three={threeDays || undefined}>
-            {(threeDays ? gridDays : weekdays).map(day =>
-              <span className="ios-weekday" key={keyOf(day)}>{format(day, "EEEEEE", { locale: ru })}</span>)}
-            {gridDays.map(dateButton)}
-          </div>}
-          {agendaDays.map(day => {
-            const items = tasksFor(day);
-            if (!items.length && keyOf(day) !== dateKey) return null;
-            return <section key={keyOf(day)} className="ios-agenda">
-              <h2>{keyOf(day) === todayKey ? "Сегодня" : dateLabel(keyOf(day))}<span>{format(day, "EEEE", { locale: ru })}</span></h2>
-              {items.length ? items.map(task =>
-                <TaskRow key={task.id} item={{ task, date: keyOf(day) }} {...actions} />) :
-                <p className="ios-agenda-empty">На этот день задач нет</p>}
-            </section>;
-          })}
-        </>
-      )}
-      {!year && <PhoneNewTask onClick={() => createTask(dateKey)} />}
+      <div className="ios-date-grid">
+        {weekdays.map(day => <span className="ios-weekday" key={keyOf(day)}>{format(day, "EEEEEE", { locale: ru })}</span>)}
+        {monthDays(date).map(dateButton)}
+      </div>
+      <section className="ios-agenda">
+        <h2>{dateKey === todayKey ? "Сегодня" : dateLabel(dateKey)}<span>{format(date, "EEEE", { locale: ru })}</span></h2>
+        {items.length ? items.map(task =>
+          <TaskRow key={task.id} item={{ task, date: isWeekly(task) ? weekOf(date) : dateKey }} {...actions} />) :
+          <p className="ios-agenda-empty">На этот день задач нет</p>}
+      </section>
+      {group("undated", "Без даты", undated, "", "Все задачи с датой")}
+      {group("week", "На этой неделе · день не выбран", weekly, thisWeek, "Недельных дел без дня нет")}
+      <PhoneNewTask onClick={() => createTask(dateKey)} />
     </section>
   );
 }

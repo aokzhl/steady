@@ -467,3 +467,10 @@
 .phone-preview .search-path > span:last-child { flex: none; }
 .phone-preview .search-path > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone-preview .search-path > svg { flex: none; }
+.ios-calendar-group h2 { padding: 0; }
+.ios-calendar-group .ios-group-toggle small { margin-left: auto; }
+/* «Ещё» names its modules (M4, M15 (#136)). */
+.ios-nav-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ios-nav-secondary .ios-nav-button { gap: 9px; font-size: 13px; font-weight: 600; }
+.ios-calendar-group h2 span { text-transform: none; }
+.phone-preview .task-row > .skip-mark { width: 40px; height: var(--touch-target); }

@@ -103,11 +103,11 @@ function PhoneModuleNav({ current, onChange }: {
         <div className="ios-nav-secondary">
           <Button variant="ghost" className="ios-nav-button" title={reportLabel} aria-label={reportLabel}
             aria-current={current === reportId ? "page" : undefined} onClick={() => selectExtra(reportId)}>
-            <ReportIcon aria-hidden="true" />
+            <ReportIcon aria-hidden="true" /><span>{reportLabel}</span>
           </Button>
           <Button variant="ghost" className="ios-nav-button" title="Настройки" aria-label="Настройки"
             aria-current={current === "settings" ? "page" : undefined} onClick={() => selectExtra("settings")}>
-            <Settings aria-hidden="true" />
+            <Settings aria-hidden="true" /><span>Настройки</span>
           </Button>
         </div>
       </div>

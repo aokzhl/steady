@@ -996,6 +996,67 @@ Object.assign(phoneShots, {
   },
 })
 
+// #141 on the phones (#215–#219, #221).
+const walkSheet = async (actions) => {
+  await list(actions, /^Сегодня/)
+  await actions.click(/^Прогулка перед работой/)
+}
+const repeatSheet = async (actions) => {
+  await walkSheet(actions)
+  await actions.click(/^Расписание/)
+  await actions.click(/^Повтор/)
+  await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+  await actions.settle()
+}
+Object.assign(phoneShots, {
+  // #215
+  'today-recurring': (actions) => walkSheet(actions),
+  'schedule-repeat': (actions) => repeatSheet(actions),
+  'schedule-repeat-days': async (actions) => {
+    await repeatSheet(actions)
+    await actions.page.getByRole('option', { name: 'По дням недели' }).click()
+    await actions.settle()
+  },
+  // #216–#218: the series occurrence of 20.11.
+  'schedule-occurrence': async (actions) => {
+    await walkSheet(actions)
+    await actions.click(/^Расписание/)
+  },
+  // #218: «Позвонить родителям» is skipped for this week; taller, so that its row at the end of
+  // «Личное» is in the reference.
+  'today-weekly': Object.assign(
+    async (actions) => {
+      await patchTasks(actions.page, actions.reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await list(actions, /^Сегодня/)
+    },
+    { height: { ios: 1300, android: 1320 } },
+  ),
+  'details-skip': async (actions) => {
+    await patchTasks(actions.page, actions.reload, { 'week-call': { skipped: ['2026-11-16'] } })
+    await list(actions, /^Сегодня/)
+    await actions.click(/^Подвести итоги недели/)
+  },
+  // #219
+  'calendar-month': (actions) => nav(actions, 'Календарь'),
+  'calendar-details': async (actions) => {
+    await nav(actions, 'Календарь')
+    await actions.click(new RegExp('^' + task))
+  },
+  // ＋ on 24.11, so that the sheet names the day of the calendar.
+  'calendar-create': async (actions) => {
+    await nav(actions, 'Календарь')
+    await actions.click('24 ноября 2026')
+    await actions.click('Новая задача')
+  },
+  // #219, #223, #231, #239: the bottom bar with «Ещё» open.
+  'module-nav': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Ещё')
+  },
+  // #221: the groups under the chosen day; taller, so that both fit.
+  'calendar-undated': Object.assign((actions) => nav(actions, 'Календарь'), { height: { ios: 1320, android: 1340 } }),
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)
