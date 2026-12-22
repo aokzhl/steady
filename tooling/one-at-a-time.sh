@@ -9,10 +9,31 @@ set -euo pipefail
 if [[ $(uname -s) != Darwin || -n ${STEADY_HEAVY_CHECK:-} ]]; then exec "$@"; fi
 export STEADY_HEAVY_CHECK=1
 exec 9>"$HOME/Library/Caches/steady-heavy-check.lock"
-if ! lockf -s -t 0 9; then
-  echo 'Жду, пока закончится другая тяжёлая проверка на этом Mac…' >&2
-  lockf 9
-fi
+# The lock alone gives the turn to any waiting command, so one could wait for hours while later
+# ones pass. Each command takes a ticket, and only the oldest ticket may take the lock.
+queue="$HOME/Library/Caches/steady-heavy-check.queue"
+mkdir -p "$queue"
+ticket="$queue/$(date +%s)-$$"
+: > "$ticket"
+trap 'rm -f "$ticket"' EXIT
+first_in_queue() {
+  local other
+  for other in "$queue"/*; do
+    [[ $other == "$ticket" ]] && return 0
+    # A killed command leaves its ticket behind, and its number may already belong to another one.
+    [[ $(ps -o command= -p "${other##*-}") == *one-at-a-time.sh* ]] && return 1
+    rm -f "$other"
+  done
+}
+waiting=
+until first_in_queue && lockf -s -t 0 9; do
+  if [[ -z $waiting ]]; then
+    echo 'Жду, пока закончится другая тяжёлая проверка на этом Mac…' >&2
+    waiting=1
+  fi
+  sleep 1
+done
+rm -f "$ticket"
 # Only this shell holds the lock: neither a daemon the command leaves behind keeps it, nor does a
 # cancelled command lose it before its own cleanup ends.
 "$@" <&0 9>&- &
