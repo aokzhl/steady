@@ -1,0 +1,84 @@
+// The phone runs of GitHub Actions (.github/workflows/phone.yml), one step per command:
+//
+//   node release-smoke.mjs fingerprint ios|android   print the Expo Fingerprint, the cache key
+//   node release-smoke.mjs build ios|android         make the release app
+//   node release-smoke.mjs flows ios|android         run every guest flow in it
+//
+// A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
+// when its cached copy is missing; otherwise the current JavaScript is put into that copy.
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { startAndroid } from './smoke/android.mjs'
+import { emptyDirectory, knownFlows, maestro } from './smoke/flows.mjs'
+import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
+import { startIos } from './smoke/ios.mjs'
+import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
+
+const [command, platform] = process.argv.slice(2)
+const start = { ios: startIos, android: startAndroid }[platform]
+if (!start) throw new Error('Укажите платформу: ios или android.')
+
+const results = join(mobile, 'test-results/release', platform)
+/** What CI caches: the app as it was compiled. */
+const native = join(results, 'native', product[platform])
+const repacked = join(results, 'repacked', product[platform])
+
+async function build() {
+  rmSync(join(results, 'repacked'), { recursive: true, force: true })
+  if (!existsSync(native)) {
+    emptyDirectory(join(results, 'native'))
+    const log = join(results, 'build.log')
+    await buildNative(platform, { output: join(results, 'native'), log, configuration: 'Release' })
+    return say(`${platform}: собрана релизная сборка`)
+  }
+  mkdirSync(join(results, 'repacked'))
+  await run(
+    'mise',
+    [
+      ...['exec', 'npm:@expo/repack-app@0.11.0', '--', 'repack-app', '--platform', platform],
+      ...['--source-app', native, '--output', repacked, '--verbose', mobile],
+    ],
+    { log: join(results, 'repack.log'), env: { ...process.env, CI: '1' } },
+  )
+  say(`${platform}: в готовую нативную сборку вложен новый JavaScript`)
+}
+
+async function flows() {
+  const device = await start({ build: existsSync(repacked) ? repacked : native })
+  const failed = []
+  try {
+    await device.boot()
+    for (const flow of knownFlows().filter(({ account }) => !account)) {
+      const output = join(results, 'flows', flow.name)
+      emptyDirectory(output)
+      try {
+        await device.reset({ theme: 'light' })
+        await device.open()
+        await maestro({ device, flow, output })
+        say(`${flow.name} прошёл`)
+      } catch (error) {
+        failed.push(flow.name)
+        say(`${flow.name} УПАЛ`)
+        console.error(error.message)
+      }
+    }
+  } finally {
+    await device.stop()
+  }
+  if (failed.length) throw new Error(`Не прошли: ${failed.join(', ')}.`)
+}
+
+const commands = {
+  fingerprint: async () => console.log(await fingerprint(platform)),
+  build,
+  flows,
+}
+if (!commands[command]) throw new Error('Укажите команду: fingerprint, build или flows.')
+try {
+  await prepareToolchains([platform])
+  await commands[command]()
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+}

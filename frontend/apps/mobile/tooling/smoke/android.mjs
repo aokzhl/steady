@@ -112,10 +112,12 @@ export async function startAndroid({ build }) {
       await device(['install', '-r', build])
       say(`android: эмулятор ${name} запущен`)
     },
+    /** Without `metro` the build is a release one: it has no dev client to set up. */
     async reset({ theme, metro }) {
-      await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
       await shell(`pm clear ${appId}`)
+      if (!metro) return
+      await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       // The dev client asks for it on its first launch.
       await shell(`pm grant ${appId} android.permission.ACCESS_LOCAL_NETWORK`)
       // The floating button of the dev menu covers the app.
@@ -126,6 +128,7 @@ export async function startAndroid({ build }) {
       )
     },
     async open(url) {
+      if (!url) return shell(`am start -W -n ${appId}/.MainActivity`)
       const link = `exp+steady-mobile://?__expo_url=${encodeURIComponent(url)}`
       await shell(`am start -W -a android.intent.action.VIEW -d '${link}' ${appId}`)
     },

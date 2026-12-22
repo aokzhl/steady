@@ -1,0 +1,150 @@
+name: Phone
+
+# The full Maestro runs of the phone apps, which are too heavy for a laptop and too slow for a pull
+# request. Nothing waits for them: a failure opens an issue instead.
+on:
+  push:
+    branches: [main, aokzhl/ci-phones]
+    paths:
+      - frontend/**
+      - '!frontend/apps/desktop/**'
+      - '!frontend/apps/web/**'
+      # Metro bundles the design tokens of the prototype.
+      - design/steady-focus/shadcn-prototype/src/**
+      - mise.toml
+      - .github/workflows/phone.yml
+  schedule:
+    - cron: '17 22 * * *'
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [ios, android, both]
+
+permissions: {}
+
+jobs:
+  # A merge runs Android, the night runs iPhone if main has changed since the last night.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          case "$EVENT-$PLATFORM" in
+            push-*) platforms='["android"]' ;;
+            workflow_dispatch-both) platforms='["android","ios"]' ;;
+            workflow_dispatch-*) platforms="[\"$PLATFORM\"]" ;;
+            schedule-*)
+              last="$(gh run list --workflow phone.yml --event schedule --status completed --json headSha,conclusion \
+                --jq 'map(select(.conclusion == "success" or .conclusion == "failure"))[0].headSha // ""')"
+              echo "The last night ran at ${last:-no commit}"
+              # The same paths as for push.
+              if [ -n "$last" ] && git diff --quiet "$last" HEAD -- \
+                frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
+                design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
+                platforms='[]'
+              else
+                platforms='["ios"]'
+              fi
+              ;;
+          esac
+          echo "platforms=$platforms" | tee -a "$GITHUB_OUTPUT"
+
+  phone:
+    needs: plan
+    if: needs.plan.outputs.platforms != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    name: phone (${{ matrix.platform }})
+    # A run in progress finishes; of the merges that wait for it, only the last one runs.
+    concurrency: phone-${{ matrix.platform }}-${{ github.ref }}
+    # README asks for Xcode 26.4 or newer, which macos-15 does not have.
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
+    # the report would miss it.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      RESULTS: frontend/apps/mobile/test-results/release/${{ matrix.platform }}
+      SMOKE: frontend/apps/mobile/tooling/release-smoke.mjs
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.2.23
+      - run: mise exec -- pnpm --dir frontend --filter '@steady/mobile...' install --frozen-lockfile
+        timeout-minutes: 10
+      - name: Use JDK 17 on Linux
+        if: matrix.platform == 'android'
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      # Compiling takes most of a run, so its result is kept while the native part stays the same.
+      - id: fingerprint
+        run: echo "hash=$(mise exec -- node --no-warnings "$SMOKE" fingerprint "$PLATFORM")" | tee -a "$GITHUB_OUTPUT"
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.RESULTS }}/native
+          key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
+      - name: Build the release app
+        timeout-minutes: 60
+        run: mise exec -- node --no-warnings "$SMOKE" build "$PLATFORM"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.RESULTS }}/native
+          key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
+
+      - name: Install Maestro
+        timeout-minutes: 5
+        env:
+          VERSION: 2.13.0
+          SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output maestro.zip \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$VERSION/maestro.zip"
+          echo "$SHA256  maestro.zip" | shasum --algorithm 256 --check
+          unzip -q maestro.zip
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Install the emulator with KVM
+        if: matrix.platform == 'android'
+        timeout-minutes: 10
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            emulator 'system-images;android-37.0;default;x86_64' > /dev/null
+      - name: Run the flows
+        timeout-minutes: 30
+        run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: phone-${{ matrix.platform }}
+          path: |
+            ${{ env.RESULTS }}
+            !${{ env.RESULTS }}/native
+            !${{ env.RESULTS }}/repacked
