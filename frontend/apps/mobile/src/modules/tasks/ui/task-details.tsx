@@ -23,7 +23,7 @@ import { returnKey } from '@/shared/ui/text-field'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
-import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
+import { titleTaskDeleted, titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
@@ -72,10 +72,23 @@ const titleFont = {
   letterSpacing: -0.8,
 } as const
 
-/** The title of a deleted task, which cannot be changed. */
-function DeletedTitle({ children }: { children: string }) {
+/**
+ * The title of a deleted task, which cannot be changed. What the user typed over it before another
+ * device deleted the task is told apart under it.
+ */
+function DeletedTitle({ title, typed }: { title: string; typed: string | null }) {
   const colors = useColors()
-  return <Text style={[titleFont, { color: colors.foreground, opacity: 0.5 }]}>{children}</Text>
+  return (
+    <View style={{ gap: spacing['space-2'] }}>
+      <Text style={[titleFont, { color: colors.foreground, opacity: 0.5 }]}>{title}</Text>
+      {typed !== null && (
+        <>
+          <Alert>{titleTaskDeleted}</Alert>
+          <Text style={{ color: colors.foreground }}>{'Не сохранено: ' + typed}</Text>
+        </>
+      )}
+    </View>
+  )
 }
 
 /** The space between the title and the outline that shows its focus. */
@@ -188,7 +201,7 @@ function OpenDetails({
   const deleted = isDeleted(task)
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
-  const edit = useTitleEdit(task.title, details?.revisions.title, rename)
+  const edit = useTitleEdit(task.title, details?.revisions.title, deleted, rename)
   // Focus refused the task itself, so its title and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
   const day = task.scheduledOn ?? null
@@ -226,6 +239,41 @@ function OpenDetails({
     )
   }
 
+  /** Brings the task back with the title typed before it was deleted; true once it is restored. */
+  async function bringBack() {
+    setRestored(true)
+    try {
+      await restore.mutateAsync(task.taskId)
+    } catch {
+      // The sheet tells about it.
+      return false
+    }
+    await edit.save()
+    return true
+  }
+
+  /** Leaving the title typed for a task another device deleted. */
+  function askAboutDeleted() {
+    SystemDialog.alert(
+      'Название не сохранено',
+      titleTaskDeleted,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Не сохранять', style: 'destructive', onPress: giveUpTitle },
+        {
+          text: 'Восстановить',
+          onPress: () => void bringBack().then((back) => (back ? close() : undefined)),
+        },
+      ],
+      { cancelable: true },
+    )
+  }
+
+  function giveUpTitle() {
+    edit.discard()
+    onClose()
+  }
+
   /**
    * Closes the details once the typed title is kept or given up. They stay open for what the user
    * typed while the title was being written.
@@ -236,19 +284,13 @@ function OpenDetails({
       if (!edit.isUnsavedNow()) onClose()
       return
     }
+    if (problem === titleTaskDeleted) return askAboutDeleted()
     const invalid = problem !== titleWriteFailed
     SystemDialog.alert(
       'Название не сохранено',
       problem,
       [
-        {
-          text: 'Отменить правку',
-          style: 'destructive',
-          onPress() {
-            edit.discard()
-            onClose()
-          },
-        },
+        { text: 'Отменить правку', style: 'destructive', onPress: giveUpTitle },
         // The same invalid title would fail again: the user corrects it first.
         { text: 'Повторить', onPress: () => (invalid ? field.current?.focus() : void close()) },
       ],
@@ -271,10 +313,7 @@ function OpenDetails({
             icon={RotateCcw}
             testID="restore-details"
             disabled={restore.isPending}
-            onPress={() => {
-              setRestored(true)
-              restore.mutate(task.taskId)
-            }}
+            onPress={() => void bringBack()}
           />
         ) : (
           <>
@@ -282,6 +321,8 @@ function OpenDetails({
             <Action
               label={task.completed ? 'Выполнено' : 'Выполнить'}
               variant="text"
+              centered
+              testID="complete-task"
               icon={Check}
               // Until the user can choose between the local and Focus's mark, it stays.
               disabled={awaitsChoice(deliveries?.completed ?? task.delivery)}
@@ -306,9 +347,13 @@ function OpenDetails({
       }
     >
       {deleted ? (
-        <DeletedTitle>{edit.text}</DeletedTitle>
+        <DeletedTitle
+          title={edit.unsaved ? task.title : edit.text}
+          typed={edit.unsaved ? edit.text : null}
+        />
       ) : (
-        <TitleField ref={field} edit={edit} disabled={refused} />
+        // What is typed while the task goes away would be lost.
+        <TitleField ref={field} edit={edit} disabled={refused || remove.isPending} />
       )}
       {!deleted && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>

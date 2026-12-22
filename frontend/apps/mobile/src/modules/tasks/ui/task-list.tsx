@@ -8,7 +8,7 @@ import {
   quickAddDay,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
@@ -18,6 +18,9 @@ import { useTaskList, type TaskStorage } from '../model/task-list'
 import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
+
+/** How long after a restored row left the next one may be under the same finger, in ms. */
+const rowsMove = 500
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -71,6 +74,12 @@ function OpenList({ space }: { space: Space }) {
     today,
     space.opening,
   )
+  const restoredAt = useRef(-Infinity)
+  /** A second quick tap would restore the row that moved to the place of the first. */
+  function restoreRow(taskId: string) {
+    if (restore.isPending || Date.now() - restoredAt.current < rowsMove) return
+    restore.mutate(taskId, { onSuccess: () => (restoredAt.current = Date.now()) })
+  }
   const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
@@ -104,7 +113,7 @@ function OpenList({ space }: { space: Space }) {
         deleted={
           item.deletedAt === null
             ? null
-            : { at: item.deletedAt, restore: () => restore.mutate(item.taskId) }
+            : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
         }
         delivery={item.delivery}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
