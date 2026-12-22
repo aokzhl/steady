@@ -50,21 +50,9 @@ tags:
 - assertNotVisible: Позвонить в банк.*
 - assertVisible: Купить хлеб, Сегодня
 
-# After the full form the notice is in the details, which close with the undone task.
-- tapOn:
-    id: new-task
-- waitForAnimationToEnd
-- inputText: Забрать посылку
-- tapOn: Подробнее
-- tapOn:
-    id: create-from-draft
-    waitToSettleTimeoutMs: 500
-- tapOn:
-    id: notice-undo
-- assertNotVisible: Детали задачи
-- assertNotVisible: Забрать посылку.*
-
-# A deleted task leaves its list, and its notice takes the place of the one before.
+# After the full form the notice is in the details. Undoing it there takes a slow emulator nearly
+# all of its 5.5 s, so only tests/task-notice.test.tsx does. A deleted task leaves its list, and its
+# notice takes the place of the one before.
 - tapOn:
     id: new-task
 - waitForAnimationToEnd
@@ -73,6 +61,7 @@ tags:
 - tapOn:
     id: create-from-draft
     waitToSettleTimeoutMs: 500
+- assertVisible: Детали задачи
 - takeScreenshot: create-undo-details
 - tapOn:
     id: delete-task
