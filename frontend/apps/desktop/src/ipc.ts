@@ -1,8 +1,8 @@
 import type { Account, Credentials } from '@steady/native-session'
-import type { TaskOccurrence } from '@steady/task-sync'
+import type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
-export type { TaskOccurrence } from '@steady/task-sync'
+export type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
 
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'
@@ -10,13 +10,16 @@ export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
 // Task channels take the scope of the account context; main opens the space of its guest or
 // account and refuses a scope that is no longer current.
-export const watchDayTasksChannel = 'tasks:watchDay'
+export const watchTaskListChannel = 'tasks:watchList'
+export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
+// Main tells the window that the Mac woke up, so the current day is looked at anew.
+export const systemResumedChannel = 'system:resumed'
 
 export type AccountContext =
   | { kind: 'guest'; scope: string }
@@ -28,14 +31,23 @@ export type AccountContext =
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
   /**
-   * Watches the tasks of `day` in the guest's or the account's space of `scope`. `null` reports
-   * that they cannot be read; returns the unsubscribe function.
+   * Watches the items of `list` for the local day `today` in the guest's or the account's space
+   * of `scope`. `null` reports that they cannot be read; returns the unsubscribe function.
    */
-  watchDayTasks(
+  watchTaskList(
     scope: string,
-    day: string,
-    listener: (tasks: TaskOccurrence[] | null) => void,
+    list: TaskList,
+    today: string,
+    listener: (items: TaskListItem[] | null) => void,
   ): () => void
+  /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
+  watchTaskCounts(
+    scope: string,
+    today: string,
+    listener: (counts: TaskListCounts | null) => void,
+  ): () => void
+  /** Calls `listener` each time the Mac wakes up; returns the unsubscribe function. */
+  onSystemResumed(listener: () => void): () => void
   /**
    * Creates a one-off task on `day`, or without a date with null. It is listed at once; an
    * account task is delivered later.

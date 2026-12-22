@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+import type { TaskListItem } from '@steady/task-sync'
+import {
+  followToday,
+  listAfterAdding,
+  listSections,
+  listTitle,
+  quickAddContext,
+  quickAddDay,
+} from '@steady/task-sync/task-list'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+test('the current day moves on at local midnight without a check', () => {
+  vi.setSystemTime(new Date(2026, 11, 21, 23, 58))
+  const days: string[] = []
+  const clock = followToday((day) => days.push(day))
+  expect(clock.today()).toBe('2026-12-21')
+  vi.advanceTimersByTime(60_000)
+  expect(days).toEqual([])
+  vi.advanceTimersByTime(61_000)
+  expect(days).toEqual(['2026-12-22'])
+  expect(clock.today()).toBe('2026-12-22')
+  // A whole day later, the next midnight moves it on again.
+  vi.advanceTimersByTime(24 * 60 * 60_000)
+  expect(days).toEqual(['2026-12-22', '2026-12-23'])
+  clock.stop()
+  vi.advanceTimersByTime(48 * 60 * 60_000)
+  expect(days).toHaveLength(2)
+})
+
+test('a check after waking or a change of the time zone moves the day on at once', () => {
+  vi.setSystemTime(new Date(2026, 11, 21, 22, 0))
+  const days: string[] = []
+  const clock = followToday((day) => days.push(day))
+  clock.check()
+  expect(days).toEqual([])
+  // The Mac slept through midnight: its timers did not run.
+  vi.setSystemTime(new Date(2026, 11, 22, 7, 30))
+  clock.check()
+  expect(days).toEqual(['2026-12-22'])
+  clock.stop()
+})
+
+test('a day shown before the clock started is reported at once when it is over', () => {
+  vi.setSystemTime(new Date(2026, 11, 22, 0, 0, 1))
+  const days: string[] = []
+  const clock = followToday((day) => days.push(day), '2026-12-21')
+  expect(days).toEqual(['2026-12-22'])
+  clock.stop()
+})
+
+test('Today shows «Просроченные» and «Входящие» with their open tasks, other lists are flat', () => {
+  const item = (title: string, overdue: boolean, completed = false): TaskListItem => ({
+    id: title,
+    taskId: title,
+    title,
+    completed,
+    delivery: { state: 'local' },
+    scheduledOn: overdue ? '2026-12-20' : '2026-12-21',
+    plannedTime: null,
+    completedAt: null,
+    group: overdue ? { kind: 'overdue' } : { kind: 'project', project: null },
+  })
+  const items = [item('A', true), item('B', false), item('C', false, true)]
+  expect(
+    listSections('today', items).map(({ title, open, items }) => [
+      title,
+      open,
+      items.map((listed) => listed.title),
+    ]),
+  ).toEqual([
+    ['Просроченные', 1, ['A']],
+    ['Входящие', 1, ['B', 'C']],
+  ])
+  expect(listSections('today', [item('B', false)]).map(({ title }) => title)).toEqual(['Входящие'])
+  expect(
+    listSections('next7', items.slice(1)).map(({ title, items }) => [title, items.length]),
+  ).toEqual([[null, 2]])
+  expect(listSections('tomorrow', [])).toEqual([])
+})
+
+test('the quick add of a list puts the task on its day, the next 7 days without a date', () => {
+  expect(quickAddDay('today', '2026-12-31')).toBe('2026-12-31')
+  expect(quickAddDay('tomorrow', '2026-12-31')).toBe('2027-01-01')
+  expect(quickAddDay('next7', '2026-12-31')).toBeNull()
+  expect(quickAddContext('today', '2026-12-31')).toBe('Входящие · Сегодня')
+  expect(quickAddContext('tomorrow', '2026-12-31')).toBe('Входящие · Завтра')
+  expect(quickAddContext('next7', '2026-12-31')).toBe('Входящие · Без даты')
+  expect(quickAddContext('inbox', '2026-12-31')).toBe('Входящие · Без даты')
+  expect(listTitle('next7')).toBe('Следующие 7 дней')
+})
+
+test('a task the list does not show after adding opens «Входящие»', () => {
+  const added = (scheduledOn: string | null) => ({
+    id: 'a',
+    taskId: 't',
+    title: 'A',
+    completed: false,
+    delivery: { state: 'local' } as const,
+    scheduledOn,
+  })
+  expect(listAfterAdding('today', '2026-12-21', added('2026-12-21'))).toBe('today')
+  expect(listAfterAdding('tomorrow', '2026-12-21', added('2026-12-22'))).toBe('tomorrow')
+  expect(listAfterAdding('next7', '2026-12-21', added(null))).toBe('inbox')
+  expect(listAfterAdding('inbox', '2026-12-21', added(null))).toBe('inbox')
+})

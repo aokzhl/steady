@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 /**
  * Where the user works with the selected task. A wide window always shows its details beside
@@ -11,6 +11,14 @@ export function useDetailsFocus() {
   const [focusRequest, setFocusRequest] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
+  // The last request the chip took: details of another task, as after changing the list, mount
+  // without taking the focus again.
+  const taken = useRef(0)
+  const takeFocus = useCallback((request: number) => {
+    if (request <= taken.current) return false
+    taken.current = request
+    return true
+  }, [])
   useLayoutEffect(() => {
     if (!inDetails && restoreFocus.current) {
       trigger.current?.focus()
@@ -22,6 +30,8 @@ export function useDetailsFocus() {
     focusRequest,
     /** The title button of the selected row. */
     trigger,
+    /** Whether the chip should take the focus for `request`; each request is taken once. */
+    takeFocus,
     open() {
       setInDetails(true)
       setFocusRequest((request) => request + 1)

@@ -1,5 +1,16 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
+import {
+  allListDays,
+  isTaskList,
+  listCounts,
+  listDays,
+  listItems,
+  type ListDays,
+  type TaskList,
+  type TaskListCounts,
+  type TaskListItem,
+} from '../model/task-lists.ts'
 import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
 
@@ -59,10 +70,20 @@ export type ChangeWriter = {
   change(tx: Transaction, change: GroupChange): Promise<void>
 }
 
-/** How a space lists the occurrences of a day: its query and how a row reads. */
-export type DayListing<Row> = {
-  query: string
-  params: (day: string) => unknown[]
+/** A listed row: an occurrence with the moment its task was created. */
+export type ListedRow = { created_at: string | null }
+
+/**
+ * How a space lists occurrences and how a row reads. The items of `query` have the columns
+ * `id`, `task_id`, `scheduled_on` and `completed` for `where` and `order`.
+ */
+export type Listing<Row extends ListedRow> = {
+  query: (where: string, order: string) => string
+  /**
+   * A condition on an item whose shown values may differ from its stored ones, so a list keeps
+   * it whatever its stored day or completion; false for the guest.
+   */
+  mayDiffer: string
   toOccurrence: (row: Row) => TaskOccurrence
   /** The delivery of a task just created. */
   created: TaskDelivery
@@ -87,10 +108,29 @@ export type TaskSpace = {
    * (ADR-0012).
    */
   setPlannedTime(occurrence: string, minutes: number | null): Promise<void>
-  /** Calls `listener` with the day's tasks now and after every local or synced change. */
+  /**
+   * Calls `listener` with the day's tasks now and after every local or synced change. Kept for
+   * the installed phone build; the lists use `watchList`.
+   */
   watchDay(
     day: string,
     listener: (tasks: TaskOccurrence[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /**
+   * Calls `listener` with the items of `list` for the local day `today` (`YYYY-MM-DD`), grouped
+   * and in order, now and after every local or synced change. A new day takes a new watch.
+   */
+  watchList(
+    list: TaskList,
+    today: string,
+    listener: (items: TaskListItem[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
+  watchCounts(
+    today: string,
+    listener: (counts: TaskListCounts) => void,
     onError?: (error: Error) => void,
   ): () => void
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
@@ -101,12 +141,29 @@ export type TaskSpace = {
 
 const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
+/** The items a list stores, see `listDays`, and those whose shown values may differ. */
+const listCondition = (mayDiffer: string) =>
+  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR ${mayDiffer}`
+// No day is before '', so an empty bound keeps no overdue occurrences.
+const listParams = ({ from, to, openBefore, open }: ListDays) => [
+  from,
+  to,
+  open ? 1 : 0,
+  openBefore ?? '',
+]
+/** Occurrences of the same day are ordered by `compareListed` after they are read. */
+const byDay = 'i.scheduled_on, i.id'
+
+function assertDay(day: string) {
+  if (!calendarDay.test(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
+}
+
 /**
- * The commands and the day watch of a task space, written once for the guest and the account.
+ * The commands and the watches of a task space, written once for the guest and the account.
  * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
  * an upgrade of the file, before they touch it.
  */
-export function openTaskSpace<Row>({
+export function openTaskSpace<Row extends ListedRow>({
   database,
   owner,
   newId,
@@ -121,7 +178,7 @@ export function openTaskSpace<Row>({
   newId: () => string
   now: () => Date
   writer: ChangeWriter
-  listing: DayListing<Row>
+  listing: Listing<Row>
   ready?: Promise<unknown>
 }) {
   const watches = new Set<AbortController>()
@@ -208,38 +265,84 @@ export function openTaskSpace<Row>({
       })
     },
     watchDay(day, listener, onError) {
-      assertOpen()
-      const watch = new AbortController()
-      watches.add(watch)
-      let rows: Row[] | null = null
-      const list = () => {
-        if (rows && !watch.signal.aborted) listener(rows.map(listing.toOccurrence))
-      }
-      listings.add(list)
-      watch.signal.addEventListener('abort', () => listings.delete(list))
-      void ready.then(() => {
-        if (watch.signal.aborted) return
-        database.watch(
-          listing.query,
-          listing.params(day),
-          {
-            onResult: (result) => {
-              if (watch.signal.aborted) return
-              rows = (result.rows?._array ?? []) as Row[]
-              list()
-            },
-            onError: (error) => {
-              if (!watch.signal.aborted) onError?.(error)
-            },
-          },
-          { signal: watch.signal },
-        )
-      })
-      return () => {
-        watch.abort()
-        watches.delete(watch)
-      }
+      return watchRows(
+        listing.query('i.scheduled_on = ?', 'i.title, i.id'),
+        [day],
+        (rows) => rows.map(listing.toOccurrence),
+        listener,
+        onError,
+      )
     },
+    watchList(list, today, listener, onError) {
+      if (!isTaskList(list)) throw new Error('Неизвестный список задач.')
+      assertDay(today)
+      return watchRows(
+        listing.query(listCondition(listing.mayDiffer), byDay),
+        listParams(listDays(list, today)),
+        (rows) => listItems(list, today, listed(rows)),
+        listener,
+        onError,
+      )
+    },
+    watchCounts(today, listener, onError) {
+      assertDay(today)
+      return watchRows(
+        listing.query(listCondition(listing.mayDiffer), byDay),
+        listParams(allListDays(today)),
+        (rows) => listCounts(today, listed(rows)),
+        listener,
+        onError,
+      )
+    },
+  }
+
+  /** The occurrences of rows with the moments their tasks were created, for the order. */
+  function listed(rows: Row[]) {
+    return rows.map((row) => ({ ...listing.toOccurrence(row), createdAt: row.created_at }))
+  }
+
+  /**
+   * Watches the rows of `query` and calls `listener` with what `present` makes of them, now,
+   * after every change of the tables and when `relist` asks.
+   */
+  function watchRows<T>(
+    query: string,
+    params: unknown[],
+    present: (rows: Row[]) => T,
+    listener: (value: T) => void,
+    onError?: (error: Error) => void,
+  ) {
+    assertOpen()
+    const watch = new AbortController()
+    watches.add(watch)
+    let rows: Row[] | null = null
+    const list = () => {
+      if (rows && !watch.signal.aborted) listener(present(rows))
+    }
+    listings.add(list)
+    watch.signal.addEventListener('abort', () => listings.delete(list))
+    void ready.then(() => {
+      if (watch.signal.aborted) return
+      database.watch(
+        query,
+        params,
+        {
+          onResult: (result) => {
+            if (watch.signal.aborted) return
+            rows = (result.rows?._array ?? []) as Row[]
+            list()
+          },
+          onError: (error) => {
+            if (!watch.signal.aborted) onError?.(error)
+          },
+        },
+        { signal: watch.signal },
+      )
+    })
+    return () => {
+      watch.abort()
+      watches.delete(watch)
+    }
   }
 
   return {
@@ -248,7 +351,7 @@ export function openTaskSpace<Row>({
     get closed() {
       return closed
     },
-    /** Lists every watched day anew, as after a change the rows do not show. */
+    /** Lists every watch anew, as after a change the rows do not show. */
     relist() {
       for (const list of listings) list()
     },

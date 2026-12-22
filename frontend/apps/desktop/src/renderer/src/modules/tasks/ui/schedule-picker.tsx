@@ -33,6 +33,10 @@ function useDocked() {
 }
 
 type SchedulePickerProps = {
+  /** The planned day, `YYYY-MM-DD`, or null without a date. */
+  day: string | null
+  /** The current local day, which the planned day reads relative to. */
+  today: string
   /** The planned time in minutes since midnight; null without a time. */
   minutes: number | null
   /**
@@ -49,6 +53,8 @@ type SchedulePickerProps = {
 
 /** The schedule chip of the task details and «Расписание» with the planned time. */
 export function SchedulePicker({
+  day,
+  today,
   minutes,
   onSave,
   open,
@@ -58,7 +64,7 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(minutes)
+  const label = scheduleChipLabel(minutes, { day, today })
   const chip = (
     <Button
       ref={chipRef}
@@ -75,6 +81,8 @@ export function SchedulePicker({
   // «Расписание» opens with the focus in its time field, past the close button before it.
   const fieldRef = useRef<HTMLInputElement>(null)
   const focusTime = (event: Event) => {
+    // A task without a date takes no time: its field is off and the focus goes to closing.
+    if (day === null) return
     event.preventDefault()
     fieldRef.current?.focus()
   }
@@ -83,6 +91,7 @@ export function SchedulePicker({
       title={title}
       time={minutes === null ? '' : formatPlannedTime(minutes)}
       fieldRef={fieldRef}
+      undated={day === null}
       error={error}
       onSave={async (value) => {
         if (await onSave(value)) onOpenChange(false)
@@ -122,6 +131,7 @@ function ScheduleForm({
   title,
   time,
   fieldRef,
+  undated,
   error,
   onSave,
   onCancel,
@@ -130,6 +140,11 @@ function ScheduleForm({
   /** «HH:MM», or empty without a time. */
   time: string
   fieldRef: RefObject<HTMLInputElement | null>
+  /**
+   * Whether the task has no date: a time needs a day, and choosing the day comes with #139, so
+   * the time is off.
+   */
+  undated: boolean
   error: ReactNode
   onSave: (minutes: number | null) => Promise<void>
   onCancel: () => void
@@ -137,6 +152,7 @@ function ScheduleForm({
   // The form lives as long as «Расписание» is open: closing it drops the unsaved time.
   const { register, handleSubmit, setValue, control } = useForm({ defaultValues: { time } })
   const id = useId()
+  const note = useId()
   const { ref, ...timeField } = register('time', {
     // An empty field saves no time.
     validate: (value) => value === '' || parsePlannedTime(value) !== null,
@@ -168,6 +184,8 @@ function ScheduleForm({
           <input
             id={id}
             type="time"
+            disabled={undated}
+            aria-describedby={undated ? note : undefined}
             ref={(element) => {
               ref(element)
               fieldRef.current = element
@@ -176,6 +194,11 @@ function ScheduleForm({
           />
           <ChevronDown aria-hidden />
         </div>
+        {undated && (
+          <p id={note} className="schedule-note">
+            Время можно задать только задаче с датой.
+          </p>
+        )}
       </div>
       {error && <div className="schedule-error">{error}</div>}
       <div className="schedule-footer">
@@ -185,7 +208,7 @@ function ScheduleForm({
           variant="ghost"
           size="sm"
           className="h-7 text-muted-foreground"
-          disabled={!hasTime}
+          disabled={!hasTime || undated}
           onClick={() => setValue('time', '', { shouldDirty: true })}
         >
           Убрать время
@@ -193,7 +216,7 @@ function ScheduleForm({
         <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={onCancel}>
           Отмена
         </Button>
-        <Button type="submit" size="sm" className="h-7">
+        <Button type="submit" size="sm" className="h-7" disabled={undated}>
           Готово
         </Button>
       </div>
