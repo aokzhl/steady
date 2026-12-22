@@ -239,13 +239,18 @@ export function TaskGroup({
   )
 }
 
+/** What stands in for a list, as the mockups space it. */
 const placeholder = {
   alignItems: 'center',
   gap: spacing['space-1'],
-  paddingVertical: spacing['space-6'],
-  paddingHorizontal: spacing['space-4'],
+  paddingVertical: spacing['space-8'] - 2,
+  paddingHorizontal: spacing['space-3'],
 } as const
-const placeholderText = { fontSize: typography.body.size + 1, textAlign: 'center' } as const
+const placeholderText = {
+  fontSize: typography.label.size,
+  lineHeight: typography.label.lineHeight + 1,
+  textAlign: 'center',
+} as const
 
 /** A list without tasks: what it lacks and, if ＋ adds to it, how to add one. */
 export function EmptyList({ title, hint }: { title: string; hint: string | null }) {
@@ -254,7 +259,7 @@ export function EmptyList({ title, hint }: { title: string; hint: string | null 
   return (
     <View style={placeholder}>
       <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
-      <Text style={[line, { marginTop: spacing['space-3'] }]}>{title}</Text>
+      <Text style={[line, { marginTop: spacing['space-2'] }]}>{title}</Text>
       {hint !== null && <Text style={line}>{hint}</Text>}
     </View>
   )

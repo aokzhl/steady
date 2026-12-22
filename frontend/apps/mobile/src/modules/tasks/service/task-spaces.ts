@@ -10,6 +10,8 @@ type TaskOwner = 'guest' | (string & {})
 
 let followed: TaskOwner | null = null
 let current: { owner: TaskOwner; tasks: TaskSpace } | null = null
+/** Whose file `reopenTasks` is waiting for; nothing may open it meanwhile. */
+let reopening: TaskOwner | null = null
 
 function close() {
   const closing = current
@@ -40,7 +42,7 @@ function open(owner: TaskOwner) {
 
 /** The task space of the owner on screen; a late request for an owner that left is refused. */
 export function tasksFor(owner: TaskOwner) {
-  if (owner !== followed) throw new Error('Пространство задач закрыто.')
+  if (owner !== followed || owner === reopening) throw new Error('Пространство задач закрыто.')
   return open(owner)
 }
 
@@ -52,7 +54,12 @@ export async function reopenTasks(owner: TaskOwner) {
   const failed = tasksFor(owner)
   current = null
   // The new space opens the file only after the old one has let it go.
-  await failed.close()
+  reopening = owner
+  try {
+    await failed.close()
+  } finally {
+    reopening = null
+  }
   tasksFor(owner)
 }
 

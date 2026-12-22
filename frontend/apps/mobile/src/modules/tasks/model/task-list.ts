@@ -121,8 +121,11 @@ export function useTaskList(owner: string, list: TaskList, today: string, openin
   return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, saveTime }
 }
 
-/** The open tasks of each list for the local day `today`, live; null until they are read. */
-export function useTaskCounts(owner: string | null, today: string) {
+/**
+ * The open tasks of each list for the local day `today`, live; null until they are read. Each
+ * `opening` of the file is watched anew.
+ */
+export function useTaskCounts(owner: string | null, today: string, opening: number) {
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
   useEffect(() => {
     if (owner === null) return
@@ -131,7 +134,7 @@ export function useTaskCounts(owner: string | null, today: string) {
       (space, onError) => space.watchCounts(today, setCounts, onError),
       () => setCounts(null),
     )
-  }, [owner, today])
+  }, [owner, today, opening])
   return counts
 }
 

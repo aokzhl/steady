@@ -35,7 +35,7 @@ const title = 'Списки и проекты'
  */
 function ListsDrawer({ onClose }: { onClose: () => void }) {
   const { space, today, list: current, showList } = useTasks()
-  const counts = useTaskCounts(space?.owner ?? null, today)
+  const counts = useTaskCounts(space?.owner ?? null, today, space?.opening ?? 0)
   const item = (list: TaskList, count: number) => (
     <DrawerItem
       key={list}

@@ -1,7 +1,7 @@
 import type { TaskList, TaskOccurrence } from '@steady/task-sync'
 import { listAfterAdding } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
-import { createContext, use, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLastList } from '../model/last-list'
 import { useStorage } from '../model/task-list'
 import { useToday } from '../model/today'
@@ -88,6 +88,11 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const { list, restore, show } = useLastList(owner)
   const { empty, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<string | null>(null)
+  // A task may be written after its sheet was closed and another list opened.
+  const current = useRef(list)
+  useEffect(() => {
+    current.current = list
+  }, [list])
   if (list === null) return <TasksContext value={null}>{children}</TasksContext>
   const space: Space = {
     owner,
@@ -98,8 +103,9 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     retrying: reopen.isPending,
     added,
     showAdded(task) {
-      const next = listAfterAdding(list, today, task)
-      if (next !== list) show(next)
+      const shown = current.current ?? list
+      const next = listAfterAdding(shown, today, task)
+      if (next !== shown) show(next)
       setAdded(task.id)
     },
     clearAdded: () => setAdded(null),

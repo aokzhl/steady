@@ -18,13 +18,13 @@ export function useLastList(owner: string) {
   const [list, setList] = useState<TaskList | null>(null)
   /** Whether the kept list was read. */
   const known = useRef(false)
-  /** The list the user opened and the file does not hold yet. */
-  const unsaved = useRef<TaskList | null>(null)
+  /** The list the user opened and the file does not hold yet, a new object with each opening. */
+  const unsaved = useRef<{ list: TaskList } | null>(null)
 
   const save = useCallback(() => {
     const saving = unsaved.current
     if (saving === null) return
-    keepList(owner, saving).then(() => {
+    keepList(owner, saving.list).then(() => {
       if (unsaved.current === saving) unsaved.current = null
     }, report)
   }, [owner])
@@ -36,7 +36,7 @@ export function useLastList(owner: string) {
       const kept = await readList(owner)
       if (known.current) return
       known.current = true
-      setList(unsaved.current ?? kept)
+      setList(unsaved.current?.list ?? kept)
       save()
     } catch (error) {
       report(error)
@@ -49,7 +49,7 @@ export function useLastList(owner: string) {
 
   function show(next: TaskList) {
     setList(next)
-    unsaved.current = next
+    unsaved.current = { list: next }
     // While the kept list is not known, this one is saved only after it was read.
     void restore()
   }

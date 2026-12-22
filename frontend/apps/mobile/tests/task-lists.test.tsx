@@ -346,6 +346,21 @@ test('closing the create sheet while the task is written does not lose it', asyn
   expect(rows()).toEqual(['Когда-нибудь'])
 })
 
+test('a task written after another list was opened stays in that list if it shows it', async () => {
+  await openLists()
+  await showList('Следующие 7 дней')
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Когда-нибудь'))
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Готово')
+  await press('Назад')
+  await showList('Все задачи')
+  await act(async () => written())
+  expect(heading()).toHaveTextContent('Все задачи')
+  expect(rows()).toEqual(['Когда-нибудь'])
+})
+
 /** The app comes back from the background, where its timers did not run. */
 async function comeBack(now: Date) {
   jest.setSystemTime(now)
