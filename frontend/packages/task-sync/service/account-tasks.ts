@@ -3,7 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
-import { anyTask, keptChange, listQuery, toDetails, type DayRow } from './delivery.ts'
+import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
@@ -58,8 +58,10 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   await recordGroupChange(tx, metadata, {
     rowId,
     group: name,
-    // Focus creates a row at revision 1; a local one has none until it syncs.
-    confirmedRevision: Math.max(Number(row[group.revision] ?? 1), kept?.confirmed_revision ?? 0),
+    confirmedRevision: Math.max(
+      change.basedOn ?? revisionOf(row[group.revision]),
+      kept?.confirmed_revision ?? 0,
+    ),
   })
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
 }
@@ -134,7 +136,11 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       query: listQuery,
       mayDiffer: keptChange,
       toOccurrence(row) {
-        const { deliveries: _deliveries, ...occurrence } = toDetails(row, signInRequired)
+        const {
+          deliveries: _deliveries,
+          revisions: _revisions,
+          ...occurrence
+        } = toDetails(row, signInRequired)
         return occurrence
       },
       toDetails: (row) => toDetails(row, signInRequired),
