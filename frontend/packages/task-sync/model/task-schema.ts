@@ -26,6 +26,20 @@ function syncedTable({ columns, groups, indexes }: SyncedTableSpec, local = fals
   )
 }
 
+/**
+ * The place the user left the space at, in the file of the guest and of each account: one local
+ * row, never sent. See `view-state.ts`.
+ */
+const viewStateTable = new Table(
+  {
+    module: column.text,
+    list: column.text,
+    occurrence: column.text,
+    sidebar_hidden: column.integer,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -60,6 +74,7 @@ export const taskSchema = new Schema({
     },
     { localOnly: true, indexes: { row: ['row_id'] } },
   ),
+  view_state: viewStateTable,
 })
 
 /**
@@ -67,11 +82,12 @@ export const taskSchema = new Schema({
  * Nothing of it reaches the upload queue, and it has no record of changes for Focus. The rows
  * have no owner (`owner_id` null) until the guest's tasks move into an account (#145).
  */
-export const guestTaskSchema = new Schema(
-  Object.fromEntries(
+export const guestTaskSchema = new Schema({
+  ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec, true)]),
   ),
-)
+  view_state: viewStateTable,
+})
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */
 export type RefusalReason = 'refused' | 'invalid'

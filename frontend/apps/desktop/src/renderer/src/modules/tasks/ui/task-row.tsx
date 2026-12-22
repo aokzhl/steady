@@ -51,7 +51,8 @@ export function TaskRow({
       </span>
       <span id={id + 'meta'} className="task-meta">
         {meta.schedule !== null && (
-          // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
+          // An overdue day stands out; a screen reader hears it from the group «Просроченные» in
+          // Today and from the past day itself in the other lists.
           <span className="task-date" data-overdue={meta.overdue || undefined}>
             <CalendarDays aria-hidden />
             {meta.schedule}

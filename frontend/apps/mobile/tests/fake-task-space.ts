@@ -1,5 +1,6 @@
 import type { TaskOccurrence, TaskSpace } from '@steady/task-sync'
 import { listCounts, listItems } from '@steady/task-sync/task-list'
+import { firstView } from '@steady/task-sync/view-state'
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
 
@@ -71,6 +72,10 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       watch(() => listener(tasks().filter((task) => task.scheduledOn === day))),
     watchList: (list, today, listener) => watch(() => listener(listItems(list, today, stored()))),
     watchCounts: (today, listener) => watch(() => listener(listCounts(today, stored()))),
+    watchEmpty: (listener) => watch(() => listener(tasks().length === 0)),
+    // The phone returns to its last list with #200.
+    readViewState: async () => firstView,
+    saveViewState: async () => {},
     unsentChanges: async () => 0,
     async close() {
       space.closed = true
