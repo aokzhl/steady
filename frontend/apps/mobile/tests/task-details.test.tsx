@@ -169,6 +169,41 @@ test('what is typed while the previous title is being written is kept too', asyn
   expect(stored()[0]!.title).toBe('Банк и страховая')
 })
 
+test('the details stay open for what is typed while closing them writes the title', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await typeTitle('Банк и')
+  await press('Назад')
+  await typeTitle('Банк и страховая')
+  await act(async () => write())
+  expect(stored()[0]!.title).toBe('Банк и')
+  expect(detailsAreOpen()).toBe(true)
+  expect(title()).toHaveDisplayValue('Банк и страховая')
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк и страховая')
+  expect(alert).not.toHaveBeenCalled()
+})
+
+test('«Повторить» keeps what was typed while closing the details failed to write', async () => {
+  await openLists([{ title: 'Банк', scheduledOn: today() }])
+  await press('Банк, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  device.failWrites = true
+  await typeTitle('Банк и')
+  await press('Назад')
+  await typeTitle('Банк и страховая')
+  await act(async () => write())
+  expect(alert).toHaveBeenCalledTimes(1)
+  device.failWrites = false
+  await answer('Повторить')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.title).toBe('Банк и страховая')
+})
+
 test('the title typed back while another one is being written wins', async () => {
   await openLists([{ title: 'Банк', scheduledOn: today() }])
   await press('Банк, Сегодня')
