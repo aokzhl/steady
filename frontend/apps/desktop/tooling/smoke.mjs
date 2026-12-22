@@ -619,7 +619,15 @@ try {
     await expect(next.page.getByRole('heading', { name: 'Выберите задачу' })).toHaveCount(0)
     const retry = next.page.getByRole('button', { name: 'Повторить' })
     await retry.press('Enter')
+    // The second opening fails as well before the lock is gone.
+    await expect(
+      next.page.evaluate(async () => {
+        const { scope } = await window.steady.getAccountContext()
+        return window.steady.readViewState(scope)
+      }),
+    ).rejects.toThrow('database is locked')
     await expect(retry).toBeEnabled()
+    await expect(retry).toBeFocused()
     await expect(failure).toHaveText('Не удалось открыть задачи')
     // What the user changes meanwhile stays after the place is restored.
     await next.page.getByRole('button', { name: 'Скрыть боковую панель' }).press('Enter')

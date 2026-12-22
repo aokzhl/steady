@@ -34,6 +34,7 @@ export function useViewState(scope: string) {
     }
     return readViewState(scope).then(
       (stored) => {
+        if (known.current) return
         known.current = true
         setView({ ...stored, ...unsaved.current })
         save()
@@ -48,7 +49,10 @@ export function useViewState(scope: string) {
   function move(change: Partial<ViewState>) {
     setView((shown) => ({ ...(shown ?? firstView), ...change }))
     unsaved.current = { ...unsaved.current, ...change }
-    save()
+    // A place still being read must not come back older than a change saved meanwhile: the change
+    // is saved once the place is known.
+    if (known.current) save()
+    else void restore()
   }
 
   return { view, restore, move }

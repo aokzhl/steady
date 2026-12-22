@@ -132,8 +132,11 @@ function ReadError({ space, draft }: { space: Space; draft: UseFormReturn<Draft>
         type="button"
         variant="secondary"
         size="sm"
-        disabled={space.reopen.isPending}
-        onClick={() => space.retry(draft.getValues('title').trim() !== '')}
+        // The button keeps the focus while the space opens, for another try.
+        aria-disabled={space.reopen.isPending}
+        onClick={() => {
+          if (!space.reopen.isPending) space.retry(draft.getValues('title').trim() !== '')
+        }}
       >
         Повторить
       </Button>
