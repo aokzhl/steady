@@ -1,4 +1,6 @@
 appId: app.steady.mobile
+tags:
+  - account
 ---
 - tapOn: Войти
 - tapOn:
