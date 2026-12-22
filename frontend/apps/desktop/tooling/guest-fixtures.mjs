@@ -18,7 +18,8 @@ export async function unavailableServices() {
 
 /** Holds the write lock of the SQLite file at `path` while `action` runs, as another process would. */
 export async function whileLocked(path, action) {
-  const blocker = new DatabaseSync(path)
+  // The app may be writing at this moment: without the timeout the lock would fail at once.
+  const blocker = new DatabaseSync(path, { timeout: 5000 })
   try {
     blocker.exec('BEGIN IMMEDIATE')
     await action()
