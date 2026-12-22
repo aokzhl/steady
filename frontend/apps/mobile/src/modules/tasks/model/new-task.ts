@@ -1,6 +1,6 @@
 import type { TaskDraft, TaskList, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
-import { newDraft, sameDraft } from '@steady/task-sync/task-draft'
+import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { tasksFor } from '../service/task-spaces'
@@ -8,7 +8,7 @@ import { command } from './space-access'
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is
- * saved, and a form nobody touched keeps no draft (spec #3, decision 1). It is closed until `open`.
+ * saved, and an empty form keeps no draft (spec #3, decision 1). It is closed until `open`.
  */
 export function useNewTaskForm(
   owner: string,
@@ -26,8 +26,8 @@ export function useNewTaskForm(
   )
   const { failed } = useSyncExternalStore(keeper.subscribe, keeper.state)
   const [hasDraft, setHasDraft] = useState<boolean | null>(null)
-  /** The input of the open form over the untouched form it is compared with. */
-  const [form, setForm] = useState<{ draft: TaskDraft; blank: TaskDraft } | null>(null)
+  /** The input of the open form. */
+  const [form, setForm] = useState<TaskDraft | null>(null)
 
   useEffect(() => {
     let active = true
@@ -44,18 +44,17 @@ export function useNewTaskForm(
     }
   }, [keeper])
 
-  function show(draft: TaskDraft, blank: TaskDraft) {
-    setForm({ draft, blank })
-    keeper.change(sameDraft(draft, blank) ? null : draft)
+  function show(draft: TaskDraft) {
+    setForm(draft)
+    keeper.change(draft)
   }
 
   const opening = useMutation({
     mutationFn: async (_title: string) => keeper.read(),
     onSuccess(stored, title) {
-      const blank = newDraft(list, today)
       // The stored draft stays as it is, whatever was typed before.
-      if (stored) setForm({ draft: stored, blank })
-      else show({ ...blank, title }, blank)
+      if (stored) setForm(stored)
+      else show({ ...newDraft(list, today), title })
     },
     ...command,
   })
@@ -64,25 +63,24 @@ export function useNewTaskForm(
   return {
     /** Whether the space has a draft to continue; null until it is known. */
     hasDraft,
-    /** Opens the form with the stored draft or, without one, with `title`. */
+    /** Opens the form with the stored draft, which it answers with, or, without one, with `title`. */
     open: opening.mutate,
     /** The stored draft could not be read, so the form stays closed. */
     unreadable: opening.isError,
     /** The input; null while the form is closed. */
-    draft: form?.draft ?? null,
-    /** Whether the form is as it opens in this list, so there is no draft to delete. */
-    untouched: form !== null && sameDraft(form.draft, form.blank),
+    draft: form,
+    /** Whether the form holds nothing but a day, so there is no draft to delete. */
+    empty: form !== null && isEmptyDraft(form),
     change(change: Partial<TaskDraft>) {
-      if (form) show({ ...form.draft, ...change }, form.blank)
+      if (form) show({ ...form, ...change })
     },
     /** The last input could not be saved; `save` tries again and tells whether the file holds it. */
     failed,
     save: keeper.save,
     /** Deletes the draft and starts the form anew. */
     discard() {
-      const blank = newDraft(list, today)
       create.reset()
-      show(blank, blank)
+      show(newDraft(list, today))
     },
     create,
   }

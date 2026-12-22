@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
-import { sameDraft } from '@steady/task-sync/task-draft'
+import { isEmptyDraft } from '@steady/task-sync/task-draft'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -53,7 +53,7 @@ export function NewTaskForm({ newTask, today, open, onClose, onCreated }: NewTas
 }
 
 function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormProps, 'open'>) {
-  const { form, blank, changed, create, failed, focusRequest } = newTask
+  const { form, changed, create, failed, focusRequest } = newTask
   const { control, formState, handleSubmit, register, setFocus, setValue } = form
   const id = useId()
   const [scheduling, setScheduling] = useState(false)
@@ -136,7 +136,7 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
         )}
       </div>
       <div className="detail-actions">
-        <DiscardDraft disabled={sameDraft(draft, blank)} discard={newTask.discard} />
+        <DiscardDraft disabled={isEmptyDraft(draft)} discard={newTask.discard} />
         <div className="ml-auto flex items-center gap-0.5">
           <Button type="button" variant="ghost" size="sm" className="px-2" onClick={onClose}>
             Закрыть

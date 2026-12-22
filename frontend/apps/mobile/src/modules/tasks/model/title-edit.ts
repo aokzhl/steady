@@ -1,5 +1,6 @@
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AppState } from 'react-native'
 
 type Edit = {
   text: string
@@ -11,12 +12,12 @@ type Edit = {
   replaced: string | null
 }
 
-const writeFailed = 'Не удалось сохранить название. Повторите попытку.'
+export const titleWriteFailed = 'Не удалось сохранить название. Повторите попытку.'
 
 /**
  * The title of a task being edited over its live `title` of the revision `revision`. `save` keeps
  * the typed text and tells why it could not, null if nothing is left to keep; the text stays until
- * it is kept or discarded.
+ * it is kept or discarded. The app leaving the foreground saves too: the system may unload it there.
  */
 export function useTitleEdit(
   title: string,
@@ -24,17 +25,27 @@ export function useTitleEdit(
   rename: (title: string, basedOn: number | undefined) => Promise<boolean>,
 ) {
   const [edit, setEdit] = useState<Edit | null>(null)
+  /** The last edit, also for a `save` or a dialog that began before the user typed it. */
+  const latest = useRef<Edit | null>(null)
   /** «Готово» also leaves the field, so the same text is saved twice at once. */
   const writing = useRef<{ title: string; done: Promise<boolean> } | null>(null)
   if (edit && edit.replaced !== null && edit.replaced !== title) setEdit(null)
 
+  function show(next: Edit | null) {
+    latest.current = next
+    setEdit(next)
+  }
+  const isUnsaved = (shown: Edit | null) => shown !== null && shown.replaced === null
+
   async function save(): Promise<string | null> {
-    if (edit === null || edit.replaced !== null) return null
-    const { text, basedOn } = edit
+    const typed = latest.current
+    if (typed === null || typed.replaced !== null) return null
+    const { text, basedOn } = typed
     const next = normalTitle(text)
     /** What became of the text, unless the user typed on meanwhile. */
-    const settle = (settled: Edit | null) =>
-      setEdit((shown) => (shown?.text === text ? settled : shown))
+    const settle = (settled: Edit | null) => {
+      if (latest.current?.text === text) show(settled)
+    }
     // Over a title still being written the previous one has to be written again.
     if (next === title && writing.current === null) {
       settle(null)
@@ -48,20 +59,29 @@ export function useTitleEdit(
     if (writing.current?.title !== next)
       writing.current = { title: next, done: rename(next, basedOn) }
     const write = writing.current
-    const problem = (await write.done) ? null : writeFailed
+    const problem = (await write.done) ? null : titleWriteFailed
     if (writing.current === write) writing.current = null
     settle({ text: problem ? text : next, problem, basedOn, replaced: problem ? null : title })
     return problem
   }
 
+  useEffect(() => {
+    const app = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') void save()
+    })
+    return () => app.remove()
+  })
+
   return {
     text: edit?.text ?? title,
     problem: edit?.problem ?? null,
     /** Whether the user typed what is not kept yet. */
-    unsaved: edit !== null && edit.replaced === null,
+    unsaved: isUnsaved(edit),
+    /** The same at the moment of the call: the user may type on while `save` writes. */
+    isUnsavedNow: () => isUnsaved(latest.current),
     type: (text: string) =>
-      setEdit({ text, problem: null, basedOn: edit ? edit.basedOn : revision, replaced: null }),
+      show({ text, problem: null, basedOn: edit ? edit.basedOn : revision, replaced: null }),
     save,
-    discard: () => setEdit(null),
+    discard: () => show(null),
   }
 }

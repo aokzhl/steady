@@ -1,6 +1,14 @@
 import type { LucideIcon } from 'lucide-react-native'
 import { useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
-import { Modal, Pressable, Text, useWindowDimensions, View, type HostInstance } from 'react-native'
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+  type HostInstance,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
 
@@ -16,7 +24,8 @@ const gap = 4
 /**
  * A small menu that opens at its trigger, its end aligned with the trigger's end as far as the
  * screen allows: below it, or above it when the screen has no room left. A tap outside or the system back closes it. The
- * close target stays a button for screen readers, beside the menu's items.
+ * close target stays a button for screen readers, beside the menu's items. Items higher than the
+ * screen, as with the largest font, scroll.
  */
 export function Menu({
   anchor,
@@ -70,7 +79,7 @@ export function Menu({
           top,
           left,
           width: menuWidth,
-          padding: spacing['space-1'],
+          maxHeight: window.height - insets.top - insets.bottom,
           borderWidth: 1,
           borderColor: colors.border,
           borderRadius: 10,
@@ -84,7 +93,13 @@ export function Menu({
           opacity: anchor !== null && height !== null ? 1 : 0,
         }}
       >
-        {children}
+        <ScrollView
+          alwaysBounceVertical={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: spacing['space-1'] }}
+        >
+          {children}
+        </ScrollView>
       </View>
     </Modal>
   )

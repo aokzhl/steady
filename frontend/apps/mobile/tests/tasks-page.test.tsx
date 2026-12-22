@@ -472,6 +472,28 @@ test('the guest and each account have a draft of their own', async () => {
   await expectDraft('Черновик A')
 })
 
+test('a title typed before «Продолжить черновик» does not move to another space', async () => {
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  const typed = () => screen.getByLabelText('Название')
+  await renderToday()
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(typed(), 'Черновик гостя'))
+  await press('Подробнее')
+  await press('Назад')
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(typed(), 'Купить билеты'))
+  await press('Продолжить черновик')
+  await press('Назад')
+
+  await signIn()
+  await press('Новая задача')
+  expect(typed()).toHaveDisplayValue('')
+  await press('Назад')
+  await act(() => accountStore.signOut())
+  await press('Новая задача')
+  expect(typed()).toHaveDisplayValue('')
+})
+
 test('▶ opens the time tools, none of which is available yet', async () => {
   await renderToday()
   await createTask('Позвонить в банк')
