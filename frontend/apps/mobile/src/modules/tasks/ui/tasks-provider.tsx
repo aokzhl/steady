@@ -34,6 +34,8 @@ export type Space = {
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
+  /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
+  tellDeleted: (task: { taskId: string }) => void
   /** What the last command did, with «Отменить». */
   notice: ReturnType<typeof useNotice>
 }
@@ -128,6 +130,12 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       })
     },
     clearAdded: () => setAdded(null),
+    tellDeleted: ({ taskId }) =>
+      notice.show({
+        label: 'Задача перемещена в «Удалённые»',
+        failure: 'Не удалось восстановить задачу.',
+        undo: () => tasksFor(owner).restoreTask(taskId),
+      }),
     notice,
   }
   return <TasksContext value={{ today, list, showList: show, space }}>{children}</TasksContext>
