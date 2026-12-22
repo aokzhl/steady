@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
-import { followToday, localDay } from '@steady/task-sync/task-list'
+import { followToday } from '@steady/task-sync/task-list'
+
+/**
+ * The current day of the phone, `YYYY-MM-DD`, as the Swedish locale writes it. Hermes keeps the
+ * time zone it started with for the fields of a Date, as `localDay` reads them, and only the
+ * locale functions see a new zone.
+ */
+const currentDay = () => new Date().toLocaleDateString('sv-SE')
 
 /**
  * The current day of the phone's time zone, `YYYY-MM-DD`. It moves on at midnight, within a
@@ -8,17 +15,19 @@ import { followToday, localDay } from '@steady/task-sync/task-list'
  * where its timers do not run, so the lists are watched anew for the new day.
  */
 export function useToday() {
-  const [today, setToday] = useState(() => localDay(new Date()))
+  const [today, setToday] = useState(currentDay)
   useEffect(() => {
-    // The day may have changed since it was shown: the clock reports it at once.
-    const clock = followToday(setToday, today)
+    const look = () => setToday(currentDay())
+    const clock = followToday(look)
+    const zone = setInterval(look, 60_000)
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') clock.check()
+      if (state === 'active') look()
     })
     return () => {
       appState.remove()
+      clearInterval(zone)
       clock.stop()
     }
-  }, [today])
+  }, [])
   return today
 }

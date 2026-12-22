@@ -52,6 +52,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   stopFollowing()
+  jest.restoreAllMocks()
   jest.useRealTimers()
 })
 
@@ -295,6 +296,27 @@ test('the lists move on at midnight while the app is open', async () => {
   await act(() => jest.advanceTimersByTime(13 * 60 * 60_000))
   expect(rows()).toEqual(['Не сделано'])
   await act(() => jest.advanceTimersByTime(60 * 60_000 + 1000))
+  expect(screen.getByText('среда, 23 декабря')).toBeVisible()
+  expect(rows()).toEqual(['Не сделано', 'На среду'])
+})
+
+test('the lists follow a change of the time zone, which Hermes hides from Date', async () => {
+  await openLists([
+    { title: 'Не сделано', scheduledOn: '2026-12-22' },
+    { title: 'На среду', scheduledOn: '2026-12-23' },
+  ])
+  // Late in the evening the phone is far to the east, where it is already Wednesday; only the
+  // locale functions tell so.
+  jest.setSystemTime(new Date(2026, 11, 22, 20, 0))
+  const format = Date.prototype.toLocaleDateString
+  jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (
+    this: Date,
+    locales,
+    options,
+  ) {
+    return format.call(this, locales, { timeZone: 'Pacific/Kiritimati', ...options })
+  })
+  await act(() => jest.advanceTimersByTime(60_000))
   expect(screen.getByText('среда, 23 декабря')).toBeVisible()
   expect(rows()).toEqual(['Не сделано', 'На среду'])
 })
