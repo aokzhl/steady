@@ -80,3 +80,78 @@ export function withTime(
 ): TaskSchedule {
   return { day: minutes === null ? day : (day ?? today), plannedTime: minutes }
 }
+
+/**
+ * What the user chooses in «Расписание» until «Готово»: a client keeps it while «Расписание» is open
+ * and changes it with the functions below. What arrives from another device does not change it.
+ */
+export type ScheduleDraft = {
+  schedule: TaskSchedule
+  /** The text of the day field; until it is read it may differ from the day. */
+  typed: string
+  /** Why the typed day could not be read; null while there is nothing to correct. */
+  problem: string | null
+  /** A day of the month in view, which a client changes to leaf through the months. */
+  month: string
+}
+
+export function openSchedule(schedule: TaskSchedule, today: string): ScheduleDraft {
+  return {
+    schedule,
+    typed: typedDay(schedule.day),
+    problem: null,
+    month: schedule.day ?? today,
+  }
+}
+
+/** The draft with `schedule`, whose day is in view if it is `chosen` or another one. */
+function moved(draft: ScheduleDraft, schedule: TaskSchedule, chosen = false): ScheduleDraft {
+  const { day } = schedule
+  const follows = day !== null && (chosen || day !== draft.schedule.day)
+  return {
+    schedule,
+    typed: typedDay(day),
+    problem: null,
+    month: follows ? day : draft.month,
+  }
+}
+
+/** Takes a day from the presets or the month; null is «Без даты», which takes the time away too. */
+export function chooseDay(draft: ScheduleDraft, day: string | null): ScheduleDraft {
+  return moved(draft, withDay(draft.schedule, day), true)
+}
+
+/** Takes the text of the day field, which `readDay` reads once it is whole. */
+export function typeDay(draft: ScheduleDraft, typed: string): ScheduleDraft {
+  return { ...draft, typed, problem: null }
+}
+
+/**
+ * Reads the typed day, as before the draft is applied: without a `problem` its `schedule` is what the
+ * user chose, a time always with a day.
+ */
+export function readDay(draft: ScheduleDraft, today: string): ScheduleDraft {
+  const { schedule, typed } = draft
+  // A time chosen beside a text that was not a day still needs one.
+  if (typed === typedDay(schedule.day))
+    return moved(draft, withTime(schedule, schedule.plannedTime, today))
+  const day = enteredDay(typed, today)
+  return day === null
+    ? { ...draft, problem: dayProblem }
+    : moved(draft, withDay(schedule, day), true)
+}
+
+/**
+ * Takes a time, null to remove it; without a date it takes today. Beside a text that is not a day it
+ * waits for the day.
+ */
+export function chooseTime(
+  draft: ScheduleDraft,
+  minutes: number | null,
+  today: string,
+): ScheduleDraft {
+  const read = readDay(draft, today)
+  return read.problem === null
+    ? moved(read, withTime(read.schedule, minutes, today))
+    : { ...read, schedule: { ...read.schedule, plannedTime: minutes } }
+}

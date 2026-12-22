@@ -2,9 +2,15 @@ import { describe, expect, test } from 'vitest'
 
 import type { TaskDetails, TaskSpace } from '@steady/task-sync'
 import {
+  chooseDay,
+  chooseTime,
+  dayProblem,
   enteredDay,
   monthDays,
+  openSchedule,
+  readDay,
   schedulePresets,
+  typeDay,
   typedDay,
   withDay,
   withTime,
@@ -82,6 +88,88 @@ test('a time needs a day: it takes today, and no date takes the time away', () =
   expect(withTime({ day: null, plannedTime: null }, null, today).day).toBeNull()
   expect(withDay(planned, '2026-12-25')).toEqual({ day: '2026-12-25', plannedTime: 540 })
   expect(withDay(planned, null)).toEqual({ day: null, plannedTime: null })
+})
+
+describe('the draft of «Расписание»', () => {
+  const undated = openSchedule({ day: null, plannedTime: null }, today)
+  const planned = openSchedule({ day: '2026-12-24', plannedTime: 540 }, today)
+
+  test('opens on the schedule of the task, without a date on this month', () => {
+    expect(planned).toEqual({
+      schedule: { day: '2026-12-24', plannedTime: 540 },
+      typed: '24.12.2026',
+      problem: null,
+      month: '2026-12-24',
+    })
+    expect(undated).toMatchObject({ typed: '', month: today })
+  })
+
+  test('a chosen day fills the field and brings its month, no date takes the time away', () => {
+    expect(chooseDay(planned, '2027-01-05')).toEqual({
+      schedule: { day: '2027-01-05', plannedTime: 540 },
+      typed: '05.01.2027',
+      problem: null,
+      month: '2027-01-05',
+    })
+    // The month the user leafed to stays without a day to show.
+    const leafed = { ...planned, month: '2027-03-01' }
+    expect(chooseDay(leafed, null)).toEqual({
+      schedule: { day: null, plannedTime: null },
+      typed: '',
+      problem: null,
+      month: '2027-03-01',
+    })
+    // The same day chosen again is in view again.
+    expect(chooseDay(leafed, '2026-12-24').month).toBe('2026-12-24')
+  })
+
+  test('a typed day is taken once it is read', () => {
+    const typed = typeDay(planned, '5.1')
+    expect(typed.schedule.day).toBe('2026-12-24')
+    expect(readDay(typed, today)).toEqual({
+      schedule: { day: '2027-01-05', plannedTime: 540 },
+      typed: '05.01.2027',
+      problem: null,
+      month: '2027-01-05',
+    })
+  })
+
+  test('a text that is not a day is told and stays until it is corrected or a day is chosen', () => {
+    const wrong = readDay(typeDay(planned, '31.02.2027'), today)
+    expect(wrong).toEqual({ ...planned, typed: '31.02.2027', problem: dayProblem })
+    expect(typeDay(wrong, '28.02.2027').problem).toBeNull()
+    expect(chooseDay(wrong, today)).toMatchObject({ typed: '22.12.2026', problem: null })
+  })
+
+  test('a time without a date takes today, or the day typed just now', () => {
+    expect(chooseTime(undated, 780, today)).toMatchObject({
+      schedule: { day: today, plannedTime: 780 },
+      typed: '22.12.2026',
+    })
+    expect(chooseTime(typeDay(undated, '24.12'), 780, today).schedule).toEqual({
+      day: '2026-12-24',
+      plannedTime: 780,
+    })
+    expect(chooseTime(planned, null, today).schedule).toEqual({
+      day: '2026-12-24',
+      plannedTime: null,
+    })
+  })
+
+  test('a time chosen beside a text that is not a day waits for the day', () => {
+    const waiting = chooseTime(typeDay(undated, 'abc'), 540, today)
+    expect(waiting).toMatchObject({ typed: 'abc', problem: dayProblem })
+    expect(readDay(typeDay(waiting, '28.02.2027'), today).schedule).toEqual({
+      day: '2027-02-28',
+      plannedTime: 540,
+    })
+    // With the text erased the time takes today: there is no time without a day.
+    expect(readDay(typeDay(waiting, ''), today).schedule).toEqual({ day: today, plannedTime: 540 })
+  })
+
+  test('a month in view stays while a time is chosen', () => {
+    expect(chooseTime({ ...planned, month: '2027-03-01' }, 600, today).month).toBe('2027-03-01')
+  })
 })
 
 function details(tasks: TaskSpace, occurrence: string) {

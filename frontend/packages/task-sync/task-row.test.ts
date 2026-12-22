@@ -60,7 +60,9 @@ test('a day reads relative to today: «Сегодня», «Завтра», else 
   expect(dayLabel('2026-12-22', today)).toBe('Завтра')
   expect(dayLabel('2026-12-20', today)).toBe('20 дек.')
   expect(dayLabel('2026-12-23', today)).toBe('23 дек.')
-  expect(dayLabel('2027-01-01', today)).toBe('1 янв.')
+  // Another year is told, before and after this one.
+  expect(dayLabel('2027-01-01', today)).toBe('1 янв. 2027')
+  expect(dayLabel('2025-12-31', today)).toBe('31 дек. 2025')
   expect(dayLabel('2026-11-16', today)).toBe('16 нояб.')
   expect(dayLabel('2026-05-09', today)).toBe('9 мая')
   expect(dayLabel('2026-09-30', today)).toBe('30 сент.')
@@ -108,7 +110,7 @@ test('a row of «Выполненные» shows the moment of the mark instead o
   expect(marked(2026, 11, 22, 0, 0)).toBe('Выполнено сегодня, 00:00')
   expect(marked(2026, 11, 21, 18, 20)).toBe('Выполнено вчера, 18:20')
   expect(marked(2026, 11, 18, 9, 12)).toBe('Выполнено 18 дек., 09:12')
-  expect(marked(2025, 4, 9, 23, 59)).toBe('Выполнено 9 мая, 23:59')
+  expect(marked(2025, 4, 9, 23, 59)).toBe('Выполнено 9 мая 2025, 23:59')
   // Focus writes microseconds.
   const synced = new Date(2026, 11, 22, 14, 5).toISOString().replace('Z', '000Z')
   expect(taskRowMeta({ ...row, completedAt: synced }).schedule).toBe('Выполнено сегодня, 14:05')
@@ -151,6 +153,7 @@ test('the schedule chip names the day of the task', () => {
   const today = '2026-12-21'
   expect(scheduleChipLabel(9 * 60, { day: '2026-12-22', today })).toBe('Завтра · 09:00')
   expect(scheduleChipLabel(null, { day: '2026-12-25', today })).toBe('25 дек.')
+  expect(scheduleChipLabel(9 * 60, { day: '2030-12-24', today })).toBe('24 дек. 2030 · 09:00')
   expect(scheduleChipLabel(null, { day: null, today })).toBe('Без даты')
 })
 

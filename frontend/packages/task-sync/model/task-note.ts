@@ -90,14 +90,20 @@ export function notePlainText(note: string | null): string {
  * source while they are not changed, so text that another client wrote differently stays as it is.
  */
 export function writeNote(lines: readonly NoteLine[], previous: string | null = null): string {
-  const sources = new Map<string, string[]>()
+  /** The sources of the lines that show the same, and how many of them are taken. */
+  const sources = new Map<string, { same: string[]; taken: number }>()
   for (const source of (previous ?? '').split('\n')) {
     const key = keyOf(parseLine(source))
-    const same = sources.get(key)
-    if (same) same.push(source)
-    else sources.set(key, [source])
+    const found = sources.get(key)
+    if (found) found.same.push(source)
+    else sources.set(key, { same: [source], taken: 0 })
   }
-  return lines.map((line) => sources.get(keyOf(line))?.shift() ?? writeLine(line)).join('\n')
+  return lines
+    .map((line) => {
+      const found = sources.get(keyOf(line))
+      return found?.same[found.taken++] ?? writeLine(line)
+    })
+    .join('\n')
 }
 
 /** The signs a backslash makes plain text. */
