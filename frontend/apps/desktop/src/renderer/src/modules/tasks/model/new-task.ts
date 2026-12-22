@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { useState, useSyncExternalStore } from 'react'
 import { useForm } from 'react-hook-form'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
-import { newDraft, sameDraft } from '@steady/task-sync/task-draft'
+import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import {
   createTaskFromDraft,
   deleteDraft,
@@ -31,8 +31,8 @@ export function draftQuery(scope: string) {
 
 /**
  * The form «Новая задача» of the space of `scope`. Its input is the only draft of the space:
- * every change is saved, and closing the form keeps it. A form nobody touched has the day of
- * `list` and keeps no draft (spec #3, decision 1).
+ * every change is saved, and closing the form keeps it. A new form has the day of `list`, and an
+ * empty one keeps no draft (spec #3, decision 1).
  */
 export function useNewTask(scope: string, list: TaskList, today: string) {
   const queryClient = useQueryClient()
@@ -49,9 +49,7 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
   const { unsaved, failed } = useSyncExternalStore(keeper.subscribe, keeper.state)
   // Also while the form is closed: its last input may still be here only.
   useUnsavedInput(unsaved, keeper.save)
-  /** The untouched form of the place it was opened in. */
-  const [blank, setBlank] = useState(() => newDraft(list, today))
-  const form = useForm<TaskDraft>({ defaultValues: blank })
+  const form = useForm<TaskDraft>({ defaultValues: newDraft(list, today) })
   const [shown, setShown] = useState(false)
   /** Whether the form holds the input it was opened for. */
   const [ready, setReady] = useState(false)
@@ -59,9 +57,7 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
   const [focusRequest, setFocusRequest] = useState(0)
 
   function start(draft: TaskDraft | null) {
-    const untouched = newDraft(list, today)
-    setBlank(untouched)
-    form.reset(draft ?? untouched)
+    form.reset(draft ?? newDraft(list, today))
     setReady(true)
     setFocusRequest((request) => request + 1)
   }
@@ -75,7 +71,6 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
 
   return {
     form,
-    blank,
     /** Whether the form takes the place of the details. */
     shown,
     /** Whether the stored draft could not be read, so there is no form to fill in. */
@@ -87,11 +82,11 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
     create,
     /**
      * Opens the form with the draft. An open one moves the focus to its title, and takes the day
-     * of the current list and date if it is still untouched.
+     * of the current list and date if it is empty.
      */
     open() {
       if (shown && ready) {
-        if (sameDraft(form.getValues(), blank)) return start(null)
+        if (isEmptyDraft(form.getValues())) return start(null)
         return setFocusRequest((request) => request + 1)
       }
       setShown(true)
@@ -106,8 +101,7 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
     },
     /** Saves the form after a change of one of its fields. */
     changed() {
-      const draft = form.getValues()
-      keeper.change(sameDraft(draft, blank) ? null : draft)
+      keeper.change(form.getValues())
     },
     retry: keeper.save,
     /** Clears the form and the draft. */

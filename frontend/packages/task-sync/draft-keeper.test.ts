@@ -63,16 +63,24 @@ test('every change is saved, and the ones made during a write only as the last o
   expect(keeper.state()).toEqual({ unsaved: false, failed: false })
 })
 
-test('a form back to untouched removes the draft', async () => {
+test('a draft that became empty is removed, whatever its day', async () => {
   const { file, keeper } = fakeFile(titled('Старый'))
   expect((await keeper.read())?.title).toBe('Старый')
-  keeper.change(null)
+  keeper.change({ ...blank, day: '2026-12-23' })
   expect(await keeper.save()).toBe(true)
   expect(file.stored).toBeNull()
-  // Nothing is written for a form nobody touched.
-  keeper.change(null)
+  expect(await keeper.read()).toBeNull()
+  // Nothing is written for an empty form.
+  keeper.change(blank)
   await keeper.save()
   expect(file.writes).toEqual([null])
+})
+
+test('an empty draft an earlier version left in the file is none and is removed', async () => {
+  const { file, keeper } = fakeFile(blank)
+  expect(await keeper.read()).toBeNull()
+  expect(await keeper.save()).toBe(true)
+  expect(file.stored).toBeNull()
 })
 
 test('a failed write keeps the input for a retry and for the next opening of the form', async () => {

@@ -32,9 +32,19 @@ export function newDraft(list: TaskList, today: string): TaskDraft {
 }
 
 /**
- * Whether two forms hold the same. A form that is still the `newDraft` it opened with is
- * untouched and is not saved.
+ * Whether the form holds nothing worth keeping. Its day comes from the list by itself, so a day
+ * alone is not input: such a form keeps no draft, and a draft that became empty is deleted.
  */
+export function isEmptyDraft(draft: TaskDraft): boolean {
+  return (
+    draft.title.trim() === '' &&
+    draft.priority === null &&
+    !draft.note?.trim() &&
+    draft.plannedTime === null
+  )
+}
+
+/** Whether two forms hold the same. */
 export function sameDraft(a: TaskDraft, b: TaskDraft): boolean {
   return (
     a.title === b.title &&

@@ -2,7 +2,6 @@ import type { TaskDetails as Details, TaskListItem } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { isDeleted } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
-import { titleProblem } from '@steady/task-sync/task-title'
 import Check from 'lucide-react-native/icons/check'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import Trash from 'lucide-react-native/icons/trash-2'
@@ -24,7 +23,7 @@ import { returnKey } from '@/shared/ui/text-field'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
-import { useTitleEdit } from '../model/title-edit'
+import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
@@ -198,17 +197,26 @@ function OpenDetails({
     Keyboard.dismiss()
   }
 
-  /** Deletes the task once its typed title is kept; one that cannot be is left to correct. */
+  /**
+   * Deletes the task once its typed title is kept; one that cannot be, or was typed on meanwhile,
+   * is left to the user.
+   */
   async function moveToDeleted() {
     if ((await edit.save()) !== null) return field.current?.focus()
-    remove.mutate()
+    if (!edit.isUnsavedNow()) remove.mutate()
   }
 
-  /** Closes the details once the typed title is kept or given up. */
+  /**
+   * Closes the details once the typed title is kept or given up. They stay open for what the user
+   * typed while the title was being written.
+   */
   async function close() {
     const problem = await edit.save()
-    if (problem === null) return onClose()
-    const invalid = titleProblem(edit.text) !== null
+    if (problem === null) {
+      if (!edit.isUnsavedNow()) onClose()
+      return
+    }
+    const invalid = problem !== titleWriteFailed
     SystemDialog.alert(
       'Название не сохранено',
       problem,
