@@ -418,6 +418,33 @@ test('tasks from Focus arrive in the open list with how far each change got', as
   )
 })
 
+test('the details of an account tell how far a title and a priority got', async () => {
+  await renderToday()
+  await signIn()
+  await synced([
+    { title: 'Правка в пути', priority: 'high', delivery: { state: 'pending' } },
+    { title: 'Другое название', delivery: { state: 'conflict', group: 'title' } },
+    { title: 'Чужая задача', delivery: { state: 'rejected', reason: 'refused' } },
+  ])
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Правка в пути, Сегодня' })))
+  // One note in the row and one in the details, not one for each field.
+  expect(screen.getAllByText('Ожидает отправки')).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'Приоритет: Высокий' })).toBeEnabled()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Назад' })))
+
+  // Another title in Focus leaves the local one free to change.
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Другое название, Сегодня' })))
+  expect(screen.getAllByText('Конфликт: на сервере другое название')).toHaveLength(2)
+  expect(screen.getByLabelText('Название задачи')).toBeEnabled()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Назад' })))
+
+  // A task Focus refused can no longer be changed.
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Чужая задача, Сегодня' })))
+  expect(screen.getAllByText('Не отправлено: сервер отклонил изменение')).toHaveLength(2)
+  expect(screen.getByLabelText('Название задачи')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Приоритет: Без приоритета' })).toBeDisabled()
+})
+
 test('▶ opens the time tools, none of which is available yet', async () => {
   await renderToday()
   await createTask('Позвонить в банк')

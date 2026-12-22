@@ -2,7 +2,7 @@ import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
-import type { TaskDelivery } from '@steady/task-sync'
+import type { TaskDelivery, TaskPriority } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
@@ -17,10 +17,13 @@ import {
   typography,
   useColors,
 } from '@/shared/ui/theme'
+import { PriorityMark } from './priority'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {
   title: string
+  /** The flag shows only a chosen priority. */
+  priority?: TaskPriority | null
   completed: boolean
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
   day: string | null
@@ -39,10 +42,11 @@ type TaskRowProps = {
 
 /**
  * A task of a list as variant A draws it for the guest and for an account alike: the checkbox,
- * the title over its metadata line, and ▶. Only the checkbox changes the completion.
+ * the title over its metadata line, the flag of its priority and ▶. Only the checkbox changes the completion.
  */
 export function TaskRow({
   title,
+  priority = null,
   completed,
   day,
   today,
@@ -138,6 +142,7 @@ export function TaskRow({
       >
         {text}
       </Pressable>
+      {priority !== null && <PriorityMark priority={priority} />}
       {/* A completed task has no time to spend on it, as in the design. */}
       {!completed && <ToolMenu title={title} variant="row" />}
     </View>
