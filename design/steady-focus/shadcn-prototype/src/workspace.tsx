@@ -415,7 +415,7 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
   const toggleLabel = (label: string) => onFilter({ ...filter, labels: filter.labels.includes(label) ? filter.labels.filter(item => item !== label) : [...filter.labels, label] });
   const labelsButton = (
     <Button variant={filter.labels.length ? "secondary" : "ghost"} size="xs" className="filter-labels">
-      <Hash />{filter.labels.length ? filter.labels.map(label => `#${label}`).join(", ") : "Метки"}<ChevronDown />
+      <Hash />{filter.labels.length ? labelChoice(filter.labels, filter.match) : "Метки"}<ChevronDown />
     </Button>
   );
   return (
@@ -438,7 +438,8 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
           </DropdownMenu>
         </div>
       )}
-      {isPhonePreview ? <PhoneLabelFilter filter={filter} onFilter={onFilter} own={own} toggleLabel={toggleLabel} button={labelsButton} /> : (
+      {isPhonePreview ? <PhoneLabelSheet selected={filter.labels} match={filter.match} own={own} toggle={toggleLabel}
+        setMatch={match => onFilter({ ...filter, match })} button={labelsButton} /> : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>{labelsButton}</DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-44">
@@ -461,9 +462,13 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
   );
 }
 
-// The phone picks the labels of the filter in a sheet, with «Любая / Все» under them (#212).
-function PhoneLabelFilter({ filter, onFilter, own, toggleLabel, button }: {
-  filter: ListFilter; onFilter: (filter: ListFilter) => void; own: string; toggleLabel: (label: string) => void; button: ReactNode;
+// The chosen labels of a filter; the phone keeps «Любая / Все» in its sheet, so the chip names it.
+export const labelChoice = (labels: string[], match: "any" | "all") =>
+  labels.map(label => `#${label}`).join(!isPhonePreview ? ", " : match === "all" ? " и " : " или ");
+
+// The phone picks the labels of a filter in a sheet, with «Любая / Все» under them (#212, #232).
+export function PhoneLabelSheet({ selected, match, own = "", toggle, setMatch, button }: {
+  selected: string[]; match: "any" | "all"; own?: string; toggle: (label: string) => void; setMatch: (match: "any" | "all") => void; button: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -480,17 +485,17 @@ function PhoneLabelFilter({ filter, onFilter, own, toggleLabel, button }: {
               {tags.map(tag => (
                 <label key={tag} className="label-filter-row" data-disabled={tag === own || undefined}>
                   <Hash /><span>{tag}</span>
-                  <Checkbox checked={filter.labels.includes(tag)} disabled={tag === own} aria-label={`#${tag}`} onCheckedChange={() => toggleLabel(tag)} />
+                  <Checkbox checked={selected.includes(tag)} disabled={tag === own} aria-label={`#${tag}`} onCheckedChange={() => toggle(tag)} />
                 </label>
               ))}
             </div>
-            {filter.labels.length > 1 && (
+            {selected.length > 1 && (
               <div className="label-filter-match">
                 <span>Показывать задачи, где есть</span>
                 <div className="filter-segment" role="radiogroup" aria-label="Условие меток">
-                  {(["any", "all"] as const).map(match => (
-                    <Button key={match} variant={filter.match === match ? "secondary" : "ghost"} size="sm" role="radio" aria-checked={filter.match === match}
-                      onClick={() => onFilter({ ...filter, match })}>{match === "any" ? "Любая" : "Все"}</Button>
+                  {(["any", "all"] as const).map(option => (
+                    <Button key={option} variant={match === option ? "secondary" : "ghost"} size="sm" role="radio" aria-checked={match === option}
+                      onClick={() => setMatch(option)}>{option === "any" ? "Любая" : "Все"}</Button>
                   ))}
                 </div>
               </div>

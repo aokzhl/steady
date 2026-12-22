@@ -1186,6 +1186,29 @@ Object.assign(phoneShots, {
   },
 })
 
+// #144 on the phones (#230–#233): «Отчёт» from «Ещё» (M5).
+Object.assign(phoneShots, {
+  'report-summary': (actions) => nav(actions, 'Отчёт'),
+  'report-timeline': async (actions) => {
+    await nav(actions, 'Отчёт')
+    await actions.page.getByRole('tab', { name: 'Хронология' }).click()
+    await actions.settle()
+  },
+  // The four empty states side by side, as on the Mac (`?report-states`); taller, so that all four fit.
+  'report-empty': Object.assign((actions) => nav(actions, 'Отчёт'), { params: { 'report-states': '' }, height: { ios: 1040, android: 1060 } }),
+  // #232: «Студия», #дизайн or #важное, by tasks with the subtask under its parent.
+  'report-filters': async (actions) => {
+    await nav(actions, 'Отчёт')
+    await actions.page.getByRole('combobox', { name: 'Проект отчёта' }).click()
+    await actions.page.getByRole('option', { name: 'Студия' }).click()
+    await actions.click(/^Метки/)
+    for (const label of ['#дизайн', '#важное']) await actions.page.getByRole('checkbox', { name: label }).click()
+    await actions.click('Готово')
+  },
+  // #233: the week line and «Открыть в отчёте» of «Студия», the same screen as `project-list`.
+  'project-summary': (actions) => list(actions, /^Студия/),
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)

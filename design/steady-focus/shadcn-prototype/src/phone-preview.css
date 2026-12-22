@@ -507,3 +507,19 @@
 .phone-preview .focus-day-card ul, .phone-preview .focus-day-card ol { font-size: 13px; }
 .phone-preview .focus-day-card ol li small { font-size: 12px; }
 .phone-focus-form .cycle-line { padding: 8px 2px 0; }
+
+/* «Отчёт» of the phone (#230–#232): the period and the pending results above the title. */
+.phone-preview .report-page .module-heading { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+.phone-preview .report-range { margin-left: -8px; }
+.phone-preview .report-range [data-slot="button"] { min-width: 36px; min-height: 36px; }
+.phone-preview .report-pending { align-self: flex-start; padding: 2px 2px 2px 12px; border-radius: 12px; font-size: 12.5px; }
+.phone-preview .report-pending [data-slot="button"] { min-height: 34px; }
+.phone-preview .report-filters { gap: 8px; }
+.phone-preview .report-filters :is([data-slot="select-trigger"], [data-slot="button"]) { min-height: 36px; border-radius: 11px; }
+.phone-preview .report-card { border-radius: var(--surface-radius-ios); }
+.android-preview .report-card { border-radius: var(--surface-radius-android); }
+.phone-preview .report-rows li { font-size: 13.5px; }
+.phone-preview .report-detail { font-size: 12px; }
+.phone-preview .report-empty { flex-wrap: wrap; }
+.phone-preview .report-empty > div { flex: 1 1 210px; }
+.phone-preview .report-empty > [data-slot="button"] { margin-left: 34px; min-height: 36px; }

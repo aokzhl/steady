@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { toolName, type Focus, type FocusRecord, type Tool } from "./focus-state";
 import { keyOf, projects, tags, today, type Task } from "./model";
 import { isPhonePreview } from "./preview-platform";
+import { labelChoice, PhoneLabelSheet } from "./workspace";
 
 type Period = "day" | "week" | "month";
 type Group = "tasks" | "projects" | "tools";
@@ -112,21 +113,24 @@ export function ReportPanel({ tasks, focus, project, onProject: setProject }: { 
     ...checks.map(check => ({ at: check.moment, check })),
   ].sort((a, b) => a.at - b.at);
 
+  const labelsButton = (
+    <Button variant={labels.length ? "secondary" : "outline"} size="sm" className="report-labels"><Hash />{labels.length ? labelChoice(labels, match) : "Метки"}<ChevronDown /></Button>
+  );
   const rangeLabel = `${format(first, "d MMM", { locale: ru })}${period !== "day" ? ` — ${format(last, "d MMM", { locale: ru })}` : ""}`;
   return (
     <section className="module-page report-page">
       <div className="module-heading">
         <div>
           <div className="report-range">
-            {!isPhonePreview && <Button variant="ghost" size="icon-xs" aria-label="Предыдущий период" onClick={() => setShift(value => value - 1)}><ChevronLeft /></Button>}
+            <Button variant="ghost" size="icon-xs" aria-label="Предыдущий период" onClick={() => setShift(value => value - 1)}><ChevronLeft /></Button>
             <p className="meta-line">{rangeLabel}</p>
-            {!isPhonePreview && <Button variant="ghost" size="icon-xs" aria-label="Следующий период" onClick={() => setShift(value => value + 1)}><ChevronRight /></Button>}
-            {!isPhonePreview && <Button variant="secondary" size="xs" disabled={!shift} onClick={() => setShift(0)}>Сегодня</Button>}
+            <Button variant="ghost" size="icon-xs" aria-label="Следующий период" onClick={() => setShift(value => value + 1)}><ChevronRight /></Button>
+            <Button variant="secondary" size="xs" disabled={!shift} onClick={() => setShift(0)}>Сегодня</Button>
           </div>
           <h1>Отчёт</h1>
         </div>
         {/* #185: results that wait for Focus, with a retry that does not stop local work. */}
-        {!isPhonePreview && pending > 0 && (
+        {pending > 0 && (
           <div className="report-pending" role="status">
             <CloudUpload /><span>{pending} {plural(pending, "результат ожидает", "результата ожидают", "результатов ожидают")} отправки</span>
             <Button variant="ghost" size="xs">Повторить</Button>
@@ -142,11 +146,12 @@ export function ReportPanel({ tasks, focus, project, onProject: setProject }: { 
             {projects.map(item => <SelectItem value={item.id} key={item.id}>{item.name}{item.archived ? " · архив" : ""}</SelectItem>)}
           </SelectContent>
         </Select>
-        {!isPhonePreview && (
+        {isPhonePreview ? (
+          <PhoneLabelSheet selected={labels} match={match} setMatch={setMatch} button={labelsButton}
+            toggle={tag => setLabels(current => current.includes(tag) ? current.filter(item => item !== tag) : [...current, tag])} />
+        ) : (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant={labels.length ? "secondary" : "outline"} size="sm" className="report-labels"><Hash />{labels.length ? labels.map(label => `#${label}`).join(", ") : "Метки"}<ChevronDown /></Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild>{labelsButton}</DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-44">
               {tags.map(tag => (
                 <DropdownMenuCheckboxItem key={tag} checked={labels.includes(tag)} onSelect={event => event.preventDefault()}
@@ -175,7 +180,7 @@ export function ReportPanel({ tasks, focus, project, onProject: setProject }: { 
           <div className="report-stats"><strong>{duration(total)}</strong><span>Полные помодоро · {full}</span></div>
           <div className="report-views">
             <Tabs value={view} onValueChange={setView}><TabsList><TabsTrigger value="overview">Сводка</TabsTrigger><TabsTrigger value="timeline">Хронология</TabsTrigger></TabsList></Tabs>
-            {!isPhonePreview && view === "overview" && (
+            {view === "overview" && (
               <Tabs value={group} onValueChange={value => setGroup(value as Group)}>
                 <TabsList aria-label="Группировка"><TabsTrigger value="tasks">Задачи</TabsTrigger><TabsTrigger value="projects">Проекты</TabsTrigger><TabsTrigger value="tools">Инструменты</TabsTrigger></TabsList>
               </Tabs>
@@ -184,7 +189,7 @@ export function ReportPanel({ tasks, focus, project, onProject: setProject }: { 
           {empty ? <ReportEmpty kind={empty} reset={resetFilters} /> : view === "overview" ?
             <ul className="report-rows">{rows.map(row => <li key={row.id}>
               <div className="flex justify-between gap-3"><span>{row.title}</span><strong>{duration(row.seconds)}</strong></div>
-              {row.detail && !isPhonePreview && <small className="report-detail">{row.detail}</small>}
+              {row.detail && <small className="report-detail">{row.detail}</small>}
               <div aria-hidden className="report-progress"><i style={{ width: `${total ? row.seconds / total * 100 : 0}%` }} /></div>
               {row.children?.map(child => (
                 <div className="report-child" key={child.id}>
@@ -200,11 +205,11 @@ export function ReportPanel({ tasks, focus, project, onProject: setProject }: { 
                   <strong>{duration(item.record.seconds)}</strong>
                 </div>
                 <p className="text-xs text-muted-foreground">{format(item.record.start, "d MMM", { locale: ru })} · {format(item.record.start, "HH:mm")} — {format(item.record.end, "HH:mm")} · {toolName(item.record.tool)}</p>
-                {!isPhonePreview && (item.record.rest || item.record.paused) ? (
+                {item.record.rest || item.record.paused ? (
                   <p className="report-detail">{[item.record.rest && `Отдых ${duration(item.record.rest)}`, item.record.paused && `пауза ${duration(item.record.paused)}`].filter(Boolean).join(" · ")}</p>
                 ) : null}
               </li>
-            ) : !isPhonePreview && item.check && (
+            ) : item.check && (
               <li key={`${item.check.task.id}:${item.at}`} className="report-check">
                 <div className="flex items-center gap-2"><Check /><span>{item.check.task.title}</span></div>
                 <p className="text-xs text-muted-foreground">{format(item.at, "d MMM", { locale: ru })} · {format(item.at, "HH:mm")} · выполнено</p>
