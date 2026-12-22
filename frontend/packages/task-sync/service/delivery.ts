@@ -11,18 +11,18 @@ import { stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
  * from its kept copy alone. `where` and `order` work on the items `i`.
  */
 export const listQuery = (where: string, order: string) => `WITH items AS (
-    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, o.scheduled_on, o.planned_time,
-      o.completed, o.completed_at, o.schedule_revision, o.completed_revision, t.title_revision,
-      t.priority_revision
+    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, t.deleted_at, o.scheduled_on,
+      o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
+      t.title_revision, t.priority_revision, t.deleted_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
     SELECT u.row_id, json_extract(u.local_values, '$.task_id'),
       COALESCE(t.title, json_extract(k.local_values, '$.title')),
       IIF(t.id IS NULL, json_extract(k.local_values, '$.priority'), t.priority),
-      COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')),
+      COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')), t.deleted_at,
       json_extract(u.local_values, '$.scheduled_on'), json_extract(u.local_values, '$.planned_time'),
       json_extract(u.local_values, '$.completed'), json_extract(u.local_values, '$.completed_at'),
-      NULL, NULL, t.title_revision, t.priority_revision
+      NULL, NULL, t.title_revision, t.priority_revision, t.deleted_revision
     FROM unaccepted_changes u
     LEFT JOIN tasks t ON t.id = json_extract(u.local_values, '$.task_id')
     LEFT JOIN unaccepted_changes k ON k.row_table = 'tasks' AND k.field_group IS NULL
@@ -49,8 +49,15 @@ export const listQuery = (where: string, order: string) => `WITH items AS (
 export const keptChange =
   'EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (i.id, i.task_id))'
 
-/** Whether `listQuery` has any item, a refused creation included. */
-export const anyTask = `SELECT EXISTS (SELECT 1 FROM task_occurrences)
+/**
+ * Whether `listQuery` has any item that is not deleted on this device, a refused creation
+ * included.
+ */
+export const anyTask = `SELECT EXISTS (SELECT 1 FROM task_occurrences o
+      JOIN tasks t ON t.id = o.task_id
+      LEFT JOIN unaccepted_changes d ON d.row_table = 'tasks' AND d.row_id = t.id
+        AND d.field_group = 'deleted'
+      WHERE IIF(d.id IS NULL, t.deleted_at, json_extract(d.local_values, '$.deleted_at')) IS NULL)
     OR EXISTS (SELECT 1 FROM unaccepted_changes u
       WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL) AS present`
 
@@ -60,6 +67,7 @@ export type DayRow = {
   title: string
   priority: string | null
   created_at: string | null
+  deleted_at: string | null
   scheduled_on: string | null
   planned_time: number | null
   completed: number
@@ -68,6 +76,7 @@ export type DayRow = {
   completed_revision: number | null
   title_revision: number | null
   priority_revision: number | null
+  deleted_revision: number | null
   queued: number
   changes: string
   unaccepted: string
@@ -79,6 +88,7 @@ type Values = Record<string, StoredValue>
 const fields = [
   ['tasks', 'title'],
   ['tasks', 'priority'],
+  ['tasks', 'deleted'],
   ['task_occurrences', 'schedule'],
   ['task_occurrences', 'completed'],
 ] as const
@@ -102,8 +112,10 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     tasks: {
       title: row.title,
       priority: row.priority,
+      deleted_at: row.deleted_at,
       title_revision: row.title_revision,
       priority_revision: row.priority_revision,
+      deleted_revision: row.deleted_revision,
     },
     task_occurrences: {
       task_id: row.task_id,
@@ -175,6 +187,7 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
     plannedTime: (occurrence.planned_time as number | null) ?? null,
     completedAt: (occurrence.completed_at as string | null) ?? null,
+    deletedAt: (task.deleted_at as string | null) ?? null,
     delivery: refusal ?? (pending ? waiting : { state: 'confirmed' }),
     deliveries,
   }
@@ -182,18 +195,23 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
 
 /** How a kept change of `field` reads; `synced` is its row as the last checkpoint left it. */
 function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | null): TaskDelivery {
-  if (change.reason === 'conflict')
-    return field === 'completed'
-      ? { state: 'conflict', confirmed: confirmedCompletion(change, synced) }
-      : { state: 'conflict', group: field }
+  if (change.reason === 'conflict') {
+    if (field === 'completed')
+      return { state: 'conflict', confirmed: confirmedOf(change, synced, field).completed === 1 }
+    if (field === 'deleted') {
+      const { deleted_at: moment } = confirmedOf(change, synced, field)
+      return { state: 'conflict', group: field, deleted: (moment ?? null) !== null }
+    }
+    return { state: 'conflict', group: field }
+  }
   return change.field_group === null || field === 'completed'
     ? { state: 'rejected', reason: change.reason }
     : { state: 'rejected', reason: change.reason, group: field }
 }
 
-/** The completion Focus holds now: the synced one once it is newer than the conflict. */
-function confirmedCompletion(change: Unaccepted, synced: Values | null) {
-  const revision = Number(synced?.completed_revision ?? 0)
-  if (synced && revision >= (change.confirmed_revision ?? 0)) return synced.completed === 1
-  return (JSON.parse(change.confirmed_values ?? '{}') as Values).completed === 1
+/** The values Focus holds now: the synced ones once they are newer than the conflict. */
+function confirmedOf(change: Unaccepted, synced: Values | null, field: Field): Values {
+  const revision = Number(synced?.[tableSpec(change.row_table).groups[field]!.revision] ?? 0)
+  if (synced && revision >= (change.confirmed_revision ?? 0)) return synced
+  return JSON.parse(change.confirmed_values ?? '{}') as Values
 }

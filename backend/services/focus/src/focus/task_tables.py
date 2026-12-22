@@ -92,10 +92,14 @@ TASK_TABLES = (
                 default=None,
                 server=lambda _row, now: now,
             ),
+            # The moment of the deletion; NULL is a task that is not deleted.
+            Column("deleted_at", AwareDatetime | None, default=None),
         ),
         groups=(
             Group("title", "title_revision", ("title",)),
             Group("priority", "priority_revision", ("priority",)),
+            # «Удалённые» and its restoration: a change like any other, not a `delete`.
+            Group("deleted", "deleted_revision", ("deleted_at",)),
         ),
         delete=True,
     ),

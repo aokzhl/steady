@@ -519,6 +519,11 @@
       "TasksExpected": {
         "additionalProperties": false,
         "properties": {
+          "deleted": {
+            "exclusiveMinimum": 0.0,
+            "title": "Deleted",
+            "type": "integer"
+          },
           "priority": {
             "exclusiveMinimum": 0.0,
             "title": "Priority",
@@ -579,6 +584,18 @@
       "TasksPatchData": {
         "additionalProperties": false,
         "properties": {
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
           "priority": {
             "anyOf": [
               {
@@ -653,6 +670,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
           },
           "priority": {
             "anyOf": [

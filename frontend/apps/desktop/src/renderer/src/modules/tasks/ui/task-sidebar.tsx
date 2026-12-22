@@ -10,6 +10,7 @@ import {
   List,
   PanelLeftClose,
   PanelLeftOpen,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react'
 import { listTitle } from '@steady/task-sync/task-list'
@@ -37,6 +38,7 @@ const icons: Record<TaskList, LucideIcon> = {
   next7: CalendarRange,
   inbox: Inbox,
   completed: Archive,
+  deleted: Trash2,
 }
 
 /**
@@ -77,8 +79,8 @@ function SidebarLink({ list }: { list: TaskList }) {
   const { list: current, showList, space } = useTasks()
   const id = useId()
   const Icon = icons[list]
-  // «Выполненные» shows no count.
-  const open = list === 'completed' ? 0 : (space?.counts?.[list] ?? 0)
+  // «Выполненные» and «Удалённые» show no count.
+  const open = list === 'completed' || list === 'deleted' ? 0 : (space?.counts?.[list] ?? 0)
   return (
     <button
       type="button"

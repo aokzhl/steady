@@ -223,7 +223,11 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
         },
         uploadData,
       },
-      ports.syncDelays,
+      {
+        ...ports.syncDelays,
+        // The Sync Stream `deleted_tasks` gives the deleted tasks only to clients that ask so.
+        params: { deleted_tasks: '1' },
+      },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))
 

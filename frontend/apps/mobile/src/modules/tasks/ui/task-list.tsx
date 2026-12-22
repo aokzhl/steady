@@ -219,6 +219,7 @@ const regionNames: Record<TaskList, string> = {
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
   completed: 'Выполненные задачи',
+  deleted: 'Удалённые задачи',
 }
 
 /**

@@ -112,8 +112,9 @@ function NoSpace({ children }: { children: ReactNode }) {
 
 /** A task just created as `list` will show it. */
 function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, scheduledOn = null, plannedTime = null, completedAt = null } = task
-  const fields = { priority, scheduledOn, plannedTime, completedAt }
+  const { priority = null, scheduledOn = null, plannedTime = null } = task
+  const { completedAt = null, deletedAt = null } = task
+  const fields = { priority, scheduledOn, plannedTime, completedAt, deletedAt }
   return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
