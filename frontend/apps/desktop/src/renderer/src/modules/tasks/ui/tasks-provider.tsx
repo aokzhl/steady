@@ -1,4 +1,4 @@
-import { createContext, use, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import type { TaskList, ViewState } from '@/shared/api'
 import { useTaskSpace } from '../model/task-space'
@@ -19,7 +19,10 @@ type Navigation = {
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
-  /** The selected task: the one the user opened if the list shows it, else the first. */
+  /**
+   * The selected task: the last selected one while the list shows it. Without it the first task
+   * takes its place and is selected from then on.
+   */
   selectedId: string | null
   select: (id: string) => void
   /**
@@ -95,19 +98,27 @@ function NoSpace({ children }: { children: ReactNode }) {
 }
 
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
-  const { view, restore, move } = useViewState(scope)
+  const { view, known, restore, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
   const space = useTaskSpace(scope, view && navigation.list, navigation.today)
-  if (!view) return <TasksContext value={null}>{children}</TasksContext>
   const { items } = space
-  const selected = items?.find((item) => item.id === view.occurrence) ?? items?.[0] ?? null
+  const selected = items?.find((item) => item.id === view?.occurrence) ?? items?.[0] ?? null
+  const selectedId = selected?.id ?? null
+  // The first task shown in place of one the list does not have is selected: neither a task that
+  // comes before it now nor the return of the previous one changes the open details. A place that
+  // was not read keeps what it holds until the user chooses.
+  const replaced = known && selectedId !== null && selectedId !== view?.occurrence
+  useEffect(() => {
+    if (replaced) move({ occurrence: selectedId })
+  }, [replaced, selectedId, move])
+  if (!view) return <TasksContext value={null}>{children}</TasksContext>
   return (
     <TasksContext
       value={{
         ...navigation,
         space: {
           ...space,
-          selectedId: selected?.id ?? null,
+          selectedId,
           select(occurrence) {
             if (occurrence !== view.occurrence) move({ occurrence })
           },

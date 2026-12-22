@@ -240,8 +240,8 @@ function OpenList({ space }: { space: Space }) {
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={() => {
             details.enter()
-            // The first task shown by default is the user's choice once they work in it: another
-            // one that comes before it now does not take its place.
+            // The user's choice also while the stored place is not known, when the first task is
+            // only shown.
             select(selected.id)
           }}
           onExit={details.exit}
