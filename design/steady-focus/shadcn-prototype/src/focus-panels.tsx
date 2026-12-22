@@ -197,65 +197,12 @@ function FocusDay({ focus, tasks }: { focus: Focus; tasks: Task[] }) {
           {last.map(record => (
             <li key={record.id}>
               <span className="truncate">{tasks.find(task => task.id === record.owner?.id)?.title ?? record.title ?? "Без задачи"}</span>
-              <small>{toolName(record.tool)} · {record.day === todayKey ? "" : `${format(dateOf(record.day) ?? today, "d MMM", { locale: ru })}, `}{format(record.start, "HH:mm")}–{format(record.end, "HH:mm")}</small>
+              <small>{toolName(record.tool)} · {record.day === todayKey ? "" : `${format(dateOf(record.day) ?? today, "d MMM", { locale: ru })}, `}{format(record.start, "HH:mm")}–{format(record.end, "HH:mm")}{record.delivery === "pending" && <span className="delivery-note"> · Ожидает отправки</span>}</small>
               <strong className="tabular-nums">{duration(record.seconds)}</strong>
             </li>
           ))}
         </ol>
       </section>
     </div>
-  );
-}
-
-export function ReportPanel({ tasks, focus, project, onProject: setProject }: { tasks: Task[]; focus: Focus; project: string; onProject: (project: string) => void }) {
-  const [period, setPeriod] = useState("week");
-  const [tool, setTool] = useState("all");
-  const [view, setView] = useState("overview");
-
-  const first = period === "day" ? today : period === "month" ? startOfMonth(today) : startOfWeek(today, { weekStartsOn: 1 });
-  const last = period === "day" ? today : period === "month" ? endOfMonth(today) : addDays(first, 6);
-  const records = focus.records.filter(record =>
-    record.day >= keyOf(first) && record.day <= keyOf(last) &&
-    (tool === "all" || record.tool === tool) &&
-    (project === "all" || tasks.find(task => task.id === record.owner?.id)?.project === project));
-  const total = records.reduce((sum, record) => sum + record.seconds, 0);
-  const full = records.reduce((sum, record) => sum + record.pomodoros, 0);
-  const rows = Array.from(new Set(records.map(record => record.owner?.id ?? ""))).map(id => ({
-    id,
-    title: tasks.find(task => task.id === id)?.title ?? records.find(record => (record.owner?.id ?? "") === id)?.title ?? "Без задачи",
-    seconds: records.filter(record => (record.owner?.id ?? "") === id).reduce((sum, record) => sum + record.seconds, 0),
-  })).sort((a, b) => b.seconds - a.seconds);
-
-  return (
-    <section className="module-page report-page">
-      <div className="module-heading">
-        <div><p className="meta-line">{format(first, "d MMM", { locale: ru })}{period !== "day" && ` — ${format(last, "d MMM", { locale: ru })}`}</p><h1>Отчёт</h1></div>
-      </div>
-      <div className="report-filters">
-        <Tabs value={period} onValueChange={setPeriod}><TabsList><TabsTrigger value="day">День</TabsTrigger><TabsTrigger value="week">Неделя</TabsTrigger><TabsTrigger value="month">Месяц</TabsTrigger></TabsList></Tabs>
-        <Select value={project} onValueChange={setProject}><SelectTrigger size="sm" aria-label="Проект отчёта"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Все проекты</SelectItem>{projects.map(item => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={tool} onValueChange={setTool}><SelectTrigger size="sm" aria-label="Инструмент отчёта"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Все инструменты</SelectItem><SelectItem value="pomodoro">Помодоро</SelectItem><SelectItem value="stopwatch">Секундомер</SelectItem></SelectContent>
-        </Select>
-      </div>
-      <div className="report-card">
-        <div><BarChart3 className="size-4 text-primary" /> <h2>Активное время</h2></div>
-        <div className="report-stats"><strong>{duration(total)}</strong><span>Полные помодоро · {full}</span></div>
-        <Tabs value={view} onValueChange={setView}><TabsList><TabsTrigger value="overview">Сводка</TabsTrigger><TabsTrigger value="timeline">Хронология</TabsTrigger></TabsList></Tabs>
-        {records.length === 0 ? <p className="py-4 text-sm text-muted-foreground">За этот период записей нет.</p> : view === "overview" ?
-          <ul className="report-rows">{rows.map(row => <li key={row.id}>
-            <div className="flex justify-between gap-3"><span>{row.title}</span><strong>{duration(row.seconds)}</strong></div>
-            <div aria-hidden className="report-progress"><i style={{ width: `${total ? row.seconds / total * 100 : 0}%` }} /></div>
-          </li>)}</ul> :
-          <ul className="report-rows">{records.map(record => (
-            <li key={record.id}>
-              <div className="flex justify-between gap-3"><span>{tasks.find(task => task.id === record.owner?.id)?.title ?? record.title}</span><strong>{duration(record.seconds)}</strong></div>
-              <p className="text-xs text-muted-foreground">{format(dateOf(record.day) ?? today, "d MMM", { locale: ru })} · {format(record.start, "HH:mm:ss")} — {format(record.end, "HH:mm:ss")} · {toolName(record.tool)}</p>
-            </li>
-          ))}</ul>}
-      </div>
-    </section>
   );
 }

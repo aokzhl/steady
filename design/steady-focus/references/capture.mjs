@@ -568,6 +568,22 @@ for (const [id, size] of [
   macShots[id] = Object.assign(() => {}, { query: `?demo=${id === 'menubar-panel' ? 'menubar' : id}`, size })
 }
 
+// #185–#187, in a 1280×820 window: the week with the pending results, a subtask under its parent,
+// the timeline with rest, pauses and completions, and the four empty states side by side
+// (`?report-states`).
+Object.assign(macShots, {
+  'report-summary': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820] }),
+  'report-timeline': Object.assign(
+    async ({ page, click, settle }) => {
+      await click('Отчёт')
+      await page.getByRole('tab', { name: 'Хронология' }).click()
+      await settle()
+    },
+    { size: [1280, 820] },
+  ),
+  'report-empty': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820], query: '?report-states' }),
+})
+
 // The owner in the session shelf opens «Фокус»; the start notice may still cover it.
 async function openOwner({ page, settle }) {
   await page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: task }).dispatchEvent('click')

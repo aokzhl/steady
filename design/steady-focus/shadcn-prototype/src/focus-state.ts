@@ -13,6 +13,10 @@ export type FocusRecord = {
   end: number;
   seconds: number;
   pomodoros: number;
+  // Rest and pauses apart from the active time (#186), and whether Focus has the result yet (#185).
+  rest?: number;
+  paused?: number;
+  delivery?: "pending" | "rejected";
 };
 type Session = {
   id: string;
@@ -38,20 +42,23 @@ export function clockText(seconds: number) {
   return [Math.floor(display / 60), display % 60].map(value => String(value).padStart(2, "0")).join(":");
 }
 
-function sampleRecord(id: string, task: string, title: string, hour: number, minutes: number, tool: Tool = "pomodoro", day = 20): FocusRecord {
+function sampleRecord(id: string, task: string, title: string, hour: number, minutes: number, tool: Tool = "pomodoro", day = 20,
+  extra: Partial<FocusRecord> & { child?: string } = {}): FocusRecord {
+  const { child, ...rest } = extra;
   const start = new Date(2026, 10, day, hour).getTime();
   const date = `2026-11-${day}`;
-  return { id, owner: { id: task, date: task === "landing" || task === "interviews" ? todayKey : date }, title, tool, day: date, start,
-    end: start + minutes * 60000, seconds: minutes * 60, pomodoros: tool === "pomodoro" ? Math.floor(minutes / 25) : 0 };
+  const pause = (rest.rest ?? 0) + (rest.paused ?? 0);
+  return { id, owner: { id: task, date: task === "landing" || task === "interviews" ? todayKey : date, ...(child ? { child } : {}) }, title, tool, day: date, start,
+    end: start + (minutes * 60 + pause) * 1000, seconds: minutes * 60, pomodoros: tool === "pomodoro" ? Math.floor(minutes / 25) : 0, ...rest };
 }
 
 // Today's sessions and earlier ones of the week, so that the project line of #188 and the report have
 // a week to show.
 const initialRecords = [
-  sampleRecord("demo-session-2", "interviews", "Собрать выводы из интервью", 11, 15, "stopwatch"),
+  sampleRecord("demo-session-2", "interviews", "Собрать выводы из интервью", 11, 15, "stopwatch", 20, { delivery: "pending" }),
   sampleRecord("demo-session-1", "landing", "Подготовить первый экран лендинга", 9, 25),
-  sampleRecord("demo-session-4", "hand-off", "Отправить прототип команде", 14, 50, "stopwatch", 18),
-  sampleRecord("demo-session-3", "research", "Разобрать ответы анкеты", 10, 50, "pomodoro", 17),
+  sampleRecord("demo-session-4", "hand-off", "Отправить прототип команде", 14, 50, "stopwatch", 18, { paused: 240 }),
+  sampleRecord("demo-session-3", "landing", "Собрать черновик", 10, 50, "pomodoro", 17, { child: "draft", rest: 300, paused: 120, delivery: "pending" }),
 ];
 
 function settle(session: Session, now: number): Session {

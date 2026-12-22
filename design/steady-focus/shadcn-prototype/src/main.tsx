@@ -9,7 +9,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import { DesignSystem } from "./design-system";
 import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
-import { FocusPanel, FocusShelf, ReportPanel } from "./focus-panels";
+import { FocusPanel, FocusShelf } from "./focus-panels";
+import { ReportPanel } from "./report-panel";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
@@ -433,7 +434,7 @@ function App() {
       toggleDone={() => markDone(activeRef, !doneAt(activeTask, activeRef.date))}
       start={tool => startTool(activeRef, tool)}
       configure={() => configurePomodoro(activeRef)}
-      records={focus.records.filter(record => record.owner?.id === activeTask.id)}
+      records={focus.records.filter(record => record.owner?.id === activeTask.id && !record.owner.child)}
       createLabel={catalog.createLabel}
       generalPlan={focus.plan}
       openChild={child => openTask({ id: activeTask.id, date: selected?.date ?? "", child })}

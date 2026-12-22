@@ -424,6 +424,29 @@
 .tools-plan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-top: 8px; color: var(--muted-foreground); font-size: 12px; }
 .tools-plan [data-slot="button"] { color: var(--primary); }
 
+/* The report (#185–#187). */
+.report-range { display: flex; align-items: center; gap: 4px; margin-left: -6px; }
+.report-range .meta-line { min-width: 112px; justify-content: center; }
+.report-range [data-slot="button"][data-variant="secondary"] { margin-left: 6px; }
+.report-pending { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--muted-foreground); font-size: 12px; }
+.report-pending svg { width: 15px; height: 15px; }
+.report-pending [data-slot="button"] { color: var(--primary); }
+.report-views { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.report-detail { color: var(--muted-foreground); font-size: 11px; }
+.report-child { display: grid; gap: 2px; margin: 4px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--border); font-size: 12px; }
+.report-check { color: var(--muted-foreground); }
+.report-check svg { width: 14px; height: 14px; color: var(--primary); }
+.report-check span { color: var(--foreground); }
+.report-empty { display: flex; align-items: center; gap: 12px; padding: 18px 4px 8px; color: var(--muted-foreground); font-size: 12px; }
+.report-empty > svg { width: 22px; height: 22px; flex: none; }
+.report-empty > div { flex: 1; display: grid; gap: 2px; }
+.report-empty strong { color: var(--foreground); font-size: 14px; font-weight: 620; }
+.report-empty.is-error > svg, .report-empty.is-error strong { color: var(--destructive); }
+.report-states { display: grid; gap: 10px; max-width: 850px; }
+.report-states .report-card { padding-block: 10px 16px; }
+.report-labels[data-variant="outline"] { color: var(--muted-foreground); }
+.delivery-note { color: var(--muted-foreground); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

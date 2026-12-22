@@ -1216,7 +1216,7 @@ export function TaskDetails({
                   className="flex items-center justify-between gap-2 py-1 text-xs text-muted-foreground"
                   key={record.id}
                 >
-                  <span>{toolName(record.tool)}</span>
+                  <span>{toolName(record.tool)}{record.delivery === "pending" && <span className="delivery-note"> · Ожидает отправки</span>}</span>
                   <span>{Math.round(record.seconds / 60)} мин</span>
                 </div>
               ))}
