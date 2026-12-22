@@ -76,3 +76,10 @@ describe.each(['guest', accountA])('undoing the creation of a task of %s', (owne
     await expect(tasks.undoCreation(randomUUID())).rejects.toThrow('Пространство задач закрыто.')
   })
 })
+
+test('the guest has no task that the server refused', async () => {
+  const tasks = open('guest')
+  const added = await tasks.createTask({ title: 'Купить хлеб', day: today })
+  await expect(tasks.discardRefused(added.taskId)).rejects.toThrow('Сервер не отклонял')
+  expect(await titles(tasks, 'today')).toEqual(['Купить хлеб'])
+})

@@ -19,7 +19,7 @@ import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { isCreateShortcut } from '../model/create-shortcut'
-import { AppNotice } from './app-notice'
+import { AppNotice, NoticeStatus } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
@@ -276,6 +276,7 @@ function OpenList({ space }: { space: Space }) {
   )
   return (
     <>
+      <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
         <ListHeading addTask={{ ref: addButton, open: openForm }} />
         <div className="desk-content">
@@ -352,6 +353,13 @@ function OpenList({ space }: { space: Space }) {
             })
           }
           removeFailed={space.remove.failed === selected.id}
+          discard={async () => {
+            if (!(await space.discard.run(selected))) return false
+            details.close()
+            focusList()
+            return true
+          }}
+          discardFailed={space.discard.failed === selected.id}
           restore={() => void space.restore.run(selected)}
           restoreFailed={space.restore.failed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}

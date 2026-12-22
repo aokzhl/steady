@@ -114,6 +114,12 @@ export type TaskSpace = {
    */
   undoCreation(task: string): Promise<void>
   /**
+   * Removes a task (`taskId`) whose creation Focus refused, which only this device has: nothing of
+   * it stays, not in «Удалённые» either, and nothing is sent. `awaitsChoice(deliveries.deleted)`
+   * tells such a task; any other one is refused.
+   */
+  discardRefused(task: string): Promise<void>
+  /**
    * Moves a task (`taskId`) to «Удалённые» with the moment of the deletion: every other list, the
    * counts and `watchDay` leave it out, and its other fields cannot be changed. Its rows stay with
    * the title it had, for its focus history. An account sends the change to Focus with the
@@ -255,6 +261,7 @@ function assertPlannedTime(minutes: number | null) {
     throw new Error('Время задачи должно быть от 00:00 до 23:59.')
 }
 
+export const notRefused = 'Сервер не отклонял создание этой задачи.'
 const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
@@ -292,7 +299,7 @@ export function openTaskSpace<Row extends ListedRow>({
     if (closed) throw new Error('Пространство задач закрыто.')
   }
 
-  const space: Omit<TaskSpace, 'unsentChanges' | 'close'> = {
+  const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
     async createTask({ title, day }) {
       assertOpen()
       const name = validTitle(title)

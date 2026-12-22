@@ -170,6 +170,9 @@ export function createTaskSpaces({
     undoCreation(owner: TaskOwner, task: string) {
       return open(owner).undoCreation(task)
     },
+    discardRefused(owner: TaskOwner, task: string) {
+      return open(owner).discardRefused(task)
+    },
     deleteTask(owner: TaskOwner, task: string) {
       return open(owner).deleteTask(task)
     },
