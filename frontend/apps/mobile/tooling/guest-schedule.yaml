@@ -59,6 +59,7 @@ appId: app.steady.mobile
     point: '95%,50%'
 - waitForAnimationToEnd
 - eraseText
+- waitForAnimationToEnd
 - inputText: '31.02.2027'
 - pressKey: Enter
 - assertVisible: 'Не удалось разобрать дату. Пример: 24.12.2026'
@@ -67,6 +68,7 @@ appId: app.steady.mobile
     point: '95%,50%'
 - waitForAnimationToEnd
 - eraseText
+- waitForAnimationToEnd
 - inputText: '24.12.2027'
 - pressKey: Enter
 - assertVisible: декабрь 2027

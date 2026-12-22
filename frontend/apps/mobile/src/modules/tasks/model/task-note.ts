@@ -1,0 +1,101 @@
+import type { TaskDetails } from '@steady/task-sync'
+import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { AppState } from 'react-native'
+import { tasksFor } from '../service/task-spaces'
+
+/**
+ * The notes that could not be written before their details went, as when the space of the account
+ * closed: the next details of the task go on with them.
+ */
+const unsaved = new Map<string, NoteKeeper>()
+
+/** A note that the user edits, whoever keeps it. */
+export type EditedNote = {
+  /** The text with the last change of the user. */
+  note: string
+  change: (note: string) => void
+  /** Writes the last change now; false if it could not. */
+  save: () => Promise<boolean>
+  /** Hears of a note that replaced the shown one from outside, as from another device. */
+  onReplaced?: (listener: (note: string) => void) => () => void
+}
+
+/** `keeper` that tells its listeners of a note put in the place of the one the user sees. */
+function toldKeeper(keeper: NoteKeeper) {
+  const listeners = new Set<(note: string) => void>()
+  function follow(expected: string, act: () => void) {
+    act()
+    const { note } = keeper.state()
+    if (note !== expected) for (const listener of listeners) listener(note)
+  }
+  return {
+    ...keeper,
+    receive: (note: string | null, revision: number) =>
+      follow(keeper.state().note, () => keeper.receive(note, revision)),
+    // Typing back what is saved lets a note that waited in.
+    change: (note: string) => follow(note, () => keeper.change(note)),
+    onReplaced(listener: (note: string) => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+/**
+ * The note of a task of `owner`, which saves itself while the user types: `details` gives the live
+ * one, null until it is read. The app leaving the foreground and the details closing save at once.
+ */
+export function useTaskNote(owner: string, taskId: string, details: TaskDetails | null) {
+  const key = owner + '/' + taskId
+  const [keeper] = useState(() =>
+    toldKeeper(
+      unsaved.get(key) ??
+        createNoteKeeper({
+          write: async (note, basedOn) => tasksFor(owner).setNote(taskId, note, basedOn),
+        }),
+    ),
+  )
+  const state = useSyncExternalStore(keeper.subscribe, keeper.state)
+  /** Whether the user typed here: an emptied note then tells that it is saved. */
+  const [changed, setChanged] = useState(false)
+  const note = details?.note ?? null
+  const revision = details?.revisions.note
+  useEffect(() => {
+    if (revision !== undefined) keeper.receive(note, revision)
+  }, [keeper, note, revision])
+  useEffect(() => {
+    const app = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') void keeper.save()
+    })
+    return () => app.remove()
+  }, [keeper])
+  useEffect(
+    () => () => {
+      unsaved.set(key, keeper)
+      void keeper.save().then((saved) => {
+        if (saved && unsaved.get(key) === keeper) unsaved.delete(key)
+      })
+    },
+    [key, keeper],
+  )
+
+  return {
+    ...state,
+    /** Whether there is anything to tell about the saving. */
+    told: changed || state.note !== '' || state.status === 'failed',
+    /** What to correct at the moment of the call. */
+    problemNow: () => keeper.state().problem,
+    isSavedNow: () => keeper.state().status === 'saved',
+    change(next: string) {
+      setChanged(true)
+      keeper.change(next)
+    },
+    save: keeper.save,
+    onReplaced: keeper.onReplaced,
+    /** Gives up what is not saved. */
+    discard: keeper.discard,
+  }
+}

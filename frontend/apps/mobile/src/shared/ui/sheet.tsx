@@ -30,6 +30,7 @@ export function Sheet({
   action,
   scroller,
   footer,
+  keyboardBar,
   notice,
   testID,
   onShow,
@@ -46,6 +47,8 @@ export function Sheet({
   scroller?: RefObject<ScrollViewInstance | null>
   /** A row of actions fixed under the content. */
   footer?: ReactNode
+  /** A row that stands on the keyboard in place of the footer while something is typed. */
+  keyboardBar?: ReactNode
   /** The notice of the screen, which the sheet shows over its actions while it is open. */
   notice?: ReturnType<typeof useNotice>
   testID?: string
@@ -93,7 +96,7 @@ export function Sheet({
             flex: fill ? 1 : 0,
             maxHeight: fill ? undefined : '92%',
             marginTop: insets.top + (fill ? spacing['space-3'] : spacing['space-6']),
-            paddingBottom: insets.bottom,
+            paddingBottom: keyboardBar ? 0 : insets.bottom,
             borderTopLeftRadius: dimensions['dialog-radius'],
             borderTopRightRadius: dimensions['dialog-radius'],
             borderWidth: 1,
@@ -158,7 +161,7 @@ export function Sheet({
               </View>
             )}
           </View>
-          {footer ? (
+          {keyboardBar || footer ? (
             <View
               style={{
                 flexDirection: 'row',
@@ -166,12 +169,12 @@ export function Sheet({
                 alignItems: 'center',
                 gap: spacing['space-2'],
                 paddingHorizontal: spacing['space-4'],
-                paddingVertical: spacing['space-2'],
+                paddingVertical: spacing[keyboardBar ? 'space-1' : 'space-2'],
                 borderTopWidth: 1,
                 borderTopColor: colors.border,
               }}
             >
-              {footer}
+              {keyboardBar || footer}
             </View>
           ) : null}
         </View>

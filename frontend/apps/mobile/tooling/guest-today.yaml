@@ -20,6 +20,7 @@ appId: app.steady.mobile
     id: new-task
 - assertVisible: Новая задача
 - assertVisible: Входящие · Сегодня
+- waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn:
     id: create-task

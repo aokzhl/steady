@@ -23,7 +23,9 @@ import { returnKey } from '@/shared/ui/text-field'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
+import { useTaskNote } from '../model/task-note'
 import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
+import { NoteBar, NoteField, useNoteEditor } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
@@ -41,8 +43,8 @@ type DetailsProps = {
 }
 
 /**
- * The details of the occurrence `id`: its title, schedule, priority, «Фокус ▾», the mark
- * and the deletion. They close with a task that left the list, unless its typed title is not kept
+ * The details of the occurrence `id`: its title, schedule, priority, note, «Фокус ▾», the mark
+ * and the deletion. They close with a task that left the list, unless what is typed is not kept
  * yet or it was moved to another day here. A deleted task can only be read and restored; restored
  * here, it stays open.
  */
@@ -135,9 +137,9 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, schedule, completed, deleted } = deliveries
+  const { title, priority, note, schedule, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, schedule, completed, deleted].map((delivery) => [
+    [title, priority, note, schedule, completed, deleted].map((delivery) => [
       deliveryNote(delivery),
       delivery,
     ]),
@@ -187,28 +189,38 @@ function OpenDetails({
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
   const edit = useTitleEdit(task.title, details?.revisions.title, rename)
-  // Focus refused the task itself, so its title and priority stay and only this device has it.
+  const note = useTaskNote(space.owner, task.taskId, details)
+  const editor = useNoteEditor(note)
+  // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
   useEffect(() => {
-    if (!listed && !edit.unsaved && !kept && !scheduling) onClose()
+    const unsaved = edit.unsaved || editor.editing || note.status !== 'saved'
+    if (!listed && !unsaved && !kept && !scheduling) onClose()
+  })
+  const { leave } = editor
+  useEffect(() => {
+    // Another device deleted the task: its note can only be read.
+    if (deleted) void leave()
   })
 
-  /** Another control of the details is used, so the user is done with the title. */
-  function leaveTitle() {
+  /** Another control of the details is used, so the user is done with the title and the note. */
+  function leaveFields() {
     void edit.save()
+    void leave()
     Keyboard.dismiss()
   }
 
   /**
-   * Deletes the task once its typed title is kept; one that cannot be, or was typed on meanwhile,
-   * is left to the user.
+   * Deletes the task once its typed title and note are kept; one that cannot be, or was typed on
+   * meanwhile, is left to the user.
    */
   async function moveToDeleted() {
+    await leave()
     if ((await edit.save()) !== null) return field.current?.focus()
-    if (!edit.isUnsavedNow()) remove.mutate()
+    if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate()
   }
 
   /** A task only this device has cannot be brought back, so the user is asked first. */
@@ -225,30 +237,50 @@ function OpenDetails({
   }
 
   /**
-   * Closes the details once the typed title is kept or given up. They stay open for what the user
-   * typed while the title was being written.
+   * Closes the details once the typed title and note are kept or given up. They stay open for what
+   * the user typed while these were being written.
    */
   async function close() {
+    await leave()
     const problem = await edit.save()
-    if (problem === null) {
-      if (!edit.isUnsavedNow()) onClose()
-      return
-    }
-    const invalid = problem !== titleWriteFailed
+    if (problem !== null)
+      return askToGiveUp(
+        'Название не сохранено',
+        problem,
+        edit.discard,
+        // The same invalid title would fail again: the user corrects it first.
+        problem === titleWriteFailed ? null : () => field.current?.focus(),
+      )
+    if (!(await note.save()))
+      return askToGiveUp(
+        'Заметка не сохранена',
+        note.problemNow() ?? 'Не удалось сохранить заметку. Повторите попытку.',
+        note.discard,
+        note.problemNow() === null ? null : () => editor.begin(),
+      )
+    if (!edit.isUnsavedNow() && note.isSavedNow()) onClose()
+  }
+
+  /** Asks about what could not be kept: to give it up and close, or to try again or `correct` it. */
+  function askToGiveUp(
+    title: string,
+    problem: string,
+    discard: () => void,
+    correct: (() => void) | null,
+  ) {
     SystemDialog.alert(
-      'Название не сохранено',
+      title,
       problem,
       [
         {
           text: 'Отменить правку',
           style: 'destructive',
           onPress() {
-            edit.discard()
-            onClose()
+            discard()
+            void close()
           },
         },
-        // The same invalid title would fail again: the user corrects it first.
-        { text: 'Повторить', onPress: () => (invalid ? field.current?.focus() : void close()) },
+        { text: 'Повторить', onPress: () => (correct ? correct() : void close()) },
       ],
       { cancelable: true },
     )
@@ -262,6 +294,7 @@ function OpenDetails({
       fit={deleted}
       notice={space.notice}
       testID="task-details"
+      keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
         deleted ? (
           <Action
@@ -271,7 +304,8 @@ function OpenDetails({
             disabled={restore.isPending}
             onPress={() => {
               setKept(true)
-              restore.mutate(task.taskId)
+              // A note typed before another device deleted the task is kept with it.
+              restore.mutate(task.taskId, { onSuccess: () => void note.save() })
             }}
           />
         ) : (
@@ -284,7 +318,7 @@ function OpenDetails({
               // Until the user can choose between the local and Focus's mark, it stays.
               disabled={awaitsChoice(deliveries?.completed ?? task.delivery)}
               onPress={() => {
-                leaveTitle()
+                leaveFields()
                 complete.mutate({ id: task.id, completed: !task.completed })
               }}
             />
@@ -309,17 +343,31 @@ function OpenDetails({
           <ScheduleChip
             label={scheduleChipLabel(minutes, { day, today })}
             onPress={() => {
-              leaveTitle()
+              leaveFields()
               setScheduling(true)
             }}
           />
           <PriorityPicker
             priority={task.priority ?? null}
             disabled={refused}
-            onOpen={leaveTitle}
+            onOpen={leaveFields}
             onChange={(value) => priority.mutate(value)}
           />
         </View>
+      )}
+      {details && (!deleted || note.note !== '') && (
+        <NoteField
+          editor={editor}
+          text={note.note}
+          status={note.told && !(deleted && note.status === 'saved') ? note.status : null}
+          problem={
+            deleted && note.status === 'failed'
+              ? 'Задача удалена на другом устройстве.'
+              : note.problem
+          }
+          readOnly={deleted || refused}
+          onRetry={deleted || note.problem !== null ? null : () => void note.save()}
+        />
       )}
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}

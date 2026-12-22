@@ -39,6 +39,10 @@ export const device = {
   scheduleRevision: 1,
   /** The schedules written, each with the revision it was based on. */
   schedules: [] as (TaskSchedule & { basedOn: number | undefined })[],
+  /** The revision of every note in Focus, as the phone knows it. */
+  noteRevision: 1,
+  /** The notes written, each with the revision it was based on. */
+  notes: [] as { note: string | null; basedOn: number | undefined }[],
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -57,6 +61,8 @@ export const device = {
     device.renames = []
     device.scheduleRevision = 1
     device.schedules = []
+    device.noteRevision = 1
+    device.notes = []
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -136,7 +142,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
-    setNote: (taskId, note) => updateTask(taskId, { note: normalNote(note) }),
+    async setNote(taskId, note, basedOn) {
+      await updateTask(taskId, { note: normalNote(note) })
+      device.notes.push({ note, basedOn })
+    },
     async setSchedule(id, { day, plannedTime }, basedOn) {
       if (day === null && plannedTime !== null) throw new Error('Время без дня.')
       await update(id, { scheduledOn: day, plannedTime })
@@ -175,7 +184,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 revisions: {
                   title: device.titleRevision,
                   schedule: device.scheduleRevision,
-                  note: 1,
+                  note: device.noteRevision,
                 },
               }
             : null,
