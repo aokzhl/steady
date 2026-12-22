@@ -33,9 +33,13 @@ execFileSync('npx', ['vite', 'build', '--outDir', build, '--emptyOutDir', '--log
 const macFile = join(build, 'index.html')
 
 const browser = await chromium.launch()
-async function capture({ file, query = '', size: [width, height], theme, scale, out, steps }) {
+async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, steps }) {
   mkdirSync(dirname(out), { recursive: true })
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
+  // Sessions of the time tools run on the Playwright clock, so that their times are the same in
+  // every capture: `freeze` stops it, and then only `settle` and `tick` move it.
+  if (clock) await page.clock.install({ time: new Date(2026, 10, 20, 12, 0, 0) })
+  let frozen = false
   await page.goto('file://' + file + query)
   await page.waitForTimeout(800)
   // The prototypes start dark; the phone settings and the Mac sources switch this attribute.
@@ -46,7 +50,9 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
     }, theme)
   await applyTheme()
   const button = (name) => page.getByRole('button', { name }).filter({ visible: true }).first()
-  const settle = () => page.waitForTimeout(450)
+  // On the frozen clock the closing animations end in real time and only then queue their timers.
+  const settle = async () =>
+    frozen ? (await page.waitForTimeout(250), await page.clock.runFor(450), await page.waitForTimeout(80)) : page.waitForTimeout(450)
   const reload = async () => (await page.reload(), await page.waitForTimeout(800), applyTheme())
   await steps({
     page,
@@ -57,7 +63,17 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
       await page.getByRole('complementary', { name: 'Списки и проекты' }).getByRole('button', { name }).click(),
       settle()
     ),
+    // A control in the filter row of the workspace (#160).
+    filter: async (name) => (
+      await page.getByRole('toolbar', { name: 'Фильтры списка' }).getByRole('button', { name }).first().click(),
+      settle()
+    ),
     escape: async () => (await page.keyboard.press('Escape'), settle()),
+    freeze: async () => {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+      frozen = true
+    },
+    tick: async (ms) => (await page.clock.runFor(ms), await page.waitForTimeout(120)),
     // The Mac prototype keeps tasks, the list and the selection in localStorage; each MVP shot
     // starts from the demo data.
     resetStorage: async () => {
@@ -151,6 +167,568 @@ const macShots = {
     await click('Удалить задачу')
     await page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
   },
+  // #151
+  'priority-menu': async ({ side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await click(/^Приоритет:/)
+  },
+  // Below 1080 px the details open as a panel with «← Назад».
+  'narrow-details': Object.assign(
+    async ({ side, click }) => {
+      await side(/^Сегодня/)
+      await click(new RegExp('^' + task))
+    },
+    { size: [900, 820] },
+  ),
+  // #152, #154: a draft with a title and a note whose word is highlighted, so that «Удалить
+  // черновик» is active and the note shows its formatting.
+  'create-form': async ({ page, side, click, settle }) => {
+    await side(/^Сегодня/)
+    await click('Новая задача')
+    await page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+    const note = page.getByRole('textbox', { name: 'Заметка новой задачи' })
+    await note.click()
+    await page.keyboard.type('Уточнить лимит по карте до пятницы')
+    await selectText(page, note, 'лимит по карте')
+    await page.keyboard.press('Meta+Shift+KeyH')
+    await page.keyboard.press('End')
+    await page.waitForTimeout(800)
+    await page.getByLabel('Название', { exact: true }).focus()
+    await settle()
+  },
+  'narrow-create': Object.assign(
+    async ({ side, click }) => {
+      await side(/^Сегодня/)
+      await click('Новая задача')
+    },
+    { size: [900, 820] },
+  ),
+  // #153: the notice stays for 5.5 s.
+  'quick-add-undo': async ({ page, side }) => {
+    await side(/^Сегодня/)
+    await page.getByLabel('Быстро добавить задачу').fill('Позвонить в банк')
+    await page.keyboard.press('Enter')
+    await page.getByRole('status').waitFor()
+  },
+  // #154: the menu under the selected text, with the shortcut of «Выделение» under the pointer.
+  'details-note': Object.assign(
+    async ({ page, side, click }) => {
+      await side(/^Сегодня/)
+      await click(new RegExp('^' + task))
+      const note = page.getByRole('textbox', { name: 'Заметка', exact: true })
+      await note.click()
+      await selectText(page, note, 'Бриф')
+      await page.getByRole('toolbar', { name: 'Форматирование' }).getByRole('button', { name: 'Выделение' }).hover()
+      await page.waitForTimeout(700)
+    },
+    { keepPointer: true },
+  ),
+  // #155
+  'delete-notice': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await click('Удалить задачу')
+    await page.getByRole('status').waitFor()
+  },
+  'trash-list-details': async ({ side, click }) => {
+    await side(/^Удалённые/)
+    await click(/^Перенести старую папку/)
+  },
+  'trash-empty': async ({ side, click }) => {
+    await side(/^Удалённые/)
+    await click('Восстановить: Перенести старую папку')
+  },
+  // #156
+  'schedule-time': (actions) => scheduleTime(actions),
+  'schedule-narrow': Object.assign((actions) => scheduleTime(actions), { size: [900, 820] }),
+  // #157, with the week line and «Открыть в отчёте» of #188
+  'project-list': ({ side }) => side(/^Студия/),
+  'all-tasks-grouped': ({ side }) => side(/^Все задачи/),
+  'project-picker': async ({ page, side, click, settle }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+    await page.getByRole('combobox', { name: 'Проект' }).click()
+    await settle()
+  },
+  // Below 780 px the sidebar gives way to the «Списки и проекты» menu.
+  'scope-menu-narrow': Object.assign(({ click }) => click('Списки и проекты'), { size: [700, 900] }),
+  'new-project': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Новый проект')
+    await page.keyboard.type('Ремонт')
+  },
+  // #158: the colour palette of the menu is open from the keyboard; the pointer stays on «⋯», so
+  // that leaving the menu does not close the palette.
+  'project-menu': Object.assign(
+    async ({ page, side, click, settle }) => {
+      await side(/^Все задачи/)
+      await click('Меню проекта Студия')
+      await page.getByRole('menuitem', { name: 'Цвет' }).focus()
+      await page.keyboard.press('ArrowRight')
+      await settle()
+    },
+    { keepPointer: true },
+  ),
+  'project-rename': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню проекта Студия')
+    await page.getByRole('menuitem', { name: 'Переименовать' }).click()
+    await page.keyboard.type('Студия дизайна')
+  },
+  // «Обучение» goes to the archive and opens from the expanded «Архив проектов» read-only.
+  'project-archived': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню проекта Обучение')
+    await page.getByRole('menuitem', { name: 'В архив' }).click()
+    await click(/^Архив проектов/)
+    await side(/^Обучение/)
+  },
+  // #159
+  'label-list': ({ side }) => side(/^дизайн/),
+  'details-labels': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+  },
+  'label-picker': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+    await click(/^Метка$/)
+    await page.keyboard.type('важн')
+  },
+  // «чтение» is deleted, its notice is still up while the menu of «важное» is open.
+  'label-menu': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню метки чтение')
+    await page.getByRole('menuitem', { name: 'Удалить' }).click()
+    await page.getByRole('status').waitFor()
+    await click('Меню метки важное')
+  },
+  // #160
+  'filters-project-period': async ({ side, filter }) => {
+    await side(/^Студия/)
+    await filter('Завтра')
+    await filter(/^Ещё/)
+  },
+  'filters-labels-all': async ({ page, side, filter, escape }) => {
+    await side(/^дизайн/)
+    await filter(/^#дизайн/)
+    await page.getByRole('menuitemcheckbox', { name: '#важное' }).click()
+    await escape()
+    await page.getByRole('radio', { name: 'Все' }).click()
+  },
+  'filters-no-matches': async ({ page, side, filter, escape }) => {
+    await side(/^Студия/)
+    await filter('Завтра')
+    await filter(/^Метки/)
+    await page.getByRole('menuitemcheckbox', { name: '#чтение' }).click()
+    await escape()
+  },
+  // #161
+  'details-subtasks': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+  },
+  'new-task-subtasks': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Новая задача')
+    await page.getByLabel('Название', { exact: true }).fill('Подготовить презентацию')
+    const child = page.getByLabel('Новая подзадача')
+    for (const title of ['Шаг 1', 'Шаг 2']) {
+      await child.fill(title)
+      await child.press('Enter')
+    }
+  },
+  // «Студия · #дизайн»: «лендинг» expanded by its arrow, «Отправить прототип команде» as a muted
+  // context of its matching child, and the checked «Ответить на письмо команды» with an open child
+  // (Q5 (#136) (а)). The two children come into the demo data for this reference.
+  'row-children-expanded': async ({ page, reload, side, filter, click }) => {
+    await patchTasks(page, reload, {
+      'hand-off': { subtasks: [{ id: 'links', title: 'Собрать ссылки на макеты', done: false, tags: ['дизайн'] }] },
+      email: { tags: ['дизайн'], subtasks: [{ id: 'screens', title: 'Приложить скриншоты экранов', done: false }] },
+    })
+    await side(/^Студия/)
+    await filter(/^Метки/)
+    await page.getByRole('menuitemcheckbox', { name: '#дизайн' }).click()
+    await page.keyboard.press('Escape')
+    await click('Подзадачи: ' + task)
+  },
+  'child-details': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click('Подзадачи: ' + task)
+    await click(task + ' › Собрать черновик')
+  },
+  // #162: «лендинг» is also in the note of the child «Собрать черновик».
+  search: async ({ page, side }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('лендинг')
+  },
+  'search-all': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('лендинг')
+    await click('Искать во всех задачах')
+  },
+  'search-empty': async ({ page, side }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('zzz')
+  },
+}
+
+Object.assign(macShots, {
+  // #164
+  'today-recurring': (actions) => walk(actions),
+  // The kinds of the MVP in the open list of «Повторение».
+  'schedule-repeat': async (actions) => {
+    await repeatPanel(actions)
+    await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+    await actions.settle()
+  },
+  'schedule-repeat-days': async (actions) => {
+    await repeatPanel(actions)
+    await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+    await actions.page.getByRole('option', { name: 'По дням недели' }).click()
+    await actions.settle()
+  },
+  'schedule-repeat-narrow': Object.assign((actions) => repeatPanel(actions), { size: [900, 900] }),
+  // #165–#167: the series occurrence of 20.11, without «Убрать дату».
+  'schedule-occurrence': async (actions) => {
+    await walk(actions)
+    await actions.click(/^Расписание/)
+  },
+  // #167: «Позвонить родителям» is skipped for this week. Taller than 1440×900, so that the skipped
+  // row at the end of «Личное» is in the reference.
+  'today-weekly': Object.assign(
+    async ({ page, reload, side, click }) => {
+      await patchTasks(page, reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await side(/^Сегодня/)
+      await click(/^Подвести итоги недели/)
+    },
+    { size: [1440, 1040] },
+  ),
+  'details-skip': Object.assign(
+    async ({ page, reload, side, click }) => {
+      await patchTasks(page, reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await side(/^Сегодня/)
+      await click(/^Подвести итоги недели/)
+      await click('Инструменты времени: Подвести итоги недели')
+    },
+    { size: [1440, 1040] },
+  ),
+  // #168
+  'calendar-month': ({ click }) => click('Календарь'),
+  'calendar-day': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: /^Ещё \d/ }).click()
+    await settle()
+  },
+  'calendar-details': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: task }).click()
+    await settle()
+  },
+  'calendar-create': async ({ click }) => {
+    await click('Календарь')
+    await click('Добавить задачу на 20 нояб.')
+  },
+  'calendar-month-narrow': Object.assign(({ click }) => click('Календарь'), { size: [900, 900] }),
+  // #169
+  'calendar-undated': ({ click }) => click('Календарь'),
+  // «лендинг» is dragged from 20.11 to 25.11; the moved preview is outlined under the notice.
+  'calendar-drag': async ({ page, click, settle }) => {
+    await click('Календарь')
+    await page.locator('.month-day.is-today').getByRole('button', { name: task }).dragTo(page.getByRole('button', { name: 'Задачи на 25 нояб.' }))
+    await page.getByRole('status').waitFor()
+    await settle()
+  },
+})
+
+// Time tools: every shot with a session runs on the Playwright clock (`clock: true`).
+const timed = (steps, extra = {}) => Object.assign(steps, { clock: true }, extra)
+Object.assign(macShots, {
+  // #171
+  'session-shelf-stopwatch': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+  }),
+  'session-shelf-paused': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await actions.click('Пауза')
+  }),
+  'details-focus-history': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await scrollTo(page, '.inspector .detail-section:has(> h3:text-is("История фокуса"))')
+  },
+  // The ▶ menu of another task while the stopwatch of «лендинг» runs.
+  'focus-busy': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await actions.click('Инструменты времени: Собрать выводы из интервью')
+  }),
+  // #172
+  'focus-page-stopwatch-idle': async ({ page, click, settle }) => {
+    await click('Фокус')
+    await page.getByRole('tab', { name: 'Секундомер' }).click()
+    await settle()
+  },
+  // Two full pomodoros of the cycle, so that «Сбросить цикл: 2 из 4» is active (#173).
+  'focus-page-idle': async ({ page, reload, click }) => {
+    await seed(page, reload, { 'focus-cycle': 2 })
+    await click('Фокус')
+  },
+  // «Итог дня» and «Последние записи» under the card; taller, so that both fit.
+  'focus-day': Object.assign(
+    async ({ click }) => {
+      await click('Фокус')
+    },
+    { size: [1440, 1100] },
+  ),
+  // #173
+  'session-shelf-pomodoro': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+  }),
+  'focus-page-pomodoro-running': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await openOwner(actions)
+  }),
+  'focus-page-break': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await openOwner(actions)
+    await actions.click('Отдых')
+    await actions.tick(2000)
+  }),
+  // The work interval ends naturally and the session waits for «Начать отдых».
+  'focus-page-waiting': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await openOwner(actions)
+    await actions.page.clock.fastForward('25:01')
+    await actions.settle()
+  }),
+  // #174
+  'focus-adjust': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await actions.page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: 'Изменить оставшееся время' }).click()
+    await actions.settle()
+    await actions.page.getByRole('dialog').waitFor()
+  }),
+  // #175: the write of the running stopwatch fails; the shelf and «Фокус» show it with «Повторить».
+  'focus-save-error': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(4000)
+    await actions.page.evaluate((prefix) => localStorage.setItem(prefix + 'focus-save-fails', 'true'), storagePrefix)
+    await actions.tick(1500)
+    await openOwner(actions)
+  }),
+  // #176
+  'pomodoro-settings': async ({ page, reload, click }) => {
+    await seed(page, reload, { 'focus-cycle': 2 })
+    await click('Фокус')
+    await click('Параметры')
+  },
+  'pomodoro-settings-single': async ({ page, click, settle }) => {
+    await click('Фокус')
+    await click('Параметры')
+    await page.getByLabel('Интервалов', { exact: true }).fill('1')
+    await settle()
+  },
+  'pomodoro-launch': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click('Инструменты времени: ' + task)
+    await page.getByRole('menuitem', { name: 'Настроить помодоро…' }).click()
+    await page.waitForTimeout(450)
+  },
+  // #177: «Собрать черновик» follows its parent, which keeps its own settings.
+  'details-tools-child': async ({ page, reload, side, click }) => {
+    await patchTasks(page, reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await side(/^Все задачи/)
+    await click('Подзадачи: ' + task)
+    await click(task + ' › Собрать черновик')
+    await scrollTo(page, '.inspector .tools-section')
+  },
+  // #177: «лендинг» keeps its own pomodoro settings.
+  'details-tools': async ({ page, reload, side, click }) => {
+    await patchTasks(page, reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await scrollTo(page, '.inspector .tools-section')
+  },
+})
+
+// #179–#181: the menu bar and notch demo of the prototype, `?demo=<state>`, on a smaller screen than
+// the window, because it shows the top of the screen only.
+for (const [id, size] of [
+  ['menubar-panel', [1424, 584]],
+  ['notch-collapsed', [1024, 400]],
+  ['notch-expanded', [1024, 584]],
+  ['notch-adjust', [1024, 584]],
+  ['notch-idle', [1024, 584]],
+]) {
+  macShots[id] = Object.assign(() => {}, { query: `?demo=${id === 'menubar-panel' ? 'menubar' : id}`, size })
+}
+
+// #185–#187, in a 1280×820 window: the week with the pending results, a subtask under its parent,
+// the timeline with rest, pauses and completions, and the four empty states side by side
+// (`?report-states`).
+Object.assign(macShots, {
+  'report-summary': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820] }),
+  'report-timeline': Object.assign(
+    async ({ page, click, settle }) => {
+      await click('Отчёт')
+      await page.getByRole('tab', { name: 'Хронология' }).click()
+      await settle()
+    },
+    { size: [1280, 820] },
+  ),
+  'report-empty': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820], query: '?report-states' }),
+})
+
+// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810.
+const account = (name) => async (actions) => {
+  await actions.side(/^Сегодня/)
+  await actions.click(/^Войти$/)
+  if (name) await actions.page.getByRole('button', { name }).click()
+  await actions.settle()
+}
+const typeIn = async (page, label, value) => page.getByLabel(label, { exact: true }).fill(value)
+Object.assign(macShots, {
+  'account-sign-in': account(),
+  // Sending the code fails, so that the error with «Повторить» shows.
+  'account-sign-up': async (actions) => {
+    await seed(actions.page, actions.reload, { 'account-mail-fails': true })
+    await account('Создать аккаунт')(actions)
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Создать аккаунт' }).click()
+    await actions.settle()
+  },
+  // A wrong code, 12 s after the code was sent (Q19 (#136) (а)).
+  'account-confirm-email': timed(async (actions) => {
+    await account('Создать аккаунт')(actions)
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Создать аккаунт' }).click()
+    await actions.settle()
+    await typeIn(actions.page, 'Код', '246801')
+    await actions.page.getByRole('button', { name: 'Подтвердить' }).click()
+    await actions.tick(12_000)
+  }),
+  // The second step: the code and the new password.
+  'account-reset-password': timed(async (actions) => {
+    await account('Забыли пароль?')(actions)
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await actions.page.getByRole('button', { name: 'Получить код' }).click()
+    await actions.settle()
+    await typeIn(actions.page, 'Код', '246810')
+    await typeIn(actions.page, 'Новый пароль', 'new-steady-2026')
+    await actions.tick(5_000)
+  }),
+  // After signing in as a guest with tasks, results and changed pomodoro settings (#192, #193).
+  'guest-import-offer': (actions) => importOffer(actions),
+  // #192: the move fails and the offer keeps the data with «Повторить».
+  'guest-import-error': async (actions) => {
+    await importOffer(actions, { 'account-import-fails': true })
+    await actions.page.getByRole('button', { name: 'Перенести', exact: true }).click()
+    await actions.page.getByRole('alert').waitFor()
+    await actions.settle()
+  },
+})
+
+async function importOffer(actions, flags = {}) {
+  const plan = { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false }
+  await seed(actions.page, actions.reload, { 'focus-plan': plan, ...flags })
+  await account()(actions)
+  await typeIn(actions.page, 'Email', 'anna@example.com')
+  await typeIn(actions.page, 'Пароль', 'steady-2026')
+  await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await actions.settle()
+}
+
+// The owner in the session shelf opens «Фокус»; the start notice may still cover it.
+async function openOwner({ page, settle }) {
+  await page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: task }).dispatchEvent('click')
+  await settle()
+}
+
+async function startTool(actions, tool) {
+  await actions.side(/^Сегодня/)
+  await actions.freeze()
+  await actions.click('Инструменты времени: ' + task)
+  await actions.page.getByRole('menuitem', { name: tool, exact: true }).click()
+  await actions.settle()
+}
+
+// Scrolls the inspector so that a section of the details is in the middle of it.
+async function scrollTo(page, selector) {
+  await page.locator(selector).evaluate((node) => node.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(200)
+}
+
+// Writes values into the stored prototype data and reloads.
+async function seed(page, reload, values) {
+  await page.evaluate(([prefix, values]) => {
+    for (const [key, value] of Object.entries(values)) localStorage.setItem(prefix + key, JSON.stringify(value))
+  }, [storagePrefix, values])
+  await reload()
+}
+
+async function walk({ side, click }) {
+  await side(/^Сегодня/)
+  await click(/^Прогулка перед работой/)
+}
+
+async function repeatPanel(actions) {
+  await walk(actions)
+  await actions.click(/^Расписание/)
+  await actions.click(/^Повтор/)
+}
+
+// Changes demo tasks in the stored prototype data and reloads, for states the demo data lacks.
+async function patchTasks(page, reload, patches) {
+  await page.evaluate(([prefix, patches]) => {
+    const tasks = JSON.parse(localStorage.getItem(prefix + 'tasks'))
+    localStorage.setItem(prefix + 'tasks', JSON.stringify(tasks.map((task) => ({ ...task, ...patches[task.id] }))))
+  }, [storagePrefix, patches])
+  await reload()
+}
+
+async function scheduleTime({ side, click }) {
+  await side(/^Сегодня/)
+  await click(new RegExp('^' + task))
+  await click(/^Расписание/)
+  await click(/^Время/)
+}
+
+// Selects the first occurrence of a phrase in a rich text field, as a drag over it would.
+async function selectText(page, field, phrase) {
+  await field.evaluate((node, text) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+      const start = current.textContent.indexOf(text)
+      if (start < 0) continue
+      const range = document.createRange()
+      range.setStart(current, start)
+      range.setEnd(current, start + text.length)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+      return
+    }
+    throw new Error(`No «${text}» in the field`)
+  }, phrase)
+  await page.waitForTimeout(200)
 }
 
 // The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. They keep
@@ -211,13 +789,15 @@ async function mvp(theme) {
       query: steps.query,
       size: steps.size ?? [width, steps.height?.[platform] ?? height],
       theme,
+      clock: steps.clock,
       scale: phone ? 2 : 1,
       out: join(here, 'mvp', `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {
         await actions.resetStorage()
         await steps(actions)
-        // Keep the pointer off the controls so no hover state lands in the reference.
-        await actions.page.mouse.move(0, 0)
+        // Keep the pointer off the controls so no hover state lands in the reference, unless the
+        // reference shows a tooltip.
+        if (!steps.keepPointer) await actions.page.mouse.move(0, 0)
         await actions.shot()
       },
     })

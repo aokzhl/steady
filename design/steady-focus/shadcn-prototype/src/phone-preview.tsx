@@ -18,7 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AndroidFocusChip } from "./android-preview";
 import { clockText, type Focus } from "./focus-state";
-import { dateLabel, doneAt, keyOf, occurs, projects, today, todayKey, type Task } from "./model";
+import { dateLabel, doneAt, keyOf, occurs, projectColor, projects, today, todayKey, type Task } from "./model";
 import { isAndroidPreview } from "./preview-platform";
 import { monthLabel } from "./task-panels";
 import { TaskRow, type RowActions } from "./workspace";
@@ -207,7 +207,7 @@ export function PhoneCalendar({ tasks, createTask, ...actions }: RowActions & {
         aria-pressed={key === dateKey} aria-label={eventDayLabel(day)} onClick={() => setDate(day)}>
         <span>{day.getDate()}</span>
         <span className="ios-date-dots" aria-hidden="true">{items.slice(0, 3).map(task =>
-          <i className="project-dot" style={{ background: projects.find(project => project.id === task.project)?.color ?? "var(--muted-foreground)" }} key={task.id} />)}</span>
+          <i className="project-dot" style={{ background: projectColor(task.project) ?? "var(--muted-foreground)" }} key={task.id} />)}</span>
       </button>
     );
   }

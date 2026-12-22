@@ -3,22 +3,46 @@ import { ru } from "date-fns/locale";
 
 export const today = new Date(2026, 10, 20);
 export const todayKey = keyOf(today);
+// The MVP labels in menu order (spec #3, decision 2): the codes keep their colour tokens, the
+// labels go by rank from «Самый высокий» down (#151).
 export const priorities = [
   ["none", "Без приоритета", "var(--muted-foreground)"],
-  ["low", "Низкий", "var(--priority-low)"],
-  ["medium", "Средний", "var(--priority-medium)"],
-  ["high", "Высокий", "var(--priority-high)"],
-  ["urgent", "Срочный", "var(--priority-urgent)"],
-  ["critical", "Критический", "var(--priority-critical)"],
+  ["critical", "Самый высокий", "var(--priority-critical)"],
+  ["urgent", "Высокий", "var(--priority-urgent)"],
+  ["high", "Средний", "var(--priority-high)"],
+  ["medium", "Низкий", "var(--priority-medium)"],
+  ["low", "Самый низкий", "var(--priority-low)"],
 ] as const;
-export const projects = [
-  { id: "studio", name: "Студия", color: "var(--project-studio)" },
-  { id: "personal", name: "Личное", color: "var(--project-personal)" },
-  { id: "learning", name: "Обучение", color: "var(--project-learning)" },
+// The optional project colour is a `project-*` token or none (#158).
+export const projectPalette = [
+  ["project-studio", "Синий"], ["project-personal", "Зелёный"], ["project-learning", "Коричневый"],
+  ["project-violet", "Фиолетовый"], ["project-rose", "Розовый"], ["project-teal", "Бирюзовый"], ["project-amber", "Жёлтый"],
+] as const;
+export type Project = { id: string; name: string; color: string | null; archived?: boolean };
+export const demoProjects: Project[] = [
+  { id: "studio", name: "Студия", color: "project-studio" },
+  { id: "personal", name: "Личное", color: "project-personal" },
+  { id: "learning", name: "Обучение", color: "project-learning" },
 ];
-export const tags = ["дизайн", "важное", "чтение"] as const;
+export const demoLabels = ["дизайн", "важное", "чтение"];
+// The live catalog: App keeps these arrays in step with its stored projects and labels, so that
+// plain functions such as scopeName read the current names.
+export const projects: Project[] = [...demoProjects];
+export const tags: string[] = [...demoLabels];
+export function syncCatalog(nextProjects: Project[], nextLabels: string[]) {
+  projects.splice(0, projects.length, ...nextProjects);
+  tags.splice(0, tags.length, ...nextLabels);
+}
+export const activeProjects = () => projects.filter(project => !project.archived);
+export const isArchived = (project: string) => !!projects.find(item => item.id === project)?.archived;
+export function projectColor(project: string) {
+  const color = projects.find(item => item.id === project)?.color;
+  return color ? `var(--${color})` : undefined;
+}
 export type Priority = (typeof priorities)[number][0];
-export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom";
+// The MVP kinds (#164, #167) are none, daily, weekdays, days (chosen weekdays) and week (once a
+// week on any day); the other kinds stay for the earlier prototype data.
+export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom" | "days" | "week";
 export type RepeatUnit = "days" | "weeks" | "months" | "years";
 export type Schedule = {
   date: string;
@@ -42,21 +66,31 @@ export type Task = {
   tags: string[];
   schedule: Schedule;
   note: string;
-  subtasks: {id: string; title: string; done: boolean}[];
+  // One level of children (#161): they take the project and the schedule of the parent and keep
+  // their own labels and note.
+  subtasks: Subtask[];
   done: boolean;
   completedDates: string[];
   // When each completion was checked, by occurrence date ("" for a one-off task), and when the
   // task went to «Удалённые»: «Выполненные» and «Удалённые» list the newest first (Q3 (#136)).
   checkedAt?: Record<string, number>;
   deletedAt?: number;
+  // A weekly series (#167): the occurrence of a week is keyed by its Monday, may get a day of that
+  // week, and may be skipped.
+  weekDays?: Record<string, string>;
+  skipped?: string[];
   pomodoro?: PomodoroPlan;
   deleted: boolean;
 };
 
+export type Subtask = { id: string; title: string; done: boolean; tags?: string[]; note?: string; pomodoro?: PomodoroPlan };
+
 export const repeatLabels: Record<Repeat, string> = {
   none: "Не повторять", daily: "Каждый день", weekly: "Каждую неделю",
   monthly: "Каждый месяц", yearly: "Каждый год", weekdays: "По будням", custom: "Свой повтор",
+  days: "По дням недели", week: "Раз в неделю",
 };
+export const mvpRepeats: Repeat[] = ["none", "daily", "weekdays", "days", "week"];
 export const emptySchedule = (): Schedule => ({
   date: "", time: "", repeat: "none", step: 1, unit: "weeks", weekdays: [], dates: [],
   customMode: "interval", monthMode: "day", ending: "never", until: "", limit: 5,
@@ -81,15 +115,15 @@ export const demoTasks = [
   demo("landing", "Подготовить первый экран лендинга", "studio", 0, "high", {
     tags: ["дизайн"],
     schedule: { ...emptySchedule(), date: todayKey, time: "13:00" },
-    note: "Собрать две версии первого экрана для ревью в понедельник. Проверить заголовок, контраст и вид на узком экране.",
+    note: "Собрать **две версии** первого экрана для ревью в понедельник.\n- Проверить заголовок и ==контраст==\n- Посмотреть вид на узком экране\nБриф: [макет лендинга](https://example.com/landing)",
     subtasks: [
       { id: "references", title: "Подобрать референсы", done: true },
-      { id: "draft", title: "Собрать черновик", done: false },
+      { id: "draft", title: "Собрать черновик", done: false, tags: ["важное"], note: "Две версии лендинга: **светлая** и тёмная." },
       { id: "review", title: "Отправить на ревью", done: false },
     ],
   }),
-  demo("interviews", "Собрать выводы из интервью", "studio", 0, "medium", { tags: ["важное"] }),
-  demo("assets", "Обновить библиотеку иконок", "studio", 3, "low", { tags: ["дизайн"] }),
+  demo("interviews", "Собрать выводы из интервью", "studio", 0, "medium", { tags: ["важное", "дизайн"] }),
+  demo("assets", "Обновить библиотеку иконок", "studio", 3, "low", { tags: ["дизайн", "важное", "чтение"] }),
   demo("review-ui", "Провести дизайн-ревью", "studio", 1, "none"),
   demo("doctor", "Записаться на осмотр", "personal", 0, "medium"),
   demo("shopping", "Составить список покупок", "personal", 2, "none"),
@@ -104,7 +138,28 @@ export const demoTasks = [
   demo("hand-off", "Отправить прототип команде", "studio", -1, "high"),
   demo("email", "Ответить на письмо команды", "studio", 0, "none", { done: true, checkedAt: { "": demoMoment(9, 40) } }),
   demo("folder", "Перенести старую папку", "personal", -1, "none", { deleted: true, deletedAt: demoMoment(9, 10) }),
+  // Once a week on any day (#167, #169): the series started on Monday, this week has no day yet.
+  demo("week-review", "Подвести итоги недели", "studio", -4, "none", {
+    schedule: { ...emptySchedule(), date: keyOf(addDays(today, -4)), repeat: "week" },
+  }),
+  demo("week-call", "Позвонить родителям", "personal", -4, "none", {
+    schedule: { ...emptySchedule(), date: keyOf(addDays(today, -4)), repeat: "week" },
+  }),
 ];
+
+export const weekOf = (date: Date) => keyOf(startOfWeek(date, { weekStartsOn: 1 }));
+export const thisWeek = weekOf(today);
+export const isWeekly = (task: Task) => task.schedule.repeat === "week";
+export const weekDayOf = (task: Task, week: string) => task.weekDays?.[week] ?? "";
+export const skippedAt = (task: Task, date: string) => isWeekly(task) && !!task.skipped?.includes(date);
+export function weekLabel(week: string) {
+  const monday = dateOf(week) ?? today;
+  return week === thisWeek ? "Эта неделя" : `Неделя ${format(monday, "d", { locale: ru })}–${format(addDays(monday, 6), "d MMM", { locale: ru })}`;
+}
+export function skipPatch(task: Task, week: string, skip: boolean): Partial<Task> {
+  const skipped = (task.skipped ?? []).filter(day => day !== week);
+  return { skipped: skip ? [...skipped, week] : skipped, completedDates: skip ? task.completedDates.filter(day => day !== week) : task.completedDates };
+}
 
 export function keyOf(date: Date) {
   return format(date, "yyyy-MM-dd");
@@ -113,6 +168,21 @@ export function keyOf(date: Date) {
 export function dateOf(value: string) {
   const date = value ? parseISO(value) : null;
   return date && isValid(date) ? date : undefined;
+}
+
+// Manual date entry of «Расписание» (#156): ДД.ММ.ГГГГ, ДД.ММ for the nearest such day from today
+// on, or ISO ГГГГ-ММ-ДД. Anything else is undefined, and the picker shows an error.
+export function parseDateInput(text: string) {
+  const value = text.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const dotted = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$/.exec(value);
+  const [year, month, day] = iso ? [+iso[1], +iso[2], +iso[3]] :
+    dotted ? [dotted[3] ? +dotted[3] : today.getFullYear(), +dotted[2], +dotted[1]] : [0, 0, 0];
+  if (!year) return undefined;
+  let date = new Date(year, month - 1, day);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return undefined;
+  if (dotted && !dotted[3] && date < today) date = new Date(year + 1, month - 1, day);
+  return date;
 }
 
 export function dateLabel(value: string, relative = false) {
@@ -128,6 +198,9 @@ function matchesSchedule(schedule: Schedule, start: Date, date: Date) {
   switch (schedule.repeat) {
     case "none": return distance === 0;
     case "weekdays": return date.getDay() !== 0 && date.getDay() !== 6;
+    case "days": return schedule.weekdays.includes(date.getDay());
+    // A weekly occurrence has no day of its own; its day comes from Task.weekDays.
+    case "week": return false;
     case "daily": return true;
     case "weekly": return distance % 7 === 0;
     case "monthly": return keyOf(addMonths(start, differenceInCalendarMonths(date, start))) === keyOf(date);
@@ -169,7 +242,8 @@ export function occurs(schedule: Schedule, date: Date) {
   return true;
 }
 
-export type TaskRef = { id: string; date: string };
+// `child` points at a subtask of the task (#161).
+export type TaskRef = { id: string; date: string; child?: string };
 export function doneAt(task: Task, date: string) {
   return task.schedule.repeat === "none" ? task.done : task.completedDates.includes(date);
 }

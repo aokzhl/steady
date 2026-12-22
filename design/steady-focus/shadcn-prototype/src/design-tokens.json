@@ -33,11 +33,16 @@
     "project-studio": "#8ea5f6",
     "project-personal": "#83b49a",
     "project-learning": "#d6a67b",
+    "project-violet": "#b39cf0",
+    "project-rose": "#e98aa8",
+    "project-teal": "#6dbec3",
+    "project-amber": "#d8b95a",
     "priority-low": "#85a5d3",
     "priority-medium": "#d8aa64",
     "priority-high": "#e38368",
     "priority-urgent": "#ef6578",
-    "priority-critical": "#b79ae7"
+    "priority-critical": "#b79ae7",
+    "note-highlight": "#d8aa6452"
   },
   "light": {
     "background": "#f7f8fc",
@@ -68,11 +73,16 @@
     "project-studio": "#4461b2",
     "project-personal": "#28634d",
     "project-learning": "#854f30",
+    "project-violet": "#6548a6",
+    "project-rose": "#a43a5f",
+    "project-teal": "#1d6a72",
+    "project-amber": "#735d12",
     "priority-low": "#3c5e8e",
     "priority-medium": "#7c5019",
     "priority-high": "#93472c",
     "priority-urgent": "#ad2f53",
-    "priority-critical": "#664798"
+    "priority-critical": "#664798",
+    "note-highlight": "#f2c14e70"
   },
   "common": {
     "radius": ".625rem",

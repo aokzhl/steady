@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { addDays, endOfMonth, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
-import { BarChart3, Clock3, Coffee, Minus, Pause, Play, Plus, Settings2, Square, Timer } from "lucide-react";
+import { BarChart3, CircleAlert, Clock3, Coffee, Minus, Pause, Play, Plus, RotateCcw, Settings2, Square, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -59,6 +59,26 @@ export function FocusActions({ focus, compact = false }: { focus: Focus; compact
   );
 }
 
+// #175: the session stays paused with its time until the write succeeds.
+function SaveError({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
+  return (
+    <div className={compact ? "save-error is-compact" : "save-error"} role="alert">
+      <CircleAlert />
+      <span>{compact ? "Не удалось сохранить сессию" : "Не удалось сохранить сессию. Повторите попытку."}</span>
+      <Button size="sm" variant="secondary" onClick={focus.retrySave}>Повторить</Button>
+    </div>
+  );
+}
+
+// «Сбросить цикл: N из 4» (#173): the full pomodoros counted towards the long break.
+export function CycleReset({ cycles, after, reset }: { cycles: number; after: number; reset: () => void }) {
+  return (
+    <Button type="button" variant="ghost" size="xs" className="cycle-reset" disabled={!cycles} onClick={reset}>
+      <RotateCcw /> Сбросить цикл: {cycles} из {after}
+    </Button>
+  );
+}
+
 export function FocusShelf({ focus, openFocus }: { focus: Focus; openFocus: () => void }) {
   if (!focus.session) return null;
   return (
@@ -68,6 +88,7 @@ export function FocusShelf({ focus, openFocus }: { focus: Focus; openFocus: () =
       </Button>
       <span className="focus-shelf-time tabular-nums">{clockText(focus.seconds)}</span>
       <TimeAdjustment focus={focus} />
+      {focus.saveError && <SaveError focus={focus} compact />}
       <FocusActions focus={focus} compact />
     </section>
   );
@@ -120,6 +141,9 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
         </div>
         {isPhonePreview ? <div className="ios-adjust"><TimeAdjustment focus={focus} /></div> :
           <p className="text-sm text-muted-foreground">{status}</p>}
+        {!isPhonePreview && currentMode === "pomodoro" && (!session || session.phase === "work") && settings.count > 1 &&
+          <CycleReset cycles={focus.cycles} after={(session?.plan ?? plan).settings.after} reset={focus.resetCycle} />}
+        {!isPhonePreview && focus.saveError && <SaveError focus={focus} />}
         {session ? <p className="focus-task-name max-w-full truncate text-sm">{session.title}</p> :
           <Select value={owner || "free"} onValueChange={id => setTaskId(id === "free" ? "" : id)}>
             <SelectTrigger aria-label="Задача для фокуса" className="w-full max-w-65"><SelectValue /></SelectTrigger>
@@ -135,8 +159,10 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
           </div>
         )}
       </div>
+      {!fullScreen && !isPhonePreview && <FocusDay focus={focus} tasks={tasks} />}
       {showSettings && (
-        <PomodoroSettingsDialog initialPlan={plan} taskTitle={task?.title} onClose={() => setShowSettings(false)} onSave={value => {
+        <PomodoroSettingsDialog initialPlan={plan} taskTitle={task?.title} cycle={task ? undefined : { cycles: focus.cycles, reset: focus.resetCycle }}
+          onClose={() => setShowSettings(false)} onSave={value => {
           if (task) onTaskPlanChange(task.id, value);
           else focus.setPlan(value);
           setShowSettings(false);
@@ -148,56 +174,35 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
 
 const duration = (seconds: number) => seconds < 60 ? `${seconds} с` : `${Math.floor(seconds / 60)} мин`;
 
-export function ReportPanel({ tasks, focus }: { tasks: Task[]; focus: Focus }) {
-  const [period, setPeriod] = useState("week");
-  const [tool, setTool] = useState("all");
-  const [project, setProject] = useState("all");
-  const [view, setView] = useState("overview");
-
-  const first = period === "day" ? today : period === "month" ? startOfMonth(today) : startOfWeek(today, { weekStartsOn: 1 });
-  const last = period === "day" ? today : period === "month" ? endOfMonth(today) : addDays(first, 6);
-  const records = focus.records.filter(record =>
-    record.day >= keyOf(first) && record.day <= keyOf(last) &&
-    (tool === "all" || record.tool === tool) &&
-    (project === "all" || tasks.find(task => task.id === record.owner?.id)?.project === project));
-  const total = records.reduce((sum, record) => sum + record.seconds, 0);
-  const full = records.reduce((sum, record) => sum + record.pomodoros, 0);
-  const rows = Array.from(new Set(records.map(record => record.owner?.id ?? ""))).map(id => ({
-    id,
-    title: tasks.find(task => task.id === id)?.title ?? records.find(record => (record.owner?.id ?? "") === id)?.title ?? "Без задачи",
-    seconds: records.filter(record => (record.owner?.id ?? "") === id).reduce((sum, record) => sum + record.seconds, 0),
-  })).sort((a, b) => b.seconds - a.seconds);
-
+// Under the card of «Фокус» (#172, Q12 (#136)): today's saved results only, and the last five.
+function FocusDay({ focus, tasks }: { focus: Focus; tasks: Task[] }) {
+  const todays = focus.records.filter(record => record.day === todayKey);
+  const total = todays.reduce((sum, record) => sum + record.seconds, 0);
+  const byTool = (tool: Tool) => todays.filter(record => record.tool === tool).reduce((sum, record) => sum + record.seconds, 0);
+  const last = [...focus.records].sort((a, b) => b.start - a.start).slice(0, 5);
   return (
-    <section className="module-page report-page">
-      <div className="module-heading">
-        <div><p className="meta-line">{format(first, "d MMM", { locale: ru })}{period !== "day" && ` — ${format(last, "d MMM", { locale: ru })}`}</p><h1>Отчёт</h1></div>
-      </div>
-      <div className="report-filters">
-        <Tabs value={period} onValueChange={setPeriod}><TabsList><TabsTrigger value="day">День</TabsTrigger><TabsTrigger value="week">Неделя</TabsTrigger><TabsTrigger value="month">Месяц</TabsTrigger></TabsList></Tabs>
-        <Select value={project} onValueChange={setProject}><SelectTrigger size="sm" aria-label="Проект отчёта"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Все проекты</SelectItem>{projects.map(item => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={tool} onValueChange={setTool}><SelectTrigger size="sm" aria-label="Инструмент отчёта"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Все инструменты</SelectItem><SelectItem value="pomodoro">Помодоро</SelectItem><SelectItem value="stopwatch">Секундомер</SelectItem></SelectContent>
-        </Select>
-      </div>
-      <div className="report-card">
-        <div><BarChart3 className="size-4 text-primary" /> <h2>Активное время</h2></div>
-        <div className="report-stats"><strong>{duration(total)}</strong><span>Полные помодоро · {full}</span></div>
-        <Tabs value={view} onValueChange={setView}><TabsList><TabsTrigger value="overview">Сводка</TabsTrigger><TabsTrigger value="timeline">Хронология</TabsTrigger></TabsList></Tabs>
-        {records.length === 0 ? <p className="py-4 text-sm text-muted-foreground">За этот период записей нет.</p> : view === "overview" ?
-          <ul className="report-rows">{rows.map(row => <li key={row.id}>
-            <div className="flex justify-between gap-3"><span>{row.title}</span><strong>{duration(row.seconds)}</strong></div>
-            <div aria-hidden className="report-progress"><i style={{ width: `${total ? row.seconds / total * 100 : 0}%` }} /></div>
-          </li>)}</ul> :
-          <ul className="report-rows">{records.map(record => (
+    <div className="focus-day">
+      <section className="focus-day-card" aria-label="Итог дня">
+        <h2>Итог дня</h2>
+        <strong className="tabular-nums">{duration(total)}</strong>
+        <ul>
+          <li><Timer /> Помодоро <span>{duration(byTool("pomodoro"))}</span></li>
+          <li><Clock3 /> Секундомер <span>{duration(byTool("stopwatch"))}</span></li>
+          <li>Полные помодоро <span>{todays.reduce((sum, record) => sum + record.pomodoros, 0)}</span></li>
+        </ul>
+      </section>
+      <section className="focus-day-card" aria-label="Последние записи">
+        <h2>Последние записи</h2>
+        <ol>
+          {last.map(record => (
             <li key={record.id}>
-              <div className="flex justify-between gap-3"><span>{tasks.find(task => task.id === record.owner?.id)?.title ?? record.title}</span><strong>{duration(record.seconds)}</strong></div>
-              <p className="text-xs text-muted-foreground">{format(dateOf(record.day) ?? today, "d MMM", { locale: ru })} · {format(record.start, "HH:mm:ss")} — {format(record.end, "HH:mm:ss")} · {toolName(record.tool)}</p>
+              <span className="truncate">{tasks.find(task => task.id === record.owner?.id)?.title ?? record.title ?? "Без задачи"}</span>
+              <small>{toolName(record.tool)} · {record.day === todayKey ? "" : `${format(dateOf(record.day) ?? today, "d MMM", { locale: ru })}, `}{format(record.start, "HH:mm")}–{format(record.end, "HH:mm")}{record.delivery === "pending" && <span className="delivery-note"> · Ожидает отправки</span>}</small>
+              <strong className="tabular-nums">{duration(record.seconds)}</strong>
             </li>
-          ))}</ul>}
-      </div>
-    </section>
+          ))}
+        </ol>
+      </section>
+    </div>
   );
 }

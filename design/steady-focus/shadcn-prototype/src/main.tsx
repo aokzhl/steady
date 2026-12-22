@@ -1,22 +1,27 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { addDays } from "date-fns";
-import { Activity, ArrowLeft, BarChart3, CalendarDays, Command as CommandIcon, Ellipsis, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Timer, X } from "lucide-react";
+import { Activity, ArrowLeft, ChevronRight as ChevronRightIcon, BarChart3, CalendarDays, Command as CommandIcon, Ellipsis, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Timer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AccountDialog } from "./account-dialog";
 import { DesignSystem } from "./design-system";
-import { FocusPanel, FocusShelf, ReportPanel } from "./focus-panels";
+import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
+import { FocusPanel, FocusShelf } from "./focus-panels";
+import { ReportPanel } from "./report-panel";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
 import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
-import { completionPatch, demoTasks, doneAt, keyOf, newTask, projects, today, todayKey, type PomodoroPlan, type Task, type TaskRef } from "./model";
+import { addDays as shiftDays, startOfWeek } from "date-fns";
+import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
-import { ProjectDot, TaskDetails, TaskForm } from "./task-panels";
-import { DeskWorkspace, findOccurrence, MonthWorkspace, scopedTasks, Sidebar } from "./workspace";
+import { sameLabel, type CatalogActions } from "./catalog";
+import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
+import { DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
 import { emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
 import "./index.css";
 import "./phone-preview.css";
@@ -123,6 +128,12 @@ function contextualDate(scope: string) {
 function App() {
   const [module, setModule] = useStoredState<Module>("module", "tasks");
   const [tasks, setTasks] = useStoredState("tasks", emptyStorage ? [] : demoTasks);
+  const [catalogProjects, setProjects] = useStoredState<Project[]>("projects", demoProjects);
+  const [labels, setLabels] = useStoredState<string[]>("labels", demoLabels);
+  syncCatalog(catalogProjects, labels);
+  const [filter, setFilter] = useStoredState<ListFilter>("filter", noFilter);
+  const [expanded, setExpanded] = useStoredState<string[]>("expanded", []);
+  const [reportProject, setReportProject] = useState("all");
   const [scope, setScope] = useStoredState("scope", "all");
   const [selected, setSelected] = useStoredState<TaskRef | null>("selected", emptyStorage ? null : { id: "landing", date: todayKey });
   const [sidebarHidden, setSidebarHidden] = useStoredState("sidebar-hidden", false);
@@ -214,8 +225,12 @@ function App() {
     else selectModule("focus");
   }
 
+  // #160: a general list resets the labels and the period, a label opens with itself in the filter,
+  // and the period stays between projects and labels.
   function selectScope(next: string) {
     setScope(next);
+    if (isGeneralScope(next)) setFilter(noFilter);
+    else setFilter(current => ({ ...current, labels: next.startsWith("tag:") ? [next.slice(4)] : [], match: "any" }));
     selectModule("tasks");
     const nextTasks = scopedTasks(tasks, next);
     if (!nextTasks.some(item => item.task.id === selected?.id && item.date === selected.date)) {
@@ -240,6 +255,88 @@ function App() {
     if (done && focus.session?.owner?.id === ref.id && (task.schedule.repeat === "none" || focus.session.owner.date === ref.date)) focus.stop();
     updateTask(task.id, completionPatch(task, ref.date, done));
   }
+
+  function setSkipped(ref: TaskRef, skipped: boolean) {
+    const task = tasks.find(item => item.id === ref.id);
+    if (task) updateTask(task.id, skipPatch(task, ref.date, skipped));
+  }
+
+  // A drop in the calendar (#169): a one-off task changes its day, a weekly occurrence takes a day
+  // of its week or none; the notice undoes the move.
+  function moveTask(ref: TaskRef, day: string) {
+    const task = tasks.find(item => item.id === ref.id);
+    if (!task) return;
+    if (isWeekly(task)) {
+      if (day && weekOf(new Date(day + "T00:00")) !== ref.date) {
+        setNotice({ label: "Недельное дело можно перенести только на день его недели (пн–вс)" });
+        return;
+      }
+      setWeekDay(task, ref.date, day);
+    } else if (task.schedule.repeat === "none") {
+      updateTask(task.id, { schedule: { ...task.schedule, date: day, time: day ? task.schedule.time : "" } });
+    } else return;
+    setNotice({ label: "Перенесено", undo: () => updateTask(task.id, { schedule: task.schedule, weekDays: task.weekDays }) });
+  }
+
+  function setWeekDay(task: Task, week: string, day: string) {
+    const { [week]: _previous, ...weekDays } = task.weekDays ?? {};
+    updateTask(task.id, { weekDays: day ? { ...weekDays, [week]: day } : weekDays });
+  }
+
+  function setChildDone(task: Task, child: string, done: boolean) {
+    updateTask(task.id, { subtasks: task.subtasks.map(item => item.id === child ? { ...item, done } : item) });
+  }
+
+  function updateChild(task: Task, child: string, patch: Partial<Subtask> | null) {
+    if (!patch) {
+      updateTask(task.id, { subtasks: task.subtasks.filter(item => item.id !== child) });
+      setSelected({ id: task.id, date: selected?.date ?? "" });
+      setNotice({ label: "Подзадача перемещена в «Удалённые»", undo: () => updateTask(task.id, { subtasks: task.subtasks }) });
+    } else updateTask(task.id, { subtasks: task.subtasks.map(item => item.id === child ? { ...item, ...patch } : item) });
+  }
+
+  const catalog: CatalogActions = {
+    createProject: name => setProjects(items => [...items, { id: crypto.randomUUID(), name, color: null }]),
+    renameProject: (id, name) => setProjects(items => items.map(item => item.id === id ? { ...item, name } : item)),
+    setProjectColor: (id, color) => setProjects(items => items.map(item => item.id === id ? { ...item, color } : item)),
+    archiveProject: (id, archived) => setProjects(items => items.map(item => item.id === id ? { ...item, archived } : item)),
+    renameLabel: (name, next) => {
+      if (labels.some(label => label !== name && sameLabel(label, next))) {
+        setNotice({ label: `Метка «${next}» уже есть` });
+        return;
+      }
+      const swap = (own: string[] = []) => own.map(label => label === name ? next : label);
+      setLabels(items => swap(items));
+      setTasks(items => items.map(task => ({ ...task, tags: swap(task.tags), subtasks: task.subtasks.map(child => child.tags ? { ...child, tags: swap(child.tags) } : child) })));
+      setFilter(current => ({ ...current, labels: swap(current.labels) }));
+      if (scope === `tag:${name}`) setScope(`tag:${next}`);
+    },
+    deleteLabel: name => {
+      const before = { tasks, labels };
+      const drop = (own: string[] = []) => own.filter(label => label !== name);
+      setLabels(items => drop(items));
+      setTasks(items => items.map(task => ({ ...task, tags: drop(task.tags), subtasks: task.subtasks.map(child => child.tags ? { ...child, tags: drop(child.tags) } : child) })));
+      setFilter(current => ({ ...current, labels: drop(current.labels) }));
+      if (scope === `tag:${name}`) selectScope("all");
+      setNotice({ label: "Метка удалена", undo: () => { setLabels(before.labels); setTasks(before.tasks); } });
+    },
+    createLabel: name => {
+      const existing = labels.find(label => sameLabel(label, name));
+      if (existing) return existing;
+      setLabels(items => [...items, name]);
+      return name;
+    },
+  };
+
+  // The project line of #188: the active time of the week and its full pomodoros.
+  const weekStart = keyOf(startOfWeek(today, { weekStartsOn: 1 }));
+  const weekEnd = keyOf(shiftDays(startOfWeek(today, { weekStartsOn: 1 }), 6));
+  const projectRecords = focus.records.filter(record => record.day >= weekStart && record.day <= weekEnd &&
+    tasks.find(task => task.id === record.owner?.id)?.project === scope);
+  const projectSummary = projects.some(project => project.id === scope) ? {
+    seconds: projectRecords.reduce((sum, record) => sum + record.seconds, 0),
+    pomodoros: projectRecords.reduce((sum, record) => sum + record.pomodoros, 0),
+  } : undefined;
 
   function deleteTask(task: Task) {
     if (focus.session?.owner?.id === task.id) {
@@ -316,8 +413,17 @@ function App() {
     tasks, scope, onScope: selectScope, selected: isPhonePreview && !detailsOpen ? null : selected, openTask, createTask, sidebarHidden, startTool, configurePomodoro, quickDate: contextualDate(scope),
     setDone: markDone, restoreTask: (id: string) => updateTask(id, { deleted: false }),
     quickAdd: (title: string) => saveTask(contextualTask(title), true),
+    filter, onFilter: setFilter, actions: catalog, expanded, setChildDone, projectSummary, setSkipped, moveTask,
+    toggleExpanded: (id: string) => setExpanded(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]),
+    openReport: (project: string) => { setReportProject(project); selectModule("report"); },
   };
-  const details = activeTask && activeRef && (
+  const activeChild = activeTask && selected?.child ? activeTask.subtasks.find(child => child.id === selected.child) : undefined;
+  const details = activeTask && activeRef && (activeChild ? (
+    <ChildDetails key={activeChild.id} task={activeTask} child={activeChild} createLabel={catalog.createLabel} generalPlan={focus.plan}
+      update={patch => updateChild(activeTask, activeChild.id, patch)}
+      openParent={() => setSelected({ id: activeTask.id, date: selected?.date ?? "" })}
+      start={tool => startTool(activeRef, tool)} configure={() => configurePomodoro(activeRef)} />
+  ) : (
     <TaskDetails key={activeTask.id} task={activeTask} occurrence={activeRef} done={doneAt(activeTask, activeRef.date)}
       update={patch => {
         if (patch.deleted) deleteTask(activeTask);
@@ -329,18 +435,34 @@ function App() {
       toggleDone={() => markDone(activeRef, !doneAt(activeTask, activeRef.date))}
       start={tool => startTool(activeRef, tool)}
       configure={() => configurePomodoro(activeRef)}
-      records={focus.records.filter(record => record.owner?.id === activeTask.id)}
+      records={focus.records.filter(record => record.owner?.id === activeTask.id && !record.owner.child)}
+      createLabel={catalog.createLabel}
+      generalPlan={focus.plan}
+      openChild={child => openTask({ id: activeTask.id, date: selected?.date ?? "", child })}
+      toggleSkip={() => setSkipped(activeRef, !activeTask.skipped?.includes(activeRef.date))}
+      onWeekDay={day => setWeekDay(activeTask, activeRef.date, day)}
     />
-  );
+  ));
   const form = createOpen && draft && (minimalCreate ? (
     <PhoneQuickCreate draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)}
       save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
   ) : (
-    <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)} />
+    <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)}
+      discard={() => setDraft(contextualTask(""))} createLabel={catalog.createLabel} generalPlan={focus.plan} />
   ));
 
   return (
     <TooltipProvider delayDuration={350}>
+      <FocusBusy.Provider value={focus.session && !isPhonePreview ? {
+        title: focus.session.title,
+        goTo: () => {
+          const owner = focus.session?.owner;
+          if (!owner) return selectModule("focus");
+          selectModule("tasks");
+          if (!scopedTasks(tasks, scope).some(item => item.task.id === owner.id)) setScope("all");
+          openTask(owner);
+        },
+      } : null}>
       <div className="preview-scene">
         <div className={cn("app-shell", docked && "has-inspector", sidebarHidden && "sidebar-hidden", focus.session && "has-session")}>
           {isPhonePreview ? <PhoneHeader
@@ -355,6 +477,15 @@ function App() {
               <Button variant="ghost" size="icon-sm" className="sidebar-toggle" aria-label={sidebarHidden ? "Показать боковую панель" : "Скрыть боковую панель"} onClick={() => setSidebarHidden(value => !value)}>
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
+              <AccountDialog
+                guest={{
+                  tasks: tasks.filter(task => !task.deleted).length,
+                  results: focus.records.length,
+                  settings: JSON.stringify(focus.plan.settings) !== JSON.stringify(focusDefaults),
+                }}
+                onSignedIn={() => {}}
+                onImport={() => setNotice({ label: "Гостевые данные перенесены в аккаунт" })}
+              />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
               </Button>
@@ -362,12 +493,12 @@ function App() {
             </div>
           </header>}
           {!isPhonePreview && <aside className="rail"><ModuleNav current={module} onChange={selectModule} iconOnly /></aside>}
-          {!isPhonePreview && !sidebarHidden && <Sidebar scope={scope} onScope={selectScope} tasks={tasks} />}
+          {!isPhonePreview && !sidebarHidden && <Sidebar scope={scope} onScope={selectScope} tasks={tasks} actions={catalog} />}
           <main className="workspace" ref={workspaceRef}>
             <ModuleSurface show={module === "tasks"}><DeskWorkspace {...workspace} /></ModuleSurface>
             <ModuleSurface show={module === "calendar"}>{isPhonePreview ? <PhoneCalendar {...workspace} /> : <MonthWorkspace {...workspace} />}</ModuleSurface>
             <ModuleSurface show={module === "focus"}><FocusPanel {...focusPanel} /></ModuleSurface>
-            <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} /></ModuleSurface>
+            <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} project={reportProject} onProject={setReportProject} /></ModuleSurface>
             {isPhonePreview && <ModuleSurface show={module === "settings"}>
               <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} />
             </ModuleSurface>}
@@ -423,10 +554,14 @@ function App() {
           onSave={(plan, remember) => startTool(pomodoroOwner, "pomodoro", plan, remember)}
         />
       )}
-      <CommandDialog open={searchOpen} onOpenChange={setSearchOpen} title="Поиск задач" description="Введите название, заметку или метку">
+      <CommandDialog open={searchOpen} onOpenChange={setSearchOpen} title="Поиск задач" description="Введите название, заметку или метку"
+        filter={(value, search, keywords = []) => [value, ...keywords].some(text => text.toLocaleLowerCase("ru-RU").includes(search.toLocaleLowerCase("ru-RU"))) ? 1 : 0}>
         <CommandInput placeholder="Найти задачу…" />
         <CommandList>
-          <CommandEmpty>Ничего не найдено</CommandEmpty>
+          <CommandEmpty>
+            <p>Ничего не найдено</p>
+            {!globalSearch && <p className="mt-1 text-xs text-muted-foreground">В этом списке совпадений нет. Попробуйте искать во всех задачах.</p>}
+          </CommandEmpty>
           <CommandGroup heading={globalSearch ? "Все задачи" : "Задачи"}>
             {uniqueSearchRows.map(({ task, date }) => (
               <CommandItem key={task.id} value={task.title} keywords={[task.note, ...task.tags]} onSelect={() => {
@@ -435,6 +570,14 @@ function App() {
                 openTask({ id: task.id, date });
               }}><ProjectDot project={task.project} />{task.title}</CommandItem>
             ))}
+            {/* A matching subtask comes with its parent as the path (#162). */}
+            {!isPhonePreview && uniqueSearchRows.flatMap(({ task, date }) => task.subtasks.map(child => (
+              <CommandItem key={`${task.id}:${child.id}`} value={`subtask:${child.id}`} keywords={[child.title, child.note ?? ""]} onSelect={() => {
+                setSearchOpen(false);
+                if (module === "tasks" && !scopedTasks([task], scope).length) setScope(task.done ? "done" : "all");
+                openTask({ id: task.id, date, child: child.id });
+              }}><ProjectDot project={task.project} /><span className="search-path"><span>{task.title}</span><ChevronRightIcon />{child.title}</span></CommandItem>
+            )))}
           </CommandGroup>
         </CommandList>
         {!globalSearch && <div className="border-t p-2"><Button variant="ghost" size="sm" onClick={() => setGlobalSearch(true)}>Искать во всех задачах</Button></div>}
@@ -442,6 +585,7 @@ function App() {
       {isPhonePreview && <PhoneFocusScreen focus={focus} open={taskFocusOpen && taskPomodoroActive} onOpenChange={setTaskFocusOpen}>
         <FocusPanel {...focusPanel} fullScreen />
       </PhoneFocusScreen>}
+      </FocusBusy.Provider>
     </TooltipProvider>
   );
 }
@@ -453,4 +597,8 @@ if (isPhonePreview) {
 }
 const designSystem = import.meta.env.MODE === "design-system";
 if (designSystem) document.title = "Steady · Дизайн-система";
-createRoot(document.getElementById("root")!).render(designSystem ? <DesignSystem /> : <App />);
+// `?demo=<state>` opens the menu bar and notch demo of #179–#181 instead of the window.
+const menuBarDemo = new URLSearchParams(location.search).get("demo") as MenuBarState | null;
+const showMenuBar = !isPhonePreview && !!menuBarDemo && menuBarStates.includes(menuBarDemo);
+if (showMenuBar) document.title = "Steady · Строка меню и вырез";
+createRoot(document.getElementById("root")!).render(designSystem ? <DesignSystem /> : showMenuBar ? <MenuBarDemo state={menuBarDemo!} /> : <App />);
