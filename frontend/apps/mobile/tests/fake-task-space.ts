@@ -70,7 +70,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       return task
     },
     setCompleted: (id, completed) =>
-      update(id, { completed, completedAt: completed ? '2026-12-21T09:15:00.000Z' : null }),
+      update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     watchDay: (day, listener) =>
       watch(() => listener(tasks().filter((task) => task.scheduledOn === day))),

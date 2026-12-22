@@ -1,5 +1,5 @@
 import Plus from 'lucide-react-native/icons/plus'
-import { quickAddContext } from '@steady/task-sync/task-list'
+import { hasQuickAdd, quickAddContext } from '@steady/task-sync/task-list'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
@@ -66,11 +66,14 @@ function CreateSheet({ owner, onClose }: { owner: string; onClose: () => void })
   )
 }
 
-/** «＋» in the bottom right corner of a list, which opens the create sheet. */
+/**
+ * «＋» in the bottom right corner of a list, which opens the create sheet; «Выполненные» has none.
+ */
 export function NewTask() {
-  const { owner } = useTasks()
+  const { owner, list } = useTasks()
   const colors = useColors()
   const [open, setOpen] = useState(false)
+  if (!hasQuickAdd(list)) return null
   return (
     <>
       <Pressable

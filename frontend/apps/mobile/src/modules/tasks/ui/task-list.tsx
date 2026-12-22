@@ -1,6 +1,6 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
-import type { TaskListItem } from '@steady/task-sync'
+import type { TaskList, TaskListItem } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   emptyListTitle,
@@ -26,7 +26,6 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import type { ShownList } from '../model/shown-list'
 import { useTaskList } from '../model/task-list'
 import { EmptyList, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useTasks } from './tasks-provider'
@@ -211,11 +210,13 @@ function TaskDetails({
 }
 
 /** The name of the list region for assistive technologies. */
-const regionNames: Record<ShownList, string> = {
+const regionNames: Record<TaskList, string> = {
+  all: 'Все задачи',
   today: 'Задачи на сегодня',
   tomorrow: 'Задачи на завтра',
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
+  completed: 'Выполненные задачи',
 }
 
 /** The current day above the title of the list. */

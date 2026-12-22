@@ -87,11 +87,14 @@ const press = (name: string | RegExp) =>
 /** ☰ opens the drawer and its item `name` shows that list. */
 async function showList(name: string | RegExp) {
   await press('Списки и проекты')
-  await press(name)
+  // The drawer comes before the list it covers, where a group may have the same name.
+  await act(() => fireEvent.press(screen.getAllByRole('button', { name })[0]!))
 }
 
 const heading = () =>
-  screen.getByRole('header', { name: /^(Сегодня|Завтра|Следующие 7 дней|Входящие)$/ })
+  screen.getByRole('header', {
+    name: /^(Все задачи|Сегодня|Завтра|Следующие 7 дней|Входящие|Выполненные)$/,
+  })
 
 test('the drawer shows the lists with their open tasks counted and opens the chosen one', async () => {
   await openLists([
@@ -110,6 +113,10 @@ test('the drawer shows the lists with their open tasks counted and opens the cho
   expect(screen.getByRole('button', { name: 'Сегодня, открытых: 2' })).toBeSelected()
   expect(screen.getByRole('button', { name: 'Завтра, открытых: 1' })).not.toBeSelected()
   expect(screen.getByRole('button', { name: 'Следующие 7 дней, открытых: 3' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Все задачи, открытых: 5' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Входящие, открытых: 5' })).toBeVisible()
+  // «Выполненные» counts nothing: its tasks are not open.
+  expect(screen.getByRole('button', { name: 'Выполненные' })).toBeVisible()
 
   await press('Завтра, открытых: 1')
   expect(screen.queryByText('Списки и проекты')).toBeNull()
@@ -228,9 +235,89 @@ test('＋ in the next 7 days adds a task without a day and opens «Входящ�
   expect(device.files.get('guest')).toContainEqual(
     expect.objectContaining({ title: 'Когда-нибудь', scheduledOn: null }),
   )
-  // The drawer has no item for «Входящие» yet, and its lists lead back.
+  await press('Списки и проекты')
+  expect(screen.getByRole('button', { name: 'Входящие, открытых: 2' })).toBeSelected()
+  await press('Сегодня, открытых: 1')
+  expect(rows()).toEqual(['Сегодняшнее'])
+})
+
+test('＋ in «Все задачи» and «Входящие» adds a task without a day, which both show', async () => {
+  await openLists([
+    { title: 'Когда-нибудь' },
+    { title: 'Завтрашнее', scheduledOn: '2026-12-23' },
+    { title: 'Прошлое', scheduledOn: '2026-12-20', plannedTime: 540 },
+    { title: 'Сделанное', scheduledOn: '2026-12-22', completed: true },
+  ])
+  await showList('Все задачи, открытых: 3')
+  expect(heading()).toHaveTextContent('Все задачи')
+  await addTask('Из всех задач', 'Входящие · Без даты')
+  expect(heading()).toHaveTextContent('Все задачи')
+  const all = within(screen.getByLabelText('Все задачи'))
+  expect(all.getByRole('button', { name: 'Входящие, открытых: 4' })).toBeExpanded()
+  // Only the open tasks, the ones without a day last and without a day in their row.
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее', 'Когда-нибудь', 'Из всех задач'])
+  expect(screen.getByRole('button', { name: 'Из всех задач' })).toBeVisible()
+
+  await showList('Входящие, открытых: 4')
+  await addTask('Из входящих', 'Входящие · Без даты')
+  expect(within(screen.getByLabelText('Входящие задачи')).getByText('Из входящих')).toBeVisible()
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее', 'Когда-нибудь', 'Из всех задач', 'Из входящих'])
+  expect(device.files.get('guest')!.slice(-2)).toEqual([
+    expect.objectContaining({ title: 'Из всех задач', scheduledOn: null }),
+    expect.objectContaining({ title: 'Из входящих', scheduledOn: null }),
+  ])
+
+  // The lists by days do not get them, today or later, and they are never overdue.
   await showList('Сегодня, открытых: 1')
-  expect(heading()).toHaveTextContent('Сегодня')
+  expect(rows()).toEqual(['Прошлое', 'Сделанное, выполнено'])
+  await showList('Следующие 7 дней, открытых: 1')
+  expect(rows()).toEqual(['Сделанное, выполнено', 'Завтрашнее'])
+  await comeBack(new Date(2026, 11, 24, 8, 0))
+  await showList('Сегодня, открытых: 2')
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее'])
+})
+
+test('«Выполненные» lists the last marked first, and unmarking returns a task to its lists', async () => {
+  await openLists([
+    { title: 'Без даты' },
+    { title: 'Сегодняшнее', scheduledOn: '2026-12-22' },
+    {
+      title: 'Давно сделанное',
+      scheduledOn: '2026-12-01',
+      completed: true,
+      completedAt: '2026-12-01T10:00:00.000Z',
+    },
+  ])
+  await showList('Все задачи, открытых: 2')
+  await tick('Без даты')
+  expect(rows()).toEqual(['Сегодняшнее'])
+  await act(() => jest.advanceTimersByTime(60_000))
+  await tick('Сегодняшнее')
+  expect(screen.getByText('Здесь пока пусто')).toBeVisible()
+
+  await showList('Выполненные')
+  expect(heading()).toHaveTextContent('Выполненные')
+  expect(within(screen.getByLabelText('Выполненные задачи')).getAllByRole('checkbox')).toHaveLength(
+    3,
+  )
+  expect(rows()).toEqual([
+    'Сегодняшнее, выполнено',
+    'Без даты, выполнено',
+    'Давно сделанное, выполнено',
+  ])
+  // Tasks are not added there.
+  expect(screen.queryByRole('button', { name: 'Новая задача' })).toBeNull()
+
+  await tick('Без даты, выполнено')
+  await tick('Сегодняшнее, выполнено')
+  expect(rows()).toEqual(['Давно сделанное, выполнено'])
+  await tick('Давно сделанное, выполнено')
+  expect(screen.getByText('Нет выполненных задач')).toBeVisible()
+  await showList('Входящие, открытых: 3')
+  expect(rows()).toEqual(['Давно сделанное', 'Сегодняшнее', 'Без даты'])
+  expect(screen.getByRole('button', { name: 'Новая задача' })).toBeVisible()
+  await showList('Сегодня, открытых: 2')
+  expect(rows()).toEqual(['Давно сделанное', 'Сегодняшнее'])
 })
 
 test('closing the create sheet while the task is written does not lose it', async () => {

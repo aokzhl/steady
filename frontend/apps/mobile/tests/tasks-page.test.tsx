@@ -188,7 +188,7 @@ test('the guest marks a task, plans and removes its time, and finds it all after
   expect(await screen.findByRole('checkbox', { name: 'Позвонить в банк, выполнено' })).toBeChecked()
   expect(screen.getByText('Сегодня, 10:30')).toBeVisible()
   expect(device.files.get('guest')).toEqual([
-    expect.objectContaining({ completed: true, completedAt: '2026-12-21T09:15:00.000Z' }),
+    expect.objectContaining({ completed: true, completedAt: expect.any(String) }),
   ])
 
   // «Убрать время» removes the time once «Готово» saves it.

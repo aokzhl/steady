@@ -1,7 +1,6 @@
-import type { TaskOccurrence } from '@steady/task-sync'
+import type { TaskList, TaskOccurrence } from '@steady/task-sync'
 import { listAfterAdding } from '@steady/task-sync/task-list'
 import { createContext, use, useState, type ReactNode } from 'react'
-import type { ShownList } from '../model/shown-list'
 import { useToday } from '../model/today'
 
 /** Whose tasks the screen shows and where the user is in them. */
@@ -10,8 +9,8 @@ type Tasks = {
   owner: string | null
   /** The current local day, which the lists are watched for. */
   today: string
-  list: ShownList
-  showList: (list: ShownList) => void
+  list: TaskList
+  showList: (list: TaskList) => void
   /** The id of the task just added, until its list has brought it into view. */
   added: string | null
   /** Shows a task just added: in «Входящие» if the current list has no place for it. */
@@ -33,11 +32,10 @@ export function useTasks() {
  */
 export function TasksProvider({ owner, children }: { owner: string | null; children: ReactNode }) {
   const today = useToday()
-  const [list, showList] = useState<ShownList>('today')
+  const [list, showList] = useState<TaskList>('today')
   const [added, setAdded] = useState<string | null>(null)
   function showAdded(task: TaskOccurrence) {
-    // «Входящие» is the only other list a new task opens.
-    if (listAfterAdding(list, today, task) !== list) showList('inbox')
+    showList(listAfterAdding(list, today, task))
     setAdded(task.id)
   }
   return (
