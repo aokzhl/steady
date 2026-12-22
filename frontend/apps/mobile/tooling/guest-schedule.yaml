@@ -1,0 +1,111 @@
+appId: app.steady.mobile
+# «Расписание» plans a one-off task: a preset, the month and a typed day choose the day, «Отмена»
+# and the system back change nothing, «Убрать дату» moves the task to «Без даты», and a restart
+# keeps what «Готово» saved.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Отправить отчёт
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+
+# «Отмена» gives the chosen day up; on Android the system back does too.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Завтра
+- tapOn: Отмена
+- assertNotVisible:
+    id: schedule
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: schedule-chip
+      - waitForAnimationToEnd
+      - tapOn: Завтра
+      - back
+      - assertNotVisible:
+          id: schedule
+- assertVisible: Сегодня
+
+# «Завтра» with a time: Today lists the task no more, its details stay open.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Завтра
+- tapOn:
+    id: schedule-time
+- tapOn: '18:00'
+- takeScreenshot: schedule
+- tapOn:
+    id: save-schedule
+- assertVisible: Завтра · 18:00
+- assertVisible: Детали задачи
+
+# A wrong day is told; a typed one opens its month.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-day
+    point: '95%,50%'
+- waitForAnimationToEnd
+- eraseText
+- inputText: '31.02.2027'
+- pressKey: Enter
+- assertVisible: 'Не удалось разобрать дату. Пример: 24.12.2026'
+- tapOn:
+    id: schedule-day
+    point: '95%,50%'
+- waitForAnimationToEnd
+- eraseText
+- inputText: '24.12.2027'
+- pressKey: Enter
+- assertVisible: декабрь 2027
+- waitForAnimationToEnd
+# The month chooses another day of it.
+- tapOn:
+    id: day-2027-12-25
+- tapOn:
+    id: copy-day
+- assertVisible: Дата скопирована
+- tapOn:
+    id: save-schedule
+- assertVisible: 25 дек. · 18:00
+- tapOn: Назад
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: На сегодня задач нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- tapOn:
+    id: task-title
+- assertVisible: 25 дек. · 18:00
+
+# «Убрать дату» takes the time away too; «Входящие» lists the task without a day.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Убрать дату
+- tapOn:
+    id: save-schedule
+- assertVisible: Без даты
+- tapOn: Назад
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-inbox
+- assertVisible: Отправить отчёт

@@ -26,7 +26,7 @@ import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
-/** The schedule and the priority of the form; the day comes from the list until #208. */
+/** The schedule and the priority of the form; the day is first the one of the list. */
 function DraftFields({
   draft,
   disabled,
@@ -56,10 +56,10 @@ function DraftFields({
       />
       {scheduling && (
         <ScheduleSheet
-          minutes={draft.plannedTime}
-          undated={draft.day === null}
-          save={async (plannedTime) => {
-            onChange({ plannedTime })
+          schedule={{ day: draft.day, plannedTime: draft.plannedTime }}
+          today={today}
+          save={async (schedule) => {
+            onChange(schedule)
             return true
           }}
           onClose={() => setScheduling(false)}

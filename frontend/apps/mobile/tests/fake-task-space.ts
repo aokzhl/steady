@@ -1,4 +1,11 @@
-import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import type {
+  FirstLoad,
+  TaskDraft,
+  TaskList,
+  TaskOccurrence,
+  TaskSchedule,
+  TaskSpace,
+} from '@steady/task-sync'
 import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
@@ -28,6 +35,10 @@ export const device = {
   titleRevision: 1,
   /** The titles written, each with the revision it was based on. */
   renames: [] as { title: string; basedOn: number | undefined }[],
+  /** The revision of every schedule in Focus, as the phone knows it. */
+  scheduleRevision: 1,
+  /** The schedules written, each with the revision it was based on. */
+  schedules: [] as (TaskSchedule & { basedOn: number | undefined })[],
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -44,6 +55,8 @@ export const device = {
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
+    device.scheduleRevision = 1
+    device.schedules = []
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -124,7 +137,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setNote: (taskId, note) => updateTask(taskId, { note: normalNote(note) }),
-    setSchedule: (id, { day, plannedTime }) => update(id, { scheduledOn: day, plannedTime }),
+    async setSchedule(id, { day, plannedTime }, basedOn) {
+      if (day === null && plannedTime !== null) throw new Error('Время без дня.')
+      await update(id, { scheduledOn: day, plannedTime })
+      device.schedules.push({ day, plannedTime, basedOn })
+    },
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
@@ -155,7 +172,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   deleted: delivery,
                   completed: delivery,
                 },
-                revisions: { title: device.titleRevision, schedule: 1, note: 1 },
+                revisions: {
+                  title: device.titleRevision,
+                  schedule: device.scheduleRevision,
+                  note: 1,
+                },
               }
             : null,
         )

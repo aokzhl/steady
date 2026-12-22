@@ -43,7 +43,8 @@ type DetailsProps = {
 /**
  * The details of the occurrence `id`: its title, schedule, priority, «Фокус ▾», the mark
  * and the deletion. They close with a task that left the list, unless its typed title is not kept
- * yet. A deleted task can only be read and restored; restored here, it stays open.
+ * yet or it was moved to another day here. A deleted task can only be read and restored; restored
+ * here, it stays open.
  */
 export function TaskDetails({
   id,
@@ -172,12 +173,16 @@ function OpenDetails({
 }: DetailsProps & { task: TaskListItem | Details; listed: boolean }) {
   const [scheduling, setScheduling] = useState(false)
   const field = useRef<TextInputInstance>(null)
-  /** The user restored the task here, so it stays open wherever it is listed now. */
-  const [restored, setRestored] = useState(false)
-  const { rename, saveTime, priority, remove, discard } = useTaskChanges(space.owner, task, () => {
-    onClose()
-    space.tellDeleted(task)
-  })
+  /** The user restored or moved the task here, so it stays open wherever it is listed now. */
+  const [kept, setKept] = useState(false)
+  const { rename, saveSchedule, priority, remove, discard } = useTaskChanges(
+    space.owner,
+    task,
+    () => {
+      onClose()
+      space.tellDeleted(task)
+    },
+  )
   const deleted = isDeleted(task)
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
@@ -188,7 +193,7 @@ function OpenDetails({
   const minutes = task.plannedTime ?? null
 
   useEffect(() => {
-    if (!listed && !edit.unsaved && !restored) onClose()
+    if (!listed && !edit.unsaved && !kept && !scheduling) onClose()
   })
 
   /** Another control of the details is used, so the user is done with the title. */
@@ -265,7 +270,7 @@ function OpenDetails({
             testID="restore-details"
             disabled={restore.isPending}
             onPress={() => {
-              setRestored(true)
+              setKept(true)
               restore.mutate(task.taskId)
             }}
           />
@@ -325,9 +330,13 @@ function OpenDetails({
       {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
       {scheduling && !deleted && (
         <ScheduleSheet
-          minutes={minutes}
-          undated={day === null}
-          save={saveTime}
+          schedule={{ day, plannedTime: minutes }}
+          revision={details?.revisions.schedule}
+          today={today}
+          save={(schedule, basedOn) => {
+            setKept(true)
+            return saveSchedule(schedule, basedOn)
+          }}
           onClose={() => setScheduling(false)}
         />
       )}

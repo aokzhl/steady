@@ -1,6 +1,6 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import type { PropsWithChildren, ReactNode } from 'react'
+import type { PropsWithChildren, ReactNode, RefObject } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
@@ -9,6 +9,7 @@ import {
   ScrollView,
   Text,
   View,
+  type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
@@ -19,13 +20,15 @@ import { backdrop, dimensions, spacing, useColors } from './theme'
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
  * system back closes it, and it rises above the keyboard. With `onBack` it is a page: its header
  * starts with «←» and it fills the screen under the status bar, unless `fit` keeps it as high as
- * its content. Otherwise its header ends with ×.
+ * its content. Otherwise its header ends with ×, or with `action` in its place.
  */
 export function Sheet({
   title,
   onClose,
   onBack,
   fit = false,
+  action,
+  scroller,
   footer,
   notice,
   testID,
@@ -37,6 +40,10 @@ export function Sheet({
   onBack?: () => void
   /** Keeps a page as high as its content, such as a short form. */
   fit?: boolean
+  /** The button that ends the header; the sheet then closes with an action of its footer. */
+  action?: ReactNode
+  /** The scroll of the content, to bring a part of it into view. */
+  scroller?: RefObject<ScrollViewInstance | null>
   /** A row of actions fixed under the content. */
   footer?: ReactNode
   /** The notice of the screen, which the sheet shows over its actions while it is open. */
@@ -121,10 +128,11 @@ export function Sheet({
             >
               {title}
             </Text>
-            {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
+            {!page && (action ?? <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />)}
           </View>
           <View style={fill ? { flex: 1 } : { flexShrink: 1 }}>
             <ScrollView
+              ref={scroller}
               keyboardShouldPersistTaps="handled"
               style={fill ? { flex: 1 } : { flexGrow: 0 }}
               contentContainerStyle={{

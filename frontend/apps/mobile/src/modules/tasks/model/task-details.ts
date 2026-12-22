@@ -1,4 +1,4 @@
-import type { TaskDetails, TaskPriority } from '@steady/task-sync'
+import type { TaskDetails, TaskPriority, TaskSchedule } from '@steady/task-sync'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { tasksFor } from '../service/task-spaces'
@@ -37,8 +37,9 @@ export function useTaskChanges(
       tasksFor(owner).renameTask(taskId, value, basedOn),
     ...command,
   })
-  const time = useMutation({
-    mutationFn: (minutes: number | null) => tasksFor(owner).setPlannedTime(id, minutes),
+  const schedule = useMutation({
+    mutationFn: ({ value, basedOn }: { value: TaskSchedule; basedOn: number | undefined }) =>
+      tasksFor(owner).setSchedule(id, value, basedOn),
     ...command,
   })
   const priority = useMutation({
@@ -58,8 +59,9 @@ export function useTaskChanges(
     /** Tells whether the local file holds the title, typed over the revision `basedOn`. */
     rename: (value: string, basedOn: number | undefined) =>
       written(title.mutateAsync({ value, basedOn })),
-    /** Tells whether the local file holds the time, null for none. */
-    saveTime: (minutes: number | null) => written(time.mutateAsync(minutes)),
+    /** Tells whether the local file holds the day and the time, chosen over `basedOn`. */
+    saveSchedule: (value: TaskSchedule, basedOn: number | undefined) =>
+      written(schedule.mutateAsync({ value, basedOn })),
     priority,
     /** Moves the task to «Удалённые». */
     remove,
