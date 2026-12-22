@@ -1,0 +1,78 @@
+appId: app.steady.mobile
+# «Подробнее» in the minimal sheet opens the full form with the typed title. The draft outlives
+# closing the form and a restart, «Продолжить черновик» returns to it, and «Создать задачу» turns
+# it into one task and opens its details.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- inputText: Позвонить
+- tapOn: Подробнее
+- assertVisible: Создать задачу
+- inputText: ' в банк'
+- tapOn:
+    id: priority-flag
+- tapOn: Средний
+- assertVisible: 'Приоритет: Средний'
+# Closing the form keeps the draft.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Назад
+- assertNotVisible: Создать задачу
+- assertVisible: Задач пока нет
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- assertNotVisible: Создать задачу
+
+# The list of tomorrow does not change the day of the draft.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- tapOn:
+    id: new-task
+# The sheet rises with the keyboard.
+- waitForAnimationToEnd
+- tapOn: Продолжить черновик
+- assertVisible: Позвонить в банк
+- assertVisible: 'Приоритет: Средний'
+- assertVisible: Сегодня
+
+# «Оставить» keeps the draft.
+- tapOn: Удалить черновик
+- tapOn: (?i)Оставить
+- assertVisible: Позвонить в банк
+
+- tapOn: Создать задачу
+- assertVisible: Детали задачи
+- assertVisible: Позвонить в банк
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+- assertVisible: Позвонить в банк, Сегодня
+- assertVisible: 'Приоритет: Средний'
+
+# «Удалить» leaves nothing to continue.
+- tapOn:
+    id: new-task
+- inputText: Лишнее
+- tapOn: Подробнее
+- tapOn: Удалить черновик
+- tapOn: (?i)Удалить
+- assertNotVisible: Лишнее
+- tapOn: Назад
+- tapOn:
+    id: new-task
+- assertVisible: Подробнее

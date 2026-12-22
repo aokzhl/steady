@@ -26,6 +26,7 @@ export function Sheet({
   onBack,
   fit = false,
   footer,
+  onShow,
   children,
 }: PropsWithChildren<{
   title: string
@@ -35,6 +36,8 @@ export function Sheet({
   fit?: boolean
   /** A row of actions fixed under the content. */
   footer?: ReactNode
+  /** The sheet is on screen. */
+  onShow?: () => void
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -48,6 +51,7 @@ export function Sheet({
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}
+      onShow={onShow}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}

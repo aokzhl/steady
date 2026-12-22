@@ -1,0 +1,75 @@
+appId: app.steady.mobile
+# The details change the title and the priority of a task; a restart keeps both. An empty title is
+# not kept, and closing the details asks what to do with it.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- inputText: Позвонить в банк
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+
+# «Готово» on the keyboard keeps the title.
+- tapOn:
+    id: details-title
+    # The cursor goes to the end of the title.
+    point: '95%,50%'
+- eraseText
+- inputText: Написать в страховую
+- pressKey: Enter
+- tapOn:
+    id: priority-flag
+- assertVisible: Без приоритета
+- assertVisible: Самый низкий
+# The system back closes the menu and leaves the details open.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertNotVisible: Самый низкий
+      - assertVisible: Детали задачи
+      - tapOn:
+          id: priority-flag
+- tapOn: Высокий
+- assertNotVisible: Самый низкий
+- assertVisible: 'Приоритет: Высокий'
+- tapOn: Назад
+- assertVisible: Написать в страховую, Сегодня
+- assertVisible: 'Приоритет: Высокий'
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Написать в страховую, Сегодня
+    timeout: 30000
+- assertVisible: 'Приоритет: Высокий'
+
+# Closing with an empty title offers to correct it or to give the change up.
+- tapOn:
+    id: task-title
+- tapOn:
+    id: details-title
+    point: '95%,50%'
+- eraseText
+- tapOn: Назад
+- assertVisible: Название не сохранено
+- tapOn: (?i)Повторить
+- assertVisible: Введите название задачи.
+- inputText: Позвонить в страховую
+- tapOn: Назад
+- assertVisible: Позвонить в страховую, Сегодня
+- tapOn:
+    id: task-title
+- tapOn:
+    id: details-title
+    point: '95%,50%'
+- eraseText
+- tapOn: Назад
+- tapOn: (?i)Отменить правку
+- assertNotVisible: Детали задачи
+- assertVisible: Позвонить в страховую, Сегодня

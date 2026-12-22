@@ -6,6 +6,12 @@ import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
 import { useToday } from '../model/today'
 
+type AddedTask = {
+  id: string
+  /** Whether its details open too, as after the full form. */
+  details: boolean
+}
+
 /** The open space of the guest or an account. */
 export type Space = {
   owner: string
@@ -18,10 +24,10 @@ export type Space = {
   /** Opens the file and the list the user left it at anew. */
   retry: () => void
   retrying: boolean
-  /** The id of the task just added, until its list has brought it into view. */
-  added: string | null
+  /** The task just added, until its list has brought it into view or opened its details. */
+  added: AddedTask | null
   /** Shows a task just added: in «Входящие» if the current list has no place for it. */
-  showAdded: (task: TaskOccurrence) => void
+  showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
 }
 
@@ -87,7 +93,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const today = useToday()
   const { list, restore, show } = useLastList(owner)
   const { storage, unreadable, opening, reopen } = useStorage(owner)
-  const [added, setAdded] = useState<string | null>(null)
+  const [added, setAdded] = useState<AddedTask | null>(null)
   // A task may be written after its sheet was closed and another list opened.
   const current = useRef(list)
   useEffect(() => {
@@ -102,11 +108,11 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     retry: () => reopen.mutate(restore),
     retrying: reopen.isPending,
     added,
-    showAdded(task) {
+    showAdded(task, { details } = { details: false }) {
       const shown = current.current ?? list
       const next = listAfterAdding(shown, today, task)
       if (next !== shown) show(next)
-      setAdded(task.id)
+      setAdded({ id: task.id, details })
     },
     clearAdded: () => setAdded(null),
   }

@@ -1,0 +1,67 @@
+import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
+import { useRef, useState } from 'react'
+
+type Edit = {
+  text: string
+  /** Why the text could not be kept; null until it was tried. */
+  problem: string | null
+  /** The revision of the title the user began to type over. */
+  basedOn: number | undefined
+  /** The title a kept text replaced: the text shows until the live title moves on from it. */
+  replaced: string | null
+}
+
+const writeFailed = 'Не удалось сохранить название. Повторите попытку.'
+
+/**
+ * The title of a task being edited over its live `title` of the revision `revision`. `save` keeps
+ * the typed text and tells why it could not, null if nothing is left to keep; the text stays until
+ * it is kept or discarded.
+ */
+export function useTitleEdit(
+  title: string,
+  revision: number | undefined,
+  rename: (title: string, basedOn: number | undefined) => Promise<boolean>,
+) {
+  const [edit, setEdit] = useState<Edit | null>(null)
+  /** «Готово» also leaves the field, so the same text is saved twice at once. */
+  const writing = useRef<{ title: string; done: Promise<boolean> } | null>(null)
+  if (edit && edit.replaced !== null && edit.replaced !== title) setEdit(null)
+
+  async function save(): Promise<string | null> {
+    if (edit === null || edit.replaced !== null) return null
+    const { text, basedOn } = edit
+    const next = normalTitle(text)
+    /** What became of the text, unless the user typed on meanwhile. */
+    const settle = (settled: Edit | null) =>
+      setEdit((shown) => (shown?.text === text ? settled : shown))
+    // Over a title still being written the previous one has to be written again.
+    if (next === title && writing.current === null) {
+      settle(null)
+      return null
+    }
+    const invalid = titleProblem(text)
+    if (invalid !== null) {
+      settle({ text, problem: invalid, basedOn, replaced: null })
+      return invalid
+    }
+    if (writing.current?.title !== next)
+      writing.current = { title: next, done: rename(next, basedOn) }
+    const write = writing.current
+    const problem = (await write.done) ? null : writeFailed
+    if (writing.current === write) writing.current = null
+    settle({ text: problem ? text : next, problem, basedOn, replaced: problem ? null : title })
+    return problem
+  }
+
+  return {
+    text: edit?.text ?? title,
+    problem: edit?.problem ?? null,
+    /** Whether the user typed what is not kept yet. */
+    unsaved: edit !== null && edit.replaced === null,
+    type: (text: string) =>
+      setEdit({ text, problem: null, basedOn: edit ? edit.basedOn : revision, replaced: null }),
+    save,
+    discard: () => setEdit(null),
+  }
+}

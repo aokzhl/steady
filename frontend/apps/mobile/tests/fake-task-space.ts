@@ -20,6 +20,10 @@ export const device = {
   places: new Map<string, TaskList>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
+  /** The revision of every title in Focus, as the phone knows it. */
+  titleRevision: 1,
+  /** The titles written, each with the revision it was based on. */
+  renames: [] as { title: string; basedOn: number | undefined }[],
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -34,6 +38,8 @@ export const device = {
     device.firstLoad = 'loaded'
     device.places = new Map()
     device.drafts = new Map()
+    device.titleRevision = 1
+    device.renames = []
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -107,7 +113,10 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
-    renameTask: (taskId, title) => updateTask(taskId, { title: title.trim() }),
+    async renameTask(taskId, title, basedOn) {
+      await updateTask(taskId, { title: title.trim() })
+      device.renames.push({ title, basedOn })
+    },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
     deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
@@ -131,7 +140,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                   deleted: delivery,
                   completed: delivery,
                 },
-                revisions: { title: 1 },
+                revisions: { title: device.titleRevision },
               }
             : null,
         )
