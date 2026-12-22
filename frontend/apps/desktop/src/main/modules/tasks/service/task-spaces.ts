@@ -167,6 +167,9 @@ export function createTaskSpaces({
     createTask(owner: TaskOwner, input: { title: string; day: string | null }) {
       return open(owner).createTask(input)
     },
+    undoCreation(owner: TaskOwner, task: string) {
+      return open(owner).undoCreation(task)
+    },
     setCompleted(owner: TaskOwner, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
     },

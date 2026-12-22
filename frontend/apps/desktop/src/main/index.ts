@@ -33,6 +33,7 @@ import {
   tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  undoTaskCreationChannel,
   setTaskPlannedTimeChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -275,6 +276,10 @@ function startApplication() {
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
     return spaces.createTask(account.taskOwner(scope), newTask.parse(input))
+  })
+  ipcMain.handle(undoTaskCreationChannel, (event, scope: unknown, task: unknown) => {
+    assertTrustedSender(event)
+    return spaces.undoCreation(account.taskOwner(scope), z.uuid().parse(task))
   })
   const completionChange = z.tuple([z.uuid(), z.boolean()])
   ipcMain.handle(

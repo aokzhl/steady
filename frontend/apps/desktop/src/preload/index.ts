@@ -13,6 +13,7 @@ import {
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
+  undoTaskCreationChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
   watchTaskChannel,
@@ -61,6 +62,7 @@ function onSignal(channel: string, listener: () => void) {
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
+  undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskPlannedTime: (scope, occurrence, minutes) =>

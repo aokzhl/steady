@@ -117,9 +117,12 @@ try {
   // opens at 1280×820, but a smaller screen (as on CI runners) can make it narrower.
   await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
+  // The task just added is selected.
+  await expect(details.getByRole('heading', { name: other })).toBeVisible()
+  await title.click()
   await expect(details.getByRole('heading', { name: task })).toBeVisible()
-  // The first task is selected once it is shown: another one that comes before it now, as from
-  // another device, does not take its place.
+  // The selected task stays: another one that comes before it now, as from another device, does not
+  // take its place.
   const { id: otherId } = (await listedTasks(window)).find((listed) => listed.title === other)
   const setOtherTime = (minutes) =>
     window.evaluate(
@@ -691,7 +694,7 @@ try {
   await rm(scratch, { recursive: true, force: true })
 }
 
-for (const smoke of ['./task-editing-smoke.mjs', './auth-smoke.mjs'])
+for (const smoke of ['./task-editing-smoke.mjs', './task-removal-smoke.mjs', './auth-smoke.mjs'])
   execFileSync(process.execPath, [fileURLToPath(new URL(smoke, import.meta.url))], {
     stdio: 'inherit',
   })

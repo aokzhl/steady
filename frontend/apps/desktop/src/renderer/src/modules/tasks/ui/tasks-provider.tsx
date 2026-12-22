@@ -1,9 +1,18 @@
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
-import type { TaskDetails, TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
+import {
+  undoTaskCreation,
+  type TaskDetails,
+  type TaskList,
+  type TaskListItem,
+  type TaskOccurrence,
+  type ViewState,
+} from '@/shared/api'
 import { useNewTask } from '../model/new-task'
-import { useDeliveries, useTaskSpace } from '../model/task-space'
+import { useNotice } from '../model/notice'
+import { useSelection } from '../model/selection'
+import { useTaskDetails, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
@@ -24,16 +33,22 @@ type Navigation = {
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
-   * takes its place and is selected from then on. A task just created and one whose title is
-   * being edited stay selected also while the list does not show them.
+   * takes its place and is selected from then on. A task the user still works with stays selected
+   * also while the list does not show it, and one they removed leaves none; see `useSelection`.
    */
   selected: TaskListItem | null
   select: (id: string) => void
   /** The delivery of each field of the selected task; null until it is known. */
   deliveries: TaskDetails['deliveries'] | null
   newTask: ReturnType<typeof useNewTask>
-  /** Selects a task created with the form, in «Входящие» if the list does not show it. */
-  showCreated: (task: TaskOccurrence) => void
+  /** What the last command did, with its undo. */
+  notice: ReturnType<typeof useNotice>
+  /**
+   * Tells that a task was created and selects it, in «Входящие» if the list does not show it:
+   * `added` with the quick add line, `created` with the form.
+   */
+  added: (task: TaskOccurrence) => void
+  created: (task: TaskOccurrence) => void
   /** Tells about an edit of the title of the selected task, null once there is none. */
   setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -121,26 +136,17 @@ function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskLi
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
   const { view, known, restore, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
-  const space = useTaskSpace(scope, view && navigation.list, navigation.today)
-  const newTask = useNewTask(scope, navigation.list, navigation.today)
+  const { list, today } = navigation
+  const space = useTaskSpace(scope, view && list, today)
+  const newTask = useNewTask(scope, list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
-  /** The selected task for when the list does not show it, see `selected`. */
-  const [standIn, setStandIn] = useState<TaskListItem | null>(null)
-  const { items } = space
-  const listed = items?.find((item) => item.id === view?.occurrence) ?? null
+  const notice = useNotice()
+  const selection = useSelection(view?.occurrence ?? null, space.items, editing)
+  const selectedId = selection.selected?.id ?? null
+  const details = useTaskDetails(scope, selectedId, space.opening)
+  // The list does not follow a task it does not show; the details do.
   const selected =
-    listed ?? (standIn?.id === view?.occurrence ? standIn : null) ?? items?.[0] ?? null
-  const selectedId = selected?.id ?? null
-  // A created task stands in until its list shows it, an edited one while it is edited.
-  if (listed && standIn !== (editing ? listed : null)) setStandIn(editing ? listed : null)
-  const setEdit = useCallback(
-    (edit: TitleEdit | null) => {
-      setTitleEdit(edit)
-      if (!edit) setStandIn(null)
-    },
-    [setTitleEdit],
-  )
-  const deliveries = useDeliveries(scope, selectedId, space.opening)
+    selection.standsIn && details ? asListItem(list, today, details) : selection.selected
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
@@ -149,26 +155,55 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
+
+  function showCreated(task: TaskOccurrence) {
+    const next = listAfterAdding(list, today, task)
+    selection.create(asListItem(next, today, task))
+    move({ list: next, occurrence: task.id })
+  }
+  /** Runs a command that takes a task away; its details stay until the task is gone. */
+  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof undoTaskCreation) {
+    selection.hold(id)
+    await command(scope, taskId)
+    selection.remove(id)
+  }
+  function tellCreated(task: TaskOccurrence) {
+    notice.show({
+      label: 'Задача создана',
+      failure: 'Не удалось отменить добавление.',
+      undo: () => takeAway(task, undoTaskCreation),
+    })
+  }
   return (
     <TasksContext
       value={{
         ...navigation,
-        showList: (list, occurrence) => afterTitle(() => navigation.showList(list, occurrence)),
+        showList: (list, occurrence) =>
+          afterTitle(() => {
+            selection.choose(occurrence ?? null)
+            navigation.showList(list, occurrence)
+          }),
         space: {
           ...space,
           selected,
           select(occurrence) {
+            selection.choose(occurrence)
             if (occurrence !== view.occurrence) move({ occurrence })
           },
-          deliveries,
+          deliveries: details?.deliveries ?? null,
           newTask,
-          showCreated(task) {
-            const { list, today } = navigation
-            const next = listAfterAdding(list, today, task)
-            setStandIn(asListItem(next, today, task))
-            move({ list: next, occurrence: task.id })
+          notice,
+          added(task) {
+            tellCreated(task)
+            // An edit the user has not finished keeps its task, unless the list has to change.
+            if (!editing || listAfterAdding(list, today, task) !== list)
+              afterTitle(() => showCreated(task))
           },
-          setTitleEdit: setEdit,
+          created(task) {
+            tellCreated(task)
+            showCreated(task)
+          },
+          setTitleEdit,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })

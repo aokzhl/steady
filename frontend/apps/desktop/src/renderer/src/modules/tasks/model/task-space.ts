@@ -83,15 +83,15 @@ function useListedChange<T>(
 }
 
 /**
- * How far each field of the occurrence `id` got on its way to Focus, live, for its details; null
- * until it is known. A new `opening` of the space watches it anew.
+ * Every field of the occurrence `id` and how far it got on its way to Focus, live, for its
+ * details; null until it is known. A new `opening` of the space watches it anew.
  */
-export function useDeliveries(scope: string, id: string | null, opening: number) {
+export function useTaskDetails(scope: string, id: string | null, opening: number) {
   const [details, setDetails] = useState<TaskDetails | null>(null)
   useEffect(() => {
     if (id !== null) return watchTask(scope, id, setDetails)
   }, [scope, id, opening])
-  return details !== null && details.id === id ? details.deliveries : null
+  return details !== null && details.id === id ? details : null
 }
 
 /**
