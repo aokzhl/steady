@@ -148,9 +148,8 @@ try {
   await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
   await expect(details.getByRole('heading', { name: task })).toBeVisible()
-  // Working in the details of the first task selects it: another one that comes before it now, as
-  // from another device, does not take its place.
-  await chip.focus()
+  // The first task is selected once it is shown: another one that comes before it now, as from
+  // another device, does not take its place.
   const { id: otherId } = (await listedTasks(window)).find((listed) => listed.title === other)
   const setOtherTime = (minutes) =>
     window.evaluate(
@@ -416,6 +415,15 @@ try {
   const completedList = window.getByRole('region', { name: 'Выполненные задачи' })
   const completedTitles = completedList.locator('.task-title')
   await expect(completedTitles).toHaveText([someday, task])
+  // The rows show when the tasks were marked; the planned day stays in the details.
+  const completedNow = /^Выполнено сегодня, ([01]\d|2[0-3]):[0-5]\d$/
+  const doneSomeday = completedList.getByRole('button', { name: someday, exact: true })
+  await expect(doneSomeday).toHaveAccessibleDescription(completedNow)
+  await expect(
+    completedList.getByRole('button', { name: task, exact: true }),
+  ).toHaveAccessibleDescription(completedNow)
+  await doneSomeday.click()
+  await expect(undatedChip).toBeVisible()
   await expect(somedayMark).toBeChecked()
 
   // Unmarking there returns the task to the lists it was in.
@@ -509,6 +517,11 @@ try {
   await window.reload()
   await expect(heading).toHaveText('Сегодня')
   const caption = await window.locator('.workspace-heading .meta-line').textContent()
+  await todayList.getByRole('button', { name: other, exact: true }).press('Enter')
+  await inspector.getByRole('button', { name: /^Расписание: / }).press('Enter')
+  const typedTime = window.getByLabel('Время', { exact: true })
+  await expect(typedTime).toBeFocused()
+  await typedTime.fill('07:45')
   const untilMidnight = await window.evaluate(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
@@ -518,6 +531,11 @@ try {
   const overdue = todayList.getByRole('region', { name: 'Просроченные', exact: true })
   const late = overdue.getByRole('button', { name: other, exact: true })
   await expect(late).toBeVisible()
+  // «Расписание» of a task the new day still lists stays open with the typed time.
+  await expect(typedTime).toBeFocused()
+  await expect(typedTime).toHaveValue('07:45')
+  await typedTime.press('Escape')
+  await expect(typedTime).toBeHidden()
   await expect(late.locator('[data-overdue]')).toBeVisible()
   await expect(late).not.toHaveAccessibleDescription(/Сегодня/)
   await expect(overdue.getByRole('button', { name: long, exact: true })).toBeVisible()
@@ -589,7 +607,7 @@ try {
   await expect(next.sidebar).toHaveCount(0)
 
   // The selected task was completed elsewhere: its list opens on the first one.
-  await next.page.evaluate(async (title) => {
+  const somedayId = await next.page.evaluate(async (title) => {
     const { scope } = await window.steady.getAccountContext()
     const listed = await new Promise((resolve) => {
       const stop = window.steady.watchTaskList(scope, 'all', '2026-01-01', (tasks) => {
@@ -599,17 +617,45 @@ try {
     })
     const { id } = listed.find((task) => task.title === title)
     await window.steady.setTaskCompleted(scope, id, true)
+    return id
   }, someday)
   await expect(next.all.getByRole('button', { name: someday, exact: true })).toHaveCount(0)
   next = await reopen()
   await expect(next.heading).toHaveText('Все задачи')
   await expect(next.all.getByRole('button').first()).toHaveAttribute('aria-current', 'true')
 
+  // That one is selected from now on: neither the task selected before, unmarked elsewhere, nor a
+  // new one of an earlier day takes its place, also after a restart.
+  const shown = await next.all.locator('.task-title').first().textContent()
+  const early = 'Дело с прошлого года'
+  await next.page.evaluate(
+    async ([id, title]) => {
+      const { scope } = await window.steady.getAccountContext()
+      await window.steady.setTaskCompleted(scope, id, false)
+      await window.steady.createTask(scope, { title, day: '2020-01-01' })
+    },
+    [somedayId, early],
+  )
+  await expect(next.all.locator('.task-title').first()).toHaveText(early)
+  await expect(next.all.getByRole('button', { name: someday, exact: true })).toBeVisible()
+  await expect(next.details.getByRole('heading', { name: shown })).toBeVisible()
+  next = await reopen()
+  await expect(next.all.locator('.task-title').first()).toHaveText(early)
+  await expect(next.details.getByRole('heading', { name: shown })).toBeVisible()
+
   // A file that cannot be opened reads differently from an empty one and keeps what was typed.
   // «Повторить» opens it at the place the user left once the file is free.
   await next.page.getByRole('button', { name: 'Показать боковую панель' }).press('Enter')
   await next.sidebar.getByRole('button', { name: 'Завтра', exact: true }).press('Enter')
   await expect(next.heading).toHaveText('Завтра')
+  await expect(next.details.getByRole('heading', { name: gift })).toBeVisible()
+  const place = () =>
+    next.page.evaluate(async () => {
+      const { scope } = await window.steady.getAccountContext()
+      return window.steady.readViewState(scope)
+    })
+  const left = await place()
+  expect(left.list).toBe('tomorrow')
   await app.close()
   await whileLocked(guestFile, async () => {
     next = await reopen()
@@ -637,6 +683,9 @@ try {
   await expect(next.heading).toHaveText('Завтра')
   await expect(next.page.getByRole('button', { name: 'Повторить' })).toHaveCount(0)
   await expect(next.sidebar).toHaveCount(0)
+  await expect(next.details.getByRole('heading', { name: gift })).toBeVisible()
+  // Only the user's own change was saved over the place that could not be read.
+  expect(await place()).toEqual({ ...left, sidebarHidden: true })
   await next.page.getByRole('button', { name: 'Показать боковую панель' }).press('Enter')
   await expect(next.sidebar).toBeVisible()
 

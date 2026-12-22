@@ -14,6 +14,8 @@ export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, lis
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
   window.steady.watchTasksEmpty(scope, listener)
+export const watchFirstLoad: DesktopApi['watchFirstLoad'] = (scope, listener) =>
+  window.steady.watchFirstLoad(scope, listener)
 export const reopenTasks: DesktopApi['reopenTasks'] = (scope) => window.steady.reopenTasks(scope)
 export const readViewState: DesktopApi['readViewState'] = (scope) =>
   window.steady.readViewState(scope)
@@ -36,6 +38,7 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export type {
   AccountContext,
   Credentials,
+  FirstLoad,
   TaskList,
   TaskListCounts,
   TaskListItem,

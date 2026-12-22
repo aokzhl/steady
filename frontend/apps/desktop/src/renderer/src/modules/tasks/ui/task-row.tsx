@@ -16,6 +16,8 @@ type TaskRowProps = {
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
+  /** The moment of the mark, which a row of «Выполненные» shows instead of the planned day. */
+  completedAt?: string | null
   /** The delivery of an account task; its note follows the day in the metadata line. */
   delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
@@ -33,12 +35,20 @@ export function TaskRow({
   day,
   today,
   minutes = null,
+  completedAt = null,
   delivery,
   details,
   ...row
 }: TaskRowProps) {
   const id = useId()
-  const meta = taskRowMeta({ day, today, completed, minutes, ...(delivery ? { delivery } : {}) })
+  const meta = taskRowMeta({
+    day,
+    today,
+    completed,
+    minutes,
+    completedAt,
+    ...(delivery ? { delivery } : {}),
+  })
   // Until the user can choose between the local and Focus's value, the mark stays locked.
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   const text = (
