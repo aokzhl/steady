@@ -453,13 +453,59 @@ describe('a long note, whose HTML the editor gives only when asked', () => {
     expect(device.notes).toEqual([{ note: typed, basedOn: 1 }])
   })
 
+  test('is asked for its HTML one at a time while the user types', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    noteEditor.answers = 'late'
+    for (let letter = 1; letter <= 30; letter += 1) {
+      await typeNote(long + '\n' + 'а'.repeat(letter))
+      await act(async () => void (await jest.advanceTimersByTimeAsync(200)))
+    }
+    expect(noteEditor.late).toHaveLength(1)
+  })
+
+  test('keeps the new text when a format changes while the editor answers', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    await typeNote(long + '\nстарое')
+    await pause()
+    // For a while the note is short and gives its HTML by itself.
+    await typeNote('мало')
+    await pause()
+    await typeNote(long + '\nновое')
+    await pause()
+    noteEditor.answers = 'late'
+    await press('Жирный')
+    await act(async () => void (await jest.advanceTimersByTimeAsync(450)))
+    await press('Выделение')
+    await noteEditor.answer()
+    await screen.unmount()
+    await pause()
+    expect(stored()[0]!.note).toBe(long + '\nновое')
+  })
+
+  test('keeps the numbers the editor shows as text when its details go away at once', async () => {
+    const lines = (...first: string[]) =>
+      longHtml('').replace(
+        '<html>',
+        '<html>' + first.map((text) => (text ? `<p>${text}</p>` : '<br>')).join(''),
+      )
+    await openTask('1. раз\n1. два\n' + long)
+    await tap('раз')
+    await noteEditor.become(lines('1. раз', '', '1. два'))
+    await pause()
+    await noteEditor.become(lines('1. раз', '', '1. два!'))
+    await restartApp()
+    expect(stored()[0]!.note).toBe('1. раз\n\n1. два!\n' + long)
+  })
+
   test('takes the answer of a slow editor late and stays open until then', async () => {
     await openTask(long)
     await tap('Строка 7')
     noteEditor.answers = 'late'
     await noteEditor.become(longHtml('<p><b>конец</b></p>'))
     await press('Готово')
-    await act(async () => void (await jest.advanceTimersByTimeAsync(1600)))
+    await act(async () => void (await jest.advanceTimersByTimeAsync(3100)))
     expect(noteInput()).toBeVisible()
     expect(screen.getByRole('alert', { name: 'Не сохранено · Повторить' })).toBeVisible()
     await noteEditor.answer()
