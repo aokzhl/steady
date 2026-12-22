@@ -16,6 +16,9 @@ const shownFor = 5_500
 /** With a screen reader on it takes longer to hear the notice and to reach its button. */
 const shownForReader = 60_000
 
+/** How high the mockups draw «Отменить»; its touch target reaches past it. */
+const undoHeight = 24
+
 /** Whether VoiceOver or TalkBack is on. */
 function useScreenReader() {
   const [on, setOn] = useState(false)
@@ -139,6 +142,3 @@ export function NoticeBar({
     </View>
   )
 }
-
-/** How high the mockups draw «Отменить»; its touch target reaches past it. */
-const undoHeight = 24
