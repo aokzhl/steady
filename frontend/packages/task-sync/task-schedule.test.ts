@@ -9,10 +9,12 @@ import {
   monthDays,
   openSchedule,
   readDay,
+  sameSchedule,
   schedulePresets,
   typeDay,
   typedDay,
   withDay,
+  withRevision,
   withTime,
 } from './model/task-schedule.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
@@ -88,6 +90,22 @@ test('a time needs a day: it takes today, and no date takes the time away', () =
   expect(withTime({ day: null, plannedTime: null }, null, today).day).toBeNull()
   expect(withDay(planned, '2026-12-25')).toEqual({ day: '2026-12-25', plannedTime: 540 })
   expect(withDay(planned, null)).toEqual({ day: null, plannedTime: null })
+})
+
+test('«Расписание» opened before its revision is known takes it when it comes', () => {
+  const schedule = { day: '2026-12-24', plannedTime: 540 }
+  const opened = { schedule, revision: undefined }
+  expect(withRevision(opened, schedule, undefined)).toBe(opened)
+  const known = withRevision(opened, { ...schedule }, 4)
+  expect(known).toEqual({ schedule, revision: 4 })
+  // From then on what another device changes does not move it.
+  expect(withRevision(known, { day: null, plannedTime: null }, 5)).toBe(known)
+  // The task was moved before the revision came: the opened schedule is an earlier one.
+  expect(withRevision(opened, { day: today, plannedTime: 540 }, 5)).toEqual({
+    schedule,
+    revision: 1,
+  })
+  expect(sameSchedule(schedule, { ...schedule, plannedTime: null })).toBe(false)
 })
 
 describe('the draft of «Расписание»', () => {

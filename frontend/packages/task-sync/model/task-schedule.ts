@@ -81,6 +81,31 @@ export function withTime(
   return { day: minutes === null ? day : (day ?? today), plannedTime: minutes }
 }
 
+/** Whether two schedules are the same: then there is nothing to apply. */
+export const sameSchedule = (a: TaskSchedule, b: TaskSchedule) =>
+  a.day === b.day && a.plannedTime === b.plannedTime
+
+/** What «Расписание» was opened on, which `TaskSpace.setSchedule` takes as `basedOn`. */
+export type OpenedSchedule = {
+  schedule: TaskSchedule
+  /** Undefined until it is known, and for a task not created yet. */
+  revision: number | undefined
+}
+
+/**
+ * Takes the revision that came after «Расписание» was opened, with the `schedule` the task has now.
+ * If another device changed that meanwhile, the opened one is older than any revision known here:
+ * the first one makes Focus find the conflict instead of replacing the change.
+ */
+export function withRevision(
+  opened: OpenedSchedule,
+  schedule: TaskSchedule,
+  revision: number | undefined,
+): OpenedSchedule {
+  if (opened.revision !== undefined || revision === undefined) return opened
+  return { ...opened, revision: sameSchedule(opened.schedule, schedule) ? revision : 1 }
+}
+
 /**
  * What the user chooses in «Расписание» until «Готово»: a client keeps it while «Расписание» is open
  * and changes it with the functions below. What arrives from another device does not change it.
