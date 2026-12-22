@@ -81,7 +81,7 @@ export interface components {
             id: string;
             /**
              * Revisions
-             * @description Revision of each changed field, keyed by the field name.
+             * @description Revision of each changed group of fields, keyed by its name.
              */
             revisions: {
                 [key: string]: number;
@@ -92,27 +92,17 @@ export interface components {
              */
             status: "applied";
         };
-        /** CompletionChange */
-        CompletionChange: {
-            /** Completed */
-            completed: boolean;
-        };
-        /** CompletionRevision */
-        CompletionRevision: {
-            /** Completed */
-            completed: number;
-        };
         /**
          * Conflict
-         * @description A changed field moved on since the expected revision; nothing was applied.
+         * @description A changed group moved on since the expected revision; nothing was applied.
          */
         Conflict: {
             /**
              * Confirmed
-             * @description Confirmed values of the changed fields.
+             * @description Confirmed values of the fields of the changed groups.
              */
             confirmed: {
-                [key: string]: string | boolean;
+                [key: string]: boolean | number | string | null;
             };
             /**
              * Id
@@ -121,7 +111,7 @@ export interface components {
             id: string;
             /**
              * Revisions
-             * @description Revision of each changed field, keyed by the field name.
+             * @description Revision of each changed group of fields, keyed by its name.
              */
             revisions: {
                 [key: string]: number;
@@ -142,128 +132,6 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** OccurrenceFields */
-        OccurrenceFields: {
-            /**
-             * Completed
-             * @default false
-             */
-            completed: boolean;
-            /**
-             * Scheduled On
-             * Format: date
-             */
-            scheduled_on: string;
-            /**
-             * Task Id
-             * Format: uuid
-             */
-            task_id: string;
-        };
-        /** PatchOccurrence */
-        PatchOccurrence: {
-            data: components["schemas"]["CompletionChange"];
-            /** @description Revisions of the changed fields that the change was made on. */
-            expected: components["schemas"]["CompletionRevision"];
-            /**
-             * Id
-             * Format: uuid
-             * @description Client UUID of the operation, the idempotency key.
-             */
-            id: string;
-            /**
-             * Op
-             * @constant
-             */
-            op: "patch";
-            /**
-             * Row Id
-             * Format: uuid
-             */
-            row_id: string;
-            /**
-             * Table
-             * @constant
-             */
-            table: "task_occurrences";
-        };
-        /** PatchTask */
-        PatchTask: {
-            data: components["schemas"]["TaskFields"];
-            /** @description Revisions of the changed fields that the change was made on. */
-            expected: components["schemas"]["TitleRevision"];
-            /**
-             * Id
-             * Format: uuid
-             * @description Client UUID of the operation, the idempotency key.
-             */
-            id: string;
-            /**
-             * Op
-             * @constant
-             */
-            op: "patch";
-            /**
-             * Row Id
-             * Format: uuid
-             */
-            row_id: string;
-            /**
-             * Table
-             * @constant
-             */
-            table: "tasks";
-        };
-        /** PutOccurrence */
-        PutOccurrence: {
-            data: components["schemas"]["OccurrenceFields"];
-            /**
-             * Id
-             * Format: uuid
-             * @description Client UUID of the operation, the idempotency key.
-             */
-            id: string;
-            /**
-             * Op
-             * @constant
-             */
-            op: "put";
-            /**
-             * Row Id
-             * Format: uuid
-             */
-            row_id: string;
-            /**
-             * Table
-             * @constant
-             */
-            table: "task_occurrences";
-        };
-        /** PutTask */
-        PutTask: {
-            data: components["schemas"]["TaskFields"];
-            /**
-             * Id
-             * Format: uuid
-             * @description Client UUID of the operation, the idempotency key.
-             */
-            id: string;
-            /**
-             * Op
-             * @constant
-             */
-            op: "put";
-            /**
-             * Row Id
-             * Format: uuid
-             */
-            row_id: string;
-            /**
-             * Table
-             * @constant
-             */
-            table: "tasks";
-        };
         /** ReadyStatus */
         ReadyStatus: {
             /**
@@ -274,7 +142,7 @@ export interface components {
         };
         /**
          * Rejected
-         * @description Final refusal: a missing row, a row of another account or invalid data.
+         * @description Final refusal of one operation; the others of the transaction still apply.
          */
         Rejected: {
             /**
@@ -282,6 +150,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Reason
+             * @description `refused`: a missing row or reference, a row of another account, an id taken by other data or an operation the table does not allow. `invalid`: the values of this operation make no sense together.
+             * @enum {string}
+             */
+            reason: "refused" | "invalid";
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -294,22 +168,221 @@ export interface components {
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["PutTask"] | components["schemas"]["PatchTask"] | components["schemas"]["PutOccurrence"] | components["schemas"]["PatchOccurrence"])[];
+            operations: (components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
             /** Outcomes */
             outcomes: (components["schemas"]["Applied"] | components["schemas"]["Rejected"] | components["schemas"]["Conflict"])[];
         };
-        /** TaskFields */
-        TaskFields: {
+        /** TaskOccurrencesDelete */
+        TaskOccurrencesDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_occurrences";
+        };
+        /** TaskOccurrencesExpected */
+        TaskOccurrencesExpected: {
+            /** Completed */
+            completed?: number;
+            /** Schedule */
+            schedule?: number;
+        };
+        /** TaskOccurrencesPatch */
+        TaskOccurrencesPatch: {
+            data: components["schemas"]["TaskOccurrencesPatchData"];
+            /** @description Revision of each changed group the change was made on. */
+            expected: components["schemas"]["TaskOccurrencesExpected"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_occurrences";
+        };
+        /** TaskOccurrencesPatchData */
+        TaskOccurrencesPatchData: {
+            /** Completed */
+            completed?: boolean;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Planned Time */
+            planned_time?: number | null;
+            /** Scheduled On */
+            scheduled_on?: string | null;
+        };
+        /** TaskOccurrencesPut */
+        TaskOccurrencesPut: {
+            data: components["schemas"]["TaskOccurrencesPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_occurrences";
+        };
+        /** TaskOccurrencesPutData */
+        TaskOccurrencesPutData: {
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Planned Time */
+            planned_time?: number | null;
+            /** Scheduled On */
+            scheduled_on?: string | null;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+        };
+        /** TasksDelete */
+        TasksDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "tasks";
+        };
+        /** TasksExpected */
+        TasksExpected: {
+            /** Title */
+            title?: number;
+        };
+        /** TasksPatch */
+        TasksPatch: {
+            data: components["schemas"]["TasksPatchData"];
+            /** @description Revision of each changed group the change was made on. */
+            expected: components["schemas"]["TasksExpected"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "tasks";
+        };
+        /** TasksPatchData */
+        TasksPatchData: {
+            /** Title */
+            title?: string;
+        };
+        /** TasksPut */
+        TasksPut: {
+            data: components["schemas"]["TasksPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "tasks";
+        };
+        /** TasksPutData */
+        TasksPutData: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
             /** Title */
             title: string;
-        };
-        /** TitleRevision */
-        TitleRevision: {
-            /** Title */
-            title: number;
         };
         /** UnavailableStatus */
         UnavailableStatus: {

@@ -29,6 +29,13 @@
     'rail sidebar workspace inspector';
   grid-template-columns: 56px 192px minmax(0, 1fr) minmax(310px, 27%);
 }
+/* A hidden sidebar gives its column to the list. */
+.today-window[data-sidebar-hidden] {
+  grid-template-columns: 56px 0 minmax(0, 1fr);
+}
+.today-window[data-sidebar-hidden]:has([data-inspector]) {
+  grid-template-columns: 56px 0 minmax(0, 1fr) minmax(310px, 27%);
+}
 
 /* The window drags by its title bar; the traffic lights of hiddenInset sit at its left. */
 .titlebar {
@@ -109,25 +116,47 @@
   border-right: 1px solid var(--border);
   background: var(--side);
 }
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .side-link {
   display: flex;
   align-items: center;
   gap: 9px;
+  width: 100%;
+  min-width: 0;
   height: 33px;
   padding-inline: 8px;
   border-radius: var(--radius-md);
+  text-align: left;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted-foreground);
+}
+.side-link:hover {
+  background: color-mix(in srgb, var(--secondary) 83%, transparent);
+}
+.side-link:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: -1px;
 }
 .side-link[aria-current='page'] {
   background: var(--active);
   color: var(--foreground);
 }
 .side-link svg {
+  flex: none;
   width: 15px;
   height: 15px;
   stroke-width: var(--icon-stroke);
+}
+.side-link > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .side-link > small {
   margin-left: auto;
@@ -161,6 +190,34 @@
 }
 .desk-content {
   padding: 0 clamp(15px, 2.8vw, 39px) 20px;
+}
+/* «Списки и проекты» shows where the sidebar is away: hidden, or below 780 px. */
+.lists-menu {
+  display: none;
+  margin-bottom: 16px;
+}
+.lists-menu[data-shown] {
+  display: block;
+}
+
+.task-group + .task-group {
+  margin-top: 19px;
+}
+.group-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.group-heading h2 {
+  font-weight: 640;
+  color: var(--foreground);
+}
+.group-heading small {
+  font-size: 10px;
+  opacity: 0.73;
 }
 
 .task-row {
@@ -216,6 +273,9 @@
 .task-meta svg {
   width: 12px;
   height: 12px;
+}
+.task-date[data-overdue] {
+  color: var(--destructive);
 }
 
 .quick-add-form {
@@ -408,6 +468,11 @@
   color: var(--muted-foreground);
   pointer-events: none;
 }
+.schedule-note {
+  padding: 2px 10px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
 .schedule-error {
   padding: 2px 15px 8px;
 }
@@ -427,6 +492,10 @@
       'rail sidebar workspace';
     grid-template-columns: 56px 172px minmax(0, 1fr);
   }
+  .today-window[data-sidebar-hidden],
+  .today-window[data-sidebar-hidden]:has([data-inspector]) {
+    grid-template-columns: 56px 0 minmax(0, 1fr);
+  }
   /* The details take the place of the list while the user works in them. */
   .today-window:has([data-inspector][data-open]) [data-task-list],
   .today-inspector:not([data-open]) {
@@ -443,15 +512,21 @@
 
 @media (width < 780px) {
   .today-window,
-  .today-window:has([data-inspector]) {
+  .today-window:has([data-inspector]),
+  .today-window[data-sidebar-hidden],
+  .today-window[data-sidebar-hidden]:has([data-inspector]) {
     grid-template-areas:
       'title'
       'workspace';
     grid-template-columns: minmax(0, 1fr);
   }
   .rail,
-  .sidebar {
+  .sidebar,
+  .sidebar-toggle {
     display: none;
+  }
+  .lists-menu {
+    display: block;
   }
   .workspace-heading {
     padding-top: 18px;

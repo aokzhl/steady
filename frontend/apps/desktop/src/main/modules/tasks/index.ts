@@ -1,2 +1,2 @@
-export { createDemoTaskStore } from './api/demo-task-store'
-export { createAccountTaskSpaces } from './service/account-task-spaces'
+export { removeDemoTask } from './api/demo-task-file'
+export { createTaskSpaces } from './service/task-spaces'

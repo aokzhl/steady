@@ -1,0 +1,81 @@
+appId: app.steady.mobile
+# The guest works with real tasks in a file of its own: ＋ adds one for today, the checkbox marks
+# it, «Расписание» plans and removes its time, and a restart keeps all of it. Run it on a fresh
+# install or with CLEAR_STATE=yes, so Today starts empty.
+---
+- runFlow:
+    when:
+      true: ${typeof CLEAR_STATE !== 'undefined' && CLEAR_STATE === 'yes'}
+    commands:
+      - launchApp:
+          clearState: true
+- launchApp
+- extendedWaitUntil:
+    visible: На сегодня задач нет
+    timeout: 30000
+- assertVisible: Добавьте задачу кнопкой ＋
+
+# ＋ opens the minimal sheet: «Готово» waits for a title and adds the task for today.
+- tapOn:
+    id: new-task
+- assertVisible: Новая задача
+- assertVisible: Входящие · Сегодня
+- inputText: Позвонить в банк
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Позвонить в банк
+- assertNotVisible: На сегодня задач нет
+
+# The title opens the details; «Расписание» plans the time and «Выполнить» marks the task.
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- tapOn:
+    id: schedule-chip
+- assertVisible: Расписание
+- tapOn:
+    id: time-field
+# Android opens the Material clock at 09:00; iOS starts the wheel there.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: ОК
+- assertVisible: (Время, )?09:00
+- tapOn: Готово
+- extendedWaitUntil:
+    visible: Сегодня · 09:00
+    timeout: 5000
+- tapOn: Выполнить
+- assertVisible: Выполнено
+- tapOn: Назад
+# The row reads its schedule, and its checkbox label carries the mark for Maestro on iOS.
+- assertVisible: Позвонить в банк, Сегодня, 09:00
+- assertVisible: Позвонить в банк, выполнено
+
+# A restart keeps the task, its mark and its time.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Позвонить в банк, выполнено
+    timeout: 30000
+- assertVisible: Позвонить в банк, Сегодня, 09:00
+
+# «Убрать время» removes the time once «Готово» saves it, and the checkbox unmarks the task.
+- tapOn:
+    id: task-title
+- tapOn:
+    id: schedule-chip
+- tapOn: Убрать время
+- assertVisible: Время, Не задано
+- tapOn: Готово
+- extendedWaitUntil:
+    notVisible: Расписание
+    timeout: 5000
+- tapOn: Назад
+- assertVisible: Позвонить в банк, Сегодня
+- tapOn: Позвонить в банк, выполнено
+- assertVisible: Позвонить в банк
+- assertNotVisible: Позвонить в банк, выполнено

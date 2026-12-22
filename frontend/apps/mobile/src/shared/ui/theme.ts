@@ -16,6 +16,10 @@ export const touchTarget =
 export const controlHeight = 40
 export const touchSlop = (touchTarget - controlHeight) / 2
 
+/** The floating «＋» of a list, as the phone mockups draw it on each platform. */
+export const floatingSize = Platform.OS === 'android' ? 56 : 54
+export const floatingRadius = Platform.OS === 'android' ? 17 : 19
+
 /** The corner radius of a card: the phone mockups round it more on iPhone than on Android. */
 export const surfaceRadius =
   Platform.OS === 'android'

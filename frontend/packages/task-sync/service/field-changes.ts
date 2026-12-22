@@ -1,13 +1,15 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 /**
- * What a queued field change carries in `_metadata` next to its operation UUID.
+ * What a queued change carries in `_metadata` next to its operation UUID, keyed by group.
  *
- * Focus applies a change only while each changed field still has the revision the change
+ * Focus applies a change only while each changed group still has the revision the change
  * was made on (ADR-0012). A change made on a confirmed value knows that revision at once.
- * A change made on top of this device's earlier change of the same field, still unconfirmed,
+ * A change made on top of this device's earlier change of the same group, still unconfirmed,
  * names that change in `after` instead: its revision comes from Focus's answer to it.
- * Repeated offline marks therefore reach Focus as a chain, not as conflicts with each other.
+ * Repeated offline changes therefore reach Focus as a chain, not as conflicts with each other.
+ * A change made on top of one Focus did not accept names it too, and is not sent: it changes
+ * the local side of the unaccepted change.
  */
 export type ChangeMetadata = {
   operation: string
@@ -17,31 +19,37 @@ export type ChangeMetadata = {
 
 /** How Focus answered a change; `pending` until it has. */
 export type SettledStatus = 'applied' | 'rejected' | 'conflict'
-type FieldChange = { id: string; status: 'pending' | SettledStatus; revision: number | null }
+type GroupChange = { id: string; status: 'pending' | SettledStatus; revision: number | null }
 
 /**
- * Records a change of one field of `rowId` inside the writing transaction.
- * `confirmedRevision` is the field's revision in the synced row.
+ * Records a change of the group `group` of `rowId` inside the writing transaction and adds
+ * what it was made on to `metadata`. `confirmedRevision` is the group's revision in the synced
+ * row; `onUnaccepted` tells that the group keeps a change Focus did not accept, which the new
+ * change joins.
  */
-export async function recordFieldChange(
+export async function recordGroupChange(
   tx: Transaction,
-  change: { operation: string; rowId: string; field: string; confirmedRevision: number },
-): Promise<ChangeMetadata> {
-  const { operation, rowId, field } = change
-  const last = await tx.getOptional<FieldChange>(
+  metadata: ChangeMetadata,
+  change: { rowId: string; group: string; confirmedRevision: number; onUnaccepted?: boolean },
+): Promise<void> {
+  const { operation } = metadata
+  const { rowId, group } = change
+  const last = await tx.getOptional<GroupChange>(
     `SELECT id, status, revision FROM field_changes
      WHERE row_id = ? AND field = ? ORDER BY sequence DESC LIMIT 1`,
-    [rowId, field],
+    [rowId, group],
   )
-  const metadata: ChangeMetadata = { operation }
-  if (last?.status === 'pending') {
-    metadata.after = { [field]: last.id }
+  if (last?.status === 'pending' || (last && change.onUnaccepted && last.status !== 'applied')) {
+    metadata.after = { ...metadata.after, [group]: last.id }
   } else {
     // Until the checkpoint with an applied change arrives, the synced row is older than it.
     const applied = last?.status === 'applied' ? (last.revision ?? 0) : 0
-    metadata.expected = { [field]: Math.max(change.confirmedRevision, applied) }
-    // Changes are settled in order, so every earlier change of the field is settled too.
-    await tx.execute('DELETE FROM field_changes WHERE row_id = ? AND field = ?', [rowId, field])
+    metadata.expected = {
+      ...metadata.expected,
+      [group]: Math.max(change.confirmedRevision, applied),
+    }
+    // Changes are settled in order, so every earlier change of the group is settled too.
+    await tx.execute('DELETE FROM field_changes WHERE row_id = ? AND field = ?', [rowId, group])
   }
   const { next } = await tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(sequence), 0) + 1 AS next FROM field_changes',
@@ -49,9 +57,8 @@ export async function recordFieldChange(
   await tx.execute(
     `INSERT INTO field_changes (id, row_id, field, sequence, status)
      VALUES (?, ?, ?, ?, 'pending')`,
-    [operation, rowId, field, next],
+    [operation, rowId, group, next],
   )
-  return metadata
 }
 
 /**
@@ -63,8 +70,8 @@ export async function revisionsToSend(
   metadata: ChangeMetadata,
 ): Promise<{ expected: Record<string, number> } | { skip: 'rejected' | 'conflict' | null }> {
   const expected = { ...metadata.expected }
-  for (const [field, operation] of Object.entries(metadata.after ?? {})) {
-    const previous = await database.getOptional<FieldChange>(
+  for (const [group, operation] of Object.entries(metadata.after ?? {})) {
+    const previous = await database.getOptional<GroupChange>(
       'SELECT id, status, revision FROM field_changes WHERE id = ?',
       [operation],
     )
@@ -75,14 +82,14 @@ export async function revisionsToSend(
     if (previous.status === 'pending') throw new Error('Предыдущее изменение ещё не отправлено.')
     if (previous.status !== 'applied' || previous.revision === null)
       return { skip: previous.status === 'rejected' ? 'rejected' : 'conflict' }
-    expected[field] = previous.revision
+    expected[group] = previous.revision
   }
   return { expected }
 }
 
 /**
  * Keeps how Focus answered each change. The rows stay until the next change of the same
- * field, so a transaction retried after its answer was kept still finds what it was made on.
+ * group, so a transaction retried after its answer was kept still finds what it was made on.
  */
 export async function settleFieldChanges(
   tx: Transaction,

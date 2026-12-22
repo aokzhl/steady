@@ -1,0 +1,128 @@
+import { useMutation } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  createTask,
+  setTaskCompleted,
+  setTaskPlannedTime,
+  watchTaskCounts,
+  watchTaskList,
+  type TaskList,
+  type TaskListCounts,
+  type TaskListItem,
+} from '@/shared/api'
+
+/** A change the user made that the live list may not show yet. */
+type Requested<T> = ReadonlyMap<string, { value: T; settled: boolean }>
+
+function keepRequested<T>(
+  requested: Requested<T>,
+  keep: (id: string, settled: boolean) => boolean,
+) {
+  return new Map([...requested].filter(([id, { settled }]) => keep(id, settled)))
+}
+
+/**
+ * A command whose result arrives through the live list. Until then the screen keeps showing the
+ * requested value instead of flipping back; a failed command drops it and reports itself.
+ */
+function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
+  const [requested, setRequested] = useState<Requested<T>>(new Map())
+  const mutation = useMutation({
+    mutationFn: ({ id, value }: { id: string; value: T }) => send(id, value),
+    onMutate: ({ id, value }) =>
+      setRequested((current) => new Map(current).set(id, { value, settled: false })),
+    onSuccess: (_result, { id, value }) =>
+      setRequested((current) =>
+        current.get(id)?.value === value
+          ? new Map(current).set(id, { value, settled: true })
+          : current,
+      ),
+    onError: (_error, { id }) =>
+      setRequested((current) => keepRequested(current, (other) => other !== id)),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  // A list sent after the command committed already shows its change.
+  const listed = useCallback(
+    () => setRequested((current) => keepRequested(current, (_id, settled) => !settled)),
+    [],
+  )
+  return { mutation, requested, listed }
+}
+
+/**
+ * The list `list` for the local day `today` in the space of `scope`, the guest's or the
+ * account's, with the counts of the sidebar, live from its local file. A new day or list is
+ * watched anew. Commands keep what the user typed when they fail, so the user can repeat them.
+ */
+export function useTaskSpace(scope: string, list: TaskList, today: string) {
+  const [listed, setListed] = useState<{ key: string; items: TaskListItem[] } | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [counts, setCounts] = useState<TaskListCounts | null>(null)
+  const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
+  const times = useListedChange((id, minutes: number | null) =>
+    setTaskPlannedTime(scope, id, minutes),
+  )
+  const { listed: markListed } = marks
+  const { listed: timeListed } = times
+  const key = list + '/' + today
+  useEffect(
+    () =>
+      watchTaskList(scope, list, today, (next) => {
+        setFailed(next === null)
+        if (!next) return
+        setListed({ key, items: next })
+        markListed()
+        timeListed()
+      }),
+    [scope, list, today, key, markListed, timeListed],
+  )
+  useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today])
+  // The new task arrives through the live list, so the command keeps only the created one.
+  const create = useMutation({
+    mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  const complete = {
+    ...marks.mutation,
+    mutate: ({ id, completed }: { id: string; completed: boolean }) =>
+      marks.mutation.mutate({ id, value: completed }),
+  }
+  // The items of another list or day are not shown while the new ones are read.
+  const items = listed?.key === key ? listed.items : null
+  const shown = useMemo(
+    () =>
+      items &&
+      items.map((item) => {
+        const mark = marks.requested.get(item.id)
+        const time = times.requested.get(item.id)
+        return {
+          ...item,
+          ...(mark ? { completed: mark.value } : {}),
+          ...(time ? { plannedTime: time.value } : {}),
+        }
+      }),
+    [items, marks.requested, times.requested],
+  )
+  /** Saves the planned time; true once the local copy holds it. */
+  async function saveTime(id: string, minutes: number | null) {
+    try {
+      await times.mutation.mutateAsync({ id, value: minutes })
+      return true
+    } catch {
+      return false
+    }
+  }
+  return {
+    items: shown,
+    failed,
+    counts,
+    create,
+    complete,
+    saveTime,
+    timeFailed: times.mutation.isError,
+  }
+}

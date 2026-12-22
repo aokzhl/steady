@@ -1,32 +1,45 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
 import type { PropsWithChildren, ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { dimensions, spacing, useColors } from './theme'
 
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
- * system back closes it. With `onBack` it is a page: it fills the screen under the status bar
- * and its header starts with «←». Otherwise its header ends with ×.
+ * system back closes it, and it rises above the keyboard. With `onBack` it is a page: its header
+ * starts with «←» and it fills the screen under the status bar, unless `fit` keeps it as high as
+ * its content. Otherwise its header ends with ×.
  */
 export function Sheet({
   title,
   onClose,
   onBack,
+  fit = false,
   footer,
   children,
 }: PropsWithChildren<{
   title: string
   onClose: () => void
   onBack?: () => void
+  /** Keeps a page as high as its content, such as a short form. */
+  fit?: boolean
   /** A row of actions fixed under the content. */
   footer?: ReactNode
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const page = onBack !== undefined
+  const fill = page && !fit
   return (
     <Modal
       visible
@@ -36,7 +49,10 @@ export function Sheet({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, justifyContent: 'flex-end' }}
+      >
         <Pressable
           // Screen readers close the sheet with its own ← or ×, so the backdrop stays silent.
           accessible={false}
@@ -56,9 +72,9 @@ export function Sheet({
           // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
           onAccessibilityEscape={onClose}
           style={{
-            flex: page ? 1 : 0,
-            maxHeight: page ? undefined : '92%',
-            marginTop: insets.top + (page ? spacing['space-3'] : spacing['space-6']),
+            flex: fill ? 1 : 0,
+            maxHeight: fill ? undefined : '92%',
+            marginTop: insets.top + (fill ? spacing['space-3'] : spacing['space-6']),
             paddingBottom: insets.bottom,
             borderTopLeftRadius: dimensions['dialog-radius'],
             borderTopRightRadius: dimensions['dialog-radius'],
@@ -97,7 +113,8 @@ export function Sheet({
             {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
           </View>
           <ScrollView
-            style={page ? { flex: 1 } : { flexGrow: 0 }}
+            keyboardShouldPersistTaps="handled"
+            style={fill ? { flex: 1 } : { flexGrow: 0 }}
             contentContainerStyle={{
               paddingHorizontal: spacing['space-5'],
               paddingVertical: page ? spacing['space-5'] : spacing['space-3'],
@@ -123,7 +140,7 @@ export function Sheet({
             </View>
           ) : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }

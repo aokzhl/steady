@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
@@ -33,54 +34,134 @@ async function expectUnavailableTools(window) {
   }
 }
 
+/** Holds the write lock of the SQLite file at `path` while `action` runs, as another process would. */
+async function whileLocked(path, action) {
+  const blocker = new DatabaseSync(path)
+  try {
+    blocker.exec('BEGIN IMMEDIATE')
+    await action()
+  } finally {
+    blocker.close()
+  }
+}
+
+/** The guest's tasks of Today as the window lists them, with the moments of their marks. */
+function listedTasks(window) {
+  return window.evaluate(async () => {
+    const { scope } = await window.steady.getAccountContext()
+    const now = new Date()
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join('-')
+    return new Promise((resolve) => {
+      const stop = window.steady.watchTaskList(scope, 'today', day, (tasks) => {
+        stop()
+        resolve(tasks)
+      })
+    })
+  })
+}
+
+/** Whether the content of `locator` fits its width, as long titles must. */
+function fitsWidth(locator) {
+  return locator.evaluate((element) => element.scrollWidth <= element.clientWidth)
+}
+
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
+const profile = join(scratch, 'profile')
 let services
 let app
 
 try {
+  // A profile of the version with the demo task: its file goes away with its value.
+  await mkdir(profile)
+  const demo = new DatabaseSync(join(profile, 'demo-task.sqlite'))
+  demo.exec(`CREATE TABLE demo_task (owner TEXT PRIMARY KEY, time TEXT NOT NULL,
+    completed INTEGER NOT NULL); INSERT INTO demo_task VALUES ('guest', '18:30', 1)`)
+  demo.close()
+
   services = await unavailableServices()
-  app = await openPackagedApp(scratch, {
+  const env = {
     ...process.env,
     STEADY_SSO_ORIGIN: services.origin,
     STEADY_FOCUS_ORIGIN: services.origin,
-  })
-  const { window } = app
+    STEADY_SYNC_ORIGIN: services.origin,
+  }
+  app = await openPackagedApp(scratch, env)
+  let { window } = app
   expect(await window.evaluate(() => typeof window.require)).toBe('undefined')
+
+  // The guest starts with an empty Today: no demo task, and its file is gone.
+  const empty = window.getByRole('heading', { name: 'На сегодня задач нет' })
+  await expect(empty).toBeVisible()
+  await expect(window.getByText('Добавьте задачу в строке выше')).toBeVisible()
+  await expect(window.getByRole('checkbox')).toHaveCount(0)
+  expect(existsSync(join(profile, 'demo-task.sqlite'))).toBe(false)
+  const guestFile = join(profile, 'guest', 'tasks.sqlite')
+  expect(existsSync(guestFile)).toBe(true)
+
+  // A failed write keeps the typed title, and Enter again adds the task.
   const task = 'Подготовить план на день'
+  const other = 'Позвонить врачу'
+  const quickAdd = window.getByLabel('Новая задача')
+  await quickAdd.fill(task)
+  await whileLocked(guestFile, async () => {
+    await quickAdd.press('Enter')
+    await expect(window.getByRole('alert')).toHaveText(
+      'Не удалось создать задачу. Повторите попытку.',
+    )
+    await expect(quickAdd).toHaveValue(task)
+  })
+  await quickAdd.press('Enter')
+  await expect(quickAdd).toHaveValue('')
+  await expect(window.getByRole('alert')).toHaveCount(0)
+  await quickAdd.fill(other)
+  await quickAdd.press('Enter')
+  await expect(quickAdd).toHaveValue('')
+  await expect(empty).toBeHidden()
+  // The guest has nothing to send.
+  expect(await window.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
+
   const title = window.getByRole('button', { name: task, exact: true })
   const completed = window.getByRole('checkbox', { name: 'Выполнено: ' + task })
   const details = window.getByRole('complementary', { name: 'Детали задачи' })
   const chip = window.getByRole('button', { name: /^Расписание: / })
   const time = window.getByLabel('Время', { exact: true })
   const done = window.getByRole('button', { name: 'Готово' })
-  await expect(title).toHaveAccessibleDescription('Сегодня, 09:00')
-  // A wide window always shows the details of the selected guest task beside the list. The
-  // window opens at 1280×820, but a smaller screen (as on CI runners) can make it narrower.
+  // A guest task has no delivery note.
+  await expect(title).toHaveAccessibleDescription('Сегодня')
+  await expect(window.locator('[data-delivery]')).toHaveCount(0)
+  // A wide window always shows the details of the selected task beside the list. The window
+  // opens at 1280×820, but a smaller screen (as on CI runners) can make it narrower.
   await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
+  await expect(details.getByRole('heading', { name: task })).toBeVisible()
   await completed.press('Space')
   await expect(completed).toBeChecked()
 
   // The details open with the focus on the schedule chip; «Расписание» on the time field.
   await title.press('Enter')
   await expect(chip).toBeFocused()
-  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · 09:00')
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня')
   await chip.press('Enter')
   await expect(time).toBeFocused()
-  await time.press('ArrowUp')
-  const changedTime = await time.inputValue()
-  expect(changedTime).not.toBe('09:00')
-  const blocker = new DatabaseSync(join(scratch, 'profile', 'demo-task.sqlite'))
-  try {
-    blocker.exec('BEGIN IMMEDIATE')
+  await time.fill('09:00')
+  // A failed save keeps the typed time in «Расписание».
+  await whileLocked(guestFile, async () => {
     await done.press('Enter')
     await expect(window.getByRole('alert')).toHaveText(
       'Не удалось сохранить задачу. Повторите попытку.',
     )
-    await expect(time).toHaveValue(changedTime)
-  } finally {
-    blocker.close()
-  }
+    await expect(time).toHaveValue('09:00')
+  })
+  await done.press('Enter')
+  await expect(time).toBeHidden()
+  await expect(chip).toBeFocused()
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · 09:00')
+  await chip.press('Enter')
+  await time.press('ArrowUp')
+  const changedTime = await time.inputValue()
+  expect(changedTime).not.toBe('09:00')
   await done.press('Enter')
   await expect(time).toBeHidden()
   await expect(chip).toBeFocused()
@@ -125,7 +206,9 @@ try {
   await expect(focus).toBeFocused()
   await window.keyboard.press('Escape')
   await expect(title).toBeFocused()
-  await window.getByRole('button', { name: 'Инструменты времени: ' + task }).press('Enter')
+  // A completed task has no ▶ in its row, as in the design.
+  await expect(window.getByRole('button', { name: 'Инструменты времени: ' + task })).toHaveCount(0)
+  await window.getByRole('button', { name: 'Инструменты времени: ' + other }).press('Enter')
   await expectUnavailableTools(window)
   await window.keyboard.press('Escape')
   await expect(window.getByRole('menu')).toBeHidden()
@@ -145,12 +228,179 @@ try {
   await expect(title).toBeFocused()
   await window.setViewportSize({ width: 1280, height: 820 })
 
-  await expect(completed).toBeChecked()
+  // The second task gets a time and loses it again with «Убрать время».
+  const otherTitle = window.getByRole('button', { name: other, exact: true })
+  await otherTitle.click()
+  await expect(details.getByRole('heading', { name: other })).toBeVisible()
+  await chip.click()
+  await time.fill('18:30')
+  await done.click()
+  await expect(time).toBeHidden()
+  await expect(otherTitle).toHaveAccessibleDescription('Сегодня, 18:30')
+  await chip.click()
+  await window.getByRole('button', { name: 'Убрать время' }).click()
+  await expect(time).toHaveValue('')
+  await done.click()
+  await expect(time).toBeHidden()
+  await expect(chip).toHaveAccessibleName('Расписание: Сегодня')
+  await expect(otherTitle).toHaveAccessibleDescription('Сегодня')
+
+  // A restart keeps the tasks, their marks with the moments and their times.
+  const before = await listedTasks(window)
+  const markedAt = before.find((listed) => listed.title === task).completedAt
+  expect(markedAt).toEqual(expect.any(String))
+  await app.close()
+  app = await openPackagedApp(scratch, env)
+  window = app.window
+  // The restarted window opens at the screen's size again, narrower than 1080 px on CI runners.
+  await window.setViewportSize({ width: 1280, height: 820 })
+  const restarted = window.getByRole('button', { name: task, exact: true })
+  await expect(window.getByRole('checkbox', { name: 'Выполнено: ' + task })).toBeChecked()
+  await expect(window.getByRole('checkbox', { name: 'Выполнено: ' + other })).not.toBeChecked()
+  await expect(restarted).toHaveAccessibleDescription('Сегодня, ' + changedTime)
+  await expect(
+    window.getByRole('button', { name: other, exact: true }),
+  ).toHaveAccessibleDescription('Сегодня')
+  expect(await listedTasks(window)).toEqual(before)
+  await restarted.press('Enter')
+  await expect(window.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
+    'Расписание: Сегодня · ' + changedTime,
+  )
+  await restarted.press('Escape')
+
+  // The sidebar lists Today, Tomorrow and the next 7 days with their open tasks.
+  const line = window.getByLabel('Новая задача')
+  const inspector = window.getByRole('complementary', { name: 'Детали задачи' })
+  const sidebar = window.getByRole('navigation', { name: 'Списки' })
+  const todayLink = sidebar.getByRole('button', { name: 'Сегодня', exact: true })
+  const tomorrowLink = sidebar.getByRole('button', { name: 'Завтра', exact: true })
+  const weekLink = sidebar.getByRole('button', { name: 'Следующие 7 дней', exact: true })
+  const heading = window.getByRole('heading', { level: 1 })
+  await expect(todayLink).toHaveAttribute('aria-current', 'page')
+  await expect(todayLink).toHaveAccessibleDescription('1')
+  await expect(heading).toHaveText('Сегодня')
+  await expect(window.getByText('Входящие · Сегодня')).toBeVisible()
+
+  // The quick add of Tomorrow plans the task for tomorrow, and the list shows it at once.
+  const gift = 'Купить подарок'
+  await tomorrowLink.focus()
+  await tomorrowLink.press('Enter')
+  await expect(heading).toHaveText('Завтра')
+  await expect(tomorrowLink).toHaveAttribute('aria-current', 'page')
+  await expect(todayLink).not.toHaveAttribute('aria-current')
+  await expect(window.getByRole('heading', { name: 'На завтра задач нет' })).toBeVisible()
+  await expect(window.getByText('Входящие · Завтра')).toBeVisible()
+  await line.fill(gift)
+  await line.press('Enter')
+  const tomorrowList = window.getByRole('region', { name: 'Задачи на завтра' })
+  const giftTitle = tomorrowList.getByRole('button', { name: gift, exact: true })
+  await expect(giftTitle).toHaveAccessibleDescription('Завтра')
+  await expect(tomorrowLink).toHaveAccessibleDescription('1')
+  await expect(inspector.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
+    'Расписание: Завтра',
+  )
+
+  // The next 7 days list today's and tomorrow's tasks with the completed one; a task added there
+  // has no date and opens «Входящие» selected.
+  await weekLink.press('Enter')
+  await expect(heading).toHaveText('Следующие 7 дней')
+  const week = window.getByRole('region', { name: 'Задачи на следующие 7 дней' })
+  await expect(week.getByRole('checkbox')).toHaveCount(3)
+  await expect(week.getByRole('checkbox', { name: 'Выполнено: ' + task })).toBeChecked()
+  await expect(window.getByText('Входящие · Без даты')).toBeVisible()
+  const someday = 'Разобрать полку'
+  await line.fill(someday)
+  await line.press('Enter')
+  await expect(heading).toHaveText('Входящие')
+  await expect(inspector.getByRole('heading', { name: someday })).toBeVisible()
+  const inbox = window.getByRole('region', { name: 'Входящие задачи' })
+  await expect(inbox.getByRole('button', { name: someday, exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+  await expect(inbox.getByRole('checkbox')).toHaveCount(3)
+  // A task without a date takes no time until it gets a day.
+  const undatedChip = inspector.getByRole('button', { name: 'Расписание: Без даты' })
+  await undatedChip.click()
+  await expect(window.getByLabel('Время', { exact: true })).toBeDisabled()
+  await expect(window.getByLabel('Время', { exact: true })).toHaveAccessibleDescription(
+    'Время можно задать только задаче с датой.',
+  )
+  await window.keyboard.press('Escape')
+  await expect(window.getByLabel('Время', { exact: true })).toBeHidden()
+
+  // A long title wraps inside its row, the details and the sidebar stay in place.
+  const long = 'Очень длинное название задачи '.repeat(12).trim()
+  await todayLink.press('Enter')
+  await line.fill(long)
+  await line.press('Enter')
+  const todayList = window.getByRole('region', { name: 'Задачи на сегодня' })
+  await expect(todayList.getByRole('button', { name: long, exact: true })).toBeVisible()
+  expect(await fitsWidth(todayList)).toBe(true)
+  expect(await fitsWidth(window.getByRole('complementary', { name: 'Списки и проекты' }))).toBe(
+    true,
+  )
+
+  // The hidden sidebar comes back with the toggle; meanwhile «Списки и проекты» chooses the list.
+  const hide = window.getByRole('button', { name: 'Скрыть боковую панель' })
+  const lists = window.getByRole('button', { name: /^Списки и проекты: / })
+  await expect(lists).toBeHidden()
+  await hide.press('Enter')
+  await expect(sidebar).toBeHidden()
+  const show = window.getByRole('button', { name: 'Показать боковую панель' })
+  await expect(show).toBeFocused()
+  await expect(lists).toHaveAccessibleName('Списки и проекты: Сегодня')
+  await lists.press('Enter')
+  const menu = window.getByRole('menu')
+  await expect(menu.getByRole('menuitem')).toHaveText(['Сегодня', 'Завтра', 'Следующие 7 дней'])
+  await menu.getByRole('menuitem', { name: 'Завтра' }).press('Enter')
+  await expect(menu).toBeHidden()
+  await expect(heading).toHaveText('Завтра')
+  await expect(lists).toBeFocused()
+  await show.press('Enter')
+  await expect(sidebar).toBeVisible()
+  await expect(lists).toBeHidden()
+
+  // Below 780 px the sidebar and its toggle give way to the lists menu.
+  await window.setViewportSize({ width: 700, height: 800 })
+  await expect(sidebar).toBeHidden()
+  await expect(hide).toBeHidden()
+  // The details opened before take the place of the list until the user leaves them.
+  if (await inspector.isVisible()) await inspector.getByRole('button', { name: 'Назад' }).click()
+  await lists.click()
+  await window.getByRole('menuitem', { name: 'Сегодня' }).click()
+  await expect(heading).toHaveText('Сегодня')
+  await window.setViewportSize({ width: 1280, height: 820 })
+
+  // After midnight yesterday's open task is overdue in Today and stays there until it is marked;
+  // tomorrow's task is today's. The window keeps running on a clock moved past midnight.
+  await window.clock.install()
   await window.reload()
-  await expect(completed).toBeChecked()
-  await title.press('Enter')
-  await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
-  console.log('Packaged Steady.app verified with local HTTP fixtures.')
+  await expect(heading).toHaveText('Сегодня')
+  const caption = await window.locator('.workspace-heading .meta-line').textContent()
+  const untilMidnight = await window.evaluate(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
+  })
+  await window.clock.fastForward(untilMidnight + 1000)
+  await expect(window.locator('.workspace-heading .meta-line')).not.toHaveText(caption)
+  const overdue = todayList.getByRole('region', { name: 'Просроченные', exact: true })
+  const late = overdue.getByRole('button', { name: other, exact: true })
+  await expect(late).toBeVisible()
+  await expect(late.locator('[data-overdue]')).toBeVisible()
+  await expect(late).not.toHaveAccessibleDescription(/Сегодня/)
+  await expect(overdue.getByRole('button', { name: long, exact: true })).toBeVisible()
+  // The completed task of yesterday leaves Today; tomorrow's task is in its project group.
+  await expect(todayList.getByRole('button', { name: task, exact: true })).toHaveCount(0)
+  const dayGroup = todayList.getByRole('region', { name: 'Входящие', exact: true })
+  await expect(
+    dayGroup.getByRole('button', { name: gift, exact: true }),
+  ).toHaveAccessibleDescription('Сегодня')
+  await expect(todayLink).toHaveAccessibleDescription('3')
+  await window.getByRole('checkbox', { name: 'Выполнено: ' + other }).press('Space')
+  await expect(late).toHaveCount(0)
+  await expect(todayLink).toHaveAccessibleDescription('2')
+  console.log('Packaged Steady.app verified the guest tasks with local HTTP fixtures.')
 } finally {
   await app?.close()
   services?.close()

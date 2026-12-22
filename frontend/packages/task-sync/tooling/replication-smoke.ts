@@ -17,6 +17,7 @@ import { createNativeSession, type SessionApi, type SessionState } from '@steady
 import {
   openAccountTasks,
   type AccountTasks,
+  type TaskSpace,
   type SyncToken,
   taskSchema,
   type TaskChangeOperation,
@@ -24,6 +25,7 @@ import {
   type TaskOccurrence,
 } from '../index.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
+import { legacyTaskSchema, openLegacyClient } from './legacy-client.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -113,7 +115,7 @@ function httpApi(origins: Origins) {
  * The open Today of an account space: one watch of the day for as long as the space is open.
  * `until` waits for this same list to match, as the open screen of the app would show it.
  */
-function openToday(tasks: AccountTasks) {
+function openToday(tasks: TaskSpace) {
   let list: TaskOccurrence[] | null = null
   let failure: Error | null = null
   const changed = new Set<() => void>()
@@ -239,11 +241,32 @@ function addTask(owner: string, title: string): TaskOccurrence {
   focusSql(`INSERT INTO tasks (id, owner_id, title) VALUES ('${task}', '${owner}', '${title}');
     INSERT INTO task_occurrences (id, task_id, owner_id, scheduled_on)
     VALUES ('${occurrence}', '${task}', '${owner}', '${day}');`)
-  return { id: occurrence, taskId: task, title, completed: false, delivery: { state: 'confirmed' } }
+  return {
+    id: occurrence,
+    taskId: task,
+    title,
+    completed: false,
+    delivery: { state: 'confirmed' },
+    scheduledOn: day,
+    plannedTime: null,
+    completedAt: null,
+  }
 }
 
 const confirmed = (list: TaskOccurrence[]) =>
   list.every((task) => task.delivery.state === 'confirmed')
+
+/** How PowerSync 1.29 gives a timestamptz to clients: ISO 8601 in UTC with microseconds. */
+const powerSyncMoment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
+
+async function waitFor<T>(found: () => Promise<T | undefined | false>): Promise<T> {
+  for (let i = 0; i < 300; i++) {
+    const value = await found()
+    if (value) return value
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error('Timed out')
+}
 
 async function delivered(tasks: AccountTasks) {
   for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
@@ -393,7 +416,7 @@ try {
   ]
   for (const operation of refused)
     assert.deepEqual(await phone.applyTaskChanges([operation]), [
-      { id: operation.id, status: 'rejected' },
+      { id: operation.id, status: 'rejected', reason: 'refused' },
     ])
   assert.equal(inFocus(), 'false 7')
   assert.equal(signOutWarning(await phoneB.unsentChanges(), accountB.email), null)
@@ -408,10 +431,99 @@ try {
   assert.equal(inFocus(), 'true 8')
   assert.equal(await phoneA.unsentChanges(), 0)
 
+  // The planned time set on the Mac reaches the iPhone with the revision of the schedule, so
+  // the next change of the time on the iPhone is applied and reaches the Mac.
+  const timed = await macA.createTask({ title: 'Время с Mac', day })
+  await macA.setPlannedTime(timed.id, 540)
+  const item = (list: TaskOccurrence[]) => list.find((task) => task.id === timed.id)
+  const showsTime =
+    (minutes: number, state = 'confirmed') =>
+    (list: TaskOccurrence[]) =>
+      item(list)?.plannedTime === minutes && item(list)?.delivery.state === state
+  const schedule = () =>
+    focusSql(`SELECT planned_time || ' ' || schedule_revision FROM task_occurrences
+      WHERE id = '${timed.id}'`)
+  await phoneA.until(showsTime(540))
+  assert.equal(schedule(), '540 2')
+  await phoneA.setPlannedTime(timed.id, 600)
+  await macA.until(showsTime(600))
+  assert.equal(schedule(), '600 3')
+
+  // The moment of a mark comes back from Focus as PowerSync gives a timestamptz.
+  await macA.setCompleted(timed.id, true)
+  const marked = item(
+    await phoneA.until((list) => item(list)?.completed === true && showsTime(600)(list)),
+  )
+  assert.match(marked?.completedAt ?? '', powerSyncMoment)
+  assert.equal(
+    focusSql(`SELECT completed_at IS NOT NULL FROM task_occurrences WHERE id = '${timed.id}'`),
+    't',
+  )
+
+  // Two different times conflict: the iPhone keeps its own with the note, Focus keeps the Mac's,
+  // and the unmark the iPhone makes meanwhile is a change of another group that still arrives.
+  await link.offline()
+  await phoneA.setPlannedTime(timed.id, 660)
+  await macA.setPlannedTime(timed.id, 720)
+  await delivered(macA)
+  await link.online()
+  await phoneA.until(
+    (list) => item(list)?.plannedTime === 660 && item(list)?.delivery.state === 'conflict',
+  )
+  assert.deepEqual(item(await phoneA.until(() => true))?.delivery, {
+    state: 'conflict',
+    group: 'schedule',
+  })
+  await phoneA.setCompleted(timed.id, false)
+  await macA.until((list) => item(list)?.completed === false && showsTime(720)(list))
+  assert.equal(schedule(), '720 5')
+
+  // A client with the schema of the previous version lists a task for today that the new Mac
+  // creates, and its mark of that task reaches the Mac.
+  const legacyDevice = device('legacy', stand, dir)
+  assert.equal((await legacyDevice.session.signIn(accountA))?.id, accountA.id)
+  const legacy = openLegacyClient({
+    database: new PowerSyncDatabase({
+      schema: legacyTaskSchema,
+      database: {
+        dbFilename: `legacy-${accountA.id}.sqlite`,
+        dbLocation: dir,
+        implementation: { type: 'node:sqlite' },
+      },
+    }),
+    credentials: async () => {
+      const token = await legacyDevice.syncToken()
+      return token && { endpoint: stand.sync, token: token.token }
+    },
+    applyTaskChanges: legacyDevice.applyTaskChanges,
+    newId: randomUUID,
+  })
+  const forLegacy = await macA.createTask({ title: 'Для прежней версии', day })
+  const legacyListed = await waitFor(async () =>
+    (await legacy.list(day)).find((task) => task.id === forLegacy.id),
+  )
+  assert.deepEqual(legacyListed, {
+    id: forLegacy.id,
+    title: 'Для прежней версии',
+    completed: false,
+  })
+  await legacy.mark(forLegacy.id, true)
+  await waitFor(async () => (await legacy.unsent()) === 0)
+  await macA.until((list) =>
+    list.some(
+      (task) => task.id === forLegacy.id && task.completed && task.delivery.state === 'confirmed',
+    ),
+  )
+  assert.equal(
+    focusSql(`SELECT completed_at IS NOT NULL FROM task_occurrences WHERE id = '${forLegacy.id}'`),
+    't',
+  )
+  await legacy.close()
+
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, and a client of the previous schema marked a task of the new one.',
   )
 } finally {
   link?.stop()

@@ -1,6 +1,26 @@
 import { expect, test } from 'vitest'
 
-import { signOutWarning, switchesAccount } from './model/delivery-note.ts'
+import {
+  awaitsChoice,
+  deliveryNote,
+  signOutWarning,
+  switchesAccount,
+} from './model/delivery-note.ts'
+
+test('a time conflict reads like the completion ones and leaves the completion free', () => {
+  const time = { state: 'conflict', group: 'schedule' } as const
+  expect(deliveryNote(time)).toBe('Конфликт: на сервере другое время')
+  expect(awaitsChoice(time)).toBe(false)
+  expect(deliveryNote({ state: 'conflict', confirmed: true })).toBe(
+    'Конфликт: на сервере задача выполнена',
+  )
+  expect(awaitsChoice({ state: 'conflict', confirmed: true })).toBe(true)
+  // A refused change of the schedule keeps its note but not the completion.
+  const refusedTime = { state: 'rejected', reason: 'invalid', group: 'schedule' } as const
+  expect(deliveryNote(refusedTime)).toBe('Не отправлено: сервер не принял данные')
+  expect(awaitsChoice(refusedTime)).toBe(false)
+  expect(awaitsChoice({ state: 'rejected', reason: 'refused' })).toBe(true)
+})
 
 test('signing in from a closed session switches account only for another email than its own', () => {
   // sso finds the account by its email trimmed and case-folded.

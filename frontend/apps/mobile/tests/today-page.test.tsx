@@ -13,7 +13,10 @@ jest.mock('expo-router', () => ({
   usePathname: () => '/',
 }))
 // Today of the account is not reached until the device knows whose tasks to open.
-jest.mock('@/modules/tasks', () => ({ TodayTasks: () => null }))
+jest.mock('@/modules/tasks', () => ({
+  TodayTasks: () => null,
+  NewTask: () => null,
+}))
 const mockKeychain = jest.fn<Promise<string | null>, [string]>()
 jest.mock('expo-secure-store', () => ({
   getItemAsync: (key: string) => mockKeychain(key),

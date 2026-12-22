@@ -1,0 +1,190 @@
+import { addDays } from './calendar-day.ts'
+import type { TaskOccurrence } from './task-schema.ts'
+import { dayLabel, isOverdue } from './task-row.ts'
+
+// The lists of variant A and their rules, the same on every client: which occurrences a list
+// shows for the current day, how they group and in which order (spec #138, «Списки»; Q3 (#136)).
+// Pure: no database, no platform. `@steady/task-sync/task-list` exports it for every client.
+
+export { addDays, localDay } from './calendar-day.ts'
+export { followToday } from './today.ts'
+
+/**
+ * A list of tasks: the lists by days and «Входящие», the open tasks without a project. #149 adds
+ * «Все задачи» and «Выполненные».
+ */
+export type TaskList = 'today' | 'tomorrow' | 'next7' | 'inbox'
+
+/** The lists in the order of the sidebar. */
+export const taskLists: readonly TaskList[] = ['today', 'tomorrow', 'next7', 'inbox']
+
+/** Whether `value` names a list. */
+export function isTaskList(value: unknown): value is TaskList {
+  return taskLists.includes(value as TaskList)
+}
+
+/**
+ * The group of a listed occurrence: overdue in Today, else the project of its task; null is the
+ * group «Входящие» of tasks without a project, which every task is until projects (#157).
+ */
+export type TaskGroup = { kind: 'overdue' } | { kind: 'project'; project: string | null }
+
+/** An occurrence of a list with its group; its day, time and moment are always known. */
+export type TaskListItem = TaskOccurrence & {
+  scheduledOn: string | null
+  plannedTime: number | null
+  completedAt: string | null
+  group: TaskGroup
+}
+
+/** The number of open occurrences of each list, for the sidebar. */
+export type TaskListCounts = Record<TaskList, number>
+
+/**
+ * The occurrences a list stores for `today`, by their stored day and completion: the days from
+ * `from` to `to`, and the open occurrences of the days before `openBefore` if set; `open` takes
+ * every open occurrence, with a day or without. The shown values decide with `inList`.
+ */
+export type ListDays = { from: string; to: string; openBefore: string | null; open: boolean }
+
+export function listDays(list: TaskList, today: string): ListDays {
+  if (list === 'tomorrow') {
+    const tomorrow = addDays(today, 1)
+    return { from: tomorrow, to: tomorrow, openBefore: null, open: false }
+  }
+  if (list === 'next7') return { from: today, to: addDays(today, 6), openBefore: null, open: false }
+  if (list === 'inbox') return { from: today, to: today, openBefore: null, open: true }
+  return { from: today, to: today, openBefore: today, open: false }
+}
+
+/** The occurrences every list of `today` together stores, for the counts. */
+export function allListDays(today: string): ListDays {
+  return { from: today, to: addDays(today, 6), openBefore: null, open: true }
+}
+
+/** Whether `list` of `today` shows `occurrence`, by what this device shows of it. */
+export function inList(list: TaskList, today: string, occurrence: TaskOccurrence) {
+  // Every task is without a project until projects (#157).
+  if (list === 'inbox') return !occurrence.completed
+  const day = occurrence.scheduledOn ?? null
+  if (day === null) return false
+  const { from, to, openBefore } = listDays(list, today)
+  return (day >= from && day <= to) || (openBefore !== null && isOverdue(occurrence, openBefore))
+}
+
+/** The group of an occurrence in `list`: only Today has «Просроченные». */
+export function groupOf(list: TaskList, today: string, occurrence: TaskOccurrence): TaskGroup {
+  if (list === 'today' && isOverdue(occurrence, today)) return { kind: 'overdue' }
+  return { kind: 'project', project: null }
+}
+
+/**
+ * The order of a list (Q3 (#136)): by planned day, «Без даты» last; then the timed ones by time,
+ * then the untimed; then by the moment the task was created.
+ */
+export function compareListed(
+  a: TaskOccurrence & { createdAt: string | null },
+  b: TaskOccurrence & { createdAt: string | null },
+) {
+  const day = (item: TaskOccurrence) => item.scheduledOn ?? '9999-99-99'
+  const time = (item: TaskOccurrence) => item.plannedTime ?? 24 * 60
+  return (
+    day(a).localeCompare(day(b)) ||
+    time(a) - time(b) ||
+    (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
+    a.id.localeCompare(b.id)
+  )
+}
+
+/** The items of `list` of `today` out of the listed occurrences, grouped and in order. */
+export function listItems(
+  list: TaskList,
+  today: string,
+  listed: (TaskOccurrence & { createdAt: string | null })[],
+): TaskListItem[] {
+  return listed
+    .filter((occurrence) => inList(list, today, occurrence))
+    .sort(compareListed)
+    .map(({ createdAt: _createdAt, ...occurrence }) => ({
+      ...occurrence,
+      scheduledOn: occurrence.scheduledOn ?? null,
+      plannedTime: occurrence.plannedTime ?? null,
+      completedAt: occurrence.completedAt ?? null,
+      group: groupOf(list, today, occurrence),
+    }))
+}
+
+/** The open occurrences of each list of `today` out of the listed ones. */
+export function listCounts(today: string, listed: TaskOccurrence[]): TaskListCounts {
+  const count = (list: TaskList) =>
+    listed.filter((occurrence) => !occurrence.completed && inList(list, today, occurrence)).length
+  return {
+    today: count('today'),
+    tomorrow: count('tomorrow'),
+    next7: count('next7'),
+    inbox: count('inbox'),
+  }
+}
+
+/** A titled group of a list as the screen shows it, with the number of its open items. */
+export type TaskListSection = {
+  /** Stable key of the group: `overdue`, `inbox`, or `all` for an ungrouped list. */
+  key: string
+  /** The heading of the group; null for an ungrouped list. */
+  title: string | null
+  open: number
+  items: TaskListItem[]
+}
+
+/**
+ * The sections of a list as in the design: Today shows «Просроченные», then its day by project
+ * («Входящие» for now); the other lists are one flat list.
+ */
+export function listSections(list: TaskList, items: TaskListItem[]): TaskListSection[] {
+  const open = (part: TaskListItem[]) => part.filter((item) => !item.completed).length
+  if (list !== 'today')
+    return items.length ? [{ key: 'all', title: null, open: open(items), items }] : []
+  const overdue = items.filter((item) => item.group.kind === 'overdue')
+  const inbox = items.filter((item) => item.group.kind === 'project' && item.group.project === null)
+  return [
+    { key: 'overdue', title: 'Просроченные', open: open(overdue), items: overdue },
+    { key: 'inbox', title: listTitle('inbox'), open: open(inbox), items: inbox },
+  ].filter((section) => section.items.length > 0)
+}
+
+/** The heading of a list. */
+export function listTitle(list: TaskList): string {
+  return { today: 'Сегодня', tomorrow: 'Завтра', next7: 'Следующие 7 дней', inbox: 'Входящие' }[
+    list
+  ]
+}
+
+/** The title of an empty list. */
+export function emptyListTitle(list: TaskList): string {
+  return list === 'today'
+    ? 'На сегодня задач нет'
+    : list === 'tomorrow'
+      ? 'На завтра задач нет'
+      : 'Здесь пока пусто'
+}
+
+/**
+ * The day a task added in `list` gets: Today and Tomorrow their day, the next 7 days and
+ * «Входящие» none (#7). A task the list does not show after it was added opens «Входящие»
+ * selected (prototype `saveTask`): see `listAfterAdding`.
+ */
+export function quickAddDay(list: TaskList, today: string): string | null {
+  if (list === 'today') return today
+  if (list === 'tomorrow') return addDays(today, 1)
+  return null
+}
+
+/** The list to show after a task was added in `list`: «Входящие» if `list` does not show it. */
+export function listAfterAdding(list: TaskList, today: string, task: TaskOccurrence): TaskList {
+  return inList(list, today, task) ? list : 'inbox'
+}
+
+/** Where the quick add of `list` puts a task: its project and day, «Входящие · Завтра». */
+export function quickAddContext(list: TaskList, today: string): string {
+  return 'Входящие · ' + dayLabel(quickAddDay(list, today), today)
+}

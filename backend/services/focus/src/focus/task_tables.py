@@ -1,0 +1,125 @@
+"""The registry of synced tables: what `POST /task-changes` accepts for each of them.
+
+A synced table or column joins by its description here, a migration and a Sync Stream query;
+the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md).
+"""
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import KW_ONLY, dataclass, field
+from datetime import date, datetime
+from types import EllipsisType
+from typing import Annotated, Any
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, StringConstraints
+
+Row = Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Column:
+    """A column the client creates a row with (`put`)."""
+
+    name: str
+    type: Any
+    """The type of its value; Pydantic validates it and OpenAPI describes it."""
+    _: KW_ONLY
+    default: Any | EllipsisType = ...
+    """The value of a `put` without the column; `...` makes the column required."""
+    server: Callable[[Row, datetime], Any] | None = None
+    """The value Focus sets when an operation omits the column, from the row and the moment
+    of acceptance. Operations of earlier clients stay valid without the column."""
+
+
+@dataclass(frozen=True)
+class Group:
+    """Columns that change together and are checked by one revision (ADR-0012)."""
+
+    name: str
+    """The key of the group in `expected` and in the revisions of an answer."""
+    revision: str
+    """The column with the version of the row in which the group last changed."""
+    columns: tuple[str, ...]
+    _: KW_ONLY
+    valid: Callable[[Row], bool] = lambda _row: True
+    """Whether the values of the group make sense together; otherwise `invalid`."""
+
+
+@dataclass(frozen=True)
+class SyncedTable:
+    """A table of account rows: every row has `id`, `owner_id` and `version`."""
+
+    name: str
+    columns: tuple[Column, ...]
+    groups: tuple[Group, ...] = ()
+    """Without groups the table takes only `put`: `patch` and `delete` are `invalid`."""
+    references: Mapping[str, str] = field(default_factory=dict)
+    """Columns that name a row of another table of the same account."""
+    delete: bool = False
+    merge: bool = False
+    """Whether a `put` of an existing row applies its data as a change from the revisions
+    of creation instead of being refused for different data."""
+
+    def column(self, name: str) -> Column:
+        return next(column for column in self.columns if column.name == name)
+
+    def known_to(self, name: str, sent: Iterable[str]) -> bool:
+        """Whether the client knows the value of `name`: it sent it or Focus never sets it."""
+        return name in sent or self.column(name).server is None
+
+
+Title = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
+
+TASK_TABLES = (
+    SyncedTable(
+        "tasks",
+        columns=(
+            Column("title", Title),
+            Column(
+                "created_at",
+                AwareDatetime,
+                default=None,
+                server=lambda _row, now: now,
+            ),
+        ),
+        groups=(Group("title", "title_revision", ("title",)),),
+    ),
+    SyncedTable(
+        "task_occurrences",
+        columns=(
+            Column("task_id", UUID),
+            # «Без даты» and «без времени».
+            Column("scheduled_on", date | None, default=None),
+            Column("planned_time", MinuteOfDay | None, default=None),
+            Column("completed", bool, default=False),
+            # A completion from a client that does not know the moment is made at acceptance.
+            Column(
+                "completed_at",
+                AwareDatetime | None,
+                default=None,
+                server=lambda row, now: now if row["completed"] else None,
+            ),
+        ),
+        groups=(
+            # A time of day means nothing without a day.
+            Group(
+                "schedule",
+                "schedule_revision",
+                ("scheduled_on", "planned_time"),
+                valid=lambda row: (
+                    row["planned_time"] is None or row["scheduled_on"] is not None
+                ),
+            ),
+            Group(
+                "completed",
+                "completed_revision",
+                ("completed", "completed_at"),
+                valid=lambda row: row["completed"] == (row["completed_at"] is not None),
+            ),
+        ),
+        references={"task_id": "tasks"},
+    ),
+)

@@ -3,23 +3,33 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  powerMonitor,
+  type IpcMainInvokeEvent,
+} from 'electron'
 
 import { createDesktopSession } from './modules/account'
-import { createAccountTaskSpaces, createDemoTaskStore } from './modules/tasks'
+import { createTaskSpaces, removeDemoTask } from './modules/tasks'
+import { isTaskList } from '@steady/task-sync/task-list'
 import { z } from 'zod'
 import {
   accountContextChannel,
-  readDemoTaskChannel,
-  updateDemoTaskChannel,
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
-  watchDayTasksChannel,
-  unwatchDayTasksChannel,
-  dayTasksChangedChannel,
+  watchTaskListChannel,
+  watchTaskCountsChannel,
+  systemResumedChannel,
+  unwatchTasksChannel,
+  tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  setTaskPlannedTimeChannel,
   unsentTaskChangesChannel,
 } from '../ipc'
 
@@ -123,14 +133,10 @@ function startApplication() {
   if (caFile)
     setDefaultCACertificates([...getCACertificates('default'), readFileSync(caFile, 'utf8')])
   const account = createDesktopSession(origins)
-  const tasks = createDemoTaskStore(join(app.getPath('userData'), 'demo-task.sqlite'))
-  const spaces = createAccountTaskSpaces({
-    directory: join(app.getPath('userData'), 'accounts'),
-    endpoint: syncOrigin,
-    session: account,
-  })
+  const profile = app.getPath('userData')
+  removeDemoTask(profile)
+  const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   app.once('will-quit', () => {
-    tasks.close()
     void spaces.close()
   })
   let retry: NodeJS.Timeout | undefined
@@ -153,50 +159,53 @@ function startApplication() {
     assertTrustedSender(event)
     return account.getAccountContext()
   })
-  // The guest keeps the local demo task; an account works with its synced tasks.
-  function guestOwner(scope: unknown) {
+  const listRequest = z.tuple([z.string().refine(isTaskList), z.iso.date(), z.uuid()])
+  ipcMain.handle(
+    watchTaskListChannel,
+    (event, scope: unknown, list: unknown, today: unknown, id: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      const [name, day, watch] = listRequest.parse([list, today, id])
+      const sender = event.sender
+      spaces.watchList(owner, name, day, watch, (items) => {
+        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
+      })
+    },
+  )
+  const countsRequest = z.tuple([z.iso.date(), z.uuid()])
+  ipcMain.handle(watchTaskCountsChannel, (event, scope: unknown, today: unknown, id: unknown) => {
+    assertTrustedSender(event)
     const owner = account.taskOwner(scope)
-    if (owner !== 'guest') throw new Error('Демонстрационная задача есть только у гостя.')
-    return owner
-  }
-  function accountOwner(scope: unknown) {
-    const owner = account.taskOwner(scope)
-    if (owner === 'guest') throw new Error('У гостя нет задач аккаунта.')
-    return owner
-  }
-  ipcMain.handle(readDemoTaskChannel, (event, scope: unknown) => {
-    assertTrustedSender(event)
-    return tasks.read(guestOwner(scope))
-  })
-  ipcMain.handle(updateDemoTaskChannel, (event, scope: unknown, patch: unknown) => {
-    assertTrustedSender(event)
-    return tasks.update(guestOwner(scope), patch)
-  })
-  const watchRequest = z.tuple([z.iso.date(), z.uuid()])
-  ipcMain.handle(watchDayTasksChannel, (event, scope: unknown, day: unknown, id: unknown) => {
-    assertTrustedSender(event)
-    const owner = accountOwner(scope)
-    const [date, watch] = watchRequest.parse([day, id])
+    const [day, watch] = countsRequest.parse([today, id])
     const sender = event.sender
-    spaces.watchDay(owner, date, watch, (list) => {
-      if (!sender.isDestroyed()) sender.send(dayTasksChangedChannel, watch, list)
+    spaces.watchCounts(owner, day, watch, (counts) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
     })
   })
-  const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date() })
+  const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date().nullable() })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
-    return spaces.createTask(accountOwner(scope), newTask.parse(input))
+    return spaces.createTask(account.taskOwner(scope), newTask.parse(input))
   })
   const completionChange = z.tuple([z.uuid(), z.boolean()])
   ipcMain.handle(
     setTaskCompletedChannel,
     (event, scope: unknown, occurrence: unknown, completed: unknown) => {
       assertTrustedSender(event)
-      const owner = accountOwner(scope)
+      const owner = account.taskOwner(scope)
       return spaces.setCompleted(owner, ...completionChange.parse([occurrence, completed]))
     },
   )
-  ipcMain.handle(unwatchDayTasksChannel, (event, id: unknown) => {
+  const plannedTimeChange = z.tuple([z.uuid(), z.number().int().min(0).max(1439).nullable()])
+  ipcMain.handle(
+    setTaskPlannedTimeChannel,
+    (event, scope: unknown, occurrence: unknown, minutes: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      return spaces.setPlannedTime(owner, ...plannedTimeChange.parse([occurrence, minutes]))
+    },
+  )
+  ipcMain.handle(unwatchTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)
     if (typeof id === 'string') spaces.unwatch(id)
   })
@@ -210,13 +219,15 @@ function startApplication() {
     const parsed = credentials.safeParse(input)
     if (!parsed.success) throw new Error('Проверьте email и пароль.')
     const signedIn = await account.signIn(parsed.data)
-    // Signing in to B over the lapsed session of A closes the space of A with its queue.
+    // Signing in closes the guest's space, and signing in to B over the lapsed session of A
+    // closes the space of A with its queue.
     if (signedIn) await spaces.keepOnly(signedIn.id)
     return signedIn
   })
   ipcMain.handle(signOutChannel, async (event) => {
     assertTrustedSender(event)
-    // The space closes without clearing: its queue waits for the next sign-in to the account.
+    // The account's space closes without clearing: its queue waits for the next sign-in to the
+    // account. The guest's space opens with the next command of the guest scope.
     await account.signOut(() => spaces.close())
     void flushRevocations()
   })
@@ -226,6 +237,8 @@ function startApplication() {
   })
 
   nativeTheme.on('updated', () => mainWindow?.setBackgroundColor(windowBackground()))
+  // Timers stop while the Mac sleeps: the window looks at the current day again on waking.
+  powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
   app.on('activate', () => {
     if (!mainWindow) startWindow()

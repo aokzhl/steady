@@ -55,24 +55,45 @@ function TimeRow({
 /**
  * A time of day in a form, shown as a row with its value. iOS shows the wheel under the row;
  * on Android the row opens the Material clock. Both use 24 hours; `valueText` is the value as
- * the row shows it.
+ * the row shows it. Without a value the row only offers one: a tap on iOS starts the wheel at
+ * `initial`, and Android's clock opens there.
  */
 export function TimeField({
   label,
   value,
+  initial,
   valueText,
   onChange,
 }: {
   label: string
-  value: Date
+  value: Date | null
+  initial: Date
   valueText: string
   onChange: (time: Date) => void
 }) {
   const [open, setOpen] = useState(false)
   const colors = useColors()
   const theme = useColorTheme()
+  const row = (onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${valueText}`}
+      testID="time-field"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        borderRadius: 10,
+        marginHorizontal: -spacing['space-2'],
+        paddingHorizontal: spacing['space-2'],
+        backgroundColor: pressed ? colors.accent : 'transparent',
+      })}
+    >
+      <TimeRow label={label} valueText={valueText} chevron />
+    </Pressable>
+  )
   if (Platform.OS === 'ios')
-    return (
+    return value === null ? (
+      row(() => onChange(initial))
+    ) : (
       <View>
         <TimeRow label={label} valueText={valueText} chevron={false} />
         <DateTimePicker
@@ -89,24 +110,11 @@ export function TimeField({
     )
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${valueText}`}
-        testID="time-field"
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => ({
-          borderRadius: 10,
-          marginHorizontal: -spacing['space-2'],
-          paddingHorizontal: spacing['space-2'],
-          backgroundColor: pressed ? colors.accent : 'transparent',
-        })}
-      >
-        <TimeRow label={label} valueText={valueText} chevron />
-      </Pressable>
+      {row(() => setOpen(true))}
       {open && (
         <DateTimePicker
           testID="time-picker"
-          value={value}
+          value={value ?? initial}
           mode="time"
           is24Hour
           presentation="dialog"

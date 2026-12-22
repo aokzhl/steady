@@ -14,11 +14,15 @@ export const taskChangeOutcomes = z.object({
   outcomes: z.array(
     z.discriminatedUnion('status', [
       z.object({ id: z.uuid(), status: z.literal('applied'), revisions }),
-      z.object({ id: z.uuid(), status: z.literal('rejected') }),
+      z.object({
+        id: z.uuid(),
+        status: z.literal('rejected'),
+        reason: z.enum(['refused', 'invalid']).optional(),
+      }),
       z.object({
         id: z.uuid(),
         status: z.literal('conflict'),
-        confirmed: z.record(z.string(), z.union([z.string(), z.boolean()])),
+        confirmed: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
         revisions,
       }),
     ]),

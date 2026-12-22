@@ -1,2 +1,3 @@
 export { TodayTasks } from './ui/today-tasks'
-export { followAccountTasks, unsentAccountChanges } from './service/account-task-space'
+export { NewTask } from './ui/new-task'
+export { followWorkspaceTasks, unsentAccountChanges } from './service/task-spaces'

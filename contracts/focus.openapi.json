@@ -31,7 +31,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Revision of each changed field, keyed by the field name.",
+            "description": "Revision of each changed group of fields, keyed by its name.",
             "title": "Revisions",
             "type": "object"
           },
@@ -49,50 +49,27 @@
         "title": "Applied",
         "type": "object"
       },
-      "CompletionChange": {
-        "additionalProperties": false,
-        "properties": {
-          "completed": {
-            "title": "Completed",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "completed"
-        ],
-        "title": "CompletionChange",
-        "type": "object"
-      },
-      "CompletionRevision": {
-        "additionalProperties": false,
-        "properties": {
-          "completed": {
-            "exclusiveMinimum": 0.0,
-            "title": "Completed",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "completed"
-        ],
-        "title": "CompletionRevision",
-        "type": "object"
-      },
       "Conflict": {
-        "description": "A changed field moved on since the expected revision; nothing was applied.",
+        "description": "A changed group moved on since the expected revision; nothing was applied.",
         "properties": {
           "confirmed": {
             "additionalProperties": {
               "anyOf": [
                 {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
                   "type": "string"
                 },
                 {
-                  "type": "boolean"
+                  "type": "null"
                 }
               ]
             },
-            "description": "Confirmed values of the changed fields.",
+            "description": "Confirmed values of the fields of the changed groups.",
             "title": "Confirmed",
             "type": "object"
           },
@@ -105,7 +82,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Revision of each changed field, keyed by the field name.",
+            "description": "Revision of each changed group of fields, keyed by its name.",
             "title": "Revisions",
             "type": "object"
           },
@@ -150,194 +127,6 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
-      "OccurrenceFields": {
-        "additionalProperties": false,
-        "properties": {
-          "completed": {
-            "default": false,
-            "title": "Completed",
-            "type": "boolean"
-          },
-          "scheduled_on": {
-            "format": "date",
-            "title": "Scheduled On",
-            "type": "string"
-          },
-          "task_id": {
-            "format": "uuid",
-            "title": "Task Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task_id",
-          "scheduled_on"
-        ],
-        "title": "OccurrenceFields",
-        "type": "object"
-      },
-      "PatchOccurrence": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/CompletionChange"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/CompletionRevision",
-            "description": "Revisions of the changed fields that the change was made on."
-          },
-          "id": {
-            "description": "Client UUID of the operation, the idempotency key.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "op": {
-            "const": "patch",
-            "title": "Op",
-            "type": "string"
-          },
-          "row_id": {
-            "format": "uuid",
-            "title": "Row Id",
-            "type": "string"
-          },
-          "table": {
-            "const": "task_occurrences",
-            "title": "Table",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "table",
-          "op",
-          "row_id",
-          "data",
-          "expected"
-        ],
-        "title": "PatchOccurrence",
-        "type": "object"
-      },
-      "PatchTask": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/TaskFields"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/TitleRevision",
-            "description": "Revisions of the changed fields that the change was made on."
-          },
-          "id": {
-            "description": "Client UUID of the operation, the idempotency key.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "op": {
-            "const": "patch",
-            "title": "Op",
-            "type": "string"
-          },
-          "row_id": {
-            "format": "uuid",
-            "title": "Row Id",
-            "type": "string"
-          },
-          "table": {
-            "const": "tasks",
-            "title": "Table",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "table",
-          "op",
-          "row_id",
-          "data",
-          "expected"
-        ],
-        "title": "PatchTask",
-        "type": "object"
-      },
-      "PutOccurrence": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OccurrenceFields"
-          },
-          "id": {
-            "description": "Client UUID of the operation, the idempotency key.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "op": {
-            "const": "put",
-            "title": "Op",
-            "type": "string"
-          },
-          "row_id": {
-            "format": "uuid",
-            "title": "Row Id",
-            "type": "string"
-          },
-          "table": {
-            "const": "task_occurrences",
-            "title": "Table",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "table",
-          "op",
-          "row_id",
-          "data"
-        ],
-        "title": "PutOccurrence",
-        "type": "object"
-      },
-      "PutTask": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/TaskFields"
-          },
-          "id": {
-            "description": "Client UUID of the operation, the idempotency key.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "op": {
-            "const": "put",
-            "title": "Op",
-            "type": "string"
-          },
-          "row_id": {
-            "format": "uuid",
-            "title": "Row Id",
-            "type": "string"
-          },
-          "table": {
-            "const": "tasks",
-            "title": "Table",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "table",
-          "op",
-          "row_id",
-          "data"
-        ],
-        "title": "PutTask",
-        "type": "object"
-      },
       "ReadyStatus": {
         "properties": {
           "status": {
@@ -353,11 +142,20 @@
         "type": "object"
       },
       "Rejected": {
-        "description": "Final refusal: a missing row, a row of another account or invalid data.",
+        "description": "Final refusal of one operation; the others of the transaction still apply.",
         "properties": {
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`refused`: a missing row or reference, a row of another account, an id taken by other data or an operation the table does not allow. `invalid`: the values of this operation make no sense together.",
+            "enum": [
+              "refused",
+              "invalid"
+            ],
+            "title": "Reason",
             "type": "string"
           },
           "status": {
@@ -368,7 +166,8 @@
         },
         "required": [
           "id",
-          "status"
+          "status",
+          "reason"
         ],
         "title": "Rejected",
         "type": "object"
@@ -381,16 +180,22 @@
             "items": {
               "oneOf": [
                 {
-                  "$ref": "#/components/schemas/PutTask"
+                  "$ref": "#/components/schemas/TasksPut"
                 },
                 {
-                  "$ref": "#/components/schemas/PatchTask"
+                  "$ref": "#/components/schemas/TasksPatch"
                 },
                 {
-                  "$ref": "#/components/schemas/PutOccurrence"
+                  "$ref": "#/components/schemas/TasksDelete"
                 },
                 {
-                  "$ref": "#/components/schemas/PatchOccurrence"
+                  "$ref": "#/components/schemas/TaskOccurrencesPut"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskOccurrencesPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskOccurrencesDelete"
                 }
               ]
             },
@@ -440,9 +245,391 @@
         "title": "TaskChangesResult",
         "type": "object"
       },
-      "TaskFields": {
+      "TaskOccurrencesDelete": {
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_occurrences",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "TaskOccurrencesDelete",
+        "type": "object"
+      },
+      "TaskOccurrencesExpected": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "exclusiveMinimum": 0.0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "schedule": {
+            "exclusiveMinimum": 0.0,
+            "title": "Schedule",
+            "type": "integer"
+          }
+        },
+        "title": "TaskOccurrencesExpected",
+        "type": "object"
+      },
+      "TaskOccurrencesPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskOccurrencesPatchData"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/TaskOccurrencesExpected",
+            "description": "Revision of each changed group the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_occurrences",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "TaskOccurrencesPatch",
+        "type": "object"
+      },
+      "TaskOccurrencesPatchData": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "maximum": 1439.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "scheduled_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled On"
+          }
+        },
+        "title": "TaskOccurrencesPatchData",
+        "type": "object"
+      },
+      "TaskOccurrencesPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskOccurrencesPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_occurrences",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "TaskOccurrencesPut",
+        "type": "object"
+      },
+      "TaskOccurrencesPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "default": false,
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "maximum": 1439.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "scheduled_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled On"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "TaskOccurrencesPutData",
+        "type": "object"
+      },
+      "TasksDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "tasks",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "TasksDelete",
+        "type": "object"
+      },
+      "TasksExpected": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "exclusiveMinimum": 0.0,
+            "title": "Title",
+            "type": "integer"
+          }
+        },
+        "title": "TasksExpected",
+        "type": "object"
+      },
+      "TasksPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TasksPatchData"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/TasksExpected",
+            "description": "Revision of each changed group the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "tasks",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "TasksPatch",
+        "type": "object"
+      },
+      "TasksPatchData": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "TasksPatchData",
+        "type": "object"
+      },
+      "TasksPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TasksPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "tasks",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "TasksPut",
+        "type": "object"
+      },
+      "TasksPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "title": {
             "maxLength": 500,
             "minLength": 1,
@@ -453,22 +640,7 @@
         "required": [
           "title"
         ],
-        "title": "TaskFields",
-        "type": "object"
-      },
-      "TitleRevision": {
-        "additionalProperties": false,
-        "properties": {
-          "title": {
-            "exclusiveMinimum": 0.0,
-            "title": "Title",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "title"
-        ],
-        "title": "TitleRevision",
+        "title": "TasksPutData",
         "type": "object"
       },
       "UnavailableStatus": {

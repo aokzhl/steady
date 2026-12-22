@@ -1,8 +1,9 @@
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { useEffect, useState } from 'react'
+import { localDay } from '@steady/task-sync/task-list'
 import { AccountAction, accountStore } from '@/modules/account'
-import { TodayTasks } from '@/modules/tasks'
+import { NewTask, TodayTasks } from '@/modules/tasks'
 import { Action } from '@/shared/ui/action'
 import { Screen, ScreenHeading } from '@/shared/ui/screen'
 import { TopBar } from '@/shared/ui/top-bar'
@@ -21,7 +22,11 @@ export const TodayPage = observer(function TodayPage() {
     if (needsSignIn && pathname === '/') router.push('/account')
   }, [needsSignIn, pathname])
   return (
-    <Screen bar={<TopBar action={<AccountAction onOpen={() => router.push('/account')} />} />}>
+    <Screen
+      bar={<TopBar action={<AccountAction onOpen={() => router.push('/account')} />} />}
+      // A new task goes to the space on screen; switching it drops an unsaved title.
+      floating={owner && <NewTask key={owner} owner={owner} day={localDay(day)} />}
+    >
       <ScreenHeading caption={dayCaption(day)} title="Сегодня" />
       {!accountStore.ready && accountStore.checkError ? (
         <Action
@@ -30,7 +35,7 @@ export const TodayPage = observer(function TodayPage() {
           onPress={() => void accountStore.restore()}
         />
       ) : null}
-      {owner && <TodayTasks owner={owner} />}
+      {owner && <TodayTasks key={owner} owner={owner} day={localDay(day)} />}
     </Screen>
   )
 })

@@ -10,6 +10,8 @@ Verify a ticket with the fastest checks that cover it: unit and component tests,
 
 Tests do not show whether a screen matches the design. Before handing over a change to what a screen looks like, screenshot the result in the light and dark theme and compare it with the references in the ticket's `## Дизайн` section; see `docs/agents/issue-tracker.md`.
 
+The MVP ships on Mac, iPhone and Android, and screens are built for all of them in step. Every ticket that changes Mac screens has a separate mobile ticket that pairs with it. Only the desktop ticket changes `@steady/task-sync`; the mobile ticket starts after it, runs alongside the next desktop ticket, and asks the desktop ticket for any package API it lacks.
+
 Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
 
 ## Issue tracker

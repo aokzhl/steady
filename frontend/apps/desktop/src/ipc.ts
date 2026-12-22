@@ -1,21 +1,25 @@
 import type { Account, Credentials } from '@steady/native-session'
-import type { TaskOccurrence } from '@steady/task-sync'
+import type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
-export type { TaskOccurrence } from '@steady/task-sync'
+export type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
 
 export const accountContextChannel = 'account:context'
-export const readDemoTaskChannel = 'demoTask:read'
-export const updateDemoTaskChannel = 'demoTask:update'
 export const signInChannel = 'account:signIn'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
-export const watchDayTasksChannel = 'dayTasks:watch'
-export const unwatchDayTasksChannel = 'dayTasks:unwatch'
-export const dayTasksChangedChannel = 'dayTasks:changed'
-export const createTaskChannel = 'dayTasks:create'
-export const setTaskCompletedChannel = 'dayTasks:setCompleted'
+// Task channels take the scope of the account context; main opens the space of its guest or
+// account and refuses a scope that is no longer current.
+export const watchTaskListChannel = 'tasks:watchList'
+export const watchTaskCountsChannel = 'tasks:watchCounts'
+export const unwatchTasksChannel = 'tasks:unwatch'
+export const tasksChangedChannel = 'tasks:changed'
+export const createTaskChannel = 'tasks:create'
+export const setTaskCompletedChannel = 'tasks:setCompleted'
+export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
+// Main tells the window that the Mac woke up, so the current day is looked at anew.
+export const systemResumedChannel = 'system:resumed'
 
 export type AccountContext =
   | { kind: 'guest'; scope: string }
@@ -24,22 +28,38 @@ export type AccountContext =
   | { kind: 'signInRequired'; account: Account; scope: string }
   | { kind: 'unavailable'; account: Account | null; scope: string | null }
 
-export type DemoTask = { time: string; completed: boolean }
-
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
-  readDemoTask(scope: string): Promise<DemoTask>
-  updateDemoTask(scope: string, patch: Partial<DemoTask>): Promise<DemoTask>
-  /** `null` reports that the account tasks cannot be read; returns the unsubscribe function. */
-  watchDayTasks(
+  /**
+   * Watches the items of `list` for the local day `today` in the guest's or the account's space
+   * of `scope`. `null` reports that they cannot be read; returns the unsubscribe function.
+   */
+  watchTaskList(
     scope: string,
-    day: string,
-    listener: (tasks: TaskOccurrence[] | null) => void,
+    list: TaskList,
+    today: string,
+    listener: (items: TaskListItem[] | null) => void,
   ): () => void
-  /** Creates a one-off account task on `day`; it is listed at once and delivered later. */
-  createTask(scope: string, input: { title: string; day: string }): Promise<TaskOccurrence>
-  /** Marks or unmarks an account task occurrence; the live list shows it at once. */
+  /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
+  watchTaskCounts(
+    scope: string,
+    today: string,
+    listener: (counts: TaskListCounts | null) => void,
+  ): () => void
+  /** Calls `listener` each time the Mac wakes up; returns the unsubscribe function. */
+  onSystemResumed(listener: () => void): () => void
+  /**
+   * Creates a one-off task on `day`, or without a date with null. It is listed at once; an
+   * account task is delivered later.
+   */
+  createTask(scope: string, input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  /** Marks or unmarks a task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
+  /**
+   * Sets the planned time of a task occurrence in minutes since midnight, or clears it
+   * with null; the live list shows it at once.
+   */
+  setTaskPlannedTime(scope: string, occurrence: string, minutes: number | null): Promise<void>
   /**
    * Task changes of the signed-in or lapsed account that Focus has not accepted yet. Sign-out
    * leaves them on this device until the next sign-in to that account; 0 for a guest.

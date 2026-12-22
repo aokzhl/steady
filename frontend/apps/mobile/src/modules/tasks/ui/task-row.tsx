@@ -1,5 +1,5 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
-import CalendarCheck from 'lucide-react-native/icons/calendar-check'
+import Inbox from 'lucide-react-native/icons/inbox'
 import type { TaskDelivery } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
@@ -14,7 +14,7 @@ type TaskRowProps = {
   completed: boolean
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
-  /** How far an account task's change got; the guest's task has none. */
+  /** How far the task's change got; a guest task is local and has no note. */
   delivery?: TaskDelivery
   onCompletedChange: (completed: boolean) => void
   /** Opens the task details from its title; without it the title is plain text. */
@@ -145,37 +145,22 @@ export function TaskList({ label, children }: PropsWithChildren<{ label: string 
   )
 }
 
-/** Today without tasks. */
+/** Today without tasks: what it lacks and how to add one. */
 export function EmptyDay() {
   const colors = useColors()
+  const line = { color: colors['muted-foreground'], fontSize: typography.body.size + 1 } as const
   return (
     <View
       style={{
         alignItems: 'center',
-        gap: spacing['space-3'],
-        paddingVertical: spacing['space-8'],
+        gap: spacing['space-1'],
+        paddingVertical: spacing['space-6'],
         paddingHorizontal: spacing['space-4'],
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: surfaceRadius,
-        backgroundColor: colors.card,
       }}
     >
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.accent,
-        }}
-      >
-        <CalendarCheck size={dimensions['icon-control']} color={colors.primary} />
-      </View>
-      <Text style={{ color: colors['muted-foreground'], fontSize: typography.body.size + 1 }}>
-        На сегодня задач нет
-      </Text>
+      <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
+      <Text style={[line, { marginTop: spacing['space-3'] }]}>На сегодня задач нет</Text>
+      <Text style={line}>Добавьте задачу кнопкой ＋</Text>
     </View>
   )
 }
