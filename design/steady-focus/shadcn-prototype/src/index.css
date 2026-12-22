@@ -362,7 +362,7 @@
 .inherited svg { width: 14px; height: 14px; }
 .inherited p { color: var(--muted-foreground); font-size: 11px; }
 .search-path { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.search-path > span { color: var(--muted-foreground); }
+.search-path > span:first-child { color: var(--muted-foreground); }
 .search-path svg { width: 12px !important; height: 12px !important; color: var(--muted-foreground); }
 
 /* Series occurrences (#164–#167). */

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { Tool } from "./focus-state";
 import { activeProjects, checkedMoment, dateLabel, dateOf, doneAt, isArchived, isWeekly, keyOf, occurs, projects, skippedAt, tags, thisWeek, today, todayKey, weekDayOf, weekOf, type Subtask, type Task, type TaskRef } from "./model";
@@ -180,7 +181,7 @@ export function filterTitle(scope: string, filter: ListFilter) {
 type ScopeProps = { scope: string; onScope: (scope: string) => void };
 
 // A sidebar row with its «⋯» menu: the menu opens from the button, a right click and the keyboard
-// (#158, #159).
+// (#158, #159). The phone drawer has no «⋯»: a long press opens the menu at the end of the row (M13 (#136)).
 function SideRow({ children, menu }: { children: ReactNode; menu: (props: { open: boolean; onOpenChange: (open: boolean) => void; trigger: ReactNode }) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -194,8 +195,10 @@ function SideRow({ children, menu }: { children: ReactNode; menu: (props: { open
 export function Sidebar({ scope, onScope, tasks, actions }: ScopeProps & { tasks: Task[]; actions?: CatalogActions }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  // The phones keep the plain lists of the approved prototype: no menus, counters or archive.
-  const manage = !isPhonePreview && actions;
+  // The phone drawer manages projects and labels too, but keeps the rows of the approved prototype
+  // without counters (#209, #210).
+  const manage = actions;
+  const counter = (count: number) => !isPhonePreview && <small>{count || ""}</small>;
   const archived = projects.filter(project => project.archived);
   return (
     <aside className="sidebar desktop-sidebar" aria-label="Списки и проекты">
@@ -219,7 +222,7 @@ export function Sidebar({ scope, onScope, tasks, actions }: ScopeProps & { tasks
           <SideRow key={project.id} menu={props => <ProjectMenu project={project} actions={actions} rename={() => setEditing(project.id)} {...props}
             trigger={<Button variant="ghost" size="icon-xs" className="side-more" aria-label={`Меню проекта ${project.name}`}><Ellipsis /></Button>} />}>
             <Button variant="ghost" aria-current={scope === project.id ? "page" : undefined} onClick={() => onScope(project.id)} className="side-link">
-              <ProjectDot project={project.id} /><span>{project.name}</span><small>{openCount(scopedTasks(tasks, project.id)) || ""}</small>
+              <ProjectDot project={project.id} /><span>{project.name}</span>{counter(openCount(scopedTasks(tasks, project.id)))}
             </Button>
           </SideRow>
         ) : (
@@ -309,8 +312,8 @@ export function TaskRow({ item, selected, openTask, setDone, restoreTask, startT
   const active = selected?.id === task.id && !selected.child && (task.schedule.repeat === "none" || selected.date === date);
   const done = doneAt(task, date);
   const skipped = skippedAt(task, date);
-  // Children are a desktop list feature (#161): the phones keep the rows of the approved prototype.
-  const nested = !isPhonePreview && task.subtasks.length > 0 && !task.deleted;
+  // A parent opens its children under it (#161, #213).
+  const nested = task.subtasks.length > 0 && !task.deleted;
   const openChildren = task.subtasks.some(child => !child.done);
   const open = nested && (expanded.includes(task.id) || !!item.context || (done && openChildren));
   const children = item.children ? task.subtasks.filter(child => item.children?.includes(child.id)) : task.subtasks;
@@ -410,6 +413,11 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
   const extra = (["next", "undated", "done"] as const).includes(filter.period as "next") ? filter.period : null;
   const own = scope.startsWith("tag:") ? scope.slice(4) : "";
   const toggleLabel = (label: string) => onFilter({ ...filter, labels: filter.labels.includes(label) ? filter.labels.filter(item => item !== label) : [...filter.labels, label] });
+  const labelsButton = (
+    <Button variant={filter.labels.length ? "secondary" : "ghost"} size="xs" className="filter-labels">
+      <Hash />{filter.labels.length ? filter.labels.map(label => `#${label}`).join(", ") : "Метки"}<ChevronDown />
+    </Button>
+  );
   return (
     <div className="list-filters" role="toolbar" aria-label="Фильтры списка">
       {hasPeriods(scope) && (
@@ -430,19 +438,17 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
           </DropdownMenu>
         </div>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant={filter.labels.length ? "secondary" : "ghost"} size="xs" className="filter-labels">
-            <Hash />{filter.labels.length ? filter.labels.map(label => `#${label}`).join(", ") : "Метки"}<ChevronDown />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-44">
-          {tags.map(tag => (
-            <DropdownMenuCheckboxItem key={tag} checked={filter.labels.includes(tag)} disabled={tag === own} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleLabel(tag)}>#{tag}</DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {filter.labels.length > 1 && (
+      {isPhonePreview ? <PhoneLabelFilter filter={filter} onFilter={onFilter} own={own} toggleLabel={toggleLabel} button={labelsButton} /> : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>{labelsButton}</DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-44">
+            {tags.map(tag => (
+              <DropdownMenuCheckboxItem key={tag} checked={filter.labels.includes(tag)} disabled={tag === own} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleLabel(tag)}>#{tag}</DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {filter.labels.length > 1 && !isPhonePreview && (
         <div className="filter-segment" role="radiogroup" aria-label="Условие меток">
           {(["any", "all"] as const).map(match => (
             <Button key={match} variant={filter.match === match ? "secondary" : "ghost"} size="xs" role="radio" aria-checked={filter.match === match}
@@ -452,6 +458,48 @@ function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter
       )}
       <small className="filter-count">{taskCount(count)}</small>
     </div>
+  );
+}
+
+// The phone picks the labels of the filter in a sheet, with «Любая / Все» under them (#212).
+function PhoneLabelFilter({ filter, onFilter, own, toggleLabel, button }: {
+  filter: ListFilter; onFilter: (filter: ListFilter) => void; own: string; toggleLabel: (label: string) => void; button: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <span className="contents" onClick={() => setOpen(true)}>{button}</span>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="bottom" showCloseButton={false} className="ios-task-sheet gap-0">
+          <SheetHeader className="flex-row items-center gap-2 border-b">
+            <SheetTitle>Метки</SheetTitle>
+            <SheetDescription className="sr-only">Задачи с выбранными метками</SheetDescription>
+          </SheetHeader>
+          <div className="label-filter-sheet">
+            <div className="label-filter-list">
+              {tags.map(tag => (
+                <label key={tag} className="label-filter-row" data-disabled={tag === own || undefined}>
+                  <Hash /><span>{tag}</span>
+                  <Checkbox checked={filter.labels.includes(tag)} disabled={tag === own} aria-label={`#${tag}`} onCheckedChange={() => toggleLabel(tag)} />
+                </label>
+              ))}
+            </div>
+            {filter.labels.length > 1 && (
+              <div className="label-filter-match">
+                <span>Показывать задачи, где есть</span>
+                <div className="filter-segment" role="radiogroup" aria-label="Условие меток">
+                  {(["any", "all"] as const).map(match => (
+                    <Button key={match} variant={filter.match === match ? "secondary" : "ghost"} size="sm" role="radio" aria-checked={filter.match === match}
+                      onClick={() => onFilter({ ...filter, match })}>{match === "any" ? "Любая" : "Все"}</Button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Button className="label-filter-done" onClick={() => setOpen(false)}>Готово</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 
@@ -466,8 +514,9 @@ export function DeskWorkspace(props: WorkspaceProps) {
   const [quick, setQuick] = useState("");
   const [renaming, setRenaming] = useState(false);
   const project = projects.find(project => project.id === scope);
+  const label = scope.startsWith("tag:") ? scope.slice(4) : "";
   const archived = !!project?.archived;
-  const filters = !isPhonePreview && !!onFilter && scope !== "trash";
+  const filters = !!onFilter && scope !== "trash";
   const visible = filters ? filteredTasks(tasks, scope, filter) : scopedTasks(tasks, scope);
   const overdue = scope === "today" ? visible.filter(item => item.date < todayKey && item.task.schedule.repeat === "none") : [];
   const remaining = visible.filter(item => !overdue.includes(item));
@@ -488,10 +537,12 @@ export function DeskWorkspace(props: WorkspaceProps) {
           <div className="meta-line">{project && <ProjectDot project={project.id} />}{project ? (archived ? "Проект · в архиве" : "Проект") : format(today, "EEEE, d MMMM", { locale: ru })}</div>
           {renaming && project && actions ? (
             <div className="heading-rename"><InlineName value={project.name} label="Название проекта" onDone={name => { if (name) actions.renameProject(project.id, name); setRenaming(false); }} /></div>
+          ) : renaming && label && actions ? (
+            <div className="heading-rename"><InlineName value={label} label="Название метки" onDone={name => { if (name) actions.renameLabel(label, name); setRenaming(false); }} /></div>
           ) : (
             <h1>{heading.title}{heading.context.length > 0 && <span className="heading-context"> · {heading.context.join(" · ")}</span>}</h1>
           )}
-          {project && projectSummary && !isPhonePreview && (
+          {project && projectSummary && (
             <div className="project-summary">
               <span>За неделю: {duration(projectSummary.seconds)} · {projectSummary.pomodoros} {plural(projectSummary.pomodoros, "полный помодоро", "полных помодоро", "полных помодоро")}</span>
               <Button variant="ghost" size="xs" onClick={() => openReport?.(project.id)}><BarChart3 /> Открыть в отчёте</Button>
@@ -499,9 +550,14 @@ export function DeskWorkspace(props: WorkspaceProps) {
           )}
         </div>
         <div className="flex items-center gap-2">
-          {project && actions && !archived && !isPhonePreview && (
+          {project && actions && !archived && (
             <ProjectMenu project={project} actions={actions} rename={() => setRenaming(true)}
-              trigger={<Button variant="ghost" size="icon-sm" className="workspace-add" aria-label={`Меню проекта ${project.name}`}><Ellipsis /></Button>} />
+              trigger={<Button variant="ghost" size="icon-sm" className={isPhonePreview ? "heading-more" : "workspace-add"} aria-label={`Меню проекта ${project.name}`}><Ellipsis /></Button>} />
+          )}
+          {/* M13 (#136): the phone opens the menu of a label from the heading of its list. */}
+          {isPhonePreview && label && actions && (
+            <LabelMenu name={label} actions={actions} rename={() => setRenaming(true)}
+              trigger={<Button variant="ghost" size="icon-sm" className="heading-more" aria-label={`Меню метки ${label}`}><Ellipsis /></Button>} />
           )}
           {!archived && <Button size="sm" className="workspace-add" aria-label="Новая задача" onClick={() => createTask()}><Plus /> <span>Новая задача</span></Button>}
         </div>

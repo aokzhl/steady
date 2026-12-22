@@ -858,6 +858,144 @@ const phoneShots = {
   },
 }
 
+// #140 on the phones (#209–#214).
+Object.assign(phoneShots, {
+  // #209, with the week line and «Открыть в отчёте» of #233
+  'project-list': (actions) => list(actions, /^Студия/),
+  'project-picker': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click(new RegExp('^' + task))
+    await actions.page.getByRole('combobox', { name: 'Проект' }).click()
+    await actions.settle()
+  },
+  'new-project': async (actions) => {
+    await actions.click('Списки и проекты')
+    await actions.click('Новый проект')
+    await actions.page.keyboard.type('Ремонт')
+  },
+  // #210: «⋯» in the heading of «Студия» with the colours open from the keyboard.
+  'project-menu': Object.assign(
+    async (actions) => {
+      await list(actions, /^Студия/)
+      await actions.click('Меню проекта Студия')
+      await actions.page.getByRole('menuitem', { name: 'Цвет' }).focus()
+      await actions.page.keyboard.press('ArrowRight')
+      await actions.settle()
+    },
+    { keepPointer: true },
+  ),
+  // A long press on «Студия» in the drawer, then «Переименовать».
+  'project-rename': async (actions) => {
+    await actions.click('Списки и проекты')
+    await longPress(actions, /^Студия/)
+    await actions.page.getByRole('menuitem', { name: 'Переименовать' }).click()
+    await actions.page.keyboard.type('Студия дизайна')
+  },
+  // «Обучение» goes to the archive; its list is open under the drawer with «Архив проектов» expanded.
+  'project-archived': async (actions) => {
+    await actions.click('Списки и проекты')
+    await longPress(actions, /^Обучение/)
+    await actions.page.getByRole('menuitem', { name: 'В архив' }).click()
+    await actions.settle()
+    await actions.click(/^Архив проектов/)
+    await actions.side(/^Обучение/)
+    await actions.click('Списки и проекты')
+    await actions.click(/^Архив проектов/)
+  },
+  // #211
+  'label-list': (actions) => list(actions, /^дизайн/),
+  'details-labels': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Метки')
+  },
+  'label-picker': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Метки')
+    await actions.click(/^Метка$/)
+    await actions.page.keyboard.type('важн')
+  },
+  // «чтение» is deleted from the heading of its list, its notice is still up while the menu of
+  // «важное» is open.
+  'label-menu': async (actions) => {
+    await list(actions, /^чтение/)
+    await actions.click('Меню метки чтение')
+    await actions.page.getByRole('menuitem', { name: 'Удалить' }).click()
+    await actions.page.getByRole('status').waitFor()
+    await list(actions, /^важное/)
+    await actions.click('Меню метки важное')
+  },
+  // #212
+  'filters-project-period': async (actions) => {
+    await list(actions, /^Студия/)
+    await actions.filter('Завтра')
+    await actions.filter(/^Ещё/)
+  },
+  'filters-labels-all': async (actions) => {
+    await list(actions, /^дизайн/)
+    await actions.filter(/^#дизайн/)
+    await actions.page.getByRole('checkbox', { name: '#важное' }).click()
+    await actions.page.getByRole('radio', { name: 'Все' }).click()
+    await actions.settle()
+  },
+  'filters-no-matches': async (actions) => {
+    await list(actions, /^Студия/)
+    await actions.filter('Завтра')
+    await actions.filter(/^Метки/)
+    await actions.page.getByRole('checkbox', { name: '#чтение' }).click()
+    await actions.click('Готово')
+  },
+  // #213
+  'details-subtasks': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Подзадачи')
+  },
+  'new-task-subtasks': async (actions) => {
+    await fullForm(actions, 'Подготовить презентацию')
+    const child = actions.page.getByLabel('Новая подзадача')
+    for (const title of ['Шаг 1', 'Шаг 2']) {
+      await child.fill(title)
+      await child.press('Enter')
+    }
+  },
+  // The same data as on the Mac: «Студия · #дизайн» with «лендинг» expanded by its arrow.
+  'row-children-expanded': Object.assign(
+    async (actions) => {
+      await patchTasks(actions.page, actions.reload, {
+        'hand-off': { subtasks: [{ id: 'links', title: 'Собрать ссылки на макеты', done: false, tags: ['дизайн'] }] },
+        email: { tags: ['дизайн'], subtasks: [{ id: 'screens', title: 'Приложить скриншоты экранов', done: false }] },
+      })
+      await list(actions, /^Студия/)
+      await actions.filter(/^Метки/)
+      await actions.page.getByRole('checkbox', { name: '#дизайн' }).click()
+      await actions.click('Готово')
+      await actions.click('Подзадачи: ' + task)
+    },
+    { height: { ios: 1000, android: 1040 } },
+  ),
+  'child-details': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Подзадачи: ' + task)
+    await actions.click(task + ' › Собрать черновик')
+  },
+  // #214
+  search: async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('лендинг')
+  },
+  'search-all': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('лендинг')
+    await actions.click('Искать во всех задачах')
+  },
+  'search-empty': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('zzz')
+  },
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)

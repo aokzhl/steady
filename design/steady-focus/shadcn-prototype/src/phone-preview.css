@@ -420,3 +420,50 @@
   .phone-preview :is(.focus-dial, .ios-focus-body .focus-dial) { width: min(100%, 202px); }
   .phone-preview .schedule-dialog { --schedule-day-height: 29px; }
 }
+
+/* Projects and labels in the drawer and the heading of their list (#209–#211, M13 (#136)). */
+.phone-preview .ios-drawer .side-group h2 { min-height: 34px; padding-right: 2px; }
+.phone-preview .ios-drawer .side-add { width: 34px; height: 34px; margin: -6px 0; border-radius: 10px; }
+.phone-preview .ios-drawer .side-add svg { width: 17px; height: 17px; }
+.phone-preview .ios-drawer .side-more { right: 18px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.phone-preview .ios-drawer .side-row:has(.side-more[data-state="open"]) .side-link { background: var(--secondary); }
+.phone-preview .ios-drawer .side-restore { right: 6px; width: 36px; height: 36px; border-radius: 10px; }
+.phone-preview .ios-drawer .side-edit { height: var(--touch-target); padding-inline: 12px 4px; }
+.phone-preview .ios-drawer .side-edit input { height: 36px; font-size: 16px; }
+.phone-preview .ios-drawer .side-heading-edit { flex: 1; margin-left: 8px; }
+.phone-preview .ios-drawer .side-heading-edit input { height: 32px; font-size: 16px; font-weight: 500; color: var(--foreground); }
+.phone-preview .heading-more { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 13px; background: var(--card); }
+.phone-preview .heading-rename input { height: 44px; font-size: 26px; }
+.phone-preview .project-summary { margin-top: 6px; }
+.phone-preview .project-summary [data-slot="button"] { min-height: 32px; padding-inline: 0; }
+.phone-preview .archive-banner { margin-bottom: 12px; }
+
+/* Filters of a list (#212): chips that wrap, labels in a sheet. */
+.phone-preview .list-filters { gap: 8px; margin: 0 4px 14px; }
+.phone-preview .list-filters [data-slot="button"] { min-height: 34px; padding-inline: 11px; border-radius: 10px; font-size: 12.5px; }
+.phone-preview .list-filters .filter-segment { border-radius: 12px; }
+.phone-preview .filter-count { font-size: 12px; }
+.label-filter-sheet { display: grid; gap: 14px; padding: 8px 16px 6px; }
+.label-filter-list { display: grid; }
+.label-filter-row { display: flex; align-items: center; gap: 10px; min-height: var(--touch-target); padding-inline: 6px 4px; font-size: 15px; }
+.label-filter-row + .label-filter-row { border-top: 1px solid var(--border); }
+.label-filter-row > svg { width: 16px; height: 16px; color: var(--muted-foreground); }
+.label-filter-row > span { flex: 1; }
+.label-filter-row[data-disabled] { color: var(--muted-foreground); }
+.label-filter-row [data-slot="checkbox"] { width: 20px; height: 20px; border-radius: 6px; }
+.label-filter-match { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 6px 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 13px; }
+.label-filter-match .filter-segment { padding: 3px; border-radius: 12px; }
+.label-filter-match [data-slot="button"] { min-width: 72px; min-height: 36px; border-radius: 9px; color: var(--muted-foreground); }
+.label-filter-match [data-slot="button"][data-variant="secondary"] { color: var(--foreground); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
+.phone-preview .label-filter-done { min-height: var(--touch-target); border-radius: 13px; }
+
+/* Children under their parent (#213): the arrow takes the start of the checkbox cell. */
+.phone-preview .row-expand { position: static; flex: none; width: 18px; height: var(--touch-target); margin-right: -6px; transform: none; }
+.phone-preview .row-expand svg { width: 15px; height: 15px; }
+.phone-preview .task-row:has(> .row-expand) > [role="checkbox"] { width: 28px; }
+.phone-preview .task-row.is-child { margin-left: 26px; min-height: 46px; }
+.phone-preview .task-row.is-child .task-title { font-size: 13.5px; }
+.phone-preview .child-path { font-size: 13px; }
+.phone-preview .search-path > span:last-child { flex: none; }
+.phone-preview .search-path > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-preview .search-path > svg { flex: none; }

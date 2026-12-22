@@ -528,7 +528,7 @@ function App() {
             <SheetDescription className="sr-only">Выберите список, проект или метку</SheetDescription>
             <Button variant="ghost" size="icon" aria-label="Закрыть списки" onClick={() => setListsOpen(false)}><X /></Button>
           </SheetHeader>
-          <Sidebar scope={scope} tasks={tasks} onScope={next => { selectScope(next); setListsOpen(false); }} />
+          <Sidebar scope={scope} tasks={tasks} actions={catalog} onScope={next => { selectScope(next); setListsOpen(false); }} />
         </SheetContent>
       </Sheet>}
       <Sheet open={!docked && (createOpen || (detailsOpen && !!details))} onOpenChange={open => {
@@ -574,12 +574,12 @@ function App() {
               }}><ProjectDot project={task.project} />{task.title}</CommandItem>
             ))}
             {/* A matching subtask comes with its parent as the path (#162). */}
-            {!isPhonePreview && uniqueSearchRows.flatMap(({ task, date }) => task.subtasks.map(child => (
+            {uniqueSearchRows.flatMap(({ task, date }) => task.subtasks.map(child => (
               <CommandItem key={`${task.id}:${child.id}`} value={`subtask:${child.id}`} keywords={[child.title, child.note ?? ""]} onSelect={() => {
                 setSearchOpen(false);
                 if (module === "tasks" && !scopedTasks([task], scope).length) setScope(task.done ? "done" : "all");
                 openTask({ id: task.id, date, child: child.id });
-              }}><ProjectDot project={task.project} /><span className="search-path"><span>{task.title}</span><ChevronRightIcon />{child.title}</span></CommandItem>
+              }}><ProjectDot project={task.project} /><span className="search-path"><span>{task.title}</span><ChevronRightIcon /><span>{child.title}</span></span></CommandItem>
             )))}
           </CommandGroup>
         </CommandList>
