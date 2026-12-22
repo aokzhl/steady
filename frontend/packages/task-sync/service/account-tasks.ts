@@ -2,7 +2,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
-import { changesGroup, tableSpec, type SyncedTableName } from '../model/task-tables.ts'
+import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
 import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
@@ -17,6 +17,8 @@ import {
   type Values,
 } from './task-space.ts'
 import {
+  dropSettled,
+  dropSettledIn,
   joinUnaccepted,
   stillUnaccepted,
   upgradeUnaccepted,
@@ -52,7 +54,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them.
   if (kept && local && !(await waitsForAnswer(tx, rowId, name)))
-    return joinUnaccepted(tx, kept, values)
+    return joinUnaccepted(tx, kept, row, values)
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
@@ -171,7 +173,10 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
   const now = ports.now ?? (() => new Date())
   // Kept changes of a file from an earlier version take the shape of the registry first.
   const upgraded = database
-    .writeTransaction(upgradeUnaccepted)
+    .writeTransaction(async (tx) => {
+      await upgradeUnaccepted(tx)
+      await dropSettled(tx)
+    })
     .catch((error: unknown) => console.error('Steady task file upgrade', error))
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
@@ -201,6 +206,20 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
   const { assertOpen } = core
   // Aborts once the space closes: its commands, watches and Focus answers end with it.
   const closing = new AbortController()
+  // A checkpoint may bring what a kept conflict asked for.
+  let settling: Promise<void> = Promise.resolve()
+  database.onChange(
+    {
+      onChange() {
+        if (core.closed) return
+        settling = dropSettledIn(database).catch((error: unknown) => {
+          if (!core.closed) console.error('Steady kept conflicts', error)
+        })
+        return settling
+      },
+    },
+    { tables: Object.keys(taskTables), signal: closing.signal },
+  )
   function setSignInRequired(value: boolean) {
     if (signInRequired === value) return
     signInRequired = value
@@ -280,6 +299,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       closing.abort()
       pause?.abort()
       stopListening()
+      await settling
       // Closing keeps the file and its upload queue for the next sign-in.
       await core.closeFile()
     },

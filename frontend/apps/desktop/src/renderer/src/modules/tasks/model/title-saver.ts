@@ -1,13 +1,19 @@
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
 
 const notSaved = 'Не удалось сохранить название. Повторите попытку.'
+const taskDeleted = 'Задача удалена на другом устройстве.'
 
-/** Why a title is still only in its field: it is not valid or could not be written. */
-export type TitleRefusal = { type: 'validate' | 'write'; message: string }
+/**
+ * Why a title is still only in its field: it is not valid, could not be written, or its task was
+ * deleted meanwhile, which another try does not help.
+ */
+export type TitleRefusal = { type: 'validate' | 'write' | 'deleted'; message: string }
 
 type TitleInput = {
   /** The text of the field now. */
   typed: () => string
+  /** Whether the task is deleted now, so it takes no title. */
+  deleted: () => boolean
   /** Writes a title; false if it could not. */
   write: (title: string) => Promise<boolean>
   /** The file holds what the field does, as `title`. */
@@ -22,8 +28,12 @@ type TitleInput = {
  */
 export function createTitleSaver() {
   let saving: Promise<boolean> | null = null
-  async function save({ typed, write, saved, refused }: TitleInput) {
+  async function save({ typed, deleted, write, saved, refused }: TitleInput) {
     for (;;) {
+      if (deleted()) {
+        refused({ type: 'deleted', message: taskDeleted })
+        return false
+      }
       const title = typed()
       const problem = titleProblem(title)
       if (problem) {
@@ -31,6 +41,7 @@ export function createTitleSaver() {
         return false
       }
       if (!(await write(title))) {
+        if (deleted()) continue
         refused({ type: 'write', message: notSaved })
         return false
       }

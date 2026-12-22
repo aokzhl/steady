@@ -2,7 +2,7 @@ import { awaitsChoice } from '../model/delivery-note.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue } from '../model/task-tables.ts'
-import { stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
+import { heldByFocus, stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
 
 /**
  * Listed occurrences with what their delivery state is made of: the queue, the changes
@@ -203,22 +203,13 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
 /** How a kept change of `field` reads; `synced` is its row as the last checkpoint left it. */
 function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | null): TaskDelivery {
   if (change.reason === 'conflict') {
-    if (field === 'completed')
-      return { state: 'conflict', confirmed: confirmedOf(change, synced, field).completed === 1 }
-    if (field === 'deleted') {
-      const { deleted_at: moment } = confirmedOf(change, synced, field)
-      return { state: 'conflict', group: field, deleted: (moment ?? null) !== null }
-    }
+    const held = heldByFocus(change, tableSpec(change.row_table).groups[field]!, synced)
+    if (field === 'completed') return { state: 'conflict', confirmed: held.completed === 1 }
+    if (field === 'deleted')
+      return { state: 'conflict', group: field, deleted: (held.deleted_at ?? null) !== null }
     return { state: 'conflict', group: field }
   }
   return change.field_group === null || field === 'completed'
     ? { state: 'rejected', reason: change.reason }
     : { state: 'rejected', reason: change.reason, group: field }
-}
-
-/** The values Focus holds now: the synced ones once they are newer than the conflict. */
-function confirmedOf(change: Unaccepted, synced: Values | null, field: Field): Values {
-  const revision = Number(synced?.[tableSpec(change.row_table).groups[field]!.revision] ?? 0)
-  if (synced && revision >= (change.confirmed_revision ?? 0)) return synced
-  return JSON.parse(change.confirmed_values ?? '{}') as Values
 }
