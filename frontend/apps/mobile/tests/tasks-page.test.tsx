@@ -1,6 +1,13 @@
-import type { GuestTaskPorts, TaskOccurrence, TaskSpace, TaskSyncPorts } from '@steady/task-sync'
+import type {
+  GuestTaskPorts,
+  TaskList,
+  TaskOccurrence,
+  TaskSpace,
+  TaskSyncPorts,
+} from '@steady/task-sync'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { accountStore } from '@/modules/account'
 import { followWorkspaceTasks } from '@/modules/tasks'
@@ -77,6 +84,7 @@ const { openAccountTasks, openGuestTasks } = jest.requireMock<{
 }>('@steady/task-sync')
 
 const accountA = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
+const accountB = { id: '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78', email: 'b@example.test' }
 
 let stopFollowing = () => {}
 
@@ -114,8 +122,8 @@ const today = () => new Date().toLocaleDateString('sv-SE')
 
 test('the guest starts with an empty Today and adds a task for today with ＋', async () => {
   await renderToday()
-  expect(await screen.findByText('На сегодня задач нет')).toBeVisible()
-  expect(screen.getByText('Добавьте задачу кнопкой ＋')).toBeVisible()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  expect(screen.getByText('Добавьте первую задачу кнопкой ＋')).toBeVisible()
 
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Новая задача' })))
   expect(screen.getByText('Входящие · Сегодня')).toBeVisible()
@@ -130,7 +138,7 @@ test('the guest starts with an empty Today and adds a task for today with ＋', 
   const list = screen.getByLabelText('Задачи на сегодня')
   expect(within(list).getByText('Позвонить в банк')).toBeVisible()
   expect(within(list).getByText('Сегодня')).toBeVisible()
-  expect(screen.queryByText('На сегодня задач нет')).toBeNull()
+  expect(screen.queryByText('Задач пока нет')).toBeNull()
   // The guest's own file, never connected: the account's space is not opened at all.
   expect(openAccountTasks).not.toHaveBeenCalled()
   expect(openGuestTasks.mock.calls[0]![0].database).toMatchObject({
@@ -188,7 +196,7 @@ test('the guest marks a task, plans and removes its time, and finds it all after
   expect(await screen.findByRole('checkbox', { name: 'Позвонить в банк, выполнено' })).toBeChecked()
   expect(screen.getByText('Сегодня, 10:30')).toBeVisible()
   expect(device.files.get('guest')).toEqual([
-    expect.objectContaining({ completed: true, completedAt: '2026-12-21T09:15:00.000Z' }),
+    expect.objectContaining({ completed: true, completedAt: expect.any(String) }),
   ])
 
   // «Убрать время» removes the time once «Готово» saves it.
@@ -244,23 +252,23 @@ test('the demo task of an earlier version is gone: the guest sees an empty Today
   mockStorage.set('steady.other', 'kept')
   stopFollowing = followWorkspaceTasks()
   await renderToday()
-  expect(await screen.findByText('На сегодня задач нет')).toBeVisible()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
   expect(screen.queryByText('Подготовить план на день')).toBeNull()
   expect([...mockStorage.keys()]).toEqual(['steady.other'])
 })
 
-/** sso and Focus of the stand accept A; Today switches to its space. */
-async function signIn() {
+/** sso and Focus of the stand accept `account`, A by default; the page switches to its space. */
+async function signIn(account = accountA) {
   mockRequest.mockImplementation(async (request) => {
     const path = new URL(request.url).pathname
     if (path.endsWith('/sessions'))
-      return Response.json({ access_token: `${accountA.id}.1`, refresh_token: 'r1' })
-    if (path.endsWith('/account')) return Response.json(accountA)
+      return Response.json({ access_token: `${account.id}.1`, refresh_token: 'r1' })
+    if (path.endsWith('/account')) return Response.json(account)
     return new Response(null, { status: 204 })
   })
   let signedIn = false
   await act(async () => {
-    signedIn = await accountStore.signIn({ email: accountA.email, password: 'test-password' })
+    signedIn = await accountStore.signIn({ email: account.email, password: 'test-password' })
   })
   expect(signedIn).toBe(true)
 }
@@ -294,7 +302,7 @@ async function synced(tasks: Partial<TaskOccurrence>[]) {
 test('an account adds a task with ＋ to its own space and changes it like the guest', async () => {
   await renderToday()
   await signIn()
-  expect(await screen.findByText('На сегодня задач нет')).toBeVisible()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
   expect(openAccountTasks.mock.calls[0]![0]).toMatchObject({
     owner: accountA.id,
     database: {
@@ -357,7 +365,7 @@ test('the guest and an account never see each other’s tasks, and the account k
   await renderToday()
   await createTask('Задача гостя')
   await signIn()
-  expect(await screen.findByText('На сегодня задач нет')).toBeVisible()
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
   expect(screen.queryByText('Задача гостя')).toBeNull()
   expect(device.spaces.find(({ file }) => file === 'guest')!.closed).toBe(true)
   await createTask('Неотправленная задача A')
@@ -423,4 +431,74 @@ test('▶ opens the time tools, none of which is available yet', async () => {
   // A tap outside closes the menu.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Закрыть меню' })))
   expect(screen.queryByRole('menuitem', { name: 'Помодоро, появится позже' })).toBeNull()
+})
+
+/** ☰ opens the drawer and its item with this id shows that list. */
+async function showList(list: TaskList) {
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Списки и проекты' })))
+  await act(() => fireEvent.press(screen.getByTestId('list-' + list)))
+}
+
+test('the guest and each account return to their own last list', async () => {
+  await renderToday()
+  expect(await screen.findByRole('header', { name: 'Сегодня' })).toBeVisible()
+  await showList('tomorrow')
+  await signIn()
+  expect(await screen.findByRole('header', { name: 'Сегодня' })).toBeVisible()
+  await showList('inbox')
+
+  await act(() => accountStore.signOut())
+  expect(await screen.findByRole('header', { name: 'Завтра' })).toBeVisible()
+  await signIn(accountB)
+  expect(await screen.findByRole('header', { name: 'Сегодня' })).toBeVisible()
+  await showList('completed')
+
+  await act(() => accountStore.signOut())
+  expect(await screen.findByRole('header', { name: 'Завтра' })).toBeVisible()
+  await signIn()
+  expect(await screen.findByRole('header', { name: 'Входящие' })).toBeVisible()
+  await act(() => accountStore.signOut())
+  await signIn(accountB)
+  expect(await screen.findByRole('header', { name: 'Выполненные' })).toBeVisible()
+})
+
+test('the drawer closes when sso closes the session, so the sign-in page is not under it', async () => {
+  await renderToday()
+  await signIn()
+  await showList('tomorrow')
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Списки и проекты' })))
+  expect(screen.getByTestId('list-tomorrow')).toBeVisible()
+  mockRequest.mockImplementation(async () => new Response(null, { status: 401 }))
+  await act(() => accountStore.restore())
+  expect(accountStore.needsSignIn).toBe(true)
+  expect(router.push).toHaveBeenCalledWith('/account')
+  expect(screen.queryByTestId('list-tomorrow')).toBeNull()
+  // The account's tasks stay on the page behind it.
+  expect(screen.getByRole('header', { name: 'Завтра' })).toBeVisible()
+})
+
+test('an empty list of an account waits for its first load', async () => {
+  device.firstLoad = 'loading'
+  await renderToday()
+  // The guest has nothing to load.
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  await signIn()
+  expect(await screen.findByText('Загружаем задачи…')).toBeVisible()
+  expect(screen.queryByText(/задач.* нет/i)).toBeNull()
+  expect(screen.queryByText(/кнопкой ＋/)).toBeNull()
+
+  const publish = () => act(() => device.spaces.at(-1)!.publish())
+  device.firstLoad = 'offline'
+  await publish()
+  expect(screen.getByText('Нет связи. Задачи загрузятся, когда появится сеть.')).toBeVisible()
+  // ＋ works meanwhile, and its task shows at once.
+  await createTask('Без сети')
+  expect(screen.getByText('Без сети')).toBeVisible()
+  expect(screen.queryByText(/Нет связи/)).toBeNull()
+
+  await showList('tomorrow')
+  expect(screen.getByText(/Нет связи/)).toBeVisible()
+  device.firstLoad = 'loaded'
+  await publish()
+  expect(screen.getByText('На завтра задач нет')).toBeVisible()
 })

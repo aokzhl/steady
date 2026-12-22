@@ -1,0 +1,80 @@
+appId: app.steady.mobile
+# «Все задачи», «Входящие» and «Выполненные»: ＋ adds a task without a day, both lists of open
+# tasks show it and Today does not; marking moves it to «Выполненные» and unmarking returns it.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- assertVisible:
+    id: list-completed
+- tapOn:
+    id: list-all
+- assertNotVisible:
+    id: list-all
+- assertVisible: Все задачи
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Без даты
+- inputText: Разобрать фотографии с поездки, отобрать лучшие для альбома и отправить их родителям
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: 'Входящие, открытых: 1'
+# The row has no day, and a long title leaves its checkbox and ▶ on the screen.
+- assertVisible: Разобрать фотографии .* родителям
+- assertVisible: 'Инструменты времени: Разобрать фотографии .*'
+
+# The details tell «Без даты».
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- assertVisible: Без даты
+- tapOn: Назад
+
+- tapOn:
+    id: open-lists
+- assertVisible: 'Все задачи, открытых: 1'
+- tapOn:
+    id: list-today
+- assertVisible: На сегодня задач нет
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-inbox
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Без даты
+- inputText: Купить билеты
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Купить билеты
+
+# Marked in «Входящие», the first task leaves it for «Выполненные», which has no ＋.
+- tapOn:
+    id: task-checkbox
+    index: 0
+- assertNotVisible: Разобрать фотографии .* родителям
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-completed
+- assertVisible: Разобрать фотографии .* родителям, выполнено
+# The row tells when it was marked, in the time zone of the phone.
+- assertVisible: Разобрать фотографии .* родителям, Выполнено сегодня, [0-2][0-9]:[0-5][0-9]
+- assertNotVisible: Купить билеты
+- assertNotVisible:
+    id: new-task
+- tapOn:
+    id: task-checkbox
+- assertVisible: Нет выполненных задач
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-inbox
+- assertVisible: Разобрать фотографии .* родителям
+- assertVisible: Купить билеты

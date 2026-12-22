@@ -1,4 +1,5 @@
 import type {
+  FirstLoad,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -8,7 +9,7 @@ import type {
 import { quickAddDay } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { tasksFor } from '../service/task-spaces'
+import { reopenTasks, tasksFor } from '../service/task-spaces'
 
 /** A command of the task space: its result arrives through the live list. */
 const command = { retry: false, gcTime: 0, networkMode: 'always' } as const
@@ -39,12 +40,61 @@ function watchSpace(
   }
 }
 
+/** What the file of an owner holds as a whole. */
+export type TaskStorage = {
+  /** Whether it has no task at all. */
+  empty: boolean
+  /** Whether the tasks of an account have reached it; the guest has none to wait for. */
+  firstLoad: FirstLoad
+}
+
+/**
+ * The file of `owner`: what it holds, live, null until it is read, and whether it cannot be.
+ * `reopen` opens it anew, then runs `restore` and starts the watches; they report a file that
+ * still cannot be opened.
+ */
+export function useStorage(owner: string) {
+  const [empty, setEmpty] = useState<boolean | null>(null)
+  const [firstLoad, setFirstLoad] = useState<FirstLoad | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
+  const [opening, setOpening] = useState(0)
+  useEffect(
+    () =>
+      watchSpace(
+        owner,
+        (space, onError) => {
+          const stops = [
+            space.watchEmpty((next) => {
+              setEmpty(next)
+              setUnreadable(false)
+            }, onError),
+            space.watchFirstLoad(setFirstLoad, onError),
+          ]
+          return () => stops.forEach((stop) => stop())
+        },
+        () => setUnreadable(true),
+      ),
+    [owner, opening],
+  )
+  const reopen = useMutation({
+    mutationFn: async (restore: () => Promise<void>) => {
+      await reopenTasks(owner).catch((error: unknown) => console.error('Steady tasks', error))
+      await restore()
+    },
+    onSettled: () => setOpening((openings) => openings + 1),
+    ...command,
+  })
+  const storage: TaskStorage | null =
+    empty === null || firstLoad === null ? null : { empty, firstLoad }
+  return { storage, unreadable, opening, reopen }
+}
+
 /**
  * The items of `list` for the local day `today` in the space of `owner`, the guest's or an
- * account's, live from its local file. A failed command keeps what the user entered, so the user
- * can repeat it.
+ * account's, live from its local file; each `opening` of the file is watched anew. A failed
+ * command keeps what the user entered, so the user can repeat it.
  */
-export function useTaskList(owner: string, list: TaskList, today: string) {
+export function useTaskList(owner: string, list: TaskList, today: string, opening: number) {
   // After midnight the items stay those of the day they were read for until the new ones arrive.
   const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -64,7 +114,7 @@ export function useTaskList(owner: string, list: TaskList, today: string) {
           ),
         () => setFailed(true),
       ),
-    [owner, list, today],
+    [owner, list, today, opening],
   )
   const complete = useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
@@ -88,8 +138,11 @@ export function useTaskList(owner: string, list: TaskList, today: string) {
   return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, saveTime }
 }
 
-/** The open tasks of each list for the local day `today`, live; null until they are read. */
-export function useTaskCounts(owner: string | null, today: string) {
+/**
+ * The open tasks of each list for the local day `today`, live; null until they are read. Each
+ * `opening` of the file is watched anew.
+ */
+export function useTaskCounts(owner: string | null, today: string, opening: number) {
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
   useEffect(() => {
     if (owner === null) return
@@ -98,7 +151,7 @@ export function useTaskCounts(owner: string | null, today: string) {
       (space, onError) => space.watchCounts(today, setCounts, onError),
       () => setCounts(null),
     )
-  }, [owner, today])
+  }, [owner, today, opening])
   return counts
 }
 

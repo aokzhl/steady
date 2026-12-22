@@ -11,23 +11,24 @@ export const TasksPage = observer(function TasksPage() {
   const owner = accountStore.workspaceOwner
   const pathname = usePathname()
   const needsSignIn = accountStore.needsSignIn
+  const checkFailed = !accountStore.ready && accountStore.checkError !== ''
   useEffect(() => {
     if (needsSignIn && pathname === '/') router.push('/account')
   }, [needsSignIn, pathname])
   return (
-    <TasksProvider owner={owner}>
+    <TasksProvider owner={owner} checking={!checkFailed}>
       <Screen
         bar={
           <TopBar
-            menu={<ListsButton />}
+            // The sign-in page would open under the drawer, so a closed session closes it.
+            menu={<ListsButton key={String(needsSignIn)} />}
             action={<AccountAction onOpen={() => router.push('/account')} />}
           />
         }
-        // A new task goes to the space on screen; switching it drops an unsaved title.
-        floating={owner && <NewTask key={owner} />}
+        floating={<NewTask />}
       >
         <ListHeading />
-        {!accountStore.ready && accountStore.checkError ? (
+        {checkFailed ? (
           <Action
             label="Повторить проверку аккаунта"
             testID="retry-account-check"

@@ -1,64 +1,73 @@
+import type { TaskList } from '@steady/task-sync'
 import { listTitle } from '@steady/task-sync/task-list'
 import type { LucideIcon } from 'lucide-react-native'
+import Archive from 'lucide-react-native/icons/archive'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import CalendarRange from 'lucide-react-native/icons/calendar-range'
 import CircleDot from 'lucide-react-native/icons/circle-dot'
 import Inbox from 'lucide-react-native/icons/inbox'
+import Layers from 'lucide-react-native/icons/layers'
 import Menu from 'lucide-react-native/icons/menu'
 import { useState } from 'react'
-import { Drawer, DrawerItem } from '@/shared/ui/drawer'
+import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
-import type { ShownList } from '../model/shown-list'
 import { useTaskCounts } from '../model/task-list'
-import { useTasks } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
-/**
- * The lists the drawer offers. «Входящие» opens after a task was added without a day; its item,
- * «Все задачи» and «Выполненные» come with #199.
- */
-const offered: readonly ShownList[] = ['today', 'tomorrow', 'next7']
+/** The lists of open tasks at the top of the drawer and the archive under them. */
+const openLists = ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const satisfies TaskList[]
+const archiveLists = ['completed'] as const satisfies TaskList[]
 
-const icons: Record<ShownList, LucideIcon> = {
+const icons: Record<TaskList, LucideIcon> = {
+  all: Layers,
   today: CircleDot,
   tomorrow: CalendarDays,
   next7: CalendarRange,
   inbox: Inbox,
+  completed: Archive,
 }
 
 const title = 'Списки и проекты'
 
-/** The lists with the number of open tasks of each; choosing one shows it and closes the drawer. */
+/**
+ * The lists, the open ones with the number of their tasks; choosing one shows it and closes the
+ * drawer.
+ */
 function ListsDrawer({ onClose }: { onClose: () => void }) {
-  const { owner, today, list: current, showList } = useTasks()
-  const counts = useTaskCounts(owner, today)
+  const { space, today, list: current, showList } = useTasks()
+  const counts = useTaskCounts(space?.owner ?? null, today, space?.opening ?? 0)
+  const item = (list: TaskList, count: number) => (
+    <DrawerItem
+      key={list}
+      label={listTitle(list)}
+      icon={icons[list]}
+      count={count}
+      countLabel="открытых"
+      selected={list === current}
+      testID={'list-' + list}
+      onPress={() => {
+        showList(list)
+        onClose()
+      }}
+    />
+  )
   return (
     <Drawer title={title} closeLabel="Закрыть списки" onClose={onClose}>
-      {offered.map((list) => (
-        <DrawerItem
-          key={list}
-          label={listTitle(list)}
-          icon={icons[list]}
-          count={counts?.[list] ?? 0}
-          countLabel="открытых"
-          selected={list === current}
-          testID={'list-' + list}
-          onPress={() => {
-            showList(list)
-            onClose()
-          }}
-        />
-      ))}
+      {openLists.map((list) => item(list, counts?.[list] ?? 0))}
+      <DrawerDivider />
+      {archiveLists.map((list) => item(list, 0))}
     </Drawer>
   )
 }
 
-/** ☰ of the top bar, which opens «Списки и проекты». */
+/** ☰ of the top bar, which opens «Списки и проекты» once the current list is known. */
 export function ListsButton() {
+  const restored = useRestoredTasks() !== null
   const [open, setOpen] = useState(false)
   return (
     <>
       <BarIcon label={title} icon={Menu} testID="open-lists" onPress={() => setOpen(true)} />
-      {open && <ListsDrawer onClose={() => setOpen(false)} />}
+      {open && restored && <ListsDrawer onClose={() => setOpen(false)} />}
     </>
   )
 }

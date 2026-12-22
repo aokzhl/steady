@@ -1,9 +1,11 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
-import type { TaskListItem } from '@steady/task-sync'
+import type { TaskList, TaskListItem } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   emptyListTitle,
+  firstLoadTitle,
+  hasQuickAdd,
   listSections,
   listTitle,
   quickAddDay,
@@ -26,10 +28,9 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import type { ShownList } from '../model/shown-list'
-import { useTaskList } from '../model/task-list'
-import { EmptyList, TaskGroup, TaskRow, TaskRows } from './task-row'
-import { useTasks } from './tasks-provider'
+import { useTaskList, type TaskStorage } from '../model/task-list'
+import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
+import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
 
 const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
@@ -211,34 +212,57 @@ function TaskDetails({
 }
 
 /** The name of the list region for assistive technologies. */
-const regionNames: Record<ShownList, string> = {
+const regionNames: Record<TaskList, string> = {
+  all: 'Все задачи',
   today: 'Задачи на сегодня',
   tomorrow: 'Задачи на завтра',
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
+  completed: 'Выполненные задачи',
 }
 
-/** The current day above the title of the list. */
+/**
+ * What a list without tasks tells: that they are still to come from Focus, or what it lacks and
+ * how to add a task, the first of all or one the list shows with its day.
+ */
+function emptyList(list: TaskList, today: string, { empty, firstLoad }: TaskStorage) {
+  const loading = firstLoadTitle(firstLoad)
+  if (loading !== null) return { title: loading, hint: null }
+  const title = emptyListTitle(list, empty)
+  if (empty && hasQuickAdd(list)) return { title, hint: 'Добавьте первую задачу кнопкой ＋' }
+  return { title, hint: quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋' }
+}
+
+/** The current day above the title of the list; nothing until the current list is known. */
 export function ListHeading() {
-  const { list, today } = useTasks()
+  const tasks = useRestoredTasks()
+  if (!tasks) return null
+  const { list, today } = tasks
   return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
 }
 
-/** The current list of the guest or an account; nothing while the account is checked. */
+/** The current list of the guest or an account; nothing until both are known. */
 export function TaskListView() {
-  const { owner, list } = useTasks()
-  // Another owner or list starts anew: its errors, folded groups and open details are its own.
-  return owner && <OpenList key={owner + '/' + list} owner={owner} />
+  const tasks = useRestoredTasks()
+  // Another list starts anew: its errors, folded groups and open details are its own.
+  return tasks?.space && <OpenList key={tasks.list} space={tasks.space} />
 }
 
 /**
  * The list live from the open task space, in its groups, and the details of the task the user
  * opens. Guest tasks have no delivery note.
  */
-function OpenList({ owner }: { owner: string }) {
-  const { list, today, added, clearAdded } = useTasks()
+function OpenList({ space }: { space: Space }) {
+  const { list, today } = useTasks()
+  const { added, clearAdded } = space
   const scroll = useScreenScroll()
-  const { items, day, failed, complete, saveTime } = useTaskList(owner, list, today)
+  const { items, day, failed, complete, saveTime } = useTaskList(
+    space.owner,
+    list,
+    today,
+    space.opening,
+  )
+  const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = items?.find((item) => item.id === openId) ?? null
@@ -256,8 +280,6 @@ function OpenList({ owner }: { owner: string }) {
     scroll.toEnd()
     clearAdded()
   }, [scroll, addedTo, clearAdded])
-  if (failed) return <Alert>Не удалось открыть задачи.</Alert>
-  if (!items) return null
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
@@ -267,6 +289,7 @@ function OpenList({ owner }: { owner: string }) {
         day={item.scheduledOn}
         today={day}
         minutes={item.plannedTime}
+        completedAt={list === 'completed' ? item.completedAt : null}
         delivery={item.delivery}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
         onOpen={() => setOpenId(item.id)}
@@ -275,13 +298,11 @@ function OpenList({ owner }: { owner: string }) {
   return (
     <>
       {complete.isError && !opened && <Alert>{markFailed}</Alert>}
-      {items.length === 0 ? (
-        <EmptyList
-          title={emptyListTitle(list)}
-          // A list with a day shows the task ＋ adds.
-          hint={quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋'}
-        />
-      ) : (
+      {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
+      {!unreadable && items?.length === 0 && space.storage && (
+        <EmptyList {...emptyList(list, today, space.storage)} />
+      )}
+      {!unreadable && sections.length > 0 && (
         <View accessibilityLabel={regionNames[list]} style={{ gap: spacing['space-3'] }}>
           {sections.map((section) =>
             section.title === null ? (

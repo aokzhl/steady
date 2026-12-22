@@ -132,6 +132,21 @@ export function Drawer({
   )
 }
 
+/** A line that sets the last items of the drawer apart, as the phone mockups space it. */
+export function DrawerDivider() {
+  const colors = useColors()
+  return (
+    <View
+      style={{
+        height: 1,
+        marginTop: spacing['space-5'] - 2,
+        marginBottom: spacing['space-2'] + 1,
+        backgroundColor: colors.border,
+      }}
+    />
+  )
+}
+
 /** An item of the drawer: its icon, name and, unless zero, a count at the end. */
 export function DrawerItem({
   label,
