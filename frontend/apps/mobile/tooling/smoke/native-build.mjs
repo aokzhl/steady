@@ -1,4 +1,5 @@
-// The dev build of the app for one platform, reused while its Expo Fingerprint stays the same.
+// Builds the native app for one platform. The dev build is reused while its Expo Fingerprint stays
+// the same; CI keeps its release build by the same fingerprint (release-smoke.mjs).
 import {
   copyFileSync,
   existsSync,
@@ -16,10 +17,10 @@ import { cache, mobile, run, say, tryLock, until } from './host.mjs'
 
 const builds = join(cache, 'builds')
 const keptBuilds = 4
-const product = { ios: 'Steady.app', android: 'app-debug.apk' }
+export const product = { ios: 'Steady.app', android: 'app-debug.apk' }
 const arm = process.arch === 'arm64'
 
-async function fingerprint(platform) {
+export async function fingerprint(platform) {
   // Loaded late: the command installs the dependencies first.
   const load = createRequire(join(mobile, 'package.json'))
   const { createFingerprintAsync, SourceSkips } = load('expo/fingerprint')
@@ -41,7 +42,7 @@ async function prebuild(platform, log) {
   )
 }
 
-async function buildIos(output, log) {
+async function buildIos(output, log, configuration) {
   await prebuild('ios', log)
   const cwd = join(mobile, 'ios')
   const derived = join(output, 'derived')
@@ -52,7 +53,7 @@ async function buildIos(output, log) {
     [
       ...['-workspace', 'Steady.xcworkspace'],
       ...['-scheme', 'Steady'],
-      ...['-configuration', 'Debug'],
+      ...['-configuration', configuration],
       ...['-sdk', 'iphonesimulator'],
       ...['-destination', 'generic/platform=iOS Simulator'],
       ...['-derivedDataPath', derived],
@@ -63,13 +64,13 @@ async function buildIos(output, log) {
     { cwd, log },
   )
   renameSync(
-    join(derived, 'Build/Products/Debug-iphonesimulator', product.ios),
+    join(derived, `Build/Products/${configuration}-iphonesimulator`, product.ios),
     join(output, product.ios),
   )
   rmSync(derived, { recursive: true })
 }
 
-async function buildAndroid(output, log) {
+async function buildAndroid(output, log, configuration) {
   await prebuild('android', log)
   const cwd = join(mobile, 'android')
   const abi = arm ? 'arm64-v8a' : 'x86_64'
@@ -77,7 +78,7 @@ async function buildAndroid(output, log) {
   await run(
     './gradlew',
     [
-      ':app:assembleDebug',
+      `:app:assemble${configuration}`,
       `-PreactNativeArchitectures=${abi}`,
       '--build-cache',
       '--no-daemon',
@@ -85,10 +86,16 @@ async function buildAndroid(output, log) {
     ],
     { cwd, log },
   )
+  const variant = configuration.toLowerCase()
   copyFileSync(
-    join(cwd, 'app/build/outputs/apk/debug', product.android),
+    join(cwd, `app/build/outputs/apk/${variant}/app-${variant}.apk`),
     join(output, product.android),
   )
+}
+
+/** Builds the app of a platform, Debug or Release, into the directory `output`. */
+export function buildNative(platform, { output, log, configuration }) {
+  return (platform === 'ios' ? buildIos : buildAndroid)(output, log, configuration)
 }
 
 /** Keeps the most recently used builds of the platform. */
@@ -109,7 +116,7 @@ async function build(platform, key) {
   mkdirSync(partial)
   say(`${platform}: нативная часть изменилась, собираю dev-сборку. Лог: ${log}`)
   try {
-    await (platform === 'ios' ? buildIos : buildAndroid)(partial, log)
+    await buildNative(platform, { output: partial, log, configuration: 'Debug' })
     renameSync(partial, join(builds, key))
     rmSync(log)
   } finally {

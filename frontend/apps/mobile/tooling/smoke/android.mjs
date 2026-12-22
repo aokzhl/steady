@@ -4,7 +4,7 @@ import { mkdirSync, openSync, readdirSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 
-import { appId, cache, run, say, succeeds, tryLock, until } from './host.mjs'
+import { appId, background, cache, run, say, succeeds, tryLock, until } from './host.mjs'
 
 const sdk = (...path) => join(process.env.ANDROID_HOME, ...path)
 const adb = (args, options) =>
@@ -112,10 +112,16 @@ export async function startAndroid({ build }) {
       await device(['install', '-r', build])
       say(`android: эмулятор ${name} запущен`)
     },
+    /** Writes everything the system logs to a file until the returned process is stopped. */
+    record(log) {
+      return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })
+    },
+    /** Without `metro` the build is a release one: it has no dev client to set up. */
     async reset({ theme, metro }) {
-      await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
       await shell(`pm clear ${appId}`)
+      if (!metro) return
+      await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       // The dev client asks for it on its first launch.
       await shell(`pm grant ${appId} android.permission.ACCESS_LOCAL_NETWORK`)
       // The floating button of the dev menu covers the app.
@@ -126,6 +132,7 @@ export async function startAndroid({ build }) {
       )
     },
     async open(url) {
+      if (!url) return shell(`am start -W -n ${appId}/.MainActivity`)
       const link = `exp+steady-mobile://?__expo_url=${encodeURIComponent(url)}`
       await shell(`am start -W -a android.intent.action.VIEW -d '${link}' ${appId}`)
     },

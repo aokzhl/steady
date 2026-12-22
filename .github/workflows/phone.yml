@@ -1,0 +1,167 @@
+name: Phone
+
+# The full Maestro runs of the phone apps, which are too heavy for a laptop and too slow for a pull
+# request. Nothing waits for them: a failure opens an issue instead.
+on:
+  push:
+    branches: [main]
+    paths:
+      - frontend/**
+      - '!frontend/apps/desktop/**'
+      - '!frontend/apps/web/**'
+      # Metro bundles the design tokens of the prototype.
+      - design/steady-focus/shadcn-prototype/src/**
+      - mise.toml
+      - .github/workflows/phone.yml
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [ios, android, both]
+
+permissions: {}
+
+jobs:
+  # A merge runs Android; iPhone runs by hand, because macOS runners are not always there to take it.
+  phone:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
+    name: phone (${{ matrix.platform }})
+    # A run in progress finishes; of the merges that wait for it, only the last one runs.
+    concurrency: phone-${{ matrix.platform }}-${{ github.ref }}
+    # README asks for Xcode 26.4 or newer, which macos-15 does not have.
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
+    # the report would miss it.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      RESULTS: frontend/apps/mobile/test-results/release/${{ matrix.platform }}
+      SMOKE: frontend/apps/mobile/tooling/release-smoke.mjs
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.2.23
+      - run: mise exec -- pnpm --dir frontend --filter '@steady/mobile...' install --frozen-lockfile
+        timeout-minutes: 10
+      - name: Use JDK 17 on Linux
+        if: matrix.platform == 'android'
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      # Compiling takes most of a run, so its result is kept while the native part stays the same.
+      - id: fingerprint
+        run: echo "hash=$(mise exec -- node --no-warnings "$SMOKE" fingerprint "$PLATFORM")" | tee -a "$GITHUB_OUTPUT"
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.RESULTS }}/native
+          key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
+      - name: Build the release app
+        timeout-minutes: 60
+        run: mise exec -- node --no-warnings "$SMOKE" build "$PLATFORM"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.RESULTS }}/native
+          key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
+
+      - name: Install Maestro
+        timeout-minutes: 5
+        env:
+          VERSION: 2.13.0
+          SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output maestro.zip \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$VERSION/maestro.zip"
+          echo "$SHA256  maestro.zip" | shasum --algorithm 256 --check
+          unzip -q maestro.zip
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Install the emulator with KVM
+        if: matrix.platform == 'android'
+        timeout-minutes: 10
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # Not API 37, which mobile:smoke uses: without a GPU its graphics driver aborts system_server
+          # when the system saves the snapshot of a closed app (hasReadColorBufferDma in logcat).
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            emulator 'system-images;android-35;default;x86_64' > /dev/null
+          # The runner sets XDG_CONFIG_HOME, and avdmanager and the emulator read it differently.
+          mkdir -p "$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
+      - name: Run the flows
+        timeout-minutes: 30
+        run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: phone-${{ matrix.platform }}
+          path: |
+            ${{ env.RESULTS }}
+            !${{ env.RESULTS }}/native
+            !${{ env.RESULTS }}/repacked
+            ~/.cache/steady-mobile-smoke/*.log
+
+  # One issue tells which platforms fail now; it closes once none does.
+  report:
+    needs: phone
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: phone-report
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Падает прогон телефона в CI
+        run: |
+          # GitHub answers 503 now and then, and a lost report would leave the issue wrong.
+          read_api() {
+            for delay in 5 15 45; do
+              if gh api "$@"; then return; fi
+              sleep "$delay"
+            done
+            gh api "$@"
+          }
+          repo="repos/$GITHUB_REPOSITORY"
+          issue="$(read_api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.title == env.TITLE))[0] // empty')"
+          number="$(jq -r .number <<< "$issue")"
+          # A line per failing platform: «- android: <link to the job>».
+          failing="$(jq -r .body <<< "$issue" | tr -d '\r' | grep -E '^- (android|ios): ' || true)"
+          while read -r platform conclusion url; do
+            echo "$platform: $conclusion"
+            case "$conclusion" in success | failure) ;; *) continue ;; esac
+            failing="$(grep -v "^- $platform: " <<< "$failing" || true)"
+            if [ "$conclusion" = failure ]; then
+              failing="$(printf '%s\n- %s: %s' "$failing" "$platform" "$url")"
+            fi
+          done < <(read_api "$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
+            | select(.name | startswith("phone ("))
+            | [(.name | ltrimstr("phone (") | rtrimstr(")")), .conclusion, .html_url] | join(" ")')
+          failing="$(sed '/^$/d' <<< "$failing")"
+
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$failing" ]; then
+            body="$(printf '%s\n\n%s\n\n%s' 'Сценарии Maestro не проходят в релизной сборке:' "$failing" \
+              'Снимки и логи — в артефактах прогона. Workflow «Phone» сам обновляет эту issue и закроет её после зелёного прогона.')"
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label bug --body "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Прогон прошёл: $run"
+          fi
