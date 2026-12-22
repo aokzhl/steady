@@ -1,10 +1,10 @@
+// The tasks of the guest in the packaged app: the lists, the marks, the times and the restarts. The
+// scenario `base` of `run-smoke.mjs`.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 
@@ -705,14 +705,3 @@ try {
   services?.close()
   await rm(scratch, { recursive: true, force: true })
 }
-
-for (const smoke of [
-  './task-editing-smoke.mjs',
-  './task-schedule-smoke.mjs',
-  './task-note-smoke.mjs',
-  './task-removal-smoke.mjs',
-  './auth-smoke.mjs',
-])
-  execFileSync(process.execPath, [fileURLToPath(new URL(smoke, import.meta.url))], {
-    stdio: 'inherit',
-  })

@@ -1,5 +1,5 @@
 // The title and the priority in the details (#151) and «Новая задача» with its draft (#152) of
-// the guest in the packaged app. Run by `smoke.mjs`.
+// the guest in the packaged app. Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

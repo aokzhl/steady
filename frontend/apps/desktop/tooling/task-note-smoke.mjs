@@ -1,5 +1,5 @@
 // The note of a guest task in the packaged app (#154): its format, saving by itself, failures and
-// «Новая задача». Run by `smoke.mjs`.
+// «Новая задача». Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -82,7 +82,7 @@ description = "Собрать Steady.app на macOS"
 run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop package"
 
 [tasks."desktop:smoke"]
-description = "Проверить собранный Steady.app с локальными заглушками sso и Focus, как CI"
+description = "Проверить собранный Steady.app с локальными заглушками sso и Focus, как CI: [сценарий...]"
 run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop smoke"
 
 [tasks."auth:smoke"]

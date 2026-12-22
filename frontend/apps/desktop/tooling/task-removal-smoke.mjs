@@ -1,5 +1,5 @@
 // «Отменить» after a task is created (#153), and deleting and restoring a task (#155) of the guest
-// in the packaged app. Run by `smoke.mjs`.
+// in the packaged app. Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
