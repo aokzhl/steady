@@ -112,7 +112,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
   test('refuses an unknown list and reads one of a later version as Today', async () => {
     const tasks = open(owner)
     await tasks.saveViewState({ list: 'tomorrow', sidebarHidden: true })
-    await expect(tasks.saveViewState({ list: 'deleted' as 'today' })).rejects.toThrow()
+    await expect(tasks.saveViewState({ list: 'archive' as 'today' })).rejects.toThrow()
     expect((await tasks.readViewState()).list).toBe('tomorrow')
     // What a later version with more modules and lists leaves in the file.
     await databases

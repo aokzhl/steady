@@ -5,6 +5,7 @@ import type { TaskDelivery } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
 import {
   insertRow,
+  notRefused,
   openTaskSpace,
   updateRow,
   type ChangeWriter,
@@ -31,6 +32,9 @@ const guestWriter: ChangeWriter = {
     const group = tableSpec(table).groups[change.group]!
     if (changesGroup(group, row, values)) await updateRow(tx, table, rowId, values)
   },
+  async remove(tx, table, rowId) {
+    await tx.execute(`DELETE FROM ${table} WHERE id = ?`, [rowId])
+  },
 }
 
 type GuestRow = {
@@ -39,6 +43,7 @@ type GuestRow = {
   title: string
   priority: string | null
   created_at: string | null
+  deleted_at: string | null
   scheduled_on: string | null
   planned_time: number | null
   completed: number
@@ -46,8 +51,8 @@ type GuestRow = {
 }
 
 const guestQuery = (where: string, order: string) => `SELECT * FROM (
-    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, o.scheduled_on,
-      o.planned_time, o.completed, o.completed_at
+    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, t.deleted_at,
+      o.scheduled_on, o.planned_time, o.completed, o.completed_at
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
   ) i
   WHERE ${where}
@@ -66,6 +71,7 @@ const toItem = (row: GuestRow) => ({
   scheduledOn: row.scheduled_on,
   plannedTime: row.planned_time,
   completedAt: row.completed_at,
+  deletedAt: row.deleted_at,
 })
 
 /**
@@ -91,17 +97,23 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
           title: local,
           priority: local,
           schedule: local,
+          deleted: local,
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
         revisions: { title: 1 },
       }),
-      anyTask: 'SELECT EXISTS (SELECT 1 FROM task_occurrences) AS present',
+      anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
+        WHERE t.deleted_at IS NULL) AS present`,
       created: local,
     },
   })
   return {
     ...core.space,
+    async discardRefused() {
+      core.assertOpen()
+      throw new Error(notRefused)
+    },
     async unsentChanges() {
       core.assertOpen()
       return 0

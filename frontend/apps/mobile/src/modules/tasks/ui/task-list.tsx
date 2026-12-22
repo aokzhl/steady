@@ -8,16 +8,19 @@ import {
   quickAddDay,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
-import { markFailed, TaskDetails } from './task-details'
+import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
+
+/** How long after a restored row left the next one may be under the same finger, in ms. */
+const rowsMove = 500
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -27,6 +30,7 @@ const regionNames: Record<TaskList, string> = {
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
   completed: 'Выполненные задачи',
+  deleted: 'Удалённые задачи',
 }
 
 /**
@@ -64,7 +68,18 @@ function OpenList({ space }: { space: Space }) {
   const { list, today } = useTasks()
   const { added, clearAdded } = space
   const scroll = useScreenScroll()
-  const { items, day, failed, complete } = useTaskList(space.owner, list, today, space.opening)
+  const { items, day, failed, complete, restore } = useTaskList(
+    space.owner,
+    list,
+    today,
+    space.opening,
+  )
+  const restoredAt = useRef(-Infinity)
+  /** A second quick tap would restore the row that moved to the place of the first. */
+  function restoreRow(taskId: string) {
+    if (restore.isPending || Date.now() - restoredAt.current < rowsMove) return
+    restore.mutate(taskId, { onSuccess: () => (restoredAt.current = Date.now()) })
+  }
   const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
@@ -95,6 +110,11 @@ function OpenList({ space }: { space: Space }) {
         today={day}
         minutes={item.plannedTime}
         completedAt={list === 'completed' ? item.completedAt : null}
+        deleted={
+          item.deletedAt === null
+            ? null
+            : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
+        }
         delivery={item.delivery}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
         onOpen={() => setOpenId(item.id)}
@@ -103,6 +123,7 @@ function OpenList({ space }: { space: Space }) {
   return (
     <>
       {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
+      {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {!unreadable && items?.length === 0 && space.storage && (
         <EmptyList {...emptyList(list, today, space.storage)} />
@@ -140,7 +161,9 @@ function OpenList({ space }: { space: Space }) {
           space={space}
           today={today}
           complete={complete}
-          onClose={() => setOpenId(null)}
+          restore={restore}
+          // Another task may be open by the time this one is written.
+          onClose={() => setOpenId((shown) => (shown === openId ? null : shown))}
         />
       )}
     </>

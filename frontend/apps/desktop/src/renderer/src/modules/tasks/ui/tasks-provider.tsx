@@ -1,8 +1,21 @@
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
-import type { TaskDetails, TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
+import {
+  deleteTask,
+  discardRefusedTask,
+  restoreTask,
+  undoTaskCreation,
+  type TaskDetails,
+  type TaskList,
+  type TaskListItem,
+  type TaskOccurrence,
+  type ViewState,
+} from '@/shared/api'
 import { useNewTask } from '../model/new-task'
+import { useNotice } from '../model/notice'
+import { useSelection } from '../model/selection'
 import { useSelectedDetails, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
@@ -24,8 +37,8 @@ type Navigation = {
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
-   * takes its place and is selected from then on. A task just created and one whose title is
-   * being edited stay selected also while the list does not show them.
+   * takes its place and is selected from then on. A task the user still works with stays selected
+   * also while the list does not show it, and one they removed leaves none; see `useSelection`.
    */
   selected: TaskListItem | null
   select: (id: string) => void
@@ -34,8 +47,20 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** The revision of the title `selected` shows; undefined until it is known. */
   titleRevision: number | undefined
   newTask: ReturnType<typeof useNewTask>
-  /** Selects a task created with the form, in «Входящие» if the list does not show it. */
-  showCreated: (task: TaskOccurrence) => void
+  /** What the last command did, with its undo. */
+  notice: ReturnType<typeof useNotice>
+  /**
+   * Tells that a task was created and selects it, in «Входящие» if the list does not show it:
+   * `added` with the quick add line, `created` with the form.
+   */
+  added: (task: TaskOccurrence) => void
+  created: (task: TaskOccurrence) => void
+  /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
+  remove: Command
+  /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
+  discard: Command
+  /** Brings a deleted task back; its details stay open with it. */
+  restore: Command
   /** Tells about an edit of the title of the selected task, null once there is none. */
   setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -45,6 +70,14 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * title typed for the day of the list, the list stays.
    */
   retry: (keepList: boolean) => void
+}
+
+/** A command on a task as a whole. */
+type Command = {
+  /** Runs it; true once it is done. */
+  run: (task: TaskOccurrence) => Promise<boolean>
+  /** The occurrence it failed for the last time; null after it was done. */
+  failed: string | null
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
@@ -114,34 +147,48 @@ function NoSpace({ children }: { children: ReactNode }) {
 
 /** A task just created as `list` will show it. */
 function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, scheduledOn = null, plannedTime = null, completedAt = null } = task
-  const fields = { priority, scheduledOn, plannedTime, completedAt }
+  const { priority = null, scheduledOn = null, plannedTime = null } = task
+  const { completedAt = null, deletedAt = null } = task
+  const fields = { priority, scheduledOn, plannedTime, completedAt, deletedAt }
   return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
-function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
-  const { view, known, restore, move } = useViewState(scope)
-  const navigation = useNavigation(view ?? firstView, move)
-  const space = useTaskSpace(scope, view && navigation.list, navigation.today)
-  const newTask = useNewTask(scope, navigation.list, navigation.today)
-  const { editing, setTitleEdit, afterTitle } = useTitleEdit()
-  /** The selected task for when the list does not show it, see `selected`. */
-  const [standIn, setStandIn] = useState<TaskListItem | null>(null)
-  const { items } = space
-  const listed = items?.find((item) => item.id === view?.occurrence) ?? null
-  const selected =
-    listed ?? (standIn?.id === view?.occurrence ? standIn : null) ?? items?.[0] ?? null
-  const selectedId = selected?.id ?? null
-  // A created task stands in until its list shows it, an edited one while it is edited.
-  if (listed && standIn !== (editing ? listed : null)) setStandIn(editing ? listed : null)
-  const setEdit = useCallback(
-    (edit: TitleEdit | null) => {
-      setTitleEdit(edit)
-      if (!edit) setStandIn(null)
+function useCommand(command: (task: TaskOccurrence) => Promise<void>): Command {
+  const mutation = useMutation({
+    mutationFn: command,
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  return {
+    async run(task) {
+      // A second press while it runs is the same command.
+      if (mutation.isPending) return false
+      try {
+        await mutation.mutateAsync(task)
+        return true
+      } catch {
+        return false
+      }
     },
-    [setTitleEdit],
-  )
+    failed: mutation.isError ? mutation.variables.id : null,
+  }
+}
+
+function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
+  const { view, known, restore: restoreView, move } = useViewState(scope)
+  const navigation = useNavigation(view ?? firstView, move)
+  const { list, today } = navigation
+  const space = useTaskSpace(scope, view && list, today)
+  const newTask = useNewTask(scope, list, today)
+  const { editing, setTitleEdit, afterTitle } = useTitleEdit()
+  const notice = useNotice()
+  const selection = useSelection(view?.occurrence ?? null, space.items, editing)
+  const selectedId = selection.selected?.id ?? null
   const details = useSelectedDetails(scope, selectedId, space.opening)
+  // The list does not follow a task it does not show; the details do.
+  const selected =
+    selection.standsIn && details ? asListItem(list, today, details) : selection.selected
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
@@ -149,16 +196,53 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
+  /** Runs a command that takes a task away; its details stay until the task is gone. */
+  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof deleteTask) {
+    selection.hold(id)
+    await command(scope, taskId)
+    selection.remove(id)
+  }
+  const remove = useCommand(async (task) => {
+    await takeAway(task, deleteTask)
+    notice.show({
+      label: 'Задача перемещена в «Удалённые»',
+      failure: 'Не удалось восстановить задачу.',
+      undo: () => restoreTask(scope, task.taskId),
+    })
+  })
+  const discard = useCommand((task) => takeAway(task, discardRefusedTask))
+  const restore = useCommand(async (task) => {
+    selection.hold(task.id)
+    await restoreTask(scope, task.taskId)
+  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
+
+  function showCreated(task: TaskOccurrence) {
+    const next = listAfterAdding(list, today, task)
+    selection.create(asListItem(next, today, task))
+    move({ list: next, occurrence: task.id })
+  }
+  function tellCreated(task: TaskOccurrence) {
+    notice.show({
+      label: 'Задача создана',
+      failure: 'Не удалось отменить добавление.',
+      undo: () => takeAway(task, undoTaskCreation),
+    })
+  }
   return (
     <TasksContext
       value={{
         ...navigation,
-        showList: (list, occurrence) => afterTitle(() => navigation.showList(list, occurrence)),
+        showList: (list, occurrence) =>
+          afterTitle(() => {
+            selection.choose(occurrence ?? null)
+            navigation.showList(list, occurrence)
+          }),
         space: {
           ...space,
           selected,
           select(occurrence) {
+            selection.choose(occurrence)
             if (occurrence !== view.occurrence) move({ occurrence })
           },
           deliveries: details?.deliveries ?? null,
@@ -166,17 +250,25 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           titleRevision:
             details && details.title === selected?.title ? details.revisions.title : undefined,
           newTask,
-          showCreated(task) {
-            const { list, today } = navigation
-            const next = listAfterAdding(list, today, task)
-            setStandIn(asListItem(next, today, task))
-            move({ list: next, occurrence: task.id })
+          notice,
+          added(task) {
+            tellCreated(task)
+            // An edit the user has not finished keeps its task, unless the list has to change.
+            if (!editing || listAfterAdding(list, today, task) !== list)
+              afterTitle(() => showCreated(task))
           },
-          setTitleEdit: setEdit,
+          created(task) {
+            tellCreated(task)
+            showCreated(task)
+          },
+          remove,
+          discard,
+          restore,
+          setTitleEdit,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })
-            space.reopen.mutate(restore)
+            space.reopen.mutate(restoreView)
           },
         },
       }}

@@ -13,9 +13,10 @@ export { followToday } from './today.ts'
 
 /**
  * A list of tasks: «Все задачи» with every open task, the lists by days, «Входящие» with the
- * open tasks without a project and «Выполненные» with every completed one.
+ * open tasks without a project, «Выполненные» with every completed one and «Удалённые» with every
+ * deleted one, which no other list shows.
  */
-export type TaskList = 'all' | 'today' | 'tomorrow' | 'next7' | 'inbox' | 'completed'
+export type TaskList = 'all' | 'today' | 'tomorrow' | 'next7' | 'inbox' | 'completed' | 'deleted'
 
 /** The lists in the order of the sidebar. */
 export const taskLists: readonly TaskList[] = [
@@ -25,6 +26,7 @@ export const taskLists: readonly TaskList[] = [
   'next7',
   'inbox',
   'completed',
+  'deleted',
 ]
 
 /** Whether `value` names a list. */
@@ -44,17 +46,26 @@ export type TaskListItem = TaskOccurrence & {
   scheduledOn: string | null
   plannedTime: number | null
   completedAt: string | null
+  deletedAt: string | null
   group: TaskGroup
 }
 
-/** The number of open occurrences of each list, for the sidebar; «Выполненные» has none. */
-export type TaskListCounts = Record<Exclude<TaskList, 'completed'>, number>
+/**
+ * The number of open occurrences of each list, for the sidebar; «Выполненные» and «Удалённые» have
+ * none.
+ */
+export type TaskListCounts = Record<Exclude<TaskList, 'completed' | 'deleted'>, number>
+
+/** Whether this device shows the task of an occurrence as deleted. */
+export function isDeleted({ deletedAt }: Pick<TaskOccurrence, 'deletedAt'>) {
+  return (deletedAt ?? null) !== null
+}
 
 /**
  * The occurrences a list stores for `today`, by their stored day and completion: the days from
  * `from` to `to`, and the open occurrences of the days before `openBefore` if set; `open` takes
- * every open occurrence and `completed` every completed one, with a day or without. The shown
- * values decide with `inList`.
+ * every open occurrence and `completed` every completed one, with a day or without. None of them
+ * is deleted; `deleted` takes every deleted one. The shown values decide with `inList`.
  */
 export type ListDays = {
   from: string
@@ -62,24 +73,35 @@ export type ListDays = {
   openBefore: string | null
   open: boolean
   completed: boolean
+  deleted: boolean
 }
 
 export function listDays(list: TaskList, today: string): ListDays {
-  const day = { from: today, to: today, openBefore: null, open: false, completed: false }
+  const day = {
+    from: today,
+    to: today,
+    openBefore: null,
+    open: false,
+    completed: false,
+    deleted: false,
+  }
   if (list === 'today') return { ...day, openBefore: today }
   if (list === 'tomorrow') return { ...day, from: addDays(today, 1), to: addDays(today, 1) }
   if (list === 'next7') return { ...day, to: addDays(today, 6) }
   if (list === 'completed') return { ...day, completed: true }
+  if (list === 'deleted') return { ...day, deleted: true }
   return { ...day, open: true }
 }
 
 /** The occurrences every counted list of `today` together stores. */
 export function countedDays(today: string): ListDays {
-  return { from: today, to: addDays(today, 6), openBefore: null, open: true, completed: false }
+  return { ...listDays('next7', today), open: true }
 }
 
 /** Whether `list` of `today` shows `occurrence`, by what this device shows of it. */
 export function inList(list: TaskList, today: string, occurrence: TaskOccurrence) {
+  if (isDeleted(occurrence)) return list === 'deleted'
+  if (list === 'deleted') return false
   // Every task is without a project until projects (#157), so «Входящие» shows the same ones.
   if (list === 'all' || list === 'inbox') return !occurrence.completed
   if (list === 'completed') return occurrence.completed
@@ -98,8 +120,8 @@ export function groupOf(list: TaskList, today: string, occurrence: TaskOccurrenc
 type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
- * The order of every list but «Выполненные» (Q3 (#136)): by planned day, «Без даты» last; then
- * the timed ones by time, then the untimed; then by the moment the task was created.
+ * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
+ * last; then the timed ones by time, then the untimed; then by the moment the task was created.
  */
 export function compareListed(a: ListedOccurrence, b: ListedOccurrence) {
   const day = (item: TaskOccurrence) => item.scheduledOn ?? '9999-99-99'
@@ -120,6 +142,16 @@ export function compareCompleted(a: ListedOccurrence, b: ListedOccurrence) {
   return (b.completedAt ?? '').localeCompare(a.completedAt ?? '') || compareListed(a, b)
 }
 
+/** The order of «Удалённые» (Q3 (#136)): the last deleted first. */
+export function compareDeleted(a: ListedOccurrence, b: ListedOccurrence) {
+  return (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '') || compareListed(a, b)
+}
+
+function orderOf(list: TaskList) {
+  if (list === 'completed') return compareCompleted
+  return list === 'deleted' ? compareDeleted : compareListed
+}
+
 /** The items of `list` of `today` out of the listed occurrences, grouped and in order. */
 export function listItems(
   list: TaskList,
@@ -128,13 +160,14 @@ export function listItems(
 ): TaskListItem[] {
   return listed
     .filter((occurrence) => inList(list, today, occurrence))
-    .sort(list === 'completed' ? compareCompleted : compareListed)
+    .sort(orderOf(list))
     .map(({ createdAt: _createdAt, ...occurrence }) => ({
       ...occurrence,
       priority: occurrence.priority ?? null,
       scheduledOn: occurrence.scheduledOn ?? null,
       plannedTime: occurrence.plannedTime ?? null,
       completedAt: occurrence.completedAt ?? null,
+      deletedAt: occurrence.deletedAt ?? null,
       group: groupOf(list, today, occurrence),
     }))
 }
@@ -187,25 +220,28 @@ export function listTitle(list: TaskList): string {
     next7: 'Следующие 7 дней',
     inbox: 'Входящие',
     completed: 'Выполненные',
+    deleted: 'Удалённые',
   }[list]
 }
 
 /**
- * The title of an empty list. With `storageEmpty` the space has no task at all (`watchEmpty`),
+ * The title of an empty list. With `storageEmpty` the space has no task but deleted ones
+ * (`watchEmpty`),
  * which reads differently in every list tasks can be added in; each client hints there how to add
  * the first one.
  */
 export function emptyListTitle(list: TaskList, storageEmpty = false): string {
   if (list === 'completed') return 'Нет выполненных задач'
+  if (list === 'deleted') return 'Удалённых задач нет'
   if (storageEmpty) return 'Задач пока нет'
   if (list === 'today') return 'На сегодня задач нет'
   if (list === 'tomorrow') return 'На завтра задач нет'
   return 'Здесь пока пусто'
 }
 
-/** Whether tasks can be added in `list`: in every list but «Выполненные». */
+/** Whether tasks can be added in `list`: in every list but «Выполненные» and «Удалённые». */
 export function hasQuickAdd(list: TaskList): boolean {
-  return list !== 'completed'
+  return list !== 'completed' && list !== 'deleted'
 }
 
 /**

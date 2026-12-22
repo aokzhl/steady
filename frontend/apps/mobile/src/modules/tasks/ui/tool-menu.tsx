@@ -43,6 +43,7 @@ export function ToolMenu({ title, variant }: { title: string; variant: 'row' | '
           label="Фокус"
           accessibilityLabel={label}
           testID="details-focus"
+          centered
           variant="secondary"
           icon={FilledPlay}
           trailingIcon={ChevronDown}

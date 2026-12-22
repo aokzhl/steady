@@ -1,0 +1,38 @@
+appId: app.steady.mobile
+tags:
+  - account
+# A task undone right after it was added and a deleted one leave the phone:
+# account-remove-task.sql finds neither the first nor its occurrence in Focus and the second deleted.
+---
+- runFlow: auth-sign-in.yaml
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Позвонить в банк
+- tapOn:
+    id: create-task
+    # The notice stays for 5.5 s.
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible: Задач пока нет
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Купить билеты
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- tapOn: Удалить задачу
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-deleted
+- assertVisible: 'Восстановить: Купить билеты'
+- extendedWaitUntil:
+    notVisible: .*Ожидает отправки.*
+    timeout: 15000

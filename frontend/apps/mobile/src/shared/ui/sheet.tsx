@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
+import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, useColors } from './theme'
 
 /**
@@ -26,6 +27,8 @@ export function Sheet({
   onBack,
   fit = false,
   footer,
+  notice,
+  testID,
   onShow,
   children,
 }: PropsWithChildren<{
@@ -36,6 +39,12 @@ export function Sheet({
   fit?: boolean
   /** A row of actions fixed under the content. */
   footer?: ReactNode
+  /**
+   * The notice of the screen, which the sheet shows above its actions while it is open: over the
+   * content of a page, and under the content of a `fit` one, which has no room to cover.
+   */
+  notice?: ReturnType<typeof useNotice>
+  testID?: string
   /** The sheet is on screen. */
   onShow?: () => void
 }>) {
@@ -72,6 +81,7 @@ export function Sheet({
           }}
         />
         <View
+          testID={testID}
           accessibilityViewIsModal
           // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
           onAccessibilityEscape={onClose}
@@ -116,17 +126,40 @@ export function Sheet({
             </Text>
             {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            style={fill ? { flex: 1 } : { flexGrow: 0 }}
-            contentContainerStyle={{
-              paddingHorizontal: spacing['space-5'],
-              paddingVertical: page ? spacing['space-5'] : spacing['space-3'],
-              gap: spacing['space-4'],
-            }}
-          >
-            {children}
-          </ScrollView>
+          <View style={fill ? { flex: 1 } : { flexShrink: 1 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={fill ? { flex: 1 } : { flexGrow: 0 }}
+              contentContainerStyle={{
+                paddingHorizontal: spacing['space-5'],
+                paddingVertical: page ? spacing['space-5'] : spacing['space-3'],
+                gap: spacing['space-4'],
+              }}
+            >
+              {children}
+            </ScrollView>
+            {notice && (
+              <View
+                pointerEvents="box-none"
+                style={[
+                  { alignItems: 'flex-start' },
+                  fill
+                    ? {
+                        position: 'absolute',
+                        left: spacing['space-4'],
+                        right: spacing['space-4'],
+                        bottom: spacing['space-3'],
+                      }
+                    : notice.text !== null && {
+                        paddingHorizontal: spacing['space-4'],
+                        paddingBottom: spacing['space-3'],
+                      },
+                ]}
+              >
+                <NoticeBar notice={notice} sheet />
+              </View>
+            )}
+          </View>
           {footer ? (
             <View
               style={{

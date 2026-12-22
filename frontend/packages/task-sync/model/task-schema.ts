@@ -108,7 +108,7 @@ export const guestTaskSchema = new Schema({
 export type RefusalReason = 'refused' | 'invalid'
 
 /** A group of fields that changes apart from the completion; see `task-tables.ts`. */
-export type EditedField = 'title' | 'priority' | 'schedule'
+export type EditedField = 'title' | 'priority' | 'schedule' | 'deleted'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
@@ -133,7 +133,12 @@ export type TaskDelivery =
    * Focus holds another title, priority, day or time made on another device; the task keeps the
    * local one, and later changes of the field on this device change it. The others are still sent.
    */
-  | { state: 'conflict'; group: EditedField }
+  | { state: 'conflict'; group: Exclude<EditedField, 'deleted'> }
+  /**
+   * The task was deleted here and restored on another device, or the other way round; the task
+   * stays as this device left it. `deleted` tells whether Focus holds it deleted.
+   */
+  | { state: 'conflict'; group: 'deleted'; deleted: boolean }
 
 /** A task occurrence on the requested day, with the title of its task. */
 export type TaskOccurrence = {
@@ -151,6 +156,8 @@ export type TaskOccurrence = {
   plannedTime?: number | null
   /** The ISO 8601 moment of the completion, if completed and known. */
   completedAt?: string | null
+  /** The ISO 8601 moment its task was moved to «Удалённые»; null while it is not deleted. */
+  deletedAt?: string | null
 }
 
 /**

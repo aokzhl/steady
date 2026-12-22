@@ -1,0 +1,59 @@
+import { useMutation } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
+
+/** What a command just did, with the way to undo it. */
+export type Notice = {
+  label: string
+  /** What to tell when it could not be undone. */
+  failure: string
+  undo: () => Promise<void>
+}
+
+/** How long a notice stays, in ms, as in the design. */
+const shownFor = 5500
+
+/**
+ * The only notice of the window: a new one takes its place, and it goes away by itself or once it
+ * is undone. It stays while the user is on it with the keyboard or its undo runs, so a failure can
+ * be read and repeated.
+ */
+export function useNotice() {
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [held, setHeld] = useState(false)
+  const undoing = useMutation({
+    mutationFn: ({ undo }: Notice) => undo(),
+    onSuccess: (_result, undone) => setNotice((shown) => (shown === undone ? null : shown)),
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  // The outcome of an earlier notice says nothing about this one.
+  const own = notice !== null && undoing.variables === notice
+  const pending = own && undoing.isPending
+  useEffect(() => {
+    if (notice === null || held || pending) return
+    const timer = setTimeout(() => setNotice(null), shownFor)
+    return () => clearTimeout(timer)
+  }, [notice, held, pending])
+  const { mutateAsync } = undoing
+  /** Undoes what the notice tells; true once it is undone. */
+  const undo = useCallback(async () => {
+    if (notice === null || pending) return false
+    try {
+      await mutateAsync(notice)
+      return true
+    } catch {
+      return false
+    }
+  }, [notice, pending, mutateAsync])
+  return {
+    notice,
+    /** Whether it could not be undone. */
+    failed: own && undoing.isError,
+    pending,
+    show: setNotice,
+    /** Keeps the notice while the focus is on it. */
+    hold: setHeld,
+    undo,
+  }
+}

@@ -8,6 +8,7 @@ import CircleDot from 'lucide-react-native/icons/circle-dot'
 import Inbox from 'lucide-react-native/icons/inbox'
 import Layers from 'lucide-react-native/icons/layers'
 import Menu from 'lucide-react-native/icons/menu'
+import Trash from 'lucide-react-native/icons/trash-2'
 import { useState } from 'react'
 import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
@@ -16,7 +17,7 @@ import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
 const openLists = ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const satisfies TaskList[]
-const archiveLists = ['completed'] as const satisfies TaskList[]
+const archiveLists = ['completed', 'deleted'] as const satisfies TaskList[]
 
 const icons: Record<TaskList, LucideIcon> = {
   all: Layers,
@@ -25,6 +26,7 @@ const icons: Record<TaskList, LucideIcon> = {
   next7: CalendarRange,
   inbox: Inbox,
   completed: Archive,
+  deleted: Trash,
 }
 
 const title = 'Списки и проекты'

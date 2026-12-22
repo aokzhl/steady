@@ -1,7 +1,8 @@
 name: Phone
 
-# The full Maestro runs of the phone apps, which are too heavy for a laptop and too slow for a pull
-# request. Nothing waits for them: a failure opens an issue instead.
+# The full Maestro runs of the phone apps, which are too heavy for a laptop and too slow for each
+# push of a pull request. A group of tickets starts Android by hand on its branch before the merge;
+# a failure in main opens an issue.
 on:
   push:
     branches: [main]
@@ -103,7 +104,8 @@ jobs:
         timeout-minutes: 30
         run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: failure()
+        # The screenshots of a passed run go to the pull request.
+        if: ${{ !cancelled() }}
         with:
           name: phone-${{ matrix.platform }}
           path: |

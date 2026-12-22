@@ -3,6 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
+  isDeleted,
   isTaskList,
   listCounts,
   listDays,
@@ -73,6 +74,8 @@ export type ChangeWriter = {
   insert(tx: Transaction, table: SyncedTableName, values: Values): Promise<void>
   /** Changes a group of a row; setting the values the row already shows records nothing. */
   change(tx: Transaction, change: GroupChange): Promise<void>
+  /** Removes a row for good with everything the space keeps about it; a missing one is none. */
+  remove(tx: Transaction, table: SyncedTableName, rowId: string): Promise<void>
 }
 
 /** A listed row: an occurrence with the moment its task was created. */
@@ -80,18 +83,18 @@ export type ListedRow = { created_at: string | null }
 
 /**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
- * `id`, `task_id`, `scheduled_on` and `completed` for `where` and `order`.
+ * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
  */
 export type Listing<Row extends ListedRow> = {
   query: (where: string, order: string) => string
   /**
    * A condition on an item whose shown values may differ from its stored ones, so a list keeps
-   * it whatever its stored day or completion; false for the guest.
+   * it whatever its stored day, completion or deletion; false for the guest.
    */
   mayDiffer: string
   toOccurrence: (row: Row) => TaskOccurrence
   toDetails: (row: Row) => TaskDetails
-  /** Selects `present`: 1 if the space has any task it could list, else 0. */
+  /** Selects `present`: 1 if the space has any task that is not deleted, else 0. */
   anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
@@ -103,6 +106,29 @@ export type TaskSpace = {
    * null, in one local transaction.
    */
   createTask(input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  /**
+   * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
+   * and its occurrence are gone for good, not moved to «Удалённые», with every change made
+   * since, on another device too. An account sends the deletion to Focus after the creation if that
+   * still waits. Without such a task it does nothing, so it can be repeated.
+   */
+  undoCreation(task: string): Promise<void>
+  /**
+   * Removes a task (`taskId`) whose creation Focus refused, which only this device has: nothing of
+   * it stays, not in «Удалённые» either, and nothing is sent. `awaitsChoice(deliveries.deleted)`
+   * tells such a task; any other one is refused.
+   */
+  discardRefused(task: string): Promise<void>
+  /**
+   * Moves a task (`taskId`) to «Удалённые» with the moment of the deletion: every other list, the
+   * counts and `watchDay` leave it out, and its other fields cannot be changed. Its rows stay with
+   * the title it had, for its focus history. An account sends the change to Focus with the
+   * revision it was made on, so it joins changes of other fields on another device and conflicts
+   * with a restoration there. Deleting a deleted task keeps its first moment.
+   */
+  deleteTask(task: string): Promise<void>
+  /** Brings a deleted task back to its lists exactly as it was; also undoes `deleteTask`. */
+  restoreTask(task: string): Promise<void>
   /**
    * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it.
    * An account sends the change to Focus with the revision of the completion it was made on.
@@ -139,8 +165,8 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with the day's tasks now and after every local or synced change. Kept for
-   * the installed phone build; the lists use `watchList`.
+   * Calls `listener` with the day's tasks, the deleted ones left out, now and after every local or
+   * synced change. Kept for the installed phone build; the lists use `watchList`.
    */
   watchDay(
     day: string,
@@ -164,8 +190,8 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with whether the space has no task at all, live. It tells an empty storage
-   * from an empty list.
+   * Calls `listener` with whether the space has no task at all but deleted ones, live. It tells an
+   * empty storage from an empty list.
    */
   watchEmpty(listener: (empty: boolean) => void, onError?: (error: Error) => void): () => void
   /**
@@ -209,14 +235,15 @@ const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string) =>
-  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1) OR ${mayDiffer}`
+  `(i.deleted_at IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
 // No day is before '', so an empty bound keeps no overdue occurrences.
-const listParams = ({ from, to, openBefore, open, completed }: ListDays) => [
+const listParams = ({ from, to, openBefore, open, completed, deleted }: ListDays) => [
   from,
   to,
   open ? 1 : 0,
   openBefore ?? '',
   completed ? 1 : 0,
+  deleted ? 1 : 0,
 ]
 /** The only row of `view_state`. */
 const viewRow = 'view'
@@ -234,6 +261,8 @@ function assertPlannedTime(minutes: number | null) {
     throw new Error('Время задачи должно быть от 00:00 до 23:59.')
 }
 
+export const notRefused = 'Сервер не отклонял создание этой задачи.'
+const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
 /**
@@ -270,7 +299,7 @@ export function openTaskSpace<Row extends ListedRow>({
     if (closed) throw new Error('Пространство задач закрыто.')
   }
 
-  const space: Omit<TaskSpace, 'unsentChanges' | 'close'> = {
+  const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
     async createTask({ title, day }) {
       assertOpen()
       const name = validTitle(title)
@@ -280,6 +309,27 @@ export function openTaskSpace<Row extends ListedRow>({
         addTask(tx, { title: name, day, priority: null, plannedTime: null }),
       )
     },
+    async undoCreation(task) {
+      assertOpen()
+      await opening
+      await database.writeTransaction(async (tx) => {
+        // The listing knows a creation Focus refused as well, whose rows are gone.
+        const occurrences = await tx.getAll<{ id: string }>(
+          `SELECT id FROM (${listing.query('i.task_id = ?', byDay)})`,
+          [task],
+        )
+        for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
+        await writer.remove(tx, 'tasks', task)
+      })
+    },
+    async deleteTask(task) {
+      assertOpen()
+      await changeTask(task, 'deleted', { deleted_at: now().toISOString() })
+    },
+    async restoreTask(task) {
+      assertOpen()
+      await changeTask(task, 'deleted', { deleted_at: null })
+    },
     async setCompleted(occurrence, completed) {
       assertOpen()
       await opening
@@ -288,22 +338,24 @@ export function openTaskSpace<Row extends ListedRow>({
         completed: completed ? 1 : 0,
         completed_at: completed ? now().toISOString() : null,
       }
-      await database.writeTransaction((tx) =>
-        writer.change(tx, {
+      await database.writeTransaction(async (tx) => {
+        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
           group: 'completed',
           values,
           // Until the user can choose between the local and Focus's completion, it stays.
           joinUnaccepted: false,
-        }),
-      )
+        })
+      })
     },
     async setPlannedTime(occurrence, minutes) {
       assertOpen()
       assertPlannedTime(minutes)
       await opening
       await database.writeTransaction(async (tx) => {
+        await assertNotDeleted(tx, 'i.id = ?', occurrence)
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
           [occurrence],
@@ -341,7 +393,7 @@ export function openTaskSpace<Row extends ListedRow>({
       return watchRows(
         listing.query('i.scheduled_on = ?', 'i.title, i.id'),
         [day],
-        (rows) => rows.map(listing.toOccurrence),
+        (rows) => rows.map(listing.toOccurrence).filter((shown) => !isDeleted(shown)),
         listener,
         onError,
       )
@@ -492,6 +544,7 @@ export function openTaskSpace<Row extends ListedRow>({
       scheduledOn: day,
       plannedTime,
       completedAt: null,
+      deletedAt: null,
     }
   }
 
@@ -505,19 +558,29 @@ export function openTaskSpace<Row extends ListedRow>({
     else await insertRow(tx, table, { id, ...values })
   }
 
-  /** Changes one group of a task; over one Focus did not accept, its local side. */
+  /** Refuses a change of a task this device shows as deleted; `where` finds its items by `id`. */
+  async function assertNotDeleted(tx: Transaction, where: string, id: string) {
+    const [row] = await tx.getAll<Row>(listing.query(where, byDay), [id])
+    if (row && isDeleted(listing.toOccurrence(row))) throw new Error(changeOfDeleted)
+  }
+
+  /**
+   * Changes one group of a task; over one Focus did not accept, its local side. A deleted task
+   * takes only its restoration.
+   */
   async function changeTask(task: string, group: string, values: Values, basedOn?: number) {
     await opening
-    await database.writeTransaction((tx) =>
-      writer.change(tx, {
+    await database.writeTransaction(async (tx) => {
+      if (group !== 'deleted') await assertNotDeleted(tx, 'i.task_id = ?', task)
+      await writer.change(tx, {
         table: 'tasks',
         rowId: task,
         group,
         values,
         joinUnaccepted: true,
         basedOn,
-      }),
-    )
+      })
+    })
   }
 
   /** The occurrences of rows with the moments their tasks were created, for the order. */

@@ -1,5 +1,5 @@
 import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
-import { listCounts, listItems } from '@steady/task-sync/task-list'
+import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
@@ -84,8 +84,13 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     device.files.set(file, change(tasks()))
     space.publish()
   }
+  /** As in the package, a deleted task takes only its restoration. */
+  const changed = (task: TaskOccurrence, patch: Partial<TaskOccurrence>) => {
+    if (isDeleted(task) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
+    return { ...task, ...patch }
+  }
   const update = (id: string, patch: Partial<TaskOccurrence>) =>
-    write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+    write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
   const newTask = (
     title: string,
     day: string | null,
@@ -102,13 +107,15 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     completedAt: null,
   })
   const updateTask = (taskId: string, patch: Partial<TaskOccurrence>) =>
-    write((all) => all.map((task) => (task.taskId === taskId ? { ...task, ...patch } : task)))
+    write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   return {
     async createTask({ title, day }) {
       const task = newTask(title, day)
       await write((all) => [...all, task])
       return task
     },
+    undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
+    discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
@@ -117,6 +124,8 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
+    deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
+    restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
         const task = tasks().find((stored) => stored.id === id)
@@ -128,11 +137,13 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                 scheduledOn: null,
                 plannedTime: null,
                 completedAt: null,
+                deletedAt: null,
                 ...task,
                 deliveries: {
                   title: delivery,
                   priority: delivery,
                   schedule: delivery,
+                  deleted: delivery,
                   completed: delivery,
                 },
                 revisions: { title: device.titleRevision },
@@ -141,12 +152,15 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
         )
       }, onError),
     watchDay: (day, listener, onError) =>
-      watch(() => listener(tasks().filter((task) => task.scheduledOn === day)), onError),
+      watch(
+        () => listener(tasks().filter((task) => task.scheduledOn === day && !isDeleted(task))),
+        onError,
+      ),
     watchList: (list, today, listener, onError) =>
       watch(() => listener(listItems(list, today, stored())), onError),
     watchCounts: (today, listener, onError) =>
       watch(() => listener(listCounts(today, stored())), onError),
-    watchEmpty: (listener, onError) => watch(() => listener(tasks().length === 0), onError),
+    watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),

@@ -38,6 +38,9 @@ function accessTokenFor(sub: string, issued = 0) {
   return [part({ alg: 'RS256' }), part({ sub, aud: 'steady-focus', issued }), 'signature'].join('.')
 }
 
+type TaskGroupName = 'title' | 'priority' | 'deleted'
+const groupOfColumn = { title: 'title', priority: 'priority', deleted_at: 'deleted' } as const
+
 /**
  * A fake device session and Focus behind the ports. Focus answers from `respond`, which by
  * default applies changes by field revisions like Focus does. The session renews the access
@@ -55,8 +58,8 @@ type FakeFocus = {
   /** Pauses the package asked for between upload attempts. */
   pauses: number[]
   tasks: Map<string, { title: string }>
-  /** The groups of each task, `title` and `priority`, with their values and revisions. */
-  edited: Map<string, Record<'title' | 'priority', { value: string | null; revision: number }>>
+  /** The groups of each task with their values and revisions. */
+  edited: Map<string, Record<TaskGroupName, { value: string | null; revision: number }>>
   /** Confirmed completion of each occurrence and the revision it was last changed in. */
   occurrences: Map<string, { completed: boolean; revision: number }>
   /** Confirmed planned time of each occurrence and the revision of its schedule. */
@@ -151,21 +154,26 @@ function fakeFocus() {
         focus.edited.set(row, {
           title: { value: title, revision: 1 },
           priority: { value: priority, revision: 1 },
+          deleted: { value: null, revision: 1 },
         })
       }
       outcome = { id: operation.id, status: 'applied', revisions: {} }
     } else if (operation.table === 'tasks' && operation.op === 'patch' && focus.edited.has(row)) {
       const task = focus.edited.get(row)!
-      const [name, value] = Object.entries(operation.data)[0] as ['title' | 'priority', string]
+      const [column, value] = Object.entries(operation.data)[0] as [
+        keyof typeof groupOfColumn,
+        string,
+      ]
+      const name = groupOfColumn[column]
       if (task[name].revision === operation.expected[name]) {
-        const revision = Math.max(task.title.revision, task.priority.revision) + 1
+        const revision = Math.max(...Object.values(task).map((group) => group.revision)) + 1
         task[name] = { value, revision }
         outcome = { id: operation.id, status: 'applied', revisions: { [name]: revision } }
       } else
         outcome = {
           id: operation.id,
           status: 'conflict',
-          confirmed: { [name]: task[name].value },
+          confirmed: { [column]: task[name].value },
           revisions: { [name]: task[name].revision },
         }
     } else if (operation.table === 'task_occurrences' && operation.op === 'patch') {
@@ -210,6 +218,16 @@ function fakeFocus() {
           revisions: Object.fromEntries(Object.keys(groups).map((name) => [name, version])),
         }
       }
+    } else if (operation.op === 'delete') {
+      for (const rows of [
+        focus.tasks,
+        focus.edited,
+        focus.occurrences,
+        focus.times,
+        focus.scheduled,
+      ])
+        rows.delete(row)
+      outcome = { id: operation.id, status: 'applied', revisions: {} }
     } else outcome = { id: operation.id, status: 'rejected', reason: 'refused' }
     answered.set(operation.id, outcome)
     return outcome
@@ -599,6 +617,8 @@ async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
           priority: edited?.priority.value ?? null,
           title_revision: edited?.title.revision ?? 1,
           priority_revision: edited?.priority.revision ?? 1,
+          deleted_at: edited?.deleted.value ?? null,
+          deleted_revision: edited?.deleted.revision ?? 1,
         }),
       ])
     }
@@ -1153,6 +1173,7 @@ test('a title conflict keeps the local title while the priority and the mark are
   expect(focus.edited.get(task.taskId)).toEqual({
     title: { value: 'С другого устройства', revision: 2 },
     priority: { value: 'highest', revision: 3 },
+    deleted: { value: null, revision: 1 },
   })
   expect(focus.occurrences.get(task.id)?.completed).toBe(true)
   await closeLast()
@@ -1231,6 +1252,400 @@ test('a refused title keeps the local one with its reason and leaves the mark fr
   await tasks.setCompleted(task.id, true)
   await delivered(tasks)
   expect(focus.occurrences.get(task.id)?.completed).toBe(true)
+})
+
+/** The items of a list as they are now. */
+const itemsOf = (tasks: TaskSpace, list: TaskList) =>
+  new Promise<TaskListItem[]>((resolve, reject) => {
+    const stop = tasks.watchList(
+      list,
+      '2026-12-10',
+      (items) => {
+        stop()
+        resolve(items)
+      },
+      reject,
+    )
+  })
+
+test('a deletion and a restoration are sent as changes of their group in a chain', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  focus.session = null
+  await tasks.deleteTask(task.taskId)
+  await tasks.restoreTask(task.taskId)
+  await tasks.deleteTask(task.taskId)
+  expect(await tasks.unsentChanges()).toBe(3)
+  const waiting = await detailsWhen(tasks, task.id, ({ deletedAt }) => deletedAt !== null)
+  expect(['pending', 'signInRequired']).toContain(waiting.deliveries.deleted.state)
+  expect(waiting.deliveries.title).toEqual({ state: 'confirmed' })
+
+  focus.signIn(accountA)
+  await delivered(tasks)
+  const moment = expect.stringMatching(/Z$/)
+  expect(
+    focus.uploads.slice(1).map(([op]) => op?.op === 'patch' && [op.table, op.data, op.expected]),
+  ).toEqual([
+    ['tasks', { deleted_at: moment }, { deleted: 1 }],
+    ['tasks', { deleted_at: null }, { deleted: 2 }],
+    ['tasks', { deleted_at: moment }, { deleted: 3 }],
+  ])
+  await checkpoint(tasks, focus)
+  await detailsWhen(
+    tasks,
+    task.id,
+    ({ deletedAt, delivery }) => deletedAt !== null && delivery.state === 'confirmed',
+  )
+})
+
+test('a deletion here and a restoration elsewhere conflict and keep the local one', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const inFocus = focus.edited.get(task.taskId)!
+  // Another device deleted the task and restored it.
+  inFocus.deleted = { value: null, revision: 3 }
+  await tasks.deleteTask(task.taskId)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const shown = await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'conflict')
+  expect(shown.deletedAt).not.toBeNull()
+  expect(shown.delivery).toEqual({ state: 'conflict', group: 'deleted', deleted: false })
+  expect(await listed(tasks)).toEqual([])
+  expect(await itemsOf(tasks, 'deleted')).toMatchObject([{ id: task.id }])
+  await expect(tasks.renameTask(task.taskId, 'Другое')).rejects.toThrow('Задача удалена.')
+  // Restoring it here is what Focus holds: nothing is left to choose or to send.
+  await tasks.restoreTask(task.taskId)
+  expect(await tasks.unsentChanges()).toBe(0)
+  expect(await listed(tasks)).toMatchObject([{ id: task.id, delivery: { state: 'confirmed' } }])
+
+  // The other way round: restored here, deleted again elsewhere.
+  await tasks.deleteTask(task.taskId)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  inFocus.deleted = { value: '2026-12-10T12:00:00.000000Z', revision: 6 }
+  await tasks.restoreTask(task.taskId)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([
+    { id: task.id, delivery: { state: 'conflict', group: 'deleted', deleted: true } },
+  ])
+  expect(await itemsOf(tasks, 'deleted')).toEqual([])
+  // The task stays usable here: its other changes are still sent.
+  await tasks.setCompleted(task.id, true)
+  await delivered(tasks)
+  expect(focus.occurrences.get(task.id)?.completed).toBe(true)
+})
+
+test('a task deleted on two devices is no conflict', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  focus.edited.get(task.taskId)!.deleted = { value: '2026-12-10T12:00:00.000000Z', revision: 2 }
+  await tasks.deleteTask(task.taskId)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await itemsOf(tasks, 'deleted')).toMatchObject([
+    { id: task.id, delivery: { state: 'confirmed' }, deletedAt: '2026-12-10T12:00:00.000000Z' },
+  ])
+})
+
+/** The changes this device keeps because Focus did not accept them. */
+const keptChanges = (tasks: AccountTasks) =>
+  database(tasks).getAll<{ reason: string }>('SELECT reason FROM unaccepted_changes')
+
+/** A change of one group and how two devices that made it look, for every kind of comparison. */
+const sharedChanges = [
+  {
+    name: 'mark',
+    make: (tasks: TaskSpace, task: TaskOccurrence) => tasks.setCompleted(task.id, true),
+    // Another device changes the group: `same` as this one did, else to something else.
+    elsewhere: (focus: FakeFocus, task: TaskOccurrence, same: boolean, revision: number) =>
+      focus.occurrences.set(task.id, { completed: same, revision }),
+    shown: { completed: false },
+  },
+  {
+    name: 'title',
+    make: (tasks: TaskSpace, task: TaskOccurrence) => tasks.renameTask(task.taskId, 'Общее'),
+    elsewhere: (focus: FakeFocus, task: TaskOccurrence, same: boolean, revision: number) => {
+      focus.edited.get(task.taskId)!.title = { value: same ? 'Общее' : 'Другое', revision }
+    },
+    shown: { title: 'Другое' },
+  },
+  {
+    name: 'deletion',
+    make: (tasks: TaskSpace, task: TaskOccurrence) => tasks.deleteTask(task.taskId),
+    elsewhere: (focus: FakeFocus, task: TaskOccurrence, same: boolean, revision: number) => {
+      focus.edited.get(task.taskId)!.deleted = {
+        value: same ? '2026-12-10T12:00:00.000000Z' : null,
+        revision,
+      }
+    },
+    shown: { deletedAt: null },
+  },
+]
+
+test.each(sharedChanges)(
+  'the same $name made on two devices leaves no conflict for a later one',
+  async ({ make, elsewhere, shown }) => {
+    const focus = fakeFocus()
+    const tasks = open(accountA, focus)
+    const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+    await delivered(tasks)
+    await checkpoint(tasks, focus)
+    elsewhere(focus, task, true, 2)
+    await make(tasks, task)
+    await delivered(tasks)
+    // The next change here needs the revision of the answer until the checkpoint brings it.
+    expect(await keptChanges(tasks)).toHaveLength(1)
+    await checkpoint(tasks, focus)
+    await eventually(async () => (await keptChanges(tasks)).length === 0)
+    elsewhere(focus, task, false, 3)
+    await checkpoint(tasks, focus)
+    expect(await detailsWhen(tasks, task.id, () => true)).toMatchObject({
+      ...shown,
+      delivery: { state: 'confirmed' },
+    })
+  },
+)
+
+test.each(sharedChanges)(
+  'the same $name changed elsewhere before the first checkpoint is no conflict',
+  async ({ make, elsewhere, shown }) => {
+    const focus = fakeFocus()
+    const tasks = open(accountA, focus)
+    const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+    await delivered(tasks)
+    await checkpoint(tasks, focus)
+    elsewhere(focus, task, true, 2)
+    await make(tasks, task)
+    await delivered(tasks)
+    elsewhere(focus, task, false, 3)
+    await checkpoint(tasks, focus)
+    expect(await detailsWhen(tasks, task.id, () => true)).toMatchObject({
+      ...shown,
+      delivery: { state: 'confirmed' },
+    })
+    await eventually(async () => (await keptChanges(tasks)).length === 0)
+  },
+)
+
+test('a deletion conflict settled by restoring here does not come back', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const inFocus = focus.edited.get(task.taskId)!
+  inFocus.deleted = { value: null, revision: 3 }
+  await tasks.deleteTask(task.taskId)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'conflict')
+  await tasks.restoreTask(task.taskId)
+  expect(await keptChanges(tasks)).toEqual([])
+  // Another device deletes the task later: it is deleted here too.
+  inFocus.deleted = { value: '2026-12-10T12:00:00.000000Z', revision: 4 }
+  await checkpoint(tasks, focus)
+  expect(await itemsOf(tasks, 'today')).toEqual([])
+  expect(await itemsOf(tasks, 'deleted')).toMatchObject([
+    { id: task.id, delivery: { state: 'confirmed' } },
+  ])
+})
+
+test('a title that differs from the one of Focus stays a conflict, whatever Focus held before', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const inFocus = focus.edited.get(task.taskId)!
+  inFocus.title = { value: 'С телефона', revision: 2 }
+  await checkpoint(tasks, focus)
+  // Begun before the title of the phone came, so this device already has the revision it meets.
+  await tasks.renameTask(task.taskId, 'С Mac', 1)
+  await delivered(tasks)
+  const inConflict = () =>
+    detailsWhen(tasks, task.id, ({ deliveries }) => deliveries.title.state === 'conflict')
+  // Another change makes the device look at the kept ones before the checkpoint comes.
+  await tasks.setPriority(task.taskId, 'low')
+  await delivered(tasks)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(await inConflict()).toMatchObject({ title: 'С Mac' })
+  await checkpoint(tasks, focus)
+  inFocus.title = { value: 'Снова с телефона', revision: 4 }
+  await checkpoint(tasks, focus)
+  // Focus no longer holds the title it answered with, so typing it here settles nothing.
+  await tasks.renameTask(task.taskId, 'С телефона')
+  await checkpoint(tasks, focus)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(await inConflict()).toMatchObject({ title: 'С телефона' })
+  await closeLast()
+  const reopened = open(accountA, focus)
+  expect(
+    await detailsWhen(reopened, task.id, ({ deliveries }) => deliveries.title.state === 'conflict'),
+  ).toMatchObject({ title: 'С телефона' })
+  // The title Focus holds now settles it.
+  await reopened.renameTask(task.taskId, 'Снова с телефона')
+  expect(await keptChanges(reopened)).toEqual([])
+  expect(await reopened.unsentChanges()).toBe(0)
+})
+
+/** The table and the kind of each operation Focus received, in order. */
+const received = (focus: FakeFocus) =>
+  focus.uploads.map((upload) => upload.map(({ table, op }) => `${op} ${table}`))
+
+test('undoing a creation that waits offline sends the creation and the deletion in order', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  const tasks = open(accountA, focus)
+  const added = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.renameTask(added.taskId, 'Позвонить')
+  await tasks.renameTask(added.taskId, 'Позвонить в банк утром')
+  await tasks.undoCreation(added.taskId)
+  expect(await listed(tasks)).toEqual([])
+  await closeLast()
+
+  const reopened = open(accountA, focus)
+  focus.signIn(accountA)
+  await delivered(reopened)
+  expect(received(focus)).toEqual([
+    ['put tasks', 'put task_occurrences'],
+    ['patch tasks'],
+    ['delete task_occurrences', 'delete tasks'],
+  ])
+  expect([focus.tasks.size, focus.occurrences.size]).toEqual([0, 0])
+  await checkpoint(reopened, focus)
+  expect(await listed(reopened)).toEqual([])
+})
+
+test('undoing a delivered creation is retried after a lost answer with the same operations', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const kept = await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
+  const added = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  // Another device has changed the task; the undo does not depend on it.
+  focus.occurrences.set(added.id, { completed: true, revision: 2 })
+  const reply = focus.respond
+  let lost = 1
+  focus.respond = async (operations) => {
+    const answer = await reply(operations)
+    if (lost-- > 0) throw new Error('The answer is lost')
+    return answer
+  }
+  await tasks.undoCreation(added.taskId)
+  await delivered(tasks)
+  const undone = [
+    { id: expect.any(String), table: 'task_occurrences', op: 'delete', row_id: added.id },
+    { id: expect.any(String), table: 'tasks', op: 'delete', row_id: added.taskId },
+  ]
+  expect(focus.uploads.slice(2)).toEqual([undone, undone])
+  expect(focus.uploads[3]).toEqual(focus.uploads[2])
+  await checkpoint(tasks, focus)
+  expect((await listed(tasks)).map(({ id }) => id)).toEqual([kept.id])
+})
+
+test('an undone creation does not come back when Focus refuses it', async () => {
+  const focus = fakeFocus()
+  const { respond } = focus
+  const refusing = async (operations: TaskChangeOperation[]) =>
+    operations.map(({ id, op }): TaskChangeOutcome =>
+      op === 'delete'
+        ? { id, status: 'applied', revisions: {} }
+        : { id, status: 'rejected', reason: 'invalid' },
+    )
+  // The refusal of the creation arrives after the undo.
+  focus.session = null
+  focus.respond = refusing
+  const tasks = open(accountA, focus)
+  const early = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.undoCreation(early.taskId)
+  focus.signIn(accountA)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toEqual([])
+
+  // And before it: the device keeps the refused task until the undo.
+  const refused = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(await listed(tasks)).toMatchObject([{ id: refused.id, delivery: { state: 'rejected' } }])
+  focus.respond = respond
+  await tasks.undoCreation(refused.taskId)
+  expect(await listed(tasks)).toEqual([])
+  expect(await tasks.unsentChanges()).toBe(0)
+})
+
+test.each(['before', 'after'])(
+  'a task whose creation Focus refused is discarded without a trace %s the next checkpoint',
+  async (moment) => {
+    const focus = fakeFocus()
+    const { respond } = focus
+    const tasks = open(accountA, focus)
+    const kept = await tasks.createTask({ title: 'Купить хлеб', day: '2026-12-10' })
+    await delivered(tasks)
+    await expect(tasks.discardRefused(kept.taskId)).rejects.toThrow('Сервер не отклонял')
+    focus.respond = async (operations) =>
+      operations.map(({ id }) => ({ id, status: 'rejected', reason: 'refused' }))
+    const refused = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+    await delivered(tasks)
+    focus.respond = respond
+    if (moment === 'after') await checkpoint(tasks, focus)
+    expect(await listed(tasks)).toMatchObject([
+      { id: kept.id },
+      { id: refused.id, delivery: { state: 'rejected' } },
+    ])
+    const { length } = focus.uploads
+
+    await tasks.discardRefused(refused.taskId)
+    expect(await tasks.unsentChanges()).toBe(0)
+    const gone = async (space: TaskSpace) => {
+      expect(await itemsOf(space, 'today')).toMatchObject([{ id: kept.id }])
+      expect(await itemsOf(space, 'deleted')).toEqual([])
+    }
+    await gone(tasks)
+    expect(await database(tasks).getAll('SELECT id FROM unaccepted_changes')).toEqual([])
+    // Nothing is left to discard, and nothing brings it back.
+    await expect(tasks.discardRefused(refused.taskId)).rejects.toThrow('Сервер не отклонял')
+    await checkpoint(tasks, focus)
+    await gone(tasks)
+    await closeLast()
+    const reopened = open(accountA, focus)
+    await gone(reopened)
+    await delivered(reopened)
+    expect(focus.uploads).toHaveLength(length)
+  },
+)
+
+test('changes that waited behind a discarded creation do not bring it back', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить в банк', day: '2026-12-10' })
+  await tasks.renameTask(task.taskId, 'Позвонить в банк утром')
+  // Focus refuses the creation at once and keeps the answer to the title back.
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  focus.respond = async (operations) => {
+    if (operations[0]!.op === 'patch') await released
+    return operations.map(({ id }) => ({ id, status: 'rejected', reason: 'refused' }))
+  }
+  focus.signIn(accountA)
+  await eventually(() => focus.uploads.length === 2)
+  await tasks.discardRefused(task.taskId)
+  release()
+  await delivered(tasks)
+  expect(await listed(tasks)).toEqual([])
+  expect(await database(tasks).getAll('SELECT id FROM unaccepted_changes')).toEqual([])
 })
 
 test('a file of the version before the registry sends its queued mark and keeps its kept changes', async () => {

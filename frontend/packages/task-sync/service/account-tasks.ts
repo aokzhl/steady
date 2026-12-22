@@ -2,12 +2,13 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
-import { changesGroup, tableSpec } from '../model/task-tables.ts'
+import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
 import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
+  notRefused,
   openTaskSpace,
   updateRow,
   type ChangeWriter,
@@ -16,6 +17,8 @@ import {
   type Values,
 } from './task-space.ts'
 import {
+  dropSettled,
+  dropSettledIn,
   joinUnaccepted,
   stillUnaccepted,
   upgradeUnaccepted,
@@ -51,7 +54,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them.
   if (kept && local && !(await waitsForAnswer(tx, rowId, name)))
-    return joinUnaccepted(tx, kept, values)
+    return joinUnaccepted(tx, kept, row, values)
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
@@ -64,6 +67,53 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
     ),
   })
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
+}
+
+/**
+ * Removes a synced row with its operation for Focus and what this device keeps of its changes.
+ * Changes that still wait in the queue leave before it or are skipped. A refused creation has
+ * only its kept copy and nothing to send.
+ */
+async function removeRow(
+  tx: Transaction,
+  { table, rowId, operation }: { table: SyncedTableName; rowId: string; operation: string },
+) {
+  await tx.execute('DELETE FROM unaccepted_changes WHERE row_table = ? AND row_id = ?', [
+    table,
+    rowId,
+  ])
+  await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [rowId])
+  const metadata: ChangeMetadata = { operation }
+  // PowerSync deletes a row so when the deletion carries metadata.
+  await tx.execute(`UPDATE ${table} SET _deleted = TRUE, _metadata = ? WHERE id = ?`, [
+    JSON.stringify(metadata),
+    rowId,
+  ])
+}
+
+/**
+ * Forgets a task whose creation Focus refused, with its occurrences. Until the next checkpoint the
+ * rows are still in the synced tables: they go from under the views, so nothing is queued.
+ */
+async function discardRefused(tx: Transaction, task: string) {
+  const refused = await tx.getOptional(
+    `SELECT id FROM unaccepted_changes
+     WHERE row_table = 'tasks' AND row_id = ? AND field_group IS NULL`,
+    [task],
+  )
+  if (!refused) throw new Error(notRefused)
+  const occurrences = await tx.getAll<{ id: string }>(
+    `SELECT id FROM task_occurrences WHERE task_id = ?
+     UNION SELECT row_id FROM unaccepted_changes WHERE row_table = 'task_occurrences'
+       AND field_group IS NULL AND json_extract(local_values, '$.task_id') = ?`,
+    [task, task],
+  )
+  for (const id of [task, ...occurrences.map((occurrence) => occurrence.id)]) {
+    await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
+    await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
+    await tx.execute('DELETE FROM ps_data__task_occurrences WHERE id = ?', [id])
+    await tx.execute('DELETE FROM ps_data__tasks WHERE id = ?', [id])
+  }
 }
 
 /** Pause before the next attempt after `failures` failed ones in a row: 1 s, doubling to 1 min. */
@@ -114,6 +164,7 @@ function accountWriter(newId: () => string): ChangeWriter {
     insert: (tx, table, values) =>
       insertRow(tx, table, { ...values, _metadata: JSON.stringify({ operation: newId() }) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
+    remove: (tx, table, rowId) => removeRow(tx, { table, rowId, operation: newId() }),
   }
 }
 
@@ -122,7 +173,10 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
   const now = ports.now ?? (() => new Date())
   // Kept changes of a file from an earlier version take the shape of the registry first.
   const upgraded = database
-    .writeTransaction(upgradeUnaccepted)
+    .writeTransaction(async (tx) => {
+      await upgradeUnaccepted(tx)
+      await dropSettled(tx)
+    })
     .catch((error: unknown) => console.error('Steady task file upgrade', error))
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
@@ -152,6 +206,20 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
   const { assertOpen } = core
   // Aborts once the space closes: its commands, watches and Focus answers end with it.
   const closing = new AbortController()
+  // A checkpoint may bring what a kept conflict asked for.
+  let settling: Promise<void> = Promise.resolve()
+  database.onChange(
+    {
+      onChange() {
+        if (core.closed) return
+        settling = dropSettledIn(database).catch((error: unknown) => {
+          if (!core.closed) console.error('Steady kept conflicts', error)
+        })
+        return settling
+      },
+    },
+    { tables: Object.keys(taskTables), signal: closing.signal },
+  )
   function setSignInRequired(value: boolean) {
     if (signInRequired === value) return
     signInRequired = value
@@ -206,12 +274,21 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
         },
         uploadData,
       },
-      ports.syncDelays,
+      {
+        ...ports.syncDelays,
+        // The Sync Stream `deleted_tasks` gives the deleted tasks only to clients that ask so.
+        params: { deleted_tasks: '1' },
+      },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))
 
   return {
     ...core.space,
+    async discardRefused(task) {
+      assertOpen()
+      await upgraded
+      await database.writeTransaction((tx) => discardRefused(tx, task))
+    },
     async unsentChanges() {
       assertOpen()
       return (await database.getUploadQueueStats()).count
@@ -222,6 +299,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       closing.abort()
       pause?.abort()
       stopListening()
+      await settling
       // Closing keeps the file and its upload queue for the next sign-in.
       await core.closeFile()
     },

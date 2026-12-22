@@ -21,16 +21,21 @@ export const useScreenScroll = () => use(ScreenScrollContext)
 /**
  * A screen under its own top bar. The bar stays in place while the content scrolls; the
  * keyboard shortens the content on iOS, and Android resizes the window for it. `floating` stays
- * over the content in the bottom right corner, which scrolls clear of it.
+ * over the content in the bottom right corner, which scrolls clear of it, and `notice` beside it.
  */
 export function Screen({
   bar,
   floating,
+  notice,
   children,
-}: PropsWithChildren<{ bar: ReactNode; floating?: ReactNode }>) {
+}: PropsWithChildren<{ bar: ReactNode; floating?: ReactNode; notice?: ReactNode }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const content = useRef<ScrollViewInstance>(null)
+  const corner = {
+    right: Math.max(insets.right, spacing['space-5']),
+    bottom: insets.bottom + spacing['space-4'],
+  }
   const scroll = useMemo(
     () => ({
       toStart: () => content.current?.scrollTo({ y: 0, animated: false }),
@@ -71,17 +76,22 @@ export function Screen({
           <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
         </ScrollView>
       </KeyboardAvoidingView>
-      {floating ? (
+      {notice ? (
         <View
+          pointerEvents="box-none"
           style={{
             position: 'absolute',
-            right: Math.max(insets.right, spacing['space-5']),
-            bottom: insets.bottom + spacing['space-4'],
+            left: Math.max(insets.left, spacing['space-4']),
+            // «＋» stays free, however large the text is.
+            right: corner.right + floatingSize + spacing['space-1'],
+            bottom: corner.bottom,
+            alignItems: 'flex-start',
           }}
         >
-          {floating}
+          {notice}
         </View>
       ) : null}
+      {floating ? <View style={[{ position: 'absolute' }, corner]}>{floating}</View> : null}
     </View>
   )
 }

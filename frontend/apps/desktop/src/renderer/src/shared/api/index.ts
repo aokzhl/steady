@@ -25,6 +25,14 @@ export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
   window.steady.createTask(scope, input)
+export const undoTaskCreation: DesktopApi['undoTaskCreation'] = (scope, task) =>
+  window.steady.undoTaskCreation(scope, task)
+export const discardRefusedTask: DesktopApi['discardRefusedTask'] = (scope, task) =>
+  window.steady.discardRefusedTask(scope, task)
+export const deleteTask: DesktopApi['deleteTask'] = (scope, task) =>
+  window.steady.deleteTask(scope, task)
+export const restoreTask: DesktopApi['restoreTask'] = (scope, task) =>
+  window.steady.restoreTask(scope, task)
 export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurrence, completed) =>
   window.steady.setTaskCompleted(scope, occurrence, completed)
 export const setTaskPlannedTime: DesktopApi['setTaskPlannedTime'] = (scope, occurrence, minutes) =>

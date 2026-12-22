@@ -56,6 +56,7 @@ class SyncedTable:
     references: Mapping[str, str] = field(default_factory=dict)
     """Columns that name a row of another table of the same account."""
     delete: bool = False
+    """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     merge: bool = False
     """Whether a `put` of an existing row applies its data as a change from the revisions
     of creation instead of being refused for different data."""
@@ -91,11 +92,16 @@ TASK_TABLES = (
                 default=None,
                 server=lambda _row, now: now,
             ),
+            # The moment of the deletion; NULL is a task that is not deleted.
+            Column("deleted_at", AwareDatetime | None, default=None),
         ),
         groups=(
             Group("title", "title_revision", ("title",)),
             Group("priority", "priority_revision", ("priority",)),
+            # «Удалённые» and its restoration: a change like any other, not a `delete`.
+            Group("deleted", "deleted_revision", ("deleted_at",)),
         ),
+        delete=True,
     ),
     SyncedTable(
         "task_occurrences",
@@ -131,5 +137,6 @@ TASK_TABLES = (
             ),
         ),
         references={"task_id": "tasks"},
+        delete=True,
     ),
 )

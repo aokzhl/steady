@@ -10,6 +10,11 @@ type TitleFieldProps = {
   title: string
   /** The revision of `title`; undefined until it is known. */
   revision: number | undefined
+  /**
+   * Whether the task is deleted: the title is only shown. An edit that a deletion on another device
+   * met stays in the field, to be copied, given up or saved once the task is restored.
+   */
+  deleted: boolean
   /** Whether the title cannot be changed, as after Focus refused the creation of the task. */
   locked: boolean
   /** How far the title got on its way to Focus, if there is something to tell. */
@@ -25,7 +30,15 @@ type TitleFieldProps = {
  * edit up. A title that is not valid or could not be written stays in the field with the reason
  * until it is saved or given up.
  */
-export function TitleField({ title, revision, locked, note, save, onEdit }: TitleFieldProps) {
+export function TitleField({
+  title,
+  revision,
+  deleted,
+  locked,
+  note,
+  save,
+  onEdit,
+}: TitleFieldProps) {
   const id = useId()
   const { register, reset, getValues, setError, clearErrors, setFocus, formState } = useForm({
     values: { title },
@@ -41,16 +54,17 @@ export function TitleField({ title, revision, locked, note, save, onEdit }: Titl
     if (revision !== undefined && getValues('title') === title) basedOn.current = revision
   }, [title, revision, isDirty, getValues])
   // One edit has one `commit`, whatever the renders of the details around it.
-  const latestSave = useRef(save)
+  const latest = useRef({ save, deleted })
   useEffect(() => {
-    latestSave.current = save
+    latest.current = { save, deleted }
   })
   const [saveField] = useState(createTitleSaver)
   const commit = useCallback(
     () =>
       saveField({
         typed: () => getValues('title'),
-        write: (typed) => latestSave.current(typed, basedOn.current),
+        deleted: () => latest.current.deleted,
+        write: (typed) => latest.current.save(typed, basedOn.current),
         saved: (kept) => reset({ title: kept }, { keepDirtyValues: false }),
         refused: ({ type, message }) => setError('title', { type, message }),
       }),
@@ -68,6 +82,12 @@ export function TitleField({ title, revision, locked, note, save, onEdit }: Titl
     return () => onEdit(null)
   }, [isDirty, commit, focus, onEdit])
   useUnsavedInput(isDirty, commit)
+  /** Whether a deletion met the edit, which the field tells at once and a restoration saves. */
+  const met = useRef(false)
+  useEffect(() => {
+    if (isDirty && (deleted || met.current)) void commit()
+    met.current = isDirty && deleted
+  }, [isDirty, deleted, commit])
   return (
     <div
       className="title-field"
@@ -84,7 +104,8 @@ export function TitleField({ title, revision, locked, note, save, onEdit }: Titl
         }
         className="detail-title"
         rows={1}
-        readOnly={locked}
+        readOnly={locked || deleted}
+        disabled={deleted && !isDirty}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {
