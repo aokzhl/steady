@@ -143,8 +143,10 @@ export function TaskRow({
         {text}
       </Pressable>
       {priority !== null && <PriorityMark priority={priority} />}
-      {/* A completed task has no time to spend on it, as in the design. */}
+      {/* A completed task has no time to spend on it, as in the design; its flag stays in the
+          column of the others. */}
       {!completed && <ToolMenu title={title} variant="row" />}
+      {completed && priority !== null && <View style={{ width: touchTarget }} />}
     </View>
   )
 }
