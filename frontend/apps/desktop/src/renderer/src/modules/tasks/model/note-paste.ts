@@ -1,7 +1,7 @@
 /**
  * Pasted HTML in the shape the note can hold: the lists of Word, which are paragraphs, as lists,
- * nested lists after the item they are in, and every row of a table and line of preformatted text
- * as a line.
+ * nested lists after the item they are in, and the caption and every row of a table and every line
+ * of preformatted text as a line.
  */
 export function tidyPasted(html: string): string {
   const { body } = new DOMParser().parseFromString(html, 'text/html')
@@ -17,6 +17,11 @@ export function tidyPasted(html: string): string {
         return paragraph
       }),
     )
+  }
+  for (const caption of body.querySelectorAll('caption')) {
+    const line = body.ownerDocument.createElement('div')
+    line.append(...caption.childNodes)
+    caption.closest('table')?.before(line)
   }
   for (const row of body.querySelectorAll('tr')) {
     const line = body.ownerDocument.createElement('div')

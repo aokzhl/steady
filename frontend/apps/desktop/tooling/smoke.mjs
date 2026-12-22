@@ -507,6 +507,10 @@ try {
   const typedTime = window.getByLabel('Плановое время')
   await window.getByRole('button', { name: /^Время/ }).press('Enter')
   await typedTime.fill('07:45')
+  const chosen = window.getByRole('dialog', { name: 'Расписание' })
+  await chosen.getByRole('button', { name: 'Завтра', exact: true }).click()
+  const chosenDay = await chosen.getByRole('textbox', { name: 'Дата вручную' }).inputValue()
+  await typedTime.focus()
   const untilMidnight = await window.evaluate(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
@@ -516,9 +520,11 @@ try {
   const overdue = todayList.getByRole('region', { name: 'Просроченные', exact: true })
   const late = overdue.getByRole('button', { name: other, exact: true })
   await expect(late).toBeVisible()
-  // «Расписание» of a task the new day still lists stays open with the typed time.
+  // «Расписание» stays open with the typed time and the chosen day, which is today now.
   await expect(typedTime).toBeFocused()
   await expect(typedTime).toHaveValue('07:45')
+  await expect(chosen.getByRole('textbox', { name: 'Дата вручную' })).toHaveValue(chosenDay)
+  await expect(chosen.getByRole('button', { name: 'Сегодня', pressed: true })).toBeVisible()
   await typedTime.press('Escape')
   await expect(typedTime).toBeHidden()
   await expect(late.locator('[data-overdue]')).toBeVisible()

@@ -227,6 +227,11 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       await command(scope, taskId)
       notes.drop(taskId)
     }
+  /** Restores a task and saves what a deletion on another device met in its note. */
+  async function bringBack({ taskId }: TaskOccurrence) {
+    await restoreTask(scope, taskId)
+    await notes.save(taskId)
+  }
   const remove = useCommand(async (task) => {
     // A deleted task takes no changes: what is typed in its note goes first.
     await notes.save(task.taskId)
@@ -234,13 +239,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     notice.show({
       label: 'Задача перемещена в «Удалённые»',
       failure: 'Не удалось восстановить задачу.',
-      undo: () => restoreTask(scope, task.taskId),
+      undo: () => bringBack(task),
     })
   })
   const discard = useCommand((task) => takeAway(task, withNote(discardRefusedTask)))
   const restore = useCommand(async (task) => {
     selection.hold(task.id)
-    await restoreTask(scope, task.taskId)
+    await bringBack(task)
   })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 

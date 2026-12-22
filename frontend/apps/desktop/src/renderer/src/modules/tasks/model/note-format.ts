@@ -72,12 +72,12 @@ const LineBreak = HardBreak.extend({
   ],
 })
 
-/** The text of copied lines as they look, with the signs of their lists. */
+/** The text of copied lines: several as they look, with the signs of their lists, one alone. */
 const plainLines = (document: Node) =>
   linesOf(document)
-    .map((line) => {
+    .map((line, _index, { length }) => {
       const text = line.spans.map((span) => span.text).join('')
-      if (line.kind === 'text') return text
+      if (line.kind === 'text' || length === 1) return text
       return (line.kind === 'bullet' ? '- ' : `${line.number}. `) + text
     })
     .join('\n')
