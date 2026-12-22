@@ -1,7 +1,7 @@
 import { Platform, useColorScheme } from 'react-native'
 import tokens from '../../../../../../design/steady-focus/shadcn-prototype/src/design-tokens-platforms.json'
 
-export const { dimensions, spacing, typography } = tokens
+export const { dimensions, motion, spacing, typography } = tokens
 
 /** The touch target of the platform: 44 pt on iOS, 48 dp on Android. */
 export const touchTarget =
@@ -32,6 +32,13 @@ export const screenTitle = typography['screen-phone']
 /** The corner radius of a checkbox square, which differs between iOS and Android. */
 export const checkboxRadius =
   Platform.OS === 'android' ? dimensions['checkbox-radius'] : dimensions['checkbox-radius-ios']
+
+/**
+ * What dims the screen under a sheet or a drawer: nearly black in both themes, as the mockups draw
+ * it. Not pure black: on iOS 27 a drawer opened after a sheet over a neutral grey or black backdrop
+ * was missing from the accessibility tree, which VoiceOver and Maestro read.
+ */
+export const backdrop = tokens.colors.dark['shadow-color'] + '80'
 
 /** Mixes two #RRGGBB colours the way CSS `color-mix(in srgb, a share%, b)` does. */
 function mix(a: string, b: string, share: number) {

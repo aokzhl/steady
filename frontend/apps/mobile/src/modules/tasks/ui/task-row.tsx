@@ -1,4 +1,5 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
+import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import Inbox from 'lucide-react-native/icons/inbox'
 import type { TaskDelivery } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
@@ -6,28 +7,41 @@ import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Checkbox } from '@/shared/ui/checkbox'
-import { dimensions, spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
+import {
+  dimensions,
+  spacing,
+  surfaceRadius,
+  touchTarget,
+  typography,
+  useColors,
+} from '@/shared/ui/theme'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {
   title: string
   completed: boolean
+  /** The planned day, `YYYY-MM-DD`, or null without a date. */
+  day: string | null
+  /** The current local day, which the planned day reads relative to. */
+  today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
   /** How far the task's change got; a guest task is local and has no note. */
   delivery?: TaskDelivery
   onCompletedChange: (completed: boolean) => void
-  /** Opens the task details from its title; without it the title is plain text. */
-  onOpen?: () => void
+  /** Opens the task details from its title. */
+  onOpen: () => void
 }
 
 /**
- * A task of Today as variant A draws it for the guest and for an account alike: the checkbox,
+ * A task of a list as variant A draws it for the guest and for an account alike: the checkbox,
  * the title over its metadata line, and ▶. Only the checkbox changes the completion.
  */
 export function TaskRow({
   title,
   completed,
+  day,
+  today,
   minutes = null,
   delivery,
   onCompletedChange,
@@ -36,8 +50,10 @@ export function TaskRow({
   const colors = useColors()
   // exactOptionalPropertyTypes: the guest's task passes no delivery at all.
   const delivered = delivery ? { delivery } : {}
-  const meta = taskRowMeta({ minutes, ...delivered })
+  const meta = taskRowMeta({ day, today, completed, minutes, ...delivered })
   const unaccepted = delivery ? awaitsChoice(delivery) : false
+  // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
+  const scheduleColor = meta.overdue ? colors.destructive : colors['muted-foreground']
   const caption = {
     fontSize: typography.caption.size,
     lineHeight: typography.caption.lineHeight,
@@ -64,10 +80,12 @@ export function TaskRow({
           columnGap: spacing['space-2'],
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-1'] }}>
-          <CalendarDays size={12} color={colors['muted-foreground']} />
-          <Text style={[caption, { color: colors['muted-foreground'] }]}>{meta.schedule}</Text>
-        </View>
+        {meta.schedule !== null && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-1'] }}>
+            <CalendarDays size={12} color={scheduleColor} />
+            <Text style={[caption, { color: scheduleColor }]}>{meta.schedule}</Text>
+          </View>
+        )}
         {meta.note && (
           <Text
             style={[
@@ -100,41 +118,32 @@ export function TaskRow({
         testID="task-checkbox"
         onCheckedChange={onCompletedChange}
       />
-      {onOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={title + ', ' + meta.schedule}
-          accessibilityHint="Открывает детали задачи"
-          testID="task-title"
-          onPress={onOpen}
-          style={{ flex: 1, justifyContent: 'center', paddingVertical: spacing['space-2'] }}
-        >
-          {text}
-        </Pressable>
-      ) : (
-        <View style={{ flex: 1, paddingVertical: spacing['space-2'] }}>{text}</View>
-      )}
-      <ToolMenu title={title} variant="row" />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={meta.schedule === null ? title : title + ', ' + meta.schedule}
+        accessibilityHint="Открывает детали задачи"
+        testID="task-title"
+        onPress={onOpen}
+        style={{
+          flex: 1,
+          minHeight: touchTarget,
+          justifyContent: 'center',
+          paddingVertical: spacing['space-1'],
+        }}
+      >
+        {text}
+      </Pressable>
+      {/* A completed task has no time to spend on it, as in the design. */}
+      {!completed && <ToolMenu title={title} variant="row" />}
     </View>
   )
 }
 
-/** The card that holds Today's rows, a separator between each two. */
-export function TaskList({ label, children }: PropsWithChildren<{ label: string }>) {
+/** The rows of a list, a separator between each two. */
+export function TaskRows({ children }: PropsWithChildren) {
   const colors = useColors()
   return (
-    <View
-      accessibilityLabel={label}
-      style={{
-        paddingTop: spacing['space-1'] - 1,
-        paddingBottom: spacing['space-1'] + 2,
-        paddingHorizontal: spacing['space-2'],
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: surfaceRadius,
-        backgroundColor: colors.card,
-      }}
-    >
+    <View>
       {Children.toArray(children).map((row, index) => (
         <Fragment key={isValidElement(row) && row.key !== null ? row.key : index}>
           {index > 0 && <View style={{ height: 1, backgroundColor: colors.border }} />}
@@ -145,8 +154,91 @@ export function TaskList({ label, children }: PropsWithChildren<{ label: string 
   )
 }
 
-/** Today without tasks: what it lacks and how to add one. */
-export function EmptyDay() {
+/** A card with a titled group of rows, «Просроченные» or a project; its heading folds it. */
+export function TaskGroup({
+  title,
+  open,
+  expanded,
+  onToggle,
+  children,
+}: PropsWithChildren<{
+  title: string
+  /** The number of open tasks in the group. */
+  open: number
+  expanded: boolean
+  onToggle: () => void
+}>) {
+  const colors = useColors()
+  return (
+    <View
+      style={{
+        paddingTop: spacing['space-1'] - 1,
+        paddingBottom: spacing['space-1'] + 2,
+        paddingHorizontal: spacing['space-2'],
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: surfaceRadius,
+        backgroundColor: colors.card,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}, открытых: ${open}`}
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={({ pressed }) => ({
+          minHeight: touchTarget,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 9,
+          paddingVertical: spacing['space-1'],
+          paddingHorizontal: spacing['space-2'],
+          borderRadius: 10,
+          backgroundColor: pressed ? colors.accent : 'transparent',
+        })}
+      >
+        <Inbox size={15} color={colors.primary} />
+        <Text
+          style={{
+            flex: 1,
+            color: colors.foreground,
+            fontSize: typography.body.size,
+            fontWeight: '600',
+          }}
+        >
+          {title}
+        </Text>
+        <View
+          style={{
+            minWidth: 22,
+            paddingVertical: 2,
+            paddingHorizontal: 5,
+            borderRadius: 6,
+            backgroundColor: colors.secondary,
+          }}
+        >
+          <Text
+            style={{
+              color: colors['muted-foreground'],
+              fontSize: 10,
+              textAlign: 'center',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {open}
+          </Text>
+        </View>
+        <View style={{ transform: [{ rotate: expanded ? '0deg' : '-90deg' }] }}>
+          <ChevronDown size={15} color={colors['muted-foreground']} />
+        </View>
+      </Pressable>
+      {expanded && <TaskRows>{children}</TaskRows>}
+    </View>
+  )
+}
+
+/** A list without tasks: what it lacks and, if ＋ adds to it, how to add one. */
+export function EmptyList({ title, hint }: { title: string; hint: string | null }) {
   const colors = useColors()
   const line = { color: colors['muted-foreground'], fontSize: typography.body.size + 1 } as const
   return (
@@ -159,8 +251,8 @@ export function EmptyDay() {
       }}
     >
       <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
-      <Text style={[line, { marginTop: spacing['space-3'] }]}>На сегодня задач нет</Text>
-      <Text style={line}>Добавьте задачу кнопкой ＋</Text>
+      <Text style={[line, { marginTop: spacing['space-3'] }]}>{title}</Text>
+      {hint !== null && <Text style={line}>{hint}</Text>}
     </View>
   )
 }

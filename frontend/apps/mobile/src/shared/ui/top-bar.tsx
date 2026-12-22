@@ -1,4 +1,5 @@
 import Activity from 'lucide-react-native/icons/activity'
+import type { LucideIcon } from 'lucide-react-native'
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import type { ReactNode } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
@@ -70,13 +71,23 @@ function Brand() {
 }
 
 /**
- * The top bar of the main screen: the Steady logo and, on the right, the given action. The logo
- * is centred on iOS and starts the bar on Android, as the mockups place it.
+ * The top bar of the main screen: the given menu button, the Steady logo and, on the right, the
+ * given action. The logo is centred on iOS and follows the menu on Android, as the mockups place
+ * it.
  */
-export function TopBar({ action }: { action?: ReactNode }) {
+export function TopBar({ menu, action }: { menu?: ReactNode; action?: ReactNode }) {
   return (
     <Bar>
-      <View style={{ flex: 1, paddingLeft: android ? spacing['space-3'] : 0 }}>
+      <View
+        style={{
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing['space-2'],
+          paddingLeft: android ? spacing['space-2'] : 0,
+        }}
+      >
+        {menu}
         {android && <Brand />}
       </View>
       {!android && <Brand />}
@@ -108,6 +119,41 @@ export function PageBar({ title, onBack }: { title: string; onBack: () => void }
         {title}
       </Text>
     </Bar>
+  )
+}
+
+/** An icon button of the top bar, bordered on iOS and flat on Android. */
+export function BarIcon({
+  label,
+  icon: Icon,
+  onPress,
+  testID,
+}: {
+  label: string
+  icon: LucideIcon
+  onPress: () => void
+  testID?: string
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: android ? touchTarget / 2 : 15,
+        borderWidth: android ? 0 : 1,
+        borderColor: colors.border,
+        backgroundColor: pressed ? colors.accent : android ? 'transparent' : colors.card,
+      })}
+    >
+      <Icon size={android ? 21 : 19} color={colors.foreground} />
+    </Pressable>
   )
 }
 

@@ -1,4 +1,5 @@
 import Plus from 'lucide-react-native/icons/plus'
+import { quickAddContext } from '@steady/task-sync/task-list'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
@@ -6,17 +7,20 @@ import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
-import { useCreateTask } from '../model/day-tasks'
+import { useCreateTask } from '../model/task-list'
+import { useTasks } from './tasks-provider'
 
 /**
  * The minimal create sheet of the MVP: a title and «Готово», which adds the task to the day of
- * the list, without a project. The full «Новая задача» form comes later (#152). A failed write
+ * the list, without a project; a task the list does not show, as one without a day, opens
+ * «Входящие». The full «Новая задача» form comes later (#152). A failed write
  * keeps the title for another «Готово».
  */
-function CreateSheet({ owner, day, onClose }: { owner: string; day: string; onClose: () => void }) {
+function CreateSheet({ owner, onClose }: { owner: string; onClose: () => void }) {
+  const { list, today, showAdded } = useTasks()
   const colors = useColors()
   const [title, setTitle] = useState('')
-  const create = useCreateTask(owner, day)
+  const create = useCreateTask(owner, list, today, showAdded)
   const ready = title.trim() !== '' && !create.isPending
   function save() {
     // A second «Готово» while the task is being written must not add it twice.
@@ -54,7 +58,7 @@ function CreateSheet({ owner, day, onClose }: { owner: string; day: string; onCl
             fontSize: typography.label.size,
           }}
         >
-          Входящие · Сегодня
+          {quickAddContext(list, today)}
         </Text>
         <Action label="Готово" testID="create-task" disabled={!ready} onPress={save} />
       </View>
@@ -63,7 +67,8 @@ function CreateSheet({ owner, day, onClose }: { owner: string; day: string; onCl
 }
 
 /** «＋» in the bottom right corner of a list, which opens the create sheet. */
-export function NewTask({ owner, day }: { owner: string; day: string }) {
+export function NewTask() {
+  const { owner } = useTasks()
   const colors = useColors()
   const [open, setOpen] = useState(false)
   return (
@@ -86,7 +91,7 @@ export function NewTask({ owner, day }: { owner: string; day: string }) {
       >
         <Plus size={25} color={colors['primary-foreground']} />
       </Pressable>
-      {open && <CreateSheet owner={owner} day={day} onClose={() => setOpen(false)} />}
+      {open && owner && <CreateSheet owner={owner} onClose={() => setOpen(false)} />}
     </>
   )
 }

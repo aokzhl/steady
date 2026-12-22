@@ -1,12 +1,20 @@
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
-import type { TaskOccurrence } from '@steady/task-sync'
+import type { TaskListItem } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import {
+  emptyListTitle,
+  listSections,
+  listTitle,
+  quickAddDay,
+  type TaskListSection,
+} from '@steady/task-sync/task-list'
 import { formatPlannedTime, minutesOfDay, scheduleChipLabel } from '@steady/task-sync/task-row'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { Sheet } from '@/shared/ui/sheet'
 import { TimeField } from '@/shared/ui/time-field'
 import {
@@ -17,8 +25,11 @@ import {
   typography,
   useColors,
 } from '@/shared/ui/theme'
-import { useDayTasks } from '../model/day-tasks'
-import { EmptyDay, TaskList, TaskRow } from './task-row'
+import { dateCaption } from '../model/date-caption'
+import type { ShownList } from '../model/shown-list'
+import { useTaskList } from '../model/task-list'
+import { EmptyList, TaskGroup, TaskRow, TaskRows } from './task-row'
+import { useTasks } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
 
 const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
@@ -35,17 +46,21 @@ const firstTime = 9 * 60
 
 /**
  * «Расписание»: the time changes only when «Готово» saves it, and «Убрать время» empties it
- * first. A failed save keeps «Расписание» open with the chosen time.
+ * first. A failed save keeps «Расписание» open with the chosen time. An undated task cannot have a
+ * time; choosing its day is #139.
  */
 function ScheduleSheet({
   minutes,
+  undated,
   save,
   onClose,
 }: {
   minutes: number | null
+  undated: boolean
   save: (minutes: number | null) => Promise<boolean>
   onClose: () => void
 }) {
+  const colors = useColors()
   const [draft, setDraft] = useState(minutes)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -70,7 +85,7 @@ function ScheduleSheet({
           />
           <View style={{ flex: 1 }} />
           <Action label="Отмена" variant="text" onPress={onClose} />
-          <Action label="Готово" disabled={saving} onPress={() => void done()} />
+          <Action label="Готово" disabled={saving || undated} onPress={() => void done()} />
         </>
       }
     >
@@ -79,16 +94,21 @@ function ScheduleSheet({
         value={draft === null ? null : timeOfDay(draft)}
         initial={timeOfDay(firstTime)}
         valueText={draft === null ? 'Не задано' : formatPlannedTime(draft)}
+        disabled={undated}
         onChange={(time) => setDraft(minutesOfDay(time))}
       />
+      {undated && (
+        <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
+          Время можно задать только задаче с датой.
+        </Text>
+      )}
       {failed && <Alert>Не удалось сохранить задачу. Повторите попытку.</Alert>}
     </Sheet>
   )
 }
 
-function ScheduleChip({ minutes, onPress }: { minutes: number | null; onPress: () => void }) {
+function ScheduleChip({ label, onPress }: { label: string; onPress: () => void }) {
   const colors = useColors()
-  const label = scheduleChipLabel(minutes)
   return (
     <Pressable
       accessibilityRole="button"
@@ -122,23 +142,25 @@ function ScheduleChip({ minutes, onPress }: { minutes: number | null; onPress: (
   )
 }
 
-type DayTasks = ReturnType<typeof useDayTasks>
+type OpenedList = ReturnType<typeof useTaskList>
 
 /** The details of a task: its title, the schedule chip with «Расписание», «Фокус ▾» and the mark. */
 function TaskDetails({
   task,
+  today,
   complete,
   saveTime,
   onClose,
 }: {
-  task: TaskOccurrence
-  complete: DayTasks['complete']
-  saveTime: DayTasks['saveTime']
+  task: TaskListItem
+  today: string
+  complete: OpenedList['complete']
+  saveTime: OpenedList['saveTime']
   onClose: () => void
 }) {
   const [scheduling, setScheduling] = useState(false)
   const colors = useColors()
-  const minutes = task.plannedTime ?? null
+  const minutes = task.plannedTime
   return (
     <Sheet
       title="Детали задачи"
@@ -171,11 +193,15 @@ function TaskDetails({
       >
         {task.title}
       </Text>
-      <ScheduleChip minutes={minutes} onPress={() => setScheduling(true)} />
+      <ScheduleChip
+        label={scheduleChipLabel(minutes, { day: task.scheduledOn, today })}
+        onPress={() => setScheduling(true)}
+      />
       {complete.isError && <Alert>{markFailed}</Alert>}
       {scheduling && (
         <ScheduleSheet
           minutes={minutes}
+          undated={task.scheduledOn === null}
           save={(value) => saveTime(task.id, value)}
           onClose={() => setScheduling(false)}
         />
@@ -184,39 +210,106 @@ function TaskDetails({
   )
 }
 
+/** The name of the list region for assistive technologies. */
+const regionNames: Record<ShownList, string> = {
+  today: 'Задачи на сегодня',
+  tomorrow: 'Задачи на завтра',
+  next7: 'Задачи на следующие 7 дней',
+  inbox: 'Входящие задачи',
+}
+
+/** The current day above the title of the list. */
+export function ListHeading() {
+  const { list, today } = useTasks()
+  return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
+}
+
+/** The current list of the guest or an account; nothing while the account is checked. */
+export function TaskListView() {
+  const { owner, list } = useTasks()
+  // Another owner or list starts anew: its errors, folded groups and open details are its own.
+  return owner && <OpenList key={owner + '/' + list} owner={owner} />
+}
+
 /**
- * Today of the guest or an account: the day's tasks live from the open task space and the
- * details of the task the user opens. Guest tasks have no delivery note.
+ * The list live from the open task space, in its groups, and the details of the task the user
+ * opens. Guest tasks have no delivery note.
  */
-export function TodayTasks({ owner, day }: { owner: string; day: string }) {
-  const { tasks, failed, complete, saveTime } = useDayTasks(owner, day)
+function OpenList({ owner }: { owner: string }) {
+  const { list, today, added, clearAdded } = useTasks()
+  const scroll = useScreenScroll()
+  const { items, day, failed, complete, saveTime } = useTaskList(owner, list, today)
   const [openId, setOpenId] = useState<string | null>(null)
-  const opened = tasks?.find((task) => task.id === openId) ?? null
+  const [folded, setFolded] = useState<readonly string[]>([])
+  const opened = items?.find((item) => item.id === openId) ?? null
+  // The details close with a task that left the list, and stay closed if it comes back.
+  if (items && openId !== null && !opened) setOpenId(null)
+  const sections = items ? listSections(list, items) : []
+  const addedTo = sections.find((section) => section.items.some((item) => item.id === added))?.key
+  useEffect(() => scroll.toStart(), [scroll])
+  // A task added to a folded group unfolds it.
+  if (addedTo !== undefined && folded.includes(addedTo))
+    setFolded(folded.filter((key) => key !== addedTo))
+  useEffect(() => {
+    if (addedTo === undefined) return
+    // A new task has no time and is the latest, so it ends its list.
+    scroll.toEnd()
+    clearAdded()
+  }, [scroll, addedTo, clearAdded])
   if (failed) return <Alert>Не удалось открыть задачи.</Alert>
-  if (!tasks) return null
+  if (!items) return null
+  const rows = (section: TaskListSection) =>
+    section.items.map((item) => (
+      <TaskRow
+        key={item.id}
+        title={item.title}
+        completed={item.completed}
+        day={item.scheduledOn}
+        today={day}
+        minutes={item.plannedTime}
+        delivery={item.delivery}
+        onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
+        onOpen={() => setOpenId(item.id)}
+      />
+    ))
   return (
     <>
       {complete.isError && !opened && <Alert>{markFailed}</Alert>}
-      {tasks.length === 0 ? (
-        <EmptyDay />
+      {items.length === 0 ? (
+        <EmptyList
+          title={emptyListTitle(list)}
+          // A list with a day shows the task ＋ adds.
+          hint={quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋'}
+        />
       ) : (
-        <TaskList label="Задачи на сегодня">
-          {tasks.map((task) => (
-            <TaskRow
-              key={task.id}
-              title={task.title}
-              completed={task.completed}
-              minutes={task.plannedTime ?? null}
-              delivery={task.delivery}
-              onCompletedChange={(completed) => complete.mutate({ id: task.id, completed })}
-              onOpen={() => setOpenId(task.id)}
-            />
-          ))}
-        </TaskList>
+        <View accessibilityLabel={regionNames[list]} style={{ gap: spacing['space-3'] }}>
+          {sections.map((section) =>
+            section.title === null ? (
+              <TaskRows key={section.key}>{rows(section)}</TaskRows>
+            ) : (
+              <TaskGroup
+                key={section.key}
+                title={section.title}
+                open={section.open}
+                expanded={!folded.includes(section.key)}
+                onToggle={() =>
+                  setFolded((keys) =>
+                    keys.includes(section.key)
+                      ? keys.filter((key) => key !== section.key)
+                      : [...keys, section.key],
+                  )
+                }
+              >
+                {rows(section)}
+              </TaskGroup>
+            ),
+          )}
+        </View>
       )}
       {opened && (
         <TaskDetails
           task={opened}
+          today={today}
           complete={complete}
           saveTime={saveTime}
           onClose={() => setOpenId(null)}

@@ -1,0 +1,89 @@
+import type { TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import { listCounts, listItems } from '@steady/task-sync/task-list'
+import { firstView } from '@steady/task-sync/view-state'
+
+type FakeDatabase = { options: { database: { dbLocation: string } } }
+
+/**
+ * Stand-ins for the task spaces of the package, whose native SQLite files Jest cannot open. A
+ * fake space keeps its tasks across reopening, as its file does, and lists them by the same rules
+ * as the package.
+ */
+export const device = {
+  /** The tasks of each file, by its location, in the order they were created. */
+  files: new Map<string, TaskOccurrence[]>(),
+  /** The spaces opened on the files. */
+  spaces: [] as { file: string; closed: boolean; publish: () => void }[],
+  /** The next writes of any space fail, as a full disk or a locked file makes them. */
+  failWrites: false,
+  /** Writes wait for it, as on a slow disk. */
+  writing: Promise.resolve(),
+  reset() {
+    device.files = new Map()
+    device.spaces = []
+    device.failWrites = false
+    device.writing = Promise.resolve()
+  },
+}
+
+export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']): TaskSpace {
+  const file = (database as FakeDatabase).options.database.dbLocation
+  const watches = new Set<() => void>()
+  const tasks = () => device.files.get(file) ?? []
+  const stored = () =>
+    tasks().map((task, index) => ({ ...task, createdAt: String(index).padStart(6, '0') }))
+  const space = {
+    file,
+    closed: false,
+    publish() {
+      for (const show of watches) show()
+    },
+  }
+  device.spaces.push(space)
+  function watch(show: () => void) {
+    watches.add(show)
+    show()
+    return () => watches.delete(show)
+  }
+  async function write(change: (tasks: TaskOccurrence[]) => TaskOccurrence[]) {
+    await device.writing
+    if (space.closed) throw new Error('Пространство задач закрыто.')
+    if (device.failWrites) throw new Error('database is locked')
+    device.files.set(file, change(tasks()))
+    space.publish()
+  }
+  const update = (id: string, patch: Partial<TaskOccurrence>) =>
+    write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+  return {
+    async createTask({ title, day }) {
+      const task: TaskOccurrence = {
+        id: `${file}#${tasks().length + 1}`,
+        taskId: `${file}#task-${tasks().length + 1}`,
+        title: title.trim(),
+        completed: false,
+        delivery: created,
+        scheduledOn: day,
+        plannedTime: null,
+        completedAt: null,
+      }
+      await write((all) => [...all, task])
+      return task
+    },
+    setCompleted: (id, completed) =>
+      update(id, { completed, completedAt: completed ? '2026-12-21T09:15:00.000Z' : null }),
+    setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
+    watchDay: (day, listener) =>
+      watch(() => listener(tasks().filter((task) => task.scheduledOn === day))),
+    watchList: (list, today, listener) => watch(() => listener(listItems(list, today, stored()))),
+    watchCounts: (today, listener) => watch(() => listener(listCounts(today, stored()))),
+    watchEmpty: (listener) => watch(() => listener(tasks().length === 0)),
+    // The phone returns to its last list with #200.
+    readViewState: async () => firstView,
+    saveViewState: async () => {},
+    unsentChanges: async () => 0,
+    async close() {
+      space.closed = true
+      watches.clear()
+    },
+  }
+}
