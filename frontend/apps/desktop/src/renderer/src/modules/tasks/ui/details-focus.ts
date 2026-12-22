@@ -6,11 +6,13 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
  * Opening the details moves the focus to their schedule chip, leaving them returns it to the
  * row that opened them. A task that leaves the list, as after «Выполнить» in «Входящие», takes
  * its details with it: the user is back in the list, on the row selected now if the focus was
- * in the details.
+ * in the details. Choosing a list, also the current one, leaves the details for it: `visit`
+ * counts the choices.
  */
-export function useDetailsFocus(selectedId: string | null) {
+export function useDetailsFocus(selectedId: string | null, visit: number) {
   /** The task whose details the user works in. */
   const [detailsOf, setDetailsOf] = useState<string | null>(null)
+  const [seenVisit, setSeenVisit] = useState(visit)
   const [focusRequest, setFocusRequest] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -25,7 +27,8 @@ export function useDetailsFocus(selectedId: string | null) {
     return true
   }, [])
   // Another task is selected now: its details stay closed, also when this one comes back.
-  if (detailsOf !== null && detailsOf !== selectedId) setDetailsOf(null)
+  if (detailsOf !== null && (detailsOf !== selectedId || visit !== seenVisit)) setDetailsOf(null)
+  if (visit !== seenVisit) setSeenVisit(visit)
   const inDetails = detailsOf !== null && detailsOf === selectedId
   const wasInDetails = useRef(false)
   useLayoutEffect(() => {

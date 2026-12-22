@@ -13,11 +13,15 @@ import {
 } from '../model/task-lists.ts'
 import type { TaskDelivery, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
+import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 
 export type Values = Record<string, StoredValue>
 
+/** The tables a space writes: the synced ones and the local place of the user. */
+type WrittenTable = SyncedTableName | 'view_state'
+
 /** Inserts a row of `table` with `values` as its columns. */
-export async function insertRow(tx: Transaction, table: SyncedTableName, values: Values) {
+export async function insertRow(tx: Transaction, table: WrittenTable, values: Values) {
   const columns = Object.keys(values)
   await tx.execute(
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
@@ -28,7 +32,7 @@ export async function insertRow(tx: Transaction, table: SyncedTableName, values:
 /** Writes `values` into the row `rowId` of `table`. */
 export async function updateRow(
   tx: Transaction,
-  table: SyncedTableName,
+  table: WrittenTable,
   rowId: string,
   values: Values,
 ) {
@@ -77,6 +81,8 @@ export type Listing<Row extends ListedRow> = {
    */
   mayDiffer: string
   toOccurrence: (row: Row) => TaskOccurrence
+  /** Selects `present`: 1 if the space has any task it could list, else 0. */
+  anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
 }
@@ -125,6 +131,15 @@ export type TaskSpace = {
     listener: (counts: TaskListCounts) => void,
     onError?: (error: Error) => void,
   ): () => void
+  /**
+   * Calls `listener` with whether the space has no task at all, live. It tells an empty storage
+   * from an empty list.
+   */
+  watchEmpty(listener: (empty: boolean) => void, onError?: (error: Error) => void): () => void
+  /** The place the user left this space at; Today with nothing selected on the first run. */
+  readViewState(): Promise<ViewState>
+  /** Keeps the named parts of the place the user is at, on this device only. */
+  saveViewState(change: Partial<ViewState>): Promise<void>
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
   unsentChanges(): Promise<number>
   /** Ends the commands and watches and closes the file, which keeps everything written. */
@@ -144,6 +159,8 @@ const listParams = ({ from, to, openBefore, open, completed }: ListDays) => [
   openBefore ?? '',
   completed ? 1 : 0,
 ]
+/** The only row of `view_state`. */
+const viewRow = 'view'
 /** The rules of the lists order the occurrences after they are read, see `listItems`. */
 const byDay = 'i.scheduled_on, i.id'
 
@@ -177,6 +194,10 @@ export function openTaskSpace<Row extends ListedRow>({
   const watches = new Set<AbortController>()
   const listings = new Set<() => void>()
   let closed = false
+  // PowerSync leaves the watches of a file it cannot open without an answer, so every command
+  // and watch waits for the opening and reports its failure itself.
+  const opening = database.waitForReady().then(() => ready)
+  opening.catch(() => {})
   function assertOpen() {
     if (closed) throw new Error('Пространство задач закрыто.')
   }
@@ -191,7 +212,7 @@ export function openTaskSpace<Row extends ListedRow>({
         throw new Error('Дата задачи должна быть в формате ГГГГ-ММ-ДД.')
       const task = { id: newId(), taskId: newId(), title: name }
       const createdAt = now().toISOString()
-      await ready
+      await opening
       await database.writeTransaction(async (tx) => {
         await writer.insert(tx, 'tasks', {
           id: task.taskId,
@@ -218,7 +239,7 @@ export function openTaskSpace<Row extends ListedRow>({
     },
     async setCompleted(occurrence, completed) {
       assertOpen()
-      await ready
+      await opening
       // The moment of the mark changes with it; unmarking clears it.
       const values = {
         completed: completed ? 1 : 0,
@@ -239,7 +260,7 @@ export function openTaskSpace<Row extends ListedRow>({
       assertOpen()
       if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes < 1440))
         throw new Error('Время задачи должно быть от 00:00 до 23:59.')
-      await ready
+      await opening
       await database.writeTransaction(async (tx) => {
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
@@ -287,6 +308,33 @@ export function openTaskSpace<Row extends ListedRow>({
         onError,
       )
     },
+    watchEmpty(listener, onError) {
+      return watchRows<boolean, { present: number }>(
+        listing.anyTask,
+        [],
+        ([row]) => row?.present !== 1,
+        listener,
+        onError,
+      )
+    },
+    async readViewState() {
+      assertOpen()
+      await opening
+      return readView(
+        await database.getOptional<StoredView>('SELECT * FROM view_state WHERE id = ?', [viewRow]),
+      )
+    },
+    async saveViewState(change) {
+      assertOpen()
+      const values = storedView(change)
+      if (Object.keys(values).length === 0) return
+      await opening
+      await database.writeTransaction(async (tx) => {
+        const kept = await tx.getOptional('SELECT id FROM view_state WHERE id = ?', [viewRow])
+        if (kept) await updateRow(tx, 'view_state', viewRow, values)
+        else await insertRow(tx, 'view_state', { id: viewRow, ...values })
+      })
+    },
   }
 
   /** The occurrences of rows with the moments their tasks were created, for the order. */
@@ -298,23 +346,26 @@ export function openTaskSpace<Row extends ListedRow>({
    * Watches the rows of `query` and calls `listener` with what `present` makes of them, now,
    * after every change of the tables and when `relist` asks.
    */
-  function watchRows<T>(
+  function watchRows<T, R = Row>(
     query: string,
     params: unknown[],
-    present: (rows: Row[]) => T,
+    present: (rows: R[]) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let rows: Row[] | null = null
+    let rows: R[] | null = null
     const list = () => {
       if (rows && !watch.signal.aborted) listener(present(rows))
     }
     listings.add(list)
     watch.signal.addEventListener('abort', () => listings.delete(list))
-    void ready.then(() => {
+    const failed = (error: Error) => {
+      if (!watch.signal.aborted) onError?.(error)
+    }
+    void opening.then(() => {
       if (watch.signal.aborted) return
       database.watch(
         query,
@@ -322,16 +373,14 @@ export function openTaskSpace<Row extends ListedRow>({
         {
           onResult: (result) => {
             if (watch.signal.aborted) return
-            rows = (result.rows?._array ?? []) as Row[]
+            rows = (result.rows?._array ?? []) as R[]
             list()
           },
-          onError: (error) => {
-            if (!watch.signal.aborted) onError?.(error)
-          },
+          onError: failed,
         },
         { signal: watch.signal },
       )
-    })
+    }, failed)
     return () => {
       watch.abort()
       watches.delete(watch)
@@ -348,11 +397,19 @@ export function openTaskSpace<Row extends ListedRow>({
     relist() {
       for (const list of listings) list()
     },
-    /** Ends the commands and watches; the file stays open for the caller to close. */
+    /** Ends the commands and watches. */
     end() {
       closed = true
       for (const watch of watches) watch.abort()
       watches.clear()
+    },
+    /** Closes the file; one that could not be opened has nothing to close. */
+    async closeFile() {
+      const isOpen = await database.waitForReady().then(
+        () => true,
+        () => false,
+      )
+      if (isOpen) await database.close()
     },
   }
 }

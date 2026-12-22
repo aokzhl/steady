@@ -91,16 +91,19 @@ try {
   let { window } = app
   expect(await window.evaluate(() => typeof window.require)).toBe('undefined')
 
-  // The guest starts with an empty Today: no demo task, and its file is gone.
-  const empty = window.getByRole('heading', { name: 'На сегодня задач нет' })
+  // The first run opens Today of an empty storage: no demo task, and its file is gone.
+  const empty = window.getByRole('heading', { name: 'Задач пока нет' })
+  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Сегодня')
   await expect(empty).toBeVisible()
-  await expect(window.getByText('Добавьте задачу в строке выше')).toBeVisible()
+  await expect(window.getByText('Добавьте первую задачу в строке выше')).toBeVisible()
   await expect(window.getByRole('checkbox')).toHaveCount(0)
   expect(existsSync(join(profile, 'demo-task.sqlite'))).toBe(false)
   const guestFile = join(profile, 'guest', 'tasks.sqlite')
   expect(existsSync(guestFile)).toBe(true)
   // «Выполненные» adds no tasks, so it has no quick add, and names its own empty state.
   await window.setViewportSize({ width: 1280, height: 820 })
+  const choose = window.getByRole('heading', { name: 'Выберите задачу' })
+  await expect(choose).toBeVisible()
   await window.getByRole('button', { name: 'Выполненные', exact: true }).press('Enter')
   await expect(window.getByRole('heading', { name: 'Нет выполненных задач' })).toBeVisible()
   await expect(window.getByLabel('Новая задача')).toHaveCount(0)
@@ -122,10 +125,12 @@ try {
   await quickAdd.press('Enter')
   await expect(quickAdd).toHaveValue('')
   await expect(window.getByRole('alert')).toHaveCount(0)
+  await expect(window.getByRole('checkbox')).toHaveCount(1)
   await quickAdd.fill(other)
   await quickAdd.press('Enter')
   await expect(quickAdd).toHaveValue('')
   await expect(empty).toBeHidden()
+  await expect(choose).toBeHidden()
   // The guest has nothing to send.
   expect(await window.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
 
@@ -143,6 +148,24 @@ try {
   await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
   await expect(details.getByRole('heading', { name: task })).toBeVisible()
+  // Working in the details of the first task selects it: another one that comes before it now, as
+  // from another device, does not take its place.
+  await chip.focus()
+  const { id: otherId } = (await listedTasks(window)).find((listed) => listed.title === other)
+  const setOtherTime = (minutes) =>
+    window.evaluate(
+      async ([id, time]) => {
+        const { scope } = await window.steady.getAccountContext()
+        await window.steady.setTaskPlannedTime(scope, id, time)
+      },
+      [otherId, minutes],
+    )
+  const titles = window.getByRole('region', { name: 'Задачи на сегодня' }).locator('.task-title')
+  await setOtherTime(8 * 60)
+  await expect(titles).toHaveText([other, task])
+  await expect(details.getByRole('heading', { name: task })).toBeVisible()
+  await setOtherTime(null)
+  await expect(titles).toHaveText([task, other])
   await completed.press('Space')
   await expect(completed).toBeChecked()
 
@@ -233,6 +256,12 @@ try {
   await title.press('Enter')
   await details.getByRole('button', { name: 'Назад' }).click()
   await expect(title).toBeFocused()
+  // Choosing a list in the sidebar leaves the details for it, also the list already open.
+  await title.press('Enter')
+  await expect(list).toBeHidden()
+  await window.getByRole('button', { name: 'Сегодня', exact: true }).press('Enter')
+  await expect(details).toBeHidden()
+  await expect(list).toBeVisible()
   await window.setViewportSize({ width: 1280, height: 820 })
 
   // The second task gets a time and loses it again with «Убрать время».
@@ -295,7 +324,10 @@ try {
   await expect(heading).toHaveText('Завтра')
   await expect(tomorrowLink).toHaveAttribute('aria-current', 'page')
   await expect(todayLink).not.toHaveAttribute('aria-current')
+  // An empty list reads differently from an empty storage.
   await expect(window.getByRole('heading', { name: 'На завтра задач нет' })).toBeVisible()
+  await expect(window.getByRole('heading', { name: 'Выберите задачу' })).toBeVisible()
+  await expect(window.getByRole('heading', { name: 'Задач пока нет' })).toHaveCount(0)
   await expect(window.getByText('Входящие · Завтра')).toBeVisible()
   await line.fill(gift)
   await line.press('Enter')
@@ -498,9 +530,141 @@ try {
     dayGroup.getByRole('button', { name: gift, exact: true }),
   ).toHaveAccessibleDescription('Сегодня')
   await expect(todayLink).toHaveAccessibleDescription('3')
+  // Today restored on the next day shows that day, not the one it was left on.
+  const nextCaption = await window.locator('.workspace-heading .meta-line').textContent()
+  await window.reload()
+  await expect(heading).toHaveText('Сегодня')
+  await expect(window.locator('.workspace-heading .meta-line')).toHaveText(nextCaption)
+  await expect(late).toBeVisible()
   await window.getByRole('checkbox', { name: 'Выполнено: ' + other }).press('Space')
   await expect(late).toHaveCount(0)
   await expect(todayLink).toHaveAccessibleDescription('2')
+
+  // «Следующие 7 дней» fits the sidebar whole beside a count of two digits, also in a narrower
+  // window.
+  await window.evaluate(async () => {
+    const { scope } = await window.steady.getAccountContext()
+    const now = new Date()
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join('-')
+    for (let count = 1; count <= 12; count += 1)
+      await window.steady.createTask(scope, { title: 'Дело ' + count, day })
+  })
+  await expect(weekLink).toHaveAccessibleDescription('13')
+  const weekName = weekLink.getByText('Следующие 7 дней')
+  expect(await fitsWidth(weekName)).toBe(true)
+  await window.setViewportSize({ width: 900, height: 800 })
+  expect(await fitsWidth(weekName)).toBe(true)
+  await window.setViewportSize({ width: 1280, height: 820 })
+
+  // A restart returns to the list, the selected task with its details and the hidden sidebar.
+  await allLink.press('Enter')
+  await all.getByRole('button', { name: someday, exact: true }).click()
+  await expect(inspector.getByRole('heading', { name: someday })).toBeVisible()
+  await hide.press('Enter')
+  await expect(show).toBeVisible()
+  const reopen = async () => {
+    await app.close()
+    app = await openPackagedApp(scratch, env)
+    await app.window.setViewportSize({ width: 1280, height: 820 })
+    const page = app.window
+    return {
+      page,
+      line: page.getByLabel('Новая задача'),
+      heading: page.getByRole('heading', { level: 1 }),
+      sidebar: page.getByRole('navigation', { name: 'Списки' }),
+      details: page.getByRole('complementary', { name: 'Детали задачи' }),
+      all: page.getByRole('region', { name: 'Все задачи', exact: true }),
+    }
+  }
+  let next = await reopen()
+  await expect(next.heading).toHaveText('Все задачи')
+  await expect(next.details.getByRole('heading', { name: someday })).toBeVisible()
+  await expect(next.all.getByRole('button', { name: someday, exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+  await expect(next.page.getByRole('button', { name: 'Показать боковую панель' })).toBeVisible()
+  await expect(next.sidebar).toHaveCount(0)
+
+  // The selected task was completed elsewhere: its list opens on the first one.
+  await next.page.evaluate(async (title) => {
+    const { scope } = await window.steady.getAccountContext()
+    const listed = await new Promise((resolve) => {
+      const stop = window.steady.watchTaskList(scope, 'all', '2026-01-01', (tasks) => {
+        stop()
+        resolve(tasks)
+      })
+    })
+    const { id } = listed.find((task) => task.title === title)
+    await window.steady.setTaskCompleted(scope, id, true)
+  }, someday)
+  await expect(next.all.getByRole('button', { name: someday, exact: true })).toHaveCount(0)
+  next = await reopen()
+  await expect(next.heading).toHaveText('Все задачи')
+  await expect(next.all.getByRole('button').first()).toHaveAttribute('aria-current', 'true')
+
+  // A file that cannot be opened reads differently from an empty one and keeps what was typed.
+  // «Повторить» opens it at the place the user left once the file is free.
+  await next.page.getByRole('button', { name: 'Показать боковую панель' }).press('Enter')
+  await next.sidebar.getByRole('button', { name: 'Завтра', exact: true }).press('Enter')
+  await expect(next.heading).toHaveText('Завтра')
+  await app.close()
+  await whileLocked(guestFile, async () => {
+    next = await reopen()
+    const failure = next.page.getByRole('alert')
+    await expect(failure).toHaveText('Не удалось открыть задачи')
+    await expect(next.page.getByRole('heading', { name: 'Задач пока нет' })).toHaveCount(0)
+    await expect(next.page.getByRole('heading', { name: 'Выберите задачу' })).toHaveCount(0)
+    const retry = next.page.getByRole('button', { name: 'Повторить' })
+    await retry.press('Enter')
+    // The second opening fails as well before the lock is gone.
+    await expect(
+      next.page.evaluate(async () => {
+        const { scope } = await window.steady.getAccountContext()
+        return window.steady.readViewState(scope)
+      }),
+    ).rejects.toThrow('database is locked')
+    await expect(retry).toBeEnabled()
+    await expect(retry).toBeFocused()
+    await expect(failure).toHaveText('Не удалось открыть задачи')
+    // What the user changes meanwhile stays after the place is restored.
+    await next.page.getByRole('button', { name: 'Скрыть боковую панель' }).press('Enter')
+    await expect(next.sidebar).toHaveCount(0)
+  })
+  await next.page.getByRole('button', { name: 'Повторить' }).press('Enter')
+  await expect(next.heading).toHaveText('Завтра')
+  await expect(next.page.getByRole('button', { name: 'Повторить' })).toHaveCount(0)
+  await expect(next.sidebar).toHaveCount(0)
+  await next.page.getByRole('button', { name: 'Показать боковую панель' }).press('Enter')
+  await expect(next.sidebar).toBeVisible()
+
+  // A title typed while the file cannot be opened keeps its list, whose day it gets, also over a
+  // visit to «Выполненные», which has no line to type in.
+  const typed = 'Дело после ошибки'
+  await app.close()
+  await whileLocked(guestFile, async () => {
+    next = await reopen()
+    await expect(next.page.getByRole('alert')).toHaveText('Не удалось открыть задачи')
+    await next.line.fill(typed)
+    await next.line.press('Enter')
+    await expect(next.page.getByRole('alert').first()).toHaveText(
+      'Не удалось создать задачу. Повторите попытку.',
+    )
+  })
+  await next.page.getByRole('button', { name: 'Повторить' }).press('Enter')
+  await expect(next.page.getByRole('button', { name: 'Повторить' })).toHaveCount(0)
+  await expect(next.heading).toHaveText('Сегодня')
+  await next.page.getByRole('button', { name: 'Выполненные', exact: true }).press('Enter')
+  await expect(next.line).toHaveCount(0)
+  await next.sidebar.getByRole('button', { name: 'Сегодня', exact: true }).press('Enter')
+  await expect(next.line).toHaveValue(typed)
+  await next.line.press('Enter')
+  await expect(next.line).toHaveValue('')
+  await expect(next.page.getByRole('alert')).toHaveCount(0)
+  const dayTasks = next.page.getByRole('region', { name: 'Задачи на сегодня' })
+  await expect(dayTasks.getByRole('checkbox', { name: 'Выполнено: ' + typed })).toHaveCount(1)
   console.log('Packaged Steady.app verified the guest tasks with local HTTP fixtures.')
 } finally {
   await app?.close()

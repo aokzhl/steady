@@ -12,6 +12,13 @@ export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, l
   window.steady.watchTaskList(scope, list, today, listener)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
+export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
+  window.steady.watchTasksEmpty(scope, listener)
+export const reopenTasks: DesktopApi['reopenTasks'] = (scope) => window.steady.reopenTasks(scope)
+export const readViewState: DesktopApi['readViewState'] = (scope) =>
+  window.steady.readViewState(scope)
+export const saveViewState: DesktopApi['saveViewState'] = (scope, change) =>
+  window.steady.saveViewState(scope, change)
 export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
@@ -33,4 +40,5 @@ export type {
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
+  ViewState,
 } from '../../../../ipc'

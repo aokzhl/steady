@@ -22,7 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
-import { useTasks } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the sidebar and the lists menu. */
 const openLists: readonly TaskList[] = ['all', 'today', 'tomorrow', 'next7', 'inbox']
@@ -40,9 +40,9 @@ const icons: Record<TaskList, LucideIcon> = {
 
 /** The window of the tasks: the sidebar column goes away while the sidebar is hidden. */
 export function TasksWindow({ children }: { children: ReactNode }) {
-  const { sidebarHidden } = useTasks()
+  const tasks = useRestoredTasks()
   return (
-    <div className="today-window" data-sidebar-hidden={sidebarHidden || undefined}>
+    <div className="today-window" data-sidebar-hidden={tasks?.sidebarHidden || undefined}>
       {children}
     </div>
   )
@@ -50,7 +50,9 @@ export function TasksWindow({ children }: { children: ReactNode }) {
 
 /** «Скрыть боковую панель» / «Показать боковую панель» in the title bar. */
 export function SidebarToggle() {
-  const { sidebarHidden, toggleSidebar } = useTasks()
+  const tasks = useRestoredTasks()
+  if (!tasks) return null
+  const { sidebarHidden, toggleSidebar } = tasks
   return (
     <Button
       variant="ghost"
@@ -90,11 +92,12 @@ function SidebarLink({ list }: { list: TaskList }) {
 
 /**
  * The sidebar with the lists and the number of open tasks of each; «Выполненные» scrolls with
- * them at the end. None while it is hidden.
+ * them at the end. None while it is hidden, and blank until the place of the user is known.
  */
 export function TaskSidebar() {
-  const { sidebarHidden } = useTasks()
-  if (sidebarHidden) return null
+  const tasks = useRestoredTasks()
+  if (!tasks) return <div className="sidebar" />
+  if (tasks.sidebarHidden) return null
   return (
     <aside aria-label="Списки и проекты" className="sidebar">
       <nav aria-label="Списки" className="sidebar-nav">

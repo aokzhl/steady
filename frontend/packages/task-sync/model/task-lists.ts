@@ -186,11 +186,16 @@ export function listTitle(list: TaskList): string {
   }[list]
 }
 
-/** The title of an empty list. */
-export function emptyListTitle(list: TaskList): string {
+/**
+ * The title of an empty list. With `storageEmpty` the space has no task at all (`watchEmpty`),
+ * which reads differently in every list tasks can be added in; each client hints there how to add
+ * the first one.
+ */
+export function emptyListTitle(list: TaskList, storageEmpty = false): string {
+  if (list === 'completed') return 'Нет выполненных задач'
+  if (storageEmpty) return 'Задач пока нет'
   if (list === 'today') return 'На сегодня задач нет'
   if (list === 'tomorrow') return 'На завтра задач нет'
-  if (list === 'completed') return 'Нет выполненных задач'
   return 'Здесь пока пусто'
 }
 
