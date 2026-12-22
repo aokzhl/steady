@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
+import { whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 import { startSessionFixture } from './session-fixture.mjs'
 
@@ -55,6 +56,41 @@ async function expectAccountTasks(page) {
 
 const accountTask = 'Задача аккаунта A'
 
+const guestDraft = 'Черновик гостя'
+const newTitle = (page) =>
+  page
+    .getByRole('complementary', { name: 'Новая задача' })
+    .getByRole('textbox', { name: 'Название' })
+const unsaved = (page) => page.getByRole('dialog', { name: 'Ввод не сохранён' })
+const taskFile = (...space) => join(scratch, 'profile', ...space, 'tasks.sqlite')
+
+/** Types a draft that the locked file does not take. */
+async function typeUnsavedDraft(page, title) {
+  await page.keyboard.press('Meta+n')
+  await newTitle(page).fill(title)
+  await expect(page.getByRole('alert')).toHaveText('Не сохранено')
+}
+
+// Signing in closes the guest's space: the draft it could not save asks first.
+async function verifySignInKeepsDraft(page, email, password) {
+  await whileLocked(taskFile('guest'), async () => {
+    await typeUnsavedDraft(page, guestDraft)
+    await page.getByRole('button', { name: 'Войти' }).click()
+    const form = page.getByRole('dialog', { name: 'Вход в Steady' })
+    await form.getByLabel('Email').fill(email)
+    await form.getByLabel('Пароль').fill(password)
+    await form.getByRole('button', { name: 'Войти' }).click()
+    await unsaved(page).getByRole('button', { name: 'Остаться' }).click()
+    await expect(unsaved(page)).toBeHidden()
+    expect(await readAccount(page)).toBe('guest')
+    await form.getByRole('button', { name: 'Войти' }).click()
+    await expect(unsaved(page)).toBeVisible()
+  })
+  await unsaved(page).getByRole('button', { name: 'Повторить' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await readAccount(page)).email).toBe(email)
+}
+
 /** Opens the list from the sidebar. */
 async function openList(page, name) {
   await page.getByRole('button', { name, exact: true }).press('Enter')
@@ -78,7 +114,7 @@ async function verifyConcurrentRefresh(page, account) {
 async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const [accountA, accountB] = fixture.accounts
   await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
-  await signIn(reopened, accountB.email)
+  await signIn(reopened, accountB.email, { tryWrongPassword: true })
   // Commands of the scope of A no longer reach any task space.
   await expect(
     reopened.evaluate(
@@ -169,7 +205,7 @@ try {
   await page.keyboard.press('Escape')
   await expect(completed).toBeChecked()
   fixture.acceptSignIn(true)
-  await signIn(page, email, { tryWrongPassword: true })
+  await verifySignInKeepsDraft(page, email, password)
   // The account has its own place: the first one is Today, whatever list the guest was in.
   await expectList(page, 'Сегодня')
   // The fixture has no PowerSync: the tasks of the account have not reached this Mac yet.
@@ -204,7 +240,13 @@ try {
   expect(fixture.refreshes).toHaveLength(2)
   expect(latestA).toBeTruthy()
   await expectAccountTasks(reopened)
-  await reopened.getByRole('button', { name: 'Выйти' }).click()
+  await reopened.getByRole('button', { name: 'Готово' }).click()
+  await whileLocked(taskFile('accounts', accountA.id), async () => {
+    await typeUnsavedDraft(reopened, 'Черновик A')
+    await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+    await reopened.getByRole('button', { name: 'Выйти' }).click()
+    await unsaved(reopened).getByRole('button', { name: 'Не сохранять' }).click()
+  })
   // The fixture has no PowerSync: the task of A waits in its file, and leaving A warns of it.
   const warning = reopened.getByRole('dialog')
   await expect(warning).toContainText('Изменения задач ещё не отправлены.')
@@ -215,6 +257,10 @@ try {
   await expectList(reopened, 'Следующие 7 дней')
   await expect(guestCompletion(reopened)).toBeChecked()
   await expect(reopened.getByText(accountTask)).toHaveCount(0)
+  // The draft the sign-in saved is still the guest's.
+  await reopened.keyboard.press('Meta+n')
+  await expect(newTitle(reopened)).toHaveValue(guestDraft)
+  await newTitle(reopened).press('Escape')
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
   console.log(
     'Packaged fixture verified single refresh, rotation after restart, guest/A/B isolation of tasks and the last place and deferred logout on reconnect and startup.',
