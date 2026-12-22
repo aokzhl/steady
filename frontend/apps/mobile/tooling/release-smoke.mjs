@@ -44,12 +44,30 @@ async function build() {
   say(`${platform}: в готовую нативную сборку вложен новый JavaScript`)
 }
 
+/** What the devices of a slow CI machine need besides what mobile:smoke does with its own. */
+const prepare = {
+  // Without a GPU a frame takes up to half a second, and Android then reconnects the keyboard to a
+  // field that is still fading in: the text Maestro has just typed gets lost.
+  async android(id) {
+    const adb = join(process.env.ANDROID_HOME, 'platform-tools/adb')
+    for (const scale of ['window_animation', 'transition_animation', 'animator_duration'])
+      await run(adb, ['-s', id, 'shell', `settings put global ${scale}_scale 0`])
+  },
+  // A new simulator announces «Ready for Apple Intelligence» minutes after its boot, and the banner
+  // takes the tap meant for ☰. This service posts it.
+  async ios(id) {
+    const service = 'system/com.apple.followupd'
+    await run('xcrun', ['simctl', 'spawn', id, 'launchctl', 'bootout', service])
+  },
+}
+
 async function flows() {
   const device = await start({ build: existsSync(repacked) ? repacked : native })
   const failed = []
   let recording
   try {
     await device.boot()
+    await prepare[platform](device.id)
     recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of knownFlows().filter(({ account }) => !account)) {
       const output = join(results, 'flows', flow.name)
