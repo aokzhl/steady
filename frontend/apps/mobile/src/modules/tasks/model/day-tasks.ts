@@ -3,12 +3,6 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { tasksFor } from '../service/task-spaces'
 
-/** The calendar day of `date` in the device time zone, as the task space stores it. */
-export function localDay(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
 /** A command of the task space: its result arrives through the live list. */
 const command = { retry: false, gcTime: 0, networkMode: 'always' } as const
 
