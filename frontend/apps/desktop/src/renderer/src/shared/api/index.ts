@@ -35,6 +35,12 @@ export const renameTask: DesktopApi['renameTask'] = (scope, task, title) =>
   window.steady.renameTask(scope, task, title)
 export const setTaskPriority: DesktopApi['setTaskPriority'] = (scope, task, priority) =>
   window.steady.setTaskPriority(scope, task, priority)
+export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)
+export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
+  window.steady.saveDraft(scope, draft)
+export const deleteDraft: DesktopApi['deleteDraft'] = (scope) => window.steady.deleteDraft(scope)
+export const createTaskFromDraft: DesktopApi['createTaskFromDraft'] = (scope) =>
+  window.steady.createTaskFromDraft(scope)
 export const setUnsavedInput: DesktopApi['setUnsavedInput'] = (unsaved) =>
   window.steady.setUnsavedInput(unsaved)
 export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>
@@ -51,6 +57,7 @@ export type {
   Credentials,
   FirstLoad,
   TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,

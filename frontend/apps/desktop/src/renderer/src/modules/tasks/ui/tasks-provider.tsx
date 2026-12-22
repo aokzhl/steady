@@ -1,6 +1,8 @@
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
-import type { TaskDetails, TaskList, TaskListItem, ViewState } from '@/shared/api'
+import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
+import type { TaskDetails, TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
+import { useNewTask } from '../model/new-task'
 import { useDeliveries, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
@@ -22,13 +24,16 @@ type Navigation = {
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
-   * takes its place and is selected from then on. One whose title is being edited stays
-   * selected also while the list does not show it.
+   * takes its place and is selected from then on. A task just created and one whose title is
+   * being edited stay selected also while the list does not show them.
    */
   selected: TaskListItem | null
   select: (id: string) => void
   /** The delivery of each field of the selected task; null until it is known. */
   deliveries: TaskDetails['deliveries'] | null
+  newTask: ReturnType<typeof useNewTask>
+  /** Selects a task created with the form, in «Входящие» if the list does not show it. */
+  showCreated: (task: TaskOccurrence) => void
   /** Tells about an edit of the title of the selected task, null once there is none. */
   setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -105,10 +110,18 @@ function NoSpace({ children }: { children: ReactNode }) {
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
 }
 
+/** A task just created as `list` will show it. */
+function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
+  const { priority = null, scheduledOn = null, plannedTime = null, completedAt = null } = task
+  const fields = { priority, scheduledOn, plannedTime, completedAt }
+  return { ...task, ...fields, group: groupOf(list, today, task) }
+}
+
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
   const { view, known, restore, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
   const space = useTaskSpace(scope, view && navigation.list, navigation.today)
+  const newTask = useNewTask(scope, navigation.list, navigation.today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   /** The selected task for when the list does not show it, see `selected`. */
   const [standIn, setStandIn] = useState<TaskListItem | null>(null)
@@ -117,7 +130,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const selected =
     listed ?? (standIn?.id === view?.occurrence ? standIn : null) ?? items?.[0] ?? null
   const selectedId = selected?.id ?? null
-  if (listed && editing && standIn !== listed) setStandIn(listed)
+  // A created task stands in until its list shows it, an edited one while it is edited.
+  if (listed && standIn !== (editing ? listed : null)) setStandIn(editing ? listed : null)
   const setEdit = useCallback(
     (edit: TitleEdit | null) => {
       setTitleEdit(edit)
@@ -146,6 +160,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             if (occurrence !== view.occurrence) move({ occurrence })
           },
           deliveries,
+          newTask,
+          showCreated(task) {
+            const { list, today } = navigation
+            const next = listAfterAdding(list, today, task)
+            setStandIn(asListItem(next, today, task))
+            move({ list: next, occurrence: task.id })
+          },
           setTitleEdit: setEdit,
           afterTitle,
           retry(keepList) {

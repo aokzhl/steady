@@ -180,6 +180,10 @@
   background: var(--workspace);
 }
 .workspace-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
   padding: 35px clamp(20px, 3vw, 44px) 24px;
 }
 .workspace-heading h1 {
@@ -188,6 +192,9 @@
   line-height: var(--leading-screen);
   font-weight: var(--weight-screen);
   letter-spacing: -0.06em;
+}
+.workspace-add {
+  margin-bottom: 2px;
 }
 .meta-line {
   color: var(--muted-foreground);
@@ -409,7 +416,8 @@
   outline: 1px solid var(--destructive);
   outline-offset: 4px;
 }
-.title-error {
+.title-error,
+.draft-unsaved {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -431,6 +439,17 @@
   gap: 8px;
   min-width: 0;
 }
+.setting-label {
+  display: grid;
+  gap: 5px;
+}
+.setting-label > label {
+  font-size: 12px;
+  font-weight: 550;
+}
+.setting-label input {
+  font-weight: 550;
+}
 .detail-actions {
   position: sticky;
   bottom: 0;
@@ -443,6 +462,14 @@
   border-top: 1px solid var(--border);
   background: var(--inspector);
   box-shadow: 0 -4px 12px color-mix(in srgb, var(--inspector) 45%, transparent);
+}
+
+/* The actions of the new task follow its fields, as in the design. */
+.task-form .task-details {
+  flex: none;
+}
+.task-form .detail-actions {
+  gap: 2px;
 }
 
 /* «Расписание» of the design without its calendar and repeat: see SchedulePicker there. */
@@ -559,6 +586,9 @@
   .inspector-back {
     display: inline-flex;
   }
+  .inspector-close {
+    display: none;
+  }
 }
 
 @media (width < 780px) {
@@ -583,6 +613,9 @@
     padding-top: 18px;
     padding-bottom: 15px;
   }
+  .workspace-add {
+    margin-bottom: 0;
+  }
 }
 
 @media (width < 520px) {
@@ -591,5 +624,17 @@
   }
   .quick-context {
     display: none;
+  }
+  /* Only the ＋ of «Новая задача» fits; its name stays for assistive technologies. */
+  .workspace-add {
+    width: 33px;
+    padding: 0;
+  }
+  .workspace-add > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

@@ -1,5 +1,5 @@
 import type { ComponentProps, KeyboardEvent } from 'react'
-import { ArrowLeft, PanelRight } from 'lucide-react'
+import { ArrowLeft, PanelRight, X } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
 
 type InspectorProps = {
@@ -13,14 +13,17 @@ type InspectorProps = {
   open?: boolean
   /** Escape or «Назад». Without it the inspector stays. */
   onLeave?: () => void
+  /** Whether a wide window shows × for `onLeave`. */
+  closable?: boolean
 } & ComponentProps<'aside'>
 
-/** The place of the details: docked beside the list in a wide window. */
+/** The place of the details and the new task: docked beside the list in a wide window. */
 export function Inspector({
   label,
   caption,
   open = false,
   onLeave,
+  closable = false,
   children,
   ...props
 }: InspectorProps) {
@@ -54,6 +57,18 @@ export function Inspector({
         <span className="inspector-caption">
           <PanelRight aria-hidden /> {caption}
         </span>
+        {closable && (
+          <Button
+            className="inspector-close ml-auto"
+            variant="ghost"
+            size="icon-xs"
+            type="button"
+            aria-label="Закрыть панель"
+            onClick={onLeave}
+          >
+            <X />
+          </Button>
+        )}
       </div>
       {children}
     </aside>

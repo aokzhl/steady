@@ -11,6 +11,7 @@ import {
   openGuestTasks,
   taskSchema,
   type TaskDetails,
+  type TaskDraft,
   type TaskList,
   type TaskListCounts,
   type TaskListItem,
@@ -177,6 +178,18 @@ export function createTaskSpaces({
     },
     setPriority(owner: TaskOwner, task: string, priority: TaskPriority | null) {
       return open(owner).setPriority(task, priority)
+    },
+    readDraft(owner: TaskOwner) {
+      return open(owner).readDraft()
+    },
+    saveDraft(owner: TaskOwner, draft: TaskDraft) {
+      return open(owner).saveDraft(draft)
+    },
+    deleteDraft(owner: TaskOwner) {
+      return open(owner).deleteDraft()
+    },
+    createTaskFromDraft(owner: TaskOwner) {
+      return open(owner).createTaskFromDraft()
     },
     /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
     unsentChanges(owner: TaskOwner) {

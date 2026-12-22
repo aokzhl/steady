@@ -2,6 +2,7 @@ import type { Account, Credentials } from '@steady/native-session'
 import type {
   FirstLoad,
   TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -14,6 +15,7 @@ export type { Account, Credentials } from '@steady/native-session'
 export type {
   FirstLoad,
   TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -40,6 +42,10 @@ export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
+export const readDraftChannel = 'tasks:readDraft'
+export const saveDraftChannel = 'tasks:saveDraft'
+export const deleteDraftChannel = 'tasks:deleteDraft'
+export const createTaskFromDraftChannel = 'tasks:createFromDraft'
 export const reopenTasksChannel = 'tasks:reopen'
 export const readViewStateChannel = 'tasks:readViewState'
 export const saveViewStateChannel = 'tasks:saveViewState'
@@ -114,6 +120,12 @@ export interface DesktopApi {
   renameTask(scope: string, task: string, title: string): Promise<void>
   /** Sets the priority of a task, by the id of the task, or clears it with null. */
   setTaskPriority(scope: string, task: string, priority: TaskPriority | null): Promise<void>
+  /** The unfinished «Новая задача» of the space of `scope`, null without one. */
+  readDraft(scope: string): Promise<TaskDraft | null>
+  saveDraft(scope: string, draft: TaskDraft): Promise<void>
+  deleteDraft(scope: string): Promise<void>
+  /** Creates the task of the saved draft and removes the draft at once, or fails with neither. */
+  createTaskFromDraft(scope: string): Promise<TaskOccurrence>
   /** Tells whether the window holds input that quitting or closing it would lose. */
   setUnsavedInput(unsaved: boolean): Promise<void>
   /**

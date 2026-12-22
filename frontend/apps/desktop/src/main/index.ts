@@ -17,7 +17,7 @@ import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
 import { taskPriorities } from '@steady/task-sync/task-priority'
-import type { ViewState } from '@steady/task-sync'
+import type { TaskDraft, ViewState } from '@steady/task-sync'
 import { z } from 'zod'
 import {
   accountContextChannel,
@@ -37,6 +37,10 @@ import {
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
+  readDraftChannel,
+  saveDraftChannel,
+  deleteDraftChannel,
+  createTaskFromDraftChannel,
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
@@ -296,7 +300,8 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.rename(account.taskOwner(scope), ...titleChange.parse([task, title]))
   })
-  const priorityChange = z.tuple([z.uuid(), z.literal(taskPriorities)])
+  const priority = z.literal(taskPriorities)
+  const priorityChange = z.tuple([z.uuid(), priority])
   ipcMain.handle(
     setTaskPriorityChannel,
     (event, scope: unknown, task: unknown, chosen: unknown) => {
@@ -304,6 +309,30 @@ function startApplication() {
       return spaces.setPriority(account.taskOwner(scope), ...priorityChange.parse([task, chosen]))
     },
   )
+  // A new field of the draft does not compile without its check here.
+  const draftInput = z.strictObject({
+    title: z.string(),
+    priority,
+    note: z.string().nullable(),
+    day: z.iso.date().nullable(),
+    plannedTime: z.number().int().min(0).max(1439).nullable(),
+  } satisfies Record<keyof TaskDraft, z.ZodType>)
+  ipcMain.handle(readDraftChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.readDraft(account.taskOwner(scope))
+  })
+  ipcMain.handle(saveDraftChannel, (event, scope: unknown, draft: unknown) => {
+    assertTrustedSender(event)
+    return spaces.saveDraft(account.taskOwner(scope), draftInput.parse(draft))
+  })
+  ipcMain.handle(deleteDraftChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.deleteDraft(account.taskOwner(scope))
+  })
+  ipcMain.handle(createTaskFromDraftChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.createTaskFromDraft(account.taskOwner(scope))
+  })
   ipcMain.handle(unsavedInputChannel, (event, unsaved: unknown) => {
     assertTrustedSender(event)
     unsavedInput = z.boolean().parse(unsaved)

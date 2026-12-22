@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Plus } from 'lucide-react'
 import {
@@ -10,9 +10,11 @@ import {
 } from '@steady/task-sync/task-list'
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { isCreateShortcut } from '../model/create-shortcut'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
+import { NewTaskForm } from './new-task-form'
 import { NoDetails, TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
@@ -148,12 +150,55 @@ export function TaskWorkspace() {
   )
 }
 
+/**
+ * Calls `create` for ⌘N anywhere in the window but over an open dialog or menu, which keep the
+ * keyboard to themselves.
+ */
+function useCreateShortcut(create: () => void) {
+  const latest = useRef(create)
+  useEffect(() => {
+    latest.current = create
+  })
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent) => {
+      if (!isCreateShortcut(event) || event.defaultPrevented) return
+      event.preventDefault()
+      const layer = ':is([role=dialog], [role=menu])[data-state=open]'
+      if (!document.querySelector(layer)) latest.current()
+    }
+    window.addEventListener('keydown', pressed)
+    return () => window.removeEventListener('keydown', pressed)
+  }, [])
+}
+
 function OpenList({ space }: { space: Space }) {
   const { list, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, day, failed, empty, firstLoad, complete, selected, select } = space
+  const { items, day, failed, empty, firstLoad, complete, selected, select, newTask } = space
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
+  const addButton = useRef<HTMLButtonElement>(null)
+  /** The visit the form was opened or used in: choosing a list below 1080 px shows the list. */
+  const [formVisit, setFormVisit] = useState(visit)
+  const formClosed = useRef(false)
+  const openForm = () =>
+    space.afterTitle(() => {
+      setFormVisit(visit)
+      newTask.open()
+    })
+  useCreateShortcut(openForm)
+  function closeForm() {
+    formClosed.current = true
+    details.close()
+    newTask.close()
+  }
+  // The form gives the focus back to the row of the task selected before it.
+  useLayoutEffect(() => {
+    if (newTask.shown || !formClosed.current) return
+    formClosed.current = false
+    const back = details.trigger.current ?? addButton.current
+    back?.focus()
+  }, [newTask.shown, details.trigger])
   const row = (item: TaskListItem) => (
     <TaskRow
       key={item.id}
@@ -172,6 +217,7 @@ function OpenList({ space }: { space: Space }) {
         selected: item.id === selected?.id,
         open: () =>
           space.afterTitle(() => {
+            newTask.close()
             select(item.id)
             details.open(item.id)
           }),
@@ -181,7 +227,7 @@ function OpenList({ space }: { space: Space }) {
   return (
     <>
       <main data-task-list="" className="workspace">
-        <ListHeading />
+        <ListHeading addTask={{ ref: addButton, open: openForm }} />
         <div className="desk-content">
           {hasQuickAdd(list) && <QuickAdd space={space} draft={draft} />}
           {failed && <ReadError space={space} draft={draft} />}
@@ -208,7 +254,19 @@ function OpenList({ space }: { space: Space }) {
           )}
         </div>
       </main>
-      {selected ? (
+      {newTask.shown ? (
+        <NewTaskForm
+          newTask={newTask}
+          today={day}
+          open={formVisit === visit}
+          onClose={closeForm}
+          onCreated={(task) => {
+            newTask.close()
+            space.showCreated(task)
+            details.open(task.id)
+          }}
+        />
+      ) : selected ? (
         <TaskDetails
           key={selected.id}
           task={selected}
