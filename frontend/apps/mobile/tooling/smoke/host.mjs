@@ -136,11 +136,17 @@ export function tryLock(name) {
   }
 }
 
-/** Points the tools at Xcode, JDK 17 and the Android SDK, whatever the shell has. */
-export async function prepareToolchains(platforms) {
+/** Points the tools at Xcode and the Android SDK, whatever the shell has. */
+export function locateToolchains() {
   const { env } = process
   env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
   env.ANDROID_HOME ??= join(homedir(), 'Library/Android/sdk')
+}
+
+/** Checks the toolchains of the platforms and adds JDK 17 to them. */
+export async function prepareToolchains(platforms) {
+  const { env } = process
+  locateToolchains()
   if (platforms.includes('ios') && !existsSync(env.DEVELOPER_DIR))
     throw new Error(`Для iOS нужен Xcode, а ${env.DEVELOPER_DIR} не найден.`)
   if (platforms.includes('android') && !existsSync(env.ANDROID_HOME))

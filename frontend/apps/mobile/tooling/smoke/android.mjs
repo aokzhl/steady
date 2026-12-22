@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { join } from 'node:path'
 
 import { appId, cache, run, say, succeeds, tryLock, until } from './host.mjs'
+import { leaveWarm, takeWarm } from './warm.mjs'
 
 const sdk = (...path) => join(process.env.ANDROID_HOME, ...path)
 const adb = (args, options) =>
@@ -38,6 +39,7 @@ export async function startAndroid({ build }) {
   let name
   let id
   let running = false
+  let warm = false
   for (;;) {
     slot++
     release = tryLock(`android-${slot}`)
@@ -50,7 +52,8 @@ export async function startAndroid({ build }) {
     // A run that was killed leaves its emulator behind; any other one is not ours.
     const avd = await adb(['-s', id, 'emu', 'avd', 'name']).catch(() => '')
     if (avd.startsWith(name)) {
-      await shutdown()
+      warm = takeWarm(`android-${slot}`)
+      if (!warm) await shutdown()
       break
     }
     release()
@@ -97,7 +100,7 @@ export async function startAndroid({ build }) {
     platform: 'android',
     id,
     async boot() {
-      const check = await start()
+      const check = warm ? () => {} : await start()
       running = true
       await until(
         async () => {
@@ -110,7 +113,7 @@ export async function startAndroid({ build }) {
       // «System UI isn't responding» of a slow boot would cover the app.
       await shell('settings put global hide_error_dialogs 1')
       await device(['install', '-r', build])
-      say(`android: эмулятор ${name} запущен`)
+      say(`android: эмулятор ${name} ${warm ? 'ещё включён' : 'запущен'}`)
     },
     async reset({ theme, metro }) {
       await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
@@ -139,6 +142,12 @@ export async function startAndroid({ build }) {
     async stop() {
       if (running) await shutdown()
       release()
+    },
+    /** Ends the run but leaves the emulator booted for the next one. */
+    async rest() {
+      await shell(`am force-stop ${appId}`).catch(() => {})
+      release()
+      leaveWarm({ platform: 'android', slot, id })
     },
   }
 }

@@ -13,6 +13,10 @@ if ! lockf -s -t 0 9; then
   echo 'Жду, пока закончится другая тяжёлая проверка на этом Mac…' >&2
   lockf 9
 fi
+# A phone left booted by mobile:smoke gives its memory back before anything else heavy starts.
+if [[ "$*" != *mobile/tooling/smoke.mjs* && -n $(ls "$HOME/Library/Caches/steady-mobile-smoke/warm" 2>/dev/null) ]]; then
+  node --no-warnings "$(dirname "$0")/../frontend/apps/mobile/tooling/smoke/warm.mjs" --now 9>&- || true
+fi
 # Only this shell holds the lock: neither a daemon the command leaves behind keeps it, nor does a
 # cancelled command lose it before its own cleanup ends.
 "$@" <&0 9>&- &

@@ -1,8 +1,12 @@
-// mise run mobile:smoke [ios|android] [dark] [flow...]
+// mise run mobile:smoke [ios|android] [light] [dark] [flow...]
 //
 // Runs Maestro flows from this directory in the dev build of the app, on devices without windows.
 // Without a platform both run; without flows, every flow that needs no account. A flow is a name
 // («guest-today») or a path to a YAML file anywhere.
+//
+// Flows run in the light theme unless the command names a theme; a flow tagged `themes`, such as
+// one that takes screenshots, runs in both. The device stays booted for five minutes after a run
+// (smoke/warm.mjs), so a rerun starts at once.
 //
 // Each flow starts with a clean app that is open and connected to Metro. A flow tagged `account`
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
@@ -16,17 +20,21 @@ import { mobile, prepareToolchains, root, run, say, stopCommands, until } from '
 import { startIos } from './smoke/ios.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
+import { coolDown } from './smoke/warm.mjs'
 
 const flowDirectory = import.meta.dirname
 const results = join(mobile, 'test-results/smoke')
 const start = { ios: startIos, android: startAndroid }
+const themes = ['light', 'dark']
 
 function readFlow(file) {
   const header = readFileSync(file, 'utf8').split(/^---$/m)[0]
+  const tagged = (tag) => new RegExp(`^tags:[^:]*\\b${tag}\\b`, 'm').test(header)
   return {
     file,
     name: basename(file, '.yaml'),
-    account: /^tags:[^:]*\baccount\b/m.test(header),
+    account: tagged('account'),
+    themes: tagged('themes'),
     query: file.replace(/\.yaml$/, '.sql'),
   }
 }
@@ -37,7 +45,7 @@ function parse(args) {
     .map((name) => readFlow(join(flowDirectory, name)))
   const platforms = Object.keys(start).filter((platform) => args.includes(platform))
   const flows = args
-    .filter((arg) => arg !== 'dark' && !(arg in start))
+    .filter((arg) => !themes.includes(arg) && !(arg in start))
     .map((arg) => {
       const flow = known.find(({ name }) => name === arg)
       if (flow) return flow
@@ -47,13 +55,12 @@ function parse(args) {
     })
   return {
     platforms: platforms.length ? platforms : Object.keys(start),
-    theme: args.includes('dark') ? 'dark' : 'light',
+    themes: themes.filter((theme) => args.includes(theme)),
     flows: flows.length ? flows : known.filter(({ account }) => !account),
   }
 }
 
-async function runFlow({ device, flow, theme, metro, stand }) {
-  const output = join(results, device.platform, flow.name)
+async function runFlow({ device, flow, theme, output, metro, stand }) {
   rmSync(output, { recursive: true, force: true })
   mkdirSync(output, { recursive: true })
   const account = flow.account && (await stand.createAccount())
@@ -89,7 +96,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 async function main() {
-  const { platforms, theme, flows } = parse(process.argv.slice(2))
+  const { platforms, themes: chosen, flows } = parse(process.argv.slice(2))
   const needsStand = flows.some(({ account }) => account)
   if (needsStand && platforms.includes('android')) {
     throw new Error(
@@ -123,24 +130,34 @@ async function main() {
       env: stand?.env,
     })
     stops.push(metro.stop)
+    // One device at a time also counts the warm one of the other platform.
+    await coolDown(platform)
     const device = await start[platform]({ build: builds[platform] })
     stops.push(device.stop)
     await Promise.all([device.boot(), metro.bundle()])
-    for (const flow of flows) {
-      const name = `${platform}: ${flow.name}`
-      say(`${name}…`)
-      try {
-        await runFlow({ device, flow, theme, metro, stand })
-        say(`${name} прошёл`)
-      } catch (error) {
-        if (stopping) return
-        failed.push(name)
-        say(`${name} УПАЛ`)
-        console.error(error.message)
-        console.error(`Снимки и логи: ${join(results, platform, flow.name)}`)
+    // A theme at a time: switching it restarts nothing but takes the device a moment.
+    for (const theme of themes) {
+      for (const flow of flows) {
+        const wanted = chosen.length ? chosen : flow.themes ? themes : ['light']
+        if (!wanted.includes(theme)) continue
+        const variant = theme === 'dark' ? `${flow.name}-dark` : flow.name
+        const name = `${platform}: ${variant}`
+        const output = join(results, platform, variant)
+        say(`${name}…`)
+        try {
+          await runFlow({ device, flow, theme, output, metro, stand })
+          say(`${name} прошёл`)
+        } catch (error) {
+          if (stopping) return
+          failed.push(name)
+          say(`${name} УПАЛ`)
+          console.error(error.message)
+          console.error(`Снимки и логи: ${output}`)
+        }
       }
     }
-    await stops.pop()()
+    stops.pop()
+    await (platform === platforms.at(-1) ? device.rest() : device.stop())
     await stops.pop()()
   }
   if (failed.length) {
