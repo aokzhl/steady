@@ -130,6 +130,9 @@ function fakeSpace(database: FakeDatabase, created: TaskOccurrence['delivery']):
       listener(tasks().filter((task) => task.scheduledOn === day))
       return () => listeners.delete(watch)
     },
+    // Today on the phone lists through watchDay; the lists come with #198.
+    watchList: () => () => {},
+    watchCounts: () => () => {},
     unsentChanges: async () => 0,
     async close() {
       space.closed = true
