@@ -336,7 +336,8 @@ function App() {
     <PhoneQuickCreate draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)}
       save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
   ) : (
-    <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)} />
+    <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)}
+      discard={() => setDraft(contextualTask(""))} />
   ));
 
   return (

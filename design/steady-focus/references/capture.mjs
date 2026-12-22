@@ -151,6 +151,107 @@ const macShots = {
     await click('Удалить задачу')
     await page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
   },
+  // #151
+  'priority-menu': async ({ side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await click(/^Приоритет:/)
+  },
+  // Below 1080 px the details open as a panel with «← Назад».
+  'narrow-details': Object.assign(
+    async ({ side, click }) => {
+      await side(/^Сегодня/)
+      await click(new RegExp('^' + task))
+    },
+    { size: [900, 820] },
+  ),
+  // #152, #154: a draft with a title and a note whose word is highlighted, so that «Удалить
+  // черновик» is active and the note shows its formatting.
+  'create-form': async ({ page, side, click, settle }) => {
+    await side(/^Сегодня/)
+    await click('Новая задача')
+    await page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+    const note = page.getByRole('textbox', { name: 'Заметка новой задачи' })
+    await note.click()
+    await page.keyboard.type('Уточнить лимит по карте до пятницы')
+    await selectText(page, note, 'лимит по карте')
+    await page.keyboard.press('Meta+Shift+KeyH')
+    await page.keyboard.press('End')
+    await page.waitForTimeout(800)
+    await page.getByLabel('Название', { exact: true }).focus()
+    await settle()
+  },
+  'narrow-create': Object.assign(
+    async ({ side, click }) => {
+      await side(/^Сегодня/)
+      await click('Новая задача')
+    },
+    { size: [900, 820] },
+  ),
+  // #153: the notice stays for 5.5 s.
+  'quick-add-undo': async ({ page, side }) => {
+    await side(/^Сегодня/)
+    await page.getByLabel('Быстро добавить задачу').fill('Позвонить в банк')
+    await page.keyboard.press('Enter')
+    await page.getByRole('status').waitFor()
+  },
+  // #154: the menu under the selected text, with the shortcut of «Выделение» under the pointer.
+  'details-note': Object.assign(
+    async ({ page, side, click }) => {
+      await side(/^Сегодня/)
+      await click(new RegExp('^' + task))
+      const note = page.getByRole('textbox', { name: 'Заметка', exact: true })
+      await note.click()
+      await selectText(page, note, 'Бриф')
+      await page.getByRole('toolbar', { name: 'Форматирование' }).getByRole('button', { name: 'Выделение' }).hover()
+      await page.waitForTimeout(700)
+    },
+    { keepPointer: true },
+  ),
+  // #155
+  'delete-notice': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await click('Удалить задачу')
+    await page.getByRole('status').waitFor()
+  },
+  'trash-list-details': async ({ side, click }) => {
+    await side(/^Удалённые/)
+    await click(/^Перенести старую папку/)
+  },
+  'trash-empty': async ({ side, click }) => {
+    await side(/^Удалённые/)
+    await click('Восстановить: Перенести старую папку')
+  },
+  // #156
+  'schedule-time': (actions) => scheduleTime(actions),
+  'schedule-narrow': Object.assign((actions) => scheduleTime(actions), { size: [900, 820] }),
+}
+
+async function scheduleTime({ side, click }) {
+  await side(/^Сегодня/)
+  await click(new RegExp('^' + task))
+  await click(/^Расписание/)
+  await click(/^Время/)
+}
+
+// Selects the first occurrence of a phrase in a rich text field, as a drag over it would.
+async function selectText(page, field, phrase) {
+  await field.evaluate((node, text) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+      const start = current.textContent.indexOf(text)
+      if (start < 0) continue
+      const range = document.createRange()
+      range.setStart(current, start)
+      range.setEnd(current, start + text.length)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+      return
+    }
+    throw new Error(`No «${text}» in the field`)
+  }, phrase)
+  await page.waitForTimeout(200)
 }
 
 // The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. They keep
@@ -216,8 +317,9 @@ async function mvp(theme) {
       steps: async (actions) => {
         await actions.resetStorage()
         await steps(actions)
-        // Keep the pointer off the controls so no hover state lands in the reference.
-        await actions.page.mouse.move(0, 0)
+        // Keep the pointer off the controls so no hover state lands in the reference, unless the
+        // reference shows a tooltip.
+        if (!steps.keepPointer) await actions.page.mouse.move(0, 0)
         await actions.shot()
       },
     })

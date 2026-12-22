@@ -3,13 +3,15 @@ import { ru } from "date-fns/locale";
 
 export const today = new Date(2026, 10, 20);
 export const todayKey = keyOf(today);
+// The MVP labels in menu order (spec #3, decision 2): the codes keep their colour tokens, the
+// labels go by rank from «Самый высокий» down (#151).
 export const priorities = [
   ["none", "Без приоритета", "var(--muted-foreground)"],
-  ["low", "Низкий", "var(--priority-low)"],
-  ["medium", "Средний", "var(--priority-medium)"],
-  ["high", "Высокий", "var(--priority-high)"],
-  ["urgent", "Срочный", "var(--priority-urgent)"],
-  ["critical", "Критический", "var(--priority-critical)"],
+  ["critical", "Самый высокий", "var(--priority-critical)"],
+  ["urgent", "Высокий", "var(--priority-urgent)"],
+  ["high", "Средний", "var(--priority-high)"],
+  ["medium", "Низкий", "var(--priority-medium)"],
+  ["low", "Самый низкий", "var(--priority-low)"],
 ] as const;
 export const projects = [
   { id: "studio", name: "Студия", color: "var(--project-studio)" },
@@ -81,7 +83,7 @@ export const demoTasks = [
   demo("landing", "Подготовить первый экран лендинга", "studio", 0, "high", {
     tags: ["дизайн"],
     schedule: { ...emptySchedule(), date: todayKey, time: "13:00" },
-    note: "Собрать две версии первого экрана для ревью в понедельник. Проверить заголовок, контраст и вид на узком экране.",
+    note: "Собрать **две версии** первого экрана для ревью в понедельник.\n- Проверить заголовок и ==контраст==\n- Посмотреть вид на узком экране\nБриф: [макет лендинга](https://example.com/landing)",
     subtasks: [
       { id: "references", title: "Подобрать референсы", done: true },
       { id: "draft", title: "Собрать черновик", done: false },
@@ -113,6 +115,21 @@ export function keyOf(date: Date) {
 export function dateOf(value: string) {
   const date = value ? parseISO(value) : null;
   return date && isValid(date) ? date : undefined;
+}
+
+// Manual date entry of «Расписание» (#156): ДД.ММ.ГГГГ, ДД.ММ for the nearest such day from today
+// on, or ISO ГГГГ-ММ-ДД. Anything else is undefined, and the picker shows an error.
+export function parseDateInput(text: string) {
+  const value = text.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const dotted = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$/.exec(value);
+  const [year, month, day] = iso ? [+iso[1], +iso[2], +iso[3]] :
+    dotted ? [dotted[3] ? +dotted[3] : today.getFullYear(), +dotted[2], +dotted[1]] : [0, 0, 0];
+  if (!year) return undefined;
+  let date = new Date(year, month - 1, day);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return undefined;
+  if (dotted && !dotted[3] && date < today) date = new Date(year + 1, month - 1, day);
+  return date;
 }
 
 export function dateLabel(value: string, relative = false) {

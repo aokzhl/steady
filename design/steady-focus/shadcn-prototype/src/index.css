@@ -141,6 +141,23 @@
 .detail-section h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; font-weight: 630; }
 .detail-section h3 span { color: var(--muted-foreground); font-size: 10px; }
 .detail-section textarea:not(.detail-title) { background: color-mix(in srgb, var(--secondary) 72%,transparent); border-color: transparent; box-shadow: none; }
+/* The note marker is not a platform colour role yet: it mixes the amber of the priorities (Q4 (#136)). */
+.note-editor { --note-highlight: color-mix(in srgb, var(--priority-medium) 34%, transparent); min-height: 88px; padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--secondary) 72%,transparent); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; outline: none; }
+.note-editor:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.note-editor:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); pointer-events: none; }
+.note-editor.is-readonly { min-height: 0; padding: 0; background: none; color: var(--muted-foreground); }
+.note-editor ul, .note-editor ol { margin: 2px 0; padding-left: 20px; }
+.note-editor ul { list-style: disc; }
+.note-editor ol { list-style: decimal; }
+.note-editor li::marker { color: var(--muted-foreground); }
+.note-editor strong, .note-editor b { font-weight: 650; }
+.note-editor mark { padding: 0 2px; margin: 0 -1px; border-radius: 3px; background: var(--note-highlight); color: inherit; }
+.note-editor a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.detail-section h3 .note-status { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-weight: 500; }
+.note-status svg { width: 11px; height: 11px; }
+.note-menu { position: fixed; z-index: 40; display: flex; gap: 1px; padding: 3px; transform: translateX(-50%); border: 1px solid var(--shell-edge); border-radius: 9px; background: var(--popover); box-shadow: var(--elevation-popover); }
+.note-menu button { color: var(--muted-foreground); }
+.note-menu button:hover { color: var(--foreground); }
 .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 9px; border-top: 1px solid var(--border); }
 .inspector .detail-actions { position: sticky; z-index: 2; bottom: 0; margin: 0 -23px -22px; padding: 9px 23px; background: var(--inspector); box-shadow: 0 -4px 12px color-mix(in srgb,var(--inspector) 45%,transparent); }
 .empty-state { display: grid; justify-items: center; gap: 12px; padding: 30px 12px; text-align: center; color: var(--muted-foreground); font-size: 13px; }
@@ -180,6 +197,9 @@
 .schedule-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px 0 10px; }
 .schedule-shortcuts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 3px; padding: 3px 7px 2px; }
 .schedule-shortcuts button { min-width: 0; padding-inline: 2px; }
+.schedule-manual { display: grid; gap: 3px; padding: 3px 9px 2px; }
+.schedule-manual input { height: 28px; min-height: 28px; font-size: 12px; }
+.schedule-manual p { color: var(--destructive); font-size: 11px; }
 .schedule-day { height: var(--schedule-day-height); }
 .schedule-calendar button[data-day] { aspect-ratio: auto; height: 100%; min-width: 0; border-radius: 6px; }
 .schedule-controls { display: grid; gap: 1px; padding: 3px 5px; border-top: 1px solid var(--border); }
@@ -194,6 +214,10 @@
   .schedule-popover[data-options] { width: min(552px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
   .schedule-popover[data-options] .schedule-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
   .schedule-options { border-top: none; border-left: 1px solid var(--border); background: color-mix(in srgb, var(--background) 28%, transparent); }
+  /* Below 1080 px the centred dialog keeps the options under the grid (#156). */
+  .schedule-dialog[data-options] { width: min(316px, calc(100vw - 24px)); }
+  .schedule-dialog[data-options] .schedule-grid { grid-template-columns: minmax(0, 1fr); }
+  .schedule-dialog .schedule-options { border-top: 1px solid var(--border); border-left: none; }
 }
 @media (max-width: 679px) {
   .schedule-repeat-selects { grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); }
@@ -220,7 +244,7 @@
 .detail-project { display: grid; align-items: center; grid-template-columns: minmax(64px,.8fr) minmax(0,1.2fr); gap: 6px; }
 .detail-project > span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); }
 .detail-project svg { width: 14px; height: 14px; flex: none; }
-.task-form .detail-actions { margin-top: 2px; }
+.task-form .detail-actions { margin-top: 2px; flex-wrap: nowrap; gap: 2px; }
 .month-scroller { overflow: auto; scrollbar-width: thin; }
 .calendar-filter { display: flex; align-items: center; gap: 7px; margin: 0 0 12px; font-size: 12px; color: var(--muted-foreground); cursor: pointer; }
 .calendar-day-list { max-width: 760px; }

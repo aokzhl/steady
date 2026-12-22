@@ -26,6 +26,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
@@ -60,6 +61,7 @@ import {
   emptySchedule,
   keyOf,
   occurs,
+  parseDateInput,
   priorities,
   projects,
   repeatLabels,
@@ -73,6 +75,7 @@ import {
   type Task,
   type TaskRef,
 } from "./model";
+import { NoteEditor, NoteStatusLabel } from "./note-editor";
 import { isPhonePreview } from "./preview-platform";
 
 export function ProjectDot({ project }: { project: string }) {
@@ -157,9 +160,11 @@ export function SchedulePicker({
   const [month, setMonth] = useState(dateOf(value.date) ?? today);
   const [panel, setPanel] = useState<"time" | "repeat" | null>(null);
   const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState<{ text: string; error: boolean } | null>(null);
   const exactDates = draft.repeat === "custom" && draft.customMode === "dates";
   const selected = exactDates ? undefined : dateOf(draft.date);
   const canSave =
+    !manual?.error &&
     !(exactDates && draft.dates.length === 0) &&
     !(
       draft.repeat === "custom" &&
@@ -184,6 +189,14 @@ export function SchedulePicker({
       dateKey ? { ...previous, date: dateKey } : emptySchedule(),
     );
     if (date) setMonth(date);
+    setManual(null);
+  }
+
+  function enterDate() {
+    if (!manual) return;
+    const date = parseDateInput(manual.text);
+    if (date) setDate(date);
+    else setManual({ ...manual, error: true });
   }
 
   function change(patch: Partial<Schedule>) {
@@ -200,6 +213,7 @@ export function SchedulePicker({
       setMonth(dateOf(value.date) ?? today);
       setPanel(null);
       setCopied(false);
+      setManual(null);
     }
     setOpen(next);
   }
@@ -259,6 +273,23 @@ export function SchedulePicker({
                   </Button>
                 );
               })}
+            </div>
+            <div className="schedule-manual">
+              <Input
+                aria-label="Дата вручную"
+                aria-invalid={manual?.error || undefined}
+                placeholder="ДД.ММ.ГГГГ"
+                value={manual?.text ?? (selected ? format(selected, "dd.MM.yyyy") : "")}
+                onChange={(event) => setManual({ text: event.target.value, error: false })}
+                onBlur={enterDate}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    enterDate();
+                  }
+                }}
+              />
+              {manual?.error && <p role="alert">Не удалось разобрать дату. Пример: 24.12.2026</p>}
             </div>
             <Calendar
               mode="single"
@@ -899,11 +930,7 @@ export function TaskDetails({
       />
       {task.deleted ? (
         <>
-          {task.note && (
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-              {task.note}
-            </p>
-          )}
+          {task.note && <NoteEditor readOnly value={task.note} label="Заметка" />}
           <div className="detail-actions">
             <Button size="sm" onClick={() => update({ deleted: false })}>
               <RotateCcw /> Восстановить
@@ -936,13 +963,15 @@ export function TaskDetails({
             update={(subtasks) => update({ subtasks })}
           />
           <div className="detail-section">
-            <h3>Заметка</h3>
-            <Textarea
-              aria-label="Заметка"
-              placeholder="Добавить заметку"
+            <NoteEditor
               value={task.note}
-              onChange={(event) => update({ note: event.target.value })}
-              className="min-h-22 resize-y text-sm"
+              onChange={(note) => update({ note })}
+              label="Заметка"
+              heading={(status) => (
+                <h3>
+                  Заметка {status && <NoteStatusLabel status={status} />}
+                </h3>
+              )}
             />
           </div>
           <TaskTags value={task.tags} update={(tags) => update({ tags })} />
@@ -1018,18 +1047,43 @@ export function TaskMeta({
   );
 }
 
+// «Удалить черновик» asks first; «Оставить» keeps every value of the form (#152).
+function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="-ml-1.5 px-1.5 text-[11px] text-muted-foreground hover:text-destructive" disabled={disabled}>
+          Удалить черновик
+        </Button>
+      </DialogTrigger>
+      <DialogContent showCloseButton={false} className="max-w-sm gap-3 p-5">
+        <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
+        <DialogDescription>Название, расписание, приоритет и заметка новой задачи будут удалены.</DialogDescription>
+        <div className="mt-2 flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>Оставить</Button>
+          <Button type="button" variant="destructive" size="sm" onClick={() => { discard(); setOpen(false); }}>Удалить</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function TaskForm({
   draft,
   update,
   cancel,
   save,
+  discard,
 }: {
   draft: Task;
   update: (patch: Partial<Task>) => void;
   cancel: () => void;
   save: () => void;
+  discard: () => void;
 }) {
   const titleId = useId();
+  const touched = !!(draft.title.trim() || draft.note || draft.priority !== "none" || draft.subtasks.length || draft.schedule.time);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
   return (
@@ -1075,20 +1129,24 @@ export function TaskForm({
         update={(subtasks) => update({ subtasks })}
       />
       <div className="detail-section">
-        <h3>Заметка</h3>
-        <Textarea
-          placeholder="Добавить заметку"
-          aria-label="Заметка новой задачи"
+        <NoteEditor
           value={draft.note}
-          onChange={(event) => update({ note: event.target.value })}
+          onChange={(note) => update({ note })}
+          label="Заметка новой задачи"
+          heading={(status) => (
+            <h3>
+              Заметка {status && <NoteStatusLabel status={status} />}
+            </h3>
+          )}
         />
       </div>
       <TaskTags value={draft.tags} update={(tags) => update({ tags })} />
-      <div className="detail-actions justify-end">
-        <Button type="button" variant="ghost" size="sm" onClick={cancel}>
+      <div className="detail-actions">
+        <DiscardDraft disabled={!touched} discard={discard} />
+        <Button type="button" variant="ghost" size="sm" className="ml-auto px-2" onClick={cancel}>
           Закрыть
         </Button>
-        <Button type="submit" size="sm" disabled={!draft.title.trim()}>
+        <Button type="submit" size="sm" className="px-2.5" disabled={!draft.title.trim()}>
           Создать задачу
         </Button>
       </div>
