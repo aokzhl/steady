@@ -1,16 +1,19 @@
-import { useId, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Clock3, Copy, X } from 'lucide-react'
 import { localDay } from '@steady/task-sync/task-list'
 import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import {
-  dayProblem,
-  enteredDay,
+  chooseDay,
+  chooseTime,
+  openSchedule,
+  readDay,
+  sameSchedule,
   schedulePresets,
   timePresets,
+  typeDay,
   typedDay,
-  withDay,
-  withTime,
+  withRevision,
+  type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
 import type { TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -33,8 +36,6 @@ function dateOf(day: string) {
   return new Date(year!, month! - 1, date)
 }
 
-const timeText = (minutes: number | null) => (minutes === null ? '' : formatPlannedTime(minutes))
-
 /**
  * The draft of «Расписание». It lives as long as «Расписание» is open: only «Готово» applies it, and
  * a schedule that arrives from another device meanwhile does not change it.
@@ -48,60 +49,33 @@ export function ScheduleForm({
   onSave,
   onClose,
 }: ScheduleFormProps) {
-  const [opened] = useState({ schedule, revision })
-  const form = useForm({
-    defaultValues: {
-      day: schedule.day,
-      typed: typedDay(schedule.day),
-      time: timeText(schedule.plannedTime),
-    },
-  })
-  const { register, handleSubmit, setValue, getValues, setError, clearErrors, formState } = form
-  const { day, time } = useWatch({ control: form.control, compute: (values) => values })
-  const problem = formState.errors.typed?.message
-  const [month, setMonth] = useState(() => dateOf(schedule.day ?? today))
+  const [opened, setOpened] = useState({ schedule, revision })
+  const known = withRevision(opened, schedule, revision)
+  if (known !== opened) setOpened(known)
+  const [draft, setDraft] = useState(() => openSchedule(schedule, today))
+  const { typed, problem } = draft
+  const { day, plannedTime } = draft.schedule
   const [timing, setTiming] = useState(false)
+  const timeField = useRef<HTMLInputElement>(null)
   const id = useId()
 
-  const chosen = (): TaskSchedule => ({
-    day: getValues('day'),
-    plannedTime: parsePlannedTime(getValues('time')),
-  })
-  function chooseDay(next: string | null) {
-    setValue('day', next)
-    setValue('typed', typedDay(next))
-    clearErrors('typed')
-    if (withDay(chosen(), next).plannedTime === null) setValue('time', '')
-    if (next !== null) setMonth(dateOf(next))
+  /** Takes `next`; a half typed time, which only its field has, goes away with a time taken away. */
+  function take(next: ScheduleDraft) {
+    if (next.schedule.plannedTime === null && timeField.current) timeField.current.value = ''
+    setDraft(next)
   }
-  /** Follows a chosen time: without a date it takes one. */
-  function chooseTime(minutes: number | null) {
-    const next = withTime(chosen(), minutes, today)
-    // A typed day that is not read yet stays as it is.
-    if (next.day !== getValues('day') && takeTyped() && getValues('day') === null)
-      chooseDay(next.day)
-    // A time being typed is empty until it is whole.
-    if (minutes !== chosen().plannedTime) setValue('time', timeText(minutes))
-  }
-  /** Reads the typed day into the draft; false for one that is not a day, which it tells. */
-  function takeTyped() {
-    const typed = getValues('typed')
-    if (typed === typedDay(getValues('day'))) return true
-    const entered = enteredDay(typed, today)
-    if (entered === null) {
-      setError('typed', { message: dayProblem })
-      return false
-    }
-    chooseDay(entered)
-    return true
+  /** The schedule with the typed day; null if that is not a day, which the draft tells. */
+  function read() {
+    const next = readDay(draft, today)
+    setDraft(next)
+    return next.problem === null ? next.schedule : null
   }
   async function apply() {
-    if (!takeTyped()) return
-    const next = chosen()
-    const { day, plannedTime } = opened.schedule
+    const chosen = read()
+    if (!chosen) return
     // Nothing to apply, also over what another device changed meanwhile.
-    if (next.day === day && next.plannedTime === plannedTime) return onClose()
-    if (await onSave(next, opened.revision)) onClose()
+    if (sameSchedule(chosen, opened.schedule)) return onClose()
+    if (await onSave(chosen, opened.revision)) onClose()
   }
 
   return (
@@ -109,9 +83,10 @@ export function ScheduleForm({
       className="schedule-form"
       data-options={timing || undefined}
       onSubmit={(event: FormEvent) => {
+        event.preventDefault()
         // «Расписание» opens over «Новая задача»: React would submit that form with this one.
         event.stopPropagation()
-        void handleSubmit(apply)(event)
+        void apply()
       }}
     >
       <div className="schedule-scroll">
@@ -127,7 +102,7 @@ export function ScheduleForm({
               // It keeps the focus after it took the date away.
               aria-disabled={day === null || undefined}
               className="aria-disabled:opacity-50"
-              onClick={() => chooseDay(null)}
+              onClick={() => take(chooseDay(draft, null))}
             >
               <X />
             </Button>
@@ -140,7 +115,7 @@ export function ScheduleForm({
                 variant={preset.day === day ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-pressed={preset.day === day}
-                onClick={() => chooseDay(preset.day)}
+                onClick={() => take(chooseDay(draft, preset.day))}
               >
                 {preset.label}
               </Button>
@@ -153,21 +128,20 @@ export function ScheduleForm({
               autoComplete="off"
               aria-invalid={problem ? true : undefined}
               aria-describedby={problem ? id : undefined}
+              value={typed}
+              onChange={(event) => setDraft(typeDay(draft, event.target.value))}
+              onBlur={(event) => {
+                if (event.relatedTarget === null) read()
+              }}
               onKeyDown={(event) => {
                 // Tab leaves with the day read. A click does not wait for it: the grid would move
                 // under the pointer.
-                if (event.key === 'Tab') takeTyped()
+                if (event.key === 'Tab') read()
                 // Enter takes a typed day first; with nothing to read it is «Готово».
-                if (event.key !== 'Enter' || getValues('typed') === typedDay(day)) return
+                if (event.key !== 'Enter' || typed === typedDay(day)) return
                 event.preventDefault()
-                takeTyped()
+                read()
               }}
-              {...register('typed', {
-                onChange: () => clearErrors('typed'),
-                onBlur: (event: FocusEvent) => {
-                  if (event.relatedTarget === null) takeTyped()
-                },
-              })}
             />
             {problem && (
               <p id={id} role="alert">
@@ -178,10 +152,10 @@ export function ScheduleForm({
           <Calendar
             className="schedule-calendar"
             selected={day === null ? undefined : dateOf(day)}
-            onSelect={(date) => chooseDay(localDay(date))}
+            onSelect={(date) => take(chooseDay(draft, localDay(date)))}
             today={dateOf(today)}
-            month={month}
-            onMonthChange={setMonth}
+            month={dateOf(draft.month)}
+            onMonthChange={(month) => setDraft({ ...draft, month: localDay(month) })}
           />
           <div className="schedule-controls">
             <Button
@@ -193,7 +167,9 @@ export function ScheduleForm({
               onClick={() => setTiming(!timing)}
             >
               <Clock3 /> Время
-              <span className="ml-auto text-xs text-muted-foreground">{time || 'Не задано'}</span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+              </span>
               <ChevronDown className="size-3.5 text-muted-foreground" />
             </Button>
           </div>
@@ -206,17 +182,21 @@ export function ScheduleForm({
                 type="time"
                 aria-label="Плановое время"
                 className="min-w-0 flex-1"
-                {...register('time', {
-                  onChange: () => chooseTime(chosen().plannedTime),
-                })}
+                ref={timeField}
+                value={plannedTime === null ? '' : formatPlannedTime(plannedTime)}
+                onChange={(event) => {
+                  // A half typed time is empty until it is whole.
+                  const minutes = parsePlannedTime(event.target.value)
+                  if (minutes !== plannedTime) setDraft(chooseTime(draft, minutes, today))
+                }}
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-disabled={time === '' || undefined}
+                aria-disabled={plannedTime === null || undefined}
                 className="aria-disabled:opacity-50"
-                onClick={() => setValue('time', '')}
+                onClick={() => take(chooseTime(draft, null, today))}
               >
                 Убрать время
               </Button>
@@ -226,12 +206,12 @@ export function ScheduleForm({
                 <Button
                   key={minutes}
                   type="button"
-                  variant={timeText(minutes) === time ? 'default' : 'secondary'}
+                  variant={minutes === plannedTime ? 'default' : 'secondary'}
                   size="xs"
-                  aria-pressed={timeText(minutes) === time}
-                  onClick={() => chooseTime(minutes)}
+                  aria-pressed={minutes === plannedTime}
+                  onClick={() => take(chooseTime(draft, minutes, today))}
                 >
-                  {timeText(minutes)}
+                  {formatPlannedTime(minutes)}
                 </Button>
               ))}
             </div>
@@ -240,7 +220,7 @@ export function ScheduleForm({
       </div>
       {error && <div className="schedule-error">{error}</div>}
       <div className="schedule-footer">
-        <CopyDay day={day} read={() => (takeTyped() ? getValues('day') : null)} />
+        <CopyDay day={day} read={() => read()?.day ?? null} />
         <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={onClose}>
           Отмена
         </Button>

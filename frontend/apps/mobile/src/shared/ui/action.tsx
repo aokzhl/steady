@@ -17,6 +17,8 @@ export type ActionProps = {
   trailingIcon?: ComponentType<LucideProps>
   testID?: string
   disabled?: boolean
+  /** Centres the button in a row with controls of another height. */
+  centered?: boolean
   /** Stretches the button across its row instead of hugging its label. */
   wide?: boolean
   /** The pressable view, for a menu that opens beside the button. */
@@ -36,6 +38,7 @@ export function Action({
   trailingIcon: Trailing,
   testID,
   disabled = false,
+  centered = false,
   wide = false,
   ref,
 }: ActionProps) {
@@ -59,7 +62,7 @@ export function Action({
       hitSlop={touchSlop}
       style={({ pressed }) => ({
         minHeight: controlHeight,
-        alignSelf: wide ? 'stretch' : 'flex-start',
+        alignSelf: wide ? 'stretch' : centered ? 'center' : 'flex-start',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',

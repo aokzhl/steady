@@ -121,7 +121,7 @@ export async function checkTaskPlanning({ openToday, changeTask, send }) {
   await expect(details(page).getByText('Конфликт: на сервере другое расписание')).toBeVisible({
     timeout: 30_000,
   })
-  await expect(chip(page)).toHaveAccessibleName('Расписание: 24 дек.')
+  await expect(chip(page)).toHaveAccessibleName('Расписание: 24 дек. 2030')
   expect(planned(task)).toBe(`${today} 600`)
 
   // Nor is a note that comes while the user types: the typed one stays here with the conflict.
@@ -146,7 +146,7 @@ export async function checkTaskPlanning({ openToday, changeTask, send }) {
   await openList(page, 'Все задачи')
   await row(page, title).click()
   await expect(note(page)).toHaveText('С Mac и дальше')
-  await expect(chip(page)).toHaveAccessibleName('Расписание: 24 дек.')
+  await expect(chip(page)).toHaveAccessibleName('Расписание: 24 дек. 2030')
   await expect(details(page).getByText(/^Конфликт: /)).toHaveCount(2)
   await openList(page, 'Сегодня')
   return page

@@ -10,13 +10,18 @@ tags:
     timeout: 15000
 - tapOn:
     id: new-task
+- waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn:
     id: create-task
-- tapOn: Отменить
+    # The notice stays for 5.5 s.
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
 - assertVisible: Задач пока нет
 - tapOn:
     id: new-task
+- waitForAnimationToEnd
 - inputText: Купить билеты
 - tapOn:
     id: create-task

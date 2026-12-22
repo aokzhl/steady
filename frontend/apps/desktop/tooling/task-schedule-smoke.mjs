@@ -35,7 +35,9 @@ function dayIn(count) {
   return {
     iso: `${date.getFullYear()}-${m}-${d}`,
     typed: `${d}.${m}.${date.getFullYear()}`,
-    label: date.toLocaleDateString('ru', { day: 'numeric', month: 'short' }),
+    label:
+      date.toLocaleDateString('ru', { day: 'numeric', month: 'short' }) +
+      (date.getFullYear() === now.getFullYear() ? '' : ' ' + date.getFullYear()),
   }
 }
 
@@ -260,6 +262,19 @@ try {
   await done().click()
   await chipReads('Сегодня · 09:00')
   await expect(row('Купить хлеб')).toHaveAccessibleDescription('Сегодня, 09:00')
+
+  // A time chosen beside a text that was not a day still gets one once the text is erased.
+  await chip().click()
+  await inSchedule('Убрать дату').click()
+  await typedDay().fill('abc')
+  await timeRow().click()
+  await inSchedule('09:00').click()
+  await expect(problem()).toBeVisible()
+  await expect(typedDay()).toHaveValue('abc')
+  await typedDay().fill('')
+  await done().click()
+  await expect(schedule()).toBeHidden()
+  await chipReads('Сегодня · 09:00')
 
   // The options of the time are beside the grid in a wide window and under it in a narrow one,
   // where «Расписание» is a dialog in the middle.

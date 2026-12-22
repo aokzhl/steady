@@ -24,7 +24,7 @@ import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
 import { useTaskNote } from '../model/task-note'
-import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
+import { titleTaskDeleted, titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { NoteBar, NoteField, useNoteEditor } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
@@ -75,10 +75,23 @@ const titleFont = {
   letterSpacing: -0.8,
 } as const
 
-/** The title of a deleted task, which cannot be changed. */
-function DeletedTitle({ children }: { children: string }) {
+/**
+ * The title of a deleted task, which cannot be changed. What the user typed over it before another
+ * device deleted the task is told apart under it.
+ */
+function DeletedTitle({ title, typed }: { title: string; typed: string | null }) {
   const colors = useColors()
-  return <Text style={[titleFont, { color: colors.foreground, opacity: 0.5 }]}>{children}</Text>
+  return (
+    <View style={{ gap: spacing['space-2'] }}>
+      <Text style={[titleFont, { color: colors.foreground, opacity: 0.5 }]}>{title}</Text>
+      {typed !== null && (
+        <>
+          <Alert>{titleTaskDeleted}</Alert>
+          <Text style={{ color: colors.foreground }}>{'Не сохранено: ' + typed}</Text>
+        </>
+      )}
+    </View>
+  )
 }
 
 /** The space between the title and the outline that shows its focus. */
@@ -195,7 +208,7 @@ function OpenDetails({
   const deleted = isDeleted(task)
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
-  const edit = useTitleEdit(task.title, details?.revisions.title, rename)
+  const edit = useTitleEdit(task.title, details?.revisions.title, deleted, rename)
   const note = useTaskNote(space.owner, task.taskId, details)
   const editor = useNoteEditor(note)
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
@@ -243,6 +256,44 @@ function OpenDetails({
     )
   }
 
+  /** Brings the task back with what was typed before it was deleted; true once it is restored. */
+  async function bringBack() {
+    setKept(true)
+    try {
+      await restore.mutateAsync(task.taskId)
+    } catch {
+      // The sheet tells about it.
+      return false
+    }
+    await edit.save()
+    await note.save()
+    return true
+  }
+
+  /** Leaving what was typed for a task another device deleted. */
+  function askAboutDeleted(title: string, discard: () => void) {
+    SystemDialog.alert(
+      title,
+      titleTaskDeleted,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Не сохранять',
+          style: 'destructive',
+          onPress() {
+            discard()
+            void close()
+          },
+        },
+        {
+          text: 'Восстановить',
+          onPress: () => void bringBack().then((back) => (back ? close() : undefined)),
+        },
+      ],
+      { cancelable: true },
+    )
+  }
+
   /**
    * Closes the details once the typed title and note are kept or given up. They stay open for what
    * the user typed while these were being written.
@@ -250,6 +301,7 @@ function OpenDetails({
   async function close() {
     await leave()
     const problem = await edit.save()
+    if (problem === titleTaskDeleted) return askAboutDeleted('Название не сохранено', edit.discard)
     if (problem !== null)
       return askToGiveUp(
         'Название не сохранено',
@@ -258,13 +310,16 @@ function OpenDetails({
         // The same invalid title would fail again: the user corrects it first.
         problem === titleWriteFailed ? null : () => field.current?.focus(),
       )
-    if (!(await note.save()))
+    if (!(await note.save())) {
+      if (deleted) return askAboutDeleted('Заметка не сохранена', note.discard)
+      const wrong = note.problemNow()
       return askToGiveUp(
         'Заметка не сохранена',
-        note.problemNow() ?? 'Не удалось сохранить заметку. Повторите попытку.',
+        wrong ?? 'Не удалось сохранить заметку. Повторите попытку.',
         note.discard,
-        note.problemNow() === null ? null : () => editor.begin(),
+        wrong === null ? null : () => editor.begin(),
       )
+    }
     if (!edit.isUnsavedNow() && note.isSavedNow()) onClose()
   }
 
@@ -309,11 +364,7 @@ function OpenDetails({
             icon={RotateCcw}
             testID="restore-details"
             disabled={restore.isPending}
-            onPress={() => {
-              setKept(true)
-              // A note typed before another device deleted the task is kept with it.
-              restore.mutate(task.taskId, { onSuccess: () => void note.save() })
-            }}
+            onPress={() => void bringBack()}
           />
         ) : (
           <>
@@ -321,6 +372,8 @@ function OpenDetails({
             <Action
               label={task.completed ? 'Выполнено' : 'Выполнить'}
               variant="text"
+              centered
+              testID="complete-task"
               icon={Check}
               // Until the user can choose between the local and Focus's mark, it stays.
               disabled={awaitsChoice(deliveries?.completed ?? task.delivery)}
@@ -345,9 +398,13 @@ function OpenDetails({
       }
     >
       {deleted ? (
-        <DeletedTitle>{edit.text}</DeletedTitle>
+        <DeletedTitle
+          title={edit.unsaved ? task.title : edit.text}
+          typed={edit.unsaved ? edit.text : null}
+        />
       ) : (
-        <TitleField ref={field} edit={edit} disabled={refused} />
+        // What is typed while the task goes away would be lost.
+        <TitleField ref={field} edit={edit} disabled={refused || remove.isPending} />
       )}
       {!deleted && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
@@ -371,12 +428,8 @@ function OpenDetails({
           editor={editor}
           text={note.note}
           status={note.told && !(deleted && note.status === 'saved') ? note.status : null}
-          problem={
-            deleted && note.status === 'failed'
-              ? 'Задача удалена на другом устройстве.'
-              : note.problem
-          }
-          readOnly={deleted || refused}
+          problem={deleted && note.status === 'failed' ? titleTaskDeleted : note.problem}
+          readOnly={deleted || refused || remove.isPending}
           onRetry={deleted || note.problem !== null ? null : () => void note.save()}
         />
       )}

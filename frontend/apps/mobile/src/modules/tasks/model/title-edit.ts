@@ -13,15 +13,19 @@ type Edit = {
 }
 
 export const titleWriteFailed = 'Не удалось сохранить название. Повторите попытку.'
+/** Another try does not help until the task is restored. */
+export const titleTaskDeleted = 'Задача удалена на другом устройстве.'
 
 /**
- * The title of a task being edited over its live `title` of the revision `revision`. `save` keeps
+ * The title of a task being edited over its live `title` of the revision `revision`; a `deleted`
+ * task takes none. `save` keeps
  * the typed text and tells why it could not, null if nothing is left to keep; the text stays until
  * it is kept or discarded. The app leaving the foreground saves too: the system may unload it there.
  */
 export function useTitleEdit(
   title: string,
   revision: number | undefined,
+  deleted: boolean,
   rename: (title: string, basedOn: number | undefined) => Promise<boolean>,
 ) {
   const [edit, setEdit] = useState<Edit | null>(null)
@@ -29,6 +33,11 @@ export function useTitleEdit(
   const latest = useRef<Edit | null>(null)
   /** «Готово» also leaves the field, so the same text is saved twice at once. */
   const writing = useRef<{ title: string; done: Promise<boolean> } | null>(null)
+  /** Whether the task is deleted by the time a write ends. */
+  const deletedNow = useRef(deleted)
+  useEffect(() => {
+    deletedNow.current = deleted
+  }, [deleted])
   if (edit && edit.replaced !== null && edit.replaced !== title) setEdit(null)
 
   function show(next: Edit | null) {
@@ -59,8 +68,14 @@ export function useTitleEdit(
     if (writing.current?.title !== next)
       writing.current = { title: next, done: rename(next, basedOn) }
     const write = writing.current
-    const problem = (await write.done) ? null : titleWriteFailed
+    const written = await write.done
     if (writing.current === write) writing.current = null
+    if (!written && deletedNow.current) {
+      // No problem of the text: once the task is restored it can be kept.
+      settle({ text, problem: null, basedOn, replaced: null })
+      return titleTaskDeleted
+    }
+    const problem = written ? null : titleWriteFailed
     settle({ text: problem ? text : next, problem, basedOn, replaced: problem ? null : title })
     return problem
   }

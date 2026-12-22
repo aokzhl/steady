@@ -68,7 +68,10 @@ export function Sheet({
   footer?: ReactNode
   /** A row that stands on the keyboard in place of the footer while something is typed. */
   keyboardBar?: ReactNode
-  /** The notice of the screen, which the sheet shows over its actions while it is open. */
+  /**
+   * The notice of the screen, which the sheet shows above its actions while it is open: over the
+   * content of a page, and under the content of a `fit` one, which has no room to cover.
+   */
   notice?: ReturnType<typeof useNotice>
   testID?: string
   /** The sheet is on screen. */
@@ -169,13 +172,20 @@ export function Sheet({
             {notice && (
               <View
                 pointerEvents="box-none"
-                style={{
-                  position: 'absolute',
-                  left: spacing['space-4'],
-                  right: spacing['space-4'],
-                  bottom: spacing['space-3'],
-                  alignItems: 'flex-start',
-                }}
+                style={[
+                  { alignItems: 'flex-start' },
+                  fill
+                    ? {
+                        position: 'absolute',
+                        left: spacing['space-4'],
+                        right: spacing['space-4'],
+                        bottom: spacing['space-3'],
+                      }
+                    : notice.text !== null && {
+                        paddingHorizontal: spacing['space-4'],
+                        paddingBottom: spacing['space-3'],
+                      },
+                ]}
               >
                 <NoticeBar notice={notice} sheet />
               </View>

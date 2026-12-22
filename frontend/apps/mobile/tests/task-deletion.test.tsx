@@ -47,6 +47,8 @@ afterEach(() => {
 const stored = () => device.files.get('guest')!
 const detailsAreOpen = () => screen.queryByRole('header', { name: 'Детали задачи' }) !== null
 const deletedList = () => within(screen.getByLabelText('Удалённые задачи'))
+/** The sheet of the details. */
+const details = () => within(screen.getByTestId('task-details'))
 const deletedNotice = 'Задача перемещена в «Удалённые»'
 
 /** Deletes a task of the open list from its details. */
@@ -153,9 +155,8 @@ test('the details of a deleted task are read only, and «Восстановит�
   ])
   await showList('Удалённые')
   await press('Отчёт, Сегодня')
-  const details = within(screen.getByTestId('task-details'))
-  expect(details.getByText('Отчёт')).toBeVisible()
-  expect(details.queryByLabelText('Название задачи')).toBeNull()
+  expect(details().getByText('Отчёт')).toBeVisible()
+  expect(details().queryByLabelText('Название задачи')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Сегодня' })).toBeNull()
   expect(screen.queryByRole('button', { name: /^Приоритет/ })).toBeNull()
   for (const name of ['Выполнено', 'Выполнить', 'Удалить задачу'])
@@ -193,17 +194,109 @@ test('a row that could not be restored stays and tells so', async () => {
   expect(screen.queryByText(failed)).toBeNull()
 })
 
-test('a title typed while another device deletes the task is not lost', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+/** The guest types over the title of «Отчёт», and another device deletes the task meanwhile. */
+async function typeOverDeleted(typed: string) {
   await openLists([{ title: 'Отчёт', scheduledOn: today }])
   await press('Отчёт, Сегодня')
-  await act(() => fireEvent.changeText(screen.getByLabelText('Название задачи'), 'Отчёт за год'))
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название задачи'), typed))
   device.files.set('guest', [{ ...stored()[0]!, deletedAt: '2026-12-22' }])
   await act(() => device.spaces.at(-1)!.publish())
-  await press('Назад')
-  expect(alert.mock.lastCall![0]).toBe('Название не сохранено')
+}
+
+test('a title typed while another device deletes the task is told apart from the saved one', async () => {
+  await typeOverDeleted('Отчёт за год')
+  expect(details().getByText('Отчёт')).toBeVisible()
+  expect(details().getByText('Задача удалена на другом устройстве.')).toBeVisible()
+  expect(details().getByText('Не сохранено: Отчёт за год')).toBeVisible()
+  // «Восстановить» of the sheet keeps the typed title too.
   await press('Восстановить')
-  await press('Назад')
+  expect(stored()[0]).toMatchObject({ title: 'Отчёт за год', deletedAt: null })
+  expect(screen.getByLabelText('Название задачи')).toHaveDisplayValue('Отчёт за год')
+  expect(screen.queryByText('Задача удалена на другом устройстве.')).toBeNull()
+})
+
+test('leaving a title typed for a deleted task offers to restore the task with it', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  const answer = (name: string) =>
+    act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress?.())
+  await typeOverDeleted('Отчёт за год')
+  await systemBack('Детали задачи')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Название не сохранено',
+    'Задача удалена на другом устройстве.',
+  ])
+  // Android shows three buttons at most.
+  expect(alert.mock.lastCall![2]!.map(({ text }) => text)).toEqual([
+    'Отмена',
+    'Не сохранять',
+    'Восстановить',
+  ])
+  await answer('Отмена')
+  expect(detailsAreOpen()).toBe(true)
+
+  // A failure is told in the sheet, which keeps the text.
+  device.failWrites = true
+  await answer('Восстановить')
+  expect(
+    await screen.findByText('Не удалось восстановить задачу. Повторите попытку.'),
+  ).toBeVisible()
+  expect(details().getByText('Не сохранено: Отчёт за год')).toBeVisible()
+  device.failWrites = false
+  await answer('Восстановить')
   expect(detailsAreOpen()).toBe(false)
   expect(stored()[0]).toMatchObject({ title: 'Отчёт за год', deletedAt: null })
+  expect(alert).toHaveBeenCalledTimes(1)
+})
+
+test('leaving a title typed for a deleted task can give it up', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  await typeOverDeleted('Отчёт за год')
+  await press('Назад')
+  await act(async () =>
+    alert.mock.lastCall![2]!.find(({ text }) => text === 'Не сохранять')!.onPress!(),
+  )
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]).toMatchObject({ title: 'Отчёт', deletedAt: '2026-12-22' })
+})
+
+test('the title cannot be typed over while the deletion is being written', async () => {
+  await openLists([{ title: 'Отчёт', scheduledOn: today }])
+  await press('Отчёт, Сегодня')
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await press('Удалить задачу')
+  await act(() => jest.advanceTimersByTime(10))
+  expect(screen.getByLabelText('Название задачи')).toBeDisabled()
+  await act(async () => write())
+  expect(detailsAreOpen()).toBe(false)
+})
+
+test('a second quick tap on «Восстановить» leaves the task that moved under the finger', async () => {
+  await openLists([
+    { title: 'Первая', deletedAt: '2026-12-20' },
+    { title: 'Вторая', deletedAt: '2026-12-21' },
+  ])
+  await showList('Удалённые')
+  await press('Восстановить: Вторая')
+  await press('Восстановить: Первая')
+  expect(deletedList().getByText('Первая')).toBeVisible()
+  await act(() => jest.advanceTimersByTime(500))
+  await press('Восстановить: Первая')
+  expect(screen.getByText('Удалённых задач нет')).toBeVisible()
+})
+
+test('the notice takes its own place in the low sheet of a deleted task', async () => {
+  await openLists([{ title: 'Отчёт', scheduledOn: today }])
+  await deleteTask('Отчёт, Сегодня')
+  await showList('Удалённые')
+  await press('Отчёт, Сегодня')
+  expect(details().getByText(deletedNotice)).toBeVisible()
+  expect(screen.getByTestId('notice').parent).not.toHaveStyle({ position: 'absolute' })
+})
+
+test('the actions of the details stand in one line with the bin', async () => {
+  await openLists([{ title: 'Отчёт', scheduledOn: today }])
+  await press('Отчёт, Сегодня')
+  for (const id of ['details-focus', 'complete-task'])
+    expect(screen.getByTestId(id)).toHaveStyle({ alignSelf: 'center' })
 })

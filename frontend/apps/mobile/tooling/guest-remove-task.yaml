@@ -1,7 +1,12 @@
 appId: app.steady.mobile
+tags:
+  - themes
 # «Отменить» leaves nothing of a task just added. A deleted task moves to «Удалённые» and comes back
 # with «Отменить», from its row and from its details; both states outlive a restart. The screenshots
 # are for comparing with the mockups.
+#
+# The notice stays for 5.5 s. So the tap that brings a notice to undo waits only half a second for
+# the screen to settle, «Отменить» comes right after it, and the screenshots show other notices.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
@@ -13,6 +18,7 @@ appId: app.steady.mobile
 - assertVisible: Удалённых задач нет
 - assertNotVisible:
     id: new-task
+- waitForAnimationToEnd
 - takeScreenshot: trash-empty
 - tapOn:
     id: open-lists
@@ -26,11 +32,11 @@ appId: app.steady.mobile
 - inputText: Купить хлеб
 - tapOn:
     id: create-task
-- assertVisible: Задача создана
+    waitToSettleTimeoutMs: 500
 - takeScreenshot: create-undo
 - extendedWaitUntil:
     notVisible: Задача создана
-    timeout: 8000
+    timeout: 15000
 - assertVisible: Купить хлеб, Сегодня
 - tapOn:
     id: new-task
@@ -38,8 +44,9 @@ appId: app.steady.mobile
 - inputText: Позвонить в банк
 - tapOn:
     id: create-task
-- tapOn: Отменить
-- assertNotVisible: Задача создана
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
 - assertNotVisible: Позвонить в банк.*
 - assertVisible: Купить хлеб, Сегодня
 
@@ -49,21 +56,41 @@ appId: app.steady.mobile
 - waitForAnimationToEnd
 - inputText: Забрать посылку
 - tapOn: Подробнее
-- tapOn: Создать задачу
-- assertVisible: Детали задачи
-- takeScreenshot: create-undo-details
-- tapOn: Отменить
+- tapOn:
+    id: create-from-draft
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
 - assertNotVisible: Детали задачи
 - assertNotVisible: Забрать посылку.*
 
-# Deleted, the task is only in «Удалённые»; «Отменить» brings it back.
+# A deleted task leaves its list, and its notice takes the place of the one before.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Сдать книги
+- tapOn: Подробнее
+- tapOn:
+    id: create-from-draft
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: create-undo-details
+- tapOn:
+    id: delete-task
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: delete-notice
+- assertNotVisible: Детали задачи
+- assertNotVisible: Сдать книги.*
+
+# «Отменить» brings the deleted task back.
 - tapOn:
     id: task-title
+- waitForAnimationToEnd
 - takeScreenshot: task-details
-- tapOn: Удалить задачу
-- assertVisible: Задача перемещена в «Удалённые»
-- takeScreenshot: delete-notice
-- tapOn: Отменить
+- tapOn:
+    id: delete-task
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
 - assertVisible: Купить хлеб, Сегодня
 - tapOn:
     id: task-title
@@ -82,14 +109,18 @@ appId: app.steady.mobile
     id: list-deleted
 - assertNotVisible: .*открытых.*
 - takeScreenshot: drawer
+# The last deleted comes first.
 - tapOn:
     id: list-deleted
 - assertVisible: Купить хлеб, Сегодня
+- assertVisible: Сдать книги, Сегодня
 - assertNotVisible:
     id: task-checkbox
+- waitForAnimationToEnd
 - takeScreenshot: trash-list
 - tapOn:
     id: task-title
+    index: 0
 - assertVisible: Детали задачи
 - waitForAnimationToEnd
 - takeScreenshot: trash-details
@@ -102,6 +133,7 @@ appId: app.steady.mobile
       - assertVisible: Купить хлеб, Сегодня
       - tapOn:
           id: task-title
+          index: 0
 
 # Restored from its details, the task stays open; from its row, it leaves the list.
 - tapOn:
@@ -110,16 +142,27 @@ appId: app.steady.mobile
     id: delete-task
 - tapOn:
     id: delete-task
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: task-title
+    index: 0
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: trash-details-notice
+- assertVisible: Детали задачи
+- tapOn: Назад
 - tapOn: 'Восстановить: Купить хлеб'
-- assertVisible: Удалённых задач нет
+- assertNotVisible: Купить хлеб.*
+- assertVisible: Сдать книги, Сегодня
 
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: Удалённых задач нет
+    visible: Сдать книги, Сегодня
     timeout: 30000
+- assertNotVisible: Купить хлеб.*
 - tapOn:
     id: open-lists
 - tapOn:
     id: list-today
 - assertVisible: Купить хлеб, Сегодня
+- assertNotVisible: Сдать книги.*

@@ -357,6 +357,22 @@ test('a note typed while another device deletes the task comes back with the tas
   expect(stored()[0]).toMatchObject({ deletedAt: null, note: 'Собрать цифры' })
 })
 
+test('closing a deleted task offers to restore it with the note that was typed', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  device.files.set('guest', [{ ...stored()[0]!, deletedAt: '2026-12-22' }])
+  await act(async () => device.spaces.at(-1)!.publish())
+  await press('Назад')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Заметка не сохранена',
+    'Задача удалена на другом устройстве.',
+  ])
+  await answer('Восстановить')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]).toMatchObject({ deletedAt: null, note: 'Собрать цифры' })
+})
+
 test('a note that waits for its deleted task is saved once the row restores the task', async () => {
   await openTask()
   await tap('Добавить заметку')
