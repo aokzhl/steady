@@ -252,6 +252,8 @@ try {
   await app.close()
   app = await openPackagedApp(scratch, env)
   window = app.window
+  // The restarted window opens at the screen's size again, narrower than 1080 px on CI runners.
+  await window.setViewportSize({ width: 1280, height: 820 })
   const restarted = window.getByRole('button', { name: task, exact: true })
   await expect(window.getByRole('checkbox', { name: 'Выполнено: ' + task })).toBeChecked()
   await expect(window.getByRole('checkbox', { name: 'Выполнено: ' + other })).not.toBeChecked()
