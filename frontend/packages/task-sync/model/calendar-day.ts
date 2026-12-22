@@ -8,6 +8,24 @@ export function localDay(moment: Date): string {
   return `${moment.getFullYear()}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}`
 }
 
+/**
+ * The day (`YYYY-MM-DD`) and the 24-hour time (`HH:MM`) of an ISO 8601 moment in the device's
+ * local time zone; null for a malformed one. It asks the locale functions, as the Swedish locale
+ * writes both that way: Hermes keeps the time zone it started with for the fields of a Date.
+ */
+export function deviceDayAndTime(moment: string): { day: string; time: string } | null {
+  // Focus writes microseconds, which not every engine parses.
+  const at = new Date(moment.replace(/(\.\d{3})\d+/, '$1'))
+  if (Number.isNaN(at.getTime())) return null
+  const [day] = /\d{4}-\d{2}-\d{2}/.exec(at.toLocaleDateString('sv-SE')) ?? []
+  const [, hours, minutes] =
+    /(\d{1,2})\D(\d{2})/.exec(
+      at.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    ) ?? []
+  if (!day || !hours || !minutes) return null
+  return { day, time: hours.padStart(2, '0') + ':' + minutes }
+}
+
 /** The calendar day `count` days after `day` (before it for a negative count). */
 export function addDays(day: string, count: number): string {
   const [year, month, date] = day.split('-').map(Number)
