@@ -60,6 +60,10 @@ export function useDetailsFocus(selectedId: string | null, visit: number) {
     exit() {
       focusInside.current = false
     },
+    /** Closes the details for the list or the new task, which take the focus themselves. */
+    close() {
+      setDetailsOf(null)
+    },
     leave() {
       restoreFocus.current = true
       setDetailsOf(null)

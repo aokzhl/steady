@@ -1,4 +1,5 @@
 import { addDays } from './calendar-day.ts'
+import type { TaskPriority } from './task-priority.ts'
 import type { TaskOccurrence } from './task-schema.ts'
 import { dayLabel, isOverdue } from './task-row.ts'
 
@@ -37,8 +38,9 @@ export function isTaskList(value: unknown): value is TaskList {
  */
 export type TaskGroup = { kind: 'overdue' } | { kind: 'project'; project: string | null }
 
-/** An occurrence of a list with its group; its day, time and moment are always known. */
+/** An occurrence of a list with its group; its fields are always known. */
 export type TaskListItem = TaskOccurrence & {
+  priority: TaskPriority | null
   scheduledOn: string | null
   plannedTime: number | null
   completedAt: string | null
@@ -129,6 +131,7 @@ export function listItems(
     .sort(list === 'completed' ? compareCompleted : compareListed)
     .map(({ createdAt: _createdAt, ...occurrence }) => ({
       ...occurrence,
+      priority: occurrence.priority ?? null,
       scheduledOn: occurrence.scheduledOn ?? null,
       plannedTime: occurrence.plannedTime ?? null,
       completedAt: occurrence.completedAt ?? null,

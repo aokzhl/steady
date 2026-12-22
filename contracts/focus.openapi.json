@@ -519,6 +519,11 @@
       "TasksExpected": {
         "additionalProperties": false,
         "properties": {
+          "priority": {
+            "exclusiveMinimum": 0.0,
+            "title": "Priority",
+            "type": "integer"
+          },
           "title": {
             "exclusiveMinimum": 0.0,
             "title": "Title",
@@ -574,9 +579,28 @@
       "TasksPatchData": {
         "additionalProperties": false,
         "properties": {
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "highest",
+                  "high",
+                  "medium",
+                  "low",
+                  "lowest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
           "title": {
             "maxLength": 500,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Title",
             "type": "string"
           }
@@ -630,9 +654,28 @@
             "title": "Created At",
             "type": "string"
           },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "highest",
+                  "high",
+                  "medium",
+                  "low",
+                  "lowest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
           "title": {
             "maxLength": 500,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Title",
             "type": "string"
           }

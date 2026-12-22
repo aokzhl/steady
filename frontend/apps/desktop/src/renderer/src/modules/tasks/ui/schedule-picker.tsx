@@ -160,7 +160,11 @@ function ScheduleForm({
   const hasTime = useWatch({ control, name: 'time' }) !== ''
   return (
     <form
-      onSubmit={handleSubmit(({ time }) => onSave(time === '' ? null : parsePlannedTime(time)))}
+      onSubmit={(event) => {
+        // «Расписание» opens over «Новая задача»: React would submit that form with this one.
+        event.stopPropagation()
+        void handleSubmit(({ time }) => onSave(time === '' ? null : parsePlannedTime(time)))(event)
+      }}
     >
       <div className="schedule-heading">
         {title}

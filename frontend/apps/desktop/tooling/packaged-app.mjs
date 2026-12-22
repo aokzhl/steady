@@ -69,8 +69,12 @@ export async function openPackagedApp(scratch, env) {
     try {
       await browser?.close()
     } finally {
-      if (electronApp.exitCode === null && electronApp.signalCode === null && electronApp.kill())
+      if (electronApp.exitCode === null && electronApp.signalCode === null && electronApp.kill()) {
+        // An app with unsaved input asks before it quits, as when a check failed over a form.
+        const timer = setTimeout(() => electronApp.kill('SIGKILL'), 5000)
         await once(electronApp, 'close')
+        clearTimeout(timer)
+      }
     }
   }
   try {
@@ -100,7 +104,14 @@ export async function openPackagedApp(scratch, env) {
       if (message.type() === 'error') console.error(message.text())
     })
     window.on('pageerror', (error) => console.error(error))
-    return { window, close }
+    /**
+     * Asks the app to quit as ⌘Q does, without waiting: the app may ask about unsaved input. Once
+     * for each run: the next signal ends the process at once.
+     */
+    const quit = () => electronApp.kill()
+    /** Settles once the app has quit. */
+    const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
+    return { window, close, quit, quitted }
   } catch (error) {
     await close()
     throw error

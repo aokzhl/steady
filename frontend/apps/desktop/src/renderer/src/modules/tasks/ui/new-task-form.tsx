@@ -1,0 +1,201 @@
+import { useEffect, useId, useState } from 'react'
+import { useWatch } from 'react-hook-form'
+import { sameDraft } from '@steady/task-sync/task-draft'
+import { titleProblem } from '@steady/task-sync/task-title'
+import type { TaskOccurrence } from '@/shared/api'
+import { Button } from '@/shared/ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/shared/ui/dialog'
+import { Input } from '@/shared/ui/input'
+import type { useNewTask } from '../model/new-task'
+import { Inspector } from './inspector'
+import { PriorityPicker } from './priority-picker'
+import { SchedulePicker } from './schedule-picker'
+
+type NewTask = ReturnType<typeof useNewTask>
+
+type NewTaskFormProps = {
+  newTask: NewTask
+  /** The current local day, which the planned day reads relative to. */
+  today: string
+  /** Whether it shows below 1080 px, in place of the list. */
+  open: boolean
+  onClose: () => void
+  onCreated: (task: TaskOccurrence) => void
+}
+
+/**
+ * «Новая задача» in place of the details. What the user enters is saved as the draft of the space
+ * by itself; the task appears only by «Создать задачу» or Enter in the title.
+ */
+export function NewTaskForm({ newTask, today, open, onClose, onCreated }: NewTaskFormProps) {
+  return (
+    <Inspector label="Новая задача" caption="Новая задача" open={open} onLeave={onClose} closable>
+      {newTask.unreadable && (
+        <div className="empty-state read-error">
+          <h2 role="alert">Не удалось открыть черновик</h2>
+          <Button type="button" variant="secondary" size="sm" onClick={newTask.open}>
+            Повторить
+          </Button>
+        </div>
+      )}
+      {newTask.ready && (
+        <DraftFields newTask={newTask} today={today} onClose={onClose} onCreated={onCreated} />
+      )}
+    </Inspector>
+  )
+}
+
+function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormProps, 'open'>) {
+  const { form, blank, changed, create, failed, focusRequest } = newTask
+  const { control, formState, handleSubmit, register, setFocus, setValue } = form
+  const id = useId()
+  const [scheduling, setScheduling] = useState(false)
+  const draft = useWatch({ control, compute: (values) => values })
+  const problem = formState.errors.title
+  useEffect(() => setFocus('title'), [focusRequest, setFocus])
+  return (
+    <form
+      noValidate
+      className="task-form"
+      onSubmit={handleSubmit(() => {
+        // Enter again while the task is being created must not create it twice.
+        if (create.isPending) return
+        create.mutate(undefined, { onSuccess: onCreated })
+      })}
+    >
+      <div className="task-details">
+        <div className="setting-label">
+          <label htmlFor={id}>Название</label>
+          <Input
+            id={id}
+            placeholder="Что нужно сделать?"
+            autoComplete="off"
+            readOnly={create.isPending}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? id + 'problem' : undefined}
+            {...register('title', {
+              validate: (value) => titleProblem(value) ?? true,
+              onChange: changed,
+            })}
+          />
+          {problem && (
+            <p id={id + 'problem'} role="alert" className="text-sm text-destructive">
+              {problem.message}
+            </p>
+          )}
+        </div>
+        <div className="detail-chips">
+          <SchedulePicker
+            day={draft.day}
+            today={today}
+            minutes={draft.plannedTime}
+            open={scheduling}
+            onOpenChange={setScheduling}
+            onSave={async (minutes) => {
+              setValue('plannedTime', minutes)
+              changed()
+              return true
+            }}
+            error={null}
+          />
+          <PriorityPicker
+            value={draft.priority}
+            onChange={(priority) => {
+              setValue('priority', priority)
+              changed()
+            }}
+          />
+        </div>
+        {failed ? (
+          <div className="draft-unsaved">
+            <p role="alert" className="text-sm text-destructive">
+              Не сохранено
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => void newTask.retry()}
+            >
+              Повторить
+            </Button>
+          </div>
+        ) : (
+          create.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              Не удалось создать задачу. Повторите попытку.
+            </p>
+          )
+        )}
+      </div>
+      <div className="detail-actions">
+        <DiscardDraft disabled={sameDraft(draft, blank)} discard={newTask.discard} />
+        <div className="ml-auto flex items-center gap-0.5">
+          <Button type="button" variant="ghost" size="sm" className="px-2" onClick={onClose}>
+            Закрыть
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            className="px-2.5"
+            disabled={draft.title.trim() === ''}
+            aria-disabled={create.isPending || undefined}
+          >
+            Создать задачу
+          </Button>
+        </div>
+      </div>
+    </form>
+  )
+}
+
+/** «Удалить черновик», which asks before it clears the form with its draft. */
+function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-1.5 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+          disabled={disabled}
+        >
+          Удалить черновик
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-sm gap-3 p-5">
+        <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
+        <DialogDescription>
+          Название, расписание и приоритет новой задачи будут удалены.
+        </DialogDescription>
+        <div className="mt-2 flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              Оставить
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setOpen(false)
+              discard()
+            }}
+          >
+            Удалить
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

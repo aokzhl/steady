@@ -29,6 +29,23 @@ export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurren
   window.steady.setTaskCompleted(scope, occurrence, completed)
 export const setTaskPlannedTime: DesktopApi['setTaskPlannedTime'] = (scope, occurrence, minutes) =>
   window.steady.setTaskPlannedTime(scope, occurrence, minutes)
+export const watchTask: DesktopApi['watchTask'] = (scope, occurrence, listener) =>
+  window.steady.watchTask(scope, occurrence, listener)
+export const renameTask: DesktopApi['renameTask'] = (scope, task, title) =>
+  window.steady.renameTask(scope, task, title)
+export const setTaskPriority: DesktopApi['setTaskPriority'] = (scope, task, priority) =>
+  window.steady.setTaskPriority(scope, task, priority)
+export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)
+export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
+  window.steady.saveDraft(scope, draft)
+export const deleteDraft: DesktopApi['deleteDraft'] = (scope) => window.steady.deleteDraft(scope)
+export const createTaskFromDraft: DesktopApi['createTaskFromDraft'] = (scope) =>
+  window.steady.createTaskFromDraft(scope)
+export const setUnsavedInput: DesktopApi['setUnsavedInput'] = (unsaved) =>
+  window.steady.setUnsavedInput(unsaved)
+export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>
+  window.steady.onLeaveRequested(listener)
+export const answerLeave: DesktopApi['answerLeave'] = (leave) => window.steady.answerLeave(leave)
 export const readUnsentTaskChanges: DesktopApi['readUnsentTaskChanges'] = () =>
   window.steady.readUnsentTaskChanges()
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
@@ -39,9 +56,12 @@ export type {
   AccountContext,
   Credentials,
   FirstLoad,
+  TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
+  TaskPriority,
   ViewState,
 } from '../../../../ipc'

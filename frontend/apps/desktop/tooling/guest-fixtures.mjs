@@ -1,0 +1,33 @@
+// What the checks of the guest in the packaged app share.
+import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
+
+// The guest works without sso and Focus; a running local backend stays out of the check.
+export async function unavailableServices() {
+  const server = createServer((_request, response) => response.writeHead(503).end())
+  await new Promise((resolveListen, rejectListen) => {
+    server.once('error', rejectListen)
+    server.listen(0, '127.0.0.1', resolveListen)
+  })
+
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () => server.close(),
+  }
+}
+
+/** Holds the write lock of the SQLite file at `path` while `action` runs, as another process would. */
+export async function whileLocked(path, action) {
+  const blocker = new DatabaseSync(path)
+  try {
+    blocker.exec('BEGIN IMMEDIATE')
+    await action()
+  } finally {
+    blocker.close()
+  }
+}
+
+/** Whether the content of `locator` fits its width, as long titles must. */
+export function fitsWidth(locator) {
+  return locator.evaluate((element) => element.scrollWidth <= element.clientWidth)
+}
