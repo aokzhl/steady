@@ -70,17 +70,20 @@ async function flows() {
     await prepare[platform](device.id)
     recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of knownFlows().filter(({ account }) => !account)) {
-      const output = join(results, 'flows', flow.name)
-      emptyDirectory(output)
-      try {
-        await device.reset({ theme: 'light' })
-        await device.open()
-        await maestro({ device, flow, output })
-        say(`${flow.name} прошёл`)
-      } catch (error) {
-        failed.push(flow.name)
-        say(`${flow.name} УПАЛ`)
-        console.error(error.message)
+      for (const theme of flow.themes ? ['light', 'dark'] : ['light']) {
+        const name = theme === 'dark' ? `${flow.name}-dark` : flow.name
+        const output = join(results, 'flows', name)
+        emptyDirectory(output)
+        try {
+          await device.reset({ theme })
+          await device.open()
+          await maestro({ device, flow, output })
+          say(`${name} прошёл`)
+        } catch (error) {
+          failed.push(name)
+          say(`${name} УПАЛ`)
+          console.error(error.message)
+        }
       }
     }
   } finally {
