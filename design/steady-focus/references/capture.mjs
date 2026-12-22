@@ -35,7 +35,7 @@ execFileSync('npx', ['vite', 'build', '--outDir', build, '--emptyOutDir', '--log
 const macFile = join(build, 'index.html')
 
 const browser = await chromium.launch()
-async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, steps }) {
+async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, platform, steps }) {
   mkdirSync(dirname(out), { recursive: true })
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
   // Sessions of the time tools run on the Playwright clock, so that their times are the same in
@@ -58,6 +58,7 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
   const reload = async () => (await page.reload(), await page.waitForTimeout(800), applyTheme())
   await steps({
     page,
+    platform,
     settle,
     reload,
     click: async (name) => (await button(name).click(), settle()),
@@ -1057,6 +1058,134 @@ Object.assign(phoneShots, {
   'calendar-undated': Object.assign((actions) => nav(actions, 'Календарь'), { height: { ios: 1320, android: 1340 } }),
 })
 
+// #142 on the phones (#220, #223–#228). Every shot with a session runs on the Playwright clock.
+const chip = async ({ page, settle }) => {
+  await page.getByRole('button', { name: /^Панель фокуса/ }).click()
+  await settle()
+}
+Object.assign(phoneShots, {
+  // #220
+  'tools-menu': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Инструменты времени: ' + task)
+  },
+  // The stopwatch of «лендинг» runs: a capsule in the header of the iPhone (M3), the chip of Android
+  // with its panel.
+  'session-island': timed(
+    async (actions) => {
+      await phoneTool(actions, 'Секундомер')
+      await actions.tick(3000)
+    },
+    { only: 'ios' },
+  ),
+  'session-chip': timed(
+    async (actions) => {
+      await phoneTool(actions, 'Секундомер')
+      await actions.tick(3000)
+      await chip(actions)
+    },
+    { only: 'android' },
+  ),
+  // «Собрать выводы из интервью» has a stopwatch result that waits to be sent (#230).
+  'details-focus-history': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click(/^Собрать выводы из интервью/)
+    await sheetTo(actions.page, 'История фокуса')
+  },
+  // The ▶ menu of another task while the stopwatch of «лендинг» runs.
+  'focus-busy': timed(async (actions) => {
+    await phoneTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await nav(actions, 'Задачи')
+    await actions.click('Инструменты времени: Собрать выводы из интервью')
+  }),
+  // #223
+  'focus-page-stopwatch-idle': async (actions) => {
+    await nav(actions, 'Фокус')
+    await actions.page.getByRole('tab', { name: 'Секундомер' }).click()
+    await actions.settle()
+  },
+  // Two full pomodoros of the cycle, so that «Сбросить цикл: 2 из 4» is active (#224).
+  'focus-page-idle': async (actions) => {
+    await seed(actions.page, actions.reload, { 'focus-cycle': 2 })
+    await nav(actions, 'Фокус')
+  },
+  // «Итог дня» and «Последние записи» under the card; taller, so that both fit.
+  'focus-day': Object.assign((actions) => nav(actions, 'Фокус'), { height: { ios: 1240, android: 1250 } }),
+  // #224: ▶ → «Помодоро» opens the full-screen «Фокус» of the task.
+  'focus-fullscreen': timed(async (actions) => {
+    await phoneTool(actions, 'Помодоро')
+    await actions.tick(1500)
+  }),
+  'focus-page-pomodoro-running': timed((actions) => phonePomodoro(actions)),
+  'focus-page-break': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Отдых')
+    await actions.tick(2000)
+  }),
+  // The work interval ends naturally and the session waits for «Начать отдых».
+  'focus-page-waiting': timed(async (actions) => {
+    await actions.freeze()
+    await nav(actions, 'Фокус')
+    await actions.click('Начать')
+    await actions.page.clock.fastForward('25:01')
+    await actions.settle()
+  }),
+  'session-chip-open': timed(
+    async (actions) => {
+      await phonePomodoro(actions)
+      await chip(actions)
+    },
+    { only: 'android' },
+  ),
+  // #225
+  'focus-adjust': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Изменить оставшееся время')
+    await actions.page.getByRole('dialog').waitFor()
+  }),
+  // #226
+  'focus-paused': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Пауза')
+    await actions.tick(2000)
+  }),
+  // The write of the running stopwatch fails; «Фокус» and the indicator show it with «Повторить».
+  'focus-save-error': timed(async (actions) => {
+    await phoneTool(actions, 'Секундомер')
+    await actions.tick(4000)
+    await actions.page.evaluate((prefix) => localStorage.setItem(prefix + 'focus-save-fails', 'true'), storagePrefix)
+    await actions.tick(1500)
+    if (actions.platform === 'android') await chip(actions)
+  }),
+  // #227
+  'pomodoro-settings': async (actions) => {
+    await seed(actions.page, actions.reload, { 'focus-cycle': 2 })
+    await nav(actions, 'Фокус')
+    await actions.click('Параметры')
+  },
+  'pomodoro-settings-single': async (actions) => {
+    await nav(actions, 'Фокус')
+    await actions.click('Параметры')
+    await actions.page.getByLabel('Число интервалов', { exact: true }).fill('1')
+    await actions.settle()
+  },
+  'pomodoro-launch': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Инструменты времени: ' + task)
+    await actions.page.getByRole('menuitem', { name: 'Настроить помодоро…' }).click()
+    await actions.settle()
+  },
+  // #228: «лендинг» keeps its own pomodoro settings, as on the Mac.
+  'details-tools': async (actions) => {
+    await patchTasks(actions.page, actions.reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await landing(actions)
+    await sheetTo(actions.page, 'Инструменты')
+  },
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)
@@ -1068,7 +1197,9 @@ async function fullForm(actions, title) {
 const mvpShots = Object.fromEntries([
   ...Object.entries(macShots).map(([id, steps]) => [`mac-${id}`, { platform: 'mac', id, steps }]),
   ...Object.keys(phones).flatMap((platform) =>
-    Object.entries(phoneShots).map(([id, steps]) => [`${platform}-${id}`, { platform, id, steps }]),
+    // `only` keeps a reference to one platform: the capsule of the iPhone, the chip of Android.
+    Object.entries(phoneShots).filter(([, steps]) => !steps.only || steps.only === platform)
+      .map(([id, steps]) => [`${platform}-${id}`, { platform, id, steps }]),
   ),
 ])
 
@@ -1087,6 +1218,7 @@ async function mvp(theme) {
       size: steps.size ?? [width, steps.height?.[platform] ?? height],
       theme,
       clock: steps.clock,
+      platform,
       scale: phone ? 2 : 1,
       out: join(process.env.CAPTURE_OUT ?? join(here, 'mvp'), `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {

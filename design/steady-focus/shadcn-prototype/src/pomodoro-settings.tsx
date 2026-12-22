@@ -106,6 +106,12 @@ export function PomodoroSettingsDialog({ initialPlan, taskTitle, launch = false,
                     {field("long", "Длинный отдых", "мин")}
                     {field("after", "Длинный отдых после", "полных интервалов")}
                   </div>
+                  {cycle && (
+                    <div className="cycle-line">
+                      <span>Сейчас в цикле {cycle.cycles} из {draft.settings.after || "—"} полных интервалов</span>
+                      <CycleReset cycles={cycle.cycles} after={draft.settings.after} reset={cycle.reset} />
+                    </div>
+                  )}
                 </fieldset>
                 <fieldset className="pomodoro-group">
                   <legend>Переходы</legend>

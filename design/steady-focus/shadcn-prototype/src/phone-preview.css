@@ -474,3 +474,36 @@
 .ios-nav-secondary .ios-nav-button { gap: 9px; font-size: 13px; font-weight: 600; }
 .ios-calendar-group h2 span { text-transform: none; }
 .phone-preview .task-row > .skip-mark { width: 40px; height: var(--touch-target); }
+
+/* The session capsule of the iPhone in the header (#220, M3 (#136)). */
+.ios-toolbar > .ios-session-capsule {
+  justify-self: center;
+  width: auto;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 15px 0 13px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+}
+.ios-toolbar > .ios-session-capsule svg { width: 16px; height: 16px; }
+.ios-toolbar > .ios-session-capsule[data-status="rest"] { color: var(--status-rest); }
+.ios-toolbar > .ios-session-capsule[data-status="paused"] { color: var(--status-pause); }
+.ios-toolbar > .ios-session-capsule[data-status="error"] { border-color: color-mix(in srgb, var(--destructive) 30%, transparent); background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); }
+
+/* «Фокус» of the phone: the cycle, the save error and the day under the card (#223–#226). */
+.phone-preview .focus-card .cycle-reset { margin-top: -6px; min-height: 34px; }
+.phone-preview .focus-card .save-error { width: min(100%, 330px); padding: 8px 8px 8px 12px; border-radius: 13px; font-size: 13px; }
+.phone-preview .focus-card .save-error [data-slot="button"] { margin-left: auto; min-height: 36px; border-radius: 10px; }
+.phone-preview .focus-day { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 22px; text-align: left; }
+.phone-preview .focus-day-card { padding: 14px 16px; border-radius: var(--surface-radius-ios); }
+.android-preview .focus-day-card { border-radius: var(--surface-radius-android); }
+.phone-preview .focus-day-card ul, .phone-preview .focus-day-card ol { font-size: 13px; }
+.phone-preview .focus-day-card ol li small { font-size: 12px; }
+.phone-focus-form .cycle-line { padding: 8px 2px 0; }

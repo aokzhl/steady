@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
 import {
-  Activity, ArrowLeft, CalendarSearch, ChevronDown, ChevronLeft, ChevronRight, Coffee, Menu, Pause, Plus, Search,
+  Activity, ArrowLeft, CalendarSearch, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Coffee, Menu, Pause, Plus, Search,
   SlidersHorizontal, Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,24 +17,28 @@ import { isAndroidPreview } from "./preview-platform";
 import { monthLabel } from "./task-panels";
 import { TaskRow, type RowActions } from "./workspace";
 
-function PhoneIsland({ focus, openFocus }: { focus: Focus; openFocus?: () => void }) {
-  const session = focus.session;
-  const paused = session?.since === null;
-  const resting = session?.phase === "break";
-  const Icon = paused ? Pause : resting ? Coffee : Timer;
-  const status = session?.ready ? "Ожидание" : paused ? "Пауза" : resting ? "Отдых" : "Фокус";
-  const time = clockText(focus.seconds);
-  const appearance = paused ? "paused" : resting ? "rest" : "active";
-  const readout = <><Icon aria-hidden="true" /><i aria-hidden="true" /><span>{time}</span></>;
+// The Dynamic Island belongs to the system: the app draws nothing in it (M3 (#136)).
+function PhoneIsland() {
+  return <div className="ios-system-area"><div className="ios-island ios-island-idle" aria-hidden="true"><i /></div></div>;
+}
 
+// The session of the iPhone shows as a capsule in the header of the app (#220, M3 (#136)): the time
+// and the state, «Повторить» while its result is not saved (#226).
+function PhoneSessionCapsule({ focus, openFocus }: { focus: Focus; openFocus: () => void }) {
+  const session = focus.session;
+  if (!session) return null;
+  const paused = session.since === null;
+  const resting = session.phase === "break";
+  const time = clockText(focus.seconds);
+  if (focus.saveError) return (
+    <button className="ios-session-capsule" data-status="error" onClick={focus.retrySave}
+      aria-label={`Не удалось сохранить сессию, ${time}. Повторить`}><CircleAlert aria-hidden="true" /><span>Повторить</span></button>
+  );
+  const Icon = paused ? Pause : resting ? Coffee : Timer;
+  const status = session.ready ? "Ожидание" : paused ? "Пауза" : resting ? "Отдых" : "Фокус";
   return (
-    <div className="ios-system-area">
-      {!session ? <div className="ios-island ios-island-idle" aria-hidden="true"><i /></div> :
-        openFocus ? (
-          <button className="ios-island" data-status={appearance}
-            onClick={openFocus} aria-label={`Открыть фокус: ${status}, ${time}`}>{readout}</button>
-        ) : <div className="ios-island" data-status={appearance} aria-hidden="true">{readout}</div>}
-    </div>
+    <button className="ios-session-capsule" data-status={paused ? "paused" : resting ? "rest" : "active"}
+      onClick={openFocus} aria-label={`Открыть фокус: ${status}, ${time}`}><Icon aria-hidden="true" /><span>{time}</span></button>
   );
 }
 
@@ -47,14 +51,14 @@ export function PhoneHeader({ focus, openFocus, openLists, openSearch, page }: {
 }) {
   return (
     <header className="ios-header">
-      {isAndroidPreview ? <AndroidFocusChip focus={focus} openFocus={openFocus} /> :
-        <PhoneIsland focus={focus} openFocus={openFocus} />}
+      {isAndroidPreview ? <AndroidFocusChip focus={focus} openFocus={openFocus} /> : <PhoneIsland />}
       {page ? <div className="ios-toolbar phone-settings-toolbar">
         <Button variant="ghost" size="icon" aria-label="Назад" onClick={page.onBack}><ArrowLeft /></Button>
         <h1>{page.title}</h1>
       </div> : <div className="ios-toolbar">
         <Button variant="ghost" size="icon" aria-label="Списки и проекты" onClick={openLists}><Menu /></Button>
-        <div className="brand"><span className="brand-icon"><Activity /></span>Steady</div>
+        {!isAndroidPreview && focus.session ? <PhoneSessionCapsule focus={focus} openFocus={openFocus} /> :
+          <div className="brand"><span className="brand-icon"><Activity /></span>Steady</div>}
         <Button variant="ghost" size="icon" aria-label="Поиск" onClick={openSearch}><Search /></Button>
       </div>}
     </header>
@@ -85,7 +89,7 @@ export function PhoneFocusScreen({ children, focus, open, onOpenChange }: {
           returnFocus.current.focus({ preventScroll: true });
         }}>
         <header className="ios-header">
-          {isAndroidPreview ? <AndroidFocusChip focus={focus} /> : <PhoneIsland focus={focus} />}
+          {isAndroidPreview ? <AndroidFocusChip focus={focus} /> : <PhoneIsland />}
           <div className="ios-toolbar">
             <DialogClose asChild>
               <Button variant="ghost" size="icon" aria-label="Свернуть фокус"><ChevronDown /></Button>

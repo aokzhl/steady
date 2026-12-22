@@ -456,7 +456,7 @@ function App() {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <FocusBusy.Provider value={focus.session && !isPhonePreview ? {
+      <FocusBusy.Provider value={focus.session ? {
         title: focus.session.title,
         goTo: () => {
           const owner = focus.session?.owner;
