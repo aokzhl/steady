@@ -63,12 +63,15 @@ export function TimeField({
   value,
   initial,
   valueText,
+  disabled = false,
   onChange,
 }: {
   label: string
   value: Date | null
   initial: Date
   valueText: string
+  /** The field cannot be set yet; the form says why. */
+  disabled?: boolean
   onChange: (time: Date) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -78,6 +81,8 @@ export function TimeField({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${valueText}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       testID="time-field"
       onPress={onPress}
       style={({ pressed }) => ({
@@ -85,6 +90,7 @@ export function TimeField({
         marginHorizontal: -spacing['space-2'],
         paddingHorizontal: spacing['space-2'],
         backgroundColor: pressed ? colors.accent : 'transparent',
+        opacity: disabled ? 0.5 : 1,
       })}
     >
       <TimeRow label={label} valueText={valueText} chevron />

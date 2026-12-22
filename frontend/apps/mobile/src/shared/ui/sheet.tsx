@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
-import { dimensions, spacing, useColors } from './theme'
+import { backdrop, dimensions, spacing, useColors } from './theme'
 
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
@@ -64,7 +64,7 @@ export function Sheet({
             right: 0,
             bottom: 0,
             left: 0,
-            backgroundColor: colors['shadow-color'] + '99',
+            backgroundColor: backdrop,
           }}
         />
         <View

@@ -9,6 +9,7 @@ export function IconButton({
   icon: Icon,
   onPress,
   subtle = false,
+  iconSize = subtle ? dimensions['icon-small'] - 2 : dimensions['icon-control'],
   testID,
   ref,
 }: {
@@ -17,6 +18,7 @@ export function IconButton({
   onPress: () => void
   /** A smaller, muted icon, as a row's ▶ is drawn. */
   subtle?: boolean
+  iconSize?: number
   testID?: string
   /** The pressable view, for a menu that opens beside the button. */
   ref?: Ref<HostInstance>
@@ -38,10 +40,7 @@ export function IconButton({
         backgroundColor: pressed ? colors.accent : 'transparent',
       })}
     >
-      <Icon
-        size={subtle ? dimensions['icon-small'] - 2 : dimensions['icon-control']}
-        color={subtle ? colors['muted-foreground'] : colors.foreground}
-      />
+      <Icon size={iconSize} color={subtle ? colors['muted-foreground'] : colors.foreground} />
     </Pressable>
   )
 }

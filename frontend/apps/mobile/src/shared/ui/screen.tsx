@@ -1,7 +1,22 @@
-import type { PropsWithChildren, ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native'
+import { createContext, use, useMemo, useRef, type PropsWithChildren, type ReactNode } from 'react'
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
+
+type ScreenScroll = { toStart: () => void; toEnd: () => void }
+
+const ScreenScrollContext = createContext<ScreenScroll>({ toStart() {}, toEnd() {} })
+
+/** Scrolls the content of the screen around: to its start at once, or smoothly to its end. */
+export const useScreenScroll = () => use(ScreenScrollContext)
 
 /**
  * A screen under its own top bar. The bar stays in place while the content scrolls; the
@@ -15,6 +30,22 @@ export function Screen({
 }: PropsWithChildren<{ bar: ReactNode; floating?: ReactNode }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const content = useRef<ScrollViewInstance>(null)
+  const scroll = useMemo(
+    () => ({
+      toStart: () => content.current?.scrollTo({ y: 0, animated: false }),
+      toEnd() {
+        const scrollToEnd = () => content.current?.scrollToEnd()
+        if (!Keyboard.isVisible()) return scrollToEnd()
+        // The content is shorter while the keyboard is open, so its end is elsewhere.
+        const hidden = Keyboard.addListener('keyboardDidHide', () => {
+          hidden.remove()
+          scrollToEnd()
+        })
+      },
+    }),
+    [],
+  )
   return (
     <View style={{ flex: 1, backgroundColor: colors.workspace }}>
       {bar}
@@ -23,6 +54,7 @@ export function Screen({
         style={{ flex: 1 }}
       >
         <ScrollView
+          ref={content}
           contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -36,7 +68,7 @@ export function Screen({
             gap: spacing['space-4'],
           }}
         >
-          {children}
+          <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
         </ScrollView>
       </KeyboardAvoidingView>
       {floating ? (
