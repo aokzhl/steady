@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { AccessibilityInfo, Pressable, Text, View } from 'react-native'
+import { AccessibilityInfo, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { spacing, touchTarget, useColors } from './theme'
 
 /** What a command just did, with the way to undo it. */
@@ -96,6 +96,8 @@ export function NoticeBar({
 }) {
   const colors = useColors()
   const { text, failed, pending, undo, inSheet, setInSheet } = notice
+  // Beside «Отменить» the largest text would have room for a letter in a line.
+  const stacked = useWindowDimensions().fontScale > 1.6
   useEffect(() => {
     if (!sheet) return
     setInSheet(true)
@@ -108,9 +110,9 @@ export function NoticeBar({
       testID="notice"
       style={{
         maxWidth: 290,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
+        flexDirection: stacked ? 'column' : 'row',
+        alignItems: stacked ? 'flex-start' : 'center',
+        gap: stacked ? 0 : 10,
         paddingVertical: 6,
         paddingHorizontal: 10,
         borderWidth: 1,
