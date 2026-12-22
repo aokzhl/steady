@@ -12,7 +12,7 @@ import {
 import { useNewTask } from '../model/new-task'
 import { useNotice } from '../model/notice'
 import { useSelection } from '../model/selection'
-import { useTaskDetails, useTaskSpace } from '../model/task-space'
+import { useSelectedDetails, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
@@ -40,6 +40,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   select: (id: string) => void
   /** The delivery of each field of the selected task; null until it is known. */
   deliveries: TaskDetails['deliveries'] | null
+  /** The revision of the title `selected` shows; undefined until it is known. */
+  titleRevision: number | undefined
   newTask: ReturnType<typeof useNewTask>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
@@ -143,7 +145,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing)
   const selectedId = selection.selected?.id ?? null
-  const details = useTaskDetails(scope, selectedId, space.opening)
+  const details = useSelectedDetails(scope, selectedId, space.opening)
   // The list does not follow a task it does not show; the details do.
   const selected =
     selection.standsIn && details ? asListItem(list, today, details) : selection.selected
@@ -191,6 +193,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             if (occurrence !== view.occurrence) move({ occurrence })
           },
           deliveries: details?.deliveries ?? null,
+          // The list and the details arrive apart: a revision belongs to its own title only.
+          titleRevision:
+            details && details.title === selected?.title ? details.revisions.title : undefined,
           newTask,
           notice,
           added(task) {

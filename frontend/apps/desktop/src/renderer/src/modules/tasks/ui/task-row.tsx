@@ -120,8 +120,10 @@ export function TaskRow({
           <PriorityFlag priority={priority} />
         </span>
       )}
-      {/* A completed task has no time to spend on it, as in the design. */}
+      {/* A completed task has no time to spend on it, as in the design; its flag stays in the
+          column of the others. */}
       {!completed && <TimeToolsMenu title={title} variant="row" />}
+      {completed && priority && <span aria-hidden className="task-tools-gap" />}
     </div>
   )
 }

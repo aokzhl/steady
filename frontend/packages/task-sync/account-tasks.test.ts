@@ -1191,6 +1191,47 @@ test('a title conflict keeps the local title while the priority and the mark are
   await detailsWhen(reopened, task.id, ({ deliveries }) => deliveries.title.state === 'confirmed')
 })
 
+test('a title typed while another device renamed the task conflicts instead of replacing it', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const { revisions } = await detailsWhen(tasks, task.id, () => true)
+  // While the user types, the title of another device reaches this one.
+  focus.edited.get(task.taskId)!.title = { value: 'С другого устройства', revision: 2 }
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, (details) => details.revisions.title === 2)
+  await tasks.renameTask(task.taskId, 'С этого устройства', revisions.title)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  expect(
+    await detailsWhen(tasks, task.id, ({ deliveries }) => deliveries.title.state === 'conflict'),
+  ).toMatchObject({ title: 'С этого устройства' })
+  expect(focus.edited.get(task.taskId)!.title.value).toBe('С другого устройства')
+  const kept = await database(tasks).get<{ confirmed_values: string }>(
+    'SELECT confirmed_values FROM unaccepted_changes',
+  )
+  expect(JSON.parse(kept.confirmed_values)).toEqual({ title: 'С другого устройства' })
+})
+
+test('a title typed on over the own one saved meanwhile does not conflict with it', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  // Focus creates a task at revision 1, also while this device waits for it.
+  const { revisions } = await detailsWhen(tasks, task.id, () => true)
+  expect(revisions.title).toBe(1)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  await tasks.renameTask(task.taskId, 'Утром', revisions.title)
+  await tasks.renameTask(task.taskId, 'Утром в 9', revisions.title)
+  await delivered(tasks)
+  await tasks.renameTask(task.taskId, 'Утром в 10', revisions.title)
+  await delivered(tasks)
+  expect(focus.edited.get(task.taskId)!.title).toEqual({ value: 'Утром в 10', revision: 4 })
+})
+
 test('a refused title keeps the local one with its reason and leaves the mark free', async () => {
   const focus = fakeFocus()
   const tasks = open(accountA, focus)

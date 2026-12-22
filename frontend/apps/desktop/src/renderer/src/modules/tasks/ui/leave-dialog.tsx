@@ -1,27 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { answerLeave, onLeaveRequested } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
-import { saveUnsavedInput } from '../model/unsaved-input'
+import { mayLeave, onUnsavedQuestion, saveUnsavedInput, type Leaving } from '../model/unsaved-input'
+
+const choices: Record<Leaving, string> = {
+  window: 'Повторите запись или закройте Steady без них.',
+  space: 'Повторите запись или смените аккаунт без них.',
+}
 
 /**
- * Asks before the app quits or its window closes with input that could not be saved. Input that
- * can be saved now is saved, and nothing is asked.
+ * Asks before the app quits, its window closes or the account changes with input that could not
+ * be saved. Input that can be saved now is saved, and nothing is asked.
  */
 export function LeaveDialog() {
   const [open, setOpen] = useState(false)
+  const [leaving, setLeaving] = useState<Leaving>('window')
   const [saving, setSaving] = useState(false)
+  const waiting = useRef<((leave: boolean) => void) | null>(null)
+  function answer(leave: boolean) {
+    setOpen(false)
+    waiting.current?.(leave)
+    waiting.current = null
+  }
   useEffect(
     () =>
-      onLeaveRequested(() => {
-        void saveUnsavedInput().then((saved) => (saved ? answerLeave(true) : setOpen(true)))
+      onUnsavedQuestion((next) => {
+        // One question at a time: the user stays where the earlier one was asked.
+        waiting.current?.(false)
+        setLeaving(next)
+        setOpen(true)
+        return new Promise((resolve) => {
+          waiting.current = resolve
+        })
       }),
     [],
   )
-  function answer(leave: boolean) {
-    setOpen(false)
-    void answerLeave(leave)
-  }
+  useEffect(() => onLeaveRequested(() => void mayLeave('window').then(answerLeave)), [])
   async function retry() {
     if (saving) return
     setSaving(true)
@@ -34,7 +49,7 @@ export function LeaveDialog() {
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Ввод не сохранён</DialogTitle>
         <DialogDescription role="alert">
-          Не удалось сохранить последние изменения. Повторите запись или закройте Steady без них.
+          Не удалось сохранить последние изменения. {choices[leaving]}
         </DialogDescription>
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={() => answer(false)}>

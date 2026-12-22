@@ -166,4 +166,9 @@ export type TaskOccurrence = {
  */
 export type TaskDetails = Required<TaskOccurrence> & {
   deliveries: Record<EditedField | 'completed', TaskDelivery>
+  /**
+   * The revisions of the fields the user types in for a while. The client keeps the one from when
+   * the typing began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
+   */
+  revisions: { title: number }
 }

@@ -7,6 +7,7 @@ import {
   quickAddContext,
   quickAddDay,
 } from '@steady/task-sync/task-list'
+import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { isCreateShortcut } from '../model/create-shortcut'
@@ -42,7 +43,10 @@ const regionNames: Record<TaskList, string> = {
 function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   const { list, today } = useTasks()
   const { create } = space
-  const { register, handleSubmit, reset } = draft
+  const { register, handleSubmit, reset, formState } = draft
+  const id = useId()
+  // An empty line says nothing: there is nothing to add.
+  const problem = formState.errors.title?.message
   return (
     <form
       className="quick-add-form"
@@ -66,19 +70,27 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
         <input
           aria-label="Новая задача"
           placeholder="Добавить задачу…"
-          maxLength={500}
           autoComplete="off"
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? id : undefined}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return
             reset()
             // Nothing is left to repeat.
             if (create.isError) create.reset()
           }}
-          {...register('title', { required: true, validate: (value) => value.trim() !== '' })}
+          {...register('title', {
+            validate: (value) => value.trim() !== '' && (titleProblem(value) ?? true),
+          })}
         />
         <span className="quick-context">{quickAddContext(list, today)}</span>
       </div>
-      {create.isError && (
+      {problem && (
+        <p id={id} role="alert" className="mt-2 text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      {!problem && create.isError && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           Не удалось создать задачу. Повторите попытку.
         </p>
@@ -289,10 +301,11 @@ function OpenList({ space }: { space: Space }) {
           task={selected}
           today={day}
           deliveries={space.deliveries}
+          titleRevision={space.titleRevision}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          saveTitle={(title) => space.saveTitle(selected.taskId, title)}
+          saveTitle={(title, basedOn) => space.saveTitle(selected.taskId, title, basedOn)}
           onTitleEdit={space.setTitleEdit}
           savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
           priorityFailed={space.priorityFailed === selected.taskId}

@@ -176,8 +176,8 @@ export function createTaskSpaces({
     setPlannedTime(owner: TaskOwner, occurrence: string, minutes: number | null) {
       return open(owner).setPlannedTime(occurrence, minutes)
     },
-    rename(owner: TaskOwner, task: string, title: string) {
-      return open(owner).renameTask(task, title)
+    rename(owner: TaskOwner, task: string, title: string, basedOn?: number) {
+      return open(owner).renameTask(task, title, basedOn)
     },
     setPriority(owner: TaskOwner, task: string, priority: TaskPriority | null) {
       return open(owner).setPriority(task, priority)

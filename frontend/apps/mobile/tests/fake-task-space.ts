@@ -131,6 +131,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                   deleted: delivery,
                   completed: delivery,
                 },
+                revisions: { title: 1 },
               }
             : null,
         )

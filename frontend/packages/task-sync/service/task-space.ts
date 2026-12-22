@@ -59,6 +59,11 @@ export type GroupChange = {
    * refused. Only the account keeps changes Focus did not accept.
    */
   joinUnaccepted: boolean
+  /**
+   * The revision of the group the user began the change on; without it, the one this device holds
+   * now. The guest has no revisions.
+   */
+  basedOn?: number | undefined
 }
 
 /**
@@ -136,8 +141,12 @@ export type TaskSpace = {
    * refused with what to correct. It shows at once in every list and in the details; an account
    * sends it to Focus with the revision of the title it was made on. Over a title Focus did not
    * accept, it changes the local side, which stays on this device (ADR-0012).
+   *
+   * `basedOn` is `TaskDetails.revisions.title` from when the user began to type: a title that came
+   * from another device since then is a conflict, not overwritten. The same value also serves the
+   * next title typed on after a saved one. Without it the title counts as made on the current one.
    */
-  renameTask(task: string, title: string): Promise<void>
+  renameTask(task: string, title: string, basedOn?: number): Promise<void>
   /** Sets the priority of a task (`taskId`), or clears it with null, as `renameTask` its title. */
   setPriority(task: string, priority: TaskPriority | null): Promise<void>
   /**
@@ -356,9 +365,9 @@ export function openTaskSpace<Row extends ListedRow>({
         })
       })
     },
-    async renameTask(task, title) {
+    async renameTask(task, title, basedOn) {
       assertOpen()
-      await changeTask(task, 'title', { title: validTitle(title) })
+      await changeTask(task, 'title', { title: validTitle(title) }, basedOn)
     },
     async setPriority(task, priority) {
       assertOpen()
@@ -553,7 +562,7 @@ export function openTaskSpace<Row extends ListedRow>({
    * Changes one group of a task; over one Focus did not accept, its local side. A deleted task
    * takes only its restoration.
    */
-  async function changeTask(task: string, group: string, values: Values) {
+  async function changeTask(task: string, group: string, values: Values, basedOn?: number) {
     await opening
     await database.writeTransaction(async (tx) => {
       if (group !== 'deleted') await assertNotDeleted(tx, 'i.task_id = ?', task)
@@ -563,6 +572,7 @@ export function openTaskSpace<Row extends ListedRow>({
         group,
         values,
         joinUnaccepted: true,
+        basedOn,
       })
     })
   }

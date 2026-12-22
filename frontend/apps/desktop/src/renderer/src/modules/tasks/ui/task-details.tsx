@@ -19,13 +19,15 @@ type TaskDetailsProps = {
   today: string
   /** The delivery of each field; null until it is known. */
   deliveries: Details['deliveries'] | null
+  /** The revision of the title of `task`; undefined until it is known. */
+  titleRevision: number | undefined
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
-  saveTitle: (title: string) => Promise<boolean>
+  saveTitle: (title: string, basedOn: number | undefined) => Promise<boolean>
   /** Tells about an edit of the title that is not saved yet, null once there is none. */
   onTitleEdit: (edit: TitleEdit | null) => void
   savePriority: (priority: TaskPriority | null) => void
@@ -78,6 +80,7 @@ export function TaskDetails({
   task,
   today,
   deliveries,
+  titleRevision,
   open,
   focusRequest,
   takeFocus,
@@ -119,6 +122,7 @@ export function TaskDetails({
         <h2 className="sr-only">{title}</h2>
         <TitleField
           title={title}
+          revision={titleRevision}
           locked={deliveries !== null && awaitsChoice(deliveries.title)}
           note={notes.title}
           save={saveTitle}

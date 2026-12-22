@@ -119,8 +119,11 @@ export interface DesktopApi {
    * with null; the live list shows it at once.
    */
   setTaskPlannedTime(scope: string, occurrence: string, minutes: number | null): Promise<void>
-  /** Changes the title of a task, by the id of the task; an invalid title is refused. */
-  renameTask(scope: string, task: string, title: string): Promise<void>
+  /**
+   * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
+   * the revision of the title the edit began on, from `TaskDetails.revisions`.
+   */
+  renameTask(scope: string, task: string, title: string, basedOn: number | undefined): Promise<void>
   /** Sets the priority of a task, by the id of the task, or clears it with null. */
   setTaskPriority(scope: string, task: string, priority: TaskPriority | null): Promise<void>
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
