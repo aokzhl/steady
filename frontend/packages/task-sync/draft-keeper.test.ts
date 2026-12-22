@@ -14,6 +14,7 @@ function fakeFile(stored: TaskDraft | null = null) {
     writes: [] as (string | null)[],
     created: [] as string[],
     broken: false,
+    failCreate: false,
     ready: Promise.resolve() as Promise<void>,
     hold() {
       let release = () => {}
@@ -38,6 +39,7 @@ function fakeFile(stored: TaskDraft | null = null) {
     remove: () => write(null),
     create: async () => {
       if (file.broken) throw new Error('database is locked')
+      if (file.failCreate) throw new Error('disk is full')
       file.created.push(file.stored!.title)
       file.stored = null
       return { id: 'occurrence' } as TaskOccurrence
@@ -50,7 +52,10 @@ test('every change is saved, and the ones made during a write only as the last o
   const { file, keeper } = fakeFile()
   expect(await keeper.read()).toBeNull()
   const release = file.hold()
-  for (const title of ['П', 'По', 'Поз']) keeper.change(titled(title))
+  keeper.change(titled('П'))
+  // The first write is under way when the next changes come.
+  await new Promise((resolve) => setTimeout(resolve))
+  for (const title of ['По', 'Поз']) keeper.change(titled(title))
   expect(keeper.state().unsaved).toBe(true)
   release()
   expect(await keeper.save()).toBe(true)
@@ -115,4 +120,31 @@ test('an unreadable draft is read again and never overwritten', async () => {
   file.broken = false
   expect((await keeper.read())?.title).toBe('Старый')
   expect(file.writes).toEqual([])
+})
+
+test('input goes on being saved after a save with nothing to write', async () => {
+  const { file, keeper } = fakeFile()
+  await keeper.read()
+  keeper.change(titled('Позвонить'))
+  expect(await keeper.save()).toBe(true)
+  expect(await keeper.save()).toBe(true)
+  file.failCreate = true
+  await expect(keeper.create()).rejects.toThrow('disk is full')
+  file.failCreate = false
+  keeper.change(titled('Позвонить врачу'))
+  expect(await keeper.save()).toBe(true)
+  expect(file.stored?.title).toBe('Позвонить врачу')
+  await keeper.create()
+  expect(file.created).toEqual(['Позвонить врачу'])
+})
+
+test('input that is back to what the file holds is no longer a failure', async () => {
+  const { file, keeper } = fakeFile(titled('Старый'))
+  await keeper.read()
+  file.broken = true
+  keeper.change(titled('Новый'))
+  expect(await keeper.save()).toBe(false)
+  keeper.change(titled('Старый'))
+  expect(await keeper.save()).toBe(true)
+  expect(keeper.state()).toEqual({ unsaved: false, failed: false })
 })

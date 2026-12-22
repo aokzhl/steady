@@ -42,6 +42,8 @@ export function createDraftKeeper(file: DraftFile) {
   }
 
   async function write() {
+    // Ends after `save` has kept it in `writing`, also with nothing to write.
+    await Promise.resolve()
     try {
       while (kept !== undefined && !same(input, kept)) {
         const next = input
