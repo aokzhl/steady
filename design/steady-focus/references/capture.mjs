@@ -584,6 +584,59 @@ Object.assign(macShots, {
   'report-empty': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820], query: '?report-states' }),
 })
 
+// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810.
+const account = (name) => async (actions) => {
+  await actions.side(/^Сегодня/)
+  await actions.click(/^Войти$/)
+  if (name) await actions.page.getByRole('button', { name }).click()
+  await actions.settle()
+}
+const typeIn = async (page, label, value) => page.getByLabel(label, { exact: true }).fill(value)
+Object.assign(macShots, {
+  'account-sign-in': account(),
+  // Sending the code fails, so that the error with «Повторить» shows.
+  'account-sign-up': async (actions) => {
+    await seed(actions.page, actions.reload, { 'account-mail-fails': true })
+    await account('Создать аккаунт')(actions)
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Создать аккаунт' }).click()
+    await actions.settle()
+  },
+  // A wrong code, 12 s after the code was sent (Q19 (#136) (а)).
+  'account-confirm-email': timed(async (actions) => {
+    await account('Создать аккаунт')(actions)
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Создать аккаунт' }).click()
+    await actions.settle()
+    await typeIn(actions.page, 'Код', '246801')
+    await actions.page.getByRole('button', { name: 'Подтвердить' }).click()
+    await actions.tick(12_000)
+  }),
+  // The second step: the code and the new password.
+  'account-reset-password': timed(async (actions) => {
+    await account('Забыли пароль?')(actions)
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await actions.page.getByRole('button', { name: 'Получить код' }).click()
+    await actions.settle()
+    await typeIn(actions.page, 'Код', '246810')
+    await typeIn(actions.page, 'Новый пароль', 'new-steady-2026')
+    await actions.tick(5_000)
+  }),
+  // After signing in as a guest with tasks, results and changed pomodoro settings (#192, #193).
+  'guest-import-offer': async (actions) => {
+    await seed(actions.page, actions.reload, { 'focus-plan': { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false } })
+    await account()(actions)
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+    await actions.settle()
+  },
+})
+
 // The owner in the session shelf opens «Фокус»; the start notice may still cover it.
 async function openOwner({ page, settle }) {
   await page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: task }).dispatchEvent('click')

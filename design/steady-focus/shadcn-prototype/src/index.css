@@ -447,6 +447,13 @@
 .report-labels[data-variant="outline"] { color: var(--muted-foreground); }
 .delivery-note { color: var(--muted-foreground); }
 
+/* The account dialog (#189–#193). */
+.account-code { height: 44px; font-size: 22px; font-weight: 600; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; }
+.import-list { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--border); font-size: 13px; }
+.import-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--card); }
+.import-list li span { color: var(--muted-foreground); }
+.import-list li strong { font-weight: 600; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

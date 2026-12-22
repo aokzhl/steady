@@ -7,6 +7,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AccountDialog } from "./account-dialog";
 import { DesignSystem } from "./design-system";
 import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
 import { FocusPanel, FocusShelf } from "./focus-panels";
@@ -16,7 +17,7 @@ import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
 import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
 import { addDays as shiftDays, startOfWeek } from "date-fns";
-import { completionPatch, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
+import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
 import { sameLabel, type CatalogActions } from "./catalog";
 import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
@@ -476,6 +477,15 @@ function App() {
               <Button variant="ghost" size="icon-sm" className="sidebar-toggle" aria-label={sidebarHidden ? "Показать боковую панель" : "Скрыть боковую панель"} onClick={() => setSidebarHidden(value => !value)}>
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
+              <AccountDialog
+                guest={{
+                  tasks: tasks.filter(task => !task.deleted).length,
+                  results: focus.records.length,
+                  settings: JSON.stringify(focus.plan.settings) !== JSON.stringify(focusDefaults),
+                }}
+                onSignedIn={() => {}}
+                onImport={() => setNotice({ label: "Гостевые данные перенесены в аккаунт" })}
+              />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
               </Button>
