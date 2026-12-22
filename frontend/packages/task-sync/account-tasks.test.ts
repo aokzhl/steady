@@ -843,6 +843,42 @@ test('an answer that reaches a closed space is dropped and the reopened space se
   expect(focus.tasks.size).toBe(1)
 })
 
+test('a space that closes before the request starts sends nothing', async () => {
+  const focus = fakeFocus()
+  focus.session = null
+  await open(accountA, focus).createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await closeLast()
+  let requests = 0
+  const authorized = focus.ports.authorized
+  focus.ports.authorized = async (request) => {
+    requests += 1
+    return authorized(request)
+  }
+  // The attempt has read the queue but has not asked for the session yet when the space closes.
+  const reopened = open(accountA, focus)
+  let close = () => {}
+  const closed = new Promise<void>((resolve) => {
+    close = resolve
+  })
+  let atRequest = () => {}
+  const reached = new Promise<void>((resolve) => {
+    atRequest = resolve
+  })
+  const file = databases.get(reopened)!
+  const readQueue = file.getNextCrudTransaction.bind(file)
+  file.getNextCrudTransaction = async () => {
+    const transaction = await readQueue()
+    atRequest()
+    await closed
+    return transaction
+  }
+  await reached
+  const closing = closeLast()
+  close()
+  await closing
+  expect(requests).toBe(0)
+})
+
 test('switching A → B → A keeps the queue of A for A and sends it after the return', async () => {
   const focus = fakeFocus()
   const a = open(accountA, focus)
