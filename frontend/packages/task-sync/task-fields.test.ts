@@ -146,6 +146,9 @@ test('a title tells what to correct', () => {
   expect(titleProblem('  ')).toBe('Введите название задачи.')
   expect(titleProblem('я'.repeat(500) + '  ')).toBeNull()
   expect(titleProblem('я'.repeat(512))).toBe('Сократите название до 500 символов. Сейчас 512.')
+  // Focus and PostgreSQL count code points, and so does the limit.
+  expect(titleProblem('😀'.repeat(500))).toBeNull()
+  expect(titleProblem('😀'.repeat(501))).toBe('Сократите название до 500 символов. Сейчас 501.')
   expect(titleProblem('a\0b')).toBe('Удалите из названия недопустимый символ (NUL).')
 })
 

@@ -85,6 +85,12 @@ const fields = [
 
 type Field = (typeof fields)[number][1]
 
+/**
+ * The revision of a group in a synced row. Focus creates a row at revision 1; a local one has none
+ * until it syncs.
+ */
+export const revisionOf = (stored: StoredValue | undefined) => Number(stored ?? 1)
+
 /** 1 for a refused creation, 0 for a change of one group. */
 const creation = (change: Unaccepted) => (change.field_group === null ? 1 : 0)
 
@@ -177,6 +183,7 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     completedAt: (occurrence.completed_at as string | null) ?? null,
     delivery: refusal ?? (pending ? waiting : { state: 'confirmed' }),
     deliveries,
+    revisions: { title: revisionOf(row.title_revision) },
   }
 }
 

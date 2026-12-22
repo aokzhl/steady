@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useId, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
 import { Button } from '@/shared/ui/button'
 import type { TitleEdit } from '../model/title-edit'
+import { createTitleSaver } from '../model/title-saver'
 import { useUnsavedInput } from '../model/unsaved-input'
-
-const notSaved = 'Не удалось сохранить название. Повторите попытку.'
 
 type TitleFieldProps = {
   /** The saved title. */
   title: string
+  /** The revision of `title`; undefined until it is known. */
+  revision: number | undefined
   /** Whether the title cannot be changed, as after Focus refused the creation of the task. */
   locked: boolean
   /** How far the title got on its way to Focus, if there is something to tell. */
   note: string | null
-  save: (title: string) => Promise<boolean>
+  /** Writes the title; `basedOn` is the revision of the one the edit began on. */
+  save: (title: string, basedOn: number | undefined) => Promise<boolean>
   /** Tells about an edit that is not saved yet, null once there is none. */
   onEdit: (edit: TitleEdit | null) => void
 }
@@ -24,7 +25,7 @@ type TitleFieldProps = {
  * edit up. A title that is not valid or could not be written stays in the field with the reason
  * until it is saved or given up.
  */
-export function TitleField({ title, locked, note, save, onEdit }: TitleFieldProps) {
+export function TitleField({ title, revision, locked, note, save, onEdit }: TitleFieldProps) {
   const id = useId()
   const { register, reset, getValues, setError, clearErrors, setFocus, formState } = useForm({
     values: { title },
@@ -33,30 +34,28 @@ export function TitleField({ title, locked, note, save, onEdit }: TitleFieldProp
   })
   const { isDirty } = formState
   const error = formState.errors.title
+  /** The revision of the shown title, which stays that of its start during an edit. */
+  const basedOn = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    // The text tells an edit: the form counts a new title under one as clean for a moment.
+    if (revision !== undefined && getValues('title') === title) basedOn.current = revision
+  }, [title, revision, isDirty, getValues])
   // One edit has one `commit`, whatever the renders of the details around it.
   const latestSave = useRef(save)
   useEffect(() => {
     latestSave.current = save
   })
-  // Leaving the field and what the user leaves it for both save the edit: once.
-  const saving = useRef<Promise<boolean> | null>(null)
-  const commit = useCallback(() => {
-    if (saving.current) return saving.current
-    const typed = getValues('title')
-    const problem = titleProblem(typed)
-    if (problem) {
-      setError('title', { type: 'validate', message: problem })
-      return Promise.resolve(false)
-    }
-    const kept = normalTitle(typed)
-    saving.current = latestSave.current(typed).then((saved) => {
-      saving.current = null
-      if (saved) reset({ title: kept }, { keepDirtyValues: getValues('title') !== typed })
-      else setError('title', { type: 'write', message: notSaved })
-      return saved
-    })
-    return saving.current
-  }, [getValues, reset, setError])
+  const [saveField] = useState(createTitleSaver)
+  const commit = useCallback(
+    () =>
+      saveField({
+        typed: () => getValues('title'),
+        write: (typed) => latestSave.current(typed, basedOn.current),
+        saved: (kept) => reset({ title: kept }, { keepDirtyValues: false }),
+        refused: ({ type, message }) => setError('title', { type, message }),
+      }),
+    [saveField, getValues, reset, setError],
+  )
   const cancel = () => {
     // The field leaves the form while it resets, so it takes the focus first.
     setFocus('title')

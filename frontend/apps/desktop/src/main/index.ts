@@ -271,7 +271,8 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.saveViewState(account.taskOwner(scope), viewChange.parse(change))
   })
-  const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date().nullable() })
+  // The package tells what to correct in a title, here and in a change of it.
+  const newTask = z.strictObject({ title: z.string(), day: z.iso.date().nullable() })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
     return spaces.createTask(account.taskOwner(scope), newTask.parse(input))
@@ -294,12 +295,15 @@ function startApplication() {
       return spaces.setPlannedTime(owner, ...plannedTimeChange.parse([occurrence, minutes]))
     },
   )
-  // The package tells what to correct in a title.
-  const titleChange = z.tuple([z.uuid(), z.string()])
-  ipcMain.handle(renameTaskChannel, (event, scope: unknown, task: unknown, title: unknown) => {
-    assertTrustedSender(event)
-    return spaces.rename(account.taskOwner(scope), ...titleChange.parse([task, title]))
-  })
+  const titleChange = z.tuple([z.uuid(), z.string(), z.number().int().positive().optional()])
+  ipcMain.handle(
+    renameTaskChannel,
+    (event, scope: unknown, task: unknown, title: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = titleChange.parse([task, title, basedOn])
+      return spaces.rename(account.taskOwner(scope), ...change)
+    },
+  )
   const priority = z.literal(taskPriorities)
   const priorityChange = z.tuple([z.uuid(), priority])
   ipcMain.handle(

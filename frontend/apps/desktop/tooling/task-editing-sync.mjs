@@ -2,7 +2,7 @@
 // packaged app on the stand. Run by `task-sync-smoke.mjs` before its own steps.
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { deliveryNote, focusSql } from './sync-stand.mjs'
+import { createTask, deliveryNote, focusSql } from './sync-stand.mjs'
 
 const row = (page, title) => page.getByRole('button', { name: title, exact: true })
 const details = (page) => page.getByRole('complementary', { name: 'Детали задачи' })
@@ -110,6 +110,24 @@ export async function checkTaskEditing({ openToday, changeTask, signOut, signIn,
     })
     .toBe('t')
   await expect(deliveryNote(page, 'Своё название')).toHaveText(conflict)
+
+  // A title that comes from another device while the user types is not overwritten: both stay.
+  await createTask(page, 'Набираю долго')
+  let typed = ''
+  await expect
+    .poll(() => (typed = focusSql(`SELECT id FROM tasks WHERE title = 'Набираю долго'`)), {
+      timeout: 30_000,
+    })
+    .not.toBe('')
+  await expect(deliveryNote(page, 'Набираю долго')).toHaveCount(0, { timeout: 30_000 })
+  await row(page, 'Набираю долго').click()
+  await titleField(page).fill('Набрано на Mac')
+  await changeTask(typed, { title: 'Пришло с телефона' })
+  await expect(row(page, 'Пришло с телефона')).toBeVisible({ timeout: 30_000 })
+  await expect(titleField(page)).toHaveValue('Набрано на Mac')
+  await titleField(page).press('Enter')
+  await expect(deliveryNote(page, 'Набрано на Mac')).toHaveText(conflict, { timeout: 30_000 })
+  expect(inFocus(typed)).toBe(`Пришло с телефона|-|${today}|-`)
   return page
 }
 
