@@ -5,7 +5,8 @@ import { createTask, deliveryNote, env, focusSql } from './sync-stand.mjs'
 
 const row = (page, title) => page.getByRole('button', { name: title, exact: true })
 const details = (page) => page.getByRole('complementary', { name: 'Детали задачи' })
-const undo = (page) => page.getByRole('status').getByRole('button', { name: 'Отменить' })
+const undo = (page) =>
+  page.getByRole('group', { name: 'Уведомление' }).getByRole('button', { name: 'Отменить' })
 const openList = (page, list) =>
   page
     .getByRole('complementary', { name: 'Списки и проекты' })

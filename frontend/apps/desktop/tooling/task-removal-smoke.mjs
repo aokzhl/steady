@@ -39,7 +39,8 @@ const details = () => page.getByRole('complementary', { name: 'Детали за
 const form = () => page.getByRole('complementary', { name: 'Новая задача' })
 const choose = () => page.getByRole('heading', { name: 'Выберите задачу' })
 const status = () => page.getByRole('status')
-const undo = () => status().getByRole('button', { name: 'Отменить' })
+const notice = () => page.getByRole('group', { name: 'Уведомление' })
+const undo = () => notice().getByRole('button', { name: 'Отменить' })
 const lists = [
   'Все задачи',
   'Сегодня',
@@ -101,6 +102,12 @@ async function inNone(names, title) {
 
 try {
   await open()
+  // A screen reader tells what changes in a status it knows: it is one from the start and stays,
+  // also when the notice moves next to the details.
+  const announced = await status().elementHandle()
+  const announces = (text) =>
+    expect.poll(() => announced.evaluate((node) => node.isConnected && node.textContent)).toBe(text)
+  await announces('')
   // The line says where the task goes: its day is the one the task gets.
   for (const [list, context, day] of [
     ['Сегодня', 'Входящие · Сегодня', 'Сегодня'],
@@ -115,7 +122,7 @@ try {
     // The new task is selected, and the line keeps the focus.
     await expect(details().getByRole('button', { name: 'Расписание: ' + day })).toBeVisible()
     await expect(line()).toBeFocused()
-    await expect(status()).toHaveText('Задача созданаОтменить')
+    await expect(notice()).toHaveText('Задача созданаОтменить')
     await undo().click()
     await expect(row('Проверить подпись')).toHaveCount(0)
     await expect(status()).toBeEmpty()
@@ -136,10 +143,11 @@ try {
   // Without a write the notice tells it, and the task stays for another try.
   await whileLocked(guestFile, async () => {
     await page.keyboard.press('Enter')
-    await expect(status()).toHaveText('Не удалось отменить добавление.Повторить')
+    await expect(notice()).toHaveText('Не удалось отменить добавление.Повторить')
+    await announces('Не удалось отменить добавление.')
     await expect(row('Позвонить в банк')).toBeVisible()
   })
-  await status().getByRole('button', { name: 'Повторить' }).press('Enter')
+  await notice().getByRole('button', { name: 'Повторить' }).press('Enter')
   await expect(row('Позвонить в банк')).toHaveCount(0)
   await expect(choose()).toBeVisible()
   await expect(row('Купить хлеб')).toBeVisible()
@@ -172,8 +180,10 @@ try {
   await formTitle.press('Enter')
   await expect(details().getByRole('heading', { name: 'Из формы' })).toBeAttached()
   await expect(undo()).toBeVisible()
+  await announces('Задача создана')
   await undo().click()
   await expect(details()).toBeHidden()
+  await announces('')
   await expect(row('Из формы')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Задачи на сегодня' })).toBeFocused()
   await page.keyboard.press('Meta+n')
@@ -256,7 +266,7 @@ try {
     await expect(titleField()).toHaveValue(late)
   })
   await trash().press('Enter')
-  await expect(status()).toHaveText('Задача перемещена в «Удалённые»Отменить')
+  await expect(notice()).toHaveText('Задача перемещена в «Удалённые»Отменить')
   await expect(row(late)).toHaveCount(0)
   await expect(choose()).toBeVisible()
   await expect(main().locator('[aria-current]')).toHaveCount(0)
