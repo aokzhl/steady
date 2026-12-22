@@ -140,6 +140,8 @@ export function MonthGrid({
               >
                 {({ pressed }) => (
                   <View
+                    // Android loses the corners of a background that only changes its colour.
+                    key={String(chosen)}
                     style={{
                       minHeight: dayHeight,
                       alignItems: 'center',
@@ -163,11 +165,24 @@ export function MonthGrid({
                         fontSize: typography.body.size + 1,
                         fontWeight: current ? '700' : '400',
                         fontVariant: ['tabular-nums'],
-                        textDecorationLine: current ? 'underline' : 'none',
                       }}
                     >
                       {Number(day.slice(8))}
                     </Text>
+                    {current && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: 6,
+                          width: 16,
+                          height: 2,
+                          borderRadius: 1,
+                          backgroundColor: chosen
+                            ? colors['primary-foreground']
+                            : colors.foreground,
+                        }}
+                      />
+                    )}
                   </View>
                 )}
               </Pressable>
