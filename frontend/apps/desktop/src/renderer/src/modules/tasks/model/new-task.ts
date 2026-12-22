@@ -85,9 +85,15 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
     failed,
     focusRequest,
     create,
-    /** Opens the form with the draft, or moves the focus to its title. */
+    /**
+     * Opens the form with the draft. An open one moves the focus to its title, and takes the day
+     * of the current list and date if it is still untouched.
+     */
     open() {
-      if (shown && ready) return setFocusRequest((request) => request + 1)
+      if (shown && ready) {
+        if (sameDraft(form.getValues(), blank)) return start(null)
+        return setFocusRequest((request) => request + 1)
+      }
       setShown(true)
       setReady(false)
       create.reset()
