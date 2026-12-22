@@ -1,0 +1,111 @@
+appId: app.steady.mobile
+# ☰ opens «Списки и проекты» with the lists by days and their open tasks counted; ＋ plans a task
+# for the day of the list, and a task without a day opens «Входящие». Run it on a fresh install or
+# with CLEAR_STATE=yes, so the lists start empty.
+---
+- runFlow:
+    when:
+      true: ${typeof CLEAR_STATE !== 'undefined' && CLEAR_STATE === 'yes'}
+    commands:
+      - launchApp:
+          clearState: true
+- launchApp
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+
+# The drawer closes with × and, on Android, with the system back.
+- tapOn: Списки и проекты
+- assertVisible:
+    id: list-today
+- assertVisible:
+    id: list-next7
+- tapOn: Закрыть списки
+- assertNotVisible:
+    id: list-today
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: open-lists
+      - assertVisible:
+          id: list-today
+      - back
+      - assertNotVisible:
+          id: list-today
+      - assertVisible: Задач пока нет
+
+# Tomorrow: ＋ plans the task for tomorrow, and the list shows it at once.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertNotVisible:
+    id: list-today
+- assertVisible: Задач пока нет
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Завтра
+- inputText: Провести ревью
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Провести ревью, Завтра
+
+# Today: its own task stays in the list once it is marked.
+- tapOn:
+    id: open-lists
+- assertVisible: 'Завтра, открытых: 1'
+- assertVisible: 'Следующие 7 дней, открытых: 1'
+- tapOn:
+    id: list-today
+- assertVisible: На сегодня задач нет
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Сегодня
+- inputText: Позвонить в банк
+- tapOn:
+    id: create-task
+- assertVisible: 'Входящие, открытых: 1'
+- tapOn:
+    id: task-checkbox
+- assertVisible: Позвонить в банк, выполнено
+- assertVisible: 'Входящие, открытых: 0'
+
+# The next 7 days show both; a task without a day opens «Входящие» instead of getting lost.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-next7
+- assertVisible: Позвонить в банк, выполнено
+- assertVisible: Провести ревью, Завтра
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Без даты
+- inputText: Разобрать фотографии
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Входящие
+- assertVisible: Разобрать фотографии
+- assertNotVisible: Позвонить в банк, выполнено
+
+# The details of a task open from its row and close with «Назад», and on Android with the system
+# back.
+- tapOn: Провести ревью, Завтра
+- assertVisible: Детали задачи
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Назад
+- assertNotVisible: Детали задачи
+- assertVisible: Разобрать фотографии

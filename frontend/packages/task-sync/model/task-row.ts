@@ -1,4 +1,4 @@
-import { addDays, monthAndDate } from './calendar-day.ts'
+import { addDays, deviceDayAndTime, monthAndDate } from './calendar-day.ts'
 import { deliveryNote } from './delivery-note.ts'
 import type { TaskDelivery } from './task-schema.ts'
 
@@ -32,8 +32,25 @@ export function dayLabel(day: string | null, today: string): string {
   if (day === null) return 'Без даты'
   if (day === today) return 'Сегодня'
   if (day === addDays(today, 1)) return 'Завтра'
+  return dayAndMonth(day)
+}
+
+/** «23 дек.» */
+function dayAndMonth(day: string) {
   const [month, date] = monthAndDate(day)
   return `${date} ${shortMonths[month - 1]}`
+}
+
+/**
+ * The moment of a mark relative to `today`: «Выполнено сегодня, 14:05», «Выполнено вчера,
+ * 18:20», «Выполнено 18 дек., 09:12»; null without a known moment.
+ */
+function completionMoment(completedAt: string | null, today: string): string | null {
+  const at = completedAt === null ? null : deviceDayAndTime(completedAt)
+  if (!at) return null
+  const day =
+    at.day === today ? 'сегодня' : at.day === addDays(today, -1) ? 'вчера' : dayAndMonth(at.day)
+  return `Выполнено ${day}, ${at.time}`
 }
 
 /**
@@ -84,8 +101,9 @@ export function parsePlannedTime(value: string): number | null {
 
 export type TaskRowMeta = {
   /**
-   * The metadata line under the title: «Сегодня», «Завтра, 13:00», «16 нояб.»; null for a task
-   * without a date, whose row shows no day.
+   * The metadata line under the title: «Сегодня», «Завтра, 13:00», «16 нояб.», or the moment of
+   * the mark in «Выполненные», «Выполнено вчера, 18:20»; null for a task without a date, whose
+   * row shows no day.
    */
   schedule: string | null
   /** Whether the row is overdue; its day stands out. */
@@ -95,7 +113,16 @@ export type TaskRowMeta = {
 }
 
 /** Where a row is planned: its day, the current day and its completion. */
-type RowDay = { day: string | null; today: string; completed: boolean }
+type RowDay = {
+  day: string | null
+  today: string
+  completed: boolean
+  /**
+   * The moment of the mark. Only «Выполненные» gives it: its rows show the moment instead of the
+   * planned day, which stays when the moment is not known.
+   */
+  completedAt?: string | null
+}
 
 type RowTime = {
   /** The planned time in minutes since midnight; null without a time. */
@@ -104,7 +131,8 @@ type RowTime = {
 }
 
 /**
- * The metadata line of a row: its day and planned time, then its delivery note if any. Without
+ * The metadata line of a row: its day and planned time, or the moment of the mark with
+ * `completedAt`, then its delivery note if any. Without
  * `day` it is a row of a list of today only, as the installed phone build lists.
  */
 export function taskRowMeta(input: RowTime): TaskRowMeta & { schedule: string }
@@ -114,7 +142,9 @@ export function taskRowMeta(input: RowTime & Partial<RowDay>): TaskRowMeta {
   const note = noteOf(delivery)
   if (input.today === undefined || input.day === undefined)
     return { schedule: scheduled(todayLabel, minutes, ', '), overdue: false, note }
-  const { day, today, completed = false } = input
+  const { day, today, completed = false, completedAt = null } = input
+  const moment = completionMoment(completedAt, today)
+  if (moment !== null) return { schedule: moment, overdue: false, note }
   return {
     schedule: day === null ? null : scheduled(dayLabel(day, today), minutes, ', '),
     overdue: isOverdue({ scheduledOn: day, completed }, today),

@@ -45,6 +45,11 @@ export const listQuery = (where: string, order: string) => `WITH items AS (
 export const keptChange =
   'EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (i.id, i.task_id))'
 
+/** Whether `listQuery` has any item, a refused creation included. */
+export const anyTask = `SELECT EXISTS (SELECT 1 FROM task_occurrences)
+    OR EXISTS (SELECT 1 FROM unaccepted_changes u
+      WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL) AS present`
+
 export type DayRow = {
   id: string
   task_id: string

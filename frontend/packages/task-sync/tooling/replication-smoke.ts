@@ -22,6 +22,8 @@ import {
   taskSchema,
   type TaskChangeOperation,
   type TaskChangeOutcome,
+  type TaskList,
+  type TaskListItem,
   type TaskOccurrence,
 } from '../index.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
@@ -268,6 +270,31 @@ async function waitFor<T>(found: () => Promise<T | undefined | false>): Promise<
   throw new Error('Timed out')
 }
 
+/** The items of `list` for the day of the check once they satisfy `expected`. */
+function listed(tasks: TaskSpace, list: TaskList, expected: (items: TaskListItem[]) => boolean) {
+  return new Promise<TaskListItem[]>((resolve, reject) => {
+    let last: TaskListItem[] | null = null
+    const end = (settle: () => void) => {
+      clearTimeout(timer)
+      stop()
+      settle()
+    }
+    const timer = setTimeout(
+      () => end(() => reject(new Error(`Timed out, last ${list}: ` + JSON.stringify(last)))),
+      30_000,
+    )
+    const stop = tasks.watchList(
+      list,
+      day,
+      (items) => {
+        last = items
+        if (expected(items)) end(() => resolve(items))
+      },
+      (error) => end(() => reject(error)),
+    )
+  })
+}
+
 async function delivered(tasks: AccountTasks) {
   for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
     if (i > 300) throw new Error('The queue was not delivered to Focus')
@@ -478,6 +505,36 @@ try {
   await macA.until((list) => item(list)?.completed === false && showsTime(720)(list))
   assert.equal(schedule(), '720 5')
 
+  // A task the Mac creates without a date has no day on the iPhone either: it is in «Входящие»
+  // and «Все задачи», and in no list by days, nor in the Today of the installed phone build.
+  const undated = await macA.createTask({ title: 'Без даты с Mac', day: null })
+  await delivered(macA)
+  assert.equal(
+    focusSql(`SELECT scheduled_on IS NULL FROM task_occurrences WHERE id = '${undated.id}'`),
+    't',
+  )
+  const has = (items: TaskOccurrence[]) => items.some((task) => task.id === undated.id)
+  for (const list of ['inbox', 'all'] as const) {
+    const items = await listed(phoneA, list, has)
+    assert.equal(items.find((task) => task.id === undated.id)?.scheduledOn, null)
+    assert.equal(items.at(-1)?.id, undated.id, 'the undated task goes last')
+  }
+  for (const list of ['today', 'tomorrow', 'next7'] as const)
+    assert.equal(has(await listed(phoneA, list, () => true)), false)
+  assert.equal(has(await phoneA.until(() => true)), false)
+
+  // Marked on the iPhone it is first in «Выполненные» of the Mac; unmarked there it is open again.
+  await phoneA.setCompleted(undated.id, true)
+  const [latest] = await listed(
+    macA,
+    'completed',
+    (items) => items[0]?.id === undated.id && items[0].delivery.state === 'confirmed',
+  )
+  assert.match(latest?.completedAt ?? '', powerSyncMoment)
+  await macA.setCompleted(undated.id, false)
+  await listed(phoneA, 'inbox', has)
+  assert.equal(has(await listed(phoneA, 'completed', () => true)), false)
+
   // A client with the schema of the previous version lists a task for today that the new Mac
   // creates, and its mark of that task reaches the Mac.
   const legacyDevice = device('legacy', stand, dir)
@@ -502,6 +559,11 @@ try {
   const legacyListed = await waitFor(async () =>
     (await legacy.list(day)).find((task) => task.id === forLegacy.id),
   )
+  // It has the undated task too and lists it on no day.
+  assert.equal(
+    (await legacy.list(day)).some((task) => task.id === undated.id),
+    false,
+  )
   assert.deepEqual(legacyListed, {
     id: forLegacy.id,
     title: 'Для прежней версии',
@@ -523,7 +585,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, and a client of the previous schema marked a task of the new one.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
   )
 } finally {
   link?.stop()

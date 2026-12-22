@@ -1,8 +1,22 @@
 import type { Account, Credentials } from '@steady/native-session'
-import type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
+import type {
+  FirstLoad,
+  TaskList,
+  TaskListCounts,
+  TaskListItem,
+  TaskOccurrence,
+  ViewState,
+} from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
-export type { TaskList, TaskListCounts, TaskListItem, TaskOccurrence } from '@steady/task-sync'
+export type {
+  FirstLoad,
+  TaskList,
+  TaskListCounts,
+  TaskListItem,
+  TaskOccurrence,
+  ViewState,
+} from '@steady/task-sync'
 
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'
@@ -12,11 +26,16 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
+export const watchTasksEmptyChannel = 'tasks:watchEmpty'
+export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
+export const reopenTasksChannel = 'tasks:reopen'
+export const readViewStateChannel = 'tasks:readViewState'
+export const saveViewStateChannel = 'tasks:saveViewState'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
 export const systemResumedChannel = 'system:resumed'
@@ -46,6 +65,19 @@ export interface DesktopApi {
     today: string,
     listener: (counts: TaskListCounts | null) => void,
   ): () => void
+  /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
+  watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
+  /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
+  watchFirstLoad(scope: string, listener: (load: FirstLoad | null) => void): () => void
+  /**
+   * Closes the space of `scope` with its watches, so the next call opens its file anew, as after
+   * it could not be read.
+   */
+  reopenTasks(scope: string): Promise<void>
+  /** The place the user left the space of `scope` at. */
+  readViewState(scope: string): Promise<ViewState>
+  /** Keeps the named parts of the place in the space of `scope`, on this device only. */
+  saveViewState(scope: string, change: Partial<ViewState>): Promise<void>
   /** Calls `listener` each time the Mac wakes up; returns the unsubscribe function. */
   onSystemResumed(listener: () => void): () => void
   /**

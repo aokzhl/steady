@@ -1,77 +1,133 @@
-import { createContext, use, useState, type ReactNode } from 'react'
-import type { TaskList } from '@/shared/api'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { firstView } from '@steady/task-sync/view-state'
+import type { TaskList, ViewState } from '@/shared/api'
 import { useTaskSpace } from '../model/task-space'
 import { useToday } from '../model/today'
+import { useViewState } from '../model/view-state'
 
 /** Where the user is in the tasks: the list, the selected task and the sidebar. */
 type Navigation = {
   /** The current local day, which the lists are watched for. */
   today: string
   list: TaskList
-  showList: (list: TaskList) => void
+  /** Opens `list`, with `occurrence` selected if given. */
+  showList: (list: TaskList, occurrence?: string) => void
+  /** Counts the choices of a list; each one leaves the details for the list. */
+  visit: number
   sidebarHidden: boolean
   toggleSidebar: () => void
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
-  /** The selected task: the one the user opened if the list shows it, else the first. */
+  /**
+   * The selected task: the last selected one while the list shows it. Without it the first task
+   * takes its place and is selected from then on.
+   */
   selectedId: string | null
   select: (id: string) => void
+  /**
+   * Reads the tasks and the place anew after they could not be read; with `keepList`, as for a
+   * title typed for the day of the list, the list stays.
+   */
+  retry: (keepList: boolean) => void
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
 
-const TasksContext = createContext<Tasks | undefined>(undefined)
+const TasksContext = createContext<Tasks | null | undefined>(undefined)
 
-export function useTasks() {
+/** The tasks of the window; null until the place the user left them at is known. */
+export function useRestoredTasks() {
   const tasks = use(TasksContext)
   if (tasks === undefined) throw new Error('Tasks are read outside TasksProvider')
   return tasks
 }
 
-type TasksProviderProps = { scope: string | null; children: ReactNode }
+/** The tasks of the window, for what shows only at a known place. */
+export function useTasks() {
+  const tasks = useRestoredTasks()
+  if (tasks === null) throw new Error('Tasks are shown before their place is restored')
+  return tasks
+}
+
+type TasksProviderProps = {
+  /** The scope of the account context; null without tasks to show. */
+  scope: string | null
+  /** Whether the account context is still being read, so its scope is not known yet. */
+  checking: boolean
+  children: ReactNode
+}
 
 /**
  * Opens the task space of the account context for the window: the guest's or the account's,
- * which main chooses by `scope`. A new scope opens its tasks anew and drops the selection; the
- * list and the sidebar stay. Without a scope, as while the context is checked, there are no
- * tasks to show. Keeping the place after a restart is #150.
+ * which main chooses by `scope`, at the place the user left it. A new scope opens its own tasks
+ * and place anew; nothing of the previous one stays.
  */
-export function TasksProvider({ scope, children }: TasksProviderProps) {
-  const today = useToday()
-  const [list, showList] = useState<TaskList>('today')
-  const [sidebarHidden, setSidebarHidden] = useState(false)
-  const navigation: Navigation = {
-    today,
-    list,
-    showList,
-    sidebarHidden,
-    toggleSidebar: () => setSidebarHidden((hidden) => !hidden),
-  }
-  if (!scope) return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
-  return (
-    <OpenTasks key={scope} scope={scope} navigation={navigation}>
-      {children}
-    </OpenTasks>
-  )
+export function TasksProvider({ scope, checking, children }: TasksProviderProps) {
+  if (scope)
+    return (
+      <OpenTasks key={scope} scope={scope}>
+        {children}
+      </OpenTasks>
+    )
+  if (checking) return <TasksContext value={null}>{children}</TasksContext>
+  return <NoSpace>{children}</NoSpace>
 }
 
-function OpenTasks({
-  scope,
-  navigation,
-  children,
-}: {
-  scope: string
-  navigation: Navigation
-  children: ReactNode
-}) {
-  const space = useTaskSpace(scope, navigation.list, navigation.today)
-  const [selectedId, select] = useState<string | null>(null)
+function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => void): Navigation {
+  const today = useToday()
+  const [visit, setVisit] = useState(0)
+  return {
+    today,
+    list: view.list,
+    showList(list, occurrence) {
+      setVisit((visits) => visits + 1)
+      move(occurrence === undefined ? { list } : { list, occurrence })
+    },
+    visit,
+    sidebarHidden: view.sidebarHidden,
+    toggleSidebar: () => move({ sidebarHidden: !view.sidebarHidden }),
+  }
+}
+
+/** The window without a space, as when the account cannot be read: a place it does not keep. */
+function NoSpace({ children }: { children: ReactNode }) {
+  const [view, setView] = useState(firstView)
+  const navigation = useNavigation(view, (change) => setView({ ...view, ...change }))
+  return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
+}
+
+function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
+  const { view, known, restore, move } = useViewState(scope)
+  const navigation = useNavigation(view ?? firstView, move)
+  const space = useTaskSpace(scope, view && navigation.list, navigation.today)
   const { items } = space
-  const selected = items?.find((item) => item.id === selectedId) ?? items?.[0] ?? null
+  const selected = items?.find((item) => item.id === view?.occurrence) ?? items?.[0] ?? null
+  const selectedId = selected?.id ?? null
+  // The first task shown in place of one the list does not have is selected: neither a task that
+  // comes before it now nor the return of the previous one changes the open details. A place that
+  // was not read keeps what it holds until the user chooses.
+  const replaced = known && selectedId !== null && selectedId !== view?.occurrence
+  useEffect(() => {
+    if (replaced) move({ occurrence: selectedId })
+  }, [replaced, selectedId, move])
+  if (!view) return <TasksContext value={null}>{children}</TasksContext>
   return (
     <TasksContext
-      value={{ ...navigation, space: { ...space, selectedId: selected?.id ?? null, select } }}
+      value={{
+        ...navigation,
+        space: {
+          ...space,
+          selectedId,
+          select(occurrence) {
+            if (occurrence !== view.occurrence) move({ occurrence })
+          },
+          retry(keepList) {
+            if (keepList) move({ list: view.list })
+            space.reopen.mutate(restore)
+          },
+        },
+      }}
     >
       {children}
     </TasksContext>

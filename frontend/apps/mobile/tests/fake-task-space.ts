@@ -1,0 +1,123 @@
+import type { FirstLoad, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import { listCounts, listItems } from '@steady/task-sync/task-list'
+import { firstView } from '@steady/task-sync/view-state'
+
+type FakeDatabase = { options: { database: { dbLocation: string } } }
+
+/**
+ * Stand-ins for the task spaces of the package, whose native SQLite files Jest cannot open. A
+ * fake space keeps its tasks across reopening, as its file does, and lists them by the same rules
+ * as the package.
+ */
+export const device = {
+  /** The tasks of each file, by its location, in the order they were created. */
+  files: new Map<string, TaskOccurrence[]>(),
+  /** The spaces opened on the files. */
+  spaces: [] as { file: string; closed: boolean; publish: () => void }[],
+  /** How far the first synchronization of an account got on this device. */
+  firstLoad: 'loaded' as FirstLoad,
+  /** The list the user left each file at. */
+  places: new Map<string, TaskList>(),
+  /** Files opened now cannot be opened, as one another process locks. */
+  failOpening: false,
+  /** The place cannot be kept. */
+  failPlaces: false,
+  /** The next writes of any space fail, as a full disk or a locked file makes them. */
+  failWrites: false,
+  /** Writes wait for it, as on a slow disk. */
+  writing: Promise.resolve(),
+  reset() {
+    device.files = new Map()
+    device.spaces = []
+    device.firstLoad = 'loaded'
+    device.places = new Map()
+    device.failOpening = false
+    device.failPlaces = false
+    device.failWrites = false
+    device.writing = Promise.resolve()
+  },
+}
+
+export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']): TaskSpace {
+  const file = (database as FakeDatabase).options.database.dbLocation
+  const watches = new Set<() => void>()
+  const tasks = () => device.files.get(file) ?? []
+  const stored = () =>
+    tasks().map((task, index) => ({ ...task, createdAt: String(index).padStart(6, '0') }))
+  const space = {
+    file,
+    closed: false,
+    publish() {
+      for (const show of watches) show()
+    },
+  }
+  device.spaces.push(space)
+  // As in the package, a space whose file did not open never recovers by itself: its watches
+  // report the failure and its commands are refused.
+  const unopened = device.failOpening
+  function assertOpened() {
+    if (space.closed) throw new Error('Пространство задач закрыто.')
+    if (unopened) throw new Error('database is locked')
+  }
+  function watch(show: () => void, onError?: (error: Error) => void) {
+    if (unopened) {
+      void Promise.resolve().then(() => onError?.(new Error('database is locked')))
+      return () => {}
+    }
+    watches.add(show)
+    show()
+    return () => watches.delete(show)
+  }
+  async function write(change: (tasks: TaskOccurrence[]) => TaskOccurrence[]) {
+    await device.writing
+    assertOpened()
+    if (device.failWrites) throw new Error('database is locked')
+    device.files.set(file, change(tasks()))
+    space.publish()
+  }
+  const update = (id: string, patch: Partial<TaskOccurrence>) =>
+    write((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)))
+  return {
+    async createTask({ title, day }) {
+      const task: TaskOccurrence = {
+        id: `${file}#${tasks().length + 1}`,
+        taskId: `${file}#task-${tasks().length + 1}`,
+        title: title.trim(),
+        completed: false,
+        delivery: created,
+        scheduledOn: day,
+        plannedTime: null,
+        completedAt: null,
+      }
+      await write((all) => [...all, task])
+      return task
+    },
+    setCompleted: (id, completed) =>
+      update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
+    setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
+    watchDay: (day, listener, onError) =>
+      watch(() => listener(tasks().filter((task) => task.scheduledOn === day)), onError),
+    watchList: (list, today, listener, onError) =>
+      watch(() => listener(listItems(list, today, stored())), onError),
+    watchCounts: (today, listener, onError) =>
+      watch(() => listener(listCounts(today, stored())), onError),
+    watchEmpty: (listener, onError) => watch(() => listener(tasks().length === 0), onError),
+    // Only an account loads its tasks from Focus.
+    watchFirstLoad: (listener, onError) =>
+      watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),
+    async readViewState() {
+      assertOpened()
+      return { ...firstView, list: device.places.get(file) ?? firstView.list }
+    },
+    async saveViewState({ list }) {
+      assertOpened()
+      if (device.failPlaces) throw new Error('database is locked')
+      if (list) device.places.set(file, list)
+    },
+    unsentChanges: async () => 0,
+    async close() {
+      space.closed = true
+      watches.clear()
+    },
+  }
+}

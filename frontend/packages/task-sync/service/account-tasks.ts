@@ -3,7 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
-import { keptChange, listQuery, toOccurrence, type DayRow } from './delivery.ts'
+import { anyTask, keptChange, listQuery, toOccurrence, type DayRow } from './delivery.ts'
 import { recordGroupChange, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
@@ -125,6 +125,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       query: listQuery,
       mayDiffer: keptChange,
       toOccurrence: (row) => toOccurrence(row, signInRequired),
+      anyTask,
       created: { state: 'pending' },
     },
     ready: upgraded,
@@ -200,7 +201,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       pause?.abort()
       stopListening()
       // Closing keeps the file and its upload queue for the next sign-in.
-      await database.close()
+      await core.closeFile()
     },
   }
 }

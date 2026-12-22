@@ -121,10 +121,16 @@
   flex-direction: column;
   gap: 2px;
 }
+.sidebar-archive {
+  margin-top: 20px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+/* «Следующие 7 дней» fits whole beside a count of two digits: the gap to it is the smaller one. */
 .side-link {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
   height: 33px;
@@ -148,6 +154,7 @@
 }
 .side-link svg {
   flex: none;
+  margin-right: 5px;
   width: 15px;
   height: 15px;
   stroke-width: var(--icon-stroke);
@@ -321,19 +328,19 @@
 .empty-state {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 30px 12px;
   text-align: center;
   color: var(--muted-foreground);
   font-size: var(--type-label);
 }
-.empty-state svg {
-  width: var(--icon-control);
-  height: var(--icon-control);
+.empty-state > div {
+  display: grid;
+  gap: 4px;
 }
-.empty-state h2 {
-  color: var(--foreground);
-  font-weight: 600;
+.read-error > svg,
+.read-error > h2 {
+  color: var(--destructive);
 }
 
 .today-inspector {
@@ -490,7 +497,7 @@
     grid-template-areas:
       'title title title'
       'rail sidebar workspace';
-    grid-template-columns: 56px 172px minmax(0, 1fr);
+    grid-template-columns: 56px 192px minmax(0, 1fr);
   }
   .today-window[data-sidebar-hidden],
   .today-window[data-sidebar-hidden]:has([data-inspector]) {

@@ -55,6 +55,14 @@ async function expectAccountTasks(page) {
 
 const accountTask = 'Задача аккаунта A'
 
+/** Opens the list from the sidebar. */
+async function openList(page, name) {
+  await page.getByRole('button', { name, exact: true }).press('Enter')
+  await expectList(page, name)
+}
+
+const expectList = (page, name) => expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+
 async function verifyConcurrentRefresh(page, account) {
   const initial = fixture.refreshFor(account)
   expect(initial).toBeTruthy()
@@ -80,6 +88,8 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   ).rejects.toThrow()
   await expectAccountTasks(reopened)
   await expect(reopened.getByText(accountTask)).toHaveCount(0)
+  // B starts in Today: neither the place of A nor the guest's shows.
+  await expectList(reopened, 'Сегодня')
   await verifyAccount(reopened, accountB)
   await app.close()
   app = undefined
@@ -106,9 +116,11 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
   await expectAccountTasks(guest)
-  // A keeps its task, which waits in its file for delivery, across the other sign-ins.
+  // A keeps its place and its task, which waits in its file for delivery, across the other
+  // sign-ins.
+  await expectList(guest, 'Все задачи')
   await expect(
-    guest.getByRole('region', { name: 'Задачи на сегодня' }).getByText(accountTask),
+    guest.getByRole('region', { name: 'Все задачи', exact: true }).getByText(accountTask),
   ).toBeVisible()
   // An older renderer may have left these unverified values in this profile.
   await guest.evaluate((owner) => {
@@ -145,6 +157,7 @@ try {
   const completed = guestCompletion(page)
   await completed.press('Space')
   await expect(completed).toBeChecked()
+  await openList(page, 'Следующие 7 дней')
   fixture.acceptSignIn(false)
   await page.getByRole('button', { name: 'Войти' }).click()
   const form = page.getByRole('dialog')
@@ -157,11 +170,17 @@ try {
   await expect(completed).toBeChecked()
   fixture.acceptSignIn(true)
   await signIn(page, email, { tryWrongPassword: true })
-  await expect(page.getByRole('heading', { name: 'На сегодня задач нет' })).toBeVisible()
+  // The account has its own place: the first one is Today, whatever list the guest was in.
+  await expectList(page, 'Сегодня')
+  // The fixture has no PowerSync: the tasks of the account have not reached this Mac yet.
+  await expect(
+    page.getByRole('heading', { name: 'Нет связи. Задачи загрузятся, когда появится сеть.' }),
+  ).toBeVisible()
   await expect(guestCompletion(page)).toHaveCount(0)
   await quickAdd.fill(accountTask)
   await quickAdd.press('Enter')
   await expectAccountTasks(page)
+  await openList(page, 'Все задачи')
   await verifyAccount(page, accountA)
   await verifyConcurrentRefresh(page, accountA)
   await page.getByRole('button', { name: 'Готово' }).click()
@@ -171,6 +190,7 @@ try {
   fixture.acceptRefresh(false)
 
   const reopened = await openToday(env)
+  await expectList(reopened, 'Все задачи')
   await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await expect(reopened.getByRole('alert')).toHaveText('Не удалось проверить аккаунт в Focus.')
   await expectAccountTasks(reopened)
@@ -191,12 +211,13 @@ try {
   await warning.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
   expect(await readAccount(reopened)).toBe('guest')
-  // Back as a guest, Today shows the guest's own task again and none of A.
+  // Back as a guest, the guest's own list shows the guest's task again and none of A.
+  await expectList(reopened, 'Следующие 7 дней')
   await expect(guestCompletion(reopened)).toBeChecked()
   await expect(reopened.getByText(accountTask)).toHaveCount(0)
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
   console.log(
-    'Packaged fixture verified single refresh, rotation after restart, guest/A/B task isolation and deferred logout on reconnect and startup.',
+    'Packaged fixture verified single refresh, rotation after restart, guest/A/B isolation of tasks and the last place and deferred logout on reconnect and startup.',
   )
 } catch (error) {
   if (app)

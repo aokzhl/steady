@@ -16,9 +16,9 @@ import {
  */
 export const TasksPage = observer(function TasksPage() {
   const { state } = currentAccount
-  const scope = state.kind === 'checking' ? null : state.scope
+  const checking = state.kind === 'checking'
   return (
-    <TasksProvider scope={scope}>
+    <TasksProvider scope={checking ? null : state.scope} checking={checking}>
       <TasksWindow>
         <header className="titlebar">
           <div className="brand">
