@@ -4,10 +4,12 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
  * Where the user works with the selected task. A wide window always shows its details beside
  * the list; a narrower one shows them in place of the list while the user works in them.
  * Opening the details moves the focus to their schedule chip, leaving them returns it to the
- * row that opened them.
+ * row that opened them. A task that leaves the list, as after «Выполнить» in «Входящие», takes
+ * its details with it: the user is back in the list.
  */
-export function useDetailsFocus() {
-  const [inDetails, setInDetails] = useState(false)
+export function useDetailsFocus(selectedId: string | null) {
+  /** The task whose details the user works in. */
+  const [worked, setWorked] = useState<string | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -19,11 +21,18 @@ export function useDetailsFocus() {
     taken.current = request
     return true
   }, [])
+  // Another task is selected now: its details stay closed, also when this one comes back.
+  if (worked !== null && worked !== selectedId) setWorked(null)
+  const inDetails = worked !== null && worked === selectedId
+  const wasInDetails = useRef(false)
   useLayoutEffect(() => {
-    if (!inDetails && restoreFocus.current) {
-      trigger.current?.focus()
+    if (wasInDetails.current && !inDetails) {
+      // The focus is lost when it was in the details of a task that left the list.
+      const lost = document.activeElement === document.body
+      if (restoreFocus.current || lost) trigger.current?.focus()
       restoreFocus.current = false
     }
+    wasInDetails.current = inDetails
   }, [inDetails])
   return {
     inDetails,
@@ -32,15 +41,16 @@ export function useDetailsFocus() {
     trigger,
     /** Whether the chip should take the focus for `request`; each request is taken once. */
     takeFocus,
-    open() {
-      setInDetails(true)
+    /** Opens the details of `id`, which the same click selects. */
+    open(id: string) {
+      setWorked(id)
       setFocusRequest((request) => request + 1)
     },
     /** The focus entered the details, by the row or directly. */
-    enter: () => setInDetails(true),
+    enter: () => setWorked(selectedId),
     leave() {
       restoreFocus.current = true
-      setInDetails(false)
+      setWorked(null)
     },
   }
 }

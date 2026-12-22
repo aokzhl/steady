@@ -1,10 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import {
+  Archive,
   CalendarDays,
   CalendarRange,
   ChevronDown,
   CircleDot,
   Inbox,
+  Layers,
   List,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,21 +19,23 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { useTasks } from './tasks-provider'
 
-/**
- * The lists the sidebar and the lists menu offer. «Входящие» opens after a task was added
- * without a day; its item, «Все задачи» and «Выполненные» come with #149.
- */
-const offered: readonly TaskList[] = ['today', 'tomorrow', 'next7']
+/** The lists of open tasks at the top of the sidebar and the lists menu. */
+const openLists: readonly TaskList[] = ['all', 'today', 'tomorrow', 'next7', 'inbox']
+/** The lists below them, under a line. */
+const archiveLists: readonly TaskList[] = ['completed']
 
 const icons: Record<TaskList, LucideIcon> = {
+  all: Layers,
   today: CircleDot,
   tomorrow: CalendarDays,
   next7: CalendarRange,
   inbox: Inbox,
+  completed: Archive,
 }
 
 /** The window of the tasks: the sidebar column goes away while the sidebar is hidden. */
@@ -66,7 +70,8 @@ function SidebarLink({ list }: { list: TaskList }) {
   const { list: current, showList, space } = useTasks()
   const id = useId()
   const Icon = icons[list]
-  const open = space?.counts?.[list] ?? 0
+  // «Выполненные» shows no count.
+  const open = list === 'completed' ? 0 : (space?.counts?.[list] ?? 0)
   return (
     <button
       type="button"
@@ -83,14 +88,22 @@ function SidebarLink({ list }: { list: TaskList }) {
   )
 }
 
-/** The sidebar with the lists and the number of open tasks of each; none while it is hidden. */
+/**
+ * The sidebar with the lists and the number of open tasks of each; «Выполненные» scrolls with
+ * them at the end. None while it is hidden.
+ */
 export function TaskSidebar() {
   const { sidebarHidden } = useTasks()
   if (sidebarHidden) return null
   return (
     <aside aria-label="Списки и проекты" className="sidebar">
       <nav aria-label="Списки" className="sidebar-nav">
-        {offered.map((list) => (
+        {openLists.map((list) => (
+          <SidebarLink key={list} list={list} />
+        ))}
+      </nav>
+      <nav aria-label="Архив" className="sidebar-nav sidebar-archive">
+        {archiveLists.map((list) => (
           <SidebarLink key={list} list={list} />
         ))}
       </nav>
@@ -105,6 +118,15 @@ export function TaskSidebar() {
 export function ListsMenu() {
   const { list, showList } = useTasks()
   const title = listTitle(list)
+  const item = (offered: TaskList) => {
+    const Icon = icons[offered]
+    return (
+      <DropdownMenuItem key={offered} onSelect={() => showList(offered)}>
+        <Icon aria-hidden />
+        {listTitle(offered)}
+      </DropdownMenuItem>
+    )
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -121,15 +143,9 @@ export function ListsMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-50">
-        {offered.map((item) => {
-          const Icon = icons[item]
-          return (
-            <DropdownMenuItem key={item} onSelect={() => showList(item)}>
-              <Icon aria-hidden />
-              {listTitle(item)}
-            </DropdownMenuItem>
-          )
-        })}
+        {openLists.map(item)}
+        <DropdownMenuSeparator />
+        {archiveLists.map(item)}
       </DropdownMenuContent>
     </DropdownMenu>
   )
