@@ -375,11 +375,6 @@ try {
   }
   await expect(page.getByRole('heading', { name: 'Задач пока нет' })).toBeVisible()
   console.log('Packaged Steady.app undid the creation of guest tasks, deleted and restored them.')
-} catch (error) {
-  await page
-    ?.screenshot({ path: join(tmpdir(), 'steady-task-removal-failure.png') })
-    .catch(() => {})
-  throw error
 } finally {
   await app?.close()
   services.close()
