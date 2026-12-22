@@ -10,6 +10,7 @@ import {
   List,
   PanelLeftClose,
   PanelLeftOpen,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react'
 import { listTitle } from '@steady/task-sync/task-list'
@@ -28,7 +29,7 @@ import { useRestoredTasks, useTasks } from './tasks-provider'
 /** The lists of open tasks at the top of the sidebar and the lists menu. */
 const openLists: readonly TaskList[] = ['all', 'today', 'tomorrow', 'next7', 'inbox']
 /** The lists below them, under a line. */
-const archiveLists: readonly TaskList[] = ['completed']
+const archiveLists: readonly TaskList[] = ['completed', 'deleted']
 
 const icons: Record<TaskList, LucideIcon> = {
   all: Layers,
@@ -37,6 +38,7 @@ const icons: Record<TaskList, LucideIcon> = {
   next7: CalendarRange,
   inbox: Inbox,
   completed: Archive,
+  deleted: Trash2,
 }
 
 /**
@@ -77,8 +79,8 @@ function SidebarLink({ list }: { list: TaskList }) {
   const { list: current, showList, space } = useTasks()
   const id = useId()
   const Icon = icons[list]
-  // «Выполненные» shows no count.
-  const open = list === 'completed' ? 0 : (space?.counts?.[list] ?? 0)
+  // «Выполненные» and «Удалённые» show no count.
+  const open = list === 'completed' || list === 'deleted' ? 0 : (space?.counts?.[list] ?? 0)
   return (
     <button
       type="button"
@@ -96,8 +98,8 @@ function SidebarLink({ list }: { list: TaskList }) {
 }
 
 /**
- * The sidebar with the lists and the number of open tasks of each; «Выполненные» scrolls with
- * them at the end. None while it is hidden, and blank until the place of the user is known.
+ * The sidebar with the lists and the number of open tasks of each; «Выполненные» and
+ * «Удалённые» scroll with them at the end. None while it is hidden, and blank until the place of the user is known.
  */
 export function TaskSidebar() {
   const tasks = useRestoredTasks()

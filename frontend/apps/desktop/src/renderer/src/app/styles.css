@@ -354,6 +354,31 @@
   display: grid;
   gap: 4px;
 }
+/* The list takes the focus as a whole after its task went away. */
+.task-list:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+/* Over the bottom of the window, as in the design, wherever it is in the page. */
+.app-notice {
+  position: fixed;
+  z-index: 20;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--shell-edge);
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: 0 8px 26px #07081055;
+  font-size: 12px;
+}
 .read-error > svg,
 .read-error > h2 {
   color: var(--destructive);
@@ -412,6 +437,9 @@
   letter-spacing: -0.042em;
   overflow-wrap: anywhere;
   resize: none;
+}
+.detail-title:disabled {
+  opacity: 0.5;
 }
 .detail-title:focus-visible {
   outline: 1px solid var(--ring);

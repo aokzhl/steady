@@ -10,6 +10,8 @@ type TitleFieldProps = {
   title: string
   /** The revision of `title`; undefined until it is known. */
   revision: number | undefined
+  /** Whether it is only shown, as for a deleted task. */
+  readOnly?: boolean
   /** Whether the title cannot be changed, as after Focus refused the creation of the task. */
   locked: boolean
   /** How far the title got on its way to Focus, if there is something to tell. */
@@ -25,7 +27,15 @@ type TitleFieldProps = {
  * edit up. A title that is not valid or could not be written stays in the field with the reason
  * until it is saved or given up.
  */
-export function TitleField({ title, revision, locked, note, save, onEdit }: TitleFieldProps) {
+export function TitleField({
+  title,
+  revision,
+  readOnly = false,
+  locked,
+  note,
+  save,
+  onEdit,
+}: TitleFieldProps) {
   const id = useId()
   const { register, reset, getValues, setError, clearErrors, setFocus, formState } = useForm({
     values: { title },
@@ -85,6 +95,7 @@ export function TitleField({ title, revision, locked, note, save, onEdit }: Titl
         className="detail-title"
         rows={1}
         readOnly={locked}
+        disabled={readOnly}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {

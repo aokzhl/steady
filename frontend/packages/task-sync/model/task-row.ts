@@ -54,15 +54,16 @@ function completionMoment(completedAt: string | null, today: string): string | n
 }
 
 /**
- * Whether an occurrence is overdue: open, with a day before `today`. Every occurrence is one-off
- * until repeats (#141), whose occurrences will not be.
+ * Whether an occurrence is overdue: open and not deleted, with a day before `today`. Every
+ * occurrence is one-off until repeats (#141), whose occurrences will not be.
  */
 export function isOverdue(
-  occurrence: { scheduledOn?: string | null; completed: boolean },
+  occurrence: { scheduledOn?: string | null; completed: boolean; deletedAt?: string | null },
   today: string,
 ): boolean {
   const day = occurrence.scheduledOn ?? null
-  return !occurrence.completed && day !== null && day < today
+  if (occurrence.completed || (occurrence.deletedAt ?? null) !== null) return false
+  return day !== null && day < today
 }
 
 /** The day with its planned time, joined by `separator`; the day alone without a time. */
@@ -122,6 +123,8 @@ type RowDay = {
    * planned day, which stays when the moment is not known.
    */
   completedAt?: string | null
+  /** The moment of the deletion; the day of a deleted task is not overdue. */
+  deletedAt?: string | null
 }
 
 type RowTime = {
@@ -142,12 +145,12 @@ export function taskRowMeta(input: RowTime & Partial<RowDay>): TaskRowMeta {
   const note = noteOf(delivery)
   if (input.today === undefined || input.day === undefined)
     return { schedule: scheduled(todayLabel, minutes, ', '), overdue: false, note }
-  const { day, today, completed = false, completedAt = null } = input
+  const { day, today, completed = false, completedAt = null, deletedAt = null } = input
   const moment = completionMoment(completedAt, today)
   if (moment !== null) return { schedule: moment, overdue: false, note }
   return {
     schedule: day === null ? null : scheduled(dayLabel(day, today), minutes, ', '),
-    overdue: isOverdue({ scheduledOn: day, completed }, today),
+    overdue: isOverdue({ scheduledOn: day, completed, deletedAt }, today),
     note,
   }
 }

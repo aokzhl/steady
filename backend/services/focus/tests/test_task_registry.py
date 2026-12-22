@@ -101,7 +101,7 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
             expected={"body": 1},
         ),
     ) == [
-        {"status": "applied", "revisions": {"title": 1, "priority": 1}},
+        {"status": "applied", "revisions": {"title": 1, "priority": 1, "deleted": 1}},
         {"status": "applied", "revisions": {"body": 1}},
         {"status": "applied", "revisions": {"body": 2}},
     ]
@@ -128,7 +128,11 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
         operation("registry_test_notes", "delete", note),
     ) == [
         {"status": "rejected", "reason": "refused"},
-        {"status": "applied", "revisions": {}},
+        {"status": "rejected", "reason": "refused"},
+    ]
+    # The note must outlive its task: the task is not deleted while the note is there.
+    assert answers(focus, account, operation("tasks", "delete", task)) == [
+        {"status": "rejected", "reason": "refused"}
     ]
     assert answers(
         focus,

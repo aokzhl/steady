@@ -83,9 +83,9 @@ function useListedChange<T>(
 }
 
 /**
- * What the list does not tell about the occurrence `id`, live, for its details: how far each field
- * got on its way to Focus and the revisions. Null until it is known. A new `opening` of the space
- * watches it anew.
+/**
+ * Every field of the occurrence `id`, how far each got on its way to Focus and their revisions,
+ * live, for its details. Null until it is known. A new `opening` of the space watches it anew.
  */
 export function useSelectedDetails(scope: string, id: string | null, opening: number) {
   const [details, setDetails] = useState<TaskDetails | null>(null)

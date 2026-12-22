@@ -18,6 +18,7 @@ import {
   today,
 } from './sync-stand.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
+import { checkTaskRemoval } from './task-removal-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
 const unsentWarning = 'Изменения задач ещё не отправлены. Они сохранены на этом устройстве'
@@ -286,13 +287,16 @@ try {
   expect(completedInFocus('Создано на Mac')).toBe('f')
   await app.close()
 
-  // The title, the priority and the draft of A.
-  await checkTaskEditing({
+  // The title, the priority and the draft of A, then its undone and deleted tasks.
+  const device = {
     async openToday(network) {
       await app.close()
       return openToday(network === 'online' ? { ...process.env } : offlineEnv)
     },
     changeTask: (task, data) => sendFromAnotherDevice(taskPatch(task, data)),
+  }
+  await checkTaskEditing({
+    ...device,
     async signOut(page) {
       await page.getByRole('button', { name: 'Аккаунт' }).click()
       await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
@@ -301,6 +305,7 @@ try {
     signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
     today,
   })
+  await checkTaskRemoval(device)
   await app.close()
 
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
@@ -325,7 +330,7 @@ try {
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, and delivered tasks and marks to Focus, also after signing in to the account again.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()

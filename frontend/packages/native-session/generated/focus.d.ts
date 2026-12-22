@@ -152,7 +152,7 @@ export interface components {
             id: string;
             /**
              * Reason
-             * @description `refused`: a missing row or reference, a row of another account, an id taken by other data or an operation the table does not allow. `invalid`: the values of this operation make no sense together.
+             * @description `refused`: a missing row or reference, a row of another account, an id taken by other data, a deletion of a row that others refer to or an operation the table does not allow. `invalid`: the values of this operation make no sense together.
              * @enum {string}
              */
             reason: "refused" | "invalid";
@@ -314,6 +314,8 @@ export interface components {
         };
         /** TasksExpected */
         TasksExpected: {
+            /** Deleted */
+            deleted?: number;
             /** Priority */
             priority?: number;
             /** Title */
@@ -348,6 +350,8 @@ export interface components {
         };
         /** TasksPatchData */
         TasksPatchData: {
+            /** Deleted At */
+            deleted_at?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */
@@ -385,6 +389,8 @@ export interface components {
              * Format: date-time
              */
             created_at?: string;
+            /** Deleted At */
+            deleted_at?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Title */

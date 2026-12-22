@@ -80,8 +80,10 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
   if (created)
     return addLocal(tx, recordId(entry.table, entry.id, null), created.local_values, sent)
   // The row as this device has it now: the synced row still holds the local writes.
-  const row =
-    (await tx.getOptional<Values>(`SELECT * FROM ${entry.table} WHERE id = ?`, [entry.id])) ?? {}
+  const row = await tx.getOptional<Values>(`SELECT * FROM ${entry.table} WHERE id = ?`, [entry.id])
+  // No checkpoint comes before the queue is empty, so the user has removed the row since: its
+  // creation was undone, and nothing of it is kept.
+  if (!row) return
   const local = { ...storedValues(spec, row), ...sent }
   if (entry.op === UpdateType.PUT) {
     if (answer.status !== 'rejected') return

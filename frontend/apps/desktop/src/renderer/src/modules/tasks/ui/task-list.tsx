@@ -3,7 +3,6 @@ import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Plus } from 'lucide-react'
 import {
   hasQuickAdd,
-  listAfterAdding,
   listSections,
   quickAddContext,
   quickAddDay,
@@ -12,11 +11,12 @@ import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { isCreateShortcut } from '../model/create-shortcut'
+import { AppNotice } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
 import { NewTaskForm } from './new-task-form'
-import { NoDetails, TaskDetails } from './task-details'
+import { NoDetails, notRestored, TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
@@ -31,15 +31,16 @@ const regionNames: Record<TaskList, string> = {
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
   completed: 'Выполненные задачи',
+  deleted: 'Удалённые задачи',
 }
 
 /**
- * The quick add line: Enter adds the task with the day of the list and Escape clears the line. A
- * task the list does not show, as one without a day, opens «Входящие» with it selected. The
- * typed title in `draft` outlives the line, which «Выполненные» does not have.
+ * The quick add line: Enter adds the task with the day of the list and Escape clears the line. The
+ * new task is selected, in «Входящие» if the list does not show it, and the line keeps the focus.
+ * The typed title in `draft` outlives the line, which «Выполненные» and «Удалённые» do not have.
  */
 function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
-  const { list, today, showList } = useTasks()
+  const { list, today } = useTasks()
   const { create } = space
   const { register, handleSubmit, reset, formState } = draft
   const id = useId()
@@ -55,9 +56,9 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
           { title, day: quickAddDay(list, today) },
           {
             onSuccess: (task) => {
-              reset()
-              const next = listAfterAdding(list, today, task)
-              if (next !== list) showList(next, task.id)
+              // The field stays registered: the next title may be typed before the next render.
+              reset(undefined, { keepFieldsRef: true })
+              space.added(task)
             },
           },
         )
@@ -199,6 +200,14 @@ function OpenList({ space }: { space: Space }) {
       newTask.open()
     })
   useCreateShortcut(openForm)
+  const region = useRef<HTMLElement>(null)
+  const [listFocus, setListFocus] = useState(0)
+  /** Moves the focus to the list, once it is back if the details took its place. */
+  const focusList = () => setListFocus((request) => request + 1)
+  useLayoutEffect(() => {
+    if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
+  }, [listFocus])
+  const notice = <AppNotice notice={space.notice} focusList={focusList} />
   function closeForm() {
     formClosed.current = true
     details.close()
@@ -223,6 +232,17 @@ function OpenList({ space }: { space: Space }) {
       today={day}
       minutes={item.plannedTime}
       completedAt={list === 'completed' ? item.completedAt : null}
+      deleted={
+        item.deletedAt === null
+          ? null
+          : {
+              at: item.deletedAt,
+              restore: async () => {
+                // The row goes away with its button.
+                if (await space.restore.run(item)) focusList()
+              },
+            }
+      }
       delivery={item.delivery}
       details={{
         ref: item.id === selected?.id ? details.trigger : null,
@@ -242,17 +262,28 @@ function OpenList({ space }: { space: Space }) {
         <ListHeading addTask={{ ref: addButton, open: openForm }} />
         <div className="desk-content">
           {hasQuickAdd(list) && <QuickAdd space={space} draft={draft} />}
+          {!details.inDetails && notice}
           {failed && <ReadError space={space} draft={draft} />}
           {complete.isError && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
             </p>
           )}
-          {!failed && noItems && empty !== null && firstLoad !== null && (
-            <EmptyList list={list} storageEmpty={empty} firstLoad={firstLoad} />
+          {list === 'deleted' && space.restore.failed !== null && !details.inDetails && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {notRestored}
+            </p>
           )}
-          {items && items.length > 0 && (
-            <section aria-label={regionNames[list]}>
+          {items && (
+            <section
+              ref={region}
+              tabIndex={-1}
+              aria-label={regionNames[list]}
+              className="task-list"
+            >
+              {!failed && noItems && empty !== null && firstLoad !== null && (
+                <EmptyList list={list} storageEmpty={empty} firstLoad={firstLoad} />
+              )}
               {listSections(list, items).map((section) =>
                 section.title === null ? (
                   section.items.map(row)
@@ -266,6 +297,7 @@ function OpenList({ space }: { space: Space }) {
           )}
         </div>
       </main>
+      {details.inDetails && notice}
       {newTask.shown ? (
         <NewTaskForm
           newTask={newTask}
@@ -274,7 +306,7 @@ function OpenList({ space }: { space: Space }) {
           onClose={closeForm}
           onCreated={(task) => {
             newTask.close()
-            space.showCreated(task)
+            space.created(task)
             details.open(task.id)
           }}
         />
@@ -294,6 +326,16 @@ function OpenList({ space }: { space: Space }) {
           priorityFailed={space.priorityFailed === selected.taskId}
           saveTime={(minutes) => space.saveTime(selected.id, minutes)}
           timeFailed={space.timeFailed === selected.id}
+          remove={() =>
+            space.afterTitle(async () => {
+              if (!(await space.remove.run(selected))) return
+              details.close()
+              focusList()
+            })
+          }
+          removeFailed={space.remove.failed === selected.id}
+          restore={() => void space.restore.run(selected)}
+          restoreFailed={space.restore.failed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={() => {
             details.enter()
@@ -305,7 +347,7 @@ function OpenList({ space }: { space: Space }) {
           onLeave={() => space.afterTitle(details.leave)}
         />
       ) : (
-        <NoDetails choose={!failed && noItems} />
+        <NoDetails choose={!failed && items !== null} />
       )}
     </>
   )

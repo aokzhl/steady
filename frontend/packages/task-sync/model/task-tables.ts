@@ -13,9 +13,10 @@ export type SyncedGroup = {
   columns: readonly string[]
   /**
    * The columns that tell whether two values of the group differ for the user; all by default.
-   * A completion made on two devices is the same completion at different moments.
+   * A completion made on two devices is the same completion at different moments. `presence` is
+   * for a moment alone: the values differ only when one is set and the other is not.
    */
-  compare?: readonly string[]
+  compare?: readonly string[] | 'presence'
 }
 
 export type SyncedTableSpec = {
@@ -33,10 +34,13 @@ export const taskTables = {
       // The code of a `TaskPriority`; null is «Без приоритета».
       priority: 'text',
       created_at: 'text',
+      // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
+      deleted_at: 'text',
     },
     groups: {
       title: { revision: 'title_revision', columns: ['title'] },
       priority: { revision: 'priority_revision', columns: ['priority'] },
+      deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
   },
   task_occurrences: {
@@ -104,7 +108,10 @@ export function changesGroup(
   shown: Readonly<Record<string, StoredValue>>,
   values: Readonly<Record<string, StoredValue>>,
 ) {
-  return (group.compare ?? group.columns)
+  const { columns, compare = columns } = group
+  const read = (value: StoredValue | undefined) =>
+    compare === 'presence' ? (value ?? null) !== null : (value ?? null)
+  return (compare === 'presence' ? columns : compare)
     .filter((column) => column in values)
-    .some((column) => (shown[column] ?? null) !== (values[column] ?? null))
+    .some((column) => read(shown[column]) !== read(values[column]))
 }

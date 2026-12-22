@@ -281,7 +281,11 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
     account = headers(keys[0])
     task, _, operations = new_task()
     created = send(focus, account, operations)
-    assert created.json()["outcomes"][0]["revisions"] == {"title": 1, "priority": 1}
+    assert created.json()["outcomes"][0]["revisions"] == {
+        "title": 1,
+        "priority": 1,
+        "deleted": 1,
+    }
     stored = "SELECT title, priority FROM tasks WHERE id = :id"
     # A task has no priority until one is chosen.
     assert rows(stored, id=task) == [{"title": "Позвонить врачу", "priority": None}]
@@ -361,6 +365,64 @@ def test_b_cannot_change_the_title_or_the_priority_of_a(focus, rows, keys):
     ]
 
 
+def test_a_deletion_and_a_restoration_change_only_their_own_group(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    stored = """SELECT t.title, t.deleted_at::text AS deleted_at, o.completed
+        FROM tasks t JOIN task_occurrences o ON o.task_id = t.id WHERE t.id = :id"""
+
+    # The Mac deletes the task; the phone renames and marks it before it hears of that.
+    deleted = change("tasks", task, "deleted_at", "2026-12-22T09:00:00.500Z", 1)
+    deleted["expected"] = {"deleted": 1}
+    first = send(focus, account, [deleted])
+    assert first.json()["outcomes"][0]["revisions"] == {"deleted": 2}
+    renamed = change("tasks", task, "title", "С телефона", 1)
+    marked = mark(occurrence, True, 1)
+    assert outcomes(send(focus, account, [renamed, marked])) == ["applied", "applied"]
+    assert send(focus, account, [deleted]).json() == first.json()
+    # The rows stay: only the moment tells a deleted task.
+    assert rows(stored, id=task) == [
+        {
+            "title": "С телефона",
+            "deleted_at": "2026-12-22 09:00:00.5+00",
+            "completed": True,
+        }
+    ]
+
+    # A restoration made on what the phone saw before the deletion is a conflict.
+    restored = {**deleted, "id": str(uuid4()), "data": {"deleted_at": None}}
+    assert send(focus, account, [restored]).json()["outcomes"] == [
+        {
+            "id": restored["id"],
+            "status": "conflict",
+            "confirmed": {"deleted_at": "2026-12-22T09:00:00.500000Z"},
+            "revisions": {"deleted": 2},
+        }
+    ]
+    restored = {**restored, "id": str(uuid4()), "expected": {"deleted": 2}}
+    assert outcomes(send(focus, account, [restored])) == ["applied"]
+    assert rows(stored, id=task) == [
+        {"title": "С телефона", "deleted_at": None, "completed": True}
+    ]
+
+
+def test_b_cannot_delete_or_restore_the_task_of_a(focus, rows, keys):
+    task, _, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    for value in ("2026-12-22T09:00:00Z", None):
+        stranger = change("tasks", task, "deleted_at", value, 1)
+        stranger["expected"] = {"deleted": 1}
+        missing = {**stranger, "id": str(uuid4()), "row_id": str(uuid4())}
+        assert outcomes(send(focus, headers(keys[0]), [stranger, missing])) == [
+            "rejected",
+            "rejected",
+        ]
+    assert rows("SELECT deleted_at FROM tasks WHERE id = :id", id=task) == [
+        {"deleted_at": None}
+    ]
+
+
 def schedule(occurrence, revision, **fields):
     return {
         "id": str(uuid4()),
@@ -384,7 +446,7 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
     timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
     response = send(focus, account, [*operations, timed])
     assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
-        {"title": 1, "priority": 1},
+        {"title": 1, "priority": 1, "deleted": 1},
         {"schedule": 1, "completed": 1},
         {"schedule": 1, "completed": 1},
     ]
@@ -512,15 +574,78 @@ def test_a_new_operation_repeating_a_creation_changes_nothing(focus, rows, keys)
     ) == [{"count": 1}]
 
 
-def test_no_table_allows_deleting_rows_yet(focus, rows, keys):
+def delete(table, row):
+    return {"id": str(uuid4()), "table": table, "op": "delete", "row_id": row}
+
+
+def undo(task, occurrence):
+    """The deletion of a task just created, as «Отменить» sends it."""
+    return [delete("task_occurrences", occurrence), delete("tasks", task)]
+
+
+STORED = """SELECT (SELECT count(*) FROM tasks WHERE id = :task) AS tasks,
+    (SELECT count(*) FROM task_occurrences WHERE id = :occurrence) AS occurrences"""
+
+
+def test_undoing_a_creation_deletes_its_rows_once(focus, rows, keys):
     account = headers(keys[0])
-    task, _, operations = new_task()
-    send(focus, account, operations)
-    delete = {"id": str(uuid4()), "table": "tasks", "op": "delete", "row_id": task}
-    assert send(focus, account, [delete]).json()["outcomes"] == [
-        {"id": delete["id"], "status": "rejected", "reason": "refused"}
+    task, occurrence, operations = new_task()
+    kept, kept_occurrence, others = new_task("Купить хлеб")
+    send(focus, account, [*operations, *others])
+    undone = undo(task, occurrence)
+    first = send(focus, account, undone)
+    assert first.json()["outcomes"] == [
+        {"id": operation["id"], "status": "applied", "revisions": {}}
+        for operation in undone
     ]
-    assert rows("SELECT count(*) FROM tasks WHERE id = :id", id=task) == [{"count": 1}]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    # A retry after a lost answer repeats it, and so does a deletion of the missing rows.
+    assert send(focus, account, undone).json() == first.json()
+    assert outcomes(send(focus, account, undo(task, occurrence))) == [
+        "applied",
+        "applied",
+    ]
+    # The retried creation has its first answer too: the task does not come back.
+    assert outcomes(send(focus, account, operations)) == ["applied", "applied"]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    assert rows(STORED, task=kept, occurrence=kept_occurrence) == [
+        {"tasks": 1, "occurrences": 1}
+    ]
+
+
+def test_undoing_a_creation_ignores_changes_of_another_device(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, operations = new_task()
+    send(focus, account, operations)
+    send(focus, account, [change("tasks", task, "title", "С телефона", 1)])
+    send(focus, account, [mark(occurrence, True, 1)])
+    assert outcomes(send(focus, account, undo(task, occurrence))) == [
+        "applied",
+        "applied",
+    ]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 0, "occurrences": 0}
+    ]
+    # A change that comes after the deletion finds no row.
+    late = send(focus, account, [mark(occurrence, False, 2)])
+    assert outcomes(late) == ["rejected"]
+
+
+def test_b_cannot_delete_the_rows_of_a(focus, rows, keys):
+    task, occurrence, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    undone = undo(task, occurrence)
+    assert send(focus, headers(keys[0]), undone).json()["outcomes"] == [
+        {"id": operation["id"], "status": "rejected", "reason": "refused"}
+        for operation in undone
+    ]
+    assert rows(STORED, task=task, occurrence=occurrence) == [
+        {"tasks": 1, "occurrences": 1}
+    ]
 
 
 def test_the_publication_carries_the_client_columns_and_group_revisions(rows):
@@ -549,9 +674,20 @@ def test_the_sync_stream_selects_the_published_columns(rows):
     }
     with open(SERVICE_YAML, encoding="utf-8") as file:
         queries = re.findall(
-            r"SELECT (.+?) FROM (\w+) WHERE owner_id = auth\.user_id\(\)", file.read()
+            r"SELECT (.+?) FROM (\w+) WHERE owner_id = auth\.user_id\(\)(.*)",
+            file.read(),
         )
-    assert {table: set(columns.split(", ")) for columns, table in queries} == published
+    for columns, table, _ in queries:
+        assert set(columns.split(", ")) == published[table]
+    # A deleted task goes only to the clients that say they know about deletion.
+    assert sorted((table, where) for _, table, where in queries) == [
+        ("task_occurrences", ""),
+        (
+            "tasks",
+            " AND deleted_at IS NOT NULL AND connection.parameter('deleted_tasks') = '1'",
+        ),
+        ("tasks", " AND deleted_at IS NULL"),
+    ]
 
 
 def test_operations_of_the_previous_shape_get_their_moments_from_focus(

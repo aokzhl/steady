@@ -133,7 +133,8 @@ export async function checkTaskEditing({ openToday, changeTask, signOut, signIn,
 
 /** An operation that changes one group of a task on the revision Focus holds now. */
 export function taskPatch(task, data) {
-  const [group] = Object.keys(data)
+  const [column] = Object.keys(data)
+  const group = column === 'deleted_at' ? 'deleted' : column
   const revision = Number(focusSql(`SELECT ${group}_revision FROM tasks WHERE id = '${task}'`))
   return {
     id: randomUUID(),

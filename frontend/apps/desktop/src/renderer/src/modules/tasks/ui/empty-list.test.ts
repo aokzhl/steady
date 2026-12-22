@@ -11,7 +11,15 @@ function texts(props: Parameters<typeof EmptyList>[0]) {
 }
 
 test('before the first load ends every empty list says that its tasks are still to come', () => {
-  for (const list of ['all', 'today', 'tomorrow', 'next7', 'inbox', 'completed'] as const)
+  for (const list of [
+    'all',
+    'today',
+    'tomorrow',
+    'next7',
+    'inbox',
+    'completed',
+    'deleted',
+  ] as const)
     for (const storageEmpty of [true, false]) {
       expect(texts({ list, storageEmpty, firstLoad: 'loading' })).toEqual(['Загружаем задачи…'])
       expect(texts({ list, storageEmpty, firstLoad: 'offline' })).toEqual([
@@ -30,4 +38,5 @@ test('a loaded space tells an empty storage from an empty list', () => {
   expect(texts({ list: 'completed', storageEmpty: true, ...loaded })).toEqual([
     'Нет выполненных задач',
   ])
+  expect(texts({ list: 'deleted', storageEmpty: true, ...loaded })).toEqual(['Удалённых задач нет'])
 })

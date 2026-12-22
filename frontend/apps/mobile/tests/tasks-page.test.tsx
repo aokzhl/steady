@@ -516,6 +516,26 @@ test('the guest and each account return to their own last list', async () => {
   expect(await screen.findByRole('header', { name: 'Выполненные' })).toBeVisible()
 })
 
+test('a task deleted on another device leaves Today and returns once it is restored', async () => {
+  await renderToday()
+  await signIn()
+  await createTask('Позвонить в банк')
+  await createTask('Купить хлеб')
+  const list = () => within(screen.getByLabelText('Задачи на сегодня'))
+  const tasks = openAccountTasks.mock.results.at(-1)!.value as TaskSpace
+  const { taskId } = device.files.get('accounts/' + accountA.id)![0]!
+  await act(() => tasks.deleteTask(taskId))
+  expect(list().queryByText('Позвонить в банк')).toBeNull()
+  expect(list().getByText('Купить хлеб')).toBeVisible()
+  for (const other of ['all', 'inbox', 'completed'] as const) {
+    await showList(other)
+    expect(screen.queryByText('Позвонить в банк')).toBeNull()
+  }
+  await showList('today')
+  await act(() => tasks.restoreTask(taskId))
+  expect(list().getByText('Позвонить в банк')).toBeVisible()
+})
+
 test('the drawer closes when sso closes the session, so the sign-in page is not under it', async () => {
   await renderToday()
   await signIn()

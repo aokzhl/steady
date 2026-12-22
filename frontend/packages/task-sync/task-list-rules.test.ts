@@ -91,6 +91,7 @@ test('Today and «Все задачи» show their groups with their open tasks,
     scheduledOn: overdue ? '2026-12-20' : '2026-12-21',
     plannedTime: null,
     completedAt: null,
+    deletedAt: null,
     group: overdue ? { kind: 'overdue' } : { kind: 'project', project: null },
   })
   const items = [item('A', true), item('B', false), item('C', false, true)]
@@ -164,7 +165,7 @@ test('«Выполненные» puts the last marked first, synced or not, and 
   ])
 })
 
-test('only «Выполненные» has no quick add and names its own empty state', () => {
+test('«Выполненные» has no quick add and names its own empty state', () => {
   expect(hasQuickAdd('all')).toBe(true)
   expect(hasQuickAdd('inbox')).toBe(true)
   expect(hasQuickAdd('today')).toBe(true)

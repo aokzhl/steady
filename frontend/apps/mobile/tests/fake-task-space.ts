@@ -1,5 +1,5 @@
 import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
-import { listCounts, listItems } from '@steady/task-sync/task-list'
+import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
@@ -109,6 +109,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       await write((all) => [...all, task])
       return task
     },
+    undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
@@ -117,6 +118,8 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
+    deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
+    restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
         const task = tasks().find((stored) => stored.id === id)
@@ -128,11 +131,13 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                 scheduledOn: null,
                 plannedTime: null,
                 completedAt: null,
+                deletedAt: null,
                 ...task,
                 deliveries: {
                   title: delivery,
                   priority: delivery,
                   schedule: delivery,
+                  deleted: delivery,
                   completed: delivery,
                 },
                 revisions: { title: device.titleRevision },
@@ -141,12 +146,15 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
         )
       }, onError),
     watchDay: (day, listener, onError) =>
-      watch(() => listener(tasks().filter((task) => task.scheduledOn === day)), onError),
+      watch(
+        () => listener(tasks().filter((task) => task.scheduledOn === day && !isDeleted(task))),
+        onError,
+      ),
     watchList: (list, today, listener, onError) =>
       watch(() => listener(listItems(list, today, stored())), onError),
     watchCounts: (today, listener, onError) =>
       watch(() => listener(listCounts(today, stored())), onError),
-    watchEmpty: (listener, onError) => watch(() => listener(tasks().length === 0), onError),
+    watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),

@@ -2,7 +2,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
-import { changesGroup, tableSpec } from '../model/task-tables.ts'
+import { changesGroup, tableSpec, type SyncedTableName } from '../model/task-tables.ts'
 import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
@@ -66,6 +66,28 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
 }
 
+/**
+ * Removes a synced row with its operation for Focus and what this device keeps of its changes.
+ * Changes that still wait in the queue leave before it or are skipped. A refused creation has
+ * only its kept copy and nothing to send.
+ */
+async function removeRow(
+  tx: Transaction,
+  { table, rowId, operation }: { table: SyncedTableName; rowId: string; operation: string },
+) {
+  await tx.execute('DELETE FROM unaccepted_changes WHERE row_table = ? AND row_id = ?', [
+    table,
+    rowId,
+  ])
+  await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [rowId])
+  const metadata: ChangeMetadata = { operation }
+  // PowerSync deletes a row so when the deletion carries metadata.
+  await tx.execute(`UPDATE ${table} SET _deleted = TRUE, _metadata = ? WHERE id = ?`, [
+    JSON.stringify(metadata),
+    rowId,
+  ])
+}
+
 /** Pause before the next attempt after `failures` failed ones in a row: 1 s, doubling to 1 min. */
 const retryDelay = (failures: number) => Math.min(1000 * 2 ** (failures - 1), 60_000)
 /**
@@ -114,6 +136,7 @@ function accountWriter(newId: () => string): ChangeWriter {
     insert: (tx, table, values) =>
       insertRow(tx, table, { ...values, _metadata: JSON.stringify({ operation: newId() }) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
+    remove: (tx, table, rowId) => removeRow(tx, { table, rowId, operation: newId() }),
   }
 }
 
@@ -206,7 +229,11 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
         },
         uploadData,
       },
-      ports.syncDelays,
+      {
+        ...ports.syncDelays,
+        // The Sync Stream `deleted_tasks` gives the deleted tasks only to clients that ask so.
+        params: { deleted_tasks: '1' },
+      },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))
 

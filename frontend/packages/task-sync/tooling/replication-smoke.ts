@@ -254,11 +254,16 @@ function addTask(owner: string, title: string): TaskOccurrence {
     scheduledOn: day,
     plannedTime: null,
     completedAt: null,
+    deletedAt: null,
   }
 }
 
 const confirmed = (list: TaskOccurrence[]) =>
   list.every((task) => task.delivery.state === 'confirmed')
+
+/** Whether every task but `id`, which is in conflict, is confirmed. */
+const confirmedBut = (id: string) => (list: TaskOccurrence[]) =>
+  confirmed(list.filter((task) => task.id !== id))
 
 /** How PowerSync 1.29 gives a timestamptz to clients: ISO 8601 in UTC with microseconds. */
 const powerSyncMoment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
@@ -629,6 +634,30 @@ try {
     ),
   )
 
+  // Undoing a creation leaves nothing of the task in Focus and on the iPhone, though the iPhone
+  // changed it meanwhile; a task undone at once never reaches the iPhone.
+  const undone = await macA.createTask({ title: 'Отменённая на Mac', day })
+  const showsUndone = (list: TaskOccurrence[]) => list.some((task) => task.id === undone.id)
+  await phoneA.until(showsUndone)
+  await link.offline()
+  await phoneA.renameTask(undone.taskId, 'Изменена на iPhone')
+  await macA.undoCreation(undone.taskId)
+  const atOnce = await macA.createTask({ title: 'Отменённая сразу', day })
+  await macA.undoCreation(atOnce.taskId)
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA]) await tasks.until((list) => !showsUndone(list))
+  await delivered(phoneA)
+  assert.equal(
+    (await phoneA.until(confirmedBut(timed.id))).some(({ id }) => id === atOnce.id),
+    false,
+  )
+  assert.equal(
+    focusSql(`SELECT (SELECT count(*) FROM tasks WHERE id IN ('${undone.taskId}', '${atOnce.taskId}'))
+      + (SELECT count(*) FROM task_occurrences WHERE id IN ('${undone.id}', '${atOnce.id}'))`),
+    '0',
+  )
+
   // A client with the schema of the previous version lists a task for today that the new Mac
   // creates, and its mark of that task reaches the Mac.
   const legacyDevice = device('legacy', stand, dir)
@@ -674,12 +703,75 @@ try {
     focusSql(`SELECT completed_at IS NOT NULL FROM task_occurrences WHERE id = '${forLegacy.id}'`),
     't',
   )
+
+  // The Mac deletes the task: it is in «Удалённые» of the iPhone and in no other list, and the
+  // client of the previous schema, which does not know about deletion, no longer has it.
+  const is = (task: TaskOccurrence) => task.id === forLegacy.id
+  const inTrash =
+    (state = 'confirmed') =>
+    (items: TaskListItem[]) =>
+      items.some((task) => is(task) && task.delivery.state === state)
+  await phoneA.until((list) => list.some((task) => is(task) && task.completed))
+  await macA.deleteTask(forLegacy.taskId)
+  const [trashed] = await listed(phoneA, 'deleted', inTrash())
+  assert.match(trashed?.deletedAt ?? '', powerSyncMoment)
+  await phoneA.until((list) => !list.some(is))
+  await macA.until((list) => !list.some(is))
+  await listed(macA, 'deleted', inTrash())
+  assert.equal((await listed(phoneA, 'completed', () => true)).some(is), false)
+  const legacyLists = async () => (await legacy.list(day)).find((task) => task.id === forLegacy.id)
+  await waitFor(async () => !(await legacyLists()))
+  // Restored on the iPhone, it is back everywhere as it was, on the earlier client too.
+  await phoneA.restoreTask(forLegacy.taskId)
+  const [back] = (
+    await macA.until((list) => list.some((task) => is(task) && task.delivery.state === 'confirmed'))
+  ).filter(is)
+  assert.deepEqual([back?.completed, back?.deletedAt], [true, null])
+  assert.deepEqual(await waitFor(legacyLists), {
+    id: forLegacy.id,
+    title: 'Для прежней версии',
+    completed: true,
+  })
   await legacy.close()
+
+  // Deleted on the Mac and renamed on the iPhone before either heard of the other: both stay.
+  const deletion = () =>
+    focusSql(`SELECT title || ' ' || (deleted_at IS NOT NULL) || ' ' || deleted_revision
+      FROM tasks WHERE id = '${forLegacy.taskId}'`)
+  await phoneA.until((list) => list.some((task) => is(task) && task.delivery.state === 'confirmed'))
+  await link.offline()
+  await phoneA.renameTask(forLegacy.taskId, 'Переименована на iPhone')
+  await macA.deleteTask(forLegacy.taskId)
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA])
+    await listed(tasks, 'deleted', (items) =>
+      items.some((task) => is(task) && task.title === 'Переименована на iPhone'),
+    )
+  assert.equal(deletion(), 'Переименована на iPhone true 4')
+  // Restored on the Mac and, on what it saw before, deleted anew on the iPhone: a conflict,
+  // where each device keeps its own.
+  await macA.restoreTask(forLegacy.taskId)
+  await listed(phoneA, 'today', (items) => items.some(is))
+  await link.offline()
+  await phoneA.deleteTask(forLegacy.taskId)
+  await macA.deleteTask(forLegacy.taskId)
+  await macA.restoreTask(forLegacy.taskId)
+  await delivered(macA)
+  await link.online()
+  const conflicting = await listed(phoneA, 'deleted', inTrash('conflict'))
+  assert.deepEqual(conflicting.find(is)?.delivery, {
+    state: 'conflict',
+    group: 'deleted',
+    deleted: false,
+  })
+  await macA.until((list) => list.some(is))
+  assert.equal(deletion(), 'Переименована на iPhone false 8')
 
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, a task without a date travelled to «Выполненные» and back, and a client of the previous schema marked a task of the new one.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
   )
 } finally {
   link?.stop()

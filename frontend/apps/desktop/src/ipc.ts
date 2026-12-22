@@ -38,6 +38,9 @@ export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
+export const undoTaskCreationChannel = 'tasks:undoCreation'
+export const deleteTaskChannel = 'tasks:delete'
+export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
 export const renameTaskChannel = 'tasks:rename'
@@ -109,6 +112,12 @@ export interface DesktopApi {
    * account task is delivered later.
    */
   createTask(scope: string, input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
+  undoTaskCreation(scope: string, task: string): Promise<void>
+  /** Moves a task to «Удалённые», by the id of the task. */
+  deleteTask(scope: string, task: string): Promise<void>
+  /** Brings a deleted task back to its lists as it was. */
+  restoreTask(scope: string, task: string): Promise<void>
   /** Marks or unmarks a task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
   /**

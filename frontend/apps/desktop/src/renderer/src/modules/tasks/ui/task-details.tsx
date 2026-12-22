@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, LayoutGrid } from 'lucide-react'
+import { Check, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { isDeleted } from '@steady/task-sync/task-list'
 import type { TaskDetails as Details, TaskListItem, TaskPriority } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { TitleEdit } from '../model/title-edit'
@@ -11,6 +12,8 @@ import { TimeToolsMenu } from './time-tools-menu'
 import { TitleField } from './title-field'
 
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
+const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
+export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
 
 type TaskDetailsProps = {
@@ -36,6 +39,12 @@ type TaskDetailsProps = {
   /** The time was not saved: it tells in «Расписание» while that is open, else here once open. */
   timeFailed: boolean
   setCompleted: (completed: boolean) => void
+  /** Moves the task to «Удалённые». */
+  remove: () => void
+  removeFailed: boolean
+  /** Brings the deleted task back; its details stay with it. */
+  restore: () => void
+  restoreFailed: boolean
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
   /** The focus went elsewhere without leaving the details. */
@@ -65,7 +74,8 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const others = [deliveries.schedule, deliveries.priority, deliveries.completed].map(deliveryNote)
+  const { schedule, priority, completed, deleted } = deliveries
+  const others = [schedule, priority, completed, deleted].map(deliveryNote)
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -74,7 +84,8 @@ function deliveryNotes(deliveries: Details['deliveries'] | null) {
 
 /**
  * The inspector of the selected task, guest or account: always docked beside the list in a wide
- * window, in place of the list below 1080 px while open. Every change is saved at once.
+ * window, in place of the list below 1080 px while open. Every change is saved at once. A deleted
+ * task can only be read and restored.
  */
 export function TaskDetails({
   task,
@@ -91,16 +102,29 @@ export function TaskDetails({
   saveTime,
   timeFailed,
   setCompleted,
+  remove,
+  removeFailed,
+  restore,
+  restoreFailed,
   onEnter,
   onExit,
   onLeave,
 }: TaskDetailsProps) {
   const { title, completed } = task
   const [scheduling, setScheduling] = useState(false)
+  const deleted = isDeleted(task)
   const chip = useRef<HTMLButtonElement>(null)
+  const restoreButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (takeFocus(focusRequest)) chip.current?.focus()
+    if (takeFocus(focusRequest)) (chip.current ?? restoreButton.current)?.focus()
   }, [focusRequest, takeFocus])
+  // The button of a restored task gives way to its fields, and the focus on it goes to them.
+  const restoring = useRef(false)
+  useEffect(() => {
+    if (deleted || !restoring.current) return
+    restoring.current = false
+    chip.current?.focus()
+  }, [deleted])
   const notes = deliveryNotes(deliveries)
   const timeError = timeFailed && (
     <p role="alert" className="text-sm text-destructive">
@@ -123,28 +147,31 @@ export function TaskDetails({
         <TitleField
           title={title}
           revision={titleRevision}
+          readOnly={deleted}
           locked={deliveries !== null && awaitsChoice(deliveries.title)}
           note={notes.title}
           save={saveTitle}
           onEdit={onTitleEdit}
         />
-        <div className="detail-chips">
-          <SchedulePicker
-            chipRef={chip}
-            day={task.scheduledOn}
-            today={today}
-            minutes={task.plannedTime}
-            open={scheduling}
-            onOpenChange={setScheduling}
-            onSave={saveTime}
-            error={scheduling && timeError}
-          />
-          <PriorityPicker
-            value={task.priority}
-            onChange={savePriority}
-            disabled={deliveries !== null && awaitsChoice(deliveries.priority)}
-          />
-        </div>
+        {!deleted && (
+          <div className="detail-chips">
+            <SchedulePicker
+              chipRef={chip}
+              day={task.scheduledOn}
+              today={today}
+              minutes={task.plannedTime}
+              open={scheduling}
+              onOpenChange={setScheduling}
+              onSave={saveTime}
+              error={scheduling && timeError}
+            />
+            <PriorityPicker
+              value={task.priority}
+              onChange={savePriority}
+              disabled={deliveries !== null && awaitsChoice(deliveries.priority)}
+            />
+          </div>
+        )}
         {notes.others.map((note) => (
           <p key={note} className="detail-note">
             {note}
@@ -156,27 +183,60 @@ export function TaskDetails({
             {priorityNotSaved}
           </p>
         )}
+        {(deleted ? restoreFailed : removeFailed) && (
+          <p role="alert" className="text-sm text-destructive">
+            {deleted ? notRestored : notDeleted}
+          </p>
+        )}
       </div>
-      <div className="detail-actions">
-        <TimeToolsMenu title={title} variant="details" />
-        <Button
-          variant="ghost"
-          size="sm"
-          type="button"
-          disabled={awaitsChoice(task.delivery)}
-          onClick={() => setCompleted(!completed)}
-        >
-          {completed ? (
-            <>
-              Выполнено <Check />
-            </>
-          ) : (
-            <>
-              <Check /> Выполнить
-            </>
-          )}
-        </Button>
-      </div>
+      {deleted ? (
+        <div className="detail-actions">
+          <Button
+            ref={restoreButton}
+            size="sm"
+            type="button"
+            onClick={() => {
+              restoring.current = true
+              restore()
+            }}
+          >
+            <RotateCcw /> Восстановить
+          </Button>
+        </div>
+      ) : (
+        <div className="detail-actions">
+          <TimeToolsMenu title={title} variant="details" />
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            disabled={awaitsChoice(task.delivery)}
+            onClick={() => setCompleted(!completed)}
+          >
+            {completed ? (
+              <>
+                Выполнено <Check />
+              </>
+            ) : (
+              <>
+                <Check /> Выполнить
+              </>
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            className="ml-auto text-muted-foreground hover:text-destructive"
+            aria-label="Удалить задачу"
+            title="Удалить задачу"
+            disabled={deliveries !== null && awaitsChoice(deliveries.deleted)}
+            onClick={remove}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      )}
     </Inspector>
   )
 }
