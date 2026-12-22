@@ -100,7 +100,7 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
-        revisions: { title: 1 },
+        revisions: { title: 1, schedule: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
         WHERE t.deleted_at IS NULL) AS present`,

@@ -38,7 +38,7 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
         return {
           title: 'Конфликт: на сервере другое название',
           priority: 'Конфликт: на сервере другой приоритет',
-          schedule: 'Конфликт: на сервере другое время',
+          schedule: 'Конфликт: на сервере другое расписание',
         }[delivery.group]
       return delivery.confirmed
         ? 'Конфликт: на сервере задача выполнена'

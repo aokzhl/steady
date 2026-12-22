@@ -196,7 +196,10 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     deletedAt: (task.deleted_at as string | null) ?? null,
     delivery: refusal ?? (pending ? waiting : { state: 'confirmed' }),
     deliveries,
-    revisions: { title: revisionOf(row.title_revision) },
+    revisions: {
+      title: revisionOf(row.title_revision),
+      schedule: revisionOf(row.schedule_revision),
+    },
   }
 }
 

@@ -184,7 +184,7 @@ function fakeFocus() {
       const { data, expected } = operation
       const groups = {
         ...('completed' in data ? { completed: completion } : {}),
-        ...('planned_time' in data ? { schedule: time } : {}),
+        ...('planned_time' in data || 'scheduled_on' in data ? { schedule: time } : {}),
       }
       if (!completion || !time)
         outcome = { id: operation.id, status: 'rejected', reason: 'refused' }
@@ -198,7 +198,12 @@ function fakeFocus() {
           status: 'conflict',
           confirmed: {
             ...('completed' in groups ? { completed: completion.completed } : {}),
-            ...('schedule' in groups ? { planned_time: time.plannedTime } : {}),
+            ...('schedule' in groups
+              ? {
+                  scheduled_on: focus.scheduled.get(row)?.scheduled_on ?? null,
+                  planned_time: time.plannedTime,
+                }
+              : {}),
           },
           revisions: Object.fromEntries(
             Object.entries(groups).map(([name, group]) => [name, group!.revision]),
@@ -210,8 +215,12 @@ function fakeFocus() {
         focus.versions.set(row, version)
         if ('completed' in groups)
           Object.assign(completion, { completed: data.completed, revision: version })
-        if ('schedule' in groups)
-          Object.assign(time, { plannedTime: data.planned_time, revision: version })
+        if ('schedule' in groups) {
+          const { planned_time: plannedTime = time.plannedTime } = data
+          Object.assign(time, { plannedTime, revision: version })
+          if (data.scheduled_on !== undefined)
+            focus.scheduled.get(row)!.scheduled_on = data.scheduled_on
+        }
         outcome = {
           id: operation.id,
           status: 'applied',
@@ -1029,6 +1038,64 @@ test('a planned time shows at once, waits offline and leaves as a change of the 
   await delivered(reopened)
   expect(sentTimes(focus).at(-1)).toEqual([null, 3])
   await expect(reopened.setPlannedTime(created.id, 1440)).rejects.toThrow()
+})
+
+test('a day and a time leave as one change, and repeated ones offline as a chain', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  focus.session = null
+  await tasks.setSchedule(task.id, { day: '2026-12-24', plannedTime: 540 })
+  await tasks.setSchedule(task.id, { day: '2026-12-25', plannedTime: 540 })
+  // The same schedule records nothing.
+  await tasks.setSchedule(task.id, { day: '2026-12-25', plannedTime: 540 })
+  await tasks.setSchedule(task.id, { day: null, plannedTime: null })
+  expect(await tasks.unsentChanges()).toBe(3)
+  focus.signIn(accountA)
+  await delivered(tasks)
+  expect(
+    focus.uploads.slice(1).map(([op]) => op?.op === 'patch' && [op.data, op.expected]),
+  ).toEqual([
+    [{ scheduled_on: '2026-12-24', planned_time: 540 }, { schedule: 1 }],
+    [{ scheduled_on: '2026-12-25' }, { schedule: 2 }],
+    [{ scheduled_on: null, planned_time: null }, { schedule: 3 }],
+  ])
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'confirmed')
+})
+
+test('a day chosen while another device moved the task conflicts and stays on this device', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const task = await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const { revisions } = await detailsWhen(tasks, task.id, () => true)
+  // «Расписание» is open here while the day of another device arrives.
+  focus.scheduled.get(task.id)!.scheduled_on = '2026-12-11'
+  focus.times.set(task.id, { plannedTime: 600, revision: 2 })
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, (details) => details.revisions.schedule === 2)
+  await tasks.setSchedule(task.id, { day: '2026-12-24', plannedTime: null }, revisions.schedule)
+  await delivered(tasks)
+  await checkpoint(tasks, focus)
+  const conflict = { state: 'conflict', group: 'schedule' }
+  expect(
+    await detailsWhen(tasks, task.id, ({ deliveries }) => deliveries.schedule.state === 'conflict'),
+  ).toMatchObject({ scheduledOn: '2026-12-24', plannedTime: null, delivery: conflict })
+  expect(focus.scheduled.get(task.id)?.scheduled_on).toBe('2026-12-11')
+  // The task is in the list of the day this device chose, not of the one Focus has.
+  expect(await itemsOf(tasks, 'tomorrow')).toEqual([])
+
+  // Another day over the conflict stays here too, and the same day on Focus ends the conflict.
+  await tasks.setSchedule(task.id, { day: null, plannedTime: null })
+  expect(await tasks.unsentChanges()).toBe(0)
+  focus.scheduled.get(task.id)!.scheduled_on = null
+  focus.times.set(task.id, { plannedTime: null, revision: 3 })
+  await checkpoint(tasks, focus)
+  await detailsWhen(tasks, task.id, ({ delivery }) => delivery.state === 'confirmed')
 })
 
 test('a time conflict keeps both times while the completion of the task is still sent', async () => {

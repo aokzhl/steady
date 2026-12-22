@@ -1,5 +1,6 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
+import { isCalendarDay } from '../model/calendar-day.ts'
 import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
@@ -15,6 +16,7 @@ import {
 } from '../model/task-lists.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
+import type { TaskSchedule } from '../model/task-schedule.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
@@ -130,10 +132,21 @@ export type TaskSpace = {
    */
   setCompleted(occurrence: string, completed: boolean): Promise<void>
   /**
+   * Plans a one-off occurrence for another day or «Без даты», with a time or without one, as one
+   * change; the completion, its moment and the focus history stay. It shows at once in the lists of
+   * its day; an account sends it to Focus. Over a schedule Focus did not accept, it changes the
+   * local side, which stays on this device (ADR-0012).
+   *
+   * `basedOn` is `TaskDetails.revisions.schedule` from when the user opened «Расписание»: a day or
+   * a time that came from another device since then is a conflict, not overwritten, see
+   * `renameTask`.
+   */
+  setSchedule(occurrence: string, schedule: TaskSchedule, basedOn?: number): Promise<void>
+  /**
    * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
    * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
    * schedule Focus did not accept, it changes the local side, which stays on this device
-   * (ADR-0012).
+   * (ADR-0012). Kept for the phone until its «Расписание» chooses the day too (#208).
    */
   setPlannedTime(occurrence: string, minutes: number | null): Promise<void>
   /**
@@ -225,8 +238,6 @@ export type TaskSpace = {
  */
 const listsCatchUp = 200
 
-const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
-
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string) =>
   `(i.deleted_at IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
@@ -247,12 +258,19 @@ const draftRow = 'draft'
 const byDay = 'i.scheduled_on, i.id'
 
 function assertDay(day: string) {
-  if (!calendarDay.test(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
+  if (!isCalendarDay(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
 }
 
 function assertPlannedTime(minutes: number | null) {
   if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes < 1440))
     throw new Error('Время задачи должно быть от 00:00 до 23:59.')
+}
+
+/** A time of day means nothing without a day. */
+function assertSchedule(day: string | null, minutes: number | null) {
+  if (day !== null) assertDay(day)
+  assertPlannedTime(minutes)
+  if (day === null && minutes !== null) throw new Error(timeWithoutDay)
 }
 
 const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
@@ -340,6 +358,22 @@ export function openTaskSpace<Row extends ListedRow>({
           values,
           // Until the user can choose between the local and Focus's completion, it stays.
           joinUnaccepted: false,
+        })
+      })
+    },
+    async setSchedule(occurrence, { day, plannedTime }, basedOn) {
+      assertOpen()
+      assertSchedule(day, plannedTime)
+      await opening
+      await database.writeTransaction(async (tx) => {
+        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await writer.change(tx, {
+          table: 'task_occurrences',
+          rowId: occurrence,
+          group: 'schedule',
+          values: { scheduled_on: day, planned_time: plannedTime },
+          joinUnaccepted: true,
+          basedOn,
         })
       })
     },
@@ -481,9 +515,7 @@ export function openTaskSpace<Row extends ListedRow>({
     async saveDraft(draft) {
       assertOpen()
       assertPriority(draft.priority)
-      if (draft.day !== null) assertDay(draft.day)
-      assertPlannedTime(draft.plannedTime)
-      if (draft.day === null && draft.plannedTime !== null) throw new Error(timeWithoutDay)
+      assertSchedule(draft.day, draft.plannedTime)
       await opening
       await database.writeTransaction((tx) =>
         writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)),

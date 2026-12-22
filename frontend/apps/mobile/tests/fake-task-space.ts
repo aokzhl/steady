@@ -112,6 +112,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
+    setSchedule: (id, { day, plannedTime }) => update(id, { scheduledOn: day, plannedTime }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
@@ -140,7 +141,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                   deleted: delivery,
                   completed: delivery,
                 },
-                revisions: { title: device.titleRevision },
+                revisions: { title: device.titleRevision, schedule: 1 },
               }
             : null,
         )

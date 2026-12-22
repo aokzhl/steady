@@ -9,6 +9,7 @@
     "./task-draft": "./model/task-draft.ts",
     "./task-list": "./model/task-lists.ts",
     "./task-priority": "./model/task-priority.ts",
+    "./task-schedule": "./model/task-schedule.ts",
     "./task-row": "./model/task-row.ts",
     "./task-title": "./model/task-title.ts",
     "./view-state": "./model/view-state.ts"

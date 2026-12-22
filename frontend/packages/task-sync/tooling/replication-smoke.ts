@@ -533,6 +533,38 @@ try {
         reject,
       )
     })
+  // A new day takes the task out of the Today of the iPhone and brings it back; the day the
+  // iPhone chose on an earlier schedule than Focus holds stays there as a conflict.
+  const moved = await macA.createTask({ title: 'Перенос с Mac', day })
+  const isMoved = (task: TaskOccurrence) => task.id === moved.id
+  const plan = () =>
+    focusSql(`SELECT COALESCE(scheduled_on::text, '-') || ' ' || COALESCE(planned_time, 0) || ' ' ||
+      schedule_revision FROM task_occurrences WHERE id = '${moved.id}'`)
+  await phoneA.until((list) => list.some((task) => isMoved(task) && confirmed([task])))
+  await macA.setSchedule(moved.id, { day: '2026-12-11', plannedTime: 540 })
+  await phoneA.until((list) => !list.some(isMoved))
+  const [tomorrow] = await listed(phoneA, 'tomorrow', (items) => items.some(isMoved))
+  assert.deepEqual([tomorrow?.scheduledOn, tomorrow?.plannedTime], ['2026-12-11', 540])
+  await phoneA.setSchedule(moved.id, { day, plannedTime: null }, 2)
+  await macA.until((list) => list.some((task) => isMoved(task) && confirmed([task])))
+  assert.equal(plan(), '2026-12-10 0 3')
+  await macA.setSchedule(moved.id, { day: null, plannedTime: null })
+  await listed(phoneA, 'inbox', (items) =>
+    items.some((task) => isMoved(task) && task.scheduledOn === null),
+  )
+  // «Расписание» was open on the iPhone since before the Mac took the day away.
+  await phoneA.setSchedule(moved.id, { day, plannedTime: 600 }, 3)
+  const [ownDay] = (
+    await listed(phoneA, 'today', (items) =>
+      items.some((task) => isMoved(task) && task.delivery.state === 'conflict'),
+    )
+  ).filter(isMoved)
+  assert.deepEqual([ownDay?.scheduledOn, ownDay?.plannedTime], [day, 600])
+  assert.equal(plan(), '- 0 4')
+  // The Mac takes the same schedule: nothing is left to choose.
+  await macA.setSchedule(moved.id, { day, plannedTime: 600 })
+  await phoneA.until((list) => list.some((task) => isMoved(task) && confirmed([task])))
+
   const edited = () =>
     focusSql(`SELECT title || ' ' || COALESCE(priority, '-') || ' ' || title_revision || ' ' ||
       priority_revision FROM tasks WHERE id = '${timed.taskId}'`)
@@ -771,7 +803,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
   )
 } finally {
   link?.stop()
