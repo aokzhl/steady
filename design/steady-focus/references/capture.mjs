@@ -597,10 +597,12 @@ Object.assign(macShots, {
   'report-empty': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820], query: '?report-states' }),
 })
 
-// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810.
+// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810. «Войти» in the
+// header opens the account menu with «Войти…» and «Настройки…» (#238).
 const account = (name) => async (actions) => {
   await actions.side(/^Сегодня/)
   await actions.click(/^Войти$/)
+  await actions.page.getByRole('menuitem', { name: 'Войти…' }).click()
   if (name) await actions.page.getByRole('button', { name }).click()
   await actions.settle()
 }
@@ -646,6 +648,24 @@ Object.assign(macShots, {
     await importOffer(actions, { 'account-import-fails': true })
     await actions.page.getByRole('button', { name: 'Перенести', exact: true }).click()
     await actions.page.getByRole('alert').waitFor()
+    await actions.settle()
+  },
+})
+
+// #238: «Настройки…» of the account menu, signed in as Анна and as a guest.
+const signedIn = { account: 'anna@example.com', 'profile-name': 'Анна' }
+Object.assign(macShots, {
+  settings: async (actions) => {
+    await seed(actions.page, actions.reload, signedIn)
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Аккаунт$/)
+    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
+    await actions.settle()
+  },
+  'settings-guest': async (actions) => {
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Войти$/)
+    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
     await actions.settle()
   },
 })
@@ -1207,6 +1227,59 @@ Object.assign(phoneShots, {
   },
   // #233: the week line and «Открыть в отчёте» of «Студия», the same screen as `project-list`.
   'project-summary': (actions) => list(actions, /^Студия/),
+})
+
+// #145 and «Настройки» on the phones (#234–#236, #239, M11, M15): the account lives in «Настройки» of
+// «Ещё», signed in as Анна unless the shot shows the guest.
+const phoneSettings = async (actions, values = signedIn) => {
+  await seed(actions.page, actions.reload, values)
+  await nav(actions, 'Настройки')
+}
+const phoneSignIn = async (actions, values = {}) => {
+  await phoneSettings(actions, values)
+  await actions.click(/^Войти/)
+}
+Object.assign(phoneShots, {
+  // #239
+  settings: (actions) => phoneSettings(actions),
+  'settings-profile': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click('Профиль: Анна')
+  },
+  'settings-appearance': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click(/^Внешний вид/)
+  },
+  // #230: the account page with the results that wait to be sent, and with an ended session.
+  'account-menu-pending': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click(/^anna@example\.com/)
+  },
+  'account-menu-lapsed': async (actions) => {
+    await phoneSettings(actions, { ...signedIn, 'account-session-closed': true })
+    await actions.click(/^anna@example\.com/)
+  },
+  // #234
+  'account-sign-in': (actions) => phoneSignIn(actions),
+  'account-reset-password': timed(async (actions) => {
+    await phoneSignIn(actions)
+    await actions.click('Забыли пароль?')
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await actions.click('Получить код')
+    await typeIn(actions.page, 'Код', '246810')
+    await typeIn(actions.page, 'Новый пароль', 'new-steady-2026')
+    await actions.tick(5_000)
+  }),
+  // #235, #236: a guest with tasks, results and changed pomodoro settings signs in.
+  'guest-import-offer': async (actions) => {
+    const plan = { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false }
+    await phoneSignIn(actions, { 'focus-plan': plan })
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+    await actions.settle()
+  },
 })
 
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.

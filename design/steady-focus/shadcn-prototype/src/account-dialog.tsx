@@ -1,26 +1,31 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { CircleUserRound, LogIn } from "lucide-react";
+import { CircleUserRound, LogIn, LogOut, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { readPreviewStorage } from "./storage";
+import { SettingsDialog, type SettingsProps } from "./settings-dialog";
 
 // The account dialog of the window (#125) with the steps of #189, #190 and the guest import offer of
 // #192, #193. The prototype has no sso: any password signs in, the code is 246810, and
 // `account-mail-fails` in the preview storage makes sending a code fail.
-type Step = "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import" | "account";
-const code = "246810";
+type Step = "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import";
+export const accountCode = "246810";
 const titles: Record<Step, string> = {
   signIn: "Вход в Steady", signUp: "Регистрация", confirm: "Подтвердите email", reset: "Восстановление пароля",
-  resetCode: "Восстановление пароля", import: "Перенести гостевые данные в аккаунт?", account: "Аккаунт Steady",
+  resetCode: "Восстановление пароля", import: "Перенести гостевые данные в аккаунт?",
 };
 
 export type GuestData = { tasks: number; results: number; settings: boolean };
+export const hasGuestData = (guest: GuestData) => !!(guest.tasks || guest.results || guest.settings);
 
-const plural = (count: number, one: string, few: string, many: string) =>
+export const plural = (count: number, one: string, few: string, many: string) =>
   count % 10 === 1 && count % 100 !== 11 ? one : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? few : many;
 
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
+export function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
   return (
     <div className="grid gap-2">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
@@ -30,7 +35,7 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-const Alert = ({ children }: { children: ReactNode }) => <p role="alert" className="text-sm text-destructive">{children}</p>;
+export const Alert = ({ children }: { children: ReactNode }) => <p role="alert" className="text-sm text-destructive">{children}</p>;
 
 function useCountdown(until: number) {
   const [now, setNow] = useState(Date.now);
@@ -42,7 +47,7 @@ function useCountdown(until: number) {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-function Resend({ until, send }: { until: number; send: () => void }) {
+export function Resend({ until, send }: { until: number; send: () => void }) {
   const left = useCountdown(until);
   return (
     <Button type="button" variant="link" size="sm" className="h-auto justify-start px-0" disabled={left > 0} onClick={send}>
@@ -51,17 +56,48 @@ function Resend({ until, send }: { until: number; send: () => void }) {
   );
 }
 
-export function AccountDialog({ guest, onSignedIn, onImport }: { guest: GuestData; onSignedIn: (email: string) => void; onImport: () => void }) {
-  const [open, setOpen] = useState(false);
+// What the guest moves into the account (#192, #193).
+export function ImportList({ guest }: { guest: GuestData }) {
+  return (
+    <ul className="import-list">
+      {guest.tasks > 0 && <li><span>Задачи</span><strong>{guest.tasks} {plural(guest.tasks, "задача", "задачи", "задач")}</strong></li>}
+      {guest.results > 0 && <li><span>Результаты</span><strong>{guest.results} {plural(guest.results, "результат", "результата", "результатов")}</strong></li>}
+      {guest.settings && <li><span>Настройки помодоро</span><strong>Перенести</strong></li>}
+    </ul>
+  );
+}
+
+// The move of the guest data: `account-import-fails` in the preview storage shows the error of #192;
+// nothing moves then.
+export function useImport(onImport: () => void, done: () => void) {
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  function start() {
+    setImporting(true);
+    setError(null);
+    setTimeout(() => {
+      setImporting(false);
+      if (readPreviewStorage("account-import-fails", false)) return setError("Не удалось перенести данные. Повторите попытку.");
+      onImport();
+      done();
+    }, 1200);
+  }
+  return { importing, error, start, label: importing ? "Переносим…" : error ? "Повторить" : "Перенести" };
+}
+
+function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
+  open: boolean; onOpenChange: (open: boolean) => void; guest: GuestData; onSignedIn: (email: string) => void; onImport: () => void;
+}) {
   const [step, setStep] = useState<Step>("signIn");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [entered, setEntered] = useState("");
-  const [account, setAccount] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
   const [resendAt, setResendAt] = useState(0);
-  const [importing, setImporting] = useState(false);
+  const move = useImport(onImport, () => onOpenChange(false));
+
+  useEffect(() => { if (open) go("signIn"); }, [open]);
 
   function go(next: Step) {
     setStep(next);
@@ -81,17 +117,16 @@ export function AccountDialog({ guest, onSignedIn, onImport }: { guest: GuestDat
   }
 
   function signedIn() {
-    setAccount(email);
     onSignedIn(email);
     // Q20 (#136) (а): the offer comes after every sign-in while the guest has data.
-    if (guest.tasks || guest.results || guest.settings) go("import");
-    else setOpen(false);
+    if (hasGuestData(guest)) go("import");
+    else onOpenChange(false);
   }
 
   function checkCode(event: FormEvent, after: () => void) {
     event.preventDefault();
     if (attempts >= 4) return setError("Слишком много попыток — запросите новый код");
-    if (entered !== code) {
+    if (entered !== accountCode) {
       setAttempts(value => value + 1);
       return setError("Неверный или истёкший код");
     }
@@ -106,10 +141,7 @@ export function AccountDialog({ guest, onSignedIn, onImport }: { guest: GuestDat
   );
 
   return (
-    <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) go(account ? "account" : "signIn"); }}>
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="sm">{account ? <CircleUserRound /> : <LogIn />}{account ? "Аккаунт" : "Войти"}</Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       {/* The import offer needs room for its two actions in one row. */}
       <DialogContent className={step === "import" ? "w-[min(30rem,calc(100vw-2rem))] gap-4 sm:max-w-[30rem]" : "w-[min(24rem,calc(100vw-2rem))] gap-4"}>
         <DialogTitle>{titles[step]}</DialogTitle>
@@ -175,39 +207,48 @@ export function AccountDialog({ guest, onSignedIn, onImport }: { guest: GuestDat
         {step === "import" && (
           <>
             <DialogDescription>
-              Вы вошли как <strong className="text-foreground">{account}</strong>. Гостевые данные перейдут в аккаунт и пропадут из гостевого режима.
+              Вы вошли как <strong className="text-foreground">{email}</strong>. Гостевые данные перейдут в аккаунт и пропадут из гостевого режима.
             </DialogDescription>
-            <ul className="import-list">
-              {guest.tasks > 0 && <li><span>Задачи</span><strong>{guest.tasks} {plural(guest.tasks, "задача", "задачи", "задач")}</strong></li>}
-              {guest.results > 0 && <li><span>Результаты</span><strong>{guest.results} {plural(guest.results, "результат", "результата", "результатов")}</strong></li>}
-              {guest.settings && <li><span>Настройки помодоро</span><strong>Перенести</strong></li>}
-            </ul>
-            {error && <Alert>{error}</Alert>}
+            <ImportList guest={guest} />
+            {move.error && <Alert>{move.error}</Alert>}
             {submitRow(<>
-              <Button variant="outline" disabled={importing} onClick={() => setOpen(false)}>Оставить в гостевом режиме</Button>
-              <Button disabled={importing} onClick={() => {
-                setImporting(true);
-                setError(null);
-                // `account-import-fails` in the preview storage shows the error of #192; nothing moves then.
-                setTimeout(() => {
-                  setImporting(false);
-                  if (readPreviewStorage("account-import-fails", false)) return setError("Не удалось перенести данные. Повторите попытку.");
-                  onImport();
-                  setOpen(false);
-                }, 1200);
-              }}>
-                {importing ? "Переносим…" : error ? "Повторить" : "Перенести"}
-              </Button>
+              <Button variant="outline" disabled={move.importing} onClick={() => onOpenChange(false)}>Оставить в гостевом режиме</Button>
+              <Button disabled={move.importing} onClick={move.start}>{move.label}</Button>
             </>)}
-          </>
-        )}
-        {step === "account" && (
-          <>
-            <p className="flex items-center gap-2 text-sm"><CircleUserRound className="size-4 text-muted-foreground" aria-hidden />{account}</p>
-            {submitRow(<><Button variant="outline" onClick={() => { setAccount(null); setOpen(false); }}>Выйти</Button><Button onClick={() => setOpen(false)}>Готово</Button></>)}
           </>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// The account menu of the window header (#125, #238): «Войти…» or the email with «Выйти», and
+// «Настройки…» for both.
+export function AccountMenu({ account, setAccount, guest, onImport, settings }: {
+  account: string | null; setAccount: (email: string | null) => void; guest: GuestData; onImport: () => void;
+  settings: Omit<SettingsProps, "account" | "signIn" | "signOut" | "onClose">;
+}) {
+  const [dialog, setDialog] = useState<"account" | "settings" | null>(null);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm">{account ? <CircleUserRound /> : <LogIn />}{account ? "Аккаунт" : "Войти"}</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-52">
+          {account ? <DropdownMenuLabel className="font-normal text-muted-foreground">{account}</DropdownMenuLabel> :
+            <DropdownMenuItem onSelect={() => setDialog("account")}><LogIn /> Войти…</DropdownMenuItem>}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setDialog("settings")}><Settings /> Настройки…</DropdownMenuItem>
+          {account && <DropdownMenuItem onSelect={() => setAccount(null)}><LogOut /> Выйти</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AccountDialog open={dialog === "account"} onOpenChange={open => setDialog(open ? "account" : null)} guest={guest}
+        onSignedIn={setAccount} onImport={onImport} />
+      {dialog === "settings" && (
+        <SettingsDialog {...settings} account={account} onClose={() => setDialog(null)}
+          signIn={() => setDialog("account")} signOut={() => setAccount(null)} />
+      )}
+    </>
   );
 }
