@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Keyboard, Platform } from 'react-native'
 import type { EnrichedTextInputInstance } from 'react-native-enriched-html'
 import { noteMarkers, useColors } from '@/shared/ui/theme'
-import { followedText, lineEnd, noteHtml, noteOf, openedNote, type OpenedNote } from './note-html'
+import { followedText, lineEnd, noteHtml, openedNote, readHtml, type OpenedNote } from './note-html'
 import type { EditedNote } from './task-note'
 
 /**
@@ -11,10 +11,10 @@ import type { EditedNote } from './task-note'
  */
 const longNote = 10_000
 const readAfter = 400
-/** The formats wait no longer than this, also for a user who types on. */
+/** The formats wait no longer than this after the last reading, also for a user who types on. */
 const readWithin = 2000
 /** Closing the note waits no longer for the editor. */
-const answerWithin = 1500
+const answerWithin = 3000
 
 /** How long the keyboard is away while the user changes it for another one. */
 const keyboardReturns = 3000
@@ -55,13 +55,14 @@ function createReader() {
   let early: string | null = null
   /** Follows the plain text of a long note; null for a note that gives its HTML by itself. */
   let follow: ((text: string) => string) | null = null
-  let text: string | null = null
   /** Counts the changes the HTML may not have yet. */
   let changes = 0
   let pendingSince: number | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Another note in the editor leaves the answers about the previous one without use. */
   let session = 0
+  /** The last question the editor has not answered yet: while the user types it takes one at a time. */
+  let asking: Promise<boolean> | null = null
 
   function give(note: string) {
     if (note === given) return
@@ -69,15 +70,17 @@ function createReader() {
     listener?.onNote(note)
   }
   function takeHtml(html: string) {
-    const note = noteOf(html, opened, noteMarkers)
-    follow = note.length > longNote ? followedText(note, opened) : null
+    const { note, follow: following } = readHtml(html, opened, noteMarkers)
+    follow = note.length > longNote ? following() : null
     return note
   }
   function settleFirst(html: string | null) {
     if (known) return
     known = true
-    if (html !== null) opened = openedNote(opened.source, noteMarkers, html)
-    else if (early !== null) give(takeHtml(early))
+    if (html !== null) {
+      opened = openedNote(opened.source, noteMarkers, html)
+      takeHtml(html)
+    } else if (early !== null) give(takeHtml(early))
   }
   /** Reads the formats after a pause, or once they have waited long enough. */
   function request() {
@@ -87,35 +90,59 @@ function createReader() {
   }
   function schedule(after: number) {
     clearTimeout(timer)
-    timer = setTimeout(() => void read(), after)
+    // An answer on its way asks again by itself if anything is left.
+    timer = setTimeout(() => {
+      if (!asking) void ask()
+    }, after)
   }
 
-  /** Reads the editor now; false if it did not answer in time. Its answer counts also later. */
+  /** Asks the editor and gives its answer to `take`; false if it fails. */
+  function put(take: (html: string) => void) {
+    if (!instance) return Promise.resolve(false)
+    const asked = session
+    const answer: Promise<boolean> = instance
+      .getHTML()
+      .then(
+        (html) => {
+          if (asked === session) take(html)
+          return true
+        },
+        () => false,
+      )
+      .then((done) => {
+        if (asking === answer) asking = null
+        if (asked === session && pendingSince !== null) {
+          pendingSince = Date.now()
+          schedule(done ? readAfter : readWithin)
+        }
+        return done
+      })
+    asking = answer
+    return answer
+  }
+  function ask() {
+    const at = changes
+    return put((html) => {
+      settleFirst(null)
+      listener?.onRead()
+      if (at === changes) pendingSince = null
+      // The events of the editor come in order, so its HTML has every text told so far.
+      give(takeHtml(html))
+    })
+  }
+
+  /**
+   * Reads the editor now, also while an earlier answer is on its way: that may miss the last change.
+   * False if it did not answer in time; its answer counts also later.
+   */
   async function read() {
     clearTimeout(timer)
     if (!instance) return pendingSince === null
-    const [asked, at] = [session, changes]
-    const taken = instance.getHTML().then(
-      (html) => {
-        if (asked !== session) return true
-        settleFirst(null)
-        listener?.onRead()
-        const note = takeHtml(html)
-        if (at === changes) {
-          pendingSince = null
-          give(note)
-          return true
-        }
-        // The user typed on: the newer text with the formats read now.
-        give(follow && text !== null ? follow(text) : note)
-        return true
-      },
-      () => false,
-    )
-    const answered = await inTime(taken)
-    // The next reading tries again.
-    if (!answered && asked === session && pendingSince !== null) schedule(readWithin)
-    return answered === true
+    const asked = session
+    const done = await inTime(ask())
+    // An editor that does not answer at all is asked anew.
+    if (done === null && asked === session) asking = null
+    return done === true
   }
 
   function open(source: string) {
@@ -125,16 +152,15 @@ function createReader() {
     given = source
     known = false
     early = null
-    text = null
     pendingSince = null
+    asking = null
     follow = source.length > longNote ? followedText(source, opened) : null
   }
   /** Learns what the editor made of the note: it answers before anything the user does later. */
   function learnFirst() {
     const asked = session
-    if (!instance) return
-    void inTime(instance.getHTML()).then((html) => {
-      if (asked === session) settleFirst(html)
+    void inTime(put(settleFirst)).then((done) => {
+      if (asked === session && !done) settleFirst(null)
     })
   }
 
@@ -158,8 +184,7 @@ function createReader() {
       else early = html
     },
     onText(next: string) {
-      if (!instance || !follow || next === text) return
-      text = next
+      if (!instance || !follow) return
       const note = follow(next)
       if (note === given) return
       give(note)

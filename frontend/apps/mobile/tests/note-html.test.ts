@@ -137,3 +137,45 @@ test('a note is followed by its text, and the changed line keeps its formats', (
     'Собрать **две версии** экрана!\n- раз и два',
   )
 })
+
+test('no random edit of a note loses or doubles its text', () => {
+  let seed = 1
+  const random = (below: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+    return (seed >>> 8) % below
+  }
+  const pick = <Item>(items: readonly Item[]) => items[random(items.length)]!
+  const pieces = [
+    'а',
+    '**ж**',
+    '==м==',
+    '[с](https://e.com/a)',
+    ' ',
+    '\\**',
+    '😀',
+    '<',
+    '- ',
+    '3. ',
+  ]
+  const line = () =>
+    pick(['', '- ']) + Array.from({ length: random(4) }, () => pick(pieces)).join('')
+  /** The text the editor shows for a note, without the last empty lines. */
+  const shown = (source: string) =>
+    noteHtml(source, light)
+      .replace(/<br>|<\/(p|li)>/g, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/\n+$/, '')
+  for (let run = 0; run < 400; run += 1) {
+    const source = Array.from({ length: 1 + random(6) }, line).join('\n')
+    const follow = followedText(source, openedNote(source, markers))
+    let text = shown(source)
+    for (let edit = 0; edit < 8; edit += 1) {
+      const signs = [...text]
+      signs.splice(random(signs.length + 1), random(4), pick([...pieces, '\n', 'слово', '']))
+      text = signs.join('')
+      const followed = follow(text)
+      expect({ run, text: shown(followed) }).toEqual({ run, text: text.replace(/\n+$/, '') })
+    }
+  }
+})

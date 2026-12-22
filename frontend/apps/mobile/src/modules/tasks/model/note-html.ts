@@ -214,8 +214,8 @@ function asItem(line: NoteLine, before: NoteLine | undefined, numbers: ReadonlyS
   }
 }
 
-/** The note with `lines` of the editor: a line the user did not change keeps its source. */
-function noteOfLines(lines: readonly NoteLine[], opened: OpenedNote): string {
+/** The sources of `lines` of the editor: a line the user did not change keeps its own. */
+function sourcesOf(lines: readonly NoteLine[], opened: OpenedNote): string[] {
   const unchanged = new Map<string, OpenedLine[]>()
   for (const line of opened.lines) {
     const same = unchanged.get(line.key)
@@ -223,20 +223,29 @@ function noteOfLines(lines: readonly NoteLine[], opened: OpenedNote): string {
     else unchanged.set(line.key, [line])
   }
   let before: NoteLine | undefined
-  const sources = lines.map((line) => {
+  return lines.map((line) => {
     const same = unchanged.get(keyOf(line))?.shift()
     before = same ? same.own : asItem(line, before, opened.numbers)
     return same ? same.source : writeNote([before])
   })
-  while (sources.at(-1)?.trimEnd() === '') sources.pop()
-  const note = sources.join('\n')
-  return note === opened.source.replace(/[\r\n]+$/, '') ? opened.source : note
 }
 
-/** The note with the text of the editor `html`; the source it was opened with if nothing changed. */
-export function noteOf(html: string, opened: OpenedNote, markers: readonly string[]): string {
-  return html === opened.html ? opened.source : noteOfLines(parseHtml(html, markers), opened)
+/**
+ * The note with the text of the editor `html`, the source it was opened with if nothing changed, and
+ * `follow` for the changes that the editor tells only the plain text of.
+ */
+export function readHtml(html: string, opened: OpenedNote, markers: readonly string[]) {
+  const lines = parseHtml(html, markers)
+  const sources = sourcesOf(lines, opened)
+  const last = sources.findLastIndex((source) => source.trimEnd() !== '')
+  const written = sources.slice(0, last + 1).join('\n')
+  const same = html === opened.html || written === opened.source.replace(/[\r\n]+$/, '')
+  const note = same ? opened.source : written
+  return { note, follow: () => followed(note, lines, sources, opened) }
 }
+
+export const noteOf = (html: string, opened: OpenedNote, markers: readonly string[]) =>
+  readHtml(html, opened, markers).note
 
 /** The spans whose text became `text`: what is left of them keeps its format. */
 function retyped(spans: readonly NoteSpan[], text: string): NoteSpan[] {
@@ -269,16 +278,20 @@ function withoutLastEmpty(texts: string[]) {
   return texts.slice(0, last + 1)
 }
 
+/** Follows the note `source` as it is opened, before the editor has given its HTML. */
+export const followedText = (source: string, opened: OpenedNote) =>
+  followed(source, shownLines(source), source.split('\n'), opened)
+
 /**
  * Follows a note that the editor tells only the plain text of: the changed lines take the new text,
- * their format as far as it can be told, until the HTML of the editor is read.
+ * their format as far as it can be told, until the HTML of the editor is read. `lines` are the ones
+ * the editor shows, and `sources` what the note has for them.
  */
-export function followedText(note: string, opened: OpenedNote) {
+function followed(note: string, lines: NoteLine[], sources: string[], opened: OpenedNote) {
   let given = note
-  let lines = shownLines(note)
   let texts = withoutLastEmpty(lines.map(textOf))
-  let sources = note.split('\n').slice(0, texts.length)
   lines = lines.slice(0, texts.length)
+  sources = sources.slice(0, texts.length)
   return (text: string): string => {
     const next = withoutLastEmpty(shown(text).split('\n'))
     const most = Math.min(texts.length, next.length)

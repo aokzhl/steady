@@ -39,6 +39,7 @@ appId: app.steady.mobile
 - waitForAnimationToEnd
 - tapOn:
     id: schedule-time
+- waitForAnimationToEnd
 - tapOn:
     id: time-field
 # Android opens the Material clock at 09:00; iOS starts the wheel there.
