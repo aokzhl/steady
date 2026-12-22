@@ -459,6 +459,25 @@ try {
   await expect(row('😀'.repeat(500))).toBeVisible()
   // The guest has nothing to send.
   expect(await page.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
+  // The next title typed and entered while the previous task is still being added is added too.
+  const [third, fourth] = ['Полить цветы', 'Вынести мусор']
+  await page.getByRole('textbox', { name: 'Новая задача' }).evaluate(
+    async (input, titles) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (const title of titles) {
+        set.call(input, title)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.form.requestSubmit()
+        // The form validates asynchronously; the file has not answered yet.
+        await new Promise((resolve) => queueMicrotask(resolve))
+      }
+    },
+    [third, fourth],
+  )
+  await expect(row(third)).toBeVisible()
+  await expect(row(fourth)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Новая задача' })).toHaveValue('')
+  await expect(alert()).toHaveCount(0)
   console.log(
     'Packaged Steady.app edited the title and the priority of a guest task and created tasks from the draft of «Новая задача».',
   )
