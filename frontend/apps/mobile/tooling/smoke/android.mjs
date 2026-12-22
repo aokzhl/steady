@@ -118,8 +118,19 @@ export async function startAndroid({ build }) {
     },
     /** Without `metro` the build is a release one: it has no dev client to set up. */
     async reset({ theme, metro }) {
-      await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
-      await shell(`pm clear ${appId}`)
+      // adb loses a device for a moment soon after its boot, and CI ran every flow into that gap.
+      let problem
+      const cleared = async () => {
+        await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
+        await shell(`pm clear ${appId}`)
+        return true
+      }
+      await until(() => cleared().catch((error) => void (problem = error)), {
+        timeout: 60_000,
+        failure: `Эмулятор ${name} не отвечает.`,
+      }).catch((error) => {
+        throw new Error([error.message, problem?.message].join('\n'))
+      })
       if (!metro) return
       await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       // The dev client asks for it on its first launch.
