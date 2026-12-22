@@ -492,11 +492,6 @@ try {
   console.log(
     'Packaged Steady.app edited the title and the priority of a guest task and created tasks from the draft of «Новая задача».',
   )
-} catch (error) {
-  await page
-    ?.screenshot({ path: join(tmpdir(), 'steady-task-editing-failure.png') })
-    .catch(() => {})
-  throw error
 } finally {
   await app?.close()
   services.close()

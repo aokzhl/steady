@@ -342,9 +342,6 @@ try {
   await expect(form().getByRole('textbox', { name: 'Название' })).toHaveValue('')
   await expect(note()).toHaveText('')
   console.log('Packaged Steady.app verified the note of a guest task.')
-} catch (error) {
-  await page?.screenshot({ path: join(tmpdir(), 'steady-task-note-failure.png') }).catch(() => {})
-  throw error
 } finally {
   await app?.close()
   services.close()
