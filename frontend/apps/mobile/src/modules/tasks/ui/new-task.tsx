@@ -2,6 +2,7 @@ import Plus from 'lucide-react-native/icons/plus'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
+import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
@@ -35,11 +36,7 @@ function CreateSheet({ owner, day, onClose }: { owner: string; day: string; onCl
         onSubmitEditing={save}
         testID="new-task-title"
       />
-      {create.isError && (
-        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-          Не удалось создать задачу. Повторите попытку.
-        </Text>
-      )}
+      {create.isError && <Alert>Не удалось создать задачу. Повторите попытку.</Alert>}
       <View
         style={{
           flexDirection: 'row',

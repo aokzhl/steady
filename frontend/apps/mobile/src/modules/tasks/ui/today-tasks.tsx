@@ -6,6 +6,7 @@ import { formatPlannedTime, minutesOfDay, scheduleChipLabel } from '@steady/task
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
+import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
 import { TimeField } from '@/shared/ui/time-field'
 import {
@@ -19,15 +20,6 @@ import {
 import { useDayTasks } from '../model/day-tasks'
 import { EmptyDay, TaskList, TaskRow } from './task-row'
 import { ToolMenu } from './tool-menu'
-
-function Alert({ children }: { children: string }) {
-  const colors = useColors()
-  return (
-    <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-      {children}
-    </Text>
-  )
-}
 
 const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
 

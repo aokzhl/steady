@@ -178,10 +178,8 @@ async function createTask(title: string) {
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
 }
 
-function localDay(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
+/** Today in the device time zone as `YYYY-MM-DD`: the Swedish locale writes dates that way. */
+const today = () => new Date().toLocaleDateString('sv-SE')
 
 test('the guest starts with an empty Today and adds a task for today with ＋', async () => {
   await renderToday()
@@ -211,7 +209,7 @@ test('the guest starts with an empty Today and adds a task for today with ＋', 
     },
   })
   expect(files.get('guest')).toEqual([
-    expect.objectContaining({ title: 'Позвонить в банк', scheduledOn: localDay(new Date()) }),
+    expect.objectContaining({ title: 'Позвонить в банк', scheduledOn: today() }),
   ])
 })
 
@@ -348,7 +346,7 @@ async function synced(tasks: Partial<TaskOccurrence>[]) {
       title: 'Задача ' + index,
       completed: false,
       delivery: { state: 'confirmed' },
-      scheduledOn: localDay(new Date()),
+      scheduledOn: today(),
       plannedTime: null,
       completedAt: null,
       ...task,
@@ -395,6 +393,33 @@ test('an account adds a task with ＋ to its own space and changes it like the g
     expect.objectContaining({ title: 'Задача A', completed: true, plannedTime: 630 }),
   ])
   expect(files.get('guest')).toBeUndefined()
+})
+
+test('a failed write of an account tells so and keeps the typed title and the chosen time', async () => {
+  await renderToday()
+  await signIn()
+  failWrites = true
+  await createTask('Задача A')
+  expect(await screen.findByText('Не удалось создать задачу. Повторите попытку.')).toBeVisible()
+  expect(screen.getByLabelText('Название')).toHaveDisplayValue('Задача A')
+  failWrites = false
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
+  expect(await screen.findByText('Задача A')).toBeVisible()
+
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Задача A, Сегодня' })))
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
+  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  failWrites = true
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
+  expect(await screen.findByText('Не удалось сохранить задачу. Повторите попытку.')).toBeVisible()
+  expect(screen.getByText('10:30')).toBeVisible()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Отмена' })))
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Выполнить' })))
+  expect(await screen.findByText('Не удалось изменить отметку. Повторите попытку.')).toBeVisible()
+  expect(files.get(accountFile)).toEqual([
+    expect.objectContaining({ title: 'Задача A', completed: false, plannedTime: null }),
+  ])
 })
 
 test('the guest and an account never see each other’s tasks, and the account keeps its file', async () => {
