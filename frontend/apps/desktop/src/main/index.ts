@@ -295,11 +295,15 @@ function startApplication() {
     },
   )
   // The package tells what to correct in a title.
-  const titleChange = z.tuple([z.uuid(), z.string()])
-  ipcMain.handle(renameTaskChannel, (event, scope: unknown, task: unknown, title: unknown) => {
-    assertTrustedSender(event)
-    return spaces.rename(account.taskOwner(scope), ...titleChange.parse([task, title]))
-  })
+  const titleChange = z.tuple([z.uuid(), z.string(), z.number().int().positive().optional()])
+  ipcMain.handle(
+    renameTaskChannel,
+    (event, scope: unknown, task: unknown, title: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = titleChange.parse([task, title, basedOn])
+      return spaces.rename(account.taskOwner(scope), ...change)
+    },
+  )
   const priority = z.literal(taskPriorities)
   const priorityChange = z.tuple([z.uuid(), priority])
   ipcMain.handle(

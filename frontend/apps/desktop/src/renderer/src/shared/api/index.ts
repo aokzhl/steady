@@ -31,8 +31,8 @@ export const setTaskPlannedTime: DesktopApi['setTaskPlannedTime'] = (scope, occu
   window.steady.setTaskPlannedTime(scope, occurrence, minutes)
 export const watchTask: DesktopApi['watchTask'] = (scope, occurrence, listener) =>
   window.steady.watchTask(scope, occurrence, listener)
-export const renameTask: DesktopApi['renameTask'] = (scope, task, title) =>
-  window.steady.renameTask(scope, task, title)
+export const renameTask: DesktopApi['renameTask'] = (scope, task, title, basedOn) =>
+  window.steady.renameTask(scope, task, title, basedOn)
 export const setTaskPriority: DesktopApi['setTaskPriority'] = (scope, task, priority) =>
   window.steady.setTaskPriority(scope, task, priority)
 export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)

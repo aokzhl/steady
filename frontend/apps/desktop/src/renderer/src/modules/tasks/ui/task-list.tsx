@@ -272,10 +272,11 @@ function OpenList({ space }: { space: Space }) {
           task={selected}
           today={day}
           deliveries={space.deliveries}
+          titleRevision={space.titleRevision}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          saveTitle={(title) => space.saveTitle(selected.taskId, title)}
+          saveTitle={(title, basedOn) => space.saveTitle(selected.taskId, title, basedOn)}
           onTitleEdit={space.setTitleEdit}
           savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
           priorityFailed={space.priorityFailed === selected.taskId}

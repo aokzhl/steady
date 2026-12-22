@@ -83,15 +83,16 @@ function useListedChange<T>(
 }
 
 /**
- * How far each field of the occurrence `id` got on its way to Focus, live, for its details; null
- * until it is known. A new `opening` of the space watches it anew.
+ * What the list does not tell about the occurrence `id`, live, for its details: how far each field
+ * got on its way to Focus and the revisions. Null until it is known. A new `opening` of the space
+ * watches it anew.
  */
-export function useDeliveries(scope: string, id: string | null, opening: number) {
+export function useSelectedDetails(scope: string, id: string | null, opening: number) {
   const [details, setDetails] = useState<TaskDetails | null>(null)
   useEffect(() => {
     if (id !== null) return watchTask(scope, id, setDetails)
   }, [scope, id, opening])
-  return details !== null && details.id === id ? details.deliveries : null
+  return details !== null && details.id === id ? details : null
 }
 
 /**
@@ -120,9 +121,11 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     setTaskPlannedTime(scope, id, minutes),
   )
   // The title and the priority are the task's, so their changes go by its id.
-  const titles = useListedChange((task, title: string) => renameTask(scope, task, title), {
-    saved: true,
-  })
+  const titles = useListedChange(
+    (task, { title, basedOn }: { title: string; basedOn: number | undefined }) =>
+      renameTask(scope, task, title, basedOn),
+    { saved: true },
+  )
   const priorities = useListedChange((task, priority: TaskPriority | null) =>
     setTaskPriority(scope, task, priority),
   )
@@ -184,7 +187,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
           ...item,
           ...(mark ? { completed: mark.value } : {}),
           ...(time ? { plannedTime: time.value } : {}),
-          ...(title ? { title: title.value } : {}),
+          ...(title ? { title: title.value.title } : {}),
           ...(priority ? { priority: priority.value } : {}),
         }
       }),
@@ -204,7 +207,8 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     opening,
     saveTime: times.change,
     timeFailed: times.failed,
-    saveTitle: (task: string, title: string) => titles.change(task, normalTitle(title)),
+    saveTitle: (task: string, title: string, basedOn: number | undefined) =>
+      titles.change(task, { title: normalTitle(title), basedOn }),
     savePriority: priorities.change,
     priorityFailed: priorities.failed,
   }
