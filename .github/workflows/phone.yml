@@ -1,36 +1,78 @@
 name: Phone
 
-# The full Maestro runs of the phone apps, which are too heavy for a laptop and too slow for each
-# push of a pull request. A group of tickets starts Android by hand on its branch before the merge;
-# a failure in main opens an issue.
+# The full Maestro runs of the phone apps, too long to wait for. They run at night on main, so
+# neither a pull request nor a merge starts them: the flows of a feature run on the Mac of its
+# author. A failure in main opens an issue.
 on:
-  push:
-    branches: [main]
-    paths:
-      - frontend/**
-      - '!frontend/apps/desktop/**'
-      - '!frontend/apps/web/**'
-      # Metro bundles the design tokens of the prototype.
-      - design/steady-focus/shadcn-prototype/src/**
-      - mise.toml
-      - .github/workflows/phone.yml
+  schedule:
+    # Late at night in UTC+5: the results are there in the morning.
+    - cron: '37 23 * * *'
   workflow_dispatch:
     inputs:
       platform:
         type: choice
-        options: [ios, android, both]
+        options: [android, ios, both]
 
 permissions: {}
 
 jobs:
-  # A merge runs Android; iPhone runs by hand, because macOS runners are not always there to take it.
+  # The night leaves out a platform whose last green run had the same phone code. iPhone comes back
+  # the next night if GitHub had no macOS runner for it, which cancels the job after 15 minutes.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          case "$PLATFORM" in
+            both) platforms='android ios' ;;
+            ?*) platforms="$PLATFORM" ;;
+            *)
+              platforms=
+              runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/phone.yml/runs?branch=main&status=completed&per_page=30" \
+                --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')"
+              for platform in android ios; do
+                green=
+                while read -r run sha; do
+                  [ -n "$run" ] || continue
+                  result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+                    --jq ".jobs[] | select(.name == \"phone ($platform)\") | .conclusion")"
+                  if [ "$result" = success ]; then green="$sha"; break; fi
+                done <<< "$runs"
+                echo "$platform: last green at ${green:-no commit}"
+                if [ -n "$green" ] && git diff --quiet "$green" HEAD -- \
+                  frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
+                  design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
+                  echo "$platform: nothing has changed since"
+                else
+                  platforms="$platforms $platform"
+                fi
+              done ;;
+          esac
+          # shellcheck disable=SC2086
+          echo "platforms=$(jq -cn '$ARGS.positional' --args $platforms)" | tee -a "$GITHUB_OUTPUT"
+
   phone:
+    needs: plan
+    if: needs.plan.outputs.platforms != '[]'
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
     name: phone (${{ matrix.platform }})
-    # A run in progress finishes; of the merges that wait for it, only the last one runs.
+    # A run in progress finishes; of those that wait for it, only the last one runs.
     concurrency: phone-${{ matrix.platform }}-${{ github.ref }}
     # README asks for Xcode 26.4 or newer, which macos-15 does not have.
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
@@ -101,7 +143,7 @@ jobs:
           mkdir -p "$HOME/.android/avd"
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
       - name: Run the flows
-        timeout-minutes: 30
+        timeout-minutes: 60
         run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         # The screenshots of a passed run go to the pull request.
@@ -117,7 +159,7 @@ jobs:
   # One issue tells which platforms fail now; it closes once none does.
   report:
     needs: phone
-    if: always() && github.ref == 'refs/heads/main'
+    if: always() && needs.phone.result != 'skipped' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: phone-report
