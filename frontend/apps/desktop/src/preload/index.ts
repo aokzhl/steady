@@ -15,6 +15,16 @@ import {
   createTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
+  watchTaskChannel,
+  renameTaskChannel,
+  setTaskPriorityChannel,
+  readDraftChannel,
+  saveDraftChannel,
+  deleteDraftChannel,
+  createTaskFromDraftChannel,
+  unsavedInputChannel,
+  leaveRequestedChannel,
+  answerLeaveChannel,
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
@@ -39,6 +49,15 @@ function watch<T>(channel: string, args: unknown[], listener: (value: T | null) 
   }
 }
 
+/** Calls `listener` each time main signals on `channel`. */
+function onSignal(channel: string, listener: () => void) {
+  const signalled = () => listener()
+  ipcRenderer.on(channel, signalled)
+  return () => {
+    ipcRenderer.removeListener(channel, signalled)
+  }
+}
+
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
@@ -52,16 +71,23 @@ const api: DesktopApi = {
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
+  watchTask: (scope, occurrence, listener) =>
+    watch(watchTaskChannel, [scope, occurrence], listener),
+  renameTask: (scope, task, title, basedOn) =>
+    ipcRenderer.invoke(renameTaskChannel, scope, task, title, basedOn),
+  setTaskPriority: (scope, task, priority) =>
+    ipcRenderer.invoke(setTaskPriorityChannel, scope, task, priority),
+  readDraft: (scope) => ipcRenderer.invoke(readDraftChannel, scope),
+  saveDraft: (scope, draft) => ipcRenderer.invoke(saveDraftChannel, scope, draft),
+  deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),
+  createTaskFromDraft: (scope) => ipcRenderer.invoke(createTaskFromDraftChannel, scope),
+  setUnsavedInput: (unsaved) => ipcRenderer.invoke(unsavedInputChannel, unsaved),
+  onLeaveRequested: (listener) => onSignal(leaveRequestedChannel, listener),
+  answerLeave: (leave) => ipcRenderer.invoke(answerLeaveChannel, leave),
   reopenTasks: (scope) => ipcRenderer.invoke(reopenTasksChannel, scope),
   readViewState: (scope) => ipcRenderer.invoke(readViewStateChannel, scope),
   saveViewState: (scope, change) => ipcRenderer.invoke(saveViewStateChannel, scope, change),
-  onSystemResumed(listener) {
-    const resumed = () => listener()
-    ipcRenderer.on(systemResumedChannel, resumed)
-    return () => {
-      ipcRenderer.removeListener(systemResumedChannel, resumed)
-    }
-  },
+  onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
   signOut: () => ipcRenderer.invoke(signOutChannel),

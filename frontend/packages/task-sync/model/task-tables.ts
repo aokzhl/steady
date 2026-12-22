@@ -28,8 +28,16 @@ export type SyncedTableSpec = {
 
 export const taskTables = {
   tasks: {
-    columns: { title: 'text', created_at: 'text' },
-    groups: { title: { revision: 'title_revision', columns: ['title'] } },
+    columns: {
+      title: 'text',
+      // The code of a `TaskPriority`; null is «Без приоритета».
+      priority: 'text',
+      created_at: 'text',
+    },
+    groups: {
+      title: { revision: 'title_revision', columns: ['title'] },
+      priority: { revision: 'priority_revision', columns: ['priority'] },
+    },
   },
   task_occurrences: {
     columns: {

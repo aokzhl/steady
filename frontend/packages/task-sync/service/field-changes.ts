@@ -8,7 +8,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
  * A change made on top of this device's earlier change of the same group, still unconfirmed,
  * names that change in `after` instead: its revision comes from Focus's answer to it.
  * Repeated offline changes therefore reach Focus as a chain, not as conflicts with each other.
- * A change made on top of one Focus did not accept names it too, and is not sent: it changes
+ * When Focus does not accept a change, the ones queued after it are not sent either: they change
  * the local side of the unaccepted change.
  */
 export type ChangeMetadata = {
@@ -21,16 +21,24 @@ export type ChangeMetadata = {
 export type SettledStatus = 'applied' | 'rejected' | 'conflict'
 type GroupChange = { id: string; status: 'pending' | SettledStatus; revision: number | null }
 
+/** Whether a change of the group `group` of `rowId` is still queued. */
+export async function waitsForAnswer(tx: Transaction, rowId: string, group: string) {
+  const pending = await tx.getOptional(
+    "SELECT id FROM field_changes WHERE row_id = ? AND field = ? AND status = 'pending'",
+    [rowId, group],
+  )
+  return pending !== null
+}
+
 /**
  * Records a change of the group `group` of `rowId` inside the writing transaction and adds
  * what it was made on to `metadata`. `confirmedRevision` is the group's revision in the synced
- * row; `onUnaccepted` tells that the group keeps a change Focus did not accept, which the new
- * change joins.
+ * row.
  */
 export async function recordGroupChange(
   tx: Transaction,
   metadata: ChangeMetadata,
-  change: { rowId: string; group: string; confirmedRevision: number; onUnaccepted?: boolean },
+  change: { rowId: string; group: string; confirmedRevision: number },
 ): Promise<void> {
   const { operation } = metadata
   const { rowId, group } = change
@@ -39,7 +47,7 @@ export async function recordGroupChange(
      WHERE row_id = ? AND field = ? ORDER BY sequence DESC LIMIT 1`,
     [rowId, group],
   )
-  if (last?.status === 'pending' || (last && change.onUnaccepted && last.status !== 'applied')) {
+  if (last?.status === 'pending') {
     metadata.after = { ...metadata.after, [group]: last.id }
   } else {
     // Until the checkpoint with an applied change arrives, the synced row is older than it.

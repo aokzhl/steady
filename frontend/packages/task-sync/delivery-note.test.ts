@@ -22,6 +22,16 @@ test('a time conflict reads like the completion ones and leaves the completion f
   expect(awaitsChoice({ state: 'rejected', reason: 'refused' })).toBe(true)
 })
 
+test('a conflict of the title or the priority names the field and leaves the completion free', () => {
+  const title = { state: 'conflict', group: 'title' } as const
+  expect(deliveryNote(title)).toBe('Конфликт: на сервере другое название')
+  expect(awaitsChoice(title)).toBe(false)
+  const priority = { state: 'conflict', group: 'priority' } as const
+  expect(deliveryNote(priority)).toBe('Конфликт: на сервере другой приоритет')
+  expect(awaitsChoice(priority)).toBe(false)
+  expect(awaitsChoice({ state: 'rejected', reason: 'refused', group: 'title' })).toBe(false)
+})
+
 test('signing in from a closed session switches account only for another email than its own', () => {
   // sso finds the account by its email trimmed and case-folded.
   expect(switchesAccount('a@example.test', ' A@Example.TEST ')).toBe(false)

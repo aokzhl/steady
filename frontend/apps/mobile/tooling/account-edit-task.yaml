@@ -1,0 +1,29 @@
+appId: app.steady.mobile
+tags:
+  - account
+# A task created from a draft leaves the phone with its priority, and so does its new title:
+# account-edit-task.sql finds both in Focus.
+---
+- runFlow: auth-sign-in.yaml
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000
+- tapOn:
+    id: new-task
+- inputText: Купить билеты
+- tapOn: Подробнее
+- tapOn:
+    id: priority-flag
+- tapOn: Высокий
+- tapOn: Создать задачу
+- assertVisible: Детали задачи
+- tapOn:
+    id: details-title
+    point: '95%,50%'
+- eraseText
+- inputText: Купить билеты в театр
+- tapOn: Назад
+- assertVisible: Купить билеты в театр, Сегодня
+- extendedWaitUntil:
+    notVisible: .*Ожидает отправки.*
+    timeout: 15000

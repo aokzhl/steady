@@ -22,6 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import { LeaveDialog } from './leave-dialog'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the sidebar and the lists menu. */
@@ -38,12 +39,16 @@ const icons: Record<TaskList, LucideIcon> = {
   completed: Archive,
 }
 
-/** The window of the tasks: the sidebar column goes away while the sidebar is hidden. */
+/**
+ * The window of the tasks: the sidebar column goes away while the sidebar is hidden, and leaving
+ * the window waits for input that is not saved.
+ */
 export function TasksWindow({ children }: { children: ReactNode }) {
   const tasks = useRestoredTasks()
   return (
     <div className="today-window" data-sidebar-hidden={tasks?.sidebarHidden || undefined}>
       {children}
+      <LeaveDialog />
     </div>
   )
 }

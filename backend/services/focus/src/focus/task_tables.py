@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime
 from types import EllipsisType
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
@@ -68,9 +68,14 @@ class SyncedTable:
         return name in sent or self.column(name).server is None
 
 
+# PostgreSQL text holds no NUL.
 Title = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=500, pattern=r"^[^\x00]*$"
+    ),
 ]
+Priority = Literal["highest", "high", "medium", "low", "lowest"]
 MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
 
 TASK_TABLES = (
@@ -78,6 +83,8 @@ TASK_TABLES = (
         "tasks",
         columns=(
             Column("title", Title),
+            # NULL is «Без приоритета».
+            Column("priority", Priority | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -85,7 +92,10 @@ TASK_TABLES = (
                 server=lambda _row, now: now,
             ),
         ),
-        groups=(Group("title", "title_revision", ("title",)),),
+        groups=(
+            Group("title", "title_revision", ("title",)),
+            Group("priority", "priority_revision", ("priority",)),
+        ),
     ),
     SyncedTable(
         "task_occurrences",

@@ -1,20 +1,26 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
   FirstLoad,
+  TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
+  TaskPriority,
   ViewState,
 } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
 export type {
   FirstLoad,
+  TaskDetails,
+  TaskDraft,
   TaskList,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
+  TaskPriority,
   ViewState,
 } from '@steady/task-sync'
 
@@ -28,17 +34,29 @@ export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
+export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
+export const renameTaskChannel = 'tasks:rename'
+export const setTaskPriorityChannel = 'tasks:setPriority'
+export const readDraftChannel = 'tasks:readDraft'
+export const saveDraftChannel = 'tasks:saveDraft'
+export const deleteDraftChannel = 'tasks:deleteDraft'
+export const createTaskFromDraftChannel = 'tasks:createFromDraft'
 export const reopenTasksChannel = 'tasks:reopen'
 export const readViewStateChannel = 'tasks:readViewState'
 export const saveViewStateChannel = 'tasks:saveViewState'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
 export const systemResumedChannel = 'system:resumed'
+// The window tells main whether it holds input that is not saved. While it does, main asks it
+// before quitting or closing, and the window answers whether to leave.
+export const unsavedInputChannel = 'window:unsavedInput'
+export const leaveRequestedChannel = 'window:leaveRequested'
+export const answerLeaveChannel = 'window:answerLeave'
 
 export type AccountContext =
   | { kind: 'guest'; scope: string }
@@ -69,6 +87,12 @@ export interface DesktopApi {
   watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
   /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
   watchFirstLoad(scope: string, listener: (load: FirstLoad | null) => void): () => void
+  /** Watches one occurrence for its details, null when there is none, as `watchTaskList`. */
+  watchTask(
+    scope: string,
+    occurrence: string,
+    listener: (details: TaskDetails | null) => void,
+  ): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after
    * it could not be read.
@@ -92,6 +116,28 @@ export interface DesktopApi {
    * with null; the live list shows it at once.
    */
   setTaskPlannedTime(scope: string, occurrence: string, minutes: number | null): Promise<void>
+  /**
+   * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
+   * the revision of the title the edit began on, from `TaskDetails.revisions`.
+   */
+  renameTask(scope: string, task: string, title: string, basedOn: number | undefined): Promise<void>
+  /** Sets the priority of a task, by the id of the task, or clears it with null. */
+  setTaskPriority(scope: string, task: string, priority: TaskPriority | null): Promise<void>
+  /** The unfinished «Новая задача» of the space of `scope`, null without one. */
+  readDraft(scope: string): Promise<TaskDraft | null>
+  saveDraft(scope: string, draft: TaskDraft): Promise<void>
+  deleteDraft(scope: string): Promise<void>
+  /** Creates the task of the saved draft and removes the draft at once, or fails with neither. */
+  createTaskFromDraft(scope: string): Promise<TaskOccurrence>
+  /** Tells whether the window holds input that quitting or closing it would lose. */
+  setUnsavedInput(unsaved: boolean): Promise<void>
+  /**
+   * Calls `listener` when the user quits or closes the window that holds unsaved input; the app
+   * waits for `answerLeave`. Returns the unsubscribe function.
+   */
+  onLeaveRequested(listener: () => void): () => void
+  /** Leaves as the user asked, or stays. */
+  answerLeave(leave: boolean): Promise<void>
   /**
    * Task changes of the signed-in or lapsed account that Focus has not accepted yet. Sign-out
    * leaves them on this device until the next sign-in to that account; 0 for a guest.

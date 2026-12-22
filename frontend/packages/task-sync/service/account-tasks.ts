@@ -3,8 +3,8 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
-import { anyTask, keptChange, listQuery, toOccurrence, type DayRow } from './delivery.ts'
-import { recordGroupChange, type ChangeMetadata } from './field-changes.ts'
+import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
+import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
@@ -15,14 +15,20 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
-import { stillUnaccepted, upgradeUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
+import {
+  joinUnaccepted,
+  stillUnaccepted,
+  upgradeUnaccepted,
+  type Unaccepted,
+} from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
 /**
  * Changes one group of a synced row in the writing transaction: the local row at once, and an
  * operation for Focus with the revision the change was made on. A change of a group that keeps
- * a change Focus did not accept joins its local side when `joinUnaccepted`, and is refused
- * otherwise. Setting the values the row already shows records nothing.
+ * a change Focus did not accept joins its local side when `joinUnaccepted`, without an operation
+ * and without touching the synced row, which holds what Focus has; otherwise it is refused.
+ * Setting the values the row already shows records nothing.
  */
 async function changeGroup(tx: Transaction, change: GroupChange & { operation: string }) {
   const { table, rowId, group: name, values } = change
@@ -42,15 +48,20 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error('Сервер не принял изменение этой задачи.')
   if (!changesGroup(group, { ...row, ...local }, values)) return
+  // While an earlier change of the group is still queued, this one follows it: its answer adds
+  // its own values to the local side, and this one's come after them.
+  if (kept && local && !(await waitsForAnswer(tx, rowId, name)))
+    return joinUnaccepted(tx, kept, values)
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
   await recordGroupChange(tx, metadata, {
     rowId,
     group: name,
-    // Focus creates a row at revision 1; a local one has none until it syncs.
-    confirmedRevision: Math.max(Number(row[group.revision] ?? 1), kept?.confirmed_revision ?? 0),
-    onUnaccepted: local !== null,
+    confirmedRevision: Math.max(
+      change.basedOn ?? revisionOf(row[group.revision]),
+      kept?.confirmed_revision ?? 0,
+    ),
   })
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
 }
@@ -124,7 +135,15 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
-      toOccurrence: (row) => toOccurrence(row, signInRequired),
+      toOccurrence(row) {
+        const {
+          deliveries: _deliveries,
+          revisions: _revisions,
+          ...occurrence
+        } = toDetails(row, signInRequired)
+        return occurrence
+      },
+      toDetails: (row) => toDetails(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
     },

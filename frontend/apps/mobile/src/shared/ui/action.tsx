@@ -8,8 +8,11 @@ export type ActionProps = {
   /** The accessible name when it should say more than the visible label. */
   accessibilityLabel?: string
   onPress: () => void
-  /** filled: the main action; secondary: a quiet surface; text: no surface. */
-  variant?: 'filled' | 'secondary' | 'text'
+  /**
+   * filled: the main action; secondary: a quiet surface; text: no surface; quiet: small and
+   * muted, for an action the user seldom needs.
+   */
+  variant?: 'filled' | 'secondary' | 'text' | 'quiet'
   icon?: ComponentType<LucideProps>
   trailingIcon?: ComponentType<LucideProps>
   testID?: string
@@ -41,7 +44,9 @@ export function Action({
     filled: { background: colors.primary, foreground: colors['primary-foreground'] },
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
     text: { background: 'transparent', foreground: colors.foreground },
+    quiet: { background: 'transparent', foreground: colors['muted-foreground'] },
   }[variant]
+  const quiet = variant === 'quiet'
   return (
     <Pressable
       ref={ref}
@@ -59,7 +64,7 @@ export function Action({
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing['space-2'],
-        paddingHorizontal: spacing['space-4'],
+        paddingHorizontal: spacing[quiet ? 'space-1' : 'space-4'],
         paddingVertical: spacing['space-2'],
         borderRadius: dimensions['surface-radius'] - 2,
         backgroundColor: surface.background,
@@ -70,9 +75,9 @@ export function Action({
       <Text
         style={{
           color: surface.foreground,
-          fontSize: typography.body.size + 1,
+          fontSize: quiet ? typography.caption.size : typography.body.size + 1,
           lineHeight: typography.body.lineHeight + 2,
-          fontWeight: '600',
+          fontWeight: quiet ? '500' : '600',
           textAlign: 'center',
           flexShrink: 1,
         }}
