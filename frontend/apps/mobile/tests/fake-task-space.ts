@@ -1,4 +1,4 @@
-import type { TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import type { FirstLoad, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
 import { listCounts, listItems } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 
@@ -14,6 +14,8 @@ export const device = {
   files: new Map<string, TaskOccurrence[]>(),
   /** The spaces opened on the files. */
   spaces: [] as { file: string; closed: boolean; publish: () => void }[],
+  /** How far the first synchronization of an account got on this device. */
+  firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
   places: new Map<string, TaskList>(),
   /** Files opened now cannot be opened, as one another process locks. */
@@ -27,6 +29,7 @@ export const device = {
   reset() {
     device.files = new Map()
     device.spaces = []
+    device.firstLoad = 'loaded'
     device.places = new Map()
     device.failOpening = false
     device.failPlaces = false
@@ -99,6 +102,9 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     watchCounts: (today, listener, onError) =>
       watch(() => listener(listCounts(today, stored())), onError),
     watchEmpty: (listener, onError) => watch(() => listener(tasks().length === 0), onError),
+    // Only an account loads its tasks from Focus.
+    watchFirstLoad: (listener, onError) =>
+      watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),
     async readViewState() {
       assertOpened()
       return { ...firstView, list: device.places.get(file) ?? firstView.list }

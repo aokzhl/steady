@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   completionLabel,
@@ -12,6 +12,10 @@ import {
   taskRowMeta,
   timeToolsLabel,
 } from './model/task-row.ts'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 test('a planned time reads 24-hour whatever the locale', () => {
   expect(formatPlannedTime(9 * 60)).toBe('09:00')
@@ -94,6 +98,53 @@ test('the metadata line of a dated row shows its relative day and whether it is 
     overdue: false,
     note: null,
   })
+})
+
+test('a row of «Выполненные» shows the moment of the mark instead of the planned day', () => {
+  const row = { day: '2026-11-16', today: '2026-12-22', minutes: 13 * 60, completed: true }
+  const marked = (...at: [number, number, number, number, number]) =>
+    taskRowMeta({ ...row, completedAt: new Date(...at).toISOString() }).schedule
+  expect(marked(2026, 11, 22, 14, 5)).toBe('Выполнено сегодня, 14:05')
+  expect(marked(2026, 11, 22, 0, 0)).toBe('Выполнено сегодня, 00:00')
+  expect(marked(2026, 11, 21, 18, 20)).toBe('Выполнено вчера, 18:20')
+  expect(marked(2026, 11, 18, 9, 12)).toBe('Выполнено 18 дек., 09:12')
+  expect(marked(2025, 4, 9, 23, 59)).toBe('Выполнено 9 мая, 23:59')
+  // Focus writes microseconds.
+  const synced = new Date(2026, 11, 22, 14, 5).toISOString().replace('Z', '000Z')
+  expect(taskRowMeta({ ...row, completedAt: synced }).schedule).toBe('Выполнено сегодня, 14:05')
+  // A task without a date shows its moment too, beside the delivery note.
+  expect(
+    taskRowMeta({ ...row, day: null, completedAt: synced, delivery: { state: 'pending' } }),
+  ).toEqual({ schedule: 'Выполнено сегодня, 14:05', overdue: false, note: 'Ожидает отправки' })
+  // The mark is being taken away while the row is still listed.
+  expect(taskRowMeta({ ...row, completed: false, completedAt: synced })).toMatchObject({
+    schedule: 'Выполнено сегодня, 14:05',
+    overdue: false,
+  })
+})
+
+test('a mark without a known moment leaves the planned day', () => {
+  const row = { day: '2026-11-16', today: '2026-12-22', completed: true }
+  expect(taskRowMeta({ ...row, completedAt: null }).schedule).toBe('16 нояб.')
+  expect(taskRowMeta({ ...row, completedAt: 'вчера' }).schedule).toBe('16 нояб.')
+  expect(taskRowMeta({ ...row, day: null, completedAt: null }).schedule).toBeNull()
+})
+
+test('the moment of the mark follows a new time zone, which Hermes hides from the Date fields', () => {
+  // The phone went far to the east: only the locale functions tell so.
+  const zoned = { timeZone: 'Pacific/Kiritimati' }
+  const date = Date.prototype.toLocaleDateString
+  const time = Date.prototype.toLocaleTimeString
+  vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l, o) {
+    return date.call(this, l, { ...zoned, ...o })
+  })
+  vi.spyOn(Date.prototype, 'toLocaleTimeString').mockImplementation(function (this: Date, l, o) {
+    return time.call(this, l, { ...zoned, ...o })
+  })
+  const row = { day: null, today: '2026-12-23', completed: true }
+  expect(taskRowMeta({ ...row, completedAt: '2026-12-22T11:30:00.000Z' }).schedule).toBe(
+    'Выполнено сегодня, 01:30',
+  )
 })
 
 test('the schedule chip names the day of the task', () => {

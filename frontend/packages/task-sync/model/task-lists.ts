@@ -7,6 +7,7 @@ import { dayLabel, isOverdue } from './task-row.ts'
 // Pure: no database, no platform. `@steady/task-sync/task-list` exports it for every client.
 
 export { addDays, localDay } from './calendar-day.ts'
+export { firstLoadTitle } from './first-load.ts'
 export { followToday } from './today.ts'
 
 /**
