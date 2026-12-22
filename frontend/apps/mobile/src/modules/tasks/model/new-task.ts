@@ -63,7 +63,7 @@ export function useNewTaskForm(
   return {
     /** Whether the space has a draft to continue; null until it is known. */
     hasDraft,
-    /** Opens the form with the stored draft or, without one, with `title`. */
+    /** Opens the form with the stored draft, which it answers with, or, without one, with `title`. */
     open: opening.mutate,
     /** The stored draft could not be read, so the form stays closed. */
     unreadable: opening.isError,

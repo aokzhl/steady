@@ -75,11 +75,22 @@ function DraftFields({
  * that title, and «Продолжить черновик» with the draft of the space, which stays as it was left
  * (M9 (#136)). A task the list does not show, as one without a day, opens «Входящие».
  */
-function NewTaskSheet({ space, onClose }: { space: Space; onClose: () => void }) {
+function NewTaskSheet({
+  space,
+  firstTitle,
+  onSetAside,
+  onClose,
+}: {
+  space: Space
+  firstTitle: string
+  /** The draft opened instead of the title typed before it, which the next sheet starts with. */
+  onSetAside: (title: string) => void
+  onClose: () => void
+}) {
   const { list, today } = useTasks()
   const colors = useColors()
   const field = useRef<TextInputInstance>(null)
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(firstTitle)
   /** What to correct in the title the user tried to create a task with. */
   const [problem, setProblem] = useState<string | null>(null)
   const quick = useCreateTask(space.owner, list, today, space.showAdded)
@@ -251,7 +262,7 @@ function NewTaskSheet({ space, onClose }: { space: Space; onClose: () => void })
                 disabled={creating}
                 onPress={() => {
                   quick.reset()
-                  form.open(title)
+                  form.open(title, { onSuccess: (stored) => stored && onSetAside(title) })
                   field.current?.focus()
                 }}
               />
@@ -271,18 +282,23 @@ function NewTaskSheet({ space, onClose }: { space: Space; onClose: () => void })
 export function NewTask() {
   const tasks = useRestoredTasks()
   const colors = useColors()
-  const [open, setOpen] = useState(false)
+  const [sheet, setSheet] = useState<{ firstTitle: string } | null>(null)
+  /** The title for the next sheet; another space starts the screen, and so this, anew. */
+  const [setAside, keepAside] = useState('')
   if (!tasks?.space) return null
   const { list, space } = tasks
   // A sheet already open keeps what the user typed.
-  if (!open && (!hasQuickAdd(list) || space.unreadable)) return null
+  if (!sheet && (!hasQuickAdd(list) || space.unreadable)) return null
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Новая задача"
         testID="new-task"
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          setSheet({ firstTitle: setAside })
+          keepAside('')
+        }}
         style={({ pressed }) => ({
           width: floatingSize,
           height: floatingSize,
@@ -296,7 +312,14 @@ export function NewTask() {
       >
         <Plus size={25} color={colors['primary-foreground']} />
       </Pressable>
-      {open && <NewTaskSheet space={space} onClose={() => setOpen(false)} />}
+      {sheet && (
+        <NewTaskSheet
+          space={space}
+          firstTitle={sheet.firstTitle}
+          onSetAside={keepAside}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </>
   )
 }

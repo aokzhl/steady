@@ -166,6 +166,50 @@ test('a draft emptied in a list of another day is gone', async () => {
   expect(screen.getByRole('button', { name: 'Без даты' })).toBeVisible()
 })
 
+test.each([
+  ['«Назад»', () => press('Назад')],
+  [
+    '«Создать задачу»',
+    async () => {
+      await press('Создать задачу')
+      // The created task opens its details.
+      await press('Назад')
+    },
+  ],
+  [
+    '«Удалить черновик»',
+    async () => {
+      await press('Удалить черновик')
+      await answer('Удалить')
+      await press('Назад')
+    },
+  ],
+])('a title typed before «Продолжить черновик» is back in «＋» after %s', async (_, leave) => {
+  await openLists()
+  await press('Новая задача')
+  await typeTitle('Черновик')
+  await press('Подробнее')
+  await press('Назад')
+
+  await press('Новая задача')
+  await typeTitle('Купить билеты')
+  await press('Продолжить черновик')
+  // The draft opens as it was left.
+  expect(title()).toHaveDisplayValue('Черновик')
+  expect(draft()).toMatchObject({ title: 'Черновик' })
+  await leave()
+  expect(formIsOpen()).toBe(false)
+
+  await press('Новая задача')
+  expect(formIsOpen()).toBe(false)
+  expect(title()).toHaveDisplayValue('Купить билеты')
+  await press('Готово')
+  expect(stored()).toContainEqual(expect.objectContaining({ title: 'Купить билеты' }))
+  // It is a task now, so the next «＋» starts anew.
+  await press('Новая задача')
+  expect(title()).toHaveDisplayValue('')
+})
+
 test('«Удалить черновик» asks first: «Оставить» keeps the values, «Удалить» clears them', async () => {
   await openLists()
   await press('Новая задача')
