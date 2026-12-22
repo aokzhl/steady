@@ -1,6 +1,10 @@
 import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
 import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
+import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
+
+/** A task of a file; its note, which only the details show, comes with it. */
+type StoredTask = TaskOccurrence & { note?: string | null }
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
 
@@ -11,7 +15,7 @@ type FakeDatabase = { options: { database: { dbLocation: string } } }
  */
 export const device = {
   /** The tasks of each file, by its location, in the order they were created. */
-  files: new Map<string, TaskOccurrence[]>(),
+  files: new Map<string, StoredTask[]>(),
   /** The spaces opened on the files. */
   spaces: [] as { file: string; closed: boolean; publish: () => void }[],
   /** How far the first synchronization of an account got on this device. */
@@ -47,7 +51,7 @@ export const device = {
   },
 }
 
-export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']): TaskSpace {
+export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
   const file = (database as FakeDatabase).options.database.dbLocation
   const watches = new Set<() => void>()
   const tasks = () => device.files.get(file) ?? []
@@ -77,7 +81,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     show()
     return () => watches.delete(show)
   }
-  async function write(change: (tasks: TaskOccurrence[]) => TaskOccurrence[]) {
+  async function write(change: (tasks: StoredTask[]) => StoredTask[]) {
     await device.writing
     assertOpened()
     if (device.failWrites) throw new Error('database is locked')
@@ -85,17 +89,17 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     space.publish()
   }
   /** As in the package, a deleted task takes only its restoration. */
-  const changed = (task: TaskOccurrence, patch: Partial<TaskOccurrence>) => {
+  const changed = (task: StoredTask, patch: Partial<StoredTask>) => {
     if (isDeleted(task) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
     return { ...task, ...patch }
   }
-  const update = (id: string, patch: Partial<TaskOccurrence>) =>
+  const update = (id: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
   const newTask = (
     title: string,
     day: string | null,
-    { priority = null, plannedTime = null }: Partial<TaskDraft> = {},
-  ): TaskOccurrence => ({
+    { priority = null, note = null, plannedTime = null }: Partial<TaskDraft> = {},
+  ): StoredTask => ({
     id: `${file}#${tasks().length + 1}`,
     taskId: `${file}#task-${tasks().length + 1}`,
     title: title.trim(),
@@ -105,8 +109,9 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     scheduledOn: day,
     plannedTime,
     completedAt: null,
+    note: normalNote(note),
   })
-  const updateTask = (taskId: string, patch: Partial<TaskOccurrence>) =>
+  const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   return {
     async createTask({ title, day }) {
@@ -118,6 +123,8 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
+    setNote: (taskId, note) => updateTask(taskId, { note: normalNote(note) }),
+    setSchedule: (id, { day, plannedTime }) => update(id, { scheduledOn: day, plannedTime }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
@@ -138,15 +145,17 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
                 plannedTime: null,
                 completedAt: null,
                 deletedAt: null,
+                note: null,
                 ...task,
                 deliveries: {
                   title: delivery,
                   priority: delivery,
+                  note: delivery,
                   schedule: delivery,
                   deleted: delivery,
                   completed: delivery,
                 },
-                revisions: { title: device.titleRevision },
+                revisions: { title: device.titleRevision, schedule: 1, note: 1 },
               }
             : null,
         )

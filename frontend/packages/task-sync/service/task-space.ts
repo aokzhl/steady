@@ -1,5 +1,6 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
+import { isCalendarDay } from '../model/calendar-day.ts'
 import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
@@ -14,7 +15,9 @@ import {
   type TaskListItem,
 } from '../model/task-lists.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
+import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
+import type { TaskSchedule } from '../model/task-schedule.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
@@ -82,11 +85,17 @@ export type ChangeWriter = {
 export type ListedRow = { created_at: string | null }
 
 /**
+ * Whether the items have the `note` of their task. It may be long and no list shows it, so only the
+ * details read it.
+ */
+export type ItemFields = { note: boolean }
+
+/**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
  * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
  */
 export type Listing<Row extends ListedRow> = {
-  query: (where: string, order: string) => string
+  query: (where: string, order: string, fields?: ItemFields) => string
   /**
    * A condition on an item whose shown values may differ from its stored ones, so a list keeps
    * it whatever its stored day, completion or deletion; false for the guest.
@@ -136,10 +145,21 @@ export type TaskSpace = {
    */
   setCompleted(occurrence: string, completed: boolean): Promise<void>
   /**
+   * Plans a one-off occurrence for another day or «Без даты», with a time or without one, as one
+   * change; the completion, its moment and the focus history stay. It shows at once in the lists of
+   * its day; an account sends it to Focus. Over a schedule Focus did not accept, it changes the
+   * local side, which stays on this device (ADR-0012).
+   *
+   * `basedOn` is `TaskDetails.revisions.schedule` from when the user opened «Расписание»: a day or
+   * a time that came from another device since then is a conflict, not overwritten, see
+   * `renameTask`.
+   */
+  setSchedule(occurrence: string, schedule: TaskSchedule, basedOn?: number): Promise<void>
+  /**
    * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
    * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
    * schedule Focus did not accept, it changes the local side, which stays on this device
-   * (ADR-0012).
+   * (ADR-0012). Kept for the phone until its «Расписание» chooses the day too (#208).
    */
   setPlannedTime(occurrence: string, minutes: number | null): Promise<void>
   /**
@@ -155,6 +175,13 @@ export type TaskSpace = {
   renameTask(task: string, title: string, basedOn?: number): Promise<void>
   /** Sets the priority of a task (`taskId`), or clears it with null, as `renameTask` its title. */
   setPriority(task: string, priority: TaskPriority | null): Promise<void>
+  /**
+   * Changes the note of a task (`taskId`), the same for all its occurrences, or removes it with null
+   * or a text of spaces. The text is kept exactly; an invalid one is refused, see `noteProblem`.
+   * `basedOn` is `TaskDetails.revisions.note` from when the user began to type, as in `renameTask`.
+   * A client saves what the user types through `createNoteKeeper`.
+   */
+  setNote(task: string, note: string | null, basedOn?: number): Promise<void>
   /**
    * Calls `listener` with one occurrence for its details, live, whatever list shows it; null once
    * the space has no such occurrence.
@@ -231,8 +258,6 @@ export type TaskSpace = {
  */
 const listsCatchUp = 200
 
-const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
-
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string) =>
   `(i.deleted_at IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
@@ -253,7 +278,7 @@ const draftRow = 'draft'
 const byDay = 'i.scheduled_on, i.id'
 
 function assertDay(day: string) {
-  if (!calendarDay.test(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
+  if (!isCalendarDay(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
 }
 
 function assertPlannedTime(minutes: number | null) {
@@ -262,6 +287,14 @@ function assertPlannedTime(minutes: number | null) {
 }
 
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
+
+/** A time of day means nothing without a day. */
+function assertSchedule(day: string | null, minutes: number | null) {
+  if (day !== null) assertDay(day)
+  assertPlannedTime(minutes)
+  if (day === null && minutes !== null) throw new Error(timeWithoutDay)
+}
+
 const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
@@ -306,7 +339,7 @@ export function openTaskSpace<Row extends ListedRow>({
       if (day !== null) assertDay(day)
       await opening
       return database.writeTransaction((tx) =>
-        addTask(tx, { title: name, day, priority: null, plannedTime: null }),
+        addTask(tx, { title: name, day, priority: null, note: null, plannedTime: null }),
       )
     },
     async undoCreation(task) {
@@ -350,6 +383,22 @@ export function openTaskSpace<Row extends ListedRow>({
         })
       })
     },
+    async setSchedule(occurrence, { day, plannedTime }, basedOn) {
+      assertOpen()
+      assertSchedule(day, plannedTime)
+      await opening
+      await database.writeTransaction(async (tx) => {
+        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await writer.change(tx, {
+          table: 'task_occurrences',
+          rowId: occurrence,
+          group: 'schedule',
+          values: { scheduled_on: day, planned_time: plannedTime },
+          joinUnaccepted: true,
+          basedOn,
+        })
+      })
+    },
     async setPlannedTime(occurrence, minutes) {
       assertOpen()
       assertPlannedTime(minutes)
@@ -380,9 +429,13 @@ export function openTaskSpace<Row extends ListedRow>({
       assertPriority(priority)
       await changeTask(task, 'priority', { priority })
     },
+    async setNote(task, note, basedOn) {
+      assertOpen()
+      await changeTask(task, 'note', { note: validNote(note) }, basedOn)
+    },
     watchTask(occurrence, listener, onError) {
       return watchRows(
-        listing.query('i.id = ?', byDay),
+        listing.query('i.id = ?', byDay, { note: true }),
         [occurrence],
         ([row]) => (row ? listing.toDetails(row) : null),
         listener,
@@ -488,9 +541,7 @@ export function openTaskSpace<Row extends ListedRow>({
     async saveDraft(draft) {
       assertOpen()
       assertPriority(draft.priority)
-      if (draft.day !== null) assertDay(draft.day)
-      assertPlannedTime(draft.plannedTime)
-      if (draft.day === null && draft.plannedTime !== null) throw new Error(timeWithoutDay)
+      assertSchedule(draft.day, draft.plannedTime)
       await opening
       await database.writeTransaction((tx) =>
         writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)),
@@ -508,7 +559,11 @@ export function openTaskSpace<Row extends ListedRow>({
         const row = await storedDraftOf(tx)
         if (!row) throw new Error('Черновика нет.')
         const draft = readDraft(row)
-        const created = await addTask(tx, { ...draft, title: validTitle(draft.title) })
+        const created = await addTask(tx, {
+          ...draft,
+          title: validTitle(draft.title),
+          note: validNote(draft.note),
+        })
         await tx.execute('DELETE FROM task_draft WHERE id = ?', [draftRow])
         return created
       })
@@ -518,7 +573,7 @@ export function openTaskSpace<Row extends ListedRow>({
   /** Writes a new task with its occurrence in the transaction of a command. */
   async function addTask(
     tx: Transaction,
-    { title, day, priority, plannedTime }: Omit<TaskDraft, 'note'>,
+    { title, day, priority, note, plannedTime }: TaskDraft,
   ): Promise<TaskOccurrence> {
     const task = { id: newId(), taskId: newId(), title }
     await writer.insert(tx, 'tasks', {
@@ -526,6 +581,7 @@ export function openTaskSpace<Row extends ListedRow>({
       owner_id: owner,
       title,
       ...(priority !== null ? { priority } : {}),
+      ...(note !== null ? { note } : {}),
       created_at: now().toISOString(),
     })
     await writer.insert(tx, 'task_occurrences', {

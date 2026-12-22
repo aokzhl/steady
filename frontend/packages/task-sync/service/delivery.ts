@@ -2,16 +2,22 @@ import { awaitsChoice } from '../model/delivery-note.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue } from '../model/task-tables.ts'
+import type { ItemFields } from './task-space.ts'
 import { stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
+
+const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_table = 'tasks'
+        AND n.row_id = t.id AND n.field_group = 'note'), t.note, NULL) AS note`
 
 /**
  * Listed occurrences with what their delivery state is made of: the queue, the changes
  * that wait for an answer of Focus or for the checkpoint with them, and the kept changes Focus
  * did not accept, all of the occurrence and its task. A refused creation has no synced rows after the next checkpoint, so it comes
- * from its kept copy alone. `where` and `order` work on the items `i`.
+ * from its kept copy alone. `where` and `order` work on the items `i`. A list has the note only of a
+ * task that keeps a change of it: whether that still conflicts depends on what Focus holds.
  */
-export const listQuery = (where: string, order: string) => `WITH items AS (
-    SELECT o.id, o.task_id, t.title, t.priority, t.created_at, t.deleted_at, o.scheduled_on,
+export const listQuery = (where: string, order: string, fields?: ItemFields) => `WITH items AS (
+    SELECT o.id, o.task_id, t.title, t.priority,
+      ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
       t.title_revision, t.priority_revision, t.deleted_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
@@ -19,6 +25,8 @@ export const listQuery = (where: string, order: string) => `WITH items AS (
     SELECT u.row_id, json_extract(u.local_values, '$.task_id'),
       COALESCE(t.title, json_extract(k.local_values, '$.title')),
       IIF(t.id IS NULL, json_extract(k.local_values, '$.priority'), t.priority),
+      ${fields?.note ? "IIF(t.id IS NULL, json_extract(k.local_values, '$.note'), t.note)" : keptNote},
+      t.note_revision,
       COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')), t.deleted_at,
       json_extract(u.local_values, '$.scheduled_on'), json_extract(u.local_values, '$.planned_time'),
       json_extract(u.local_values, '$.completed'), json_extract(u.local_values, '$.completed_at'),
@@ -66,6 +74,9 @@ export type DayRow = {
   task_id: string
   title: string
   priority: string | null
+  /** Always in the details; see `listQuery`. */
+  note: string | null
+  note_revision: number | null
   created_at: string | null
   deleted_at: string | null
   scheduled_on: string | null
@@ -88,6 +99,7 @@ type Values = Record<string, StoredValue>
 const fields = [
   ['tasks', 'title'],
   ['tasks', 'priority'],
+  ['tasks', 'note'],
   ['tasks', 'deleted'],
   ['task_occurrences', 'schedule'],
   ['task_occurrences', 'completed'],
@@ -118,9 +130,11 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     tasks: {
       title: row.title,
       priority: row.priority,
+      note: row.note,
       deleted_at: row.deleted_at,
       title_revision: row.title_revision,
       priority_revision: row.priority_revision,
+      note_revision: row.note_revision,
       deleted_revision: row.deleted_revision,
     },
     task_occurrences: {
@@ -189,6 +203,7 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     taskId: row.task_id,
     title: String(task.title ?? ''),
     priority: readPriority(task.priority),
+    note: (task.note as string | null) ?? null,
     completed: occurrence.completed === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
     plannedTime: (occurrence.planned_time as number | null) ?? null,
@@ -196,7 +211,11 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     deletedAt: (task.deleted_at as string | null) ?? null,
     delivery: refusal ?? (pending ? waiting : { state: 'confirmed' }),
     deliveries,
-    revisions: { title: revisionOf(row.title_revision) },
+    revisions: {
+      title: revisionOf(row.title_revision),
+      schedule: revisionOf(row.schedule_revision),
+      note: revisionOf(row.note_revision),
+    },
   }
 }
 

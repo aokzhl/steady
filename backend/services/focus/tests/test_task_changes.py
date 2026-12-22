@@ -284,6 +284,7 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
     assert created.json()["outcomes"][0]["revisions"] == {
         "title": 1,
         "priority": 1,
+        "note": 1,
         "deleted": 1,
     }
     stored = "SELECT title, priority FROM tasks WHERE id = :id"
@@ -319,6 +320,58 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
     ]
 
 
+def test_the_note_changes_by_its_own_revision(focus, rows, keys):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    operations[0]["data"]["note"] = "Взять **справку**"
+    send(focus, account, operations)
+    stored = "SELECT title, note, note_revision FROM tasks WHERE id = :id"
+    # The Mac writes the note while the phone renames the task: both stay.
+    note = "- Взять ==справку==\n- [Адрес](https://example.test)\n\n1. Позвонить\n"
+    written = change("tasks", task, "note", note, 1)
+    renamed = change("tasks", task, "title", "С телефона", 1)
+    first = send(focus, account, [written])
+    assert first.json()["outcomes"][0]["revisions"] == {"note": 2}
+    assert outcomes(send(focus, account, [renamed])) == ["applied"]
+    # Every character of the note stays, and a retry is not a second change.
+    assert send(focus, account, [written]).json() == first.json()
+    assert rows(stored, id=task) == [
+        {"title": "С телефона", "note": note, "note_revision": 2}
+    ]
+
+    stale = change("tasks", task, "note", "С телефона", 1)
+    assert send(focus, account, [stale]).json()["outcomes"] == [
+        {
+            "id": stale["id"],
+            "status": "conflict",
+            "confirmed": {"note": note},
+            "revisions": {"note": 2},
+        }
+    ]
+    cleared = change("tasks", task, "note", None, 2)
+    assert outcomes(send(focus, account, [cleared])) == ["applied"]
+    assert rows(stored, id=task) == [
+        {"title": "С телефона", "note": None, "note_revision": 4}
+    ]
+
+
+def test_a_note_has_up_to_50000_characters(focus, rows, keys):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    send(focus, account, operations)
+    # Characters, not bytes or UTF-16 units.
+    longest = "😀" * 50_000
+    assert outcomes(
+        send(focus, account, [change("tasks", task, "note", longest, 1)])
+    ) == ["applied"]
+    for note in (longest + "я", "Позвонить\0врачу"):
+        changed = send(focus, account, [change("tasks", task, "note", note, 2)])
+        assert changed.status_code == 422
+    assert rows("SELECT char_length(note) FROM tasks WHERE id = :id", id=task) == [
+        {"char_length": 50_000}
+    ]
+
+
 def test_a_task_is_created_with_a_priority(focus, rows, keys):
     task, _, operations = new_task()
     operations[0]["data"]["priority"] = "lowest"
@@ -349,10 +402,10 @@ def test_an_invalid_title_or_priority_is_invalid_data(focus, rows, keys, field, 
     ]
 
 
-def test_b_cannot_change_the_title_or_the_priority_of_a(focus, rows, keys):
+def test_b_cannot_change_the_title_the_priority_or_the_note_of_a(focus, rows, keys):
     task, _, operations = new_task()
     send(focus, headers(keys[0]), operations)
-    for field, value in [("title", "Чужое"), ("priority", "high")]:
+    for field, value in [("title", "Чужое"), ("priority", "high"), ("note", "Чужое")]:
         stranger = send(
             focus, headers(keys[0]), [change("tasks", task, field, value, 1)]
         )
@@ -360,8 +413,8 @@ def test_b_cannot_change_the_title_or_the_priority_of_a(focus, rows, keys):
             focus, headers(keys[0]), [change("tasks", str(uuid4()), field, value, 1)]
         )
         assert outcomes(stranger) == outcomes(missing) == ["rejected"]
-    assert rows("SELECT title, priority FROM tasks WHERE id = :id", id=task) == [
-        {"title": "Позвонить врачу", "priority": None}
+    assert rows("SELECT title, priority, note FROM tasks WHERE id = :id", id=task) == [
+        {"title": "Позвонить врачу", "priority": None, "note": None}
     ]
 
 
@@ -446,7 +499,7 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
     timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
     response = send(focus, account, [*operations, timed])
     assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
-        {"title": 1, "priority": 1, "deleted": 1},
+        {"title": 1, "priority": 1, "note": 1, "deleted": 1},
         {"schedule": 1, "completed": 1},
         {"schedule": 1, "completed": 1},
     ]
@@ -516,6 +569,90 @@ def test_two_different_times_conflict_and_keep_the_confirmed_schedule(
     assert rows(
         "SELECT planned_time FROM task_occurrences WHERE id = :id", id=first
     ) == [{"planned_time": 540}]
+
+
+def test_a_new_day_and_time_leave_the_completion_and_its_moment(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    send(focus, account, [mark(occurrence, True, 1)])
+    completion = "SELECT completed, completed_at, completed_revision"
+    completion += " FROM task_occurrences WHERE id = :id"
+    before = rows(completion, id=occurrence)
+    moved = schedule(occurrence, 1, scheduled_on="2026-12-24", planned_time=540)
+    assert send(focus, account, [moved]).json()["outcomes"][0]["revisions"] == {
+        "schedule": 3
+    }
+    # A retry of the same operation changes nothing.
+    assert outcomes(send(focus, account, [moved])) == ["applied"]
+    planned = "SELECT scheduled_on::text, planned_time, schedule_revision"
+    planned += " FROM task_occurrences WHERE id = :id"
+    assert rows(planned, id=occurrence) == [
+        {"scheduled_on": "2026-12-24", "planned_time": 540, "schedule_revision": 3}
+    ]
+    # «Без даты» takes the time away too; a day taken away alone makes no sense.
+    dayless = schedule(occurrence, 3, scheduled_on=None)
+    undated = schedule(occurrence, 3, scheduled_on=None, planned_time=None)
+    assert outcomes(send(focus, account, [dayless, undated])) == ["rejected", "applied"]
+    assert rows(planned, id=occurrence) == [
+        {"scheduled_on": None, "planned_time": None, "schedule_revision": 4}
+    ]
+    assert rows(completion, id=occurrence) == before
+
+
+def test_two_different_days_conflict_and_keep_the_confirmed_schedule(focus, rows, keys):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    send(focus, account, [schedule(occurrence, 1, scheduled_on="2026-12-24")])
+    stale = schedule(occurrence, 1, scheduled_on=None)
+    assert send(focus, account, [stale]).json()["outcomes"] == [
+        {
+            "id": stale["id"],
+            "status": "conflict",
+            "confirmed": {"scheduled_on": "2026-12-24", "planned_time": None},
+            "revisions": {"schedule": 2},
+        }
+    ]
+    assert rows(
+        "SELECT scheduled_on::text FROM task_occurrences WHERE id = :id", id=occurrence
+    ) == [{"scheduled_on": "2026-12-24"}]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"scheduled_on": "24.12.2026"},
+        {"scheduled_on": "2026-02-31"},
+        {"scheduled_on": ""},
+        {"planned_time": -1},
+        {"planned_time": 1440},
+        {"planned_time": "09:00"},
+    ],
+)
+def test_a_malformed_day_or_time_is_invalid_data(focus, rows, keys, fields):
+    account = headers(keys[0])
+    _, occurrence, operations = new_task()
+    send(focus, account, operations)
+    changed = send(focus, account, [schedule(occurrence, 1, **fields)])
+    assert changed.status_code == 422
+    assert rows(
+        "SELECT scheduled_on::text, planned_time FROM task_occurrences WHERE id = :id",
+        id=occurrence,
+    ) == [{"scheduled_on": "2026-12-10", "planned_time": None}]
+
+
+def test_b_cannot_move_the_occurrence_of_a(focus, rows, keys):
+    _, occurrence, operations = new_task()
+    send(focus, headers(keys[0]), operations)
+    moved = schedule(occurrence, 1, scheduled_on="2026-12-24")
+    refused = send(focus, headers(keys[0], sub=str(uuid4())), [moved])
+    assert refused.json()["outcomes"] == [
+        {"id": moved["id"], "status": "rejected", "reason": "refused"}
+    ]
+    assert rows(
+        "SELECT scheduled_on::text FROM task_occurrences WHERE id = :id", id=occurrence
+    ) == [{"scheduled_on": "2026-12-10"}]
 
 
 def test_values_that_make_no_sense_refuse_only_their_operation(focus, rows, keys):

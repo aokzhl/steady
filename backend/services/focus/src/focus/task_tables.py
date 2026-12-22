@@ -76,6 +76,8 @@ Title = Annotated[
         strip_whitespace=True, min_length=1, max_length=500, pattern=r"^[^\x00]*$"
     ),
 ]
+# The Markdown subset the clients edit; Focus keeps it as text.
+Note = Annotated[str, StringConstraints(max_length=50_000, pattern=r"^[^\x00]*$")]
 Priority = Literal["highest", "high", "medium", "low", "lowest"]
 MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
 
@@ -86,6 +88,8 @@ TASK_TABLES = (
             Column("title", Title),
             # NULL is «Без приоритета».
             Column("priority", Priority | None, default=None),
+            # NULL is no note.
+            Column("note", Note | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -98,6 +102,7 @@ TASK_TABLES = (
         groups=(
             Group("title", "title_revision", ("title",)),
             Group("priority", "priority_revision", ("priority",)),
+            Group("note", "note_revision", ("note",)),
             # «Удалённые» and its restoration: a change like any other, not a `delete`.
             Group("deleted", "deleted_revision", ("deleted_at",)),
         ),

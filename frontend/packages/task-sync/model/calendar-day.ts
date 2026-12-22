@@ -33,6 +33,11 @@ export function addDays(day: string, count: number): string {
   return `${moved.getUTCFullYear()}-${pad(moved.getUTCMonth() + 1)}-${pad(moved.getUTCDate())}`
 }
 
+/** Whether `text` is a day that exists, as `YYYY-MM-DD`: the 31st of February does not. */
+export function isCalendarDay(text: string): boolean {
+  return /^\d{4}-\d\d-\d\d$/.test(text) && addDays(text, 0) === text
+}
+
 /** The month and day number of `day`: 1–12 and 1–31. */
 export function monthAndDate(day: string): [month: number, date: number] {
   const [, month, date] = day.split('-').map(Number)
