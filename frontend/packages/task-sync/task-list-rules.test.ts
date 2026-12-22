@@ -152,6 +152,13 @@ test('only «Выполненные» has no quick add and names its own empty s
   expect(emptyListTitle('completed')).toBe('Нет выполненных задач')
   expect(emptyListTitle('all')).toBe('Здесь пока пусто')
   expect(emptyListTitle('today')).toBe('На сегодня задач нет')
+  expect(emptyListTitle('tomorrow')).toBe('На завтра задач нет')
+})
+
+test('an empty storage reads differently from an empty list, except in «Выполненные»', () => {
+  for (const list of ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const)
+    expect(emptyListTitle(list, true)).toBe('Задач пока нет')
+  expect(emptyListTitle('completed', true)).toBe('Нет выполненных задач')
 })
 
 test('a task the list does not show after adding opens «Входящие»', () => {

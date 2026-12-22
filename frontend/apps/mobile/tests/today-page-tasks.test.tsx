@@ -133,6 +133,15 @@ function fakeSpace(database: FakeDatabase, created: TaskOccurrence['delivery']):
     // Today on the phone lists through watchDay; the lists come with #198.
     watchList: () => () => {},
     watchCounts: () => () => {},
+    // The last list and the empty storage come with #200.
+    watchEmpty: () => () => {},
+    readViewState: async () => ({
+      module: 'tasks',
+      list: 'today',
+      occurrence: null,
+      sidebarHidden: false,
+    }),
+    saveViewState: async () => {},
     unsentChanges: async () => 0,
     async close() {
       space.closed = true

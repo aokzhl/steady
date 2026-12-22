@@ -76,6 +76,7 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
         plannedTime: row.planned_time,
         completedAt: row.completed_at,
       }),
+      anyTask: 'SELECT EXISTS (SELECT 1 FROM task_occurrences) AS present',
       created: { state: 'local' },
     },
   })
@@ -88,7 +89,7 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
     async close() {
       if (core.closed) return
       core.end()
-      await database.close()
+      await core.closeFile()
     },
   }
 }

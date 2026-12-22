@@ -24,12 +24,16 @@ import {
   flushRevocationsChannel,
   watchTaskListChannel,
   watchTaskCountsChannel,
+  watchNoTasksChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
+  reopenTasksChannel,
+  readViewStateChannel,
+  saveViewStateChannel,
   unsentTaskChangesChannel,
 } from '../ipc'
 
@@ -58,6 +62,8 @@ const rendererUrl = devUrl
 const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 
 let mainWindow: BrowserWindow | null = null
+/** Ends the watches of a page that is gone: the window closed or loaded another one. */
+let endPageWatches = () => {}
 
 // --background of the design tokens in the system appearance, shown before the page paints.
 // Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
@@ -95,8 +101,11 @@ async function openWindow() {
   }
   window.on('closed', () => {
     mainWindow = null
+    endPageWatches()
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
+  // A reload replaces the page without its unsubscribing; the new page watches after this.
+  window.webContents.on('did-navigate', () => endPageWatches())
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit') return
@@ -136,6 +145,7 @@ function startApplication() {
   const profile = app.getPath('userData')
   removeDemoTask(profile)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
+  endPageWatches = spaces.unwatchAll
   app.once('will-quit', () => {
     void spaces.close()
   })
@@ -181,6 +191,35 @@ function startApplication() {
     spaces.watchCounts(owner, day, watch, (counts) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
     })
+  })
+  ipcMain.handle(watchNoTasksChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchEmpty(owner, watch, (empty) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, empty)
+    })
+  })
+  ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    // The next command of the scope opens the file anew; a stale scope closes nothing.
+    account.taskOwner(scope)
+    return spaces.close()
+  })
+  ipcMain.handle(readViewStateChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.readViewState(account.taskOwner(scope))
+  })
+  const viewChange = z.strictObject({
+    module: z.literal('tasks').exactOptional(),
+    list: z.string().refine(isTaskList).exactOptional(),
+    occurrence: z.uuid().nullable().exactOptional(),
+    sidebarHidden: z.boolean().exactOptional(),
+  })
+  ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
+    assertTrustedSender(event)
+    return spaces.saveViewState(account.taskOwner(scope), viewChange.parse(change))
   })
   const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date().nullable() })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Worker } from 'node:worker_threads'
 
 import { PowerSyncDatabase } from '@powersync/node'
 import type { Schema } from '@powersync/common'
@@ -14,6 +15,7 @@ import {
   type TaskListItem,
   type TaskSpace,
   type TaskSyncPorts,
+  type ViewState,
 } from '@steady/task-sync'
 
 import { openPowerSyncWorker } from '../api/powersync-worker'
@@ -38,10 +40,11 @@ export function createTaskSpaces({
   endpoint: string
   session: SessionPorts
 }) {
-  let current: { owner: TaskOwner; tasks: TaskSpace } | null = null
+  type Space = { owner: TaskOwner; tasks: TaskSpace; workers: Worker[] }
+  let current: Space | null = null
   const watches = new Map<string, () => void>()
 
-  function database(location: string, schema: Schema) {
+  function database(location: string, schema: Schema, workers: Worker[]) {
     mkdirSync(location, { recursive: true, mode: 0o700 })
     return new PowerSyncDatabase({
       schema,
@@ -49,7 +52,11 @@ export function createTaskSpaces({
         dbFilename: 'tasks.sqlite',
         dbLocation: location,
         implementation: { type: 'node:sqlite' },
-        openWorker: openPowerSyncWorker,
+        openWorker(...args) {
+          const worker = openPowerSyncWorker(...args)
+          workers.push(worker)
+          return worker
+        },
       },
     })
   }
@@ -57,20 +64,21 @@ export function createTaskSpaces({
   function open(owner: TaskOwner) {
     if (current?.owner === owner) return current.tasks
     void close().catch((error: unknown) => console.error('Steady task space close', error))
+    const workers: Worker[] = []
     const tasks =
       owner === 'guest'
         ? openGuestTasks({
-            database: database(join(profile, 'guest'), guestTaskSchema),
+            database: database(join(profile, 'guest'), guestTaskSchema, workers),
             newId: randomUUID,
           })
         : openAccountTasks({
-            database: database(join(profile, 'accounts', owner), taskSchema),
+            database: database(join(profile, 'accounts', owner), taskSchema, workers),
             owner,
             endpoint,
             newId: randomUUID,
             ...session,
           })
-    current = { owner, tasks }
+    current = { owner, tasks, workers }
     return tasks
   }
 
@@ -88,13 +96,19 @@ export function createTaskSpaces({
     watches.set(id, stop)
   }
 
-  async function close() {
+  function unwatchAll() {
     for (const stop of watches.values()) stop()
     watches.clear()
+  }
+
+  async function close() {
+    unwatchAll()
     const closing = current
     current = null
     // An account's file and its upload queue stay on disk for the next sign-in.
     await closing?.tasks.close()
+    // PowerSync leaves the workers of a file it could not open running, with the file open.
+    await Promise.all(closing?.workers.map((worker) => worker.terminate()) ?? [])
   }
 
   return {
@@ -117,6 +131,16 @@ export function createTaskSpaces({
     ) {
       watch(id, send, (listener, onError) => open(owner).watchCounts(today, listener, onError))
     },
+    /** Watches whether the space has no task at all under the renderer's watch `id`. */
+    watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
+      watch(id, send, (listener, onError) => open(owner).watchEmpty(listener, onError))
+    },
+    readViewState(owner: TaskOwner) {
+      return open(owner).readViewState()
+    },
+    saveViewState(owner: TaskOwner, change: Partial<ViewState>) {
+      return open(owner).saveViewState(change)
+    },
     createTask(owner: TaskOwner, input: { title: string; day: string | null }) {
       return open(owner).createTask(input)
     },
@@ -138,6 +162,7 @@ export function createTaskSpaces({
       watches.get(id)?.()
       watches.delete(id)
     },
+    unwatchAll,
     close,
   }
 }

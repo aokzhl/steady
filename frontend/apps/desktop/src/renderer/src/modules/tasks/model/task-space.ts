@@ -2,8 +2,10 @@ import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createTask,
+  reopenTasks,
   setTaskCompleted,
   setTaskPlannedTime,
+  watchNoTasks,
   watchTaskCounts,
   watchTaskList,
   type TaskList,
@@ -54,11 +56,17 @@ function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
 /**
  * The list `list` for the local day `today` in the space of `scope`, the guest's or the
  * account's, with the counts of the sidebar, live from its local file. A new day or list is
- * watched anew. Commands keep what the user typed when they fail, so the user can repeat them.
+ * watched anew; nothing is without a list. Commands keep what the user typed when they fail, so
+ * the user can repeat them.
  */
-export function useTaskSpace(scope: string, list: TaskList, today: string) {
+export function useTaskSpace(scope: string, list: TaskList | null, today: string) {
   const [listed, setListed] = useState<{ key: string; items: TaskListItem[] } | null>(null)
   const [failed, setFailed] = useState(false)
+  /** Whether the space has no task at all; null until it is known. */
+  const [empty, setEmpty] = useState<boolean | null>(null)
+  /** The openings of the space by `reopen`; each one starts the watches anew. */
+  const [opening, setOpening] = useState(0)
+  const [reopening, setReopening] = useState(false)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
   const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
   const times = useListedChange((id, minutes: number | null) =>
@@ -67,18 +75,20 @@ export function useTaskSpace(scope: string, list: TaskList, today: string) {
   const { listed: markListed } = marks
   const { listed: timeListed } = times
   const key = list + '/' + today
-  useEffect(
-    () =>
-      watchTaskList(scope, list, today, (next) => {
-        setFailed(next === null)
-        if (!next) return
-        setListed({ key, items: next })
-        markListed()
-        timeListed()
-      }),
-    [scope, list, today, key, markListed, timeListed],
-  )
-  useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today])
+  useEffect(() => {
+    if (list === null) return
+    return watchTaskList(scope, list, today, (next) => {
+      setFailed(next === null)
+      setReopening(false)
+      if (!next) return
+      setListed({ key, items: next })
+      markListed()
+      timeListed()
+    })
+  }, [scope, list, today, key, opening, markListed, timeListed])
+  useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
+  // The list reports a space that cannot be read.
+  useEffect(() => watchNoTasks(scope, (next) => setEmpty(next ?? false)), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
     mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
@@ -116,13 +126,28 @@ export function useTaskSpace(scope: string, list: TaskList, today: string) {
       return false
     }
   }
+  /**
+   * Opens the space anew after it could not be read, then `restore` and the watches with it. The
+   * failure shows until the list answers.
+   */
+  async function reopen(restore: () => Promise<void>) {
+    setReopening(true)
+    // A space that is no longer current refuses, and the watches report it.
+    await reopenTasks(scope).catch(() => {})
+    await restore()
+    setOpening((openings) => openings + 1)
+  }
   return {
     items: shown,
     failed,
+    empty,
+    reopen,
+    reopening,
     counts,
     create,
     complete,
     saveTime,
-    timeFailed: times.mutation.isError,
+    /** The occurrence whose time was not saved the last time; null after a saved one. */
+    timeFailed: times.mutation.isError ? times.mutation.variables.id : null,
   }
 }

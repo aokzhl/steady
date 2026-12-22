@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
-import { ListChecks, Plus } from 'lucide-react'
+import { CircleAlert, Inbox, Plus } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   emptyListTitle,
@@ -11,11 +11,12 @@ import {
   quickAddDay,
 } from '@steady/task-sync/task-list'
 import type { TaskList, TaskListItem } from '@/shared/api'
+import { Button } from '@/shared/ui/button'
 import { useDetailsFocus } from './details-focus'
 import { ListHeading } from './list-heading'
-import { TaskDetails } from './task-details'
+import { NoDetails, TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
-import { useTasks } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
 type Space = NonNullable<ReturnType<typeof useTasks>['space']>
 
@@ -35,7 +36,7 @@ const regionNames: Record<TaskList, string> = {
  */
 function QuickAdd({ space }: { space: Space }) {
   const { list, today, showList } = useTasks()
-  const { create, select } = space
+  const { create } = space
   const { register, handleSubmit, reset } = useForm({ defaultValues: { title: '' } })
   return (
     <form
@@ -49,9 +50,7 @@ function QuickAdd({ space }: { space: Space }) {
             onSuccess: (task) => {
               reset()
               const next = listAfterAdding(list, today, task)
-              if (next === list) return
-              showList(next)
-              select(task.id)
+              if (next !== list) showList(next, task.id)
             },
           },
         )
@@ -65,7 +64,10 @@ function QuickAdd({ space }: { space: Space }) {
           maxLength={500}
           autoComplete="off"
           onKeyDown={(event) => {
-            if (event.key === 'Escape') reset()
+            if (event.key !== 'Escape') return
+            reset()
+            // Nothing is left to repeat.
+            if (create.isError) create.reset()
           }}
           {...register('title', { required: true, validate: (value) => value.trim() !== '' })}
         />
@@ -105,12 +107,35 @@ function TaskGroup({
   )
 }
 
-/** The list of the window without a space to read, as while the account context is checked. */
-function NoSpace() {
+/** Instead of a list with nothing in it: an empty storage reads differently from an empty list. */
+function EmptyList({ list, storageEmpty }: { list: TaskList; storageEmpty: boolean }) {
   return (
-    <main data-task-list="" className="workspace">
-      <ListHeading />
-    </main>
+    <div className="empty-state">
+      <Inbox aria-hidden />
+      <div>
+        <h2>{emptyListTitle(list, storageEmpty)}</h2>
+        {storageEmpty && hasQuickAdd(list) && <p>Добавьте первую задачу в строке выше</p>}
+      </div>
+    </div>
+  )
+}
+
+/** The space could not be opened or read; «Повторить» opens it anew. */
+function ReadError({ space }: { space: Space }) {
+  return (
+    <div className="empty-state read-error">
+      <CircleAlert aria-hidden />
+      <h2 role="alert">Не удалось открыть задачи</h2>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={space.reopening}
+        onClick={() => void space.retry()}
+      >
+        Повторить
+      </Button>
+    </div>
   )
 }
 
@@ -119,17 +144,26 @@ function NoSpace() {
  * the details of the selected task beside it. Guest tasks have no delivery note.
  */
 export function TaskWorkspace() {
-  const { space } = useTasks()
-  if (!space) return <NoSpace />
-  return <OpenList space={space} />
+  const tasks = useRestoredTasks()
+  if (tasks?.space) return <OpenList space={tasks.space} />
+  // Without a space, as while the account context is checked, there is nothing to list.
+  return (
+    <>
+      <main data-task-list="" className="workspace">
+        {tasks && <ListHeading />}
+      </main>
+      <NoDetails />
+    </>
+  )
 }
 
 function OpenList({ space }: { space: Space }) {
-  const { list, today } = useTasks()
-  const { items, failed, complete, saveTime, timeFailed, selectedId, select } = space
+  const { list, today, visit } = useTasks()
+  const { items, failed, empty, complete, saveTime, timeFailed, selectedId, select } = space
   const selected = items?.find((item) => item.id === selectedId) ?? null
-  const details = useDetailsFocus(selected?.id ?? null)
-  const saveError = timeFailed && (
+  const details = useDetailsFocus(selected?.id ?? null, visit)
+  const noItems = items?.length === 0
+  const saveError = selected !== null && timeFailed === selected.id && (
     <p role="alert" className="text-sm text-destructive">
       Не удалось сохранить задачу. Повторите попытку.
     </p>
@@ -161,16 +195,13 @@ function OpenList({ space }: { space: Space }) {
         <ListHeading />
         <div className="desk-content">
           {hasQuickAdd(list) && <QuickAdd space={space} />}
-          {failed && <p role="alert">Не удалось открыть задачи.</p>}
-          {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
-          {items && items.length === 0 && (
-            <div className="empty-state">
-              <ListChecks aria-hidden />
-              <h2>{emptyListTitle(list)}</h2>
-              {/* The lists of a day hint at the line above, as in the design. */}
-              {quickAddDay(list, today) !== null && <p>Добавьте задачу в строке выше</p>}
-            </div>
+          {failed && <ReadError space={space} />}
+          {complete.isError && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              Не удалось изменить отметку. Повторите попытку.
+            </p>
           )}
+          {!failed && noItems && empty !== null && <EmptyList list={list} storageEmpty={empty} />}
           {items && items.length > 0 && (
             <section aria-label={regionNames[list]}>
               {listSections(list, items).map((section) =>
@@ -186,7 +217,7 @@ function OpenList({ space }: { space: Space }) {
           )}
         </div>
       </main>
-      {selected && (
+      {selected ? (
         <TaskDetails
           key={selected.id}
           title={selected.title}
@@ -205,6 +236,8 @@ function OpenList({ space }: { space: Space }) {
           onExit={details.exit}
           onLeave={details.leave}
         />
+      ) : (
+        <NoDetails choose={!failed && noItems} />
       )}
     </>
   )

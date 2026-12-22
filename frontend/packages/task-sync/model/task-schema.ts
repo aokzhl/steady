@@ -1,6 +1,7 @@
 import { column, Schema, Table } from '@powersync/common'
 
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
+import { viewStateTable } from './view-state.ts'
 
 const columnOf = (kind: ColumnKind) => (kind === 'text' ? column.text : column.integer)
 
@@ -60,6 +61,7 @@ export const taskSchema = new Schema({
     },
     { localOnly: true, indexes: { row: ['row_id'] } },
   ),
+  view_state: viewStateTable,
 })
 
 /**
@@ -67,11 +69,12 @@ export const taskSchema = new Schema({
  * Nothing of it reaches the upload queue, and it has no record of changes for Focus. The rows
  * have no owner (`owner_id` null) until the guest's tasks move into an account (#145).
  */
-export const guestTaskSchema = new Schema(
-  Object.fromEntries(
+export const guestTaskSchema = new Schema({
+  ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec, true)]),
   ),
-)
+  view_state: viewStateTable,
+})
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */
 export type RefusalReason = 'refused' | 'invalid'
