@@ -16,7 +16,7 @@ type Tasks = {
   added: string | null
   /** Shows a task just added: in «Входящие» if the current list has no place for it. */
   showAdded: (task: TaskOccurrence) => void
-  addedShown: () => void
+  clearAdded: () => void
 }
 
 const TasksContext = createContext<Tasks | undefined>(undefined)
@@ -36,6 +36,7 @@ export function TasksProvider({ owner, children }: { owner: string | null; child
   const [list, showList] = useState<ShownList>('today')
   const [added, setAdded] = useState<string | null>(null)
   function showAdded(task: TaskOccurrence) {
+    // «Входящие» is the only other list a new task opens.
     if (listAfterAdding(list, today, task) !== list) showList('inbox')
     setAdded(task.id)
   }
@@ -48,7 +49,7 @@ export function TasksProvider({ owner, children }: { owner: string | null; child
         showList,
         added,
         showAdded,
-        addedShown: () => setAdded(null),
+        clearAdded: () => setAdded(null),
       }}
     >
       {children}

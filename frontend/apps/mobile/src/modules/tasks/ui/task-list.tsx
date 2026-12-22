@@ -236,9 +236,9 @@ export function TaskListView() {
  * opens. Guest tasks have no delivery note.
  */
 function OpenList({ owner }: { owner: string }) {
-  const { list, today, added, addedShown } = useTasks()
+  const { list, today, added, clearAdded } = useTasks()
   const scroll = useScreenScroll()
-  const { items, failed, complete, saveTime } = useTaskList(owner, list, today)
+  const { items, day, failed, complete, saveTime } = useTaskList(owner, list, today)
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = items?.find((item) => item.id === openId) ?? null
@@ -254,8 +254,8 @@ function OpenList({ owner }: { owner: string }) {
     if (addedTo === undefined) return
     // A new task has no time and is the latest, so it ends its list.
     scroll.toEnd()
-    addedShown()
-  }, [scroll, addedTo, addedShown])
+    clearAdded()
+  }, [scroll, addedTo, clearAdded])
   if (failed) return <Alert>Не удалось открыть задачи.</Alert>
   if (!items) return null
   const rows = (section: TaskListSection) =>
@@ -265,7 +265,7 @@ function OpenList({ owner }: { owner: string }) {
         title={item.title}
         completed={item.completed}
         day={item.scheduledOn}
-        today={today}
+        today={day}
         minutes={item.plannedTime}
         delivery={item.delivery}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}

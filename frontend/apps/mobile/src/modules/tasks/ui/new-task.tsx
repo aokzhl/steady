@@ -20,17 +20,11 @@ function CreateSheet({ owner, onClose }: { owner: string; onClose: () => void })
   const { list, today, showAdded } = useTasks()
   const colors = useColors()
   const [title, setTitle] = useState('')
-  const create = useCreateTask(owner, list, today)
+  const create = useCreateTask(owner, list, today, showAdded)
   const ready = title.trim() !== '' && !create.isPending
   function save() {
     // A second «Готово» while the task is being written must not add it twice.
-    if (!ready) return
-    create.mutate(title, {
-      onSuccess: (task) => {
-        showAdded(task)
-        onClose()
-      },
-    })
+    if (ready) create.mutate(title, { onSuccess: onClose })
   }
   return (
     <Sheet title="Новая задача" onClose={onClose} onBack={onClose} fit>

@@ -1,4 +1,10 @@
-import type { TaskList, TaskListCounts, TaskListItem, TaskSpace } from '@steady/task-sync'
+import type {
+  TaskList,
+  TaskListCounts,
+  TaskListItem,
+  TaskOccurrence,
+  TaskSpace,
+} from '@steady/task-sync'
 import { quickAddDay } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -39,7 +45,8 @@ function watchSpace(
  * can repeat it.
  */
 export function useTaskList(owner: string, list: TaskList, today: string) {
-  const [items, setItems] = useState<TaskListItem[] | null>(null)
+  // After midnight the items stay those of the day they were read for until the new ones arrive.
+  const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(
     () =>
@@ -49,8 +56,8 @@ export function useTaskList(owner: string, list: TaskList, today: string) {
           space.watchList(
             list,
             today,
-            (next) => {
-              setItems(next)
+            (items) => {
+              setRead({ items, day: today })
               setFailed(false)
             },
             onError,
@@ -78,7 +85,7 @@ export function useTaskList(owner: string, list: TaskList, today: string) {
       return false
     }
   }
-  return { items, failed, complete, saveTime }
+  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, saveTime }
 }
 
 /** The open tasks of each list for the local day `today`, live; null until they are read. */
@@ -95,11 +102,20 @@ export function useTaskCounts(owner: string | null, today: string) {
   return counts
 }
 
-/** Creates a task with the day of `list` in the space of `owner`. */
-export function useCreateTask(owner: string, list: TaskList, today: string) {
+/**
+ * Creates a task with the day of `list` in the space of `owner`. `onCreated` hears of it even if
+ * the form was closed while the task was being written.
+ */
+export function useCreateTask(
+  owner: string,
+  list: TaskList,
+  today: string,
+  onCreated: (task: TaskOccurrence) => void,
+) {
   return useMutation({
     mutationFn: (title: string) =>
       tasksFor(owner).createTask({ title, day: quickAddDay(list, today) }),
+    onSuccess: onCreated,
     ...command,
   })
 }

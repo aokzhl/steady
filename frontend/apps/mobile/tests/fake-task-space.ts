@@ -16,10 +16,13 @@ export const device = {
   spaces: [] as { file: string; closed: boolean; publish: () => void }[],
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
   failWrites: false,
+  /** Writes wait for it, as on a slow disk. */
+  writing: Promise.resolve(),
   reset() {
     device.files = new Map()
     device.spaces = []
     device.failWrites = false
+    device.writing = Promise.resolve()
   },
 }
 
@@ -43,6 +46,7 @@ export function fakeSpace(database: unknown, created: TaskOccurrence['delivery']
     return () => watches.delete(show)
   }
   async function write(change: (tasks: TaskOccurrence[]) => TaskOccurrence[]) {
+    await device.writing
     if (space.closed) throw new Error('Пространство задач закрыто.')
     if (device.failWrites) throw new Error('database is locked')
     device.files.set(file, change(tasks()))
