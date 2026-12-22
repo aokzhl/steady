@@ -194,6 +194,11 @@ test('input that could not be saved stays, and closing the form asks what to do 
   device.failWrites = true
   await typeTitle('Позвонить в банк')
   expect(await screen.findByText('Не сохранено · Повторить')).toBeVisible()
+  // A screen reader announces it, as the other errors.
+  expect(screen.getByRole('alert', { name: 'Не сохранено · Повторить' })).toHaveProp(
+    'accessibilityLiveRegion',
+    'polite',
+  )
   expect(title()).toHaveDisplayValue('Позвонить в банк')
   device.failWrites = false
   await press('Не сохранено. Повторить')

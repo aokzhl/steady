@@ -210,7 +210,11 @@ function NewTaskSheet({ space, onClose }: { space: Space; onClose: () => void })
           hitSlop={spacing['space-3']}
           style={{ alignSelf: 'flex-start' }}
         >
-          <Text style={{ color: colors.destructive, fontSize: typography.label.size }}>
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={{ color: colors.destructive, fontSize: typography.label.size }}
+          >
             Не сохранено · Повторить
           </Text>
         </Pressable>
