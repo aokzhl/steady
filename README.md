@@ -49,7 +49,7 @@ mise run desktop:smoke       # упакованный Steady.app с HTTP-заг�
 mise run desktop:sync-smoke  # упакованный Steady.app на стенде с PowerSync
 ```
 
-`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
+`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
 
 Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso и Focus не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
 
@@ -110,15 +110,15 @@ mise run mobile:smoke ios dark ~/shots.yaml    # тёмная тема и сце
 
 ### Полный прогон в CI
 
-GitHub Actions прогоняет все сценарии гостя в релизной сборке (`.github/workflows/phone.yml`), сценарии с тегом `themes` – в обеих темах. Сам pull request их не запускает: Android запускают вручную на ветке группы тикетов до слияния.
+GitHub Actions прогоняет все сценарии гостя в релизной сборке (`.github/workflows/phone.yml`). Pull request этих прогонов не ждёт.
 
 | Платформа | Когда | Устройство |
 | --- | --- | --- |
-| Android | Вручную на ветке до слияния; сам – после слияния в `main`, если менялось мобильное приложение или общие пакеты | Эмулятор Android 15 (API 35), Linux с KVM |
+| Android | После слияния в `main`, если менялось мобильное приложение или общие пакеты | Эмулятор Android 15 (API 35), Linux с KVM |
 | iPhone | Только вручную: свободного раннера macOS иногда не находится | Симулятор последней iOS из Xcode раннера |
 
 - Вручную: `gh workflow run phone.yml -f platform=ios` (`android`, `both`); `--ref <ветка>` проверит ветку.
-- Если прогон в `main` упал, workflow открывает issue «Падает прогон телефона в CI» со ссылкой на него и закрывает её после зелёного. Снимки и логи любого прогона лежат в его артефакте `phone-<платформа>`.
+- Если прогон в `main` упал, workflow открывает issue «Падает прогон телефона в CI» со ссылкой на него и закрывает её после зелёного. Снимки и логи лежат в артефакте `phone-<платформа>` упавшего прогона.
 - Нативная часть берётся из кэша, пока не изменился Expo Fingerprint, и в неё вкладывается свежий JavaScript (`@expo/repack-app`). Шаги прогона выполняет `frontend/apps/mobile/tooling/release-smoke.mjs`.
 - Перед `inputText` в сценарии ставьте `waitForAnimationToEnd`: на медленном эмуляторе текст, введённый во время появления формы, теряется.
 - Android 17 в CI не подходит: без видеокарты графический драйвер его эмулятора роняет систему. На нём сценарии проверяет `mobile:smoke`.
