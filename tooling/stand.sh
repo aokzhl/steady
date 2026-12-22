@@ -5,7 +5,7 @@ set -euo pipefail
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
 #   auth     session contracts and token lifetimes of sso and Focus
 #   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
-#   desktop  the packaged Steady.app (`mise run desktop:package`)
+#   desktop  the packaged Steady.app, packaged again if its sources have changed
 # Any other arguments run as a command against the stand.
 usage='Usage: bash tooling/stand.sh {auth|sync|desktop}... | bash tooling/stand.sh command [args...]'
 case ${1:-} in

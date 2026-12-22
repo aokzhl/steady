@@ -178,14 +178,17 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
 
   const credentials = syncCredentials(ports)
   database
-    .connect({
-      // A token that arrives after closing is not handed to the sync connection.
-      fetchCredentials: async () => {
-        const issued = core.closed ? null : await credentials()
-        return core.closed ? null : issued
+    .connect(
+      {
+        // A token that arrives after closing is not handed to the sync connection.
+        fetchCredentials: async () => {
+          const issued = core.closed ? null : await credentials()
+          return core.closed ? null : issued
+        },
+        uploadData,
       },
-      uploadData,
-    })
+      ports.syncDelays,
+    )
     .catch((error: unknown) => console.error('Steady task sync', error))
 
   return {

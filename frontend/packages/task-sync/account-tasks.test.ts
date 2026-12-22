@@ -209,6 +209,7 @@ function open(owner = accountA, focus = fakeFocus()) {
     endpoint: 'https://steady.test/sync',
     issueSyncToken: async () => null,
     newId: randomUUID,
+    syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     ...focus.ports,
   })
   databases.set(tasks, file)

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config'
 
-// Without a sync service PowerSync holds the upload lock for its 5 s retry delay
-// after a failed checkpoint request, so an upload can start up to 5 s late.
+// A space opened without `syncDelays` waits like the real one: PowerSync can start an upload 5 s
+// late after a failed checkpoint request.
 export default defineConfig({ test: { testTimeout: 20_000 } })
