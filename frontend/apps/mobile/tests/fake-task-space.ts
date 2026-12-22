@@ -1,4 +1,11 @@
-import type { FirstLoad, TaskDraft, TaskList, TaskOccurrence, TaskSpace } from '@steady/task-sync'
+import type {
+  FirstLoad,
+  TaskDraft,
+  TaskList,
+  TaskOccurrence,
+  TaskSchedule,
+  TaskSpace,
+} from '@steady/task-sync'
 import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
@@ -28,6 +35,16 @@ export const device = {
   titleRevision: 1,
   /** The titles written, each with the revision it was based on. */
   renames: [] as { title: string; basedOn: number | undefined }[],
+  /** The revision of every schedule in Focus, as the phone knows it. */
+  scheduleRevision: 1,
+  /** The schedules written, each with the revision it was based on. */
+  schedules: [] as (TaskSchedule & { basedOn: number | undefined })[],
+  /** The revision of every note in Focus, as the phone knows it. */
+  noteRevision: 1,
+  /** The notes written, each with the revision it was based on. */
+  notes: [] as { note: string | null; basedOn: number | undefined }[],
+  /** The details of a task are not read yet, as from a slow disk. */
+  holdDetails: false,
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -44,6 +61,11 @@ export const device = {
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
+    device.scheduleRevision = 1
+    device.schedules = []
+    device.noteRevision = 1
+    device.notes = []
+    device.holdDetails = false
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -123,8 +145,15 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
-    setNote: (taskId, note) => updateTask(taskId, { note: normalNote(note) }),
-    setSchedule: (id, { day, plannedTime }) => update(id, { scheduledOn: day, plannedTime }),
+    async setNote(taskId, note, basedOn) {
+      await updateTask(taskId, { note: normalNote(note) })
+      device.notes.push({ note, basedOn })
+    },
+    async setSchedule(id, { day, plannedTime }, basedOn) {
+      if (day === null && plannedTime !== null) throw new Error('Время без дня.')
+      await update(id, { scheduledOn: day, plannedTime })
+      device.schedules.push({ day, plannedTime, basedOn })
+    },
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
@@ -135,6 +164,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
+        if (device.holdDetails) return
         const task = tasks().find((stored) => stored.id === id)
         const { delivery } = task ?? {}
         listener(
@@ -155,7 +185,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   deleted: delivery,
                   completed: delivery,
                 },
-                revisions: { title: device.titleRevision, schedule: 1, note: 1 },
+                revisions: {
+                  title: device.titleRevision,
+                  schedule: device.scheduleRevision,
+                  note: device.noteRevision,
+                },
               }
             : null,
         )

@@ -1,8 +1,8 @@
 appId: app.steady.mobile
 tags:
   - account
-# A task created from a draft leaves the phone with its priority, and so does its new title:
-# account-edit-task.sql finds both in Focus.
+# A task created from a draft leaves the phone with its priority, and so do its new title, its
+# formatted note and its new day and time: account-edit-task.sql finds all of them in Focus.
 ---
 - runFlow: auth-sign-in.yaml
 - extendedWaitUntil:
@@ -10,6 +10,7 @@ tags:
     timeout: 15000
 - tapOn:
     id: new-task
+- waitForAnimationToEnd
 - inputText: Купить билеты
 - tapOn: Подробнее
 - tapOn:
@@ -21,9 +22,34 @@ tags:
     id: details-title
     point: '95%,50%'
 - eraseText
+- waitForAnimationToEnd
 - inputText: Купить билеты в театр
+- tapOn: Добавить заметку
+- assertVisible: Жирный
+- waitForAnimationToEnd
+- tapOn: Жирный
+- waitForAnimationToEnd
+- inputText: Партер
+- tapOn:
+    id: note-done
+- assertVisible: Партер
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Завтра
+- tapOn:
+    id: schedule-time
+- tapOn: '18:00'
+- tapOn:
+    id: save-schedule
+- assertVisible: Завтра · 18:00
 - tapOn: Назад
-- assertVisible: Купить билеты в театр, Сегодня
+- assertVisible: На сегодня задач нет
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: Купить билеты в театр, Завтра, 18:00.*
 - extendedWaitUntil:
     notVisible: .*Ожидает отправки.*
     timeout: 15000

@@ -1,0 +1,122 @@
+appId: app.steady.mobile
+# The note of a task: it is typed with bold, highlighted text, a list and a link, saves itself and
+# stays after the app was closed at once. The formatting bar stands over the keyboard only while the
+# note is edited. The full form keeps a note in its draft and gives it to the task.
+#
+# The note is typed in Latin letters: for others Maestro changes the keyboard on Android and takes
+# the focus from a field of several lines, which ends the editing.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Лендинг
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- assertNotVisible:
+    id: note-bar
+
+# The formats of the bar apply to what is typed next, Enter begins a new line or item.
+- tapOn: Добавить заметку
+- assertVisible: Жирный
+- waitForAnimationToEnd
+- inputText: 'Draft '
+- tapOn: Жирный
+- waitForAnimationToEnd
+- inputText: two versions
+- tapOn: Жирный
+- waitForAnimationToEnd
+- inputText: ' of it'
+- pressKey: Enter
+- tapOn: Маркированный список
+- waitForAnimationToEnd
+- inputText: 'Check '
+- tapOn: Выделение
+- waitForAnimationToEnd
+- inputText: contrast
+- tapOn: Выделение
+- pressKey: Enter
+- waitForAnimationToEnd
+- inputText: Narrow screen
+- pressKey: Enter
+- pressKey: Enter
+# «Ссылка» without a selection inserts the address.
+- tapOn: Ссылка
+- waitForAnimationToEnd
+- inputText: example.com/m
+- tapOn:
+    id: apply-link
+- assertVisible: Жирный
+- waitForAnimationToEnd
+- assertVisible: Сохранено
+- tapOn:
+    id: note-done
+- assertNotVisible:
+    id: note-bar
+- assertVisible: Детали задачи
+- assertVisible: Draft two versions of it
+- assertVisible: Check contrast
+
+# A note typed right before the app is closed stays.
+- tapOn: Narrow screen
+- assertVisible: Жирный
+- waitForAnimationToEnd
+- inputText: ' of a phone'
+- pressKey: Home
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Лендинг, Сегодня
+    timeout: 30000
+- tapOn:
+    id: task-title
+- assertVisible: Narrow screen of a phone
+- assertVisible: Draft two versions of it
+- assertVisible: Check contrast
+- assertVisible: example.com/m
+- tapOn: Назад
+
+# The draft of the full form keeps the note, and the created task has it.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Банк
+- tapOn: Подробнее
+- waitForAnimationToEnd
+- tapOn: Добавить заметку
+- assertVisible: Жирный
+- waitForAnimationToEnd
+- inputText: Ask the limit
+# The keyboard goes away with the bar.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: note-done
+- assertNotVisible:
+    id: note-bar
+- tapOn: Назад
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Лендинг, Сегодня
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- tapOn: Продолжить черновик
+- waitForAnimationToEnd
+- assertVisible: Ask the limit
+- tapOn: Создать задачу
+- assertVisible: Детали задачи
+- assertVisible: Ask the limit

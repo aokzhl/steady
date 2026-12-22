@@ -22,6 +22,7 @@ export function returnKey(key: TextInputProps['returnKeyType'], focused: boolean
 
 export function TextField({
   label,
+  labelHidden = false,
   error,
   returnKeyType,
   style,
@@ -30,6 +31,8 @@ export function TextField({
   ...props
 }: TextInputProps & {
   label: string
+  /** Only a screen reader tells the label, for a field that is clear from what is around it. */
+  labelHidden?: boolean
   error?: string | undefined
   ref?: Ref<TextInputInstance>
 }) {
@@ -37,16 +40,18 @@ export function TextField({
   const [focused, setFocused] = useState(false)
   return (
     <View style={{ gap: spacing['space-2'] }}>
-      <Text
-        style={{
-          color: colors.foreground,
-          fontSize: typography.label.size,
-          lineHeight: typography.label.lineHeight,
-          fontWeight: '600',
-        }}
-      >
-        {label}
-      </Text>
+      {!labelHidden && (
+        <Text
+          style={{
+            color: colors.foreground,
+            fontSize: typography.label.size,
+            lineHeight: typography.label.lineHeight,
+            fontWeight: '600',
+          }}
+        >
+          {label}
+        </Text>
+      )}
       <View
         style={{
           margin: -ringWidth,

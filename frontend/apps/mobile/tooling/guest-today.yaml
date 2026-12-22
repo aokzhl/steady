@@ -36,6 +36,9 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-chip
 - assertVisible: Расписание
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-time
 - tapOn:
     id: time-field
 # Android opens the Material clock at 09:00; iOS starts the wheel there.
@@ -44,8 +47,9 @@ appId: app.steady.mobile
       platform: Android
     commands:
       - tapOn: ОК
-- assertVisible: (Время, )?09:00
-- tapOn: Готово
+- assertVisible: Плановое время, 09:00
+- tapOn:
+    id: save-schedule
 - extendedWaitUntil:
     visible: Сегодня · 09:00
     timeout: 5000
@@ -69,9 +73,13 @@ appId: app.steady.mobile
     id: task-title
 - tapOn:
     id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-time
 - tapOn: Убрать время
-- assertVisible: Время, Не задано
-- tapOn: Готово
+- assertVisible: Время, не задано
+- tapOn:
+    id: save-schedule
 - extendedWaitUntil:
     notVisible: Расписание
     timeout: 5000

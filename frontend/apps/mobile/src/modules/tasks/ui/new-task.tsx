@@ -2,6 +2,7 @@ import Plus from 'lucide-react-native/icons/plus'
 import type { TaskDraft } from '@steady/task-sync'
 import { hasQuickAdd, quickAddContext } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { useRef, useState } from 'react'
 import {
@@ -19,14 +20,17 @@ import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useNewTaskForm } from '../model/new-task'
+import { useNoteEditor } from '../model/note-editor'
 import { useCreateTask } from '../model/task-list'
+import { NoteBar } from './note-bar'
+import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
-/** The schedule and the priority of the form; the day comes from the list until #208. */
+/** The schedule and the priority of the form; the day is first the one of the list. */
 function DraftFields({
   draft,
   disabled,
@@ -56,10 +60,10 @@ function DraftFields({
       />
       {scheduling && (
         <ScheduleSheet
-          minutes={draft.plannedTime}
-          undated={draft.day === null}
-          save={async (plannedTime) => {
-            onChange({ plannedTime })
+          schedule={{ day: draft.day, plannedTime: draft.plannedTime }}
+          today={today}
+          save={async (schedule) => {
+            onChange(schedule)
             return true
           }}
           onClose={() => setScheduling(false)}
@@ -99,6 +103,14 @@ function NewTaskSheet({
     space.showAdded(task, { details: true })
   })
   const { draft } = form
+  const note = draft?.note ?? ''
+  const editor = useNoteEditor({
+    note,
+    change: (text) => form.change({ note: text === '' ? null : text }),
+    save: form.save,
+  })
+  /** What to correct in the note the user tried to create a task with. */
+  const [wrongNote, setWrongNote] = useState(false)
   const typed = draft?.title ?? title
   const creating = quick.isPending || form.create.isPending
   const ready = typed.trim() !== '' && !creating
@@ -115,12 +127,14 @@ function NewTaskSheet({
     const invalid = titleProblem(typed)
     setProblem(invalid)
     if (invalid !== null) return
+    if (noteProblem(note) !== null) return setWrongNote(true)
     if (draft) form.create.mutate()
     else quick.mutate(title, { onSuccess: onClose })
   }
 
   /** Closes the sheet once the draft is saved or the input that could not be is given up. */
   async function close() {
+    await editor.leave()
     if (draft === null || (await form.save())) return onClose()
     SystemDialog.alert(
       'Черновик не сохранён',
@@ -152,7 +166,7 @@ function NewTaskSheet({
   function askToDiscard() {
     SystemDialog.alert(
       'Удалить черновик?',
-      'Название, расписание и приоритет новой задачи будут удалены.',
+      'Название, расписание, приоритет и заметка новой задачи будут удалены.',
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -175,6 +189,7 @@ function NewTaskSheet({
       onBack={() => void close()}
       fit
       onShow={showKeyboard}
+      keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
         draft && (
           <>
@@ -212,6 +227,15 @@ function NewTaskSheet({
         testID="new-task-title"
       />
       {draft && <DraftFields draft={draft} disabled={creating} onChange={form.change} />}
+      {draft && (
+        <NoteField
+          editor={editor}
+          text={note}
+          // The draft is written with every change, in an instant; the form tells its failure below.
+          status={note !== '' && !form.failed ? 'saved' : null}
+          problem={wrongNote ? noteProblem(note) : null}
+        />
+      )}
       {draft && form.failed && (
         <Pressable
           accessibilityRole="button"

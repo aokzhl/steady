@@ -4,3 +4,5 @@ jest.mock(
   () =>
     jest.requireActual<{ default: unknown }>('react-native-safe-area-context/jest/mock').default,
 )
+// The native editor of the note cannot be typed in; see `noteEditor` in the stand-in.
+jest.mock('react-native-enriched-html', () => jest.requireActual('./fake-note-editor'))

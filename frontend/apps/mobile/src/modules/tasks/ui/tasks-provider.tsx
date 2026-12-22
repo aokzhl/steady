@@ -5,6 +5,7 @@ import { createContext, use, useEffect, useRef, useState, type ReactNode } from 
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
+import { restoreTask } from '../model/task-note'
 import { useToday } from '../model/today'
 import { tasksFor } from '../service/task-spaces'
 
@@ -134,7 +135,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       notice.show({
         label: 'Задача перемещена в «Удалённые»',
         failure: 'Не удалось восстановить задачу.',
-        undo: () => tasksFor(owner).restoreTask(taskId),
+        undo: () => restoreTask(owner, taskId),
       }),
     notice,
   }

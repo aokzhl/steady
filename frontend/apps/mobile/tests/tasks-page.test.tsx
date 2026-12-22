@@ -118,6 +118,14 @@ async function createTask(title: string) {
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
 }
 
+/** In «Расписание» without a time the user opens the time and turns its wheel. */
+async function turnWheel() {
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, не задано' })))
+  expect(screen.getByRole('button', { name: 'Убрать время' })).toBeDisabled()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: /^Плановое время/ })))
+  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+}
+
 /** Today in the device time zone as `YYYY-MM-DD`: the Swedish locale writes dates that way. */
 const today = () => new Date().toLocaleDateString('sv-SE')
 
@@ -166,9 +174,7 @@ test('the guest marks a task, plans and removes its time, and finds it all after
   )
   expect(screen.getByText('Детали задачи')).toBeVisible()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
-  expect(screen.getByRole('button', { name: 'Убрать время' })).toBeDisabled()
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
-  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await turnWheel()
   // «Отмена» leaves the task without a time.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Отмена' })))
   expect(screen.queryByText('Расписание')).toBeNull()
@@ -176,8 +182,7 @@ test('the guest marks a task, plans and removes its time, and finds it all after
 
   // «Готово» saves the time the wheel shows.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
-  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await turnWheel()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(screen.queryByText('Расписание')).toBeNull()
   expect(screen.getByRole('button', { name: 'Сегодня · 10:30' })).toBeVisible()
@@ -205,8 +210,9 @@ test('the guest marks a task, plans and removes its time, and finds it all after
     fireEvent.press(screen.getByRole('button', { name: 'Позвонить в банк, Сегодня, 10:30' })),
   )
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня · 10:30' })))
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, 10:30' })))
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Убрать время' })))
-  expect(screen.getByRole('button', { name: 'Время, Не задано' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Время, не задано' })).toBeVisible()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(screen.getByRole('button', { name: 'Сегодня' })).toBeVisible()
   expect(device.files.get('guest')).toEqual([expect.objectContaining({ plannedTime: null })])
@@ -227,13 +233,11 @@ test('a failed write tells so and keeps the typed title and the chosen time', as
     fireEvent.press(screen.getByRole('button', { name: 'Позвонить в банк, Сегодня' })),
   )
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
-  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await turnWheel()
   device.failWrites = true
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(await screen.findByText('Не удалось сохранить задачу. Повторите попытку.')).toBeVisible()
-  expect(screen.getByText('10:30')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Сегодня' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Время, 10:30' })).toBeVisible()
   device.failWrites = false
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(screen.getByRole('button', { name: 'Сегодня · 10:30' })).toBeVisible()
@@ -325,8 +329,7 @@ test('an account adds a task with ＋ to its own space and changes it like the g
   ).toBeChecked()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Задача A, Сегодня' })))
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
-  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await turnWheel()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(screen.getByRole('button', { name: 'Сегодня · 10:30' })).toBeVisible()
   expect(device.files.get(accountFile)).toEqual([
@@ -348,12 +351,11 @@ test('a failed write of an account tells so and keeps the typed title and the ch
 
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Задача A, Сегодня' })))
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Сегодня' })))
-  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Время, Не задано' })))
-  await act(() => fireEvent.press(screen.getByRole('adjustable', { name: 'Колесо времени' })))
+  await turnWheel()
   device.failWrites = true
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Готово' })))
   expect(await screen.findByText('Не удалось сохранить задачу. Повторите попытку.')).toBeVisible()
-  expect(screen.getByText('10:30')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Время, 10:30' })).toBeVisible()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Отмена' })))
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Выполнить' })))
   expect(await screen.findByText('Не удалось изменить отметку. Повторите попытку.')).toBeVisible()

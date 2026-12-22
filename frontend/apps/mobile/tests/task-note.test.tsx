@@ -1,0 +1,457 @@
+import { act, fireEvent, screen } from '@testing-library/react-native'
+import { Alert, AppState, Keyboard, Linking, type AppStateStatus } from 'react-native'
+import { accountStore } from '@/modules/account'
+import { noteEditor, noteInput } from './fake-note-editor'
+import { device, fakeSpace } from './fake-task-space'
+import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+
+// Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
+jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
+jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
+jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getAllKeys: async () => [],
+  multiRemove: async () => {},
+}))
+// Nobody is signed in: the note of the guest follows the same rules as an account's.
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}))
+jest.mock('@powersync/react-native', () => ({
+  PowerSyncDatabase: jest.fn((options: unknown) => ({ options })),
+}))
+jest.mock('@steady/task-sync', () => ({
+  openAccountTasks: jest.fn(),
+  openGuestTasks: ({ database }: { database: unknown }) =>
+    jest.requireActual<{ fakeSpace: typeof fakeSpace }>('./fake-task-space').fakeSpace(database, {
+      state: 'local',
+    }),
+}))
+
+const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+const openURL = jest.spyOn(Linking, 'openURL')
+/** Who follows the app going to the background and back. */
+const appStateListeners = new Set<(state: AppStateStatus) => void>()
+const keyboardListeners = new Map<string, () => void>()
+
+beforeEach(async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 22, 10, 0) })
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, listener) => {
+    appStateListeners.add(listener as (state: AppStateStatus) => void)
+    return {
+      remove: () => appStateListeners.delete(listener as (state: AppStateStatus) => void),
+    } as ReturnType<typeof AppState.addEventListener>
+  })
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((event, listener) => {
+    keyboardListeners.set(event, listener as () => void)
+    return { remove: () => keyboardListeners.delete(event) } as unknown as ReturnType<
+      typeof Keyboard.addListener
+    >
+  })
+  device.reset()
+  noteEditor.reset()
+  alert.mockClear()
+  openURL.mockReset().mockResolvedValue(undefined)
+  await accountStore.restore()
+})
+
+afterEach(() => {
+  stopApp()
+  jest.useRealTimers()
+})
+
+const stored = () => device.files.get('guest')!
+const typeNote = (text: string) => act(() => fireEvent.changeText(noteInput(), text))
+const isEditing = () => screen.queryByLabelText('Форматирование') !== null
+const detailsAreOpen = () => screen.queryByRole('header', { name: 'Детали задачи' }) !== null
+const pause = () => act(async () => void (await jest.advanceTimersByTimeAsync(1000)))
+const answer = (name: string) =>
+  act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress!())
+const appBecomes = (state: AppStateStatus) =>
+  act(async () => {
+    for (const listener of [...appStateListeners]) listener(state)
+  })
+/** The user taps `text` of the note. */
+const tap = (text: string | RegExp) =>
+  act(async () => {
+    await fireEvent.press(screen.getByText(text))
+  })
+
+async function openTask(note: string | null = null) {
+  await openLists()
+  device.files.set('guest', [
+    {
+      id: 'occurrence',
+      taskId: 'task',
+      title: 'Отчёт',
+      completed: false,
+      delivery: { state: 'local' },
+      scheduledOn: '2026-12-22',
+      plannedTime: null,
+      completedAt: null,
+      note,
+    },
+  ])
+  await act(() => device.spaces.at(-1)!.publish())
+  await press('Отчёт, Сегодня')
+}
+
+test('a typed note saves itself after a pause and stays after a restart', async () => {
+  await openTask()
+  // Nothing to tell about a note nobody wrote.
+  expect(screen.queryByText('Сохранено')).toBeNull()
+  expect(isEditing()).toBe(false)
+  await tap('Добавить заметку')
+  expect(isEditing()).toBe(true)
+  await typeNote('Собрать цифры')
+  expect(screen.getByText('Сохраняется…')).toBeVisible()
+  await typeNote('Собрать цифры\nза год')
+  expect(device.notes).toEqual([])
+  await pause()
+  expect(screen.getByText('Сохранено')).toBeVisible()
+  expect(device.notes).toEqual([{ note: 'Собрать цифры\nза год', basedOn: 1 }])
+  await press('Готово')
+  expect(isEditing()).toBe(false)
+  expect(detailsAreOpen()).toBe(true)
+  expect(screen.getByText('за год')).toBeVisible()
+
+  await restartApp()
+  await press('Отчёт, Сегодня')
+  expect(screen.getByText('Собрать цифры')).toBeVisible()
+  expect(screen.getByText('Сохранено')).toBeVisible()
+  // An emptied note is none.
+  await tap('Собрать цифры')
+  await typeNote('')
+  await press('Готово')
+  expect(stored()[0]!.note).toBeNull()
+  expect(screen.getByText('Добавить заметку')).toBeVisible()
+  expect(screen.getByText('Сохранено')).toBeVisible()
+})
+
+test.each([
+  ['«Назад»', () => press('Назад')],
+  ['the system back', () => systemBack('Детали задачи')],
+  ['the app leaving the foreground', () => appBecomes('background')],
+  ['the keyboard going away', () => act(async () => keyboardListeners.get('keyboardDidHide')!())],
+  ['another field', () => act(async () => fireEvent(noteInput(), 'blur'))],
+  ['the schedule', () => press('Сегодня')],
+  ['the space closing', async () => void (await screen.unmount())],
+])('%s saves the typed note at once', async (_, leave) => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  await leave()
+  expect(stored()[0]!.note).toBe('Собрать цифры')
+  expect(alert).not.toHaveBeenCalled()
+})
+
+test('the bar goes with the keyboard, and the note stays open while the keyboard is changed', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  const keyboard = (event: string) => act(async () => keyboardListeners.get(event)!())
+  await keyboard('keyboardDidShow')
+  await typeNote('Собрать')
+  await keyboard('keyboardDidHide')
+  expect(isEditing()).toBe(false)
+  await act(async () => jest.advanceTimersByTime(1000))
+  await keyboard('keyboardDidShow')
+  expect(isEditing()).toBe(true)
+  await typeNote('Собрать цифры')
+  await keyboard('keyboardDidHide')
+  await act(async () => jest.advanceTimersByTime(5000))
+  // The keyboard did not return, so the note is shown as text again.
+  expect(screen.queryByLabelText('Заметка')).toBeNull()
+  expect(screen.getByText('Собрать цифры')).toBeVisible()
+})
+
+test('a note is shown with its format, and a link opens in the browser', async () => {
+  await openTask(
+    'Собрать **две версии**\n- Проверить ==контраст==\n3. третий\n[макет](https://example.com/m)',
+  )
+  expect(screen.getByText('две версии')).toHaveStyle({ fontWeight: '700' })
+  expect(screen.getByText('контраст')).toHaveStyle({ backgroundColor: '#F2C14E70' })
+  expect(screen.getByText('3.')).toBeVisible()
+  await act(() => fireEvent.press(screen.getByRole('link', { name: 'макет' })))
+  expect(openURL).toHaveBeenCalledWith('https://example.com/m')
+  expect(isEditing()).toBe(false)
+
+  // Opening the note alone changes nothing; the caret goes to the end of the tapped line.
+  await tap(/^Проверить/)
+  expect(noteEditor.commands).toEqual([['setSelection', 37, 37], ['focus']])
+  await press('Готово')
+  expect(device.notes).toEqual([])
+})
+
+test('the formats of the editor are kept, and the toolbar tells the ones at the selection', async () => {
+  await openTask('макет готов')
+  await tap('макет готов')
+  noteEditor.reset()
+  const button = (name: string) => screen.getByRole('button', { name })
+  await noteEditor.select('макет')
+  expect(button('Жирный')).not.toBeSelected()
+  await press('Жирный')
+  await press('Выделение')
+  await noteEditor.select('макет', { bold: true, backgroundColor: '#F2C14E70' })
+  expect(button('Жирный')).toBeSelected()
+  expect(button('Выделение')).toBeSelected()
+  await press('Выделение')
+  await press('Маркированный список')
+  await press('Нумерованный список')
+  expect(noteEditor.commands).toEqual([
+    ['toggleBold'],
+    ['setStyle', { backgroundColor: '#F2C14E70' }],
+    ['setStyle', { backgroundColor: null }],
+    ['toggleUnorderedList'],
+    ['toggleOrderedList'],
+  ])
+  await noteEditor.become('<html>\n<ol>\n<li><b>макет</b> готов</li>\n</ol>\n</html>')
+  await press('Готово')
+  expect(stored()[0]!.note).toBe('1. **макет** готов')
+})
+
+test('«Ссылка» asks for the address, which the selected text or the address itself shows', async () => {
+  await openTask('макет готов')
+  await tap('макет готов')
+  noteEditor.reset()
+  await noteEditor.select('макет')
+  await press('Ссылка')
+  // The address takes the keyboard from the note, which stays open.
+  await act(async () => fireEvent(noteInput(), 'blur'))
+  await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'не адрес'))
+  await press('Добавить')
+  expect(screen.getByRole('alert', { name: 'Введите адрес сайта или почты.' })).toBeVisible()
+  await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'example.com/m'))
+  await press('Добавить')
+  expect(isEditing()).toBe(true)
+  expect(noteEditor.commands).toEqual([
+    ['focus'],
+    ['setLink', 0, 5, 'макет', 'https://example.com/m'],
+  ])
+  noteEditor.reset()
+  await noteEditor.select('')
+  await press('Ссылка')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'example.com'))
+  await act(() => fireEvent(screen.getByLabelText('Адрес ссылки'), 'submitEditing'))
+  expect(noteEditor.commands).toContainEqual([
+    'setLink',
+    0,
+    0,
+    'example.com',
+    'https://example.com',
+  ])
+})
+
+test('a note that could not be written stays, and «Повторить» writes it once', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  device.failWrites = true
+  await typeNote('Собрать цифры')
+  await pause()
+  expect(screen.getByRole('alert', { name: 'Не сохранено · Повторить' })).toBeVisible()
+  expect(noteInput()).toHaveDisplayValue('Собрать цифры')
+  device.failWrites = false
+  await press('Заметка не сохранена. Повторить')
+  expect(screen.getByText('Сохранено')).toBeVisible()
+  expect(device.notes).toHaveLength(1)
+})
+
+test('closing with a note that cannot be written asks to repeat or to give it up', async () => {
+  await openTask('Было')
+  await tap('Было')
+  device.failWrites = true
+  await typeNote('Стало')
+  await press('Назад')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Заметка не сохранена',
+    'Не удалось сохранить заметку. Повторите попытку.',
+  ])
+  await answer('Повторить')
+  expect(alert).toHaveBeenCalledTimes(2)
+  expect(detailsAreOpen()).toBe(true)
+  expect(screen.getByText('Стало')).toBeVisible()
+  await answer('Отменить правку')
+  expect(detailsAreOpen()).toBe(false)
+  device.failWrites = false
+  await press('Отчёт, Сегодня')
+  expect(screen.getByText('Было')).toBeVisible()
+  expect(device.notes).toEqual([])
+})
+
+test('a note that is too long tells so and is not lost', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('я'.repeat(50_001))
+  await press('Готово')
+  const problem = 'Сократите заметку до 50\u00a0000 символов. Сейчас 50\u00a0001.'
+  expect(screen.getByRole('alert', { name: problem })).toBeVisible()
+  await press('Назад')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual(['Заметка не сохранена', problem])
+  // «Повторить» opens the note to be corrected.
+  await answer('Повторить')
+  await typeNote('я'.repeat(50_000))
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.note).toHaveLength(50_000)
+})
+
+test('a note written after its space closed waits for the next details', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  device.failWrites = true
+  await typeNote('Собрать цифры')
+  await restartApp()
+  device.failWrites = false
+  await press('Отчёт, Сегодня')
+  expect(screen.getByText('Собрать цифры')).toBeVisible()
+  await press('Назад')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]!.note).toBe('Собрать цифры')
+})
+
+/** Another device changes the note. */
+const arrives = (note: string, revision: number) =>
+  act(() => {
+    device.noteRevision = revision
+    device.files.set('guest', [{ ...stored()[0]!, note }])
+    device.spaces.at(-1)!.publish()
+  })
+
+test('a note from another device takes the place of an untouched one, not of a typed one', async () => {
+  await openTask('Было')
+  await tap('Было')
+  await arrives('С Mac', 2)
+  expect(noteInput()).toHaveDisplayValue('С Mac')
+  expect(device.notes).toEqual([])
+  await typeNote('С Mac и телефона')
+  await arrives('Ещё с Mac', 3)
+  expect(noteInput()).toHaveDisplayValue('С Mac и телефона')
+  await press('Готово')
+  // Focus finds the conflict by the revision the user typed on.
+  expect(device.notes).toEqual([{ note: 'С Mac и телефона', basedOn: 2 }])
+})
+
+test('a deleted task shows its note to read only', async () => {
+  await openTask('Собрать [цифры](https://example.com)')
+  await press('Удалить задачу')
+  await showList('Удалённые')
+  await press(/^Отчёт/)
+  expect(screen.getByText(/^Собрать/)).toBeVisible()
+  await tap(/^Собрать/)
+  expect(isEditing()).toBe(false)
+  await act(() => fireEvent.press(screen.getByRole('link', { name: 'цифры' })))
+  expect(openURL).toHaveBeenCalledWith('https://example.com')
+})
+
+test('a note typed while another device deletes the task comes back with the task', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  device.files.set('guest', [{ ...stored()[0]!, deletedAt: '2026-12-22' }])
+  await act(async () => device.spaces.at(-1)!.publish())
+  expect(isEditing()).toBe(false)
+  expect(screen.getByText('Собрать цифры')).toBeVisible()
+  expect(screen.getByText('Задача удалена на другом устройстве.')).toBeVisible()
+  await press('Восстановить')
+  expect(stored()[0]).toMatchObject({ deletedAt: null, note: 'Собрать цифры' })
+})
+
+test('closing a deleted task offers to restore it with the note that was typed', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  device.files.set('guest', [{ ...stored()[0]!, deletedAt: '2026-12-22' }])
+  await act(async () => device.spaces.at(-1)!.publish())
+  await press('Назад')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Заметка не сохранена',
+    'Задача удалена на другом устройстве.',
+  ])
+  await answer('Восстановить')
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()[0]).toMatchObject({ deletedAt: null, note: 'Собрать цифры' })
+})
+
+test('a note that waits for its deleted task is saved once the row restores the task', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  device.files.set('guest', [{ ...stored()[0]!, deletedAt: '2026-12-22' }])
+  await act(async () => device.spaces.at(-1)!.publish())
+  // The details go with the space, which opens again.
+  await restartApp()
+  expect(detailsAreOpen()).toBe(false)
+  await showList('Удалённые')
+  await press('Восстановить: Отчёт')
+  expect(stored()[0]).toMatchObject({ deletedAt: null, note: 'Собрать цифры' })
+})
+
+test('deleting keeps the typed note first and waits for one that cannot be kept', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  await press('Готово')
+  await tap('Собрать цифры')
+  device.failWrites = true
+  await typeNote('Собрать все цифры')
+  await press('Готово')
+  await press('Удалить задачу')
+  expect(detailsAreOpen()).toBe(true)
+  expect(stored()[0]!.deletedAt).toBeUndefined()
+  device.failWrites = false
+  await press('Удалить задачу')
+  expect(stored()[0]).toMatchObject({
+    note: 'Собрать все цифры',
+    deletedAt: expect.any(String),
+  })
+})
+
+test('a long note is read in the pauses and on leaving', async () => {
+  const long = Array.from({ length: 1200 }, (_, index) => `Строка ${index}`).join('\n')
+  await openTask(long)
+  await tap('Строка 7')
+  await typeNote(long + '\nконец')
+  await pause()
+  await pause()
+  expect(stored()[0]!.note).toBe(long + '\nконец')
+  await typeNote(long)
+  await press('Готово')
+  expect(stored()[0]!.note).toBe(long)
+})
+
+test('the note of the full form is kept in the draft and given to the task', async () => {
+  await openLists()
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Отчёт'))
+  await press('Подробнее')
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  expect(device.drafts.get('guest')).toMatchObject({ title: 'Отчёт', note: 'Собрать цифры' })
+  await systemBack('Новая задача')
+
+  await restartApp()
+  await press('Новая задача')
+  await press('Продолжить черновик')
+  await tap('Собрать цифры')
+  await noteEditor.become('<html>\n<p><b>Собрать</b> цифры</p>\n</html>')
+  await press('Готово')
+  await press('Создать задачу')
+  expect(detailsAreOpen()).toBe(true)
+  expect(stored()[0]!.note).toBe('**Собрать** цифры')
+  expect(screen.getByText('Собрать')).toHaveStyle({ fontWeight: '700' })
+})
+
+test('a task is not created with a note that is too long', async () => {
+  await openLists()
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Отчёт'))
+  await press('Подробнее')
+  await tap('Добавить заметку')
+  await typeNote('я'.repeat(50_001))
+  await press('Готово')
+  await press('Создать задачу')
+  expect(screen.getByRole('alert', { name: /^Сократите заметку/ })).toBeVisible()
+  expect(stored()).toEqual([])
+  expect(device.drafts.get('guest')!.note).toHaveLength(50_001)
+})
