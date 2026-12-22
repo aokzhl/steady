@@ -15,6 +15,7 @@ import {
   type TaskListItem,
   type TaskSpace,
   type TaskSyncPorts,
+  type FirstLoad,
   type ViewState,
 } from '@steady/task-sync'
 
@@ -138,6 +139,10 @@ export function createTaskSpaces({
     /** Watches whether the space has no task at all under the renderer's watch `id`. */
     watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
       watch(id, send, (listener, onError) => open(owner).watchEmpty(listener, onError))
+    },
+    /** Watches whether the account's tasks have reached this Mac under the renderer's watch `id`. */
+    watchFirstLoad(owner: TaskOwner, id: string, send: (load: FirstLoad | null) => void) {
+      watch(id, send, (listener, onError) => open(owner).watchFirstLoad(listener, onError))
     },
     readViewState(owner: TaskOwner) {
       return open(owner).readViewState()

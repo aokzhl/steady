@@ -415,6 +415,15 @@ try {
   const completedList = window.getByRole('region', { name: 'Выполненные задачи' })
   const completedTitles = completedList.locator('.task-title')
   await expect(completedTitles).toHaveText([someday, task])
+  // The rows show when the tasks were marked; the planned day stays in the details.
+  const completedNow = /^Выполнено сегодня, ([01]\d|2[0-3]):[0-5]\d$/
+  const doneSomeday = completedList.getByRole('button', { name: someday, exact: true })
+  await expect(doneSomeday).toHaveAccessibleDescription(completedNow)
+  await expect(
+    completedList.getByRole('button', { name: task, exact: true }),
+  ).toHaveAccessibleDescription(completedNow)
+  await doneSomeday.click()
+  await expect(undatedChip).toBeVisible()
   await expect(somedayMark).toBeChecked()
 
   // Unmarking there returns the task to the lists it was in.

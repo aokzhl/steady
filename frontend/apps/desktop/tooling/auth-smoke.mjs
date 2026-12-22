@@ -172,7 +172,10 @@ try {
   await signIn(page, email, { tryWrongPassword: true })
   // The account has its own place: the first one is Today, whatever list the guest was in.
   await expectList(page, 'Сегодня')
-  await expect(page.getByRole('heading', { name: 'Задач пока нет' })).toBeVisible()
+  // The fixture has no PowerSync: the tasks of the account have not reached this Mac yet.
+  await expect(
+    page.getByRole('heading', { name: 'Нет связи. Задачи загрузятся, когда появится сеть.' }),
+  ).toBeVisible()
   await expect(guestCompletion(page)).toHaveCount(0)
   await quickAdd.fill(accountTask)
   await quickAdd.press('Enter')

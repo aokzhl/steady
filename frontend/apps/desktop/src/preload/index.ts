@@ -8,6 +8,7 @@ import {
   watchTaskListChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
+  watchFirstLoadChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -50,6 +51,7 @@ const api: DesktopApi = {
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
+  watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
   reopenTasks: (scope) => ipcRenderer.invoke(reopenTasksChannel, scope),
   readViewState: (scope) => ipcRenderer.invoke(readViewStateChannel, scope),
   saveViewState: (scope, change) => ipcRenderer.invoke(saveViewStateChannel, scope, change),

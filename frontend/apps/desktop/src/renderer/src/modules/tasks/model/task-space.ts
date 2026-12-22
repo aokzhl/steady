@@ -8,6 +8,8 @@ import {
   watchTasksEmpty,
   watchTaskCounts,
   watchTaskList,
+  watchFirstLoad,
+  type FirstLoad,
   type TaskList,
   type TaskListCounts,
   type TaskListItem,
@@ -69,6 +71,8 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   const [failed, setFailed] = useState(false)
   /** Whether the space has no task at all; null until it is known. */
   const [empty, setEmpty] = useState<boolean | null>(null)
+  /** Whether the account's tasks have reached this Mac; null until it is known. */
+  const [firstLoad, setFirstLoad] = useState<FirstLoad | null>(null)
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
@@ -91,6 +95,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
+  useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
     mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
@@ -146,6 +151,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     day: items && listed ? listed.day : today,
     failed,
     empty,
+    firstLoad,
     reopen,
     counts,
     create,

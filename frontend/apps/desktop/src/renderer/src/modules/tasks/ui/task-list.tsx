@@ -1,9 +1,8 @@
 import { useId, type ReactNode } from 'react'
 import { useForm, type UseFormReturn } from 'react-hook-form'
-import { CircleAlert, Inbox, Plus } from 'lucide-react'
+import { CircleAlert, Plus } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
-  emptyListTitle,
   hasQuickAdd,
   listAfterAdding,
   listSections,
@@ -13,6 +12,7 @@ import {
 import type { TaskList, TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useDetailsFocus } from './details-focus'
+import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
 import { NoDetails, TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
@@ -109,19 +109,6 @@ function TaskGroup({
   )
 }
 
-/** Instead of a list with nothing in it: an empty storage reads differently from an empty list. */
-function EmptyList({ list, storageEmpty }: { list: TaskList; storageEmpty: boolean }) {
-  return (
-    <div className="empty-state">
-      <Inbox aria-hidden />
-      <div>
-        <h2>{emptyListTitle(list, storageEmpty)}</h2>
-        {storageEmpty && hasQuickAdd(list) && <p>Добавьте первую задачу в строке выше</p>}
-      </div>
-    </div>
-  )
-}
-
 /** The space could not be opened or read; «Повторить» opens it anew. */
 function ReadError({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   return (
@@ -165,7 +152,18 @@ export function TaskWorkspace() {
 function OpenList({ space }: { space: Space }) {
   const { list, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, day, failed, empty, complete, saveTime, timeFailed, selectedId, select } = space
+  const {
+    items,
+    day,
+    failed,
+    empty,
+    firstLoad,
+    complete,
+    saveTime,
+    timeFailed,
+    selectedId,
+    select,
+  } = space
   const selected = items?.find((item) => item.id === selectedId) ?? null
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
@@ -184,6 +182,7 @@ function OpenList({ space }: { space: Space }) {
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
+      completedAt={list === 'completed' ? item.completedAt : null}
       delivery={item.delivery}
       details={{
         ref: item.id === selected?.id ? details.trigger : null,
@@ -207,7 +206,9 @@ function OpenList({ space }: { space: Space }) {
               Не удалось изменить отметку. Повторите попытку.
             </p>
           )}
-          {!failed && noItems && empty !== null && <EmptyList list={list} storageEmpty={empty} />}
+          {!failed && noItems && empty !== null && firstLoad !== null && (
+            <EmptyList list={list} storageEmpty={empty} firstLoad={firstLoad} />
+          )}
           {items && items.length > 0 && (
             <section aria-label={regionNames[list]}>
               {listSections(list, items).map((section) =>

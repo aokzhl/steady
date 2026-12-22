@@ -1,5 +1,6 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  FirstLoad,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -9,6 +10,7 @@ import type {
 
 export type { Account, Credentials } from '@steady/native-session'
 export type {
+  FirstLoad,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -25,6 +27,7 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
+export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
@@ -64,6 +67,8 @@ export interface DesktopApi {
   ): () => void
   /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
   watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
+  /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
+  watchFirstLoad(scope: string, listener: (load: FirstLoad | null) => void): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after
    * it could not be read.

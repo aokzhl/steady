@@ -26,6 +26,7 @@ import {
   watchTaskListChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
+  watchFirstLoadChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -200,6 +201,15 @@ function startApplication() {
     const sender = event.sender
     spaces.watchEmpty(owner, watch, (empty) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, empty)
+    })
+  })
+  ipcMain.handle(watchFirstLoadChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchFirstLoad(owner, watch, (load) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, load)
     })
   })
   ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {
