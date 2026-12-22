@@ -5,8 +5,7 @@
 // («guest-today») or a path to a YAML file anywhere.
 //
 // Flows run in the light theme unless the command names a theme; a flow tagged `themes`, such as
-// one that takes screenshots, runs in both. The device stays booted for five minutes after a run
-// (smoke/warm.mjs), so a rerun starts at once.
+// one that takes screenshots, runs in both.
 //
 // Each flow starts with a clean app that is open and connected to Metro. A flow tagged `account`
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
@@ -21,7 +20,6 @@ import { mobile, prepareToolchains, root, run, say, stopCommands, until } from '
 import { startIos } from './smoke/ios.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
-import { coolDown } from './smoke/warm.mjs'
 
 const results = join(mobile, 'test-results/smoke')
 const start = { ios: startIos, android: startAndroid }
@@ -111,8 +109,6 @@ async function main() {
       env: stand?.env,
     })
     stops.push(metro.stop)
-    // One device at a time also counts the warm one of the other platform.
-    await coolDown(platform)
     const device = await start[platform]({ build: builds[platform] })
     stops.push(device.stop)
     await Promise.all([device.boot(), metro.bundle()])
@@ -137,8 +133,7 @@ async function main() {
         }
       }
     }
-    stops.pop()
-    await (platform === platforms.at(-1) ? device.rest() : device.stop())
+    await stops.pop()()
     await stops.pop()()
   }
   if (failed.length) {

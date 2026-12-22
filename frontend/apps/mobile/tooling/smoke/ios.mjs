@@ -2,7 +2,6 @@
 import { join } from 'node:path'
 
 import { appId, run, say, succeeds, tryLock } from './host.mjs'
-import { leaveWarm, takeWarm } from './warm.mjs'
 
 const simctl = (...args) => run('xcrun', ['simctl', ...args], { timeout: 300_000 })
 
@@ -41,9 +40,8 @@ export async function startIos({ build }) {
     async boot() {
       const name = `Steady smoke ${slot}`
       id = await findOrCreate(name)
-      const warm = takeWarm(`ios-${slot}`)
       await simctl('bootstatus', id, '-b')
-      say(`ios: симулятор «${name}» ${warm ? 'ещё включён' : 'запущен'}`)
+      say(`ios: симулятор «${name}» запущен`)
     },
     /**
      * Reinstalls the app, so neither its files nor its Keychain items are left. Without `metro` the
@@ -75,12 +73,6 @@ export async function startIos({ build }) {
     async stop() {
       if (id) await succeeds('xcrun', ['simctl', 'shutdown', id])
       release()
-    },
-    /** Ends the run but leaves the simulator booted for the next one. */
-    async rest() {
-      await succeeds('xcrun', ['simctl', 'terminate', id, appId])
-      release()
-      leaveWarm({ platform: 'ios', slot, id })
     },
   }
 }
