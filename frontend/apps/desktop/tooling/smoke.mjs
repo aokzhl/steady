@@ -367,8 +367,10 @@ try {
   await expect(weekLink).toHaveAccessibleDescription('2')
 
   // A marked task goes to «Выполненные», the last marked first; the keyboard goes on from where
-  // its row was.
+  // its row was, also after its details were open.
   const somedayMark = window.getByRole('checkbox', { name: 'Выполнено: ' + someday })
+  await allGroup.getByRole('button', { name: someday, exact: true }).press('Enter')
+  await expect(undatedChip).toBeFocused()
   await somedayMark.press('Space')
   await expect(allTitles).toHaveText([other, gift, ideas])
   await window.keyboard.press('Tab')

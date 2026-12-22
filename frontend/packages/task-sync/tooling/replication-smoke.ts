@@ -525,12 +525,12 @@ try {
 
   // Marked on the iPhone it is first in «Выполненные» of the Mac; unmarked there it is open again.
   await phoneA.setCompleted(undated.id, true)
-  const [last] = await listed(
+  const [latest] = await listed(
     macA,
     'completed',
     (items) => items[0]?.id === undated.id && items[0].delivery.state === 'confirmed',
   )
-  assert.match(last?.completedAt ?? '', powerSyncMoment)
+  assert.match(latest?.completedAt ?? '', powerSyncMoment)
   await macA.setCompleted(undated.id, false)
   await listed(phoneA, 'inbox', has)
   assert.equal(has(await listed(phoneA, 'completed', () => true)), false)

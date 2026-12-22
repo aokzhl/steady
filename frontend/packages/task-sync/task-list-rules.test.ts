@@ -6,6 +6,7 @@ import {
   followToday,
   hasQuickAdd,
   listAfterAdding,
+  listItems,
   listSections,
   listTitle,
   quickAddContext,
@@ -115,6 +116,31 @@ test('the quick add of a list puts the task on its day, the next 7 days without 
   expect(quickAddDay('all', '2026-12-31')).toBeNull()
   expect(quickAddContext('all', '2026-12-31')).toBe('Входящие · Без даты')
   expect(listTitle('next7')).toBe('Следующие 7 дней')
+})
+
+test('«Выполненные» puts the last marked first, synced or not, and the ones without a moment last', () => {
+  const marked = (title: string, completedAt: string | null) => ({
+    id: title,
+    taskId: title,
+    title,
+    completed: true,
+    delivery: { state: 'confirmed' } as const,
+    completedAt,
+    createdAt: null,
+  })
+  // This device keeps milliseconds, PowerSync brings microseconds from Focus.
+  const items = listItems('completed', '2026-12-21', [
+    marked('Без момента', null),
+    marked('С другого устройства раньше', '2026-12-21T09:00:00.120000Z'),
+    marked('Здесь', '2026-12-21T09:00:00.500Z'),
+    marked('С другого устройства позже', '2026-12-21T09:00:00.750000Z'),
+  ])
+  expect(items.map(({ title }) => title)).toEqual([
+    'С другого устройства позже',
+    'Здесь',
+    'С другого устройства раньше',
+    'Без момента',
+  ])
 })
 
 test('only «Выполненные» has no quick add and names its own empty state', () => {

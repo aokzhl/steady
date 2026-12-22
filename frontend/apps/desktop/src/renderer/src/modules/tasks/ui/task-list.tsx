@@ -202,6 +202,7 @@ function OpenList({ space }: { space: Space }) {
           saveTime={(minutes) => saveTime(selected.id, minutes)}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={details.enter}
+          onExit={details.exit}
           onLeave={details.leave}
         />
       )}

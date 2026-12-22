@@ -95,8 +95,8 @@ export function groupOf(list: TaskList, today: string, occurrence: TaskOccurrenc
 type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
- * The order of a list of planned tasks (Q3 (#136)): by planned day, «Без даты» last; then the timed ones by time,
- * then the untimed; then by the moment the task was created.
+ * The order of every list but «Выполненные» (Q3 (#136)): by planned day, «Без даты» last; then
+ * the timed ones by time, then the untimed; then by the moment the task was created.
  */
 export function compareListed(a: ListedOccurrence, b: ListedOccurrence) {
   const day = (item: TaskOccurrence) => item.scheduledOn ?? '9999-99-99'
@@ -150,7 +150,7 @@ export function listCounts(today: string, listed: TaskOccurrence[]): TaskListCou
 
 /** A titled group of a list as the screen shows it, with the number of its open items. */
 export type TaskListSection = {
-  /** Stable key of the group: `overdue`, `inbox`, or `all` for an ungrouped list. */
+  /** Stable key of the group: `overdue`, `inbox`, or `flat` for an ungrouped list. */
   key: string
   /** The heading of the group; null for an ungrouped list. */
   title: string | null
@@ -165,7 +165,7 @@ export type TaskListSection = {
 export function listSections(list: TaskList, items: TaskListItem[]): TaskListSection[] {
   const open = (part: TaskListItem[]) => part.filter((item) => !item.completed).length
   if (list !== 'today' && list !== 'all')
-    return items.length ? [{ key: 'all', title: null, open: open(items), items }] : []
+    return items.length ? [{ key: 'flat', title: null, open: open(items), items }] : []
   const overdue = items.filter((item) => item.group.kind === 'overdue')
   const inbox = items.filter((item) => item.group.kind === 'project' && item.group.project === null)
   return [
@@ -200,9 +200,9 @@ export function hasQuickAdd(list: TaskList): boolean {
 }
 
 /**
- * The day a task added in `list` gets: Today and Tomorrow their day, the other
- * lists none (#7). A task the list does not show after it was added opens «Входящие»
- * selected (prototype `saveTask`): see `listAfterAdding`.
+ * The day a task added in `list` gets: Today and Tomorrow their day, the other lists none
+ * (#7). A task the list does not show after it was added opens «Входящие» selected (prototype
+ * `saveTask`): see `listAfterAdding`.
  */
 export function quickAddDay(list: TaskList, today: string): string | null {
   if (list === 'today') return today
