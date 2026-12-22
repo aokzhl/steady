@@ -1,5 +1,6 @@
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AppState } from 'react-native'
 
 type Edit = {
   text: string
@@ -16,7 +17,7 @@ export const titleWriteFailed = 'Не удалось сохранить назв
 /**
  * The title of a task being edited over its live `title` of the revision `revision`. `save` keeps
  * the typed text and tells why it could not, null if nothing is left to keep; the text stays until
- * it is kept or discarded.
+ * it is kept or discarded. The app leaving the foreground saves too: the system may unload it there.
  */
 export function useTitleEdit(
   title: string,
@@ -63,6 +64,13 @@ export function useTitleEdit(
     settle({ text: problem ? text : next, problem, basedOn, replaced: problem ? null : title })
     return problem
   }
+
+  useEffect(() => {
+    const app = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') void save()
+    })
+    return () => app.remove()
+  })
 
   return {
     text: edit?.text ?? title,
