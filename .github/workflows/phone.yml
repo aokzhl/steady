@@ -13,8 +13,6 @@ on:
       - design/steady-focus/shadcn-prototype/src/**
       - mise.toml
       - .github/workflows/phone.yml
-  schedule:
-    - cron: '17 22 * * *'
   workflow_dispatch:
     inputs:
       platform:
@@ -24,53 +22,12 @@ on:
 permissions: {}
 
 jobs:
-  # A merge runs Android, the night runs iPhone if main has changed since the last night.
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      platforms: ${{ steps.plan.outputs.platforms }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          PLATFORM: ${{ inputs.platform }}
-        run: |
-          case "$EVENT-$PLATFORM" in
-            push-*) platforms='["android"]' ;;
-            workflow_dispatch-both) platforms='["android","ios"]' ;;
-            workflow_dispatch-*) platforms="[\"$PLATFORM\"]" ;;
-            schedule-*)
-              last="$(gh run list --workflow phone.yml --event schedule --status completed --json headSha,conclusion \
-                --jq 'map(select(.conclusion == "success" or .conclusion == "failure"))[0].headSha // ""')"
-              echo "The last night ran at ${last:-no commit}"
-              # The same paths as for push.
-              if [ -n "$last" ] && git diff --quiet "$last" HEAD -- \
-                frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
-                design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
-                platforms='[]'
-              else
-                platforms='["ios"]'
-              fi
-              ;;
-          esac
-          echo "platforms=$platforms" | tee -a "$GITHUB_OUTPUT"
-
+  # A merge runs Android; iPhone runs by hand, because macOS runners are not always there to take it.
   phone:
-    needs: plan
-    if: needs.plan.outputs.platforms != '[]'
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
     name: phone (${{ matrix.platform }})
     # A run in progress finishes; of the merges that wait for it, only the last one runs.
     concurrency: phone-${{ matrix.platform }}-${{ github.ref }}
@@ -158,7 +115,7 @@ jobs:
   # One issue tells which platforms fail now; it closes once none does.
   report:
     needs: phone
-    if: always() && needs.phone.result != 'skipped' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: phone-report
