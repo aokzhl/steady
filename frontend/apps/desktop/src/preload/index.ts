@@ -73,7 +73,8 @@ const api: DesktopApi = {
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
-  renameTask: (scope, task, title) => ipcRenderer.invoke(renameTaskChannel, scope, task, title),
+  renameTask: (scope, task, title, basedOn) =>
+    ipcRenderer.invoke(renameTaskChannel, scope, task, title, basedOn),
   setTaskPriority: (scope, task, priority) =>
     ipcRenderer.invoke(setTaskPriorityChannel, scope, task, priority),
   readDraft: (scope) => ipcRenderer.invoke(readDraftChannel, scope),

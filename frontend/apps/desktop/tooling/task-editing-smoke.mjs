@@ -139,6 +139,26 @@ try {
   await expect(titleField()).toHaveValue(second)
   await expect(row(first)).toBeVisible()
 
+  // What is typed on while Enter saves is not lost with the choice of another task.
+  await row(first).click()
+  await titleField().fill('Позвонить врачу по')
+  await titleField().press('End')
+  await titleField().evaluate((field, next) => {
+    const type = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    // In one go, before the first write can end.
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    type.call(field, 'Позвонить врачу позже')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    const rows = [...document.querySelectorAll('.task-open')]
+    rows.find((row) => row.querySelector('.task-title').textContent === next).click()
+  }, second)
+  await expect(titleField()).toHaveValue(second)
+  await expect(row('Позвонить врачу позже')).toBeVisible()
+  await row('Позвонить врачу позже').click()
+  await titleField().fill(first)
+  await titleField().press('Enter')
+  await expect(row(first)).toBeVisible()
+
   // The menu of the six priorities: arrows and Escape, and the focus back on the flag.
   await row(first).click()
   await expect(titleField()).toHaveValue(first)
@@ -238,6 +258,14 @@ try {
   await expect(create()).toBeDisabled()
   await expect(form().getByRole('button', { name: 'Удалить черновик' })).toBeDisabled()
   await expect(chip()).toHaveAccessibleName('Расписание: Сегодня')
+  // Until something is entered, ⌘N gives the open form the day of the list the user is in now.
+  for (const list of ['Завтра', 'Сегодня']) {
+    await link(list).click()
+    await expect(heading()).toHaveText(list)
+    await newTask()
+    await expect(chip()).toHaveAccessibleName('Расписание: ' + list)
+    await expect(newTitle()).toBeFocused()
+  }
   await newTitle().press('Escape')
   await expect(form()).toBeHidden()
   await expect(details()).toBeVisible()
@@ -264,6 +292,13 @@ try {
     ),
   )
   await expect(newTitle()).toBeFocused()
+  // What is entered keeps its day, whatever list ⌘N is pressed in.
+  await link('Сегодня').click()
+  await newTask()
+  await expect(newTitle()).toBeFocused()
+  await expect(newTitle()).toHaveValue('Купить подарок')
+  await expect(chip()).toHaveAccessibleName('Расписание: Завтра · 09:30')
+  await link('Завтра').click()
   await form().getByRole('button', { name: 'Закрыть', exact: true }).click()
   await expect(form()).toBeHidden()
   await expect(heading()).toHaveText('Завтра')
@@ -337,6 +372,20 @@ try {
   await newTask()
   await expect(newTitle()).toHaveValue('Купить подарок папе')
 
+  // A draft that cannot be read says so and opens once the file can be read again.
+  await app.close()
+  await whileLocked(guestFile, async () => {
+    await open()
+    await addButton().click()
+    await expect(form().getByRole('alert')).toHaveText('Не удалось открыть черновик')
+    await expect(newTitle()).toHaveCount(0)
+  })
+  await page.getByRole('main').getByRole('button', { name: 'Повторить' }).click()
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+  await form().getByRole('button', { name: 'Повторить' }).click()
+  await expect(newTitle()).toHaveValue('Купить подарок папе')
+  await expect(newTitle()).toBeFocused()
+
   // A failure to create keeps the draft; Enter again creates exactly one task and opens it.
   await whileLocked(guestFile, async () => {
     await newTitle().press('Enter')
@@ -384,6 +433,30 @@ try {
   await details().getByRole('button', { name: 'Назад' }).click()
   await expect(heading()).toHaveText('Входящие')
   await expect(row('Разобрать полку')).toBeFocused()
+  await page.setViewportSize({ width: 1280, height: 820 })
+
+  // The flag keeps its column when the task is completed and has no ▶ anymore.
+  await link('Сегодня').click()
+  await row(second).click()
+  await flag().press('Enter')
+  await page.getByRole('menuitemradio', { name: 'Средний' }).press('Enter')
+  const mark = page.locator('.task-row', { has: row(second) }).locator('.task-flag')
+  await expect(mark).toBeVisible()
+  const { x } = await mark.boundingBox()
+  await page.getByRole('checkbox', { name: 'Выполнено: ' + second }).check()
+  await expect(page.locator('.task-row', { has: row(second) }).getByRole('button')).toHaveCount(1)
+  expect((await mark.boundingBox()).x).toBe(x)
+
+  // The quick add line counts a title as Focus does, 500 characters whatever they are.
+  const line = page.getByRole('textbox', { name: 'Новая задача' })
+  await line.fill('😀'.repeat(501))
+  await line.press('Enter')
+  await expect(alert()).toHaveText('Сократите название до 500 символов. Сейчас 501.')
+  await line.fill('😀'.repeat(500))
+  await expect(alert()).toHaveCount(0)
+  await line.press('Enter')
+  await expect(line).toHaveValue('')
+  await expect(row('😀'.repeat(500))).toBeVisible()
   // The guest has nothing to send.
   expect(await page.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
   console.log(

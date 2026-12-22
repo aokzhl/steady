@@ -295,6 +295,11 @@
 .task-flag {
   flex: none;
 }
+/* As wide as ▶ (`icon-sm`), which a completed row does not have. */
+.task-tools-gap {
+  flex: none;
+  width: --spacing(8);
+}
 
 .quick-add-form {
   margin-bottom: 18px;

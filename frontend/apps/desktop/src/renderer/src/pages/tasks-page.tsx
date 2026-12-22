@@ -2,6 +2,7 @@ import { observer } from 'mobx-react-lite'
 import { Activity, ListChecks } from 'lucide-react'
 import { AccountMenu, currentAccount } from '@/modules/account'
 import {
+  mayLeave,
   SidebarToggle,
   TaskSidebar,
   TasksProvider,
@@ -29,7 +30,7 @@ export const TasksPage = observer(function TasksPage() {
           </div>
           <div className="top-actions">
             <SidebarToggle />
-            <AccountMenu />
+            <AccountMenu mayLeave={() => mayLeave('space')} />
           </div>
         </header>
         <nav aria-label="Разделы Steady" className="rail">

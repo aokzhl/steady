@@ -3,7 +3,7 @@ import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
 import type { TaskDetails, TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
-import { useDeliveries, useTaskSpace } from '../model/task-space'
+import { useSelectedDetails, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
@@ -31,6 +31,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   select: (id: string) => void
   /** The delivery of each field of the selected task; null until it is known. */
   deliveries: TaskDetails['deliveries'] | null
+  /** The revision of the title `selected` shows; undefined until it is known. */
+  titleRevision: number | undefined
   newTask: ReturnType<typeof useNewTask>
   /** Selects a task created with the form, in «Входящие» if the list does not show it. */
   showCreated: (task: TaskOccurrence) => void
@@ -139,7 +141,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     },
     [setTitleEdit],
   )
-  const deliveries = useDeliveries(scope, selectedId, space.opening)
+  const details = useSelectedDetails(scope, selectedId, space.opening)
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
@@ -159,7 +161,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           select(occurrence) {
             if (occurrence !== view.occurrence) move({ occurrence })
           },
-          deliveries,
+          deliveries: details?.deliveries ?? null,
+          // The list and the details arrive apart: a revision belongs to its own title only.
+          titleRevision:
+            details && details.title === selected?.title ? details.revisions.title : undefined,
           newTask,
           showCreated(task) {
             const { list, today } = navigation
