@@ -476,3 +476,29 @@ test('the drawer closes when sso closes the session, so the sign-in page is not 
   // The account's tasks stay on the page behind it.
   expect(screen.getByRole('header', { name: 'Завтра' })).toBeVisible()
 })
+
+test('an empty list of an account waits for its first load', async () => {
+  device.firstLoad = 'loading'
+  await renderToday()
+  // The guest has nothing to load.
+  expect(await screen.findByText('Задач пока нет')).toBeVisible()
+  await signIn()
+  expect(await screen.findByText('Загружаем задачи…')).toBeVisible()
+  expect(screen.queryByText(/задач.* нет/i)).toBeNull()
+  expect(screen.queryByText(/кнопкой ＋/)).toBeNull()
+
+  const publish = () => act(() => device.spaces.at(-1)!.publish())
+  device.firstLoad = 'offline'
+  await publish()
+  expect(screen.getByText('Нет связи. Задачи загрузятся, когда появится сеть.')).toBeVisible()
+  // ＋ works meanwhile, and its task shows at once.
+  await createTask('Без сети')
+  expect(screen.getByText('Без сети')).toBeVisible()
+  expect(screen.queryByText(/Нет связи/)).toBeNull()
+
+  await showList('tomorrow')
+  expect(screen.getByText(/Нет связи/)).toBeVisible()
+  device.firstLoad = 'loaded'
+  await publish()
+  expect(screen.getByText('На завтра задач нет')).toBeVisible()
+})

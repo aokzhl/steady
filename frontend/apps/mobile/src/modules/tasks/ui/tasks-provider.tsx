@@ -3,14 +3,14 @@ import { listAfterAdding } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLastList } from '../model/last-list'
-import { useStorage } from '../model/task-list'
+import { useStorage, type TaskStorage } from '../model/task-list'
 import { useToday } from '../model/today'
 
 /** The open space of the guest or an account. */
 export type Space = {
   owner: string
-  /** Whether the space has no task at all; null until it is known. */
-  empty: boolean | null
+  /** Why a list may be empty; null until it is known. */
+  storage: TaskStorage | null
   /** The file could not be opened or read, so nothing can be written either. */
   unreadable: boolean
   /** Counts the openings of the file; the watches start anew with each. */
@@ -86,7 +86,7 @@ function NoSpace({ children }: { children: ReactNode }) {
 function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) {
   const today = useToday()
   const { list, restore, show } = useLastList(owner)
-  const { empty, unreadable, opening, reopen } = useStorage(owner)
+  const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<string | null>(null)
   // A task may be written after its sheet was closed and another list opened.
   const current = useRef(list)
@@ -96,7 +96,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   if (list === null) return <TasksContext value={null}>{children}</TasksContext>
   const space: Space = {
     owner,
-    empty,
+    storage,
     unreadable,
     opening,
     retry: () => reopen.mutate(restore),

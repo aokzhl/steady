@@ -18,7 +18,10 @@ tags:
     id: open-lists
 - tapOn:
     id: list-inbox
-- assertVisible: Задач пока нет
+# «Загружаем задачи…» until the first synchronization ends.
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Без даты

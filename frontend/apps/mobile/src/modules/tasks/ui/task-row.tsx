@@ -28,6 +28,8 @@ type TaskRowProps = {
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
+  /** The moment of the mark, which a row of «Выполненные» shows instead of its planned day. */
+  completedAt?: string | null
   /** How far the task's change got; a guest task is local and has no note. */
   delivery?: TaskDelivery
   onCompletedChange: (completed: boolean) => void
@@ -45,6 +47,7 @@ export function TaskRow({
   day,
   today,
   minutes = null,
+  completedAt = null,
   delivery,
   onCompletedChange,
   onOpen,
@@ -52,7 +55,7 @@ export function TaskRow({
   const colors = useColors()
   // exactOptionalPropertyTypes: the guest's task passes no delivery at all.
   const delivered = delivery ? { delivery } : {}
-  const meta = taskRowMeta({ day, today, completed, minutes, ...delivered })
+  const meta = taskRowMeta({ day, today, completed, minutes, completedAt, ...delivered })
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
   const scheduleColor = meta.overdue ? colors.destructive : colors['muted-foreground']

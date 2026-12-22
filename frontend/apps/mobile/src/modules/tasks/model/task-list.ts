@@ -1,4 +1,5 @@
 import type {
+  FirstLoad,
   TaskList,
   TaskListCounts,
   TaskListItem,
@@ -39,24 +40,38 @@ function watchSpace(
   }
 }
 
+/** What the file of an owner holds as a whole. */
+export type TaskStorage = {
+  /** Whether it has no task at all. */
+  empty: boolean
+  /** Whether the tasks of an account have reached it; the guest has none to wait for. */
+  firstLoad: FirstLoad
+}
+
 /**
- * The file of `owner`: whether it holds no task at all, live, and whether it cannot be read.
+ * The file of `owner`: what it holds, live, null until it is read, and whether it cannot be.
  * `reopen` opens it anew, then runs `restore` and starts the watches; they report a file that
  * still cannot be opened.
  */
 export function useStorage(owner: string) {
   const [empty, setEmpty] = useState<boolean | null>(null)
+  const [firstLoad, setFirstLoad] = useState<FirstLoad | null>(null)
   const [unreadable, setUnreadable] = useState(false)
   const [opening, setOpening] = useState(0)
   useEffect(
     () =>
       watchSpace(
         owner,
-        (space, onError) =>
-          space.watchEmpty((next) => {
-            setEmpty(next)
-            setUnreadable(false)
-          }, onError),
+        (space, onError) => {
+          const stops = [
+            space.watchEmpty((next) => {
+              setEmpty(next)
+              setUnreadable(false)
+            }, onError),
+            space.watchFirstLoad(setFirstLoad, onError),
+          ]
+          return () => stops.forEach((stop) => stop())
+        },
         () => setUnreadable(true),
       ),
     [owner, opening],
@@ -69,7 +84,9 @@ export function useStorage(owner: string) {
     onSettled: () => setOpening((openings) => openings + 1),
     ...command,
   })
-  return { empty, unreadable, opening, reopen }
+  const storage: TaskStorage | null =
+    empty === null || firstLoad === null ? null : { empty, firstLoad }
+  return { storage, unreadable, opening, reopen }
 }
 
 /**

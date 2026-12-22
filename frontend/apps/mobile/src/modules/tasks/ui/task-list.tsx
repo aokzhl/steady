@@ -4,6 +4,7 @@ import type { TaskList, TaskListItem } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   emptyListTitle,
+  firstLoadTitle,
   hasQuickAdd,
   listSections,
   listTitle,
@@ -27,7 +28,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import { useTaskList } from '../model/task-list'
+import { useTaskList, type TaskStorage } from '../model/task-list'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
@@ -220,10 +221,16 @@ const regionNames: Record<TaskList, string> = {
   completed: 'Выполненные задачи',
 }
 
-/** How to add a task to an empty list: the first of all, or one the list shows with its day. */
-function emptyListHint(list: TaskList, today: string, storageEmpty: boolean) {
-  if (storageEmpty && hasQuickAdd(list)) return 'Добавьте первую задачу кнопкой ＋'
-  return quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋'
+/**
+ * What a list without tasks tells: that they are still to come from Focus, or what it lacks and
+ * how to add a task, the first of all or one the list shows with its day.
+ */
+function emptyList(list: TaskList, today: string, { empty, firstLoad }: TaskStorage) {
+  const loading = firstLoadTitle(firstLoad)
+  if (loading !== null) return { title: loading, hint: null }
+  const title = emptyListTitle(list, empty)
+  if (empty && hasQuickAdd(list)) return { title, hint: 'Добавьте первую задачу кнопкой ＋' }
+  return { title, hint: quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋' }
 }
 
 /** The current day above the title of the list; nothing until the current list is known. */
@@ -282,6 +289,7 @@ function OpenList({ space }: { space: Space }) {
         day={item.scheduledOn}
         today={day}
         minutes={item.plannedTime}
+        completedAt={list === 'completed' ? item.completedAt : null}
         delivery={item.delivery}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
         onOpen={() => setOpenId(item.id)}
@@ -291,11 +299,8 @@ function OpenList({ space }: { space: Space }) {
     <>
       {complete.isError && !opened && <Alert>{markFailed}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
-      {!unreadable && items?.length === 0 && space.empty !== null && (
-        <EmptyList
-          title={emptyListTitle(list, space.empty)}
-          hint={emptyListHint(list, today, space.empty)}
-        />
+      {!unreadable && items?.length === 0 && space.storage && (
+        <EmptyList {...emptyList(list, today, space.storage)} />
       )}
       {!unreadable && sections.length > 0 && (
         <View accessibilityLabel={regionNames[list]} style={{ gap: spacing['space-3'] }}>

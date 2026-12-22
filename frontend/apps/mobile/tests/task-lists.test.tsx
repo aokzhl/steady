@@ -296,7 +296,7 @@ test('«Выполненные» lists the last marked first, and unmarking retu
       title: 'Давно сделанное',
       scheduledOn: '2026-12-01',
       completed: true,
-      completedAt: '2026-12-01T10:00:00.000Z',
+      completedAt: new Date(2026, 11, 1, 15, 0).toISOString(),
     },
   ])
   await showList('Все задачи, открытых: 2')
@@ -316,6 +316,13 @@ test('«Выполненные» lists the last marked first, and unmarking retu
     'Без даты, выполнено',
     'Давно сделанное, выполнено',
   ])
+  // The rows tell when each was marked instead of its planned day, which the details keep.
+  expect(screen.getByText('Выполнено сегодня, 10:01')).toBeVisible()
+  expect(screen.getByText('Выполнено сегодня, 10:00')).toBeVisible()
+  expect(screen.getByText('Выполнено 1 дек., 15:00')).toBeVisible()
+  await press('Давно сделанное, Выполнено 1 дек., 15:00')
+  expect(screen.getByRole('button', { name: '1 дек.' })).toBeVisible()
+  await press('Назад')
   // Tasks are not added there.
   expect(screen.queryByRole('button', { name: 'Новая задача' })).toBeNull()
 
