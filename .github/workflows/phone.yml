@@ -4,7 +4,7 @@ name: Phone
 # request. Nothing waits for them: a failure opens an issue instead.
 on:
   push:
-    branches: [main, aokzhl/ci-phones]
+    branches: [main]
     paths:
       - frontend/**
       - '!frontend/apps/desktop/**'
