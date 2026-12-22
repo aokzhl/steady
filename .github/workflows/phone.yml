@@ -170,8 +170,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TITLE: Падает прогон телефона в CI
         run: |
+          # GitHub answers 503 now and then, and a lost report would leave the issue wrong.
+          read_api() {
+            for delay in 5 15 45; do
+              if gh api "$@"; then return; fi
+              sleep "$delay"
+            done
+            gh api "$@"
+          }
           repo="repos/$GITHUB_REPOSITORY"
-          issue="$(gh api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+          issue="$(read_api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq 'map(select(.title == env.TITLE))[0] // empty')"
           number="$(jq -r .number <<< "$issue")"
           # A line per failing platform: «- android: <link to the job>».
@@ -183,7 +191,7 @@ jobs:
             if [ "$conclusion" = failure ]; then
               failing="$(printf '%s\n- %s: %s' "$failing" "$platform" "$url")"
             fi
-          done < <(gh api "$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
+          done < <(read_api "$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
             | select(.name | startswith("phone ("))
             | [(.name | ltrimstr("phone (") | rtrimstr(")")), .conclusion, .html_url] | join(" ")')
           failing="$(sed '/^$/d' <<< "$failing")"
