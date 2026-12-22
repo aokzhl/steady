@@ -9,8 +9,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 export const appId = 'app.steady.mobile'
 export const mobile = resolve(import.meta.dirname, '../..')
 export const root = resolve(mobile, '../../..')
-/** Native builds and device locks, shared by every worktree of this Mac. */
-export const cache = join(homedir(), 'Library/Caches/steady-mobile-smoke')
+/** Native builds and device locks, shared by every worktree of this Mac. CI also runs on Linux. */
+export const cache = join(
+  homedir(),
+  process.platform === 'darwin' ? 'Library/Caches' : '.cache',
+  'steady-mobile-smoke',
+)
 
 const started = Date.now()
 export function say(message) {
@@ -136,16 +140,24 @@ export function tryLock(name) {
   }
 }
 
-/** Points the tools at Xcode, JDK 17 and the Android SDK, whatever the shell has. */
-export async function prepareToolchains(platforms) {
+/** Points the tools at Xcode and the Android SDK, whatever the shell has. */
+export function locateToolchains() {
   const { env } = process
   env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
   env.ANDROID_HOME ??= join(homedir(), 'Library/Android/sdk')
+}
+
+/** Checks the toolchains of the platforms and adds JDK 17 to them. */
+export async function prepareToolchains(platforms) {
+  const { env } = process
+  locateToolchains()
   if (platforms.includes('ios') && !existsSync(env.DEVELOPER_DIR))
     throw new Error(`Для iOS нужен Xcode, а ${env.DEVELOPER_DIR} не найден.`)
   if (platforms.includes('android') && !existsSync(env.ANDROID_HOME))
     throw new Error(`Для Android нужен SDK, а ${env.ANDROID_HOME} не найден.`)
-  env.JAVA_HOME = (await run('/usr/libexec/java_home', ['-v', '17'])).trim()
+  // Linux is CI, which sets JAVA_HOME itself.
+  if (process.platform === 'darwin')
+    env.JAVA_HOME = (await run('/usr/libexec/java_home', ['-v', '17'])).trim()
   // CocoaPods refuses to run without a UTF-8 locale.
   env.LANG ??= 'en_US.UTF-8'
   env.MAESTRO_DISABLE_UPDATE_CHECK = 'true'

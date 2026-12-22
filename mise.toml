@@ -116,7 +116,7 @@ dir = "frontend/apps/mobile"
 run = "pnpm android"
 
 [tasks."mobile:smoke"]
-description = "Прогнать сценарии Maestro в dev-сборке: [ios|android] [dark] [сценарий...]"
+description = "Прогнать сценарии Maestro в dev-сборке: [ios|android] [light] [dark] [сценарий...]"
 run = "tooling/one-at-a-time.sh node --no-warnings frontend/apps/mobile/tooling/smoke.mjs"
 
 [tasks."mobile:check"]

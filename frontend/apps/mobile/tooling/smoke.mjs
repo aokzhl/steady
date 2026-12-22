@@ -1,43 +1,35 @@
-// mise run mobile:smoke [ios|android] [dark] [flow...]
+// mise run mobile:smoke [ios|android] [light] [dark] [flow...]
 //
 // Runs Maestro flows from this directory in the dev build of the app, on devices without windows.
 // Without a platform both run; without flows, every flow that needs no account. A flow is a name
 // («guest-today») or a path to a YAML file anywhere.
 //
+// Flows run in the light theme unless the command names a theme; a flow tagged `themes`, such as
+// one that takes screenshots, runs in both.
+//
 // Each flow starts with a clean app that is open and connected to Metro. A flow tagged `account`
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
+import { emptyDirectory, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, root, run, say, stopCommands, until } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
 
-const flowDirectory = import.meta.dirname
 const results = join(mobile, 'test-results/smoke')
 const start = { ios: startIos, android: startAndroid }
-
-function readFlow(file) {
-  const header = readFileSync(file, 'utf8').split(/^---$/m)[0]
-  return {
-    file,
-    name: basename(file, '.yaml'),
-    account: /^tags:[^:]*\baccount\b/m.test(header),
-    query: file.replace(/\.yaml$/, '.sql'),
-  }
-}
+const themes = ['light', 'dark']
 
 function parse(args) {
-  const known = readdirSync(flowDirectory)
-    .filter((name) => name.endsWith('.yaml'))
-    .map((name) => readFlow(join(flowDirectory, name)))
+  const known = knownFlows()
   const platforms = Object.keys(start).filter((platform) => args.includes(platform))
   const flows = args
-    .filter((arg) => arg !== 'dark' && !(arg in start))
+    .filter((arg) => !themes.includes(arg) && !(arg in start))
     .map((arg) => {
       const flow = known.find(({ name }) => name === arg)
       if (flow) return flow
@@ -47,15 +39,13 @@ function parse(args) {
     })
   return {
     platforms: platforms.length ? platforms : Object.keys(start),
-    theme: args.includes('dark') ? 'dark' : 'light',
+    themes: themes.filter((theme) => args.includes(theme)),
     flows: flows.length ? flows : known.filter(({ account }) => !account),
   }
 }
 
-async function runFlow({ device, flow, theme, metro, stand }) {
-  const output = join(results, device.platform, flow.name)
-  rmSync(output, { recursive: true, force: true })
-  mkdirSync(output, { recursive: true })
+async function runFlow({ device, flow, theme, output, metro, stand }) {
+  emptyDirectory(output)
   const account = flow.account && (await stand.createAccount())
   await device.reset({ theme, metro: metro.port, ca: account && stand.ca })
   await device.open(metro.url)
@@ -63,12 +53,8 @@ async function runFlow({ device, flow, theme, metro, stand }) {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
   })
-  const env = account ? ['-e', `EMAIL=${account.email}`, '-e', `PASSWORD=${account.password}`] : []
-  await run(
-    'maestro',
-    ['--device', device.id, '--no-ansi', 'test', '--test-output-dir', output, ...env, flow.file],
-    { log: join(output, 'maestro.txt') },
-  )
+  const env = account ? { EMAIL: account.email, PASSWORD: account.password } : {}
+  await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)
 }
 
@@ -89,7 +75,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 async function main() {
-  const { platforms, theme, flows } = parse(process.argv.slice(2))
+  const { platforms, themes: chosen, flows } = parse(process.argv.slice(2))
   const needsStand = flows.some(({ account }) => account)
   if (needsStand && platforms.includes('android')) {
     throw new Error(
@@ -126,18 +112,25 @@ async function main() {
     const device = await start[platform]({ build: builds[platform] })
     stops.push(device.stop)
     await Promise.all([device.boot(), metro.bundle()])
-    for (const flow of flows) {
-      const name = `${platform}: ${flow.name}`
-      say(`${name}…`)
-      try {
-        await runFlow({ device, flow, theme, metro, stand })
-        say(`${name} прошёл`)
-      } catch (error) {
-        if (stopping) return
-        failed.push(name)
-        say(`${name} УПАЛ`)
-        console.error(error.message)
-        console.error(`Снимки и логи: ${join(results, platform, flow.name)}`)
+    // A theme at a time: switching it restarts nothing but takes the device a moment.
+    for (const theme of themes) {
+      for (const flow of flows) {
+        const wanted = chosen.length ? chosen : flow.themes ? themes : ['light']
+        if (!wanted.includes(theme)) continue
+        const variant = theme === 'dark' ? `${flow.name}-dark` : flow.name
+        const name = `${platform}: ${variant}`
+        const output = join(results, platform, variant)
+        say(`${name}…`)
+        try {
+          await runFlow({ device, flow, theme, output, metro, stand })
+          say(`${name} прошёл`)
+        } catch (error) {
+          if (stopping) return
+          failed.push(name)
+          say(`${name} УПАЛ`)
+          console.error(error.message)
+          console.error(`Снимки и логи: ${output}`)
+        }
       }
     }
     await stops.pop()()
