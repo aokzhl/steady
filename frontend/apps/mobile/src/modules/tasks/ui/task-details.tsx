@@ -222,6 +222,8 @@ function OpenDetails({
     const unsaved = edit.unsaved || editor.editing || note.status !== 'saved'
     if (!listed && !unsaved && !kept && !scheduling) onClose()
   })
+  // «Расписание» of a deleted task is gone for good, also once the task is restored.
+  if (deleted && scheduling) setScheduling(false)
   const { leave } = editor
   useEffect(() => {
     // Another device deleted the task: its note can only be read.
@@ -240,7 +242,7 @@ function OpenDetails({
    * meanwhile, is left to the user.
    */
   async function moveToDeleted() {
-    await leave()
+    if (!(await leave())) return
     if ((await edit.save()) !== null) return field.current?.focus()
     if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate()
   }
@@ -301,7 +303,16 @@ function OpenDetails({
    * the user typed while these were being written.
    */
   async function close() {
-    await leave()
+    if (!(await leave()))
+      return askToGiveUp(
+        'Заметка не сохранена',
+        'Не удалось получить заметку из редактора. Повторите попытку.',
+        () => {
+          editor.abandon()
+          note.discard()
+        },
+        null,
+      )
     const problem = await edit.save()
     if (problem === titleTaskDeleted) return askAboutDeleted('Название не сохранено', edit.discard)
     if (problem !== null)

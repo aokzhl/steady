@@ -265,6 +265,27 @@ test.each([
   expect(device.schedules).toEqual([{ day: '2026-12-23', plannedTime: null, basedOn }])
 })
 
+test('«Расписание» of a task another device deletes does not come back with the task', async () => {
+  await openLists([{ title: 'Отчёт', scheduledOn: '2026-12-22' }])
+  await press('Отчёт, Сегодня')
+  // A title that is not kept yet holds the details of the deleted task open.
+  device.failWrites = true
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название задачи'), 'Отчёт за год'))
+  await press('Сегодня')
+  device.failWrites = false
+  const becomes = (deletedAt: string | null) =>
+    act(() => {
+      device.files.set('guest', [{ ...stored()[0]!, deletedAt }])
+      device.spaces.at(-1)!.publish()
+    })
+  await press('Завтра')
+  await becomes('2026-12-22')
+  expect(isOpen('Расписание')).toBe(false)
+  await press('Восстановить')
+  expect(isOpen('Детали задачи')).toBe(true)
+  expect(isOpen('Расписание')).toBe(false)
+})
+
 test('the schedule of the full form is kept in the draft and given to the task', async () => {
   await openLists()
   await showList(/^Входящие/)

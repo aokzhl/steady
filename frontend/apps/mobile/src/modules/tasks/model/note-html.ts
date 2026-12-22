@@ -140,42 +140,179 @@ function parseHtml(html: string, markers: readonly string[]): NoteLine[] {
   return lines
 }
 
-const isBlank = (line: NoteLine | undefined) => line?.kind === 'text' && line.spans.length === 0
+/** The text of a line as the editor gives it, which keeps zero-width spaces to itself. */
+const textOf = ({ spans }: NoteLine) => shown(spans.map(({ text }) => text).join(''))
+const shown = (text: string) => text.replaceAll('\u200b', '')
+
+/** One line the editor was opened with: the note's own source and how the editor gives it back. */
+type OpenedLine = {
+  source: string
+  /** The line as the note has it. */
+  own: NoteLine
+  /** Tells the line the editor gives while the user has not changed it. */
+  key: string
+}
+
+/** What the editor was opened with, to tell what the user changed. */
+export type OpenedNote = {
+  source: string
+  /** The first HTML the editor gave, before the user could change it; null until it is known. */
+  html: string | null
+  lines: OpenedLine[]
+  /** The numbers of items that the editor shows as text, see `shownLines`. */
+  numbers: ReadonlySet<number>
+}
+
+const keyOf = (line: NoteLine) => JSON.stringify(line)
 
 /**
- * The note with the text of the editor, which was opened with `source`. What the user did not
- * change stays as `source` has it, also the empty lines at its end, which the editor does not give
- * back.
+ * The note `source` as opened in the editor. With `html`, the first text the editor gave for it,
+ * a line is known by what the editor made of it, such as a link it does not take.
  */
-export function noteOf(html: string, source: string, markers: readonly string[]): string {
-  /** The numbers `shownLines` made text. */
+export function openedNote(
+  source: string,
+  markers: readonly string[],
+  html: string | null = null,
+): OpenedNote {
   const own = parseNote(source)
   const counted = countedLines(own)
-  const shown = new Set(
-    own.flatMap((line) => (line.kind === 'numbered' && !counted.has(line) ? [line.number] : [])),
-  )
-  const lines: NoteLine[] = []
-  for (const line of parseHtml(html, markers)) {
-    const before = lines.at(-1)
-    const first = line.spans[0]
-    const [marker, digits] =
-      line.kind === 'text' && first && !first.bold && !first.highlight && !first.link
-        ? (/^(\d{1,9})\. /.exec(first.text) ?? [])
-        : []
-    const number = Number(digits)
-    // Such a line is an item again, and so is one the user counted on from it.
-    if (
-      marker &&
-      (shown.has(number) || (before?.kind === 'numbered' && before.number === number - 1))
-    )
-      lines.push({
-        kind: 'numbered',
-        number,
-        spans: [{ text: first!.text.slice(marker.length) }, ...line.spans.slice(1)],
-      })
-    else lines.push(line)
+  const given = parseHtml(html ?? noteHtml(source, markers[0]!), markers)
+  const sources = source.split('\n')
+  return {
+    source,
+    html,
+    lines: own.map((line, index) => ({
+      source: sources[index]!,
+      own: line,
+      // The editor does not give back the last empty lines.
+      key: keyOf(given[index] ?? line),
+    })),
+    numbers: new Set(
+      own.flatMap((line) => (line.kind === 'numbered' && !counted.has(line) ? [line.number] : [])),
+    ),
   }
-  while (isBlank(lines.at(-1))) lines.pop()
-  const note = writeNote(lines, source)
-  return note === source.replace(/[\r\n]+$/, '') ? source : note
+}
+
+/**
+ * `line` as an item of the note, if it is one the editor shows as text: its number is one the note
+ * had, or the user counted on from the item `before`.
+ */
+function asItem(line: NoteLine, before: NoteLine | undefined, numbers: ReadonlySet<number>) {
+  const first = line.spans[0]
+  if (line.kind !== 'text' || !first || first.bold || first.highlight || first.link) return line
+  const [marker, digits] = /^(\d{1,9})\. /.exec(first.text) ?? []
+  const number = Number(digits)
+  if (
+    !marker ||
+    !(numbers.has(number) || (before?.kind === 'numbered' && before.number === number - 1))
+  )
+    return line
+  return {
+    kind: 'numbered' as const,
+    number,
+    spans: [{ ...first, text: first.text.slice(marker.length) }, ...line.spans.slice(1)],
+  }
+}
+
+/** The note with `lines` of the editor: a line the user did not change keeps its source. */
+function noteOfLines(lines: readonly NoteLine[], opened: OpenedNote): string {
+  const unchanged = new Map<string, OpenedLine[]>()
+  for (const line of opened.lines) {
+    const same = unchanged.get(line.key)
+    if (same) same.push(line)
+    else unchanged.set(line.key, [line])
+  }
+  let before: NoteLine | undefined
+  const sources = lines.map((line) => {
+    const same = unchanged.get(keyOf(line))?.shift()
+    before = same ? same.own : asItem(line, before, opened.numbers)
+    return same ? same.source : writeNote([before])
+  })
+  while (sources.at(-1)?.trimEnd() === '') sources.pop()
+  const note = sources.join('\n')
+  return note === opened.source.replace(/[\r\n]+$/, '') ? opened.source : note
+}
+
+/** The note with the text of the editor `html`; the source it was opened with if nothing changed. */
+export function noteOf(html: string, opened: OpenedNote, markers: readonly string[]): string {
+  return html === opened.html ? opened.source : noteOfLines(parseHtml(html, markers), opened)
+}
+
+/** The spans whose text became `text`: what is left of them keeps its format. */
+function retyped(spans: readonly NoteSpan[], text: string): NoteSpan[] {
+  const was = spans.map((span) => span.text).join('')
+  const most = Math.min(was.length, text.length)
+  let start = 0
+  while (start < most && was[start] === text[start]) start += 1
+  let end = 0
+  while (end < most - start && was.at(-1 - end) === text.at(-1 - end)) end += 1
+  const typed = text.slice(start, text.length - end)
+  const next: NoteSpan[] = []
+  let at = 0
+  let inserted = false
+  for (const span of spans) {
+    const from = at
+    at += span.text.length
+    const head = span.text.slice(0, Math.max(0, start - from))
+    const tail = span.text.slice(Math.max(0, was.length - end - from))
+    // The typed text goes on in the format it follows.
+    const here = !inserted && at >= start
+    if (here) inserted = true
+    next.push({ ...span, text: head + (here ? typed : '') + tail })
+  }
+  return inserted ? next : [...next, { text: typed }]
+}
+
+/** The editor may or may not give the last empty lines. */
+function withoutLastEmpty(texts: string[]) {
+  const last = texts.findLastIndex((text) => text !== '')
+  return texts.slice(0, last + 1)
+}
+
+/**
+ * Follows a note that the editor tells only the plain text of: the changed lines take the new text,
+ * their format as far as it can be told, until the HTML of the editor is read.
+ */
+export function followedText(note: string, opened: OpenedNote) {
+  let given = note
+  let lines = shownLines(note)
+  let texts = withoutLastEmpty(lines.map(textOf))
+  let sources = note.split('\n').slice(0, texts.length)
+  lines = lines.slice(0, texts.length)
+  return (text: string): string => {
+    const next = withoutLastEmpty(shown(text).split('\n'))
+    const most = Math.min(texts.length, next.length)
+    let head = 0
+    while (head < most && texts[head] === next[head]) head += 1
+    let tail = 0
+    while (tail < most - head && texts.at(-1 - tail) === next.at(-1 - tail)) tail += 1
+    if (head + tail === next.length && next.length === texts.length) return given
+    const changed: NoteLine[] = []
+    for (let index = head; index < next.length - tail; index += 1) {
+      const was = index < lines.length - tail ? lines[index] : undefined
+      const before = changed.at(-1) ?? lines[head - 1]
+      changed.push(
+        was
+          ? { ...was, spans: retyped(was.spans, next[index]!) }
+          : // A new line goes on with the list it follows.
+            before?.kind === 'numbered'
+            ? { kind: 'numbered', number: before.number + 1, spans: [{ text: next[index]! }] }
+            : { kind: before?.kind ?? 'text', spans: [{ text: next[index]! }] },
+      )
+    }
+    const put = <Item>(items: Item[], middle: Item[]) => [
+      ...items.slice(0, head),
+      ...middle,
+      ...items.slice(items.length - tail),
+    ]
+    let before: NoteLine | undefined = lines[head - 1]
+    sources = put(
+      sources,
+      changed.map((line) => writeNote([(before = asItem(line, before, opened.numbers))])),
+    )
+    lines = put(lines, changed)
+    texts = put(texts, next.slice(head, next.length - tail))
+    given = sources.join('\n')
+    return given
+  }
 }

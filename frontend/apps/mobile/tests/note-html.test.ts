@@ -1,10 +1,17 @@
-import { lineEnd, noteHtml, noteOf } from '@/modules/tasks/model/note-html'
+import {
+  followedText,
+  lineEnd,
+  noteHtml,
+  noteOf,
+  openedNote,
+} from '@/modules/tasks/model/note-html'
 
 // The HTML below is what the native editor of each platform gave for these notes on a device.
 
 const light = '#F2C14E70'
 const dark = '#D8AA6452'
-const note = (html: string, source = '') => noteOf(html, source, [light, dark])
+const markers = [light, dark]
+const note = (html: string, source = '') => noteOf(html, openedNote(source, markers), markers)
 
 test('the note becomes the lines of the editor', () => {
   expect(
@@ -88,4 +95,45 @@ test.each([
 test('the caret goes to the end of the line of the note', () => {
   const source = 'раз **два**\n- [три](https://example.com)\n\n7. семь'
   expect([0, 1, 2, 3].map((index) => lineEnd(source, index))).toEqual([7, 11, 12, 20])
+})
+
+test('what the editor gave first for a note is no change of it', () => {
+  const source = '[a](https://example.com/"b")\nдва\n\n'
+  const first = '<html>\n<p>a</p>\n<p>два</p>\n</html>'
+  const opened = openedNote(source, markers, first)
+  expect(noteOf(first, opened, markers)).toBe(source)
+  expect(noteOf('<html>\n<p>a</p>\n<p>три</p>\n</html>', opened, markers)).toBe(
+    '[a](https://example.com/"b")\nтри',
+  )
+})
+
+test('a note is followed by its text, and the changed line keeps its formats', () => {
+  const source = 'Собрать **две версии** экрана\n- раз\n1. а\n2. б\n\n7. семь\n\n'
+  const follow = () => followedText(source, openedNote(source, markers))
+  const lines = ['Собрать две версии экрана', 'раз', 'а', 'б', '', '7. семь']
+  const typed = (change: (lines: string[]) => void) => {
+    const next = [...lines]
+    change(next)
+    return follow()(next.join('\n'))
+  }
+  expect(typed(() => {})).toBe(source)
+  expect(typed((next) => (next[0] = 'Собрать две новые версии экрана'))).toBe(
+    'Собрать **две новые версии** экрана\n- раз\n1. а\n2. б\n\n7. семь',
+  )
+  expect(typed((next) => (next[0] = 'Собрать экрана'))).toBe(
+    'Собрать экрана\n- раз\n1. а\n2. б\n\n7. семь',
+  )
+  expect(typed((next) => next.splice(2, 0, 'два'))).toBe(
+    'Собрать **две версии** экрана\n- раз\n- два\n1. а\n2. б\n\n7. семь',
+  )
+  expect(typed((next) => (next[5] = '7. восемь **'))).toBe(
+    'Собрать **две версии** экрана\n- раз\n1. а\n2. б\n\n7. восемь **',
+  )
+  expect(typed((next) => next.splice(0, 6))).toBe('')
+  // One change after another.
+  const following = follow()
+  following('Собрать две версии экрана\nраз и')
+  expect(following('Собрать две версии экрана!\nраз и два')).toBe(
+    'Собрать **две версии** экрана!\n- раз и два',
+  )
 })

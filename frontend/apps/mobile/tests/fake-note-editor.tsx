@@ -17,10 +17,16 @@ const lineHtml = (line: string) => (line === '' ? '<br>' : `<p>${escape(line)}</
 export const noteEditor = {
   commands: [] as unknown[][],
   html: '',
+  /** How `getHTML` answers: at once, with a failure, or once `answer` is called. */
+  answers: 'now' as 'now' | 'failure' | 'late',
+  late: [] as (() => void)[],
+  answer: () => act(async () => noteEditor.late.splice(0).forEach((resolve) => resolve())),
   handlers: {} as Handlers,
   give: (_html: string) => {},
   reset() {
     noteEditor.commands = []
+    noteEditor.answers = 'now'
+    noteEditor.late = []
   },
   /** The user edits the note to what the native editor gives as `html`. */
   become: (html: string) => act(async () => noteEditor.give(html)),
@@ -92,7 +98,12 @@ export function EnrichedTextInput({
       const instance: Partial<EnrichedTextInputInstance> = {
         focus: command('focus'),
         blur: () => {},
-        getHTML: async () => noteEditor.html,
+        getHTML() {
+          const { html, answers } = noteEditor
+          if (answers === 'failure') return Promise.reject(new Error('Failed to parse HTML'))
+          if (answers === 'now') return Promise.resolve(html)
+          return new Promise((resolve) => noteEditor.late.push(() => resolve(html)))
+        },
         setValue: (next) => noteEditor.give(next),
         setSelection: command('setSelection'),
         setLink: command('setLink'),

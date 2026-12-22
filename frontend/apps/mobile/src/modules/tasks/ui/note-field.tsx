@@ -98,7 +98,11 @@ export function NoteField({
         >
           Заметка
         </Text>
-        {status && <NoteStatus status={status} onRetry={onRetry} />}
+        {note.unread ? (
+          <NoteStatus status="failed" onRetry={note.retry} />
+        ) : (
+          status && <NoteStatus status={status} onRetry={onRetry} />
+        )}
       </View>
       {readOnly && !opened ? (
         <View testID="note">
@@ -155,11 +159,11 @@ export function NoteField({
                   color: colors.foreground,
                 }}
                 onBlur={note.blurred}
-                onChangeText={note.changed}
+                onChangeText={({ nativeEvent }) => note.onText(nativeEvent.value)}
                 {...(note.follows
                   ? {
                       onChangeHtml: ({ nativeEvent }: { nativeEvent: { value: string } }) =>
-                        note.take(nativeEvent.value),
+                        note.onHtml(nativeEvent.value),
                     }
                   : {})}
                 onChangeSelection={({ nativeEvent }) => note.select(nativeEvent)}

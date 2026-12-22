@@ -34,10 +34,13 @@ const createFailed = 'Не удалось создать задачу. Повт�
 function DraftFields({
   draft,
   disabled,
+  onLeave,
   onChange,
 }: {
   draft: TaskDraft
   disabled: boolean
+  /** The user is done with the fields of the form. */
+  onLeave: () => void
   onChange: (change: Partial<TaskDraft>) => void
 }) {
   const { today } = useTasks()
@@ -48,14 +51,14 @@ function DraftFields({
         label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
         disabled={disabled}
         onPress={() => {
-          Keyboard.dismiss()
+          onLeave()
           setScheduling(true)
         }}
       />
       <PriorityPicker
         priority={draft.priority}
         disabled={disabled}
-        onOpen={Keyboard.dismiss}
+        onOpen={onLeave}
         onChange={(priority) => onChange({ priority })}
       />
       {scheduling && (
@@ -134,8 +137,7 @@ function NewTaskSheet({
 
   /** Closes the sheet once the draft is saved or the input that could not be is given up. */
   async function close() {
-    await editor.leave()
-    if (draft === null || (await form.save())) return onClose()
+    if (draft === null || ((await editor.leave()) && (await form.save()))) return onClose()
     SystemDialog.alert(
       'Черновик не сохранён',
       'Не удалось записать последние изменения. Если закрыть форму без сохранения, они пропадут.',
@@ -174,6 +176,8 @@ function NewTaskSheet({
           style: 'destructive',
           onPress() {
             setProblem(null)
+            // An open note would come back with the next letter.
+            editor.abandon()
             form.discard()
           },
         },
@@ -226,7 +230,18 @@ function NewTaskSheet({
         onSubmitEditing={draft ? undefined : create}
         testID="new-task-title"
       />
-      {draft && <DraftFields draft={draft} disabled={creating} onChange={form.change} />}
+      {draft && (
+        <DraftFields
+          draft={draft}
+          disabled={creating}
+          onLeave={() => {
+            // The editor of the note does not hear `Keyboard.dismiss`.
+            void editor.leave()
+            Keyboard.dismiss()
+          }}
+          onChange={form.change}
+        />
+      )}
       {draft && (
         <NoteField
           editor={editor}

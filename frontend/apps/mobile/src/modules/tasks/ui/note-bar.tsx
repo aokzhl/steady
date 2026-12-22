@@ -57,7 +57,7 @@ function LinkBar({ editor: note, link }: { editor: NoteEditor; link: LinkInput }
     const instance = note.editor.current
     note.endLink()
     if (instance) change(instance)
-    note.changed()
+    note.onFormat()
   }
   function apply() {
     const address = noteLink(url)
@@ -121,7 +121,7 @@ export function NoteBar({ editor: note }: { editor: NoteEditor }) {
   /** Runs a command of the editor, which keeps the focus and the selection. */
   const run = (command: (instance: EnrichedTextInputInstance) => void) => () => {
     if (note.editor.current) command(note.editor.current)
-    note.changed()
+    note.onFormat()
   }
   return (
     <View

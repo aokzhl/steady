@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Keyboard, Platform } from 'react-native'
 import type { EnrichedTextInputInstance } from 'react-native-enriched-html'
 import { noteMarkers, useColors } from '@/shared/ui/theme'
-import { lineEnd, noteHtml, noteOf } from './note-html'
+import { followedText, lineEnd, noteHtml, noteOf, openedNote, type OpenedNote } from './note-html'
 import type { EditedNote } from './task-note'
 
-/** A longer note is read from the editor in the pauses: for each letter it would take too long. */
+/**
+ * A longer note tells only its plain text with every letter: its HTML would take the editor too
+ * long, so it is read in the pauses and gives the formats.
+ */
 const longNote = 10_000
 const readAfter = 400
-/** The editor always answers; closing the sheet must not depend on it. */
+/** The formats wait no longer than this, also for a user who types on. */
+const readWithin = 2000
+/** Closing the note waits no longer for the editor. */
 const answerWithin = 1500
 
 /** How long the keyboard is away while the user changes it for another one. */
@@ -19,10 +24,167 @@ const noFormat = { bold: false, highlight: false, link: false, bullets: false, n
 /** A link being set: the text of the editor from `start` to `end`, and its address so far. */
 export type LinkInput = { start: number; end: number; text: string; url: string }
 
+/** `answer`, or null if it fails or comes too late. */
+async function inTime<Answer>(answer: Promise<Answer>) {
+  let late: ReturnType<typeof setTimeout> | undefined
+  const result = await Promise.race([
+    answer.catch(() => null),
+    new Promise<null>((done) => {
+      late = setTimeout(() => done(null), answerWithin)
+    }),
+  ])
+  clearTimeout(late)
+  return result
+}
+
+type ReaderListener = {
+  /** A change of the user, at once; the formats of a long note may follow later. */
+  onNote: (note: string) => void
+  /** The formats have been read. */
+  onRead: () => void
+}
+
+/** What the open editor gives as the text of the note, from `attach` to `close`. */
+function createReader() {
+  let instance: EnrichedTextInputInstance | null = null
+  let listener: ReaderListener | null = null
+  let opened: OpenedNote = openedNote('', noteMarkers)
+  let given = ''
+  /** Whether the first text of the editor is known: what comes before it is no change. */
+  let known = false
+  let early: string | null = null
+  /** Follows the plain text of a long note; null for a note that gives its HTML by itself. */
+  let follow: ((text: string) => string) | null = null
+  let text: string | null = null
+  /** Counts the changes the HTML may not have yet. */
+  let changes = 0
+  let pendingSince: number | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  /** Another note in the editor leaves the answers about the previous one without use. */
+  let session = 0
+
+  function give(note: string) {
+    if (note === given) return
+    given = note
+    listener?.onNote(note)
+  }
+  function takeHtml(html: string) {
+    const note = noteOf(html, opened, noteMarkers)
+    follow = note.length > longNote ? followedText(note, opened) : null
+    return note
+  }
+  function settleFirst(html: string | null) {
+    if (known) return
+    known = true
+    if (html !== null) opened = openedNote(opened.source, noteMarkers, html)
+    else if (early !== null) give(takeHtml(early))
+  }
+  /** Reads the formats after a pause, or once they have waited long enough. */
+  function request() {
+    changes += 1
+    pendingSince ??= Date.now()
+    schedule(Math.min(readAfter, Math.max(0, pendingSince + readWithin - Date.now())))
+  }
+  function schedule(after: number) {
+    clearTimeout(timer)
+    timer = setTimeout(() => void read(), after)
+  }
+
+  /** Reads the editor now; false if it did not answer in time. Its answer counts also later. */
+  async function read() {
+    clearTimeout(timer)
+    if (!instance) return pendingSince === null
+    const [asked, at] = [session, changes]
+    const taken = instance.getHTML().then(
+      (html) => {
+        if (asked !== session) return true
+        settleFirst(null)
+        listener?.onRead()
+        const note = takeHtml(html)
+        if (at === changes) {
+          pendingSince = null
+          give(note)
+          return true
+        }
+        // The user typed on: the newer text with the formats read now.
+        give(follow && text !== null ? follow(text) : note)
+        return true
+      },
+      () => false,
+    )
+    const answered = await inTime(taken)
+    // The next reading tries again.
+    if (!answered && asked === session && pendingSince !== null) schedule(readWithin)
+    return answered === true
+  }
+
+  function open(source: string) {
+    session += 1
+    clearTimeout(timer)
+    opened = openedNote(source, noteMarkers)
+    given = source
+    known = false
+    early = null
+    text = null
+    pendingSince = null
+    follow = source.length > longNote ? followedText(source, opened) : null
+  }
+  /** Learns what the editor made of the note: it answers before anything the user does later. */
+  function learnFirst() {
+    const asked = session
+    if (!instance) return
+    void inTime(instance.getHTML()).then((html) => {
+      if (asked === session) settleFirst(html)
+    })
+  }
+
+  return {
+    open,
+    attach(editor: EnrichedTextInputInstance | null, listening: ReaderListener) {
+      instance = editor
+      listener = listening
+      learnFirst()
+    },
+    /** Puts another note in the place of the opened one. */
+    replace(source: string, html: string) {
+      open(source)
+      instance?.setValue(html)
+      learnFirst()
+    },
+    onHtml(html: string) {
+      // The editor may still tell something while it goes away.
+      if (!instance) return
+      if (known) give(takeHtml(html))
+      else early = html
+    },
+    onText(next: string) {
+      if (!instance || !follow || next === text) return
+      text = next
+      const note = follow(next)
+      if (note === given) return
+      give(note)
+      request()
+    },
+    /** A format changed, which a long note does not tell. */
+    onFormat() {
+      if (instance && follow) request()
+    },
+    read,
+    /** Whether the user changed something that only the HTML tells. */
+    isPending: () => pendingSince !== null,
+    close() {
+      session += 1
+      clearTimeout(timer)
+      pendingSince = null
+      instance = null
+    },
+  }
+}
+
 /**
  * Editing `edited` in `NoteField` with the formats of `NoteBar`. It begins with a tap on the note
  * and ends with «Готово», with the keyboard or with another field; `leave` ends it from outside
- * and waits until the last change is saved.
+ * and waits until the last change is taken.
  */
 export function useNoteEditor(edited: EditedNote) {
   const colors = useColors()
@@ -32,13 +194,12 @@ export function useNoteEditor(edited: EditedNote) {
   useEffect(() => {
     latest.current = edited
   })
-  /** The note the editor was opened with and the last one it gave. */
-  const source = useRef('')
-  const given = useRef('')
+  /** The editor did not give the formats when the note was to be closed. */
+  const [unread, setUnread] = useState(false)
+  const [reader] = useState(createReader)
   const selection = useRef({ start: 0, end: 0, text: '' })
   const linkAtCaret = useRef<LinkInput | null>(null)
-  const reading = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const leaving = useRef<Promise<void> | null>(null)
+  const leaving = useRef<Promise<boolean> | null>(null)
   /** Where the caret goes first; null leaves it at the end. */
   const caret = useRef<number | null>(null)
   /** The address field gives the focus back, during which the editor may lose it once more. */
@@ -50,45 +211,31 @@ export function useNoteEditor(edited: EditedNote) {
   const linking = link !== null
   const editing = opened !== null
 
-  function take(html: string) {
-    const note = noteOf(html, source.current, noteMarkers)
-    if (note === given.current) return
-    given.current = note
-    latest.current.change(note)
-  }
-
-  /** Reads the editor now. */
+  /** Reads the editor; false if the formats of the last change are still not known. */
   async function read() {
-    clearTimeout(reading.current)
-    const answer = editor.current?.getHTML()
-    if (!answer) return
-    let late: ReturnType<typeof setTimeout> | undefined
-    const html = await Promise.race([
-      answer.catch(() => null),
-      new Promise<null>((done) => {
-        late = setTimeout(() => done(null), answerWithin)
-      }),
-    ])
-    clearTimeout(late)
-    if (html !== null) take(html)
+    return (await reader.read()) || !reader.isPending()
   }
 
-  /** Something changed in a long note, which does not give its text by itself. */
-  function changed() {
-    if (given.current.length <= longNote) return
-    clearTimeout(reading.current)
-    reading.current = setTimeout(() => void read(), readAfter)
+  /** Ends the editing without what the editor may still have. */
+  function abandon() {
+    reader.close()
+    editor.current?.blur()
+    setOpened(null)
+    setLink(null)
+    setUnread(false)
   }
 
+  /** Ends the editing; false if the editor does not give its text, which keeps it open. */
   function leave() {
-    if (!editing) return Promise.resolve()
+    if (!editing) return Promise.resolve(true)
     leaving.current ??= (async () => {
-      await read()
-      editor.current?.blur()
-      setOpened(null)
-      setLink(null)
+      const done = await read()
+      if (done) {
+        abandon()
+        void latest.current.save()
+      } else setUnread(true)
       leaving.current = null
-      void latest.current.save()
+      return done
     })()
     return leaving.current
   }
@@ -100,6 +247,10 @@ export function useNoteEditor(edited: EditedNote) {
   })
   useEffect(() => {
     if (!editing) return
+    reader.attach(editor.current, {
+      onNote: (note) => latest.current.change(note),
+      onRead: () => setUnread(false),
+    })
     const android = Platform.OS === 'android'
     const first = caret.current
     if (first !== null) editor.current?.setSelection(first, first)
@@ -111,7 +262,10 @@ export function useNoteEditor(edited: EditedNote) {
       if (android && !Keyboard.isVisible()) editor.current?.focus()
     }, 300)
     /** What is typed so far, while the note stays open. */
-    const save = () => void actions.current.read().then(() => latest.current.save())
+    const save = () => {
+      void latest.current.save()
+      void actions.current.read().then(() => latest.current.save())
+    }
     let away: ReturnType<typeof setTimeout> | undefined
     let revealed = !android
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
@@ -143,18 +297,28 @@ export function useNoteEditor(edited: EditedNote) {
       app.remove()
       clearTimeout(asking)
       clearTimeout(away)
-      clearTimeout(reading.current)
+      reader.close()
     }
-  }, [editing])
+  }, [editing, reader])
   const { onReplaced } = edited
   useEffect(() => {
     if (!editing) return
-    return onReplaced?.((note) => {
-      source.current = note
-      given.current = note
-      editor.current?.setValue(noteHtml(note, marker))
-    })
-  }, [editing, onReplaced, marker])
+    return onReplaced?.((note) => reader.replace(note, noteHtml(note, marker)))
+  }, [editing, onReplaced, marker, reader])
+
+  /** Opens the editor with the caret after the line `index`, or after the last one. */
+  const begin = useCallback(
+    (index?: number) => {
+      const { note } = latest.current
+      reader.open(note)
+      linkAtCaret.current = null
+      setFormat(noFormat)
+      setKeyboardHidden(false)
+      caret.current = index === undefined ? null : lineEnd(note, index)
+      setOpened({ html: noteHtml(note, marker) })
+    },
+    [marker, reader],
+  )
 
   return {
     editor,
@@ -165,21 +329,16 @@ export function useNoteEditor(edited: EditedNote) {
     format,
     link,
     marker,
-    /** Opens the editor with the caret after the line `index`, or after the last one. */
-    begin(index?: number) {
-      const { note } = latest.current
-      source.current = note
-      given.current = note
-      linkAtCaret.current = null
-      setFormat(noFormat)
-      setKeyboardHidden(false)
-      caret.current = index === undefined ? null : lineEnd(note, index)
-      setOpened({ html: noteHtml(note, marker) })
-    },
+    begin,
     leave,
-    take,
-    changed,
-    /** Whether the editor gives its text with every change. */
+    abandon,
+    /** The note could not be closed: the editor does not give its text. */
+    unread,
+    retry: () => void read(),
+    onHtml: reader.onHtml,
+    onText: reader.onText,
+    onFormat: reader.onFormat,
+    /** Whether the editor gives its HTML with every change. */
     follows: edited.note.length <= longNote,
     setFormat,
     select: ({ start, end, text }: { start: number; end: number; text: string }) => {

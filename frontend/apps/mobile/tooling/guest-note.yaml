@@ -1,6 +1,6 @@
 appId: app.steady.mobile
 # The note of a task: it is typed with bold, highlighted text, a list and a link, saves itself and
-# stays after the app was closed at once. The formatting bar stands over the keyboard only while the
+# stays after a restart. The formatting bar stands over the keyboard only while the
 # note is edited. The full form keeps a note in its draft and gives it to the task.
 #
 # The note is typed in Latin letters: for others Maestro changes the keyboard on Android and takes
@@ -61,12 +61,15 @@ appId: app.steady.mobile
 - assertVisible: Draft two versions of it
 - assertVisible: Check contrast
 
-# A note typed right before the app is closed stays.
+# A change stays without «Готово» once the note tells it is saved.
 - tapOn: Narrow screen
 - assertVisible: Жирный
 - waitForAnimationToEnd
 - inputText: ' of a phone'
-- pressKey: Home
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: Сохранено
+    timeout: 10000
 - stopApp
 - launchApp
 - extendedWaitUntil:

@@ -76,6 +76,7 @@ appId: app.steady.mobile
 - waitForAnimationToEnd
 - tapOn:
     id: schedule-time
+- waitForAnimationToEnd
 - tapOn: Убрать время
 - assertVisible: Время, не задано
 - tapOn:

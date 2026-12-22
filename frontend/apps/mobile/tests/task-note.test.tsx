@@ -407,17 +407,121 @@ test('deleting keeps the typed note first and waits for one that cannot be kept'
   })
 })
 
-test('a long note is read in the pauses and on leaving', async () => {
-  const long = Array.from({ length: 1200 }, (_, index) => `Строка ${index}`).join('\n')
-  await openTask(long)
-  await tap('Строка 7')
-  await typeNote(long + '\nконец')
-  await pause()
-  await pause()
-  expect(stored()[0]!.note).toBe(long + '\nконец')
-  await typeNote(long)
+const long = Array.from({ length: 1200 }, (_, index) => `Строка ${index}`).join('\n')
+/** The HTML of `long` with `line` after it. */
+const longHtml = (line: string) =>
+  `<html>${long
+    .split('\n')
+    .map((text) => `<p>${text}</p>`)
+    .join('')}${line}</html>`
+
+describe('a long note, whose HTML the editor gives only when asked', () => {
+  test('is kept at once as text, and with its formats after a pause', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    await noteEditor.become(longHtml('<p><b>конец</b></p>'))
+    expect(screen.getByText('Сохраняется…')).toBeVisible()
+    await pause()
+    await pause()
+    expect(stored()[0]!.note).toBe(long + '\n**конец**')
+    await noteEditor.become(longHtml('<p><b>конец</b> или нет</p>'))
+    await press('Готово')
+    expect(isEditing()).toBe(false)
+    expect(stored()[0]!.note).toBe(long + '\n**конец** или нет')
+  })
+
+  test('is not lost when its details go away at once', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    await typeNote(long + '\nконец')
+    await restartApp()
+    expect(stored()[0]!.note).toBe(long + '\nконец')
+  })
+
+  test('is not replaced by another device while the user types without a pause', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    let typed = long + '\n'
+    for (let letter = 0; letter < 15; letter += 1) {
+      typed += 'а'
+      await typeNote(typed)
+      await act(async () => void (await jest.advanceTimersByTimeAsync(200)))
+    }
+    await arrives('С Mac', 2)
+    expect(noteInput()).toHaveDisplayValue(typed)
+    await press('Готово')
+    expect(device.notes).toEqual([{ note: typed, basedOn: 1 }])
+  })
+
+  test('takes the answer of a slow editor late and stays open until then', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    noteEditor.answers = 'late'
+    await noteEditor.become(longHtml('<p><b>конец</b></p>'))
+    await press('Готово')
+    await act(async () => void (await jest.advanceTimersByTimeAsync(1600)))
+    expect(noteInput()).toBeVisible()
+    expect(screen.getByRole('alert', { name: 'Не сохранено · Повторить' })).toBeVisible()
+    await noteEditor.answer()
+    await noteEditor.answer()
+    expect(screen.queryByRole('alert')).toBeNull()
+    noteEditor.answers = 'now'
+    await press('Готово')
+    expect(isEditing()).toBe(false)
+    expect(stored()[0]!.note).toBe(long + '\n**конец**')
+  })
+
+  test('is not closed while the editor fails to give it', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    noteEditor.answers = 'failure'
+    await noteEditor.become(longHtml('<p><b>конец</b></p>'))
+    await press('Назад')
+    expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+      'Заметка не сохранена',
+      'Не удалось получить заметку из редактора. Повторите попытку.',
+    ])
+    expect(detailsAreOpen()).toBe(true)
+    expect(noteInput()).toBeVisible()
+    // The text itself is kept already.
+    await pause()
+    expect(stored()[0]!.note).toBe(long + '\nконец')
+    noteEditor.answers = 'now'
+    await press('Заметка не сохранена. Повторить')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await press('Назад')
+    expect(detailsAreOpen()).toBe(false)
+    expect(stored()[0]!.note).toBe(long + '\n**конец**')
+  })
+
+  test('can be given up when the editor does not give it', async () => {
+    await openTask(long)
+    await tap('Строка 7')
+    noteEditor.answers = 'failure'
+    await typeNote(long + '\nконец')
+    await press('Назад')
+    await answer('Отменить правку')
+    expect(detailsAreOpen()).toBe(false)
+    await pause()
+    expect(stored()[0]!.note).toBe(long)
+  })
+})
+
+test('opening a note that the editor gives back differently changes nothing', async () => {
+  const source = 'Раз\u200b [a](https://example.com/"b")\r\n1. два\n2\\. три\r\n'
+  await openTask(source)
+  await tap(/^Раз/)
+  // What the editor made of it, first by itself and then for «Готово».
   await press('Готово')
-  expect(stored()[0]!.note).toBe(long)
+  await pause()
+  expect(device.notes).toEqual([])
+  // A change of one line leaves the others as they were.
+  await tap('два')
+  await noteEditor.become(noteEditor.html.replace('два', 'двадцать'))
+  await press('Готово')
+  expect(stored()[0]!.note).toBe(
+    'Раз\u200b [a](https://example.com/"b")\r\n1. двадцать\n2\\. три\r',
+  )
 })
 
 test('the note of the full form is kept in the draft and given to the task', async () => {
@@ -454,4 +558,34 @@ test('a task is not created with a note that is too long', async () => {
   expect(screen.getByRole('alert', { name: /^Сократите заметку/ })).toBeVisible()
   expect(stored()).toEqual([])
   expect(device.drafts.get('guest')!.note).toHaveLength(50_001)
+})
+
+test('the chips of the full form end the editing of its note', async () => {
+  await openLists()
+  await press('Новая задача')
+  await press('Подробнее')
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  await press('Сегодня')
+  await press('Отмена')
+  expect(screen.queryByLabelText('Заметка')).toBeNull()
+  expect(screen.getByText('Собрать цифры')).toBeVisible()
+  await tap('Собрать цифры')
+  await press('Приоритет: Без приоритета')
+  expect(screen.queryByLabelText('Заметка')).toBeNull()
+})
+
+test('«Удалить черновик» closes a note that is still open after the keyboard went away', async () => {
+  await openLists()
+  await press('Новая задача')
+  await press('Подробнее')
+  await tap('Добавить заметку')
+  await typeNote('Собрать цифры')
+  await act(async () => keyboardListeners.get('keyboardDidHide')!())
+  await press('Удалить черновик')
+  await answer('Удалить')
+  expect(screen.queryByText('Собрать цифры')).toBeNull()
+  expect(screen.queryByLabelText('Заметка')).toBeNull()
+  expect(screen.getByText('Добавить заметку')).toBeVisible()
+  expect(device.drafts.get('guest')).toBeUndefined()
 })

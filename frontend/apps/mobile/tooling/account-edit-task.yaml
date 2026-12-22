@@ -39,6 +39,7 @@ tags:
 - tapOn: Завтра
 - tapOn:
     id: schedule-time
+- waitForAnimationToEnd
 - tapOn: '18:00'
 - tapOn:
     id: save-schedule

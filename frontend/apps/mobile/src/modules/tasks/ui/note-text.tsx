@@ -1,5 +1,6 @@
 import type { NoteLine, NoteSpan } from '@steady/task-sync'
 import { parseNote } from '@steady/task-sync/task-note'
+import { memo } from 'react'
 import {
   Alert as SystemDialog,
   Linking,
@@ -60,9 +61,10 @@ function Spans({ spans, marker }: { spans: readonly NoteSpan[]; marker: string }
 
 /**
  * The note while it is not edited: links open in the browser of the phone, and a tap on a line
- * gives it with `onEdit`; without it the note can only be read.
+ * gives it with `onEdit`; without it the note can only be read. A long note takes a while to draw, so
+ * it is drawn anew only when it changes: `onEdit` has to stay the same.
  */
-export function NoteText({
+export const NoteText = memo(function NoteText({
   note,
   marker,
   onEdit,
@@ -126,4 +128,4 @@ export function NoteText({
       </Text>
     </View>
   ))
-}
+})
