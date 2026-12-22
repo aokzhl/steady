@@ -18,7 +18,7 @@ NOTES = SyncedTable(
     "registry_test_notes",
     columns=(
         Column("task_id", UUID),
-        Column("body", Annotated[str, Field(max_length=100)], ""),
+        Column("body", Annotated[str, Field(max_length=100)], default=""),
     ),
     groups=(Group("body", "body_revision", ("body",)),),
     references={"task_id": "tasks"},

@@ -5,7 +5,7 @@ the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md)
 """
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime
 from types import EllipsisType
 from typing import Annotated, Any
@@ -23,6 +23,7 @@ class Column:
     name: str
     type: Any
     """The type of its value; Pydantic validates it and OpenAPI describes it."""
+    _: KW_ONLY
     default: Any | EllipsisType = ...
     """The value of a `put` without the column; `...` makes the column required."""
     server: Callable[[Row, datetime], Any] | None = None
@@ -39,6 +40,7 @@ class Group:
     revision: str
     """The column with the version of the row in which the group last changed."""
     columns: tuple[str, ...]
+    _: KW_ONLY
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of the group make sense together; otherwise `invalid`."""
 
@@ -76,7 +78,12 @@ TASK_TABLES = (
         "tasks",
         columns=(
             Column("title", Title),
-            Column("created_at", AwareDatetime, None, lambda _row, now: now),
+            Column(
+                "created_at",
+                AwareDatetime,
+                default=None,
+                server=lambda _row, now: now,
+            ),
         ),
         groups=(Group("title", "title_revision", ("title",)),),
     ),
@@ -85,15 +92,15 @@ TASK_TABLES = (
         columns=(
             Column("task_id", UUID),
             # «Без даты» and «без времени».
-            Column("scheduled_on", date | None, None),
-            Column("planned_time", MinuteOfDay | None, None),
-            Column("completed", bool, False),
+            Column("scheduled_on", date | None, default=None),
+            Column("planned_time", MinuteOfDay | None, default=None),
+            Column("completed", bool, default=False),
             # A completion from a client that does not know the moment is made at acceptance.
             Column(
                 "completed_at",
                 AwareDatetime | None,
-                None,
-                lambda row, now: now if row["completed"] else None,
+                default=None,
+                server=lambda row, now: now if row["completed"] else None,
             ),
         ),
         groups=(
@@ -102,7 +109,7 @@ TASK_TABLES = (
                 "schedule",
                 "schedule_revision",
                 ("scheduled_on", "planned_time"),
-                lambda row: (
+                valid=lambda row: (
                     row["planned_time"] is None or row["scheduled_on"] is not None
                 ),
             ),
@@ -110,7 +117,7 @@ TASK_TABLES = (
                 "completed",
                 "completed_revision",
                 ("completed", "completed_at"),
-                lambda row: row["completed"] == (row["completed_at"] is not None),
+                valid=lambda row: row["completed"] == (row["completed_at"] is not None),
             ),
         ),
         references={"task_id": "tasks"},
