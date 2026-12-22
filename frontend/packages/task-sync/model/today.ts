@@ -15,15 +15,17 @@ const longestWait = 60_000
 export function followToday(
   onChange: (today: string) => void,
   /** The day the caller shows already; a different current one is reported at once. */
-  shown: string = localDay(new Date()),
+  shown?: string,
+  /** Reads the current day where `Date` does not see a new time zone, as in Hermes. */
+  currentDay: () => string = () => localDay(new Date()),
 ) {
-  let today = shown
+  let today = shown ?? currentDay()
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function check() {
     clearTimeout(timer)
     const now = new Date()
-    const day = localDay(now)
+    const day = currentDay()
     if (day !== today) {
       today = day
       onChange(day)

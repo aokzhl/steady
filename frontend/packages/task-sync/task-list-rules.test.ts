@@ -60,6 +60,26 @@ test('a day shown before the clock started is reported at once when it is over',
   clock.stop()
 })
 
+test('a client that reads the day itself, as where Date hides a new time zone, is followed', () => {
+  vi.setSystemTime(new Date(2026, 11, 22, 12, 0))
+  const days: string[] = []
+  let day = '2026-12-22'
+  const clock = followToday(
+    (today) => days.push(today),
+    undefined,
+    () => day,
+  )
+  expect(clock.today()).toBe('2026-12-22')
+  // The phone is far to the east now: it is Wednesday there already.
+  day = '2026-12-23'
+  vi.advanceTimersByTime(60_000)
+  expect(days).toEqual(['2026-12-23'])
+  day = '2026-12-24'
+  clock.check()
+  expect(days).toEqual(['2026-12-23', '2026-12-24'])
+  clock.stop()
+})
+
 test('Today and «Все задачи» show their groups with their open tasks, other lists are flat', () => {
   const item = (title: string, overdue: boolean, completed = false): TaskListItem => ({
     id: title,

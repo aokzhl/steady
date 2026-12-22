@@ -17,17 +17,15 @@ const currentDay = () => new Date().toLocaleDateString('sv-SE')
 export function useToday() {
   const [today, setToday] = useState(currentDay)
   useEffect(() => {
-    const look = () => setToday(currentDay())
-    const clock = followToday(look)
-    const zone = setInterval(look, 60_000)
+    // The day may have changed since it was shown: the clock reports it at once.
+    const clock = followToday(setToday, today, currentDay)
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') look()
+      if (state === 'active') clock.check()
     })
     return () => {
       appState.remove()
-      clearInterval(zone)
       clock.stop()
     }
-  }, [])
+  }, [today])
   return today
 }
