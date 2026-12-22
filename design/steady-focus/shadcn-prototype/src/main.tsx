@@ -17,7 +17,7 @@ import { addDays as shiftDays, startOfWeek } from "date-fns";
 import { completionPatch, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
 import { sameLabel, type CatalogActions } from "./catalog";
-import { ChildDetails, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
+import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
 import { DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
 import { emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
 import "./index.css";
@@ -416,7 +416,7 @@ function App() {
   };
   const activeChild = activeTask && selected?.child ? activeTask.subtasks.find(child => child.id === selected.child) : undefined;
   const details = activeTask && activeRef && (activeChild ? (
-    <ChildDetails key={activeChild.id} task={activeTask} child={activeChild} createLabel={catalog.createLabel}
+    <ChildDetails key={activeChild.id} task={activeTask} child={activeChild} createLabel={catalog.createLabel} generalPlan={focus.plan}
       update={patch => updateChild(activeTask, activeChild.id, patch)}
       openParent={() => setSelected({ id: activeTask.id, date: selected?.date ?? "" })}
       start={tool => startTool(activeRef, tool)} configure={() => configurePomodoro(activeRef)} />
@@ -434,6 +434,7 @@ function App() {
       configure={() => configurePomodoro(activeRef)}
       records={focus.records.filter(record => record.owner?.id === activeTask.id)}
       createLabel={catalog.createLabel}
+      generalPlan={focus.plan}
       openChild={child => openTask({ id: activeTask.id, date: selected?.date ?? "", child })}
       toggleSkip={() => setSkipped(activeRef, !activeTask.skipped?.includes(activeRef.date))}
       onWeekDay={day => setWeekDay(activeTask, activeRef.date, day)}
@@ -444,11 +445,21 @@ function App() {
       save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
   ) : (
     <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)}
-      discard={() => setDraft(contextualTask(""))} createLabel={catalog.createLabel} />
+      discard={() => setDraft(contextualTask(""))} createLabel={catalog.createLabel} generalPlan={focus.plan} />
   ));
 
   return (
     <TooltipProvider delayDuration={350}>
+      <FocusBusy.Provider value={focus.session && !isPhonePreview ? {
+        title: focus.session.title,
+        goTo: () => {
+          const owner = focus.session?.owner;
+          if (!owner) return selectModule("focus");
+          selectModule("tasks");
+          if (!scopedTasks(tasks, scope).some(item => item.task.id === owner.id)) setScope("all");
+          openTask(owner);
+        },
+      } : null}>
       <div className="preview-scene">
         <div className={cn("app-shell", docked && "has-inspector", sidebarHidden && "sidebar-hidden", focus.session && "has-session")}>
           {isPhonePreview ? <PhoneHeader
@@ -562,6 +573,7 @@ function App() {
       {isPhonePreview && <PhoneFocusScreen focus={focus} open={taskFocusOpen && taskPomodoroActive} onOpenChange={setTaskFocusOpen}>
         <FocusPanel {...focusPanel} fullScreen />
       </PhoneFocusScreen>}
+      </FocusBusy.Provider>
     </TooltipProvider>
   );
 }

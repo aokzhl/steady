@@ -395,6 +395,35 @@
 .month-day.is-drop-target, .calendar-group.is-drop-target { box-shadow: inset 0 0 0 2px var(--ring); background: color-mix(in srgb, var(--accent) 60%, var(--workspace)); }
 .month-task.just-moved, .calendar-side-task.just-moved { box-shadow: 0 0 0 1.5px var(--ring); background: var(--accent); }
 
+/* Time tools (#171–#177). */
+.busy-note { padding: 6px 8px 7px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.busy-note strong { color: var(--foreground); font-weight: 600; }
+.save-error { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 9px; background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); font-size: 12px; font-weight: 550; text-align: left; }
+.save-error > svg { width: 15px; height: 15px; flex: none; }
+.save-error [data-slot="button"] { margin-left: 4px; }
+.save-error.is-compact { flex: none; padding-block: 3px; }
+.cycle-reset { color: var(--muted-foreground); margin-top: -8px; }
+.cycle-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted-foreground); font-size: 12px; }
+.cycle-line .cycle-reset { margin: 0; }
+.focus-day { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 14px; max-width: 760px; margin: 16px auto 0; }
+.focus-day-card { padding: 16px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.focus-day-card h2 { margin-bottom: 8px; font-size: 13px; font-weight: 640; }
+.focus-day-card > strong { display: block; margin-bottom: 8px; font-size: 28px; font-weight: 660; letter-spacing: -.04em; }
+.focus-day-card ul, .focus-day-card ol { display: grid; gap: 7px; font-size: 12px; }
+.focus-day-card ul li { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.focus-day-card ul li svg { width: 13px; height: 13px; }
+.focus-day-card ul li span { margin-left: auto; color: var(--foreground); font-weight: 560; }
+.focus-day-card ol li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+.focus-day-card ol li small { grid-column: 1; color: var(--muted-foreground); font-size: 11px; }
+.focus-day-card ol li strong { grid-column: 2; grid-row: 1 / 3; align-self: center; font-weight: 600; }
+.tools-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.tools-row > span { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.tools-row > span svg { width: 14px; height: 14px; }
+.tools-section .filter-segment [data-slot="button"] { color: var(--muted-foreground); }
+.tools-section .filter-segment [data-slot="button"][data-variant="secondary"] { color: var(--foreground); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
+.tools-plan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-top: 8px; color: var(--muted-foreground); font-size: 12px; }
+.tools-plan [data-slot="button"] { color: var(--primary); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

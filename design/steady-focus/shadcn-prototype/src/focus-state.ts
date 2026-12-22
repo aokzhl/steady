@@ -71,8 +71,12 @@ function displaySeconds(session: Session, time: number) {
   return current.tool === "pomodoro" ? Math.ceil(current.left / 1000) : Math.floor(current.worked / 1000);
 }
 
+// `focus-save-fails` in the preview storage makes the next write fail, so that the save error of #175
+// can be shown; «Повторить» clears it.
 function checkpoint(session: Session | null, time: number) {
+  if (readPreviewStorage("focus-save-fails", false)) return false;
   writePreviewStorage("active-focus", session ? { ...settle(session, time), since: null } : null);
+  return true;
 }
 
 export function useFocus() {
@@ -80,6 +84,7 @@ export function useFocus() {
   const [cycles, setCycles] = useStoredState("focus-cycle", 0);
   const [records, setRecords] = useStoredState("focus-records", initialRecords);
   const [session, setSession] = useState(() => readPreviewStorage<Session | null>("active-focus", null));
+  const [saveError, setSaveError] = useState(false);
   const [now, setNow] = useState(Date.now);
   const ref = useRef(session);
   const lastSecond = useRef(-1);
@@ -140,7 +145,14 @@ export function useFocus() {
       if (nextSecond !== lastSecond.current) {
         lastSecond.current = nextSecond;
         setNow(time);
-        checkpoint(current, time);
+        if (!checkpoint(current, time)) {
+          // #175: a failed write freezes the session on pause at that moment, marked unsaved.
+          const frozen = { ...settle(current, time), since: null };
+          ref.current = frozen;
+          setSession(frozen);
+          setSaveError(true);
+          return;
+        }
       }
       if (current.tool === "stopwatch" || time - current.since < current.left) return;
       const boundary = current.since + current.left;
@@ -197,8 +209,14 @@ export function useFocus() {
     else if (next.left > 0) rest(next, false, time, next.left);
   }
 
+  function retrySave() {
+    writePreviewStorage("focus-save-fails", false);
+    setSaveError(!checkpoint(ref.current, Date.now()));
+  }
+
   return {
-    plan, setPlan, session, cycles, records, start, toggle, stop, adjust, changePhase,
+    plan, setPlan, session, cycles, records, start, toggle, stop, adjust, changePhase, saveError, retrySave,
+    resetCycle: () => setCycles(0),
     seconds: session ? displaySeconds(session, now) : 0,
   };
 }

@@ -7,15 +7,18 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { FocusSettings, PomodoroPlan } from "./model";
 import { isPhonePreview } from "./preview-platform";
+import { CycleReset } from "./focus-panels";
 import "./focus-setup.css";
 
 const limits = { count: 99, work: 180, short: 60, long: 120, after: 12 } satisfies Record<keyof FocusSettings, number>;
 
-export function PomodoroSettingsDialog({ initialPlan, taskTitle, launch = false, compact = isPhonePreview, onClose, onSave }: {
+export function PomodoroSettingsDialog({ initialPlan, taskTitle, launch = false, compact = isPhonePreview, cycle, onClose, onSave }: {
   initialPlan: PomodoroPlan;
   taskTitle?: string;
   launch?: boolean;
   compact?: boolean;
+  // The general settings show the cycle towards the long break with its reset (#173).
+  cycle?: { cycles: number; reset: () => void };
   onClose: () => void;
   onSave: (plan: PomodoroPlan, remember: boolean) => void;
 }) {
@@ -136,6 +139,12 @@ export function PomodoroSettingsDialog({ initialPlan, taskTitle, launch = false,
                 {field("long", "Длинный отдых, мин")}
               </div>
               {field("after", "Длинный отдых после N интервалов")}
+              {cycle && (
+                <div className="cycle-line">
+                  <span>Сейчас в цикле {cycle.cycles} из {draft.settings.after || "—"} полных интервалов</span>
+                  <CycleReset cycles={cycle.cycles} after={draft.settings.after} reset={cycle.reset} />
+                </div>
+              )}
               {automation}
             </>}
             {rememberControl}

@@ -33,9 +33,13 @@ execFileSync('npx', ['vite', 'build', '--outDir', build, '--emptyOutDir', '--log
 const macFile = join(build, 'index.html')
 
 const browser = await chromium.launch()
-async function capture({ file, query = '', size: [width, height], theme, scale, out, steps }) {
+async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, steps }) {
   mkdirSync(dirname(out), { recursive: true })
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
+  // Sessions of the time tools run on the Playwright clock, so that their times are the same in
+  // every capture: `freeze` stops it, and then only `settle` and `tick` move it.
+  if (clock) await page.clock.install({ time: new Date(2026, 10, 20, 12, 0, 0) })
+  let frozen = false
   await page.goto('file://' + file + query)
   await page.waitForTimeout(800)
   // The prototypes start dark; the phone settings and the Mac sources switch this attribute.
@@ -46,7 +50,9 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
     }, theme)
   await applyTheme()
   const button = (name) => page.getByRole('button', { name }).filter({ visible: true }).first()
-  const settle = () => page.waitForTimeout(450)
+  // On the frozen clock the closing animations end in real time and only then queue their timers.
+  const settle = async () =>
+    frozen ? (await page.waitForTimeout(250), await page.clock.runFor(450), await page.waitForTimeout(80)) : page.waitForTimeout(450)
   const reload = async () => (await page.reload(), await page.waitForTimeout(800), applyTheme())
   await steps({
     page,
@@ -63,6 +69,11 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
       settle()
     ),
     escape: async () => (await page.keyboard.press('Escape'), settle()),
+    freeze: async () => {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+      frozen = true
+    },
+    tick: async (ms) => (await page.clock.runFor(ms), await page.waitForTimeout(120)),
     // The Mac prototype keeps tasks, the list and the selection in localStorage; each MVP shot
     // starts from the demo data.
     resetStorage: async () => {
@@ -434,6 +445,145 @@ Object.assign(macShots, {
   },
 })
 
+// Time tools: every shot with a session runs on the Playwright clock (`clock: true`).
+const timed = (steps, extra = {}) => Object.assign(steps, { clock: true }, extra)
+Object.assign(macShots, {
+  // #171
+  'session-shelf-stopwatch': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+  }),
+  'session-shelf-paused': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await actions.click('Пауза')
+  }),
+  'details-focus-history': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await scrollTo(page, '.inspector .detail-section:has(> h3:text-is("История фокуса"))')
+  },
+  // The ▶ menu of another task while the stopwatch of «лендинг» runs.
+  'focus-busy': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await actions.click('Инструменты времени: Собрать выводы из интервью')
+  }),
+  // #172
+  'focus-page-stopwatch-idle': async ({ page, click, settle }) => {
+    await click('Фокус')
+    await page.getByRole('tab', { name: 'Секундомер' }).click()
+    await settle()
+  },
+  // Two full pomodoros of the cycle, so that «Сбросить цикл: 2 из 4» is active (#173).
+  'focus-page-idle': async ({ page, reload, click }) => {
+    await seed(page, reload, { 'focus-cycle': 2 })
+    await click('Фокус')
+  },
+  // «Итог дня» and «Последние записи» under the card; taller, so that both fit.
+  'focus-day': Object.assign(
+    async ({ click }) => {
+      await click('Фокус')
+    },
+    { size: [1440, 1100] },
+  ),
+  // #173
+  'session-shelf-pomodoro': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+  }),
+  'focus-page-pomodoro-running': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await openOwner(actions)
+  }),
+  'focus-page-break': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await openOwner(actions)
+    await actions.click('Отдых')
+    await actions.tick(2000)
+  }),
+  // The work interval ends naturally and the session waits for «Начать отдых».
+  'focus-page-waiting': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await openOwner(actions)
+    await actions.page.clock.fastForward('25:01')
+    await actions.settle()
+  }),
+  // #174
+  'focus-adjust': timed(async (actions) => {
+    await startTool(actions, 'Помодоро')
+    await actions.tick(1500)
+    await actions.page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: 'Изменить оставшееся время' }).click()
+    await actions.settle()
+    await actions.page.getByRole('dialog').waitFor()
+  }),
+  // #175: the write of the running stopwatch fails; the shelf and «Фокус» show it with «Повторить».
+  'focus-save-error': timed(async (actions) => {
+    await startTool(actions, 'Секундомер')
+    await actions.tick(4000)
+    await actions.page.evaluate((prefix) => localStorage.setItem(prefix + 'focus-save-fails', 'true'), storagePrefix)
+    await actions.tick(1500)
+    await openOwner(actions)
+  }),
+  // #176
+  'pomodoro-settings': async ({ page, reload, click }) => {
+    await seed(page, reload, { 'focus-cycle': 2 })
+    await click('Фокус')
+    await click('Параметры')
+  },
+  'pomodoro-settings-single': async ({ page, click, settle }) => {
+    await click('Фокус')
+    await click('Параметры')
+    await page.getByLabel('Интервалов', { exact: true }).fill('1')
+    await settle()
+  },
+  'pomodoro-launch': async ({ page, side, click }) => {
+    await side(/^Сегодня/)
+    await click('Инструменты времени: ' + task)
+    await page.getByRole('menuitem', { name: 'Настроить помодоро…' }).click()
+    await page.waitForTimeout(450)
+  },
+  // #177: «лендинг» keeps its own pomodoro settings.
+  'details-tools': async ({ page, reload, side, click }) => {
+    await patchTasks(page, reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await side(/^Сегодня/)
+    await click(new RegExp('^' + task))
+    await scrollTo(page, '.inspector .tools-section')
+  },
+})
+
+// The owner in the session shelf opens «Фокус»; the start notice may still cover it.
+async function openOwner({ page, settle }) {
+  await page.getByRole('region', { name: 'Активная сессия фокуса' }).getByRole('button', { name: task }).dispatchEvent('click')
+  await settle()
+}
+
+async function startTool(actions, tool) {
+  await actions.side(/^Сегодня/)
+  await actions.freeze()
+  await actions.click('Инструменты времени: ' + task)
+  await actions.page.getByRole('menuitem', { name: tool, exact: true }).click()
+  await actions.settle()
+}
+
+// Scrolls the inspector so that a section of the details is in the middle of it.
+async function scrollTo(page, selector) {
+  await page.locator(selector).evaluate((node) => node.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(200)
+}
+
+// Writes values into the stored prototype data and reloads.
+async function seed(page, reload, values) {
+  await page.evaluate(([prefix, values]) => {
+    for (const [key, value] of Object.entries(values)) localStorage.setItem(prefix + key, JSON.stringify(value))
+  }, [storagePrefix, values])
+  await reload()
+}
+
 async function walk({ side, click }) {
   await side(/^Сегодня/)
   await click(/^Прогулка перед работой/)
@@ -538,6 +688,7 @@ async function mvp(theme) {
       query: steps.query,
       size: steps.size ?? [width, steps.height?.[platform] ?? height],
       theme,
+      clock: steps.clock,
       scale: phone ? 2 : 1,
       out: join(here, 'mvp', `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {

@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { addDays, endOfMonth, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
-import { BarChart3, Clock3, Coffee, Minus, Pause, Play, Plus, Settings2, Square, Timer } from "lucide-react";
+import { BarChart3, CircleAlert, Clock3, Coffee, Minus, Pause, Play, Plus, RotateCcw, Settings2, Square, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -59,6 +59,26 @@ export function FocusActions({ focus, compact = false }: { focus: Focus; compact
   );
 }
 
+// #175: the session stays paused with its time until the write succeeds.
+function SaveError({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
+  return (
+    <div className={compact ? "save-error is-compact" : "save-error"} role="alert">
+      <CircleAlert />
+      <span>{compact ? "Не удалось сохранить сессию" : "Не удалось сохранить сессию. Повторите попытку."}</span>
+      <Button size="sm" variant="secondary" onClick={focus.retrySave}>Повторить</Button>
+    </div>
+  );
+}
+
+// «Сбросить цикл: N из 4» (#173): the full pomodoros counted towards the long break.
+export function CycleReset({ cycles, after, reset }: { cycles: number; after: number; reset: () => void }) {
+  return (
+    <Button type="button" variant="ghost" size="xs" className="cycle-reset" disabled={!cycles} onClick={reset}>
+      <RotateCcw /> Сбросить цикл: {cycles} из {after}
+    </Button>
+  );
+}
+
 export function FocusShelf({ focus, openFocus }: { focus: Focus; openFocus: () => void }) {
   if (!focus.session) return null;
   return (
@@ -68,6 +88,7 @@ export function FocusShelf({ focus, openFocus }: { focus: Focus; openFocus: () =
       </Button>
       <span className="focus-shelf-time tabular-nums">{clockText(focus.seconds)}</span>
       <TimeAdjustment focus={focus} />
+      {focus.saveError && <SaveError focus={focus} compact />}
       <FocusActions focus={focus} compact />
     </section>
   );
@@ -120,6 +141,9 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
         </div>
         {isPhonePreview ? <div className="ios-adjust"><TimeAdjustment focus={focus} /></div> :
           <p className="text-sm text-muted-foreground">{status}</p>}
+        {!isPhonePreview && currentMode === "pomodoro" && (!session || session.phase === "work") && settings.count > 1 &&
+          <CycleReset cycles={focus.cycles} after={(session?.plan ?? plan).settings.after} reset={focus.resetCycle} />}
+        {!isPhonePreview && focus.saveError && <SaveError focus={focus} />}
         {session ? <p className="focus-task-name max-w-full truncate text-sm">{session.title}</p> :
           <Select value={owner || "free"} onValueChange={id => setTaskId(id === "free" ? "" : id)}>
             <SelectTrigger aria-label="Задача для фокуса" className="w-full max-w-65"><SelectValue /></SelectTrigger>
@@ -135,8 +159,10 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
           </div>
         )}
       </div>
+      {!fullScreen && !isPhonePreview && <FocusDay focus={focus} tasks={tasks} />}
       {showSettings && (
-        <PomodoroSettingsDialog initialPlan={plan} taskTitle={task?.title} onClose={() => setShowSettings(false)} onSave={value => {
+        <PomodoroSettingsDialog initialPlan={plan} taskTitle={task?.title} cycle={task ? undefined : { cycles: focus.cycles, reset: focus.resetCycle }}
+          onClose={() => setShowSettings(false)} onSave={value => {
           if (task) onTaskPlanChange(task.id, value);
           else focus.setPlan(value);
           setShowSettings(false);
@@ -147,6 +173,39 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
 }
 
 const duration = (seconds: number) => seconds < 60 ? `${seconds} с` : `${Math.floor(seconds / 60)} мин`;
+
+// Under the card of «Фокус» (#172, Q12 (#136)): today's saved results only, and the last five.
+function FocusDay({ focus, tasks }: { focus: Focus; tasks: Task[] }) {
+  const todays = focus.records.filter(record => record.day === todayKey);
+  const total = todays.reduce((sum, record) => sum + record.seconds, 0);
+  const byTool = (tool: Tool) => todays.filter(record => record.tool === tool).reduce((sum, record) => sum + record.seconds, 0);
+  const last = [...focus.records].sort((a, b) => b.start - a.start).slice(0, 5);
+  return (
+    <div className="focus-day">
+      <section className="focus-day-card" aria-label="Итог дня">
+        <h2>Итог дня</h2>
+        <strong className="tabular-nums">{duration(total)}</strong>
+        <ul>
+          <li><Timer /> Помодоро <span>{duration(byTool("pomodoro"))}</span></li>
+          <li><Clock3 /> Секундомер <span>{duration(byTool("stopwatch"))}</span></li>
+          <li>Полные помодоро <span>{todays.reduce((sum, record) => sum + record.pomodoros, 0)}</span></li>
+        </ul>
+      </section>
+      <section className="focus-day-card" aria-label="Последние записи">
+        <h2>Последние записи</h2>
+        <ol>
+          {last.map(record => (
+            <li key={record.id}>
+              <span className="truncate">{tasks.find(task => task.id === record.owner?.id)?.title ?? record.title ?? "Без задачи"}</span>
+              <small>{toolName(record.tool)} · {record.day === todayKey ? "" : `${format(dateOf(record.day) ?? today, "d MMM", { locale: ru })}, `}{format(record.start, "HH:mm")}–{format(record.end, "HH:mm")}</small>
+              <strong className="tabular-nums">{duration(record.seconds)}</strong>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}
 
 export function ReportPanel({ tasks, focus, project, onProject: setProject }: { tasks: Task[]; focus: Focus; project: string; onProject: (project: string) => void }) {
   const [period, setPeriod] = useState("week");

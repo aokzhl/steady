@@ -83,7 +83,7 @@ export type Task = {
   deleted: boolean;
 };
 
-export type Subtask = { id: string; title: string; done: boolean; tags?: string[]; note?: string };
+export type Subtask = { id: string; title: string; done: boolean; tags?: string[]; note?: string; pomodoro?: PomodoroPlan };
 
 export const repeatLabels: Record<Repeat, string> = {
   none: "Не повторять", daily: "Каждый день", weekly: "Каждую неделю",

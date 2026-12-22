@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { addDays, format } from "date-fns";
 import { ru } from "date-fns/locale";
 import {
+  ArrowRight,
   CalendarDays,
   Check,
   ChevronDown,
@@ -80,6 +81,7 @@ import {
   repeatLabels,
   today,
   todayKey,
+  type PomodoroPlan,
   type Priority,
   type Repeat,
   type RepeatUnit,
@@ -89,6 +91,7 @@ import {
   type TaskRef,
 } from "./model";
 import { NoteEditor, NoteStatusLabel } from "./note-editor";
+import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { LabelPicker } from "./catalog";
 import { isPhonePreview } from "./preview-platform";
 
@@ -864,6 +867,45 @@ function ProjectPicker({
   );
 }
 
+export function planSummary({ settings }: PomodoroPlan) {
+  return settings.count === 1 ? `1 интервал · ${settings.work} мин` : `${settings.count} × ${settings.work} мин · отдых ${settings.short} / ${settings.long} мин`;
+}
+
+// «Инструменты» (#177): a task follows the general settings or keeps its own; a subtask follows its
+// parent or keeps its own. Own settings show the plan and «Изменить…».
+function ToolsSection({ plan, inherited, parent = false, title, update }: {
+  plan?: PomodoroPlan; inherited: PomodoroPlan; parent?: boolean; title: string; update: (plan: PomodoroPlan | undefined) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="detail-section tools-section">
+      <h3>Инструменты</h3>
+      <div className="tools-row">
+        <span><Timer /> Помодоро</span>
+        <div className="filter-segment" role="radiogroup" aria-label="Параметры помодоро">
+          <Button type="button" variant={plan ? "ghost" : "secondary"} size="xs" role="radio" aria-checked={!plan} onClick={() => update(undefined)}>
+            {parent ? "Как у родителя" : "Общие"}
+          </Button>
+          <Button type="button" variant={plan ? "secondary" : "ghost"} size="xs" role="radio" aria-checked={!!plan} onClick={() => plan || update(inherited)}>
+            Свои
+          </Button>
+        </div>
+      </div>
+      <div className="tools-plan">
+        <span>{plan ? planSummary(plan) : `${parent ? "Как у родителя" : "Как в общих"}: ${planSummary(inherited)}`}</span>
+        {plan && <Button type="button" variant="ghost" size="xs" onClick={() => setEditing(true)}>Изменить…</Button>}
+      </div>
+      {editing && plan && (
+        <PomodoroSettingsDialog initialPlan={plan} taskTitle={title} onClose={() => setEditing(false)}
+          onSave={(next) => { update(next); setEditing(false); }} />
+      )}
+    </div>
+  );
+}
+
+// While a session runs, every ▶ menu explains whose it is and leads there (#171).
+export const FocusBusy = createContext<{ title: string; goTo: () => void } | null>(null);
+
 export function ToolMenu({
   label,
   start,
@@ -879,6 +921,7 @@ export function ToolMenu({
   skip?: () => void;
   compact?: boolean;
 }) {
+  const busy = useContext(FocusBusy);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -899,17 +942,31 @@ export function ToolMenu({
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => start("pomodoro")}>
+      <DropdownMenuContent align="end" className={cn(busy && "max-w-64")}>
+        {busy && (
+          <>
+            <p className="busy-note">Уже идёт сессия: <strong>{busy.title}</strong></p>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem disabled={!!busy} onSelect={() => start("pomodoro")}>
           <Timer /> Помодоро
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={configure}>
+        <DropdownMenuItem disabled={!!busy} onSelect={configure}>
           <Settings2 /> Настроить помодоро…
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => start("stopwatch")}>
+        <DropdownMenuItem disabled={!!busy} onSelect={() => start("stopwatch")}>
           <Clock3 /> Секундомер
         </DropdownMenuItem>
+        {busy && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={busy.goTo}>
+              <ArrowRight /> К текущей задаче
+            </DropdownMenuItem>
+          </>
+        )}
         {skip && (
           <>
             <DropdownMenuSeparator />
@@ -1030,7 +1087,9 @@ export function TaskDetails({
   openChild,
   toggleSkip,
   onWeekDay,
+  generalPlan,
 }: {
+  generalPlan: PomodoroPlan;
   task: Task;
   occurrence: TaskRef;
   done: boolean;
@@ -1148,6 +1207,7 @@ export function TaskDetails({
             />
           </div>
           <LabelPicker value={task.tags} update={(tags) => update({ tags })} create={createLabel} />
+          <ToolsSection plan={task.pomodoro} inherited={generalPlan} title={task.title} update={(pomodoro) => update({ pomodoro })} />
           {records.length > 0 && (
             <div className="detail-section">
               <h3>История фокуса</h3>
@@ -1211,7 +1271,9 @@ export function ChildDetails({
   createLabel,
   start,
   configure,
+  generalPlan,
 }: {
+  generalPlan: PomodoroPlan;
   task: Task;
   child: Subtask;
   update: (patch: Partial<Subtask> | null) => void;
@@ -1255,6 +1317,7 @@ export function ChildDetails({
         <p>Проект и расписание задаёт родитель.</p>
       </div>
       <LabelPicker value={child.tags ?? []} update={(tags) => update({ tags })} create={createLabel} />
+      <ToolsSection plan={child.pomodoro} inherited={task.pomodoro ?? generalPlan} parent title={child.title} update={(pomodoro) => update({ pomodoro })} />
       <div className="detail-section">
         <NoteEditor
           key={child.id}
@@ -1356,7 +1419,9 @@ export function TaskForm({
   save,
   discard,
   createLabel,
+  generalPlan,
 }: {
+  generalPlan: PomodoroPlan;
   draft: Task;
   update: (patch: Partial<Task>) => void;
   cancel: () => void;
@@ -1423,6 +1488,7 @@ export function TaskForm({
         />
       </div>
       <LabelPicker value={draft.tags} update={(tags) => update({ tags })} create={createLabel} />
+      <ToolsSection plan={draft.pomodoro} inherited={generalPlan} title={draft.title || "Новая задача"} update={(pomodoro) => update({ pomodoro })} />
       <div className="detail-actions">
         <DiscardDraft disabled={!touched} discard={discard} />
         <Button type="button" variant="ghost" size="sm" className="ml-auto px-2" onClick={cancel}>
