@@ -1,9 +1,10 @@
 import { useId, type ComponentProps, type Ref } from 'react'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, RotateCcw } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import type { TaskOccurrence, TaskPriority } from '@/shared/api'
+import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
 import { TimeToolsMenu } from './time-tools-menu'
@@ -22,6 +23,11 @@ type TaskRowProps = {
   minutes?: number | null
   /** The moment of the mark, which a row of «Выполненные» shows instead of the planned day. */
   completedAt?: string | null
+  /**
+   * A deleted task: when it was deleted and how to bring it back. Its row has «Восстановить» in
+   * place of the checkbox and no time tools.
+   */
+  deleted?: { at: string; restore: () => void } | null
   /** The delivery of an account task; its note follows the day in the metadata line. */
   delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
@@ -41,6 +47,7 @@ export function TaskRow({
   today,
   minutes = null,
   completedAt = null,
+  deleted = null,
   delivery,
   details,
   ...row
@@ -52,6 +59,7 @@ export function TaskRow({
     completed,
     minutes,
     completedAt,
+    deletedAt: deleted?.at ?? null,
     ...(delivery ? { delivery } : {}),
   })
   // Until the user can choose between the local and Focus's value, the mark stays locked.
@@ -87,13 +95,25 @@ export function TaskRow({
   )
   return (
     <div {...row} data-selected={details?.selected || undefined} className="task-row">
-      <Checkbox
-        aria-label={completionLabel(title)}
-        checked={completed}
-        disabled={unaccepted}
-        aria-describedby={meta.note ? id + 'note' : undefined}
-        onCheckedChange={(checked) => onCompletedChange(checked === true)}
-      />
+      {deleted ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={'Восстановить: ' + title}
+          onClick={deleted.restore}
+        >
+          <RotateCcw />
+        </Button>
+      ) : (
+        <Checkbox
+          aria-label={completionLabel(title)}
+          checked={completed}
+          disabled={unaccepted}
+          aria-describedby={meta.note ? id + 'note' : undefined}
+          onCheckedChange={(checked) => onCompletedChange(checked === true)}
+        />
+      )}
       {details ? (
         <button
           ref={details.ref}
@@ -122,8 +142,8 @@ export function TaskRow({
       )}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && <TimeToolsMenu title={title} variant="row" />}
-      {completed && priority && <span aria-hidden className="task-tools-gap" />}
+      {!completed && !deleted && <TimeToolsMenu title={title} variant="row" />}
+      {completed && !deleted && priority && <span aria-hidden className="task-tools-gap" />}
     </div>
   )
 }

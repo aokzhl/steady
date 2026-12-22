@@ -1,7 +1,10 @@
+import { useMutation } from '@tanstack/react-query'
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
 import {
+  deleteTask,
+  restoreTask,
   undoTaskCreation,
   type TaskDetails,
   type TaskList,
@@ -51,6 +54,10 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    */
   added: (task: TaskOccurrence) => void
   created: (task: TaskOccurrence) => void
+  /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
+  remove: Command
+  /** Brings a deleted task back; its details stay open with it. */
+  restore: Command
   /** Tells about an edit of the title of the selected task, null once there is none. */
   setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -60,6 +67,14 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * title typed for the day of the list, the list stays.
    */
   retry: (keepList: boolean) => void
+}
+
+/** A command on a task as a whole. */
+type Command = {
+  /** Runs it; true once it is done. */
+  run: (task: TaskOccurrence) => Promise<boolean>
+  /** The occurrence it failed for the last time; null after it was done. */
+  failed: string | null
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
@@ -135,8 +150,30 @@ function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskLi
   return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
+function useCommand(command: (task: TaskOccurrence) => Promise<void>): Command {
+  const mutation = useMutation({
+    mutationFn: command,
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+  })
+  return {
+    async run(task) {
+      // A second press while it runs is the same command.
+      if (mutation.isPending) return false
+      try {
+        await mutation.mutateAsync(task)
+        return true
+      } catch {
+        return false
+      }
+    },
+    failed: mutation.isError ? mutation.variables.id : null,
+  }
+}
+
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
-  const { view, known, restore, move } = useViewState(scope)
+  const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today } = navigation
   const space = useTaskSpace(scope, view && list, today)
@@ -156,18 +193,30 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
+  /** Runs a command that takes a task away; its details stay until the task is gone. */
+  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof deleteTask) {
+    selection.hold(id)
+    await command(scope, taskId)
+    selection.remove(id)
+  }
+  const remove = useCommand(async (task) => {
+    await takeAway(task, deleteTask)
+    notice.show({
+      label: 'Задача перемещена в «Удалённые»',
+      failure: 'Не удалось восстановить задачу.',
+      undo: () => restoreTask(scope, task.taskId),
+    })
+  })
+  const restore = useCommand(async (task) => {
+    selection.hold(task.id)
+    await restoreTask(scope, task.taskId)
+  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
     const next = listAfterAdding(list, today, task)
     selection.create(asListItem(next, today, task))
     move({ list: next, occurrence: task.id })
-  }
-  /** Runs a command that takes a task away; its details stay until the task is gone. */
-  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof undoTaskCreation) {
-    selection.hold(id)
-    await command(scope, taskId)
-    selection.remove(id)
   }
   function tellCreated(task: TaskOccurrence) {
     notice.show({
@@ -208,11 +257,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             tellCreated(task)
             showCreated(task)
           },
+          remove,
+          restore,
           setTitleEdit,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })
-            space.reopen.mutate(restore)
+            space.reopen.mutate(restoreView)
           },
         },
       }}

@@ -170,6 +170,12 @@ export function createTaskSpaces({
     undoCreation(owner: TaskOwner, task: string) {
       return open(owner).undoCreation(task)
     },
+    deleteTask(owner: TaskOwner, task: string) {
+      return open(owner).deleteTask(task)
+    },
+    restoreTask(owner: TaskOwner, task: string) {
+      return open(owner).restoreTask(task)
+    },
     setCompleted(owner: TaskOwner, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
     },

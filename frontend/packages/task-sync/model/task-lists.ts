@@ -120,8 +120,8 @@ export function groupOf(list: TaskList, today: string, occurrence: TaskOccurrenc
 type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
- * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты» last; then
- * the timed ones by time, then the untimed; then by the moment the task was created.
+ * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
+ * last; then the timed ones by time, then the untimed; then by the moment the task was created.
  */
 export function compareListed(a: ListedOccurrence, b: ListedOccurrence) {
   const day = (item: TaskOccurrence) => item.scheduledOn ?? '9999-99-99'

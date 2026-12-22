@@ -160,8 +160,7 @@ export type TaskSpace = {
   ): () => void
   /**
    * Calls `listener` with the day's tasks, the deleted ones left out, now and after every local or
-   * synced change. Kept for
-   * the installed phone build; the lists use `watchList`.
+   * synced change. Kept for the installed phone build; the lists use `watchList`.
    */
   watchDay(
     day: string,

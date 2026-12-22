@@ -14,6 +14,8 @@ import {
   tasksChangedChannel,
   createTaskChannel,
   undoTaskCreationChannel,
+  deleteTaskChannel,
+  restoreTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
   watchTaskChannel,
@@ -63,6 +65,8 @@ const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
   undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
+  deleteTask: (scope, task) => ipcRenderer.invoke(deleteTaskChannel, scope, task),
+  restoreTask: (scope, task) => ipcRenderer.invoke(restoreTaskChannel, scope, task),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskPlannedTime: (scope, occurrence, minutes) =>

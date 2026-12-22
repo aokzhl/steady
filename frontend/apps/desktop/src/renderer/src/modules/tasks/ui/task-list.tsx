@@ -16,7 +16,7 @@ import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
 import { ListHeading } from './list-heading'
 import { NewTaskForm } from './new-task-form'
-import { NoDetails, TaskDetails } from './task-details'
+import { NoDetails, notRestored, TaskDetails } from './task-details'
 import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
@@ -37,8 +37,7 @@ const regionNames: Record<TaskList, string> = {
 /**
  * The quick add line: Enter adds the task with the day of the list and Escape clears the line. The
  * new task is selected, in «Входящие» if the list does not show it, and the line keeps the focus.
- * The
- * typed title in `draft` outlives the line, which «Выполненные» does not have.
+ * The typed title in `draft` outlives the line, which «Выполненные» and «Удалённые» do not have.
  */
 function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
   const { list, today } = useTasks()
@@ -206,7 +205,7 @@ function OpenList({ space }: { space: Space }) {
   /** Moves the focus to the list, once it is back if the details took its place. */
   const focusList = () => setListFocus((request) => request + 1)
   useLayoutEffect(() => {
-    if (listFocus > 0) (region.current ?? addButton.current)?.focus()
+    if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
   const notice = <AppNotice notice={space.notice} focusList={focusList} />
   function closeForm() {
@@ -233,6 +232,17 @@ function OpenList({ space }: { space: Space }) {
       today={day}
       minutes={item.plannedTime}
       completedAt={list === 'completed' ? item.completedAt : null}
+      deleted={
+        item.deletedAt === null
+          ? null
+          : {
+              at: item.deletedAt,
+              restore: async () => {
+                // The row goes away with its button.
+                if (await space.restore.run(item)) focusList()
+              },
+            }
+      }
       delivery={item.delivery}
       details={{
         ref: item.id === selected?.id ? details.trigger : null,
@@ -257,6 +267,11 @@ function OpenList({ space }: { space: Space }) {
           {complete.isError && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
+            </p>
+          )}
+          {list === 'deleted' && space.restore.failed !== null && !details.inDetails && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {notRestored}
             </p>
           )}
           {items && (
@@ -311,6 +326,16 @@ function OpenList({ space }: { space: Space }) {
           priorityFailed={space.priorityFailed === selected.taskId}
           saveTime={(minutes) => space.saveTime(selected.id, minutes)}
           timeFailed={space.timeFailed === selected.id}
+          remove={() =>
+            space.afterTitle(async () => {
+              if (!(await space.remove.run(selected))) return
+              details.close()
+              focusList()
+            })
+          }
+          removeFailed={space.remove.failed === selected.id}
+          restore={() => void space.restore.run(selected)}
+          restoreFailed={space.restore.failed === selected.id}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={() => {
             details.enter()

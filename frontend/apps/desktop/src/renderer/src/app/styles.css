@@ -438,6 +438,9 @@
   overflow-wrap: anywhere;
   resize: none;
 }
+.detail-title:disabled {
+  opacity: 0.5;
+}
 .detail-title:focus-visible {
   outline: 1px solid var(--ring);
   outline-offset: 4px;

@@ -464,6 +464,7 @@ try {
     'Следующие 7 дней',
     'Входящие',
     'Выполненные',
+    'Удалённые',
   ])
   await menu.getByRole('menuitem', { name: 'Завтра' }).press('Enter')
   await expect(menu).toBeHidden()

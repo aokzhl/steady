@@ -29,7 +29,7 @@ import { useRestoredTasks, useTasks } from './tasks-provider'
 /** The lists of open tasks at the top of the sidebar and the lists menu. */
 const openLists: readonly TaskList[] = ['all', 'today', 'tomorrow', 'next7', 'inbox']
 /** The lists below them, under a line. */
-const archiveLists: readonly TaskList[] = ['completed']
+const archiveLists: readonly TaskList[] = ['completed', 'deleted']
 
 const icons: Record<TaskList, LucideIcon> = {
   all: Layers,
@@ -98,8 +98,8 @@ function SidebarLink({ list }: { list: TaskList }) {
 }
 
 /**
- * The sidebar with the lists and the number of open tasks of each; «Выполненные» scrolls with
- * them at the end. None while it is hidden, and blank until the place of the user is known.
+ * The sidebar with the lists and the number of open tasks of each; «Выполненные» and
+ * «Удалённые» scroll with them at the end. None while it is hidden, and blank until the place of the user is known.
  */
 export function TaskSidebar() {
   const tasks = useRestoredTasks()

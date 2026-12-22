@@ -54,8 +54,8 @@ function completionMoment(completedAt: string | null, today: string): string | n
 }
 
 /**
- * Whether an occurrence is overdue: open and not deleted, with a day before `today`. Every occurrence is one-off
- * until repeats (#141), whose occurrences will not be.
+ * Whether an occurrence is overdue: open and not deleted, with a day before `today`. Every
+ * occurrence is one-off until repeats (#141), whose occurrences will not be.
  */
 export function isOverdue(
   occurrence: { scheduledOn?: string | null; completed: boolean; deletedAt?: string | null },
