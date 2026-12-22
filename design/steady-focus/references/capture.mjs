@@ -57,6 +57,11 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
       await page.getByRole('complementary', { name: 'Списки и проекты' }).getByRole('button', { name }).click(),
       settle()
     ),
+    // A control in the filter row of the workspace (#160).
+    filter: async (name) => (
+      await page.getByRole('toolbar', { name: 'Фильтры списка' }).getByRole('button', { name }).first().click(),
+      settle()
+    ),
     escape: async () => (await page.keyboard.press('Escape'), settle()),
     // The Mac prototype keeps tasks, the list and the selection in localStorage; each MVP shot
     // starts from the demo data.
@@ -226,6 +231,148 @@ const macShots = {
   // #156
   'schedule-time': (actions) => scheduleTime(actions),
   'schedule-narrow': Object.assign((actions) => scheduleTime(actions), { size: [900, 820] }),
+  // #157, with the week line and «Открыть в отчёте» of #188
+  'project-list': ({ side }) => side(/^Студия/),
+  'all-tasks-grouped': ({ side }) => side(/^Все задачи/),
+  'project-picker': async ({ page, side, click, settle }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+    await page.getByRole('combobox', { name: 'Проект' }).click()
+    await settle()
+  },
+  // Below 780 px the sidebar gives way to the «Списки и проекты» menu.
+  'scope-menu-narrow': Object.assign(({ click }) => click('Списки и проекты'), { size: [700, 900] }),
+  'new-project': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Новый проект')
+    await page.keyboard.type('Ремонт')
+  },
+  // #158: the colour palette of the menu is open from the keyboard; the pointer stays on «⋯», so
+  // that leaving the menu does not close the palette.
+  'project-menu': Object.assign(
+    async ({ page, side, click, settle }) => {
+      await side(/^Все задачи/)
+      await click('Меню проекта Студия')
+      await page.getByRole('menuitem', { name: 'Цвет' }).focus()
+      await page.keyboard.press('ArrowRight')
+      await settle()
+    },
+    { keepPointer: true },
+  ),
+  'project-rename': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню проекта Студия')
+    await page.getByRole('menuitem', { name: 'Переименовать' }).click()
+    await page.keyboard.type('Студия дизайна')
+  },
+  // «Обучение» goes to the archive and opens from the expanded «Архив проектов» read-only.
+  'project-archived': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню проекта Обучение')
+    await page.getByRole('menuitem', { name: 'В архив' }).click()
+    await click(/^Архив проектов/)
+    await side(/^Обучение/)
+  },
+  // #159
+  'label-list': ({ side }) => side(/^дизайн/),
+  'details-labels': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+  },
+  'label-picker': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+    await click(/^Метка$/)
+    await page.keyboard.type('важн')
+  },
+  // «чтение» is deleted, its notice is still up while the menu of «важное» is open.
+  'label-menu': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Меню метки чтение')
+    await page.getByRole('menuitem', { name: 'Удалить' }).click()
+    await page.getByRole('status').waitFor()
+    await click('Меню метки важное')
+  },
+  // #160
+  'filters-project-period': async ({ side, filter }) => {
+    await side(/^Студия/)
+    await filter('Завтра')
+    await filter(/^Ещё/)
+  },
+  'filters-labels-all': async ({ page, side, filter, escape }) => {
+    await side(/^дизайн/)
+    await filter(/^#дизайн/)
+    await page.getByRole('menuitemcheckbox', { name: '#важное' }).click()
+    await escape()
+    await page.getByRole('radio', { name: 'Все' }).click()
+  },
+  'filters-no-matches': async ({ page, side, filter, escape }) => {
+    await side(/^Студия/)
+    await filter('Завтра')
+    await filter(/^Метки/)
+    await page.getByRole('menuitemcheckbox', { name: '#чтение' }).click()
+    await escape()
+  },
+  // #161
+  'details-subtasks': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click(new RegExp('^' + task))
+  },
+  'new-task-subtasks': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await click('Новая задача')
+    await page.getByLabel('Название', { exact: true }).fill('Подготовить презентацию')
+    const child = page.getByLabel('Новая подзадача')
+    for (const title of ['Шаг 1', 'Шаг 2']) {
+      await child.fill(title)
+      await child.press('Enter')
+    }
+  },
+  // «Студия · #дизайн»: «лендинг» expanded by its arrow, «Отправить прототип команде» as a muted
+  // context of its matching child, and the checked «Ответить на письмо команды» with an open child
+  // (Q5 (#136) (а)). The two children come into the demo data for this reference.
+  'row-children-expanded': async ({ page, reload, side, filter, click }) => {
+    await patchTasks(page, reload, {
+      'hand-off': { subtasks: [{ id: 'links', title: 'Собрать ссылки на макеты', done: false, tags: ['дизайн'] }] },
+      email: { tags: ['дизайн'], subtasks: [{ id: 'screens', title: 'Приложить скриншоты экранов', done: false }] },
+    })
+    await side(/^Студия/)
+    await filter(/^Метки/)
+    await page.getByRole('menuitemcheckbox', { name: '#дизайн' }).click()
+    await page.keyboard.press('Escape')
+    await click('Подзадачи: ' + task)
+  },
+  'child-details': async ({ side, click }) => {
+    await side(/^Все задачи/)
+    await click('Подзадачи: ' + task)
+    await click(task + ' › Собрать черновик')
+  },
+  // #162: «лендинг» is also in the note of the child «Собрать черновик».
+  search: async ({ page, side }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('лендинг')
+  },
+  'search-all': async ({ page, side, click }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('лендинг')
+    await click('Искать во всех задачах')
+  },
+  'search-empty': async ({ page, side }) => {
+    await side(/^Все задачи/)
+    await page.keyboard.press('Meta+KeyK')
+    await page.keyboard.type('zzz')
+  },
+}
+
+// Changes demo tasks in the stored prototype data and reloads, for states the demo data lacks.
+async function patchTasks(page, reload, patches) {
+  await page.evaluate(([prefix, patches]) => {
+    const tasks = JSON.parse(localStorage.getItem(prefix + 'tasks'))
+    localStorage.setItem(prefix + 'tasks', JSON.stringify(tasks.map((task) => ({ ...task, ...patches[task.id] }))))
+  }, [storagePrefix, patches])
+  await reload()
 }
 
 async function scheduleTime({ side, click }) {

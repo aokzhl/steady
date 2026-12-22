@@ -1,15 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Archive, ArrowLeft, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Hash, Inbox, Layers, List, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, BarChart3, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Hash, Inbox, Layers, List, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { Tool } from "./focus-state";
-import { checkedMoment, dateLabel, dateOf, doneAt, keyOf, occurs, projects, tags, today, todayKey, type Task, type TaskRef } from "./model";
-import { monthLabel, PriorityFlag, ProjectDot, TaskMeta, ToolMenu } from "./task-panels";
+import { activeProjects, checkedMoment, dateLabel, dateOf, doneAt, isArchived, keyOf, occurs, projects, tags, today, todayKey, type Subtask, type Task, type TaskRef } from "./model";
+import { InlineName, LabelMenu, ProjectMenu, type CatalogActions } from "./catalog";
+import { LabelBadges, monthLabel, PriorityFlag, ProjectDot, TaskMeta, ToolMenu } from "./task-panels";
 import { isPhonePreview } from "./preview-platform";
 
 const periods = [
@@ -20,9 +21,22 @@ const periods = [
   ["inbox", "Входящие", Inbox],
 ] as const;
 const bottomItems = [["done", "Выполненные", Archive], ["trash", "Удалённые", Trash2]] as const;
-type RowItem = { task: Task; date: string };
+// `context` marks a parent that only a child matches (#160, #161); `children` then lists those
+// children.
+export type RowItem = { task: Task; date: string; context?: boolean; children?: string[] };
 const tomorrow = keyOf(addDays(today, 1));
 const weekDays = Array.from({ length: 7 }, (_, index) => addDays(today, index));
+
+export type Period = "all" | "today" | "tomorrow" | "next" | "undated" | "done";
+export type ListFilter = { labels: string[]; match: "any" | "all"; period: Period };
+export const noFilter: ListFilter = { labels: [], match: "any", period: "all" };
+export const periodNames: Record<Period, string> = {
+  all: "Все", today: "Сегодня", tomorrow: "Завтра", next: "Следующие 7 дней", undated: "Без даты", done: "Выполненные",
+};
+// Q7 (#136): periods only in a project and a label, the label filter in every list but «Удалённые».
+export const isProjectScope = (scope: string) => projects.some(project => project.id === scope);
+export const hasPeriods = (scope: string) => isProjectScope(scope) || scope.startsWith("tag:");
+export const isGeneralScope = (scope: string) => [...periods, ...bottomItems].some(([id]) => id === scope);
 
 export function scopeName(scope: string) {
   return [...periods, ...bottomItems].find(([id]) => id === scope)?.[1] ??
@@ -70,7 +84,9 @@ export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
       : task.completedDates.map(date => ({ task, date }))
   ).sort((a, b) => checkedMoment(b.task, b.date) - checkedMoment(a.task, a.date) || b.date.localeCompare(a.date));
   const created = new Map(tasks.map((task, index) => [task.id, index]));
-  const live = tasks.filter(task => !task.deleted);
+  // Q6 (#136): the tasks of an archived project stay in the project itself, «Выполненные»,
+  // «Удалённые», search and the report.
+  const live = tasks.filter(task => !task.deleted && (task.project === scope || !isArchived(task.project)));
   const range = dayRanges[scope];
   const items: RowItem[] = range ? live.flatMap(task => {
     const [from, to] = range;
@@ -84,7 +100,8 @@ export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
     const done = task.completedDates.filter(date => date >= from && date <= to);
     return [...(open ? [open] : []), ...done].map(date => ({ task, date }));
   }) : live.filter(task =>
-    !(task.done && task.schedule.repeat === "none") && (
+    // Q5 (#136) (а): a checked parent with open children stays in its list as a context row.
+    !(task.done && task.schedule.repeat === "none" && !task.subtasks.some(child => !child.done)) && (
       scope === "all" || (scope === "inbox" && !task.project) ||
       (scope.startsWith("tag:") ? task.tags.includes(scope.slice(4)) : task.project === scope))
   ).flatMap(task => {
@@ -101,9 +118,66 @@ export function scopedTasks(tasks: Task[], scope: string): RowItem[] {
 
 export const openCount = (items: RowItem[]) => items.filter(item => !doneAt(item.task, item.date)).length;
 
+// The rows of a list under the filters of the workspace (#160): a project or a label narrowed by a
+// period, and labels with «Любая» or «Все» in every list. A parent that only a child matches comes
+// as a context row with those children.
+export function filteredTasks(tasks: Task[], scope: string, filter: ListFilter): RowItem[] {
+  const project = isProjectScope(scope) ? scope : "";
+  const periodScope: Record<Period, string> = {
+    all: project || (scope.startsWith("tag:") ? "all" : scope), today: "today", tomorrow: "tomorrow", next: "next",
+    undated: project || "all", done: "done",
+  };
+  const period = hasPeriods(scope) ? filter.period : "all";
+  let items = scopedTasks(tasks, hasPeriods(scope) ? periodScope[period] : scope)
+    .filter(item => !project || item.task.project === project)
+    .filter(item => period !== "undated" || !item.date);
+  const labels = filter.labels;
+  if (labels.length) {
+    const matches = (own: string[] = []) => filter.match === "all" ? labels.every(label => own.includes(label)) : labels.some(label => own.includes(label));
+    items = items.flatMap(item => {
+      if (matches(item.task.tags)) return [item];
+      const children = item.task.subtasks.filter(child => matches(child.tags)).map(child => child.id);
+      return children.length ? [{ ...item, context: true, children }] : [];
+    });
+  }
+  return items;
+}
+
+const plural = (count: number, one: string, few: string, many: string) =>
+  count % 10 === 1 && count % 100 !== 11 ? one : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? few : many;
+export const taskCount = (count: number) => `${count} ${plural(count, "задача", "задачи", "задач")}`;
+
+// «Студия · Завтра · #дизайн и #важное»: what the list shows (#160). A label list names its labels
+// in the title itself.
+export function filterTitle(scope: string, filter: ListFilter) {
+  const labels = filter.labels.map(label => `#${label}`).join(filter.match === "all" ? " и " : " или ");
+  const label = scope.startsWith("tag:");
+  return {
+    title: label && labels ? labels : scopeName(scope),
+    context: [hasPeriods(scope) && filter.period !== "all" ? periodNames[filter.period] : "", label ? "" : labels].filter(Boolean),
+  };
+}
+
 type ScopeProps = { scope: string; onScope: (scope: string) => void };
 
-export function Sidebar({ scope, onScope, tasks }: ScopeProps & { tasks: Task[] }) {
+// A sidebar row with its «⋯» menu: the menu opens from the button, a right click and the keyboard
+// (#158, #159).
+function SideRow({ children, menu }: { children: ReactNode; menu: (props: { open: boolean; onOpenChange: (open: boolean) => void; trigger: ReactNode }) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="side-row" onContextMenu={(event: MouseEvent) => { event.preventDefault(); setOpen(true); }}>
+      {children}
+      {menu({ open, onOpenChange: setOpen, trigger: <Button variant="ghost" size="icon-xs" className="side-more" aria-label="Меню"><Ellipsis /></Button> })}
+    </div>
+  );
+}
+
+export function Sidebar({ scope, onScope, tasks, actions }: ScopeProps & { tasks: Task[]; actions?: CatalogActions }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  // The phones keep the plain lists of the approved prototype: no menus, counters or archive.
+  const manage = !isPhonePreview && actions;
+  const archived = projects.filter(project => project.archived);
   return (
     <aside className="sidebar desktop-sidebar" aria-label="Списки и проекты">
       <nav className="sidebar-nav" aria-label="Списки">
@@ -113,17 +187,52 @@ export function Sidebar({ scope, onScope, tasks }: ScopeProps & { tasks: Task[] 
           </Button>
         ))}
       </nav>
-      <section className="side-group">
-        <h2>Проекты</h2>
-        {projects.map(project => (
+      <section className="side-group" aria-label="Проекты">
+        <h2>Проекты{manage && <Button variant="ghost" size="icon-xs" className="side-add" aria-label="Новый проект" onClick={() => setEditing("new-project")}><Plus /></Button>}</h2>
+        {activeProjects().map(project => manage && editing === project.id ? (
+          <InlineName key={project.id} value={project.name} label="Название проекта" icon={<ProjectDot project={project.id} />}
+            onDone={name => { if (name) actions.renameProject(project.id, name); setEditing(null); }} />
+        ) : manage ? (
+          <SideRow key={project.id} menu={props => <ProjectMenu project={project} actions={actions} rename={() => setEditing(project.id)} {...props}
+            trigger={<Button variant="ghost" size="icon-xs" className="side-more" aria-label={`Меню проекта ${project.name}`}><Ellipsis /></Button>} />}>
+            <Button variant="ghost" aria-current={scope === project.id ? "page" : undefined} onClick={() => onScope(project.id)} className="side-link">
+              <ProjectDot project={project.id} /><span>{project.name}</span><small>{openCount(scopedTasks(tasks, project.id)) || ""}</small>
+            </Button>
+          </SideRow>
+        ) : (
           <Button key={project.id} variant="ghost" aria-current={scope === project.id ? "page" : undefined} onClick={() => onScope(project.id)} className="side-link">
             <ProjectDot project={project.id} /><span>{project.name}</span>
           </Button>
         ))}
+        {manage && editing === "new-project" && (
+          <InlineName value="" label="Название нового проекта" placeholder="Название проекта" icon={<ProjectDot project="" />}
+            onDone={name => { if (name) actions.createProject(name); setEditing(null); }} />
+        )}
+        {manage && archived.length > 0 && <>
+          <Button variant="ghost" className="side-link side-archive-toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen(open => !open)}>
+            <ChevronRight /><span>Архив проектов</span><small>{archived.length}</small>
+          </Button>
+          {archiveOpen && archived.map(project => (
+            <div className="side-row is-archived" key={project.id}>
+              <Button variant="ghost" aria-current={scope === project.id ? "page" : undefined} onClick={() => onScope(project.id)} className="side-link">
+                <ProjectDot project={project.id} /><span>{project.name}</span>
+              </Button>
+              <Button variant="ghost" size="icon-xs" className="side-restore" aria-label={`Восстановить: ${project.name}`} title="Восстановить" onClick={() => actions.archiveProject(project.id, false)}><RotateCcw /></Button>
+            </div>
+          ))}
+        </>}
       </section>
-      <section className="side-group">
+      <section className="side-group" aria-label="Метки">
         <h2>Метки</h2>
-        {tags.map(tag => (
+        {tags.map(tag => manage && editing === `tag:${tag}` ? (
+          <InlineName key={tag} value={tag} label="Название метки" icon={<Hash className="side-edit-icon" />}
+            onDone={name => { if (name) actions.renameLabel(tag, name); setEditing(null); }} />
+        ) : manage ? (
+          <SideRow key={tag} menu={props => <LabelMenu name={tag} actions={actions} rename={() => setEditing(`tag:${tag}`)} {...props}
+            trigger={<Button variant="ghost" size="icon-xs" className="side-more" aria-label={`Меню метки ${tag}`}><Ellipsis /></Button>} />}>
+            <Button variant="ghost" aria-current={scope === `tag:${tag}` ? "page" : undefined} onClick={() => onScope(`tag:${tag}`)} className="side-link"><Hash /><span>{tag}</span></Button>
+          </SideRow>
+        ) : (
           <Button key={tag} variant="ghost" aria-current={scope === `tag:${tag}` ? "page" : undefined} onClick={() => onScope(`tag:${tag}`)} className="side-link"><Hash /><span>{tag}</span></Button>
         ))}
       </section>
@@ -146,7 +255,7 @@ export function ScopeMenu({ scope, onScope }: ScopeProps) {
         {periods.map(([id, name, Icon]) => <DropdownMenuItem key={id} onSelect={() => onScope(id)}><Icon />{name}</DropdownMenuItem>)}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Проекты</DropdownMenuLabel>
-        {projects.map(project => <DropdownMenuItem key={project.id} onSelect={() => onScope(project.id)}><ProjectDot project={project.id} />{project.name}</DropdownMenuItem>)}
+        {activeProjects().map(project => <DropdownMenuItem key={project.id} onSelect={() => onScope(project.id)}><ProjectDot project={project.id} />{project.name}</DropdownMenuItem>)}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Метки</DropdownMenuLabel>
         {tags.map(tag => <DropdownMenuItem key={tag} onSelect={() => onScope(`tag:${tag}`)}><Hash />{tag}</DropdownMenuItem>)}
@@ -161,30 +270,63 @@ export type RowActions = {
   selected: TaskRef | null;
   openTask: (ref: TaskRef) => void;
   setDone: (ref: TaskRef, done: boolean) => void;
+  setChildDone?: (task: Task, child: string, done: boolean) => void;
+  expanded?: string[];
+  toggleExpanded?: (id: string) => void;
   restoreTask: (id: string) => void;
   startTool: (ref: TaskRef, tool: Tool) => void;
   configurePomodoro: (ref: TaskRef) => void;
 };
 type WorkspaceProps = ScopeProps & RowActions & {
   tasks: Task[]; createTask: (date?: string) => void; quickAdd: (title: string) => void; quickDate: string; sidebarHidden: boolean;
+  filter?: ListFilter; onFilter?: (filter: ListFilter) => void; actions?: CatalogActions;
+  projectSummary?: { seconds: number; pomodoros: number }; openReport?: (project: string) => void;
 };
 
-export function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro }: RowActions & { item: RowItem }) {
+export function TaskRow({ item, selected, openTask, setDone, restoreTask, startTool, configurePomodoro, setChildDone, expanded = [], toggleExpanded, readOnly = false }: RowActions & { item: RowItem; readOnly?: boolean }) {
   const { task, date } = item;
   const ref = { id: task.id, date };
-  const active = selected?.id === task.id && (task.schedule.repeat === "none" || selected.date === date);
+  const active = selected?.id === task.id && !selected.child && (task.schedule.repeat === "none" || selected.date === date);
   const done = doneAt(task, date);
+  // Children are a desktop list feature (#161): the phones keep the rows of the approved prototype.
+  const nested = !isPhonePreview && task.subtasks.length > 0 && !task.deleted;
+  const openChildren = task.subtasks.some(child => !child.done);
+  const open = nested && (expanded.includes(task.id) || !!item.context || (done && openChildren));
+  const children = item.children ? task.subtasks.filter(child => item.children?.includes(child.id)) : task.subtasks;
   return (
-    <div className={cn("task-row", active && "selected")}>
-      {task.deleted ?
-        <Button variant="ghost" size="icon-xs" aria-label={`Восстановить: ${task.title}`} onClick={() => restoreTask(task.id)}><RotateCcw /></Button> :
-        <Checkbox checked={done} onCheckedChange={value => setDone(ref, value === true)} aria-label={`Выполнено: ${task.title}`} />}
-      <button className="task-open" onClick={() => openTask(ref)} aria-current={active ? "true" : undefined}>
-        <span className={cn("task-title", done && "line-through text-muted-foreground")}>{task.title}</span>
-        <TaskMeta task={task} date={date} />
+    <>
+      <div className={cn("task-row", active && "selected", item.context && "is-context")}>
+        {nested && (
+          <Button variant="ghost" size="icon-xs" className="row-expand" aria-expanded={open}
+            aria-label={`Подзадачи: ${task.title}`} disabled={!!item.context} onClick={() => toggleExpanded?.(task.id)}><ChevronRight /></Button>
+        )}
+        {task.deleted ?
+          <Button variant="ghost" size="icon-xs" aria-label={`Восстановить: ${task.title}`} onClick={() => restoreTask(task.id)}><RotateCcw /></Button> :
+          <Checkbox checked={done} disabled={readOnly || item.context} onCheckedChange={value => setDone(ref, value === true)} aria-label={`Выполнено: ${task.title}`} />}
+        <button className="task-open" onClick={() => openTask(ref)} aria-current={active ? "true" : undefined}>
+          <span className={cn("task-title", done && "line-through text-muted-foreground")}>{task.title}</span>
+          <TaskMeta task={task} date={date} />
+        </button>
+        {task.priority !== "none" && <PriorityFlag priority={task.priority} />}
+        {!task.deleted && !done && !readOnly && !item.context && <ToolMenu iconOnly label={task.title} start={tool => startTool(ref, tool)} configure={() => configurePomodoro(ref)} />}
+      </div>
+      {open && children.map(child => (
+        <ChildRow key={child.id} task={task} child={child} active={selected?.id === task.id && selected.child === child.id} readOnly={readOnly}
+          open={() => openTask({ ...ref, child: child.id })} setDone={value => setChildDone?.(task, child.id, value)} />
+      ))}
+    </>
+  );
+}
+
+// A subtask under its parent: no priority (Q5 (#136) (в)), its own labels.
+function ChildRow({ task, child, active, readOnly, open, setDone }: { task: Task; child: Subtask; active: boolean; readOnly: boolean; open: () => void; setDone: (done: boolean) => void }) {
+  return (
+    <div className={cn("task-row is-child", active && "selected")}>
+      <Checkbox checked={child.done} disabled={readOnly} onCheckedChange={value => setDone(value === true)} aria-label={`Выполнено: ${child.title}`} />
+      <button className="task-open" onClick={open} aria-current={active ? "true" : undefined} aria-label={`${task.title} › ${child.title}`}>
+        <span className={cn("task-title", child.done && "line-through text-muted-foreground")}>{child.title}</span>
+        {(child.tags?.length ?? 0) > 0 && <div className="task-meta"><LabelBadges labels={child.tags ?? []} /></div>}
       </button>
-      {task.priority !== "none" && <PriorityFlag priority={task.priority} />}
-      {!task.deleted && !done && <ToolMenu iconOnly label={task.title} start={tool => startTool(ref, tool)} configure={() => configurePomodoro(ref)} />}
     </div>
   );
 }
@@ -211,9 +353,19 @@ function TaskGroup({ title, count, glyph, children }: { title: string; count: nu
 
 // An empty storage and an empty list read differently, so the user can tell a fresh start from a list with nothing in it.
 // The phone has no quick add line, so its hints point to ＋ (#147).
-function EmptyList({ scope, storageEmpty }: { scope: string; storageEmpty: boolean }) {
+function EmptyList({ scope, storageEmpty, filter = noFilter, reset }: { scope: string; storageEmpty: boolean; filter?: ListFilter; reset?: () => void }) {
   const dayHint = isPhonePreview ? "Добавьте задачу кнопкой ＋" : undefined;
+  const own = scope.startsWith("tag:") ? scope.slice(4) : "";
+  // Three different empty states (#160): an empty storage, an empty period and no matches.
+  if (!storageEmpty && filter.labels.some(label => label !== own)) return (
+    <div className="empty-state">
+      <Inbox />
+      <div className="grid gap-1"><h2>Нет задач по выбранным фильтрам</h2><p>Измените метки или период</p></div>
+      <Button variant="secondary" size="sm" onClick={reset}>Сбросить фильтры</Button>
+    </div>
+  );
   const [title, hint] =
+    !storageEmpty && hasPeriods(scope) && filter.period !== "all" ? [`${periodNames[filter.period]}: задач нет`, "В других периодах задачи есть"] :
     scope === "done" ? ["Нет выполненных задач"] :
     scope === "trash" ? ["Удалённых задач нет"] :
     storageEmpty ? ["Задач пока нет", isPhonePreview ? "Добавьте первую задачу кнопкой ＋" : "Добавьте первую задачу в строке выше"] :
@@ -228,32 +380,116 @@ function EmptyList({ scope, storageEmpty }: { scope: string; storageEmpty: boole
   );
 }
 
+// The filter row of the workspace (#160): periods with «Ещё ▾» in a project and a label, labels
+// with «Любая / Все» in every list, and the number of rows.
+function ListFilters({ scope, filter, onFilter, count }: { scope: string; filter: ListFilter; onFilter: (filter: ListFilter) => void; count: number }) {
+  const extra = (["next", "undated", "done"] as const).includes(filter.period as "next") ? filter.period : null;
+  const own = scope.startsWith("tag:") ? scope.slice(4) : "";
+  const toggleLabel = (label: string) => onFilter({ ...filter, labels: filter.labels.includes(label) ? filter.labels.filter(item => item !== label) : [...filter.labels, label] });
+  return (
+    <div className="list-filters" role="toolbar" aria-label="Фильтры списка">
+      {hasPeriods(scope) && (
+        <div className="filter-segment" role="group" aria-label="Период">
+          {(["all", "today", "tomorrow"] as const).map(period => (
+            <Button key={period} variant={filter.period === period ? "secondary" : "ghost"} size="xs" aria-pressed={filter.period === period}
+              onClick={() => onFilter({ ...filter, period })}>{periodNames[period]}</Button>
+          ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant={extra ? "secondary" : "ghost"} size="xs" aria-pressed={!!extra}>{extra ? periodNames[extra] : "Ещё"}<ChevronDown /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-48">
+              <DropdownMenuRadioGroup value={filter.period} onValueChange={period => onFilter({ ...filter, period: period as Period })}>
+                {(["next", "undated", "done"] as const).map(period => <DropdownMenuRadioItem key={period} value={period}>{periodNames[period]}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant={filter.labels.length ? "secondary" : "ghost"} size="xs" className="filter-labels">
+            <Hash />{filter.labels.length ? filter.labels.map(label => `#${label}`).join(", ") : "Метки"}<ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-44">
+          {tags.map(tag => (
+            <DropdownMenuCheckboxItem key={tag} checked={filter.labels.includes(tag)} disabled={tag === own} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleLabel(tag)}>#{tag}</DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {filter.labels.length > 1 && (
+        <div className="filter-segment" role="radiogroup" aria-label="Условие меток">
+          {(["any", "all"] as const).map(match => (
+            <Button key={match} variant={filter.match === match ? "secondary" : "ghost"} size="xs" role="radio" aria-checked={filter.match === match}
+              onClick={() => onFilter({ ...filter, match })}>{match === "any" ? "Любая" : "Все"}</Button>
+          ))}
+        </div>
+      )}
+      <small className="filter-count">{taskCount(count)}</small>
+    </div>
+  );
+}
+
+function duration(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round(seconds % 3600 / 60);
+  return hours ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+}
+
 export function DeskWorkspace(props: WorkspaceProps) {
-  const { scope, tasks, createTask, onScope, quickAdd, quickDate, sidebarHidden } = props;
+  const { scope, tasks, createTask, onScope, quickAdd, quickDate, sidebarHidden, filter = noFilter, onFilter, actions, projectSummary, openReport } = props;
   const [quick, setQuick] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const project = projects.find(project => project.id === scope);
-  const visible = scopedTasks(tasks, scope);
+  const archived = !!project?.archived;
+  const filters = !isPhonePreview && !!onFilter && scope !== "trash";
+  const visible = filters ? filteredTasks(tasks, scope, filter) : scopedTasks(tasks, scope);
   const overdue = scope === "today" ? visible.filter(item => item.date < todayKey && item.task.schedule.repeat === "none") : [];
   const remaining = visible.filter(item => !overdue.includes(item));
   const inbox = { id: "", name: "Входящие" };
-  const orderedProjects = isPhonePreview ? [inbox, ...projects] : [...projects, inbox];
+  // «Входящие» is the last group on every platform (M14, 22.12.2026).
+  const orderedProjects = [...activeProjects(), inbox];
   const grouped = (scope === "all" || scope === "today") && orderedProjects.map(project => ({
     ...project, items: remaining.filter(item => item.task.project === project.id),
   })).filter(group => group.items.length);
-  const row = (item: RowItem) => <TaskRow key={`${item.task.id}:${item.date}`} item={item} {...props} />;
+  const row = (item: RowItem) => <TaskRow key={`${item.task.id}:${item.date}`} item={item} readOnly={archived} {...props} />;
+  const heading = filters ? filterTitle(scope, filter) : { title: scopeName(scope), context: [] };
 
   return (
     <div className="desk-workspace">
       <header className="workspace-heading">
-        <div>
+        <div className="min-w-0">
           <div className={cn("mobile-scopes mb-4", sidebarHidden && "visible-scopes")}><ScopeMenu scope={scope} onScope={onScope} /></div>
-          <div className="meta-line">{project && <ProjectDot project={project.id} />}{project ? "Проект" : format(today, "EEEE, d MMMM", { locale: ru })}</div>
-          <h1>{scopeName(scope)}</h1>
+          <div className="meta-line">{project && <ProjectDot project={project.id} />}{project ? (archived ? "Проект · в архиве" : "Проект") : format(today, "EEEE, d MMMM", { locale: ru })}</div>
+          {renaming && project && actions ? (
+            <div className="heading-rename"><InlineName value={project.name} label="Название проекта" onDone={name => { if (name) actions.renameProject(project.id, name); setRenaming(false); }} /></div>
+          ) : (
+            <h1>{heading.title}{heading.context.length > 0 && <span className="heading-context"> · {heading.context.join(" · ")}</span>}</h1>
+          )}
+          {project && projectSummary && !isPhonePreview && (
+            <div className="project-summary">
+              <span>За неделю: {duration(projectSummary.seconds)} · {projectSummary.pomodoros} {plural(projectSummary.pomodoros, "полный помодоро", "полных помодоро", "полных помодоро")}</span>
+              <Button variant="ghost" size="xs" onClick={() => openReport?.(project.id)}><BarChart3 /> Открыть в отчёте</Button>
+            </div>
+          )}
         </div>
-        <Button size="sm" className="workspace-add" aria-label="Новая задача" onClick={() => createTask()}><Plus /> <span>Новая задача</span></Button>
+        <div className="flex items-center gap-2">
+          {project && actions && !archived && !isPhonePreview && (
+            <ProjectMenu project={project} actions={actions} rename={() => setRenaming(true)}
+              trigger={<Button variant="ghost" size="icon-sm" className="workspace-add" aria-label={`Меню проекта ${project.name}`}><Ellipsis /></Button>} />
+          )}
+          {!archived && <Button size="sm" className="workspace-add" aria-label="Новая задача" onClick={() => createTask()}><Plus /> <span>Новая задача</span></Button>}
+        </div>
       </header>
       <div className="desk-content">
-        {scope !== "trash" && scope !== "done" && (
+        {archived && actions && (
+          <div className="archive-banner" role="note">
+            <Archive /><span>Проект в архиве. Задачи доступны только для просмотра и не попадают в общие списки и календарь.</span>
+            <Button size="xs" variant="secondary" onClick={() => actions.archiveProject(project.id, false)}><RotateCcw /> Восстановить</Button>
+          </div>
+        )}
+        {scope !== "trash" && scope !== "done" && !archived && (
           <form className="quick-add" onSubmit={event => { event.preventDefault(); if (quick.trim()) { quickAdd(quick.trim()); setQuick(""); } }}>
             <Plus />
             <Input id="quick-task" aria-label="Быстро добавить задачу" placeholder="Добавить задачу…" value={quick} onChange={event => setQuick(event.target.value)} />
@@ -261,7 +497,9 @@ export function DeskWorkspace(props: WorkspaceProps) {
             {quick.trim() && <Button type="submit" size="xs">Добавить</Button>}
           </form>
         )}
-        {!visible.length && <EmptyList scope={scope} storageEmpty={!tasks.some(task => !task.deleted)} />}
+        {filters && onFilter && !archived && <ListFilters scope={scope} filter={filter} onFilter={onFilter} count={visible.length} />}
+        {!visible.length && <EmptyList scope={scope} storageEmpty={!tasks.some(task => !task.deleted)} filter={filters ? filter : noFilter}
+          reset={() => onFilter?.({ ...noFilter, labels: scope.startsWith("tag:") ? [scope.slice(4)] : [] })} />}
         {overdue.length > 0 && <TaskGroup title="Просроченные" count={overdue.length}>{overdue.map(row)}</TaskGroup>}
         {grouped ? grouped.map(group => (
           <TaskGroup key={group.id} title={group.name} count={openCount(group.items)}
@@ -278,7 +516,7 @@ export function MonthWorkspace({ tasks, createTask, ...actions }: RowActions & {
   const [showDone, setShowDone] = useState(false);
   const days = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), { weekStartsOn: 1 }), end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }) });
   const itemsFor = (day: Date) => tasks.filter(task =>
-    !task.deleted && occurs(task.schedule, day) && (showDone || !doneAt(task, keyOf(day)))
+    !task.deleted && !isArchived(task.project) && occurs(task.schedule, day) && (showDone || !doneAt(task, keyOf(day)))
   );
 
   return (

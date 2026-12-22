@@ -13,12 +13,32 @@ export const priorities = [
   ["medium", "Низкий", "var(--priority-medium)"],
   ["low", "Самый низкий", "var(--priority-low)"],
 ] as const;
-export const projects = [
-  { id: "studio", name: "Студия", color: "var(--project-studio)" },
-  { id: "personal", name: "Личное", color: "var(--project-personal)" },
-  { id: "learning", name: "Обучение", color: "var(--project-learning)" },
+// The optional project colour is a `project-*` token or none (#158).
+export const projectPalette = [
+  ["project-studio", "Синий"], ["project-personal", "Зелёный"], ["project-learning", "Коричневый"],
+  ["project-violet", "Фиолетовый"], ["project-rose", "Розовый"], ["project-teal", "Бирюзовый"], ["project-amber", "Жёлтый"],
+] as const;
+export type Project = { id: string; name: string; color: string | null; archived?: boolean };
+export const demoProjects: Project[] = [
+  { id: "studio", name: "Студия", color: "project-studio" },
+  { id: "personal", name: "Личное", color: "project-personal" },
+  { id: "learning", name: "Обучение", color: "project-learning" },
 ];
-export const tags = ["дизайн", "важное", "чтение"] as const;
+export const demoLabels = ["дизайн", "важное", "чтение"];
+// The live catalog: App keeps these arrays in step with its stored projects and labels, so that
+// plain functions such as scopeName read the current names.
+export const projects: Project[] = [...demoProjects];
+export const tags: string[] = [...demoLabels];
+export function syncCatalog(nextProjects: Project[], nextLabels: string[]) {
+  projects.splice(0, projects.length, ...nextProjects);
+  tags.splice(0, tags.length, ...nextLabels);
+}
+export const activeProjects = () => projects.filter(project => !project.archived);
+export const isArchived = (project: string) => !!projects.find(item => item.id === project)?.archived;
+export function projectColor(project: string) {
+  const color = projects.find(item => item.id === project)?.color;
+  return color ? `var(--${color})` : undefined;
+}
 export type Priority = (typeof priorities)[number][0];
 export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom";
 export type RepeatUnit = "days" | "weeks" | "months" | "years";
@@ -44,7 +64,9 @@ export type Task = {
   tags: string[];
   schedule: Schedule;
   note: string;
-  subtasks: {id: string; title: string; done: boolean}[];
+  // One level of children (#161): they take the project and the schedule of the parent and keep
+  // their own labels and note.
+  subtasks: Subtask[];
   done: boolean;
   completedDates: string[];
   // When each completion was checked, by occurrence date ("" for a one-off task), and when the
@@ -54,6 +76,8 @@ export type Task = {
   pomodoro?: PomodoroPlan;
   deleted: boolean;
 };
+
+export type Subtask = { id: string; title: string; done: boolean; tags?: string[]; note?: string };
 
 export const repeatLabels: Record<Repeat, string> = {
   none: "Не повторять", daily: "Каждый день", weekly: "Каждую неделю",
@@ -86,12 +110,12 @@ export const demoTasks = [
     note: "Собрать **две версии** первого экрана для ревью в понедельник.\n- Проверить заголовок и ==контраст==\n- Посмотреть вид на узком экране\nБриф: [макет лендинга](https://example.com/landing)",
     subtasks: [
       { id: "references", title: "Подобрать референсы", done: true },
-      { id: "draft", title: "Собрать черновик", done: false },
+      { id: "draft", title: "Собрать черновик", done: false, tags: ["важное"], note: "Две версии лендинга: **светлая** и тёмная." },
       { id: "review", title: "Отправить на ревью", done: false },
     ],
   }),
-  demo("interviews", "Собрать выводы из интервью", "studio", 0, "medium", { tags: ["важное"] }),
-  demo("assets", "Обновить библиотеку иконок", "studio", 3, "low", { tags: ["дизайн"] }),
+  demo("interviews", "Собрать выводы из интервью", "studio", 0, "medium", { tags: ["важное", "дизайн"] }),
+  demo("assets", "Обновить библиотеку иконок", "studio", 3, "low", { tags: ["дизайн", "важное", "чтение"] }),
   demo("review-ui", "Провести дизайн-ревью", "studio", 1, "none"),
   demo("doctor", "Записаться на осмотр", "personal", 0, "medium"),
   demo("shopping", "Составить список покупок", "personal", 2, "none"),
@@ -186,7 +210,8 @@ export function occurs(schedule: Schedule, date: Date) {
   return true;
 }
 
-export type TaskRef = { id: string; date: string };
+// `child` points at a subtask of the task (#161).
+export type TaskRef = { id: string; date: string; child?: string };
 export function doneAt(task: Task, date: string) {
   return task.schedule.repeat === "none" ? task.done : task.completedDates.includes(date);
 }

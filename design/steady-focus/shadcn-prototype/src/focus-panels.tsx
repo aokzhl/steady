@@ -148,10 +148,9 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
 
 const duration = (seconds: number) => seconds < 60 ? `${seconds} с` : `${Math.floor(seconds / 60)} мин`;
 
-export function ReportPanel({ tasks, focus }: { tasks: Task[]; focus: Focus }) {
+export function ReportPanel({ tasks, focus, project, onProject: setProject }: { tasks: Task[]; focus: Focus; project: string; onProject: (project: string) => void }) {
   const [period, setPeriod] = useState("week");
   const [tool, setTool] = useState("all");
-  const [project, setProject] = useState("all");
   const [view, setView] = useState("overview");
 
   const first = period === "day" ? today : period === "month" ? startOfMonth(today) : startOfWeek(today, { weekStartsOn: 1 });

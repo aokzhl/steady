@@ -5,10 +5,12 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronRight,
   Clock3,
   Copy,
   Flag,
   Folder,
+  Hash,
   ListChecks,
   Play,
   Plus,
@@ -59,37 +61,61 @@ import {
   dateLabel,
   dateOf,
   emptySchedule,
+  isArchived,
   keyOf,
   occurs,
   parseDateInput,
+  activeProjects,
   priorities,
+  projectColor,
   projects,
   repeatLabels,
-  tags,
   today,
   todayKey,
   type Priority,
   type Repeat,
   type RepeatUnit,
   type Schedule,
+  type Subtask,
   type Task,
   type TaskRef,
 } from "./model";
 import { NoteEditor, NoteStatusLabel } from "./note-editor";
+import { LabelPicker } from "./catalog";
 import { isPhonePreview } from "./preview-platform";
 
 export function ProjectDot({ project }: { project: string }) {
-  const color = projects.find((item) => item.id === project)?.color;
+  const color = projectColor(project);
+  // A project without a colour shows a ring; «Входящие» keep the muted dot (#158).
+  const uncoloured = !color && projects.some((item) => item.id === project);
   return (
     <span
       aria-hidden
-      className="project-dot"
+      className={cn("project-dot", uncoloured && "is-uncoloured")}
       style={
         {
           "--project-color": color ?? "var(--muted-foreground)",
         } as CSSProperties
       }
     />
+  );
+}
+
+// Up to two labels in a row, then «+N» (#159).
+export function LabelBadges({ labels }: { labels: string[] }) {
+  return (
+    <>
+      {labels.slice(0, 2).map((tag) => (
+        <Badge key={tag} variant="secondary" className="task-tag">
+          {tag}
+        </Badge>
+      ))}
+      {labels.length > 2 && (
+        <Badge variant="secondary" className="task-tag" title={labels.slice(2).join(", ")}>
+          +{labels.length - 2}
+        </Badge>
+      )}
+    </>
   );
 }
 
@@ -715,7 +741,7 @@ function ProjectPicker({
         <SelectItem value="inbox">
           <Folder /> Входящие
         </SelectItem>
-        {projects.map((project) => (
+        {activeProjects().map((project) => (
           <SelectItem key={project.id} value={project.id}>
             <ProjectDot project={project.id} />
             {project.name}
@@ -776,9 +802,11 @@ export function ToolMenu({
 function Subtasks({
   items,
   update,
+  openChild,
 }: {
   items: Task["subtasks"];
   update: (items: Task["subtasks"]) => void;
+  openChild?: (id: string) => void;
 }) {
   const [child, setChild] = useState("");
   function add() {
@@ -820,6 +848,21 @@ function Subtasks({
             }
           />
           {item.title}
+          {openChild && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="ml-auto text-muted-foreground"
+              aria-label={`Открыть подзадачу ${item.title}`}
+              onClick={(event) => {
+                event.preventDefault();
+                openChild(item.id);
+              }}
+            >
+              <ChevronRight />
+            </Button>
+          )}
         </label>
       ))}
       <div className="mt-1 flex items-center gap-1">
@@ -850,40 +893,6 @@ function Subtasks({
   );
 }
 
-function TaskTags({
-  value,
-  update,
-}: {
-  value: string[];
-  update: (tags: string[]) => void;
-}) {
-  return (
-    <div className="detail-section">
-      <h3>Метки</h3>
-      <div className="flex flex-wrap gap-1.5">
-        {tags.map((tag) => (
-          <Button
-            type="button"
-            key={tag}
-            variant={value.includes(tag) ? "secondary" : "ghost"}
-            size="xs"
-            aria-pressed={value.includes(tag)}
-            onClick={() =>
-              update(
-                value.includes(tag)
-                  ? value.filter((item) => item !== tag)
-                  : [...value, tag],
-              )
-            }
-          >
-            #{tag}
-          </Button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function TaskDetails({
   task,
   occurrence,
@@ -893,6 +902,8 @@ export function TaskDetails({
   start,
   configure,
   records,
+  createLabel,
+  openChild,
 }: {
   task: Task;
   occurrence: TaskRef;
@@ -902,6 +913,8 @@ export function TaskDetails({
   start: (tool: Tool) => void;
   configure: () => void;
   records: FocusRecord[];
+  createLabel: (name: string) => string;
+  openChild?: (id: string) => void;
 }) {
   const project = projects.find((item) => item.id === task.project);
   const [title, setTitle] = useState(task.title);
@@ -917,7 +930,7 @@ export function TaskDetails({
       <Textarea
         aria-label="Название задачи"
         value={title}
-        disabled={task.deleted}
+        disabled={task.deleted || isArchived(task.project)}
         onChange={(event) => {
           setTitle(event.target.value);
           if (event.target.value.trim()) update({ title: event.target.value });
@@ -928,7 +941,34 @@ export function TaskDetails({
         className="detail-title"
         rows={2}
       />
-      {task.deleted ? (
+      {isArchived(task.project) && !task.deleted ? (
+        // Q6 (#136): a task of an archived project opens for viewing only.
+        <>
+          <div className="inherited" aria-label="Только просмотр">
+            <div>
+              <span><CalendarDays /> Расписание</span>
+              <strong>
+                {dateLabel(task.schedule.date, true)}
+                {task.schedule.time ? ` · ${task.schedule.time}` : ""}
+              </strong>
+            </div>
+            <div>
+              <span><Folder /> Проект</span>
+              <strong><ProjectDot project={task.project} />{project?.name} · в архиве</strong>
+            </div>
+            <p>Восстановите проект, чтобы изменить задачу.</p>
+          </div>
+          {task.note && <NoteEditor readOnly value={task.note} label="Заметка" />}
+          {task.tags.length > 0 && (
+            <div className="detail-section">
+              <h3>Метки</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {task.tags.map((tag) => <span className="label-chip pr-2" key={tag}><Hash />{tag}</span>)}
+              </div>
+            </div>
+          )}
+        </>
+      ) : task.deleted ? (
         <>
           {task.note && <NoteEditor readOnly value={task.note} label="Заметка" />}
           <div className="detail-actions">
@@ -961,6 +1001,7 @@ export function TaskDetails({
           <Subtasks
             items={task.subtasks}
             update={(subtasks) => update({ subtasks })}
+            openChild={isPhonePreview ? undefined : openChild}
           />
           <div className="detail-section">
             <NoteEditor
@@ -974,7 +1015,7 @@ export function TaskDetails({
               )}
             />
           </div>
-          <TaskTags value={task.tags} update={(tags) => update({ tags })} />
+          <LabelPicker value={task.tags} update={(tags) => update({ tags })} create={createLabel} />
           {records.length > 0 && (
             <div className="detail-section">
               <h3>История фокуса</h3>
@@ -1010,6 +1051,92 @@ export function TaskDetails({
   );
 }
 
+// The details of a subtask (#161): the path «Родитель › Подзадача», the project and the schedule of
+// the parent read-only, its own labels and note, no priority (Q5 (#136) (в)).
+export function ChildDetails({
+  task,
+  child,
+  update,
+  openParent,
+  createLabel,
+  start,
+  configure,
+}: {
+  task: Task;
+  child: Subtask;
+  update: (patch: Partial<Subtask> | null) => void;
+  openParent: () => void;
+  createLabel: (name: string) => string;
+  start: (tool: Tool) => void;
+  configure: () => void;
+}) {
+  const project = projects.find((item) => item.id === task.project);
+  const [title, setTitle] = useState(child.title);
+  return (
+    <section className="task-details" aria-label="Детали подзадачи">
+      <nav className="child-path" aria-label="Путь подзадачи">
+        <ProjectDot project={task.project} />
+        <button type="button" onClick={openParent}>{task.title}</button>
+        <ChevronRight />
+        <span aria-current="page">{child.title}</span>
+      </nav>
+      <Textarea
+        aria-label="Название подзадачи"
+        value={title}
+        onChange={(event) => {
+          setTitle(event.target.value);
+          if (event.target.value.trim()) update({ title: event.target.value });
+        }}
+        className="detail-title"
+        rows={2}
+      />
+      <div className="inherited" aria-label="Как у родителя">
+        <div>
+          <span><CalendarDays /> Расписание</span>
+          <strong>
+            {dateLabel(task.schedule.date, true)}
+            {task.schedule.time ? ` · ${task.schedule.time}` : ""}
+          </strong>
+        </div>
+        <div>
+          <span><Folder /> Проект</span>
+          <strong><ProjectDot project={task.project} />{project?.name ?? "Входящие"}</strong>
+        </div>
+        <p>Проект и расписание задаёт родитель.</p>
+      </div>
+      <LabelPicker value={child.tags ?? []} update={(tags) => update({ tags })} create={createLabel} />
+      <div className="detail-section">
+        <NoteEditor
+          key={child.id}
+          value={child.note ?? ""}
+          onChange={(note) => update({ note })}
+          label="Заметка подзадачи"
+          heading={(status) => (
+            <h3>
+              Заметка {status && <NoteStatusLabel status={status} />}
+            </h3>
+          )}
+        />
+      </div>
+      <div className="detail-actions">
+        <ToolMenu label={child.title} start={start} configure={configure} />
+        <Button variant="ghost" size="sm" onClick={() => update({ done: !child.done })}>
+          <Check /> {child.done ? "Вернуть" : "Выполнить"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="ml-auto text-muted-foreground hover:text-destructive"
+          aria-label="Удалить подзадачу"
+          onClick={() => update(null)}
+        >
+          <Trash2 />
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export function TaskMeta({
   task,
   date = task.schedule.date,
@@ -1038,11 +1165,7 @@ export function TaskMeta({
           {task.subtasks.length}
         </span>
       )}
-      {task.tags.map((tag) => (
-        <Badge key={tag} variant="secondary" className="task-tag">
-          {tag}
-        </Badge>
-      ))}
+      <LabelBadges labels={task.tags} />
     </div>
   );
 }
@@ -1075,12 +1198,14 @@ export function TaskForm({
   cancel,
   save,
   discard,
+  createLabel,
 }: {
   draft: Task;
   update: (patch: Partial<Task>) => void;
   cancel: () => void;
   save: () => void;
   discard: () => void;
+  createLabel: (name: string) => string;
 }) {
   const titleId = useId();
   const touched = !!(draft.title.trim() || draft.note || draft.priority !== "none" || draft.subtasks.length || draft.schedule.time);
@@ -1140,7 +1265,7 @@ export function TaskForm({
           )}
         />
       </div>
-      <TaskTags value={draft.tags} update={(tags) => update({ tags })} />
+      <LabelPicker value={draft.tags} update={(tags) => update({ tags })} create={createLabel} />
       <div className="detail-actions">
         <DiscardDraft disabled={!touched} discard={discard} />
         <Button type="button" variant="ghost" size="sm" className="ml-auto px-2" onClick={cancel}>
