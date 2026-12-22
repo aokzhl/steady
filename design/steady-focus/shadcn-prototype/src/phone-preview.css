@@ -335,9 +335,19 @@
 .phone-preview .task-form [data-slot="input"] { min-height: 42px; }
 .phone-preview .ios-quick-create { padding-block: 16px 20px; }
 .phone-preview .ios-quick-create [data-slot="input"] { min-height: 46px; font-size: 16px; }
-.ios-quick-create-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ios-quick-create-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ios-quick-create-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 2px; font-size: 13px; color: var(--muted-foreground); }
 .phone-preview .ios-quick-create-footer button { min-width: 96px; min-height: var(--touch-target); border-radius: 13px; }
+.phone-preview .ios-quick-create-footer button.ml-auto { min-width: 0; }
+/* The formatting bar of the note sits on the keyboard while the note is edited (M10 (#136)). */
+.phone-preview .ios-task-sheet .note-editor { scroll-margin: 120px 0 360px; }
+.note-keyboard { position: sticky; bottom: calc(-1 * var(--safe-bottom)); z-index: 2; margin-top: auto; margin-bottom: calc(-1 * var(--safe-bottom)); }
+.note-keyboard-bar { display: flex; align-items: center; gap: 2px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--card); }
+.phone-preview .note-keyboard-bar button { min-height: 40px; }
+.note-keyboard-bar button:not(.ml-auto) { width: 40px; color: var(--muted-foreground); }
+.note-keyboard-bar button svg { width: 19px; height: 19px; }
+.note-keyboard-space { display: grid; place-items: center; height: 280px; background: var(--muted); color: var(--muted-foreground); font-size: 13px; }
+.android-preview .note-keyboard-space { height: 300px; }
 .phone-preview .schedule-dialog {
   --schedule-day-height: 36px;
   padding-bottom: var(--safe-bottom);
@@ -410,3 +420,106 @@
   .phone-preview :is(.focus-dial, .ios-focus-body .focus-dial) { width: min(100%, 202px); }
   .phone-preview .schedule-dialog { --schedule-day-height: 29px; }
 }
+
+/* Projects and labels in the drawer and the heading of their list (#209–#211, M13 (#136)). */
+.phone-preview .ios-drawer .side-group h2 { min-height: 34px; padding-right: 2px; }
+.phone-preview .ios-drawer .side-add { width: 34px; height: 34px; margin: -6px 0; border-radius: 10px; }
+.phone-preview .ios-drawer .side-add svg { width: 17px; height: 17px; }
+.phone-preview .ios-drawer .side-more { right: 18px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.phone-preview .ios-drawer .side-row:has(.side-more[data-state="open"]) .side-link { background: var(--secondary); }
+.phone-preview .ios-drawer .side-restore { right: 6px; width: 36px; height: 36px; border-radius: 10px; }
+.phone-preview .ios-drawer .side-edit { height: var(--touch-target); padding-inline: 12px 4px; }
+.phone-preview .ios-drawer .side-edit input { height: 36px; font-size: 16px; }
+.phone-preview .ios-drawer .side-heading-edit { flex: 1; margin-left: 8px; }
+.phone-preview .ios-drawer .side-heading-edit input { height: 32px; font-size: 16px; font-weight: 500; color: var(--foreground); }
+.phone-preview .heading-more { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 13px; background: var(--card); }
+.phone-preview .heading-rename input { height: 44px; font-size: 26px; }
+.phone-preview .project-summary { margin-top: 6px; }
+.phone-preview .project-summary [data-slot="button"] { min-height: 32px; padding-inline: 0; }
+.phone-preview .archive-banner { margin-bottom: 12px; }
+
+/* Filters of a list (#212): chips that wrap, labels in a sheet. */
+.phone-preview .list-filters { gap: 8px; margin: 0 4px 14px; }
+.phone-preview .list-filters [data-slot="button"] { min-height: 34px; padding-inline: 11px; border-radius: 10px; font-size: 12.5px; }
+.phone-preview .list-filters .filter-segment { border-radius: 12px; }
+.phone-preview .filter-count { font-size: 12px; }
+.label-filter-sheet { display: grid; gap: 14px; padding: 8px 16px 6px; }
+.label-filter-list { display: grid; }
+.label-filter-row { display: flex; align-items: center; gap: 10px; min-height: var(--touch-target); padding-inline: 6px 4px; font-size: 15px; }
+.label-filter-row + .label-filter-row { border-top: 1px solid var(--border); }
+.label-filter-row > svg { width: 16px; height: 16px; color: var(--muted-foreground); }
+.label-filter-row > span { flex: 1; }
+.label-filter-row[data-disabled] { color: var(--muted-foreground); }
+.label-filter-row [data-slot="checkbox"] { width: 20px; height: 20px; border-radius: 6px; }
+.label-filter-match { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 6px 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 13px; }
+.label-filter-match .filter-segment { padding: 3px; border-radius: 12px; }
+.label-filter-match [data-slot="button"] { min-width: 72px; min-height: 36px; border-radius: 9px; color: var(--muted-foreground); }
+.label-filter-match [data-slot="button"][data-variant="secondary"] { color: var(--foreground); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
+.phone-preview .label-filter-done { min-height: var(--touch-target); border-radius: 13px; }
+
+/* Children under their parent (#213): the arrow takes the start of the checkbox cell. */
+.phone-preview .row-expand { position: static; flex: none; width: 18px; height: var(--touch-target); margin-right: -6px; transform: none; }
+.phone-preview .row-expand svg { width: 15px; height: 15px; }
+.phone-preview .task-row:has(> .row-expand) > [role="checkbox"] { width: 28px; }
+.phone-preview .task-row.is-child { margin-left: 26px; min-height: 46px; }
+.phone-preview .task-row.is-child .task-title { font-size: 13.5px; }
+.phone-preview .child-path { font-size: 13px; }
+.phone-preview .search-path > span:last-child { flex: none; }
+.phone-preview .search-path > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-preview .search-path > svg { flex: none; }
+.ios-calendar-group h2 { padding: 0; }
+.ios-calendar-group .ios-group-toggle small { margin-left: auto; }
+/* «Ещё» names its modules (M4, M15 (#136)). */
+.ios-nav-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ios-nav-secondary .ios-nav-button { gap: 9px; font-size: 13px; font-weight: 600; }
+.ios-calendar-group h2 span { text-transform: none; }
+.phone-preview .task-row > .skip-mark { width: 40px; height: var(--touch-target); }
+
+/* The session capsule of the iPhone in the header (#220, M3 (#136)). */
+.ios-toolbar > .ios-session-capsule {
+  justify-self: center;
+  width: auto;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 15px 0 13px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+}
+.ios-toolbar > .ios-session-capsule svg { width: 16px; height: 16px; }
+.ios-toolbar > .ios-session-capsule[data-status="rest"] { color: var(--status-rest); }
+.ios-toolbar > .ios-session-capsule[data-status="paused"] { color: var(--status-pause); }
+.ios-toolbar > .ios-session-capsule[data-status="error"] { border-color: color-mix(in srgb, var(--destructive) 30%, transparent); background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); }
+
+/* «Фокус» of the phone: the cycle, the save error and the day under the card (#223–#226). */
+.phone-preview .focus-card .cycle-reset { margin-top: -6px; min-height: 34px; }
+.phone-preview .focus-card .save-error { width: min(100%, 330px); padding: 8px 8px 8px 12px; border-radius: 13px; font-size: 13px; }
+.phone-preview .focus-card .save-error [data-slot="button"] { margin-left: auto; min-height: 36px; border-radius: 10px; }
+.phone-preview .focus-day { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 22px; text-align: left; }
+.phone-preview .focus-day-card { padding: 14px 16px; border-radius: var(--surface-radius-ios); }
+.android-preview .focus-day-card { border-radius: var(--surface-radius-android); }
+.phone-preview .focus-day-card ul, .phone-preview .focus-day-card ol { font-size: 13px; }
+.phone-preview .focus-day-card ol li small { font-size: 12px; }
+.phone-focus-form .cycle-line { padding: 8px 2px 0; }
+
+/* «Отчёт» of the phone (#230–#232): the period and the pending results above the title. */
+.phone-preview .report-page .module-heading { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+.phone-preview .report-range { margin-left: -8px; }
+.phone-preview .report-range [data-slot="button"] { min-width: 36px; min-height: 36px; }
+.phone-preview .report-pending { align-self: flex-start; padding: 2px 2px 2px 12px; border-radius: 12px; font-size: 12.5px; }
+.phone-preview .report-pending [data-slot="button"] { min-height: 34px; }
+.phone-preview .report-filters { gap: 8px; }
+.phone-preview .report-filters :is([data-slot="select-trigger"], [data-slot="button"]) { min-height: 36px; border-radius: 11px; }
+.phone-preview .report-card { border-radius: var(--surface-radius-ios); }
+.android-preview .report-card { border-radius: var(--surface-radius-android); }
+.phone-preview .report-rows li { font-size: 13.5px; }
+.phone-preview .report-detail { font-size: 12px; }
+.phone-preview .report-empty { flex-wrap: wrap; }
+.phone-preview .report-empty > div { flex: 1 1 210px; }
+.phone-preview .report-empty > [data-slot="button"] { margin-left: 34px; min-height: 36px; }

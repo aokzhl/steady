@@ -7,7 +7,8 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { AccountDialog } from "./account-dialog";
+import { AccountMenu } from "./account-dialog";
+import type { Theme } from "./settings-dialog";
 import { DesignSystem } from "./design-system";
 import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
 import { FocusPanel, FocusShelf } from "./focus-panels";
@@ -15,7 +16,7 @@ import { ReportPanel } from "./report-panel";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
-import { PhoneSettings, settingsTitles, type SettingsPage } from "./phone-settings";
+import { PhoneSettings, settingsParents, settingsTitles, type SettingsPage } from "./phone-settings";
 import { addDays as shiftDays, startOfWeek } from "date-fns";
 import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
 import { useStoredState } from "./storage";
@@ -103,11 +104,11 @@ function PhoneModuleNav({ current, onChange }: {
         <div className="ios-nav-secondary">
           <Button variant="ghost" className="ios-nav-button" title={reportLabel} aria-label={reportLabel}
             aria-current={current === reportId ? "page" : undefined} onClick={() => selectExtra(reportId)}>
-            <ReportIcon aria-hidden="true" />
+            <ReportIcon aria-hidden="true" /><span>{reportLabel}</span>
           </Button>
           <Button variant="ghost" className="ios-nav-button" title="Настройки" aria-label="Настройки"
             aria-current={current === "settings" ? "page" : undefined} onClick={() => selectExtra("settings")}>
-            <Settings aria-hidden="true" />
+            <Settings aria-hidden="true" /><span>Настройки</span>
           </Button>
         </div>
       </div>
@@ -144,10 +145,16 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [listsOpen, setListsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("main");
+  // The account, the profile name and the theme of «Настройки» (M15 (#136)); the capture seeds them.
+  const [account, setAccount] = useStoredState<string | null>("account", null);
+  const [profileName, setProfileName] = useStoredState("profile-name", "");
+  const [theme, setTheme] = useStoredState<Theme>("theme", "system");
   const [beforeSettings, setBeforeSettings] = useState<Module>("tasks");
   const [globalSearch, setGlobalSearch] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  // «Подробнее» of the minimal sheet turns it into the full form (M9 (#136)).
+  const [fullForm, setFullForm] = useState(false);
   const [wide, setWide] = useState(() => innerWidth >= 1080);
   const [notice, setNotice] = useState<{ label: string; undo?: () => void } | null>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -159,6 +166,16 @@ function App() {
   };
 
   const activeTask = tasks.find(task => task.id === selected?.id);
+  const guest = {
+    tasks: tasks.filter(task => !task.deleted).length,
+    results: focus.records.length,
+    settings: JSON.stringify(focus.plan.settings) !== JSON.stringify(focusDefaults),
+  };
+  const settings = {
+    profileName, setProfileName, theme, setTheme,
+    plan: focus.plan, setPlan: focus.setPlan, cycles: focus.cycles, resetCycle: focus.resetCycle,
+  };
+  const onImport = () => setNotice({ label: "Гостевые данные перенесены в аккаунт" });
   const pomodoroTask = pomodoroOwner && tasks.find(task => task.id === pomodoroOwner.id && !task.deleted);
   const docked = !isPhonePreview && wide && (module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
   const searching = globalSearch || module !== "tasks"
@@ -217,7 +234,7 @@ function App() {
 
   function settingsBack() {
     if (settingsPage === "main") selectModule(beforeSettings);
-    else setSettingsPage("main");
+    else setSettingsPage(settingsParents[settingsPage] ?? "main");
   }
 
   function openPhoneFocus() {
@@ -361,6 +378,7 @@ function App() {
   function createTask(date?: string) {
     // The minimal sheet has no way to discard a draft, so it always starts on the current list.
     if (!draft || minimalCreate) setDraft(contextualTask("", date));
+    setFullForm(false);
     setCreateOpen(true);
     setDetailsOpen(false);
   }
@@ -443,9 +461,9 @@ function App() {
       onWeekDay={day => setWeekDay(activeTask, activeRef.date, day)}
     />
   ));
-  const form = createOpen && draft && (minimalCreate ? (
+  const form = createOpen && draft && (minimalCreate && !fullForm ? (
     <PhoneQuickCreate draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)}
-      save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
+      save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} more={() => setFullForm(true)} />
   ) : (
     <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)}
       discard={() => setDraft(contextualTask(""))} createLabel={catalog.createLabel} generalPlan={focus.plan} />
@@ -453,7 +471,7 @@ function App() {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <FocusBusy.Provider value={focus.session && !isPhonePreview ? {
+      <FocusBusy.Provider value={focus.session ? {
         title: focus.session.title,
         goTo: () => {
           const owner = focus.session?.owner;
@@ -477,15 +495,7 @@ function App() {
               <Button variant="ghost" size="icon-sm" className="sidebar-toggle" aria-label={sidebarHidden ? "Показать боковую панель" : "Скрыть боковую панель"} onClick={() => setSidebarHidden(value => !value)}>
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
-              <AccountDialog
-                guest={{
-                  tasks: tasks.filter(task => !task.deleted).length,
-                  results: focus.records.length,
-                  settings: JSON.stringify(focus.plan.settings) !== JSON.stringify(focusDefaults),
-                }}
-                onSignedIn={() => {}}
-                onImport={() => setNotice({ label: "Гостевые данные перенесены в аккаунт" })}
-              />
+              <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} settings={settings} />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
               </Button>
@@ -500,7 +510,8 @@ function App() {
             <ModuleSurface show={module === "focus"}><FocusPanel {...focusPanel} /></ModuleSurface>
             <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} project={reportProject} onProject={setReportProject} /></ModuleSurface>
             {isPhonePreview && <ModuleSurface show={module === "settings"}>
-              <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} />
+              <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} account={account} setAccount={setAccount} {...settings}
+                guest={guest} onImport={onImport} pending={focus.records.filter(record => record.delivery === "pending").length} />
             </ModuleSurface>}
           </main>
           {docked && (
@@ -525,7 +536,7 @@ function App() {
             <SheetDescription className="sr-only">Выберите список, проект или метку</SheetDescription>
             <Button variant="ghost" size="icon" aria-label="Закрыть списки" onClick={() => setListsOpen(false)}><X /></Button>
           </SheetHeader>
-          <Sidebar scope={scope} tasks={tasks} onScope={next => { selectScope(next); setListsOpen(false); }} />
+          <Sidebar scope={scope} tasks={tasks} actions={catalog} onScope={next => { selectScope(next); setListsOpen(false); }} />
         </SheetContent>
       </Sheet>}
       <Sheet open={!docked && (createOpen || (detailsOpen && !!details))} onOpenChange={open => {
@@ -540,7 +551,7 @@ function App() {
           <SheetHeader className="flex-row items-center gap-2 border-b">
             <Button variant="ghost" size="icon-sm" aria-label="Назад" onClick={() => { setDetailsOpen(false); setCreateOpen(false); }}><ArrowLeft /></Button>
             <SheetTitle>{createOpen ? "Новая задача" : "Детали задачи"}</SheetTitle>
-            <SheetDescription className="sr-only">{createOpen && minimalCreate ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
+            <SheetDescription className="sr-only">{createOpen && minimalCreate && !fullForm ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
           </SheetHeader>
           {form || details}
         </SheetContent>
@@ -571,12 +582,12 @@ function App() {
               }}><ProjectDot project={task.project} />{task.title}</CommandItem>
             ))}
             {/* A matching subtask comes with its parent as the path (#162). */}
-            {!isPhonePreview && uniqueSearchRows.flatMap(({ task, date }) => task.subtasks.map(child => (
+            {uniqueSearchRows.flatMap(({ task, date }) => task.subtasks.map(child => (
               <CommandItem key={`${task.id}:${child.id}`} value={`subtask:${child.id}`} keywords={[child.title, child.note ?? ""]} onSelect={() => {
                 setSearchOpen(false);
                 if (module === "tasks" && !scopedTasks([task], scope).length) setScope(task.done ? "done" : "all");
                 openTask({ id: task.id, date, child: child.id });
-              }}><ProjectDot project={task.project} /><span className="search-path"><span>{task.title}</span><ChevronRightIcon />{child.title}</span></CommandItem>
+              }}><ProjectDot project={task.project} /><span className="search-path"><span>{task.title}</span><ChevronRightIcon /><span>{child.title}</span></span></CommandItem>
             )))}
           </CommandGroup>
         </CommandList>

@@ -83,6 +83,8 @@
 .android-focus-chip[data-status="idle"] { color: var(--muted-foreground); background: var(--secondary); }
 .android-focus-chip[data-status="paused"] { color: var(--status-pause); }
 .android-focus-chip[data-status="rest"] { color: var(--status-rest); }
+.android-focus-chip[data-status="error"] { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+.android-focus-popover .save-error { padding: 6px 6px 6px 10px; }
 .android-focus-chip svg { width: 17px; height: 17px; }
 .android-focus-chip svg:last-child { width: 13px; height: 13px; margin-left: 1px; }
 .android-focus-chip[aria-expanded="true"] svg:last-child { rotate: 180deg; }

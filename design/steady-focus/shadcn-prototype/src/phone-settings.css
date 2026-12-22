@@ -72,3 +72,25 @@
 .phone-profile-form label { margin-top: 7px; font-size: 13px; font-weight: 600; }
 .phone-profile-form input { min-height: var(--touch-target); font-size: 16px; }
 .phone-profile-form > button { justify-self: end; min-height: var(--touch-target); }
+.phone-settings-card > .phone-settings-row + .phone-settings-row { border-top: 1px solid var(--border); border-radius: 0 0 16px 16px; }
+.phone-settings-card > .phone-settings-row:first-child:not(:last-child) { border-radius: 16px 16px 0 0; }
+.phone-settings-row small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-settings-heading { margin: 6px 0 -5px 6px; color: var(--muted-foreground); font-size: 12px; font-weight: 620; }
+.phone-settings .phone-settings-note { padding-inline: 6px; font-size: 13px; }
+.phone-settings .phone-settings-lead { color: var(--muted-foreground); font-size: 14px; line-height: 1.45; }
+.phone-settings-lead strong { color: var(--foreground); font-weight: 600; }
+.phone-settings-question { font-size: 21px; font-weight: 680; line-height: 1.2; letter-spacing: -.03em; }
+.phone-account-form { gap: 16px; padding-top: 22px; }
+.phone-account-form input { min-height: var(--touch-target); font-size: 16px; }
+.phone-account-form .phone-link { justify-self: start; height: auto; margin-top: -6px; padding: 0; }
+.phone-wide-action { width: 100%; min-height: var(--touch-target); border-radius: 13px; }
+.phone-account-card { display: grid; justify-items: center; gap: 8px; padding: 20px 16px; text-align: center; }
+.phone-account-card strong { font-size: 16px; font-weight: 640; }
+.phone-account-card p { max-width: 290px; }
+.phone-pending { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; color: var(--muted-foreground); font-size: 13px; }
+.phone-pending > svg { width: 18px; height: 18px; flex: none; color: var(--primary); }
+.phone-pending > span { flex: 1; }
+.phone-pending [data-slot="button"] { min-height: 40px; color: var(--primary); }
+.phone-settings .import-list { border: 0; border-radius: 16px; font-size: 14px; }
+.phone-settings .import-list li { min-height: 48px; padding-inline: 14px; }
+.android-preview .phone-settings-card { border-radius: var(--surface-radius-android); }

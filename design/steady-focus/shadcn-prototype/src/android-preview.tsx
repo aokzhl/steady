@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
-import { ArrowUpRight, ChevronDown, Coffee, Pause, Timer } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert, Coffee, Pause, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { FocusActions } from "./focus-panels";
+import { FocusActions, SaveError } from "./focus-panels";
 import { clockText, toolName, type Focus } from "./focus-state";
 
 export function AndroidFocusChip({ focus, openFocus }: { focus: Focus; openFocus?: () => void }) {
@@ -11,7 +11,8 @@ export function AndroidFocusChip({ focus, openFocus }: { focus: Focus; openFocus
   const session = focus.session;
   const paused = session?.since === null;
   const resting = session?.phase === "break";
-  const Icon = paused ? Pause : resting ? Coffee : Timer;
+  const error = !!session && focus.saveError;
+  const Icon = error ? CircleAlert : paused ? Pause : resting ? Coffee : Timer;
   const time = clockText(focus.seconds);
   const status = session?.ready ? "Ожидание" : paused ? "На паузе" : resting ? "Отдых" : "Идёт фокус";
 
@@ -20,7 +21,7 @@ export function AndroidFocusChip({ focus, openFocus }: { focus: Focus; openFocus
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button type="button" className="android-focus-chip"
-            data-status={!session ? "idle" : paused ? "paused" : resting ? "rest" : "active"}
+            data-status={!session ? "idle" : error ? "error" : paused ? "paused" : resting ? "rest" : "active"}
             aria-label={session ? `Панель фокуса: ${status}, ${time}` : "Панель фокуса"}>
             <Icon aria-hidden="true" />
             <span>{session ? time : "Фокус"}</span>
@@ -36,6 +37,8 @@ export function AndroidFocusChip({ focus, openFocus }: { focus: Focus; openFocus
             </div>
             {session && <div className="android-focus-readout"><strong>{time}</strong><span>{status}</span></div>}
           </div>
+          {/* #226: the write of the session failed; it waits on pause for «Повторить». */}
+          {error && <SaveError focus={focus} compact />}
           {session && <FocusActions focus={focus} />}
           {openFocus && (
             <Button variant="ghost" className="android-open-focus" onClick={() => { setOpen(false); openFocus(); }}>

@@ -6,6 +6,8 @@
 //   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
 //
+// CAPTURE_OUT=<dir> writes the MVP shots to another folder, CAPTURE_THEMES=light takes one theme only.
+//
 // Needs `npm ci` in shadcn-prototype and `pnpm install` in frontend (Playwright comes from there).
 // The Mac prototype is built from the current sources, because the approved steady.html has no
 // light theme yet. The phone prototypes are the committed steady-ios.html and steady-android.html.
@@ -33,7 +35,7 @@ execFileSync('npx', ['vite', 'build', '--outDir', build, '--emptyOutDir', '--log
 const macFile = join(build, 'index.html')
 
 const browser = await chromium.launch()
-async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, steps }) {
+async function capture({ file, query = '', size: [width, height], theme, scale, out, clock = false, platform, steps }) {
   mkdirSync(dirname(out), { recursive: true })
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
   // Sessions of the time tools run on the Playwright clock, so that their times are the same in
@@ -56,6 +58,7 @@ async function capture({ file, query = '', size: [width, height], theme, scale, 
   const reload = async () => (await page.reload(), await page.waitForTimeout(800), applyTheme())
   await steps({
     page,
+    platform,
     settle,
     reload,
     click: async (name) => (await button(name).click(), settle()),
@@ -594,10 +597,12 @@ Object.assign(macShots, {
   'report-empty': Object.assign(({ click }) => click('Отчёт'), { size: [1280, 820], query: '?report-states' }),
 })
 
-// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810.
+// #189–#193: the account dialog of the prototype, which has no sso: the code is 246810. «Войти» in the
+// header opens the account menu with «Войти…» and «Настройки…» (#238).
 const account = (name) => async (actions) => {
   await actions.side(/^Сегодня/)
   await actions.click(/^Войти$/)
+  await actions.page.getByRole('menuitem', { name: 'Войти…' }).click()
   if (name) await actions.page.getByRole('button', { name }).click()
   await actions.settle()
 }
@@ -643,6 +648,24 @@ Object.assign(macShots, {
     await importOffer(actions, { 'account-import-fails': true })
     await actions.page.getByRole('button', { name: 'Перенести', exact: true }).click()
     await actions.page.getByRole('alert').waitFor()
+    await actions.settle()
+  },
+})
+
+// #238: «Настройки…» of the account menu, signed in as Анна and as a guest.
+const signedIn = { account: 'anna@example.com', 'profile-name': 'Анна' }
+Object.assign(macShots, {
+  settings: async (actions) => {
+    await seed(actions.page, actions.reload, signedIn)
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Аккаунт$/)
+    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
+    await actions.settle()
+  },
+  'settings-guest': async (actions) => {
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Войти$/)
+    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
     await actions.settle()
   },
 })
@@ -731,9 +754,45 @@ async function selectText(page, field, phrase) {
   await page.waitForTimeout(200)
 }
 
-// The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. They keep
-// no localStorage, so the states that the Mac sets up there come from URL flags of the prototype.
+// The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. Their MVP
+// shots open with `?storage=local`, so that they keep their data like the Mac and `seed` and
+// `patchTasks` work on them too, and with `?create=minimal`, the ＋ sheet of the phone MVP (M9 (#136)).
 const list = async ({ click, side }, name) => (await click('Списки и проекты'), side(name))
+// The bottom bar of the phone: «Задачи», «Календарь», «Фокус» and «Ещё» with «Отчёт» and «Настройки».
+const nav = async ({ page, settle }, name) => {
+  const bar = page.getByRole('navigation', { name: 'Разделы Steady' })
+  if (['Отчёт', 'Настройки'].includes(name)) await bar.getByRole('button', { name: 'Ещё', exact: true }).click()
+  await bar.getByRole('button', { name, exact: true }).click()
+  await settle()
+}
+// The details sheet of «лендинг» from «Сегодня».
+const landing = async (actions) => {
+  await list(actions, /^Сегодня/)
+  await actions.click(new RegExp('^' + task))
+}
+// Scrolls the open sheet so that a section is in the middle of it.
+const sheetTo = (page, heading) => scrollTo(page, `.ios-task-sheet .detail-section:has(> h3:text-matches("^${heading}"))`)
+// A long press in the drawer opens the menu of a project or a label (M13 (#136)).
+const longPress = async ({ page, settle }, name) => {
+  await page.getByRole('complementary', { name: 'Списки и проекты' }).getByRole('button', { name }).dispatchEvent('contextmenu')
+  await settle()
+}
+// A tool of the ▶ menu of «лендинг» in «Сегодня», on the frozen clock.
+async function phoneTool(actions, tool) {
+  await list(actions, /^Сегодня/)
+  await actions.freeze()
+  await actions.click('Инструменты времени: ' + task)
+  await actions.page.getByRole('menuitem', { name: tool, exact: true }).click()
+  await actions.settle()
+}
+// The pomodoro that «Начать» of «Фокус» starts without a task.
+async function phonePomodoro(actions) {
+  await actions.freeze()
+  await nav(actions, 'Фокус')
+  await actions.click('Начать')
+  await actions.tick(1500)
+}
+
 const phoneShots = {
   // #148
   // Taller than the phone screen, so that every group down to «Обучение» is in the reference.
@@ -749,7 +808,7 @@ const phoneShots = {
   'tasks-inbox': (actions) => list(actions, /^Входящие/),
   'tasks-done': (actions) => list(actions, /^Выполненные/),
   // #150
-  'empty-storage': Object.assign((actions) => list(actions, /^Сегодня/), { query: '?tasks=empty' }),
+  'empty-storage': Object.assign((actions) => list(actions, /^Сегодня/), { params: { tasks: 'empty' } }),
   'empty-list': async (actions) => {
     // The same deletion as on the Mac, from the details sheet of the task.
     await list(actions, /^Завтра/)
@@ -757,21 +816,486 @@ const phoneShots = {
     await actions.click('Удалить задачу')
     await actions.page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
   },
-  // #147: the minimal create sheet that ＋ opens in the phone MVP; the full form stays for #152.
-  'create-sheet': Object.assign(
+  // #147, #204: the minimal create sheet that ＋ opens, with «Подробнее» to the full form (M9).
+  'create-sheet': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Новая задача')
+    await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+  },
+  // #203
+  'task-details': (actions) => landing(actions),
+  'priority-menu': async (actions) => {
+    await landing(actions)
+    await actions.click(/^Приоритет:/)
+  },
+  // #204, #206: the full form from «Подробнее», with a title and a note whose words are highlighted.
+  'create-form': async (actions) => {
+    await fullForm(actions, 'Позвонить в банк')
+    const note = actions.page.getByRole('textbox', { name: 'Заметка новой задачи' })
+    await note.click()
+    await actions.page.keyboard.type('Уточнить лимит по карте до пятницы')
+    await selectText(actions.page, note, 'лимит по карте')
+    await actions.click('Выделение')
+    await actions.page.getByLabel('Название', { exact: true }).focus()
+    await actions.page.waitForTimeout(800)
+    await actions.settle()
+  },
+  // #205
+  'create-undo': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Новая задача')
+    await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+    await actions.click('Готово')
+    await actions.page.getByRole('status').waitFor()
+  },
+  // #206: the note in edit with the formatting bar over the keyboard (M10).
+  'details-note': async (actions) => {
+    await landing(actions)
+    const note = actions.page.getByRole('textbox', { name: 'Заметка', exact: true })
+    await note.click()
+    await selectText(actions.page, note, 'Бриф')
+    await actions.settle()
+  },
+  // #207
+  'delete-notice': async (actions) => {
+    await landing(actions)
+    await actions.click('Удалить задачу')
+    await actions.page.getByRole('status').waitFor()
+  },
+  'trash-list': (actions) => list(actions, /^Удалённые/),
+  'trash-details': async (actions) => {
+    await list(actions, /^Удалённые/)
+    await actions.click(/^Перенести старую папку/)
+  },
+  'trash-empty': async (actions) => {
+    await list(actions, /^Удалённые/)
+    await actions.click('Восстановить: Перенести старую папку')
+  },
+  // #208
+  'schedule-time': async (actions) => {
+    await landing(actions)
+    await actions.click(/^Расписание/)
+    await actions.click(/^Время/)
+  },
+}
+
+// #140 on the phones (#209–#214).
+Object.assign(phoneShots, {
+  // #209, with the week line and «Открыть в отчёте» of #233
+  'project-list': (actions) => list(actions, /^Студия/),
+  'project-picker': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click(new RegExp('^' + task))
+    await actions.page.getByRole('combobox', { name: 'Проект' }).click()
+    await actions.settle()
+  },
+  'new-project': async (actions) => {
+    await actions.click('Списки и проекты')
+    await actions.click('Новый проект')
+    await actions.page.keyboard.type('Ремонт')
+  },
+  // #210: «⋯» in the heading of «Студия» with the colours open from the keyboard.
+  'project-menu': Object.assign(
     async (actions) => {
-      await list(actions, /^Сегодня/)
-      await actions.click('Новая задача')
-      await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+      await list(actions, /^Студия/)
+      await actions.click('Меню проекта Студия')
+      await actions.page.getByRole('menuitem', { name: 'Цвет' }).focus()
+      await actions.page.keyboard.press('ArrowRight')
+      await actions.settle()
     },
-    { query: '?create=minimal' },
+    { keepPointer: true },
   ),
+  // A long press on «Студия» in the drawer, then «Переименовать».
+  'project-rename': async (actions) => {
+    await actions.click('Списки и проекты')
+    await longPress(actions, /^Студия/)
+    await actions.page.getByRole('menuitem', { name: 'Переименовать' }).click()
+    await actions.page.keyboard.type('Студия дизайна')
+  },
+  // «Обучение» goes to the archive; its list is open under the drawer with «Архив проектов» expanded.
+  'project-archived': async (actions) => {
+    await actions.click('Списки и проекты')
+    await longPress(actions, /^Обучение/)
+    await actions.page.getByRole('menuitem', { name: 'В архив' }).click()
+    await actions.settle()
+    await actions.click(/^Архив проектов/)
+    await actions.side(/^Обучение/)
+    await actions.click('Списки и проекты')
+    await actions.click(/^Архив проектов/)
+  },
+  // #211
+  'label-list': (actions) => list(actions, /^дизайн/),
+  'details-labels': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Метки')
+  },
+  'label-picker': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Метки')
+    await actions.click(/^Метка$/)
+    await actions.page.keyboard.type('важн')
+  },
+  // «чтение» is deleted from the heading of its list, its notice is still up while the menu of
+  // «важное» is open.
+  'label-menu': async (actions) => {
+    await list(actions, /^чтение/)
+    await actions.click('Меню метки чтение')
+    await actions.page.getByRole('menuitem', { name: 'Удалить' }).click()
+    await actions.page.getByRole('status').waitFor()
+    await list(actions, /^важное/)
+    await actions.click('Меню метки важное')
+  },
+  // #212
+  'filters-project-period': async (actions) => {
+    await list(actions, /^Студия/)
+    await actions.filter('Завтра')
+    await actions.filter(/^Ещё/)
+  },
+  'filters-labels-all': async (actions) => {
+    await list(actions, /^дизайн/)
+    await actions.filter(/^#дизайн/)
+    await actions.page.getByRole('checkbox', { name: '#важное' }).click()
+    await actions.page.getByRole('radio', { name: 'Все' }).click()
+    await actions.settle()
+  },
+  'filters-no-matches': async (actions) => {
+    await list(actions, /^Студия/)
+    await actions.filter('Завтра')
+    await actions.filter(/^Метки/)
+    await actions.page.getByRole('checkbox', { name: '#чтение' }).click()
+    await actions.click('Готово')
+  },
+  // #213
+  'details-subtasks': async (actions) => {
+    await landing(actions)
+    await sheetTo(actions.page, 'Подзадачи')
+  },
+  'new-task-subtasks': async (actions) => {
+    await fullForm(actions, 'Подготовить презентацию')
+    const child = actions.page.getByLabel('Новая подзадача')
+    for (const title of ['Шаг 1', 'Шаг 2']) {
+      await child.fill(title)
+      await child.press('Enter')
+    }
+  },
+  // The same data as on the Mac: «Студия · #дизайн» with «лендинг» expanded by its arrow.
+  'row-children-expanded': Object.assign(
+    async (actions) => {
+      await patchTasks(actions.page, actions.reload, {
+        'hand-off': { subtasks: [{ id: 'links', title: 'Собрать ссылки на макеты', done: false, tags: ['дизайн'] }] },
+        email: { tags: ['дизайн'], subtasks: [{ id: 'screens', title: 'Приложить скриншоты экранов', done: false }] },
+      })
+      await list(actions, /^Студия/)
+      await actions.filter(/^Метки/)
+      await actions.page.getByRole('checkbox', { name: '#дизайн' }).click()
+      await actions.click('Готово')
+      await actions.click('Подзадачи: ' + task)
+    },
+    { height: { ios: 1000, android: 1040 } },
+  ),
+  'child-details': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Подзадачи: ' + task)
+    await actions.click(task + ' › Собрать черновик')
+  },
+  // #214
+  search: async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('лендинг')
+  },
+  'search-all': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('лендинг')
+    await actions.click('Искать во всех задачах')
+  },
+  'search-empty': async (actions) => {
+    await list(actions, /^Все задачи/)
+    await actions.click('Поиск')
+    await actions.page.keyboard.type('zzz')
+  },
+})
+
+// #141 on the phones (#215–#219, #221).
+const walkSheet = async (actions) => {
+  await list(actions, /^Сегодня/)
+  await actions.click(/^Прогулка перед работой/)
+}
+const repeatSheet = async (actions) => {
+  await walkSheet(actions)
+  await actions.click(/^Расписание/)
+  await actions.click(/^Повтор/)
+  await actions.page.getByRole('combobox', { name: 'Правило повторения' }).click()
+  await actions.settle()
+}
+Object.assign(phoneShots, {
+  // #215
+  'today-recurring': (actions) => walkSheet(actions),
+  'schedule-repeat': (actions) => repeatSheet(actions),
+  'schedule-repeat-days': async (actions) => {
+    await repeatSheet(actions)
+    await actions.page.getByRole('option', { name: 'По дням недели' }).click()
+    await actions.settle()
+  },
+  // #216–#218: the series occurrence of 20.11.
+  'schedule-occurrence': async (actions) => {
+    await walkSheet(actions)
+    await actions.click(/^Расписание/)
+  },
+  // #218: «Позвонить родителям» is skipped for this week; taller, so that its row at the end of
+  // «Личное» is in the reference.
+  'today-weekly': Object.assign(
+    async (actions) => {
+      await patchTasks(actions.page, actions.reload, { 'week-call': { skipped: ['2026-11-16'] } })
+      await list(actions, /^Сегодня/)
+    },
+    { height: { ios: 1300, android: 1320 } },
+  ),
+  'details-skip': async (actions) => {
+    await patchTasks(actions.page, actions.reload, { 'week-call': { skipped: ['2026-11-16'] } })
+    await list(actions, /^Сегодня/)
+    await actions.click(/^Подвести итоги недели/)
+  },
+  // #219
+  'calendar-month': (actions) => nav(actions, 'Календарь'),
+  'calendar-details': async (actions) => {
+    await nav(actions, 'Календарь')
+    await actions.click(new RegExp('^' + task))
+  },
+  // ＋ on 24.11, so that the sheet names the day of the calendar.
+  'calendar-create': async (actions) => {
+    await nav(actions, 'Календарь')
+    await actions.click('24 ноября 2026')
+    await actions.click('Новая задача')
+  },
+  // #219, #223, #231, #239: the bottom bar with «Ещё» open.
+  'module-nav': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Ещё')
+  },
+  // #221: the groups under the chosen day; taller, so that both fit.
+  'calendar-undated': Object.assign((actions) => nav(actions, 'Календарь'), { height: { ios: 1320, android: 1340 } }),
+})
+
+// #142 on the phones (#220, #223–#228). Every shot with a session runs on the Playwright clock.
+const chip = async ({ page, settle }) => {
+  await page.getByRole('button', { name: /^Панель фокуса/ }).click()
+  await settle()
+}
+Object.assign(phoneShots, {
+  // #220
+  'tools-menu': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Инструменты времени: ' + task)
+  },
+  // The stopwatch of «лендинг» runs: a capsule in the header of the iPhone (M3), the chip of Android
+  // with its panel.
+  'session-island': timed(
+    async (actions) => {
+      await phoneTool(actions, 'Секундомер')
+      await actions.tick(3000)
+    },
+    { only: 'ios' },
+  ),
+  'session-chip': timed(
+    async (actions) => {
+      await phoneTool(actions, 'Секундомер')
+      await actions.tick(3000)
+      await chip(actions)
+    },
+    { only: 'android' },
+  ),
+  // «Собрать выводы из интервью» has a stopwatch result that waits to be sent (#230).
+  'details-focus-history': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click(/^Собрать выводы из интервью/)
+    await sheetTo(actions.page, 'История фокуса')
+  },
+  // The ▶ menu of another task while the stopwatch of «лендинг» runs.
+  'focus-busy': timed(async (actions) => {
+    await phoneTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await nav(actions, 'Задачи')
+    await actions.click('Инструменты времени: Собрать выводы из интервью')
+  }),
+  // #223
+  'focus-page-stopwatch-idle': async (actions) => {
+    await nav(actions, 'Фокус')
+    await actions.page.getByRole('tab', { name: 'Секундомер' }).click()
+    await actions.settle()
+  },
+  // Two full pomodoros of the cycle, so that «Сбросить цикл: 2 из 4» is active (#224).
+  'focus-page-idle': async (actions) => {
+    await seed(actions.page, actions.reload, { 'focus-cycle': 2 })
+    await nav(actions, 'Фокус')
+  },
+  // «Итог дня» and «Последние записи» under the card; taller, so that both fit.
+  'focus-day': Object.assign((actions) => nav(actions, 'Фокус'), { height: { ios: 1240, android: 1250 } }),
+  // #224: ▶ → «Помодоро» opens the full-screen «Фокус» of the task.
+  'focus-fullscreen': timed(async (actions) => {
+    await phoneTool(actions, 'Помодоро')
+    await actions.tick(1500)
+  }),
+  'focus-page-pomodoro-running': timed((actions) => phonePomodoro(actions)),
+  'focus-page-break': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Отдых')
+    await actions.tick(2000)
+  }),
+  // The work interval ends naturally and the session waits for «Начать отдых».
+  'focus-page-waiting': timed(async (actions) => {
+    await actions.freeze()
+    await nav(actions, 'Фокус')
+    await actions.click('Начать')
+    await actions.page.clock.fastForward('25:01')
+    await actions.settle()
+  }),
+  'session-chip-open': timed(
+    async (actions) => {
+      await phonePomodoro(actions)
+      await chip(actions)
+    },
+    { only: 'android' },
+  ),
+  // #225
+  'focus-adjust': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Изменить оставшееся время')
+    await actions.page.getByRole('dialog').waitFor()
+  }),
+  // #226
+  'focus-paused': timed(async (actions) => {
+    await phonePomodoro(actions)
+    await actions.click('Пауза')
+    await actions.tick(2000)
+  }),
+  // The write of the running stopwatch fails; «Фокус» and the indicator show it with «Повторить».
+  'focus-save-error': timed(async (actions) => {
+    await phoneTool(actions, 'Секундомер')
+    await actions.tick(4000)
+    await actions.page.evaluate((prefix) => localStorage.setItem(prefix + 'focus-save-fails', 'true'), storagePrefix)
+    await actions.tick(1500)
+    if (actions.platform === 'android') await chip(actions)
+  }),
+  // #227
+  'pomodoro-settings': async (actions) => {
+    await seed(actions.page, actions.reload, { 'focus-cycle': 2 })
+    await nav(actions, 'Фокус')
+    await actions.click('Параметры')
+  },
+  'pomodoro-settings-single': async (actions) => {
+    await nav(actions, 'Фокус')
+    await actions.click('Параметры')
+    await actions.page.getByLabel('Число интервалов', { exact: true }).fill('1')
+    await actions.settle()
+  },
+  'pomodoro-launch': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Инструменты времени: ' + task)
+    await actions.page.getByRole('menuitem', { name: 'Настроить помодоро…' }).click()
+    await actions.settle()
+  },
+  // #228: «лендинг» keeps its own pomodoro settings, as on the Mac.
+  'details-tools': async (actions) => {
+    await patchTasks(actions.page, actions.reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await landing(actions)
+    await sheetTo(actions.page, 'Инструменты')
+  },
+})
+
+// #144 on the phones (#230–#233): «Отчёт» from «Ещё» (M5).
+Object.assign(phoneShots, {
+  'report-summary': (actions) => nav(actions, 'Отчёт'),
+  'report-timeline': async (actions) => {
+    await nav(actions, 'Отчёт')
+    await actions.page.getByRole('tab', { name: 'Хронология' }).click()
+    await actions.settle()
+  },
+  // The four empty states side by side, as on the Mac (`?report-states`); taller, so that all four fit.
+  'report-empty': Object.assign((actions) => nav(actions, 'Отчёт'), { params: { 'report-states': '' }, height: { ios: 1040, android: 1060 } }),
+  // #232: «Студия», #дизайн or #важное, by tasks with the subtask under its parent.
+  'report-filters': async (actions) => {
+    await nav(actions, 'Отчёт')
+    await actions.page.getByRole('combobox', { name: 'Проект отчёта' }).click()
+    await actions.page.getByRole('option', { name: 'Студия' }).click()
+    await actions.click(/^Метки/)
+    for (const label of ['#дизайн', '#важное']) await actions.page.getByRole('checkbox', { name: label }).click()
+    await actions.click('Готово')
+  },
+  // #233: the week line and «Открыть в отчёте» of «Студия», the same screen as `project-list`.
+  'project-summary': (actions) => list(actions, /^Студия/),
+})
+
+// #145 and «Настройки» on the phones (#234–#236, #239, M11, M15): the account lives in «Настройки» of
+// «Ещё», signed in as Анна unless the shot shows the guest.
+const phoneSettings = async (actions, values = signedIn) => {
+  await seed(actions.page, actions.reload, values)
+  await nav(actions, 'Настройки')
+}
+const phoneSignIn = async (actions, values = {}) => {
+  await phoneSettings(actions, values)
+  await actions.click(/^Войти/)
+}
+Object.assign(phoneShots, {
+  // #239
+  settings: (actions) => phoneSettings(actions),
+  'settings-profile': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click('Профиль: Анна')
+  },
+  'settings-appearance': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click(/^Внешний вид/)
+  },
+  // #230: the account page with the results that wait to be sent, and with an ended session.
+  'account-menu-pending': async (actions) => {
+    await phoneSettings(actions)
+    await actions.click(/^anna@example\.com/)
+  },
+  'account-menu-lapsed': async (actions) => {
+    await phoneSettings(actions, { ...signedIn, 'account-session-closed': true })
+    await actions.click(/^anna@example\.com/)
+  },
+  // #234
+  'account-sign-in': (actions) => phoneSignIn(actions),
+  'account-reset-password': timed(async (actions) => {
+    await phoneSignIn(actions)
+    await actions.click('Забыли пароль?')
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await actions.click('Получить код')
+    await typeIn(actions.page, 'Код', '246810')
+    await typeIn(actions.page, 'Новый пароль', 'new-steady-2026')
+    await actions.tick(5_000)
+  }),
+  // #235, #236: a guest with tasks, results and changed pomodoro settings signs in.
+  'guest-import-offer': async (actions) => {
+    const plan = { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false }
+    await phoneSignIn(actions, { 'focus-plan': plan })
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+    await actions.settle()
+  },
+})
+
+// «＋» → «Подробнее»: the full form keeps the title of the sheet.
+async function fullForm(actions, title) {
+  await list(actions, /^Сегодня/)
+  await actions.click('Новая задача')
+  await actions.page.getByLabel('Название', { exact: true }).fill(title)
+  await actions.click('Подробнее')
 }
 
 const mvpShots = Object.fromEntries([
   ...Object.entries(macShots).map(([id, steps]) => [`mac-${id}`, { platform: 'mac', id, steps }]),
   ...Object.keys(phones).flatMap((platform) =>
-    Object.entries(phoneShots).map(([id, steps]) => [`${platform}-${id}`, { platform, id, steps }]),
+    // `only` keeps a reference to one platform: the capsule of the iPhone, the chip of Android.
+    Object.entries(phoneShots).filter(([, steps]) => !steps.only || steps.only === platform)
+      .map(([id, steps]) => [`${platform}-${id}`, { platform, id, steps }]),
   ),
 ])
 
@@ -786,12 +1310,13 @@ async function mvp(theme) {
     const [width, height] = phone?.size ?? [1440, 900]
     await capture({
       file: phone?.file ?? macFile,
-      query: steps.query,
+      query: phone ? '?' + new URLSearchParams({ storage: 'local', create: 'minimal', ...steps.params }) : steps.query,
       size: steps.size ?? [width, steps.height?.[platform] ?? height],
       theme,
       clock: steps.clock,
+      platform,
       scale: phone ? 2 : 1,
-      out: join(here, 'mvp', `${platform}-${theme}-${id}.png`),
+      out: join(process.env.CAPTURE_OUT ?? join(here, 'mvp'), `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {
         await actions.resetStorage()
         await steps(actions)
@@ -808,7 +1333,7 @@ const sets = { today, mvp }
 try {
   for (const name of set ? [set] : Object.keys(sets)) {
     if (!sets[name]) throw new Error(`Unknown set ${name}; use ${Object.keys(sets).join(' or ')}`)
-    for (const theme of ['light', 'dark']) await sets[name](theme)
+    for (const theme of process.env.CAPTURE_THEMES?.split(',') ?? ['light', 'dark']) await sets[name](theme)
   }
 } finally {
   await browser.close()

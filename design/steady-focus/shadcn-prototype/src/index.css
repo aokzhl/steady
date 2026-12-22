@@ -362,7 +362,7 @@
 .inherited svg { width: 14px; height: 14px; }
 .inherited p { color: var(--muted-foreground); font-size: 11px; }
 .search-path { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.search-path > span { color: var(--muted-foreground); }
+.search-path > span:first-child { color: var(--muted-foreground); }
 .search-path svg { width: 12px !important; height: 12px !important; color: var(--muted-foreground); }
 
 /* Series occurrences (#164–#167). */
@@ -455,6 +455,18 @@
 .import-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--card); }
 .import-list li span { color: var(--muted-foreground); }
 .import-list li strong { font-weight: 600; }
+/* «Настройки» on the Mac (#238). */
+.settings-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.settings-sections section { display: grid; gap: 8px; }
+.settings-sections h3 { color: var(--muted-foreground); font-size: 11px; font-weight: 620; text-transform: uppercase; letter-spacing: .04em; }
+.settings-profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.settings-avatar { display: grid; place-items: center; width: 44px; height: 44px; margin-top: 2px; border-radius: 50%; background: var(--active); color: var(--primary); font-size: 18px; font-weight: 650; }
+.settings-avatar svg { width: 20px; height: 20px; }
+.settings-theme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.settings-theme [data-slot="button"] { min-width: 0; padding-inline: 4px; color: var(--muted-foreground); font-size: 13px; }
+.settings-theme [data-slot="button"][data-variant="secondary"] { color: var(--foreground); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
+.settings-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 36px; font-size: 13px; }
+.settings-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

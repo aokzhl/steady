@@ -60,7 +60,7 @@ export function FocusActions({ focus, compact = false }: { focus: Focus; compact
 }
 
 // #175: the session stays paused with its time until the write succeeds.
-function SaveError({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
+export function SaveError({ focus, compact = false }: { focus: Focus; compact?: boolean }) {
   return (
     <div className={compact ? "save-error is-compact" : "save-error"} role="alert">
       <CircleAlert />
@@ -141,9 +141,9 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
         </div>
         {isPhonePreview ? <div className="ios-adjust"><TimeAdjustment focus={focus} /></div> :
           <p className="text-sm text-muted-foreground">{status}</p>}
-        {!isPhonePreview && currentMode === "pomodoro" && (!session || session.phase === "work") && settings.count > 1 &&
+        {currentMode === "pomodoro" && (!session || session.phase === "work") && settings.count > 1 &&
           <CycleReset cycles={focus.cycles} after={(session?.plan ?? plan).settings.after} reset={focus.resetCycle} />}
-        {!isPhonePreview && focus.saveError && <SaveError focus={focus} />}
+        {focus.saveError && <SaveError focus={focus} />}
         {session ? <p className="focus-task-name max-w-full truncate text-sm">{session.title}</p> :
           <Select value={owner || "free"} onValueChange={id => setTaskId(id === "free" ? "" : id)}>
             <SelectTrigger aria-label="Задача для фокуса" className="w-full max-w-65"><SelectValue /></SelectTrigger>
@@ -159,7 +159,7 @@ export function FocusPanel({ tasks, taskId, setTaskId, focus, onTaskPlanChange, 
           </div>
         )}
       </div>
-      {!fullScreen && !isPhonePreview && <FocusDay focus={focus} tasks={tasks} />}
+      {!fullScreen && <FocusDay focus={focus} tasks={tasks} />}
       {showSettings && (
         <PomodoroSettingsDialog initialPlan={plan} taskTitle={task?.title} cycle={task ? undefined : { cycles: focus.cycles, reset: focus.resetCycle }}
           onClose={() => setShowSettings(false)} onSave={value => {

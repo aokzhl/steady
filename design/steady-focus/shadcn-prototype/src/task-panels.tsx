@@ -1192,7 +1192,7 @@ export function TaskDetails({
           <Subtasks
             items={task.subtasks}
             update={(subtasks) => update({ subtasks })}
-            openChild={isPhonePreview ? undefined : openChild}
+            openChild={openChild}
           />
           <div className="detail-section">
             <NoteEditor
