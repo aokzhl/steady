@@ -11,6 +11,8 @@ import {
   type AccountTasks,
   type TaskChangeOperation,
   type TaskChangeOutcome,
+  type TaskList,
+  type TaskListItem,
   type TaskOccurrence,
   type TaskSyncPorts,
 } from '@steady/task-sync'
@@ -716,6 +718,21 @@ test('a conflict keeps the confirmed and the local completion', async () => {
   expect(await listed(tasks)).toMatchObject([conflict])
   await checkpoint(tasks, focus)
   expect(await listed(tasks)).toMatchObject([conflict])
+  // The lists place it by the completion this device shows, not by the synced one.
+  const inList = (list: TaskList) =>
+    new Promise<TaskListItem[]>((resolve, reject) => {
+      const stop = tasks.watchList(
+        list,
+        '2026-12-20',
+        (items) => {
+          stop()
+          resolve(items)
+        },
+        reject,
+      )
+    })
+  expect(await inList('completed')).toMatchObject([conflict])
+  expect(await inList('all')).toEqual([])
   await expect(tasks.setCompleted(occurrence, false)).rejects.toThrow()
   await closeLast()
   expect(await listed(open(accountA, focus))).toMatchObject([conflict])

@@ -1,7 +1,7 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import {
-  allListDays,
+  countedDays,
   isTaskList,
   listCounts,
   listDays,
@@ -135,15 +135,16 @@ const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string) =>
-  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR ${mayDiffer}`
+  `(i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1) OR ${mayDiffer}`
 // No day is before '', so an empty bound keeps no overdue occurrences.
-const listParams = ({ from, to, openBefore, open }: ListDays) => [
+const listParams = ({ from, to, openBefore, open, completed }: ListDays) => [
   from,
   to,
   open ? 1 : 0,
   openBefore ?? '',
+  completed ? 1 : 0,
 ]
-/** Occurrences of the same day are ordered by `compareListed` after they are read. */
+/** The rules of the lists order the occurrences after they are read, see `listItems`. */
 const byDay = 'i.scheduled_on, i.id'
 
 function assertDay(day: string) {
@@ -280,7 +281,7 @@ export function openTaskSpace<Row extends ListedRow>({
       assertDay(today)
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
-        listParams(allListDays(today)),
+        listParams(countedDays(today)),
         (rows) => listCounts(today, listed(rows)),
         listener,
         onError,

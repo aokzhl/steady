@@ -247,6 +247,97 @@ describe.each(['guest', 'account'] as const)('the lists of a %s', (mode) => {
     ])
   })
 
+  test('«Все задачи» lists every open task by day, time and creation, the undated ones last', async () => {
+    const tasks = open()
+    await create(tasks, 'Без даты раньше', null)
+    await create(tasks, 'Сегодня без времени раньше', today)
+    await create(tasks, 'Сегодня без времени позже', today)
+    await create(tasks, 'Сегодня вечером', today, { time: 18 * 60 })
+    await create(tasks, 'Сегодня утром', today, { time: 9 * 60 })
+    await create(tasks, 'Через месяц', '2027-01-21')
+    await create(tasks, 'Просрочено', '2026-11-16')
+    await create(tasks, 'Выполнено', today, { completed: true })
+    await create(tasks, 'Выполнено без даты', null, { completed: true })
+    await create(tasks, 'Без даты позже', null)
+
+    const expected = [
+      ['Просрочено', '2026-11-16', null, inbox],
+      ['Сегодня утром', today, 540, inbox],
+      ['Сегодня вечером', today, 1080, inbox],
+      ['Сегодня без времени раньше', today, null, inbox],
+      ['Сегодня без времени позже', today, null, inbox],
+      ['Через месяц', '2027-01-21', null, inbox],
+      ['Без даты раньше', null, null, inbox],
+      ['Без даты позже', null, null, inbox],
+    ]
+    // Every task is without a project until projects, so «Входящие» lists the same ones.
+    for (const list of ['all', 'inbox'] as const) {
+      const items = await listedWhen(tasks, list, today, (items) => items.length === 8)
+      expect(
+        items.map(({ title, scheduledOn, plannedTime, group }) => [
+          title,
+          scheduledOn,
+          plannedTime,
+          group,
+        ]),
+      ).toEqual(expected)
+    }
+  })
+
+  test('«Выполненные» lists every completed task, the last marked first', async () => {
+    const tasks = open()
+    const mark = async (id: string, moment: string) => {
+      clock = new Date(moment)
+      await tasks.setCompleted(id, true)
+    }
+    const dated = await create(tasks, 'Сегодня', today, { time: 9 * 60 })
+    const late = await create(tasks, 'Просрочено', '2026-11-16')
+    const undated = await create(tasks, 'Без даты', null)
+    await create(tasks, 'Открыто', today)
+    await mark(late.id, '2026-12-21T12:00:00.000Z')
+    await mark(undated.id, '2026-12-21T10:00:00.000Z')
+    await mark(dated.id, '2026-12-20T23:00:00.000Z')
+
+    const done = await listedWhen(tasks, 'completed', today, (items) => items.length === 3)
+    expect(
+      done.map(({ title, completed, completedAt, scheduledOn, group }) => [
+        title,
+        completed,
+        completedAt,
+        scheduledOn,
+        group,
+      ]),
+    ).toEqual([
+      ['Просрочено', true, '2026-12-21T12:00:00.000Z', '2026-11-16', inbox],
+      ['Без даты', true, '2026-12-21T10:00:00.000Z', null, inbox],
+      ['Сегодня', true, '2026-12-20T23:00:00.000Z', today, inbox],
+    ])
+  })
+
+  test('an unmarked task leaves «Выполненные» for the lists it was in', async () => {
+    const tasks = open()
+    const undated = await create(tasks, 'Без даты', null)
+    const due = await create(tasks, 'Сегодня', today)
+    const titles = async (list: TaskList, length: number) =>
+      (await listedWhen(tasks, list, today, (items) => items.length === length)).map(
+        ({ title }) => title,
+      )
+    await tasks.setCompleted(undated.id, true)
+    await tasks.setCompleted(due.id, true)
+    expect(await titles('all', 0)).toEqual([])
+    expect((await titles('completed', 2)).sort()).toEqual(['Без даты', 'Сегодня'])
+
+    await tasks.setCompleted(undated.id, false)
+    await tasks.setCompleted(due.id, false)
+    expect(await titles('completed', 0)).toEqual([])
+    expect(await titles('all', 2)).toEqual(['Сегодня', 'Без даты'])
+    expect(await titles('inbox', 2)).toEqual(['Сегодня', 'Без даты'])
+    // A task without a date is in no list by days and is never overdue.
+    expect(await titles('today', 1)).toEqual(['Сегодня'])
+    expect(await titles('tomorrow', 0)).toEqual([])
+    expect(await titles('next7', 1)).toEqual(['Сегодня'])
+  })
+
   test('the sidebar counts the open tasks of each list, live', async () => {
     const tasks = open()
     await create(tasks, 'Просрочено', '2026-12-20')
@@ -257,6 +348,7 @@ describe.each(['guest', 'account'] as const)('the lists of a %s', (mode) => {
     await create(tasks, 'Без даты', null)
 
     expect(await countedWhen(tasks, today, (counts) => counts.today === 2)).toEqual({
+      all: 5,
       today: 2,
       tomorrow: 1,
       next7: 2,
@@ -264,6 +356,7 @@ describe.each(['guest', 'account'] as const)('the lists of a %s', (mode) => {
     })
     await tasks.setCompleted(done.id, true)
     expect(await countedWhen(tasks, today, (counts) => counts.today === 1)).toEqual({
+      all: 4,
       today: 1,
       tomorrow: 1,
       next7: 1,
@@ -292,6 +385,7 @@ describe.each(['guest', 'account'] as const)('the lists of a %s', (mode) => {
       [false, 'Завтра', inbox],
     ])
     expect(await countedWhen(tasks, '2026-12-22')).toEqual({
+      all: 2,
       today: 2,
       tomorrow: 0,
       next7: 1,

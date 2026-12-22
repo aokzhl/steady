@@ -4,6 +4,7 @@ import { ListChecks, Plus } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import {
   emptyListTitle,
+  hasQuickAdd,
   listAfterAdding,
   listSections,
   quickAddContext,
@@ -20,10 +21,12 @@ type Space = NonNullable<ReturnType<typeof useTasks>['space']>
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
+  all: 'Все задачи',
   today: 'Задачи на сегодня',
   tomorrow: 'Задачи на завтра',
   next7: 'Задачи на следующие 7 дней',
   inbox: 'Входящие задачи',
+  completed: 'Выполненные задачи',
 }
 
 /**
@@ -125,7 +128,7 @@ function OpenList({ space }: { space: Space }) {
   const { list, today } = useTasks()
   const { items, failed, complete, saveTime, timeFailed, selectedId, select } = space
   const selected = items?.find((item) => item.id === selectedId) ?? null
-  const details = useDetailsFocus()
+  const details = useDetailsFocus(selected?.id ?? null)
   const saveError = timeFailed && (
     <p role="alert" className="text-sm text-destructive">
       Не удалось сохранить задачу. Повторите попытку.
@@ -147,7 +150,7 @@ function OpenList({ space }: { space: Space }) {
         selected: item.id === selected?.id,
         open: () => {
           select(item.id)
-          details.open()
+          details.open(item.id)
         },
       }}
     />
@@ -157,14 +160,14 @@ function OpenList({ space }: { space: Space }) {
       <main data-task-list="" className="workspace">
         <ListHeading />
         <div className="desk-content">
-          <QuickAdd space={space} />
+          {hasQuickAdd(list) && <QuickAdd space={space} />}
           {failed && <p role="alert">Не удалось открыть задачи.</p>}
           {complete.isError && <p role="alert">Не удалось изменить отметку. Повторите попытку.</p>}
           {items && items.length === 0 && (
             <div className="empty-state">
               <ListChecks aria-hidden />
               <h2>{emptyListTitle(list)}</h2>
-              {/* A list with a day shows the task added in the line above. */}
+              {/* The lists of a day hint at the line above, as in the design. */}
               {quickAddDay(list, today) !== null && <p>Добавьте задачу в строке выше</p>}
             </div>
           )}
@@ -199,6 +202,7 @@ function OpenList({ space }: { space: Space }) {
           saveTime={(minutes) => saveTime(selected.id, minutes)}
           setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
           onEnter={details.enter}
+          onExit={details.exit}
           onLeave={details.leave}
         />
       )}

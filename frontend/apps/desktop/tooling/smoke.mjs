@@ -99,6 +99,13 @@ try {
   expect(existsSync(join(profile, 'demo-task.sqlite'))).toBe(false)
   const guestFile = join(profile, 'guest', 'tasks.sqlite')
   expect(existsSync(guestFile)).toBe(true)
+  // «Выполненные» adds no tasks, so it has no quick add, and names its own empty state.
+  await window.setViewportSize({ width: 1280, height: 820 })
+  await window.getByRole('button', { name: 'Выполненные', exact: true }).press('Enter')
+  await expect(window.getByRole('heading', { name: 'Нет выполненных задач' })).toBeVisible()
+  await expect(window.getByLabel('Новая задача')).toHaveCount(0)
+  await window.getByRole('button', { name: 'Сегодня', exact: true }).press('Enter')
+  await expect(empty).toBeVisible()
 
   // A failed write keeps the typed title, and Enter again adds the task.
   const task = 'Подготовить план на день'
@@ -329,6 +336,78 @@ try {
   await window.keyboard.press('Escape')
   await expect(window.getByLabel('Время', { exact: true })).toBeHidden()
 
+  // «Все задачи» groups every open task under «Входящие» and adds tasks without a date, which
+  // show no day and enter no list by days.
+  const allLink = sidebar.getByRole('button', { name: 'Все задачи', exact: true })
+  const inboxLink = sidebar.getByRole('button', { name: 'Входящие', exact: true })
+  const completedLink = window
+    .getByRole('navigation', { name: 'Архив' })
+    .getByRole('button', { name: 'Выполненные', exact: true })
+  await expect(inboxLink).toHaveAttribute('aria-current', 'page')
+  await expect(inboxLink).toHaveAccessibleDescription('3')
+  await allLink.press('Enter')
+  await expect(heading).toHaveText('Все задачи')
+  await expect(window.getByText('Входящие · Без даты')).toBeVisible()
+  const ideas = 'Записать идеи'
+  await line.fill(ideas)
+  await line.press('Enter')
+  const all = window.getByRole('region', { name: 'Все задачи', exact: true })
+  const allGroup = all.getByRole('region', { name: 'Входящие', exact: true })
+  const allTitles = allGroup.locator('.task-title')
+  await expect(allTitles).toHaveText([other, gift, someday, ideas])
+  await expect(allGroup.locator('.group-heading small')).toHaveText('открытых: 4')
+  await expect(heading).toHaveText('Все задачи')
+  await expect(
+    allGroup.getByRole('button', { name: ideas, exact: true }),
+  ).toHaveAccessibleDescription('')
+  await expect(allLink).toHaveAccessibleDescription('4')
+  await expect(inboxLink).toHaveAccessibleDescription('4')
+  await expect(todayLink).toHaveAccessibleDescription('1')
+  await expect(tomorrowLink).toHaveAccessibleDescription('1')
+  await expect(weekLink).toHaveAccessibleDescription('2')
+
+  // A marked task goes to «Выполненные», the last marked first; the keyboard goes on from where
+  // its row was, also after its details were open.
+  const somedayMark = window.getByRole('checkbox', { name: 'Выполнено: ' + someday })
+  await allGroup.getByRole('button', { name: someday, exact: true }).press('Enter')
+  await expect(undatedChip).toBeFocused()
+  await somedayMark.press('Space')
+  await expect(allTitles).toHaveText([other, gift, ideas])
+  await window.keyboard.press('Tab')
+  await expect(window.getByRole('checkbox', { name: 'Выполнено: ' + ideas })).toBeFocused()
+  await expect(allLink).toHaveAccessibleDescription('3')
+  await completedLink.press('Enter')
+  await expect(heading).toHaveText('Выполненные')
+  await expect(completedLink).toHaveAttribute('aria-current', 'page')
+  await expect(completedLink).toHaveAccessibleDescription('')
+  await expect(line).toHaveCount(0)
+  const completedList = window.getByRole('region', { name: 'Выполненные задачи' })
+  const completedTitles = completedList.locator('.task-title')
+  await expect(completedTitles).toHaveText([someday, task])
+  await expect(somedayMark).toBeChecked()
+
+  // Unmarking there returns the task to the lists it was in.
+  await somedayMark.press('Space')
+  await expect(completedTitles).toHaveText([task])
+  await inboxLink.press('Enter')
+  const inboxTitles = inbox.locator('.task-title')
+  await expect(inboxTitles).toHaveText([other, gift, someday, ideas])
+  await expect(somedayMark).not.toBeChecked()
+
+  // «Выполнить» in the details of a narrow window closes them with the task: the user is back in
+  // the list, on a row.
+  await window.setViewportSize({ width: 900, height: 800 })
+  await inbox.getByRole('button', { name: ideas, exact: true }).press('Enter')
+  await expect(inspector.getByRole('heading', { name: ideas })).toBeVisible()
+  await expect(inbox).toBeHidden()
+  await inspector.getByRole('button', { name: 'Выполнить', exact: true }).press('Enter')
+  await expect(inspector).toBeHidden()
+  await expect(inboxTitles).toHaveText([other, gift, someday])
+  await expect(inbox.getByRole('button', { name: other, exact: true })).toBeFocused()
+  await window.setViewportSize({ width: 1280, height: 820 })
+  await completedLink.press('Enter')
+  await expect(completedTitles).toHaveText([ideas, task])
+
   // A long title wraps inside its row, the details and the sidebar stay in place.
   const long = 'Очень длинное название задачи '.repeat(12).trim()
   await todayLink.press('Enter')
@@ -337,6 +416,19 @@ try {
   const todayList = window.getByRole('region', { name: 'Задачи на сегодня' })
   await expect(todayList.getByRole('button', { name: long, exact: true })).toBeVisible()
   expect(await fitsWidth(todayList)).toBe(true)
+  const longMark = window.getByRole('checkbox', { name: 'Выполнено: ' + long })
+  await allLink.press('Enter')
+  await expect(all.getByRole('button', { name: long, exact: true })).toBeVisible()
+  expect(await fitsWidth(all)).toBe(true)
+  await longMark.press('Space')
+  await expect(longMark).toHaveCount(0)
+  await completedLink.press('Enter')
+  await expect(completedTitles).toHaveText([long, ideas, task])
+  expect(await fitsWidth(completedList)).toBe(true)
+  await longMark.press('Space')
+  await expect(longMark).toHaveCount(0)
+  await todayLink.press('Enter')
+  await expect(todayList.getByRole('button', { name: long, exact: true })).toBeVisible()
   expect(await fitsWidth(window.getByRole('complementary', { name: 'Списки и проекты' }))).toBe(
     true,
   )
@@ -352,7 +444,14 @@ try {
   await expect(lists).toHaveAccessibleName('Списки и проекты: Сегодня')
   await lists.press('Enter')
   const menu = window.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['Сегодня', 'Завтра', 'Следующие 7 дней'])
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Все задачи',
+    'Сегодня',
+    'Завтра',
+    'Следующие 7 дней',
+    'Входящие',
+    'Выполненные',
+  ])
   await menu.getByRole('menuitem', { name: 'Завтра' }).press('Enter')
   await expect(menu).toBeHidden()
   await expect(heading).toHaveText('Завтра')
@@ -390,6 +489,8 @@ try {
   await expect(late.locator('[data-overdue]')).toBeVisible()
   await expect(late).not.toHaveAccessibleDescription(/Сегодня/)
   await expect(overdue.getByRole('button', { name: long, exact: true })).toBeVisible()
+  // A task without a date is never overdue.
+  await expect(todayList.getByRole('button', { name: someday, exact: true })).toHaveCount(0)
   // The completed task of yesterday leaves Today; tomorrow's task is in its project group.
   await expect(todayList.getByRole('button', { name: task, exact: true })).toHaveCount(0)
   const dayGroup = todayList.getByRole('region', { name: 'Входящие', exact: true })

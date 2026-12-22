@@ -27,6 +27,8 @@ type TaskDetailsProps = {
   setCompleted: (completed: boolean) => void
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
+  /** The focus went elsewhere without leaving the details. */
+  onExit: () => void
   /** Escape or «Назад»: the focus goes back to the row. */
   onLeave: () => void
 }
@@ -49,6 +51,7 @@ export function TaskDetails({
   saveTime,
   setCompleted,
   onEnter,
+  onExit,
   onLeave,
 }: TaskDetailsProps) {
   const [scheduling, setScheduling] = useState(false)
@@ -62,8 +65,9 @@ export function TaskDetails({
       data-open={open || undefined}
       aria-label="Детали задачи"
       className="today-inspector"
-      onFocus={() => {
-        if (!open) onEnter()
+      onFocus={onEnter}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onExit()
       }}
       onKeyDown={(event) => {
         // «Расписание» and the menus close themselves first: their Escape arrives handled.
