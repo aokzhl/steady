@@ -1,1 +1,3 @@
-export { TodayCount, TodayTasks, TodayTasksProvider } from './ui/today-tasks'
+export { SidebarToggle, TaskSidebar, TasksWindow } from './ui/task-sidebar'
+export { TaskWorkspace } from './ui/task-list'
+export { TasksProvider } from './ui/tasks-provider'

@@ -4,8 +4,11 @@ import {
   createTask,
   setTaskCompleted,
   setTaskPlannedTime,
-  watchDayTasks,
-  type TaskOccurrence,
+  watchTaskCounts,
+  watchTaskList,
+  type TaskList,
+  type TaskListCounts,
+  type TaskListItem,
 } from '@/shared/api'
 
 /** A change the user made that the live list may not show yet. */
@@ -16,11 +19,6 @@ function keepRequested<T>(
   keep: (id: string, settled: boolean) => boolean,
 ) {
   return new Map([...requested].filter(([id, { settled }]) => keep(id, settled)))
-}
-
-function localDay(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /**
@@ -54,33 +52,36 @@ function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
 }
 
 /**
- * Tasks for today in the space of `scope`, the guest's or the account's, live from its local
- * file. Commands keep what the user typed when they fail, so the user can repeat them.
+ * The list `list` for the local day `today` in the space of `scope`, the guest's or the
+ * account's, with the counts of the sidebar, live from its local file. A new day or list is
+ * watched anew. Commands keep what the user typed when they fail, so the user can repeat them.
  */
-export function useDayTasks(scope: string) {
-  const [day] = useState(() => localDay(new Date()))
-  const [tasks, setTasks] = useState<TaskOccurrence[] | null>(null)
+export function useTaskSpace(scope: string, list: TaskList, today: string) {
+  const [listed, setListed] = useState<{ key: string; items: TaskListItem[] } | null>(null)
   const [failed, setFailed] = useState(false)
+  const [counts, setCounts] = useState<TaskListCounts | null>(null)
   const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
   const times = useListedChange((id, minutes: number | null) =>
     setTaskPlannedTime(scope, id, minutes),
   )
   const { listed: markListed } = marks
   const { listed: timeListed } = times
+  const key = list + '/' + today
   useEffect(
     () =>
-      watchDayTasks(scope, day, (next) => {
+      watchTaskList(scope, list, today, (next) => {
         setFailed(next === null)
         if (!next) return
-        setTasks(next)
+        setListed({ key, items: next })
         markListed()
         timeListed()
       }),
-    [scope, day, markListed, timeListed],
+    [scope, list, today, key, markListed, timeListed],
   )
-  // The new task arrives through the live list, so the command keeps no result.
+  useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today])
+  // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
-    mutationFn: (title: string) => createTask(scope, { title, day }),
+    mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -90,19 +91,21 @@ export function useDayTasks(scope: string) {
     mutate: ({ id, completed }: { id: string; completed: boolean }) =>
       marks.mutation.mutate({ id, value: completed }),
   }
+  // The items of another list or day are not shown while the new ones are read.
+  const items = listed?.key === key ? listed.items : null
   const shown = useMemo(
     () =>
-      tasks &&
-      tasks.map((task) => {
-        const mark = marks.requested.get(task.id)
-        const time = times.requested.get(task.id)
+      items &&
+      items.map((item) => {
+        const mark = marks.requested.get(item.id)
+        const time = times.requested.get(item.id)
         return {
-          ...task,
+          ...item,
           ...(mark ? { completed: mark.value } : {}),
           ...(time ? { plannedTime: time.value } : {}),
         }
       }),
-    [tasks, marks.requested, times.requested],
+    [items, marks.requested, times.requested],
   )
   /** Saves the planned time; true once the local copy holds it. */
   async function saveTime(id: string, minutes: number | null) {
@@ -113,5 +116,13 @@ export function useDayTasks(scope: string) {
       return false
     }
   }
-  return { tasks: shown, failed, create, complete, saveTime, timeFailed: times.mutation.isError }
+  return {
+    items: shown,
+    failed,
+    counts,
+    create,
+    complete,
+    saveTime,
+    timeFailed: times.mutation.isError,
+  }
 }

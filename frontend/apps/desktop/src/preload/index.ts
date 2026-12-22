@@ -5,16 +5,34 @@ import {
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
-  watchDayTasksChannel,
+  watchTaskListChannel,
+  watchTaskCountsChannel,
+  systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
   setTaskPlannedTimeChannel,
   unsentTaskChangesChannel,
-  type TaskOccurrence,
   type DesktopApi,
 } from '../ipc'
+
+/**
+ * Opens a watch in main on `channel` with `args` and calls `listener` with what it sends. The
+ * renderer names the watch so no change can arrive before its id is known.
+ */
+function watch<T>(channel: string, args: unknown[], listener: (value: T | null) => void) {
+  const id = crypto.randomUUID()
+  const changed = (_event: unknown, watch: unknown, value: T | null) => {
+    if (watch === id) listener(value)
+  }
+  ipcRenderer.on(tasksChangedChannel, changed)
+  ipcRenderer.invoke(channel, ...args, id).catch(() => listener(null))
+  return () => {
+    ipcRenderer.removeListener(tasksChangedChannel, changed)
+    ipcRenderer.invoke(unwatchTasksChannel, id).catch(() => {})
+  }
+}
 
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
@@ -23,17 +41,15 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskPlannedTime: (scope, occurrence, minutes) =>
     ipcRenderer.invoke(setTaskPlannedTimeChannel, scope, occurrence, minutes),
-  watchDayTasks(scope, day, listener) {
-    // The renderer names the watch so no change can arrive before its id is known.
-    const id = crypto.randomUUID()
-    const changed = (_event: unknown, watch: unknown, tasks: TaskOccurrence[] | null) => {
-      if (watch === id) listener(tasks)
-    }
-    ipcRenderer.on(tasksChangedChannel, changed)
-    ipcRenderer.invoke(watchDayTasksChannel, scope, day, id).catch(() => listener(null))
+  watchTaskList: (scope, list, today, listener) =>
+    watch(watchTaskListChannel, [scope, list, today], listener),
+  watchTaskCounts: (scope, today, listener) =>
+    watch(watchTaskCountsChannel, [scope, today], listener),
+  onSystemResumed(listener) {
+    const resumed = () => listener()
+    ipcRenderer.on(systemResumedChannel, resumed)
     return () => {
-      ipcRenderer.removeListener(tasksChangedChannel, changed)
-      ipcRenderer.invoke(unwatchTasksChannel, id).catch(() => {})
+      ipcRenderer.removeListener(systemResumedChannel, resumed)
     }
   },
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),

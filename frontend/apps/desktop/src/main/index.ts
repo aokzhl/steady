@@ -3,17 +3,28 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  powerMonitor,
+  type IpcMainInvokeEvent,
+} from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
+import { isTaskList } from '@steady/task-sync/task-list'
 import { z } from 'zod'
 import {
   accountContextChannel,
   signInChannel,
   signOutChannel,
   flushRevocationsChannel,
-  watchDayTasksChannel,
+  watchTaskListChannel,
+  watchTaskCountsChannel,
+  systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
@@ -148,14 +159,27 @@ function startApplication() {
     assertTrustedSender(event)
     return account.getAccountContext()
   })
-  const watchRequest = z.tuple([z.iso.date(), z.uuid()])
-  ipcMain.handle(watchDayTasksChannel, (event, scope: unknown, day: unknown, id: unknown) => {
+  const listRequest = z.tuple([z.string().refine(isTaskList), z.iso.date(), z.uuid()])
+  ipcMain.handle(
+    watchTaskListChannel,
+    (event, scope: unknown, list: unknown, today: unknown, id: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      const [name, day, watch] = listRequest.parse([list, today, id])
+      const sender = event.sender
+      spaces.watchList(owner, name, day, watch, (items) => {
+        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
+      })
+    },
+  )
+  const countsRequest = z.tuple([z.iso.date(), z.uuid()])
+  ipcMain.handle(watchTaskCountsChannel, (event, scope: unknown, today: unknown, id: unknown) => {
     assertTrustedSender(event)
     const owner = account.taskOwner(scope)
-    const [date, watch] = watchRequest.parse([day, id])
+    const [day, watch] = countsRequest.parse([today, id])
     const sender = event.sender
-    spaces.watchDay(owner, date, watch, (list) => {
-      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, list)
+    spaces.watchCounts(owner, day, watch, (counts) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
     })
   })
   const newTask = z.strictObject({ title: z.string().max(500), day: z.iso.date().nullable() })
@@ -213,6 +237,8 @@ function startApplication() {
   })
 
   nativeTheme.on('updated', () => mainWindow?.setBackgroundColor(windowBackground()))
+  // Timers stop while the Mac sleeps: the window looks at the current day again on waking.
+  powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
   app.on('activate', () => {
     if (!mainWindow) startWindow()

@@ -8,8 +8,12 @@ declare global {
 
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
-export const watchDayTasks: DesktopApi['watchDayTasks'] = (scope, day, listener) =>
-  window.steady.watchDayTasks(scope, day, listener)
+export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener) =>
+  window.steady.watchTaskList(scope, list, today, listener)
+export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
+  window.steady.watchTaskCounts(scope, today, listener)
+export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
+  window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
   window.steady.createTask(scope, input)
 export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurrence, completed) =>
@@ -22,4 +26,11 @@ export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signI
 export const signOut: DesktopApi['signOut'] = () => window.steady.signOut()
 export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
-export type { AccountContext, Credentials, TaskOccurrence } from '../../../../ipc'
+export type {
+  AccountContext,
+  Credentials,
+  TaskList,
+  TaskListCounts,
+  TaskListItem,
+  TaskOccurrence,
+} from '../../../../ipc'

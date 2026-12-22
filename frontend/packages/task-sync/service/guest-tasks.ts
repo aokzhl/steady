@@ -34,17 +34,20 @@ type GuestRow = {
   id: string
   task_id: string
   title: string
+  created_at: string | null
   scheduled_on: string | null
   planned_time: number | null
   completed: number
   completed_at: string | null
 }
 
-const guestDayQuery = `SELECT o.id, o.task_id, t.title, o.scheduled_on, o.planned_time,
-    o.completed, o.completed_at
-  FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
-  WHERE o.scheduled_on = ?
-  ORDER BY t.title, o.id`
+const guestQuery = (where: string, order: string) => `SELECT * FROM (
+    SELECT o.id, o.task_id, t.title, t.created_at, o.scheduled_on, o.planned_time, o.completed,
+      o.completed_at
+    FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
+  ) i
+  WHERE ${where}
+  ORDER BY ${order}`
 
 /**
  * The guest's task space: the same commands and watches as an account's, in a file of its own,
@@ -59,8 +62,9 @@ export function openGuestTasks({ database, newId, now }: GuestTaskPorts): TaskSp
     now: now ?? (() => new Date()),
     writer: guestWriter,
     listing: {
-      query: guestDayQuery,
-      params: (day) => [day],
+      query: guestQuery,
+      // The guest keeps no changes apart from its rows.
+      mayDiffer: '0',
       toOccurrence: (row) => ({
         id: row.id,
         taskId: row.task_id,

@@ -3,7 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { tableSpec } from '../model/task-tables.ts'
-import { dayQuery, toOccurrence, type DayRow } from './delivery.ts'
+import { keptChange, listQuery, toOccurrence, type DayRow } from './delivery.ts'
 import { recordGroupChange, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
@@ -123,8 +123,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     now,
     writer: accountWriter(newId),
     listing: {
-      query: dayQuery,
-      params: (day) => [day, day],
+      query: listQuery,
+      mayDiffer: keptChange,
       toOccurrence: (row) => toOccurrence(row, signInRequired),
       created: { state: 'pending' },
     },

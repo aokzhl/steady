@@ -10,6 +10,10 @@ type TaskRowProps = {
   title: string
   completed: boolean
   onCompletedChange: (completed: boolean) => void
+  /** The planned day, `YYYY-MM-DD`, or null without a date. */
+  day: string | null
+  /** The current local day, which the planned day reads relative to. */
+  today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
   /** The delivery of an account task; its note follows the day in the metadata line. */
@@ -26,13 +30,15 @@ export function TaskRow({
   title,
   completed,
   onCompletedChange,
+  day,
+  today,
   minutes = null,
   delivery,
   details,
   ...row
 }: TaskRowProps) {
   const id = useId()
-  const meta = taskRowMeta(delivery ? { minutes, delivery } : { minutes })
+  const meta = taskRowMeta({ day, today, completed, minutes, ...(delivery ? { delivery } : {}) })
   // Until the user can choose between the local and Focus's value, the mark stays locked.
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   const text = (
@@ -44,10 +50,13 @@ export function TaskRow({
         {title}
       </span>
       <span id={id + 'meta'} className="task-meta">
-        <span>
-          <CalendarDays aria-hidden />
-          {meta.schedule}
-        </span>
+        {meta.schedule !== null && (
+          // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
+          <span className="task-date" data-overdue={meta.overdue || undefined}>
+            <CalendarDays aria-hidden />
+            {meta.schedule}
+          </span>
+        )}
         {meta.note && delivery && (
           <span
             id={id + 'note'}
@@ -84,7 +93,8 @@ export function TaskRow({
       ) : (
         <div className="task-open">{text}</div>
       )}
-      <TimeToolsMenu title={title} variant="row" />
+      {/* A completed task has no time to spend on it, as in the design. */}
+      {!completed && <TimeToolsMenu title={title} variant="row" />}
     </div>
   )
 }
