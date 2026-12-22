@@ -41,7 +41,7 @@ const readAfter = 400
 const answerWithin = 1500
 
 /** How long the keyboard is away while the user changes it for another one. */
-const keyboardReturns = 1500
+const keyboardReturns = 3000
 
 const noFormat = { bold: false, highlight: false, link: false, bullets: false, numbers: false }
 
@@ -70,6 +70,8 @@ export function useNoteEditor(edited: EditedNote) {
   const leaving = useRef<Promise<void> | null>(null)
   /** Where the caret goes first; null leaves it at the end. */
   const caret = useRef<number | null>(null)
+  /** The address field gives the focus back, during which the editor may lose it once more. */
+  const returning = useRef(false)
   const [opened, setOpened] = useState<{ html: string } | null>(null)
   const [keyboardHidden, setKeyboardHidden] = useState(false)
   const [format, setFormat] = useState(noFormat)
@@ -127,12 +129,20 @@ export function useNoteEditor(edited: EditedNote) {
   })
   useEffect(() => {
     if (!editing) return
-    if (caret.current !== null) editor.current?.setSelection(caret.current, caret.current)
-    editor.current?.focus()
+    const android = Platform.OS === 'android'
+    const first = caret.current
+    if (first !== null) editor.current?.setSelection(first, first)
+    // On Android the editor takes the focus itself, see `autoFocus`; iOS would first scroll to the
+    // end of the note.
+    if (!android) editor.current?.focus()
+    // Android may leave a field that has just appeared without the keyboard.
+    const asking = setTimeout(() => {
+      if (android && !Keyboard.isVisible()) editor.current?.focus()
+    }, 300)
     /** What is typed so far, while the note stays open. */
     const save = () => void actions.current.read().then(() => latest.current.save())
     let away: ReturnType<typeof setTimeout> | undefined
-    let revealed = Platform.OS === 'ios'
+    let revealed = !android
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
       setKeyboardHidden(true)
       save()
@@ -148,8 +158,8 @@ export function useNoteEditor(edited: EditedNote) {
       if (revealed) return
       revealed = true
       // Android scrolls to the caret only when it moves.
-      const { start, end } = selection.current
-      if (start !== end || end === 0) return
+      const end = first ?? selection.current.end
+      if (end === 0) return
       editor.current?.setSelection(end - 1, end - 1)
       editor.current?.setSelection(end, end)
     })
@@ -160,6 +170,7 @@ export function useNoteEditor(edited: EditedNote) {
       hidden.remove()
       shown.remove()
       app.remove()
+      clearTimeout(asking)
       clearTimeout(away)
       clearTimeout(reading.current)
     }
@@ -210,8 +221,18 @@ export function useNoteEditor(edited: EditedNote) {
     startLink: () =>
       setLink((format.link ? linkAtCaret.current : null) ?? { ...selection.current, url: '' }),
     endLink() {
+      returning.current = true
       setLink(null)
       editor.current?.focus()
+      setTimeout(() => {
+        returning.current = false
+        // On Android the address field takes the keyboard away with it.
+        if (Platform.OS === 'android') editor.current?.focus()
+      }, 300)
+    },
+    /** The editor lost the focus. */
+    blurred() {
+      if (!linking && !returning.current) void leave()
     },
   }
 }
@@ -430,6 +451,7 @@ export function NoteField({
                 ref={note.editor}
                 testID="note-editor"
                 accessibilityLabel="Заметка"
+                autoFocus={Platform.OS === 'android'}
                 // The sheet scrolls and keeps the caret over the keyboard.
                 scrollEnabled={false}
                 defaultValue={opened.html}
@@ -455,9 +477,7 @@ export function NoteField({
                   paddingHorizontal: spacing['space-3'],
                   color: colors.foreground,
                 }}
-                onBlur={() => {
-                  if (!note.link) void note.leave()
-                }}
+                onBlur={note.blurred}
                 onChangeText={note.changed}
                 {...(note.follows
                   ? {

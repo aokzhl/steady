@@ -1,7 +1,8 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import type { PropsWithChildren, ReactNode, RefObject } from 'react'
+import { useEffect, useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +16,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, useColors } from './theme'
+
+/** Whether the keyboard covers the bottom of the screen, so nothing has to stay clear of it. */
+function useKeyboardShown() {
+  const [shown, setShown] = useState(() => Keyboard.isVisible())
+  useEffect(() => {
+    // Android has no events before the keyboard moves.
+    const [show, hide] =
+      Platform.OS === 'ios'
+        ? (['keyboardWillShow', 'keyboardWillHide'] as const)
+        : (['keyboardDidShow', 'keyboardDidHide'] as const)
+    const listeners = [
+      Keyboard.addListener(show, () => setShown(true)),
+      Keyboard.addListener(hide, () => setShown(false)),
+    ]
+    return () => listeners.forEach((listener) => listener.remove())
+  }, [])
+  return shown
+}
 
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
@@ -57,6 +76,7 @@ export function Sheet({
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const keyboardShown = useKeyboardShown()
   const page = onBack !== undefined
   const fill = page && !fit
   return (
@@ -96,7 +116,7 @@ export function Sheet({
             flex: fill ? 1 : 0,
             maxHeight: fill ? undefined : '92%',
             marginTop: insets.top + (fill ? spacing['space-3'] : spacing['space-6']),
-            paddingBottom: keyboardBar ? 0 : insets.bottom,
+            paddingBottom: keyboardBar && keyboardShown ? 0 : insets.bottom,
             borderTopLeftRadius: dimensions['dialog-radius'],
             borderTopRightRadius: dimensions['dialog-radius'],
             borderWidth: 1,

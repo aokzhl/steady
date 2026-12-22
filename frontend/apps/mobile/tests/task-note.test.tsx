@@ -160,8 +160,7 @@ test('the bar goes with the keyboard, and the note stays open while the keyboard
   expect(isEditing()).toBe(true)
   await typeNote('Собрать цифры')
   await keyboard('keyboardDidHide')
-  await pause()
-  await pause()
+  await act(async () => jest.advanceTimersByTime(5000))
   // The keyboard did not return, so the note is shown as text again.
   expect(screen.queryByLabelText('Заметка')).toBeNull()
   expect(screen.getByText('Собрать цифры')).toBeVisible()
