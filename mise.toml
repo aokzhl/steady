@@ -79,29 +79,27 @@ run = ["pnpm typecheck", "pnpm lint:renderer", "pnpm test"]
 
 [tasks."desktop:package"]
 description = "Собрать Steady.app на macOS"
-dir = "frontend/apps/desktop"
-run = "pnpm package"
+run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop package"
 
 [tasks."desktop:smoke"]
 description = "Проверить собранный Steady.app с локальными заглушками sso и Focus, как CI"
-dir = "frontend/apps/desktop"
-run = "pnpm smoke"
+run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop smoke"
 
 [tasks."auth:smoke"]
 description = "Проверить сессии sso и Focus по HTTPS на стенде"
-run = "bash tooling/stand.sh auth"
+run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth"
 
 [tasks."sync:smoke"]
 description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
-run = "bash tooling/stand.sh sync"
+run = "tooling/one-at-a-time.sh bash tooling/stand.sh sync"
 
 [tasks."stand:smoke"]
 description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI"
-run = "bash tooling/stand.sh auth sync"
+run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth sync"
 
 [tasks."desktop:sync-smoke"]
 description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
-run = "bash tooling/stand.sh sync desktop"
+run = "tooling/one-at-a-time.sh bash tooling/stand.sh sync desktop"
 
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
@@ -119,7 +117,7 @@ run = "pnpm android"
 
 [tasks."mobile:smoke"]
 description = "Прогнать сценарии Maestro в dev-сборке: [ios|android] [dark] [сценарий...]"
-run = "node --no-warnings frontend/apps/mobile/tooling/smoke.mjs"
+run = "tooling/one-at-a-time.sh node --no-warnings frontend/apps/mobile/tooling/smoke.mjs"
 
 [tasks."mobile:check"]
 description = "Проверить типы и Jest мобильного клиента"
