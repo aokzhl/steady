@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Bold, Check, Highlighter, Link, List, ListOrdered } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { isPhonePreview } from "./preview-platform";
 
 // The task note keeps a Markdown subset (#154): **bold**, ==highlight==, [links](url), «- » and
 // «1. » lists, one line per paragraph. The editor shows it formatted; formatting comes from
-// shortcuts and from the menu at the selected text, without a permanent toolbar (Q4 (#136)).
+// shortcuts and from the menu at the selected text, without a permanent toolbar (Q4 (#136)). The
+// phone has a formatting bar over the keyboard instead, only while the note is edited (M10 (#136)).
 
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -112,6 +115,8 @@ export function NoteEditor({ value, onChange, label, readOnly = false, className
 }) {
   const editor = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  // The sheet that the phone bar sticks to while the note is edited.
+  const [keyboardSheet, setKeyboardSheet] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState<NoteStatus | null>(value ? "saved" : null);
   const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -124,8 +129,13 @@ export function NoteEditor({ value, onChange, label, readOnly = false, className
 
   useEffect(() => () => clearTimeout(saving.current), []);
 
+  // The keyboard covers the lower part of the sheet; the note moves up above the bar.
   useEffect(() => {
-    if (readOnly) return;
+    if (keyboardSheet) requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "nearest" }));
+  }, [keyboardSheet]);
+
+  useEffect(() => {
+    if (readOnly || isPhonePreview) return;
     function place() {
       const node = editor.current;
       const selection = getSelection();
@@ -162,7 +172,10 @@ export function NoteEditor({ value, onChange, label, readOnly = false, className
       data-placeholder="Добавить заметку"
       className={cn("note-editor", readOnly && "is-readonly", className)}
       onInput={changed}
-      onBlur={() => setMenu(null)}
+      onFocus={(event) => {
+        if (isPhonePreview && !readOnly) setKeyboardSheet(event.currentTarget.closest<HTMLElement>("[data-slot=sheet-content]"));
+      }}
+      onBlur={() => { setMenu(null); setKeyboardSheet(null); }}
       onClick={(event) => {
         const link = (event.target as HTMLElement).closest("a");
         if (link && (event.metaKey || readOnly)) open(link.href, "_blank", "noreferrer");
@@ -185,6 +198,19 @@ export function NoteEditor({ value, onChange, label, readOnly = false, className
     <>
       {heading?.(status)}
       {body}
+      {keyboardSheet && createPortal(
+        <div className="note-keyboard" onMouseDown={(event) => event.preventDefault()}>
+          <div className="note-keyboard-bar" role="toolbar" aria-label="Форматирование">
+            {formats.map(({ id, label: name, icon: Icon }) => (
+              <Button key={id} type="button" variant="ghost" size="icon" aria-label={name} onClick={() => format(id)}><Icon /></Button>
+            ))}
+            <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => editor.current?.blur()}>Готово</Button>
+          </div>
+          {/* The system keyboard that the bar sits on; the prototype only marks its place. */}
+          <div className="note-keyboard-space" aria-hidden="true">Клавиатура</div>
+        </div>,
+        keyboardSheet,
+      )}
       {menu && (
         <div className="note-menu" role="toolbar" aria-label="Форматирование" style={{ top: menu.top, left: menu.left }}
           onMouseDown={(event) => event.preventDefault()}>

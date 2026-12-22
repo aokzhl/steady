@@ -148,6 +148,8 @@ function App() {
   const [globalSearch, setGlobalSearch] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  // «Подробнее» of the minimal sheet turns it into the full form (M9 (#136)).
+  const [fullForm, setFullForm] = useState(false);
   const [wide, setWide] = useState(() => innerWidth >= 1080);
   const [notice, setNotice] = useState<{ label: string; undo?: () => void } | null>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -361,6 +363,7 @@ function App() {
   function createTask(date?: string) {
     // The minimal sheet has no way to discard a draft, so it always starts on the current list.
     if (!draft || minimalCreate) setDraft(contextualTask("", date));
+    setFullForm(false);
     setCreateOpen(true);
     setDetailsOpen(false);
   }
@@ -443,9 +446,9 @@ function App() {
       onWeekDay={day => setWeekDay(activeTask, activeRef.date, day)}
     />
   ));
-  const form = createOpen && draft && (minimalCreate ? (
+  const form = createOpen && draft && (minimalCreate && !fullForm ? (
     <PhoneQuickCreate draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)}
-      save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} />
+      save={() => { saveTask(draft, true); setDraft(null); setCreateOpen(false); }} more={() => setFullForm(true)} />
   ) : (
     <TaskForm draft={draft} update={patch => setDraft(current => current ? { ...current, ...patch } : current)} cancel={() => setCreateOpen(false)} save={() => saveTask(draft)}
       discard={() => setDraft(contextualTask(""))} createLabel={catalog.createLabel} generalPlan={focus.plan} />
@@ -540,7 +543,7 @@ function App() {
           <SheetHeader className="flex-row items-center gap-2 border-b">
             <Button variant="ghost" size="icon-sm" aria-label="Назад" onClick={() => { setDetailsOpen(false); setCreateOpen(false); }}><ArrowLeft /></Button>
             <SheetTitle>{createOpen ? "Новая задача" : "Детали задачи"}</SheetTitle>
-            <SheetDescription className="sr-only">{createOpen && minimalCreate ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
+            <SheetDescription className="sr-only">{createOpen && minimalCreate && !fullForm ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
           </SheetHeader>
           {form || details}
         </SheetContent>

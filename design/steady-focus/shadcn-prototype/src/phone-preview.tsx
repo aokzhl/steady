@@ -111,11 +111,13 @@ export function PhoneNewTask({ onClick }: { onClick: () => void }) {
 }
 
 // The MVP create sheet of the phone (#147): a title and «Готово». The task goes to the day and
-// project of the list, which the line under the field names like the Mac quick add.
-export function PhoneQuickCreate({ draft, update, save }: {
+// project of the list, which the line under the field names like the Mac quick add. «Подробнее»
+// opens the full form with the same draft (M9 (#136)).
+export function PhoneQuickCreate({ draft, update, save, more }: {
   draft: Task;
   update: (patch: Partial<Task>) => void;
   save: () => void;
+  more: () => void;
 }) {
   const titleId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -133,6 +135,7 @@ export function PhoneQuickCreate({ draft, update, save }: {
       </label>
       <div className="ios-quick-create-footer">
         <span className="ios-quick-create-context">{project?.name ?? "Входящие"} · {dateLabel(draft.schedule.date, true)}</span>
+        <Button type="button" variant="ghost" className="ml-auto" onClick={more}>Подробнее</Button>
         <Button type="submit" disabled={!draft.title.trim()}>Готово</Button>
       </div>
     </form>

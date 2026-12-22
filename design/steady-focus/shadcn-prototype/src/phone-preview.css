@@ -335,9 +335,19 @@
 .phone-preview .task-form [data-slot="input"] { min-height: 42px; }
 .phone-preview .ios-quick-create { padding-block: 16px 20px; }
 .phone-preview .ios-quick-create [data-slot="input"] { min-height: 46px; font-size: 16px; }
-.ios-quick-create-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ios-quick-create-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ios-quick-create-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 2px; font-size: 13px; color: var(--muted-foreground); }
 .phone-preview .ios-quick-create-footer button { min-width: 96px; min-height: var(--touch-target); border-radius: 13px; }
+.phone-preview .ios-quick-create-footer button.ml-auto { min-width: 0; }
+/* The formatting bar of the note sits on the keyboard while the note is edited (M10 (#136)). */
+.phone-preview .ios-task-sheet .note-editor { scroll-margin: 120px 0 360px; }
+.note-keyboard { position: sticky; bottom: calc(-1 * var(--safe-bottom)); z-index: 2; margin-top: auto; margin-bottom: calc(-1 * var(--safe-bottom)); }
+.note-keyboard-bar { display: flex; align-items: center; gap: 2px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--card); }
+.phone-preview .note-keyboard-bar button { min-height: 40px; }
+.note-keyboard-bar button:not(.ml-auto) { width: 40px; color: var(--muted-foreground); }
+.note-keyboard-bar button svg { width: 19px; height: 19px; }
+.note-keyboard-space { display: grid; place-items: center; height: 280px; background: var(--muted); color: var(--muted-foreground); font-size: 13px; }
+.android-preview .note-keyboard-space { height: 300px; }
 .phone-preview .schedule-dialog {
   --schedule-day-height: 36px;
   padding-bottom: var(--safe-bottom);

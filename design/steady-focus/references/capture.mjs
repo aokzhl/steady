@@ -6,6 +6,8 @@
 //   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
 //
+// CAPTURE_OUT=<dir> writes the MVP shots to another folder, CAPTURE_THEMES=light takes one theme only.
+//
 // Needs `npm ci` in shadcn-prototype and `pnpm install` in frontend (Playwright comes from there).
 // The Mac prototype is built from the current sources, because the approved steady.html has no
 // light theme yet. The phone prototypes are the committed steady-ios.html and steady-android.html.
@@ -731,9 +733,45 @@ async function selectText(page, field, phrase) {
   await page.waitForTimeout(200)
 }
 
-// The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. They keep
-// no localStorage, so the states that the Mac sets up there come from URL flags of the prototype.
+// The phones pick a list in the ☰ «Списки и проекты» drawer, which closes on the choice. Their MVP
+// shots open with `?storage=local`, so that they keep their data like the Mac and `seed` and
+// `patchTasks` work on them too, and with `?create=minimal`, the ＋ sheet of the phone MVP (M9 (#136)).
 const list = async ({ click, side }, name) => (await click('Списки и проекты'), side(name))
+// The bottom bar of the phone: «Задачи», «Календарь», «Фокус» and «Ещё» with «Отчёт» and «Настройки».
+const nav = async ({ page, settle }, name) => {
+  const bar = page.getByRole('navigation', { name: 'Разделы Steady' })
+  if (['Отчёт', 'Настройки'].includes(name)) await bar.getByRole('button', { name: 'Ещё', exact: true }).click()
+  await bar.getByRole('button', { name, exact: true }).click()
+  await settle()
+}
+// The details sheet of «лендинг» from «Сегодня».
+const landing = async (actions) => {
+  await list(actions, /^Сегодня/)
+  await actions.click(new RegExp('^' + task))
+}
+// Scrolls the open sheet so that a section is in the middle of it.
+const sheetTo = (page, heading) => scrollTo(page, `.ios-task-sheet .detail-section:has(> h3:text-matches("^${heading}"))`)
+// A long press in the drawer opens the menu of a project or a label (M13 (#136)).
+const longPress = async ({ page, settle }, name) => {
+  await page.getByRole('complementary', { name: 'Списки и проекты' }).getByRole('button', { name }).dispatchEvent('contextmenu')
+  await settle()
+}
+// A tool of the ▶ menu of «лендинг» in «Сегодня», on the frozen clock.
+async function phoneTool(actions, tool) {
+  await list(actions, /^Сегодня/)
+  await actions.freeze()
+  await actions.click('Инструменты времени: ' + task)
+  await actions.page.getByRole('menuitem', { name: tool, exact: true }).click()
+  await actions.settle()
+}
+// The pomodoro that «Начать» of «Фокус» starts without a task.
+async function phonePomodoro(actions) {
+  await actions.freeze()
+  await nav(actions, 'Фокус')
+  await actions.click('Начать')
+  await actions.tick(1500)
+}
+
 const phoneShots = {
   // #148
   // Taller than the phone screen, so that every group down to «Обучение» is in the reference.
@@ -749,7 +787,7 @@ const phoneShots = {
   'tasks-inbox': (actions) => list(actions, /^Входящие/),
   'tasks-done': (actions) => list(actions, /^Выполненные/),
   // #150
-  'empty-storage': Object.assign((actions) => list(actions, /^Сегодня/), { query: '?tasks=empty' }),
+  'empty-storage': Object.assign((actions) => list(actions, /^Сегодня/), { params: { tasks: 'empty' } }),
   'empty-list': async (actions) => {
     // The same deletion as on the Mac, from the details sheet of the task.
     await list(actions, /^Завтра/)
@@ -757,15 +795,75 @@ const phoneShots = {
     await actions.click('Удалить задачу')
     await actions.page.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 })
   },
-  // #147: the minimal create sheet that ＋ opens in the phone MVP; the full form stays for #152.
-  'create-sheet': Object.assign(
-    async (actions) => {
-      await list(actions, /^Сегодня/)
-      await actions.click('Новая задача')
-      await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
-    },
-    { query: '?create=minimal' },
-  ),
+  // #147, #204: the minimal create sheet that ＋ opens, with «Подробнее» to the full form (M9).
+  'create-sheet': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Новая задача')
+    await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+  },
+  // #203
+  'task-details': (actions) => landing(actions),
+  'priority-menu': async (actions) => {
+    await landing(actions)
+    await actions.click(/^Приоритет:/)
+  },
+  // #204, #206: the full form from «Подробнее», with a title and a note whose words are highlighted.
+  'create-form': async (actions) => {
+    await fullForm(actions, 'Позвонить в банк')
+    const note = actions.page.getByRole('textbox', { name: 'Заметка новой задачи' })
+    await note.click()
+    await actions.page.keyboard.type('Уточнить лимит по карте до пятницы')
+    await selectText(actions.page, note, 'лимит по карте')
+    await actions.click('Выделение')
+    await actions.page.getByLabel('Название', { exact: true }).focus()
+    await actions.page.waitForTimeout(800)
+    await actions.settle()
+  },
+  // #205
+  'create-undo': async (actions) => {
+    await list(actions, /^Сегодня/)
+    await actions.click('Новая задача')
+    await actions.page.getByLabel('Название', { exact: true }).fill('Позвонить в банк')
+    await actions.click('Готово')
+    await actions.page.getByRole('status').waitFor()
+  },
+  // #206: the note in edit with the formatting bar over the keyboard (M10).
+  'details-note': async (actions) => {
+    await landing(actions)
+    const note = actions.page.getByRole('textbox', { name: 'Заметка', exact: true })
+    await note.click()
+    await selectText(actions.page, note, 'Бриф')
+    await actions.settle()
+  },
+  // #207
+  'delete-notice': async (actions) => {
+    await landing(actions)
+    await actions.click('Удалить задачу')
+    await actions.page.getByRole('status').waitFor()
+  },
+  'trash-list': (actions) => list(actions, /^Удалённые/),
+  'trash-details': async (actions) => {
+    await list(actions, /^Удалённые/)
+    await actions.click(/^Перенести старую папку/)
+  },
+  'trash-empty': async (actions) => {
+    await list(actions, /^Удалённые/)
+    await actions.click('Восстановить: Перенести старую папку')
+  },
+  // #208
+  'schedule-time': async (actions) => {
+    await landing(actions)
+    await actions.click(/^Расписание/)
+    await actions.click(/^Время/)
+  },
+}
+
+// «＋» → «Подробнее»: the full form keeps the title of the sheet.
+async function fullForm(actions, title) {
+  await list(actions, /^Сегодня/)
+  await actions.click('Новая задача')
+  await actions.page.getByLabel('Название', { exact: true }).fill(title)
+  await actions.click('Подробнее')
 }
 
 const mvpShots = Object.fromEntries([
@@ -786,12 +884,12 @@ async function mvp(theme) {
     const [width, height] = phone?.size ?? [1440, 900]
     await capture({
       file: phone?.file ?? macFile,
-      query: steps.query,
+      query: phone ? '?' + new URLSearchParams({ storage: 'local', create: 'minimal', ...steps.params }) : steps.query,
       size: steps.size ?? [width, steps.height?.[platform] ?? height],
       theme,
       clock: steps.clock,
       scale: phone ? 2 : 1,
-      out: join(here, 'mvp', `${platform}-${theme}-${id}.png`),
+      out: join(process.env.CAPTURE_OUT ?? join(here, 'mvp'), `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {
         await actions.resetStorage()
         await steps(actions)
@@ -808,7 +906,7 @@ const sets = { today, mvp }
 try {
   for (const name of set ? [set] : Object.keys(sets)) {
     if (!sets[name]) throw new Error(`Unknown set ${name}; use ${Object.keys(sets).join(' or ')}`)
-    for (const theme of ['light', 'dark']) await sets[name](theme)
+    for (const theme of process.env.CAPTURE_THEMES?.split(',') ?? ['light', 'dark']) await sets[name](theme)
   }
 } finally {
   await browser.close()
