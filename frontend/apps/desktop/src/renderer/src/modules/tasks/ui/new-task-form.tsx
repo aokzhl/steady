@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { isEmptyDraft } from '@steady/task-sync/task-draft'
+import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -15,6 +16,7 @@ import {
 import { Input } from '@/shared/ui/input'
 import type { useNewTask } from '../model/new-task'
 import { Inspector } from './inspector'
+import { NoteField } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
 
@@ -53,12 +55,14 @@ export function NewTaskForm({ newTask, today, open, onClose, onCreated }: NewTas
 }
 
 function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormProps, 'open'>) {
-  const { form, changed, create, failed, focusRequest } = newTask
+  const { form, changed, create, unsaved, failed, focusRequest } = newTask
   const { control, formState, handleSubmit, register, setFocus, setValue } = form
   const id = useId()
   const [scheduling, setScheduling] = useState(false)
   const draft = useWatch({ control, compute: (values) => values })
   const problem = formState.errors.title
+  const badNote = noteProblem(draft.note)
+  const typing = useTyping(draft.note)
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
     <form
@@ -66,7 +70,7 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
       className="task-form"
       onSubmit={handleSubmit(() => {
         // Enter again while the task is being created must not create it twice.
-        if (create.isPending) return
+        if (create.isPending || badNote) return
         create.mutate(undefined, { onSuccess: onCreated })
       })}
     >
@@ -113,6 +117,17 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
             }}
           />
         </div>
+        <NoteField
+          note={draft.note ?? ''}
+          // «Не сохранено» of the whole form is below.
+          status={failed ? null : typing || unsaved ? 'saving' : 'saved'}
+          problem={badNote}
+          readOnly={create.isPending}
+          onChange={(note) => {
+            setValue('note', normalNote(note))
+            changed()
+          }}
+        />
         {failed ? (
           <div className="draft-unsaved">
             <p role="alert" className="text-sm text-destructive">
@@ -156,6 +171,19 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
   )
 }
 
+/**
+ * Whether `note` changed a moment ago. Every character is saved at once, and the note tells it after
+ * a pause, as in the details.
+ */
+function useTyping(note: string | null) {
+  const [settled, setSettled] = useState(note)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(note), 600)
+    return () => clearTimeout(timer)
+  }, [note])
+  return note !== settled
+}
+
 /** «Удалить черновик», which asks before it clears the form with its draft. */
 function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () => void }) {
   const [open, setOpen] = useState(false)
@@ -175,7 +203,7 @@ function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () =>
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
         <DialogDescription>
-          Название, расписание и приоритет новой задачи будут удалены.
+          Название, расписание, приоритет и заметка новой задачи будут удалены.
         </DialogDescription>
         <div className="mt-2 flex justify-end gap-2">
           <DialogClose asChild>

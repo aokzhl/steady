@@ -341,6 +341,9 @@ function OpenList({ space }: { space: Space }) {
           takeFocus={details.takeFocus}
           saveTitle={(title, basedOn) => space.saveTitle(selected.taskId, title, basedOn)}
           onTitleEdit={space.setTitleEdit}
+          notes={space.notes}
+          hold={space.hold}
+          storedNote={space.storedNote}
           savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
           priorityFailed={space.priorityFailed === selected.taskId}
           scheduleRevision={space.scheduleRevision}

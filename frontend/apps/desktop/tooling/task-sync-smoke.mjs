@@ -18,6 +18,7 @@ import {
   today,
 } from './sync-stand.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
+import { checkTaskPlanning } from './task-planning-sync.mjs'
 import { checkTaskRemoval } from './task-removal-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
@@ -306,6 +307,7 @@ try {
     signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
     today,
   })
+  await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
   await checkTaskRemoval(device)
   await app.close()
 

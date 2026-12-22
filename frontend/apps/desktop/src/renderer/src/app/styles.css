@@ -483,6 +483,149 @@
 .setting-label input {
   font-weight: 550;
 }
+.detail-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.note-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-heading h3 {
+  font-size: 12px;
+  font-weight: 640;
+}
+.note-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.note-status[data-status='failed'] {
+  color: var(--destructive);
+}
+.note-status > svg {
+  width: 11px;
+  height: 11px;
+}
+.note-status button {
+  height: auto;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+}
+/* The text of the note; see `.note-editor` of the design. */
+.note-editor {
+  position: relative;
+  min-width: 0;
+}
+.note-editor .tiptap {
+  min-height: 88px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--secondary) 72%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.note-editor .tiptap:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
+}
+.note-editor[data-readonly] .tiptap {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted-foreground);
+}
+.note-editor .is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.note-editor :is(ul, ol) {
+  margin: 2px 0;
+  padding-left: 20px;
+}
+.note-editor ul {
+  list-style: disc;
+}
+.note-editor ol {
+  list-style: decimal;
+}
+.note-editor li::marker {
+  color: var(--muted-foreground);
+}
+.note-editor strong {
+  font-weight: 650;
+}
+.note-editor mark {
+  margin: 0 -1px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--note-highlight);
+  color: inherit;
+}
+.note-editor .tiptap a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+.note-editor[data-readonly] .tiptap a {
+  cursor: pointer;
+}
+.note-menu {
+  z-index: 40;
+  padding: 3px;
+  border: 1px solid var(--shell-edge);
+  border-radius: 9px;
+  background: var(--popover);
+  box-shadow: var(--elevation-popover);
+}
+.note-menu [role='toolbar'],
+.note-link {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.note-menu button {
+  color: var(--muted-foreground);
+}
+.note-menu button:hover,
+.note-menu button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.note-link {
+  flex-wrap: wrap;
+  max-width: 260px;
+}
+.note-link input {
+  flex: 1;
+  min-width: 150px;
+  height: 24px;
+  padding-inline: 6px;
+  background: transparent;
+  font-size: 12px;
+  outline: none;
+}
+.note-link p {
+  flex-basis: 100%;
+  padding: 2px 6px;
+  color: var(--destructive);
+  font-size: 11px;
+}
+
 .detail-actions {
   position: sticky;
   bottom: 0;

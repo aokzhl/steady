@@ -10,12 +10,14 @@ import {
   ipcMain,
   nativeTheme,
   powerMonitor,
+  shell,
   type IpcMainInvokeEvent,
 } from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
+import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type { TaskDraft, TaskSchedule, ViewState } from '@steady/task-sync'
 import { z } from 'zod'
@@ -41,6 +43,7 @@ import {
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
+  setTaskNoteChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -48,6 +51,7 @@ import {
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
+  openLinkChannel,
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
@@ -341,6 +345,16 @@ function startApplication() {
       return spaces.setPriority(account.taskOwner(scope), ...priorityChange.parse([task, chosen]))
     },
   )
+  // The package tells what to correct in a note.
+  const noteChange = z.tuple([z.uuid(), z.string().nullable(), revision])
+  ipcMain.handle(
+    setTaskNoteChannel,
+    (event, scope: unknown, task: unknown, note: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = noteChange.parse([task, note, basedOn])
+      return spaces.setNote(account.taskOwner(scope), ...change)
+    },
+  )
   // A new field of the draft does not compile without its check here.
   const draftInput = z.strictObject({
     title: z.string(),
@@ -375,6 +389,15 @@ function startApplication() {
     if (!leaving) quitting = false
     else if (quitting) app.quit()
     else mainWindow?.close()
+  })
+  ipcMain.handle(openLinkChannel, async (event, address: unknown) => {
+    assertTrustedSender(event)
+    // Only a web or mail address leaves the app, whatever the page asks for.
+    const link = noteLink(z.string().parse(address))
+    if (link === null) throw new Error('Неизвестный адрес ссылки.')
+    // The browser would come to the front of the apps the developer works in.
+    if (background) console.error('Steady opens ' + link)
+    else await shell.openExternal(link)
   })
   ipcMain.handle(unwatchTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)

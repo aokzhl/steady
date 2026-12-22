@@ -47,6 +47,9 @@ export const renameTask: DesktopApi['renameTask'] = (scope, task, title, basedOn
   window.steady.renameTask(scope, task, title, basedOn)
 export const setTaskPriority: DesktopApi['setTaskPriority'] = (scope, task, priority) =>
   window.steady.setTaskPriority(scope, task, priority)
+export const setTaskNote: DesktopApi['setTaskNote'] = (scope, task, note, basedOn) =>
+  window.steady.setTaskNote(scope, task, note, basedOn)
+export const openLink: DesktopApi['openLink'] = (address) => window.steady.openLink(address)
 export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)
 export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
   window.steady.saveDraft(scope, draft)

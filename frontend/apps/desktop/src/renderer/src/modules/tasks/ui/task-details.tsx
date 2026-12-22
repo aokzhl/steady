@@ -4,9 +4,11 @@ import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { isDeleted } from '@steady/task-sync/task-list'
 import type { TaskDetails as Details, TaskListItem, TaskPriority, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import type { Notes } from '../model/notes'
 import type { TitleEdit } from '../model/title-edit'
 import { DiscardTask } from './discard-task'
 import { Inspector } from './inspector'
+import { TaskNote } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
 import { TimeToolsMenu } from './time-tools-menu'
@@ -34,6 +36,11 @@ type TaskDetailsProps = {
   saveTitle: (title: string, basedOn: number | undefined) => Promise<boolean>
   /** Tells about an edit of the title that is not saved yet, null once there is none. */
   onTitleEdit: (edit: TitleEdit | null) => void
+  notes: Notes
+  /** The user began to change the schedule or the note, so the details stay whatever the list shows. */
+  hold: () => void
+  /** The note of `task` with its revision; null until it is known. */
+  storedNote: { note: string | null; revision: number } | null
   savePriority: (priority: TaskPriority | null) => void
   priorityFailed: boolean
   /** The revision of the schedule of `task`; undefined until it is known. */
@@ -80,8 +87,8 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const { schedule, priority, completed, deleted } = deliveries
-  const others = [schedule, priority, completed, deleted].map(deliveryNote)
+  const { schedule, priority, note, completed, deleted } = deliveries
+  const others = [schedule, priority, note, completed, deleted].map(deliveryNote)
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -103,6 +110,9 @@ export function TaskDetails({
   takeFocus,
   saveTitle,
   onTitleEdit,
+  notes: taskNotes,
+  hold,
+  storedNote,
   savePriority,
   priorityFailed,
   scheduleRevision,
@@ -170,7 +180,10 @@ export function TaskDetails({
               revision={scheduleRevision}
               today={today}
               open={scheduling}
-              onOpenChange={setScheduling}
+              onOpenChange={(open) => {
+                if (open) hold()
+                setScheduling(open)
+              }}
               onSave={saveSchedule}
               error={scheduling && scheduleError}
             />
@@ -197,6 +210,14 @@ export function TaskDetails({
             {deleted ? notRestored : notDeleted}
           </p>
         )}
+        <TaskNote
+          notes={taskNotes}
+          task={task.taskId}
+          stored={storedNote}
+          onEdit={hold}
+          deleted={deleted}
+          readOnly={deleted || (deliveries !== null && awaitsChoice(deliveries.note))}
+        />
       </div>
       {deleted ? (
         <div className="detail-actions">

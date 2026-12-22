@@ -48,6 +48,7 @@ export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskScheduleChannel = 'tasks:setSchedule'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
+export const setTaskNoteChannel = 'tasks:setNote'
 export const readDraftChannel = 'tasks:readDraft'
 export const saveDraftChannel = 'tasks:saveDraft'
 export const deleteDraftChannel = 'tasks:deleteDraft'
@@ -63,6 +64,7 @@ export const systemResumedChannel = 'system:resumed'
 export const unsavedInputChannel = 'window:unsavedInput'
 export const leaveRequestedChannel = 'window:leaveRequested'
 export const answerLeaveChannel = 'window:answerLeave'
+export const openLinkChannel = 'window:openLink'
 
 export type AccountContext =
   | { kind: 'guest'; scope: string }
@@ -143,6 +145,16 @@ export interface DesktopApi {
   renameTask(scope: string, task: string, title: string, basedOn: number | undefined): Promise<void>
   /** Sets the priority of a task, by the id of the task, or clears it with null. */
   setTaskPriority(scope: string, task: string, priority: TaskPriority | null): Promise<void>
+  /**
+   * Changes the note of a task, by the id of the task, or removes it with null; `basedOn` as in
+   * `renameTask`.
+   */
+  setTaskNote(
+    scope: string,
+    task: string,
+    note: string | null,
+    basedOn: number | undefined,
+  ): Promise<void>
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
   readDraft(scope: string): Promise<TaskDraft | null>
   saveDraft(scope: string, draft: TaskDraft): Promise<void>
@@ -158,6 +170,8 @@ export interface DesktopApi {
   onLeaveRequested(listener: () => void): () => void
   /** Leaves as the user asked, or stays. */
   answerLeave(leave: boolean): Promise<void>
+  /** Opens the web or mail address of a link in a note outside Steady. */
+  openLink(address: string): Promise<void>
   /**
    * Task changes of the signed-in or lapsed account that Focus has not accepted yet. Sign-out
    * leaves them on this device until the next sign-in to that account; 0 for a guest.

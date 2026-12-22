@@ -709,6 +709,7 @@ try {
 for (const smoke of [
   './task-editing-smoke.mjs',
   './task-schedule-smoke.mjs',
+  './task-note-smoke.mjs',
   './task-removal-smoke.mjs',
   './auth-smoke.mjs',
 ])

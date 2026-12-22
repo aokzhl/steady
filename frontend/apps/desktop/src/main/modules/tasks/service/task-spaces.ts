@@ -192,6 +192,9 @@ export function createTaskSpaces({
     setPriority(owner: TaskOwner, task: string, priority: TaskPriority | null) {
       return open(owner).setPriority(task, priority)
     },
+    setNote(owner: TaskOwner, task: string, note: string | null, basedOn?: number) {
+      return open(owner).setNote(task, note, basedOn)
+    },
     readDraft(owner: TaskOwner) {
       return open(owner).readDraft()
     },
