@@ -3,7 +3,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PowerSyncDatabase } from '@powersync/node'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import {
   openAccountTasks,
@@ -135,6 +135,7 @@ function fakeFocus() {
       },
       async sleep(ms) {
         focus.pauses.push(ms)
+        // oxlint-disable-next-line no-restricted-globals -- the pause the package asked for, shortened
         await new Promise((resolve) => setTimeout(resolve, 5))
       },
     },
@@ -328,11 +329,7 @@ function holdAnswers(focus: FakeFocus) {
 }
 
 async function eventually(check: () => Promise<boolean> | boolean, timeout = 15_000) {
-  const deadline = Date.now() + timeout
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error('Timed out')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
+  await vi.waitUntil(check, { timeout, interval: 20 })
 }
 
 test('a task created without a session is listed at once and after reopening the file', async () => {
@@ -430,7 +427,8 @@ test('the queue of A is never sent while the session belongs to B', async () => 
   focus.session = accountB
   const tasks = open(accountA, focus)
   await tasks.createTask({ title: 'Задача A', day: '2026-12-10' })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  // Each attempt that sent nothing asks for a pause before the next one.
+  await eventually(() => focus.pauses.length >= 3 || focus.uploads.length > 0)
   expect(focus.uploads).toEqual([])
   expect(await tasks.unsentChanges()).toBe(2)
 })
@@ -857,6 +855,13 @@ test('an answer that reaches a closed space is dropped and the reopened space se
     await late
     return outcomes
   }
+  const requests: Promise<unknown>[] = []
+  const { authorized } = focus.ports
+  focus.ports.authorized = ((request) => {
+    const answer = authorized(request)
+    requests.push(answer)
+    return answer
+  }) as TaskSyncPorts['authorized']
   const tasks = open(accountA, focus)
   const lists: TaskOccurrence[][] = []
   tasks.watchDay('2026-12-10', (list) => lists.push(list))
@@ -866,8 +871,7 @@ test('an answer that reaches a closed space is dropped and the reopened space se
   await closeLast()
   const seen = lists.length
   deliverAnswer()
-  await new Promise((resolve) => setTimeout(resolve, 200))
-  expect(lists).toHaveLength(seen)
+  await Promise.all(requests)
 
   const release = holdAnswers(focus)
   const reopened = open(accountA, focus)
@@ -878,6 +882,8 @@ test('an answer that reaches a closed space is dropped and the reopened space se
   expect(focus.uploads).toHaveLength(2)
   expect(focus.uploads[1]).toEqual(focus.uploads[0])
   expect(focus.tasks.size).toBe(1)
+  // The closed space has listed nothing since, over a whole delivery of the reopened one.
+  expect(lists).toHaveLength(seen)
 })
 
 test('a space that closes before the request starts sends nothing', async () => {
@@ -1520,6 +1526,27 @@ test('a task deleted on two devices is no conflict', async () => {
 const keptChanges = (tasks: AccountTasks) =>
   database(tasks).getAll<{ reason: string }>('SELECT reason FROM unaccepted_changes')
 
+/**
+ * Waits until the device has looked through the conflicts it keeps for `task`, as it does after a
+ * change of the tables: in the same pass it forgets one added here, which no longer matters.
+ */
+async function conflictsReviewed(tasks: AccountTasks, task: TaskOccurrence) {
+  await database(tasks).writeTransaction(async (tx) => {
+    await tx.execute(
+      `INSERT INTO unaccepted_changes
+         (id, row_table, row_id, field_group, reason, local_values, confirmed_values,
+          confirmed_revision)
+       VALUES ('settled', 'tasks', ?, 'note', 'conflict', '{"note":null}', '{"note":null}', 0)`,
+      [task.taskId],
+    )
+    await tx.execute('UPDATE ps_data__tasks SET data = data WHERE id = ?', [task.taskId])
+  })
+  await eventually(
+    async () =>
+      !(await database(tasks).getOptional("SELECT 1 FROM unaccepted_changes WHERE id = 'settled'")),
+  )
+}
+
 /** A change of one group and how two devices that made it look, for every kind of comparison. */
 const sharedChanges = [
   {
@@ -1636,7 +1663,7 @@ test('a title that differs from the one of Focus stays a conflict, whatever Focu
   // Another change makes the device look at the kept ones before the checkpoint comes.
   await tasks.setPriority(task.taskId, 'low')
   await delivered(tasks)
-  await new Promise((resolve) => setTimeout(resolve, 200))
+  await conflictsReviewed(tasks, task)
   expect(await inConflict()).toMatchObject({ title: 'С Mac' })
   await checkpoint(tasks, focus)
   inFocus.title = { value: 'Снова с телефона', revision: 4 }
@@ -1644,7 +1671,7 @@ test('a title that differs from the one of Focus stays a conflict, whatever Focu
   // Focus no longer holds the title it answered with, so typing it here settles nothing.
   await tasks.renameTask(task.taskId, 'С телефона')
   await checkpoint(tasks, focus)
-  await new Promise((resolve) => setTimeout(resolve, 200))
+  await conflictsReviewed(tasks, task)
   expect(await inConflict()).toMatchObject({ title: 'С телефона' })
   await closeLast()
   const reopened = open(accountA, focus)
