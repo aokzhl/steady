@@ -280,6 +280,20 @@ async function listed(tasks: AccountTasks, day = '2026-12-10') {
   return list
 }
 
+/** Keeps the answers of Focus back until released, so what waits in the queue can be counted. */
+function holdAnswers(focus: FakeFocus) {
+  const { respond } = focus
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  focus.respond = async (operations) => {
+    await released
+    return respond(operations)
+  }
+  return release
+}
+
 async function eventually(check: () => Promise<boolean> | boolean, timeout = 15_000) {
   const deadline = Date.now() + timeout
   while (!(await check())) {
@@ -818,8 +832,10 @@ test('an answer that reaches a closed space is dropped and the reopened space se
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(lists).toHaveLength(seen)
 
+  const release = holdAnswers(focus)
   const reopened = open(accountA, focus)
   expect(await reopened.unsentChanges()).toBe(2)
+  release()
   await delivered(reopened)
   // The retry carries the same operations; Focus answers with what it stored and keeps one task.
   expect(focus.uploads).toHaveLength(2)
@@ -843,6 +859,9 @@ test('switching A → B → A keeps the queue of A for A and sends it after the 
   await expect(a.setCompleted(occurrence, false)).rejects.toThrow()
   expect(() => a.watchDay('2026-12-10', () => {})).toThrow()
 
+  // A may have tried to send its mark before it closed; from here on only B may send.
+  focus.senders.length = 0
+  focus.uploads.length = 0
   focus.respond = reply
   // An attempt of A before the sign-out reached no Focus.
   focus.senders = []
@@ -1148,8 +1167,10 @@ test('a file of the version before the registry sends its queued mark and keeps 
   const focus = fakeFocus()
   const unsent = '22222222-2222-4222-8222-222222222222'
   focus.occurrences.set(unsent, { completed: false, revision: 1 })
+  const release = holdAnswers(focus)
   const tasks = open(accountA, focus)
   expect(await tasks.unsentChanges()).toBe(1)
+  release()
   await delivered(tasks)
   expect(focus.uploads).toEqual([
     [
