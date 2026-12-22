@@ -56,11 +56,16 @@ function useListedChange<T>(send: (id: string, value: T) => Promise<void>) {
 /**
  * The list `list` for the local day `today` in the space of `scope`, the guest's or the
  * account's, with the counts of the sidebar, live from its local file. A new day or list is
- * watched anew; nothing is without a list. Commands keep what the user typed when they fail, so
+ * watched anew: after midnight the items stay those of the `day` they were read for until the
+ * new ones arrive, and nothing is without a list. Commands keep what the user typed when they fail, so
  * the user can repeat them.
  */
 export function useTaskSpace(scope: string, list: TaskList | null, today: string) {
-  const [listed, setListed] = useState<{ key: string; items: TaskListItem[] } | null>(null)
+  const [listed, setListed] = useState<{
+    list: TaskList
+    day: string
+    items: TaskListItem[]
+  } | null>(null)
   const [failed, setFailed] = useState(false)
   /** Whether the space has no task at all; null until it is known. */
   const [empty, setEmpty] = useState<boolean | null>(null)
@@ -73,17 +78,16 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   )
   const { listed: markListed } = marks
   const { listed: timeListed } = times
-  const key = list + '/' + today
   useEffect(() => {
     if (list === null) return
     return watchTaskList(scope, list, today, (next) => {
       setFailed(next === null)
       if (!next) return
-      setListed({ key, items: next })
+      setListed({ list, day: today, items: next })
       markListed()
       timeListed()
     })
-  }, [scope, list, today, key, opening, markListed, timeListed])
+  }, [scope, list, today, opening, markListed, timeListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
@@ -111,8 +115,8 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     mutate: ({ id, completed }: { id: string; completed: boolean }) =>
       marks.mutation.mutate({ id, value: completed }),
   }
-  // The items of another list or day are not shown while the new ones are read.
-  const items = listed?.key === key ? listed.items : null
+  // The items of another list are not shown while the new ones are read.
+  const items = listed?.list === list ? listed.items : null
   const shown = useMemo(
     () =>
       items &&
@@ -138,6 +142,8 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   }
   return {
     items: shown,
+    /** The day the items were read for, which their days read relative to. */
+    day: items && listed ? listed.day : today,
     failed,
     empty,
     reopen,

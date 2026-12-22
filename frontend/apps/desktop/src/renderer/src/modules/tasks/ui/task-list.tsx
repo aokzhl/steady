@@ -163,9 +163,9 @@ export function TaskWorkspace() {
 }
 
 function OpenList({ space }: { space: Space }) {
-  const { list, today, visit } = useTasks()
+  const { list, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, failed, empty, complete, saveTime, timeFailed, selectedId, select } = space
+  const { items, day, failed, empty, complete, saveTime, timeFailed, selectedId, select } = space
   const selected = items?.find((item) => item.id === selectedId) ?? null
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
@@ -182,7 +182,7 @@ function OpenList({ space }: { space: Space }) {
       completed={item.completed}
       onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
       day={item.scheduledOn}
-      today={today}
+      today={day}
       minutes={item.plannedTime}
       delivery={item.delivery}
       details={{
@@ -228,7 +228,7 @@ function OpenList({ space }: { space: Space }) {
           key={selected.id}
           title={selected.title}
           day={selected.scheduledOn}
-          today={today}
+          today={day}
           minutes={selected.plannedTime}
           completed={selected.completed}
           completionLocked={awaitsChoice(selected.delivery)}
