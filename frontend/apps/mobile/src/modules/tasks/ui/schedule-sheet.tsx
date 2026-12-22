@@ -1,6 +1,17 @@
 import type { TaskSchedule } from '@steady/task-sync'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
-import { schedulePresets, timePresets } from '@steady/task-sync/task-schedule'
+import {
+  chooseDay,
+  chooseTime,
+  openSchedule,
+  readDay,
+  sameSchedule,
+  schedulePresets,
+  timePresets,
+  typeDay,
+  withRevision,
+  type OpenedSchedule,
+} from '@steady/task-sync/task-schedule'
 import { setStringAsync } from 'expo-clipboard'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
@@ -25,7 +36,6 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { TimeField } from '@/shared/ui/time-field'
-import { useScheduleDraft } from '../model/schedule-draft'
 import { MonthGrid } from './month-grid'
 
 /** A time of day held as minutes since midnight, on today's date, for the time field. */
@@ -124,9 +134,12 @@ export function ScheduleSheet({
   onClose: () => void
 }) {
   const colors = useColors()
-  const [opened] = useState({ schedule, revision })
-  const draft = useScheduleDraft(schedule, today)
-  const { day, plannedTime } = draft
+  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revision })
+  // The details may be read only after «Расписание» was opened.
+  const known = withRevision(opened, schedule, revision)
+  if (known !== opened) setOpened(known)
+  const [draft, setDraft] = useState(() => openSchedule(schedule, today))
+  const { day, plannedTime } = draft.schedule
   const [timing, setTiming] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -138,16 +151,17 @@ export function ScheduleSheet({
 
   /** The chosen schedule; null shows what is wrong with the typed day. */
   function read() {
-    const chosen = draft.read()
-    if (chosen === null) scroller.current?.scrollTo({ y: 0 })
-    return chosen
+    const next = readDay(draft, today)
+    setDraft(next)
+    if (next.problem === null) return next.schedule
+    scroller.current?.scrollTo({ y: 0 })
+    return null
   }
   async function done() {
     const chosen = read()
     if (chosen === null) return
-    const { day, plannedTime } = opened.schedule
     // Nothing to apply, also over what another device changed meanwhile.
-    if (chosen.day === day && chosen.plannedTime === plannedTime) return onClose()
+    if (sameSchedule(chosen, opened.schedule)) return onClose()
     setSaving(true)
     const saved = await save(chosen, opened.revision)
     setSaving(false)
@@ -168,7 +182,7 @@ export function ScheduleSheet({
           disabled={day === null}
           iconSize={dimensions['icon-small']}
           testID="clear-day"
-          onPress={() => draft.chooseDay(null)}
+          onPress={() => setDraft(chooseDay(draft, null))}
         />
       }
       footer={
@@ -202,7 +216,7 @@ export function ScheduleSheet({
               key={preset.label}
               label={preset.label}
               selected={preset.day === day}
-              onPress={() => draft.chooseDay(preset.day)}
+              onPress={() => setDraft(chooseDay(draft, preset.day))}
             />
           ))}
         </View>
@@ -213,8 +227,8 @@ export function ScheduleSheet({
             placeholder="ДД.ММ.ГГГГ"
             value={draft.typed}
             error={draft.problem ?? undefined}
-            onChangeText={draft.type}
-            onBlur={() => draft.read()}
+            onChangeText={(typed) => setDraft(typeDay(draft, typed))}
+            onBlur={() => setDraft(readDay(draft, today))}
             keyboardType="numbers-and-punctuation"
             autoCorrect={false}
             returnKeyType="done"
@@ -228,8 +242,8 @@ export function ScheduleSheet({
             month={draft.month}
             selected={day}
             today={today}
-            onSelect={draft.chooseDay}
-            onMonthChange={draft.showMonth}
+            onSelect={(day) => setDraft(chooseDay(draft, day))}
+            onMonthChange={(month) => setDraft({ ...draft, month })}
           />
           <Pressable
             accessibilityRole="button"
@@ -300,14 +314,14 @@ export function ScheduleSheet({
                 value={plannedTime === null ? null : timeOfDay(plannedTime)}
                 initial={timeOfDay(timePresets[0]!)}
                 valueText={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-                onChange={(time) => draft.chooseTime(minutesOfDay(time))}
+                onChange={(time) => setDraft(chooseTime(draft, minutesOfDay(time), today))}
                 beside={
                   <Action
                     label="Убрать время"
                     variant="text"
                     testID="clear-time"
                     disabled={plannedTime === null}
-                    onPress={() => draft.chooseTime(null)}
+                    onPress={() => setDraft(chooseTime(draft, null, today))}
                   />
                 }
               />
@@ -318,7 +332,7 @@ export function ScheduleSheet({
                     chip
                     label={formatPlannedTime(minutes)}
                     selected={minutes === plannedTime}
-                    onPress={() => draft.chooseTime(minutes)}
+                    onPress={() => setDraft(chooseTime(draft, minutes, today))}
                   />
                 ))}
               </View>

@@ -132,6 +132,21 @@ test('a note from another device is shown, an own earlier one that comes late is
   expect(writes.at(-1)!.basedOn).toBe(5)
 })
 
+test('the note from before the write that arrives after it does not come back', async () => {
+  const { keeper, writes, settled } = setUp('Было')
+  keeper.change('Стало')
+  void keeper.save()
+  await settled()
+  writes[0]!.end()
+  await settled()
+  // The details were read before the write and answer only now.
+  keeper.receive('Было', 1)
+  expect(keeper.state()).toEqual({ note: 'Стало', status: 'saved', problem: null })
+  // On a newer revision it is what another device wrote.
+  keeper.receive('Было', 3)
+  expect(keeper.state().note).toBe('Было')
+})
+
 test('a note that is too long is not written and tells what to correct', async () => {
   const { keeper, writes } = setUp()
   keeper.change('я'.repeat(50_001))

@@ -1,17 +1,11 @@
-import {
-  useId,
-  useRef,
-  useSyncExternalStore,
-  type ReactNode,
-  type Ref,
-  type RefObject,
-} from 'react'
-import { useForm, useWatch } from 'react-hook-form'
-import { CalendarDays, ChevronDown, Clock3, X } from 'lucide-react'
-import { formatPlannedTime, parsePlannedTime, scheduleChipLabel } from '@steady/task-sync/task-row'
+import { useId, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { CalendarDays } from 'lucide-react'
+import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import type { TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+import { ScheduleForm } from './schedule-form'
 
 // Next to a docked inspector «Расписание» opens beside it; a narrower window shows a dialog.
 const docked = '(width >= 1080px)'
@@ -33,17 +27,16 @@ function useDocked() {
 }
 
 type SchedulePickerProps = {
-  /** The planned day, `YYYY-MM-DD`, or null without a date. */
-  day: string | null
+  schedule: TaskSchedule
+  /** The revision of `schedule`; undefined until it is known, and for a task not created yet. */
+  revision?: number | undefined
   /** The current local day, which the planned day reads relative to. */
   today: string
-  /** The planned time in minutes since midnight; null without a time. */
-  minutes: number | null
   /**
-   * Saves the time, null to remove it; «Расписание» closes once it is saved and keeps the typed
-   * time otherwise.
+   * Saves the schedule, `basedOn` the revision «Расписание» was opened on; «Расписание» closes once
+   * it is saved and keeps what was chosen otherwise.
    */
-  onSave: (minutes: number | null) => Promise<boolean>
+  onSave: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   open: boolean
   /** The save error, shown inside «Расписание» while it is open. */
@@ -51,11 +44,24 @@ type SchedulePickerProps = {
   chipRef?: Ref<HTMLButtonElement>
 }
 
-/** The schedule chip of the task details and «Расписание» with the planned time. */
+/** «Расписание» opens on the day in its grid, so the arrows work at once. */
+function focusDay(event: Event) {
+  const day = (event.currentTarget as HTMLElement).querySelector<HTMLElement>(
+    '[role=gridcell] [tabindex="0"]',
+  )
+  if (!day) return
+  event.preventDefault()
+  day.focus()
+}
+
+/**
+ * The schedule chip of the details and the new task with «Расписание»: the day and the time of a
+ * one-off task, chosen as a draft that «Готово» applies.
+ */
 export function SchedulePicker({
-  day,
+  schedule,
+  revision,
   today,
-  minutes,
   onSave,
   open,
   onOpenChange,
@@ -64,7 +70,7 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(minutes, { day, today })
+  const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today })
   const chip = (
     <Button
       ref={chipRef}
@@ -78,25 +84,15 @@ export function SchedulePicker({
       <span className="truncate">{label}</span>
     </Button>
   )
-  // «Расписание» opens with the focus in its time field, past the close button before it.
-  const fieldRef = useRef<HTMLInputElement>(null)
-  const focusTime = (event: Event) => {
-    // A task without a date takes no time: its field is off and the focus goes to closing.
-    if (day === null) return
-    event.preventDefault()
-    fieldRef.current?.focus()
-  }
   const form = (title: ReactNode) => (
     <ScheduleForm
       title={title}
-      time={minutes === null ? '' : formatPlannedTime(minutes)}
-      fieldRef={fieldRef}
-      undated={day === null}
+      schedule={schedule}
+      revision={revision}
+      today={today}
       error={error}
-      onSave={async (value) => {
-        if (await onSave(value)) onOpenChange(false)
-      }}
-      onCancel={() => onOpenChange(false)}
+      onSave={onSave}
+      onClose={() => onOpenChange(false)}
     />
   )
   return isDocked ? (
@@ -107,7 +103,8 @@ export function SchedulePicker({
         side="left"
         sideOffset={8}
         collisionPadding={12}
-        onOpenAutoFocus={focusTime}
+        sticky="always"
+        onOpenAutoFocus={focusDay}
         className="schedule-popover p-0"
       >
         {form(<h3 id={heading}>Расписание</h3>)}
@@ -118,112 +115,11 @@ export function SchedulePicker({
       <DialogTrigger asChild>{chip}</DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
-        onOpenAutoFocus={focusTime}
-        className="schedule-popover gap-0 rounded-md p-0"
+        onOpenAutoFocus={focusDay}
+        className="schedule-popover schedule-dialog gap-0 rounded-md p-0"
       >
         {form(<DialogTitle>Расписание</DialogTitle>)}
       </DialogContent>
     </Dialog>
-  )
-}
-
-function ScheduleForm({
-  title,
-  time,
-  fieldRef,
-  undated,
-  error,
-  onSave,
-  onCancel,
-}: {
-  title: ReactNode
-  /** «HH:MM», or empty without a time. */
-  time: string
-  fieldRef: RefObject<HTMLInputElement | null>
-  /**
-   * Whether the task has no date: a time needs a day, and choosing the day comes with #139, so
-   * the time is off.
-   */
-  undated: boolean
-  error: ReactNode
-  onSave: (minutes: number | null) => Promise<void>
-  onCancel: () => void
-}) {
-  // The form lives as long as «Расписание» is open: closing it drops the unsaved time.
-  const { register, handleSubmit, setValue, control } = useForm({ defaultValues: { time } })
-  const id = useId()
-  const note = useId()
-  const { ref, ...timeField } = register('time', {
-    // An empty field saves no time.
-    validate: (value) => value === '' || parsePlannedTime(value) !== null,
-  })
-  const hasTime = useWatch({ control, name: 'time' }) !== ''
-  return (
-    <form
-      onSubmit={(event) => {
-        // «Расписание» opens over «Новая задача»: React would submit that form with this one.
-        event.stopPropagation()
-        void handleSubmit(({ time }) => onSave(time === '' ? null : parsePlannedTime(time)))(event)
-      }}
-    >
-      <div className="schedule-heading">
-        {title}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Закрыть"
-          onClick={onCancel}
-        >
-          <X />
-        </Button>
-      </div>
-      <div className="schedule-controls">
-        {/* A quiet row as in the design: its label stretches to the time field at its end. */}
-        <div className="schedule-time">
-          <label htmlFor={id}>
-            <Clock3 aria-hidden />
-            Время
-          </label>
-          <input
-            id={id}
-            type="time"
-            disabled={undated}
-            aria-describedby={undated ? note : undefined}
-            ref={(element) => {
-              ref(element)
-              fieldRef.current = element
-            }}
-            {...timeField}
-          />
-          <ChevronDown aria-hidden />
-        </div>
-        {undated && (
-          <p id={note} className="schedule-note">
-            Время можно задать только задаче с датой.
-          </p>
-        )}
-      </div>
-      {error && <div className="schedule-error">{error}</div>}
-      <div className="schedule-footer">
-        {/* Removing the time empties the field; «Готово» saves it. */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 text-muted-foreground"
-          disabled={!hasTime || undated}
-          onClick={() => setValue('time', '', { shouldDirty: true })}
-        >
-          Убрать время
-        </Button>
-        <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={onCancel}>
-          Отмена
-        </Button>
-        <Button type="submit" size="sm" className="h-7" disabled={undated}>
-          Готово
-        </Button>
-      </div>
-    </form>
   )
 }

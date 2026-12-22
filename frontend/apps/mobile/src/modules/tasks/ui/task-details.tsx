@@ -67,6 +67,20 @@ export function TaskDetails({
   return task && <OpenDetails {...props} task={task} listed={listed !== null} />
 }
 
+const titleSize = dimensions['detail-title'] + 2
+const titleFont = {
+  fontSize: titleSize,
+  lineHeight: titleSize * 1.25,
+  fontWeight: '700',
+  letterSpacing: -0.8,
+} as const
+
+/** The title of a deleted task, which cannot be changed. */
+function DeletedTitle({ children }: { children: string }) {
+  const colors = useColors()
+  return <Text style={[titleFont, { color: colors.foreground, opacity: 0.5 }]}>{children}</Text>
+}
+
 /** The space between the title and the outline that shows its focus. */
 const outlineOffset = 4
 
@@ -75,17 +89,13 @@ function TitleField({
   ref,
   edit,
   disabled,
-  muted,
 }: {
   ref: React.Ref<TextInputInstance>
   edit: ReturnType<typeof useTitleEdit>
   disabled: boolean
-  /** Drawn as a text that cannot be changed. */
-  muted: boolean
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
-  const size = dimensions['detail-title'] + 2
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
@@ -117,14 +127,11 @@ function TitleField({
             void edit.save()
           }}
           style={{
+            ...titleFont,
             padding: 0,
-            opacity: muted ? 0.5 : 1,
             color: colors.foreground,
-            fontSize: size,
             // On iOS a one-line field that reuses this view would keep the line height.
-            lineHeight: Platform.OS === 'ios' ? undefined : size * 1.25,
-            fontWeight: '700',
-            letterSpacing: -0.8,
+            lineHeight: Platform.OS === 'ios' ? undefined : titleFont.lineHeight,
             textAlignVertical: 'top',
           }}
         />
@@ -337,7 +344,11 @@ function OpenDetails({
         )
       }
     >
-      <TitleField ref={field} edit={edit} disabled={refused || deleted} muted={deleted} />
+      {deleted ? (
+        <DeletedTitle>{edit.text}</DeletedTitle>
+      ) : (
+        <TitleField ref={field} edit={edit} disabled={refused} />
+      )}
       {!deleted && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
           <ScheduleChip

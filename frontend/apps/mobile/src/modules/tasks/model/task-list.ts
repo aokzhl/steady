@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { reopenTasks, tasksFor } from '../service/task-spaces'
 import { command, watchSpace } from './space-access'
+import { restoreTask } from './task-note'
 
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {
@@ -94,7 +95,7 @@ export function useTaskList(owner: string, list: TaskList, today: string, openin
   })
   /** Brings a deleted task back by its `taskId`. */
   const restore = useMutation({
-    mutationFn: (taskId: string) => tasksFor(owner).restoreTask(taskId),
+    mutationFn: (taskId: string) => restoreTask(owner, taskId),
     ...command,
   })
   return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, restore }

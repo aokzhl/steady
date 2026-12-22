@@ -65,6 +65,8 @@ export async function openPackagedApp(scratch, env) {
     { cwd: scratch, env: { ...env, STEADY_BACKGROUND: '1' }, stdio: ['ignore', 'inherit', 'pipe'] },
   )
   let browser
+  /** What the app wrote to its log, such as the links it would open outside. */
+  const log = []
   async function close() {
     try {
       await browser?.close()
@@ -91,6 +93,7 @@ export async function openPackagedApp(scratch, env) {
           clearTimeout(timer)
           resolveEndpoint(match[1])
         } else {
+          log.push(line)
           console.error(line)
         }
       })
@@ -111,7 +114,7 @@ export async function openPackagedApp(scratch, env) {
     const quit = () => electronApp.kill()
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, close, quit, quitted }
+    return { window, close, quit, quitted, log }
   } catch (error) {
     await close()
     throw error

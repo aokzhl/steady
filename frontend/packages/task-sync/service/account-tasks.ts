@@ -52,11 +52,12 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   if (local && !change.joinUnaccepted) throw new Error('Сервер не принял изменение этой задачи.')
   if (!changesGroup(group, { ...row, ...local }, values)) return
   // While an earlier change of the group is still queued, this one follows it: its answer adds
-  // its own values to the local side, and this one's come after them.
-  if (kept && local && !(await waitsForAnswer(tx, rowId, name)))
-    return joinUnaccepted(tx, kept, row, values)
+  // its own values to the local side, and this one's come after them. So the kept change stays for
+  // them, also when it differs from Focus's value no more.
+  const settled = kept !== null && !(await waitsForAnswer(tx, rowId, name))
+  if (settled && local) return joinUnaccepted(tx, kept, row, values)
   // A conflict that no longer matters gave this device the revision Focus holds.
-  if (kept && !local) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
+  if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
   await recordGroupChange(tx, metadata, {
     rowId,

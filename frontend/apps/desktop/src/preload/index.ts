@@ -18,10 +18,11 @@ import {
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskCompletedChannel,
-  setTaskPlannedTimeChannel,
+  setTaskScheduleChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
+  setTaskNoteChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -29,6 +30,7 @@ import {
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
+  openLinkChannel,
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
@@ -71,8 +73,8 @@ const api: DesktopApi = {
   restoreTask: (scope, task) => ipcRenderer.invoke(restoreTaskChannel, scope, task),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
-  setTaskPlannedTime: (scope, occurrence, minutes) =>
-    ipcRenderer.invoke(setTaskPlannedTimeChannel, scope, occurrence, minutes),
+  setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
+    ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
   watchTaskList: (scope, list, today, listener) =>
     watch(watchTaskListChannel, [scope, list, today], listener),
   watchTaskCounts: (scope, today, listener) =>
@@ -85,6 +87,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(renameTaskChannel, scope, task, title, basedOn),
   setTaskPriority: (scope, task, priority) =>
     ipcRenderer.invoke(setTaskPriorityChannel, scope, task, priority),
+  setTaskNote: (scope, task, note, basedOn) =>
+    ipcRenderer.invoke(setTaskNoteChannel, scope, task, note, basedOn),
   readDraft: (scope) => ipcRenderer.invoke(readDraftChannel, scope),
   saveDraft: (scope, draft) => ipcRenderer.invoke(saveDraftChannel, scope, draft),
   deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),
@@ -92,6 +96,7 @@ const api: DesktopApi = {
   setUnsavedInput: (unsaved) => ipcRenderer.invoke(unsavedInputChannel, unsaved),
   onLeaveRequested: (listener) => onSignal(leaveRequestedChannel, listener),
   answerLeave: (leave) => ipcRenderer.invoke(answerLeaveChannel, leave),
+  openLink: (address) => ipcRenderer.invoke(openLinkChannel, address),
   reopenTasks: (scope) => ipcRenderer.invoke(reopenTasksChannel, scope),
   readViewState: (scope) => ipcRenderer.invoke(readViewStateChannel, scope),
   saveViewState: (scope, change) => ipcRenderer.invoke(saveViewStateChannel, scope, change),

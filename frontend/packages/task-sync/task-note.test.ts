@@ -181,6 +181,22 @@ test('a note has up to 50 000 characters and no NUL; one without text is none', 
   expect(normalNote(' а\n')).toBe(' а\n')
 })
 
+test('many equal lines take no longer than different ones', () => {
+  const took = (note: string) => {
+    const lines = parseNote(note)
+    return Math.min(
+      ...Array.from({ length: 5 }, () => {
+        const started = performance.now()
+        writeNote(lines, note)
+        return performance.now() - started
+      }),
+    )
+  }
+  const count = 25_000
+  const different = took(Array.from({ length: count }, (_, index) => String(index)).join('\n'))
+  expect(took('я\n'.repeat(count))).toBeLessThan(different * 2)
+})
+
 test('a note of 50 000 characters is read and written at once, also of signs alone', () => {
   for (const note of [
     '- **важно** и ==ярко== [ссылка](https://example.com)\n'.repeat(960),

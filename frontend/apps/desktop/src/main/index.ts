@@ -10,14 +10,16 @@ import {
   ipcMain,
   nativeTheme,
   powerMonitor,
+  shell,
   type IpcMainInvokeEvent,
 } from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
+import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
-import type { TaskDraft, ViewState } from '@steady/task-sync'
+import type { TaskDraft, TaskSchedule, ViewState } from '@steady/task-sync'
 import { z } from 'zod'
 import {
   accountContextChannel,
@@ -37,10 +39,11 @@ import {
   discardRefusedTaskChannel,
   deleteTaskChannel,
   restoreTaskChannel,
-  setTaskPlannedTimeChannel,
+  setTaskScheduleChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
+  setTaskNoteChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -48,6 +51,7 @@ import {
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
+  openLinkChannel,
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
@@ -306,16 +310,24 @@ function startApplication() {
       return spaces.setCompleted(owner, ...completionChange.parse([occurrence, completed]))
     },
   )
-  const plannedTimeChange = z.tuple([z.uuid(), z.number().int().min(0).max(1439).nullable()])
+  // The package tells whether the day and the time make sense together.
+  const day = z.iso.date().nullable()
+  const plannedTime = z.number().int().min(0).max(1439).nullable()
+  const revision = z.number().int().positive().optional()
+  const scheduleChange = z.tuple([
+    z.uuid(),
+    z.strictObject({ day, plannedTime } satisfies Record<keyof TaskSchedule, z.ZodType>),
+    revision,
+  ])
   ipcMain.handle(
-    setTaskPlannedTimeChannel,
-    (event, scope: unknown, occurrence: unknown, minutes: unknown) => {
+    setTaskScheduleChannel,
+    (event, scope: unknown, occurrence: unknown, schedule: unknown, basedOn: unknown) => {
       assertTrustedSender(event)
-      const owner = account.taskOwner(scope)
-      return spaces.setPlannedTime(owner, ...plannedTimeChange.parse([occurrence, minutes]))
+      const change = scheduleChange.parse([occurrence, schedule, basedOn])
+      return spaces.setSchedule(account.taskOwner(scope), ...change)
     },
   )
-  const titleChange = z.tuple([z.uuid(), z.string(), z.number().int().positive().optional()])
+  const titleChange = z.tuple([z.uuid(), z.string(), revision])
   ipcMain.handle(
     renameTaskChannel,
     (event, scope: unknown, task: unknown, title: unknown, basedOn: unknown) => {
@@ -333,13 +345,23 @@ function startApplication() {
       return spaces.setPriority(account.taskOwner(scope), ...priorityChange.parse([task, chosen]))
     },
   )
+  // The package tells what to correct in a note.
+  const noteChange = z.tuple([z.uuid(), z.string().nullable(), revision])
+  ipcMain.handle(
+    setTaskNoteChannel,
+    (event, scope: unknown, task: unknown, note: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = noteChange.parse([task, note, basedOn])
+      return spaces.setNote(account.taskOwner(scope), ...change)
+    },
+  )
   // A new field of the draft does not compile without its check here.
   const draftInput = z.strictObject({
     title: z.string(),
     priority,
     note: z.string().nullable(),
-    day: z.iso.date().nullable(),
-    plannedTime: z.number().int().min(0).max(1439).nullable(),
+    day,
+    plannedTime,
   } satisfies Record<keyof TaskDraft, z.ZodType>)
   ipcMain.handle(readDraftChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
@@ -367,6 +389,15 @@ function startApplication() {
     if (!leaving) quitting = false
     else if (quitting) app.quit()
     else mainWindow?.close()
+  })
+  ipcMain.handle(openLinkChannel, async (event, address: unknown) => {
+    assertTrustedSender(event)
+    // Only a web or mail address leaves the app, whatever the page asks for.
+    const link = noteLink(z.string().parse(address))
+    if (link === null) throw new Error('Неизвестный адрес ссылки.')
+    // The browser would come to the front of the apps the developer works in.
+    if (background) console.error('Steady opens ' + link)
+    else await shell.openExternal(link)
   })
   ipcMain.handle(unwatchTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)

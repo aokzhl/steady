@@ -44,7 +44,6 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-time
 - tapOn: '18:00'
-- takeScreenshot: schedule
 - tapOn:
     id: save-schedule
 - assertVisible: Завтра · 18:00
@@ -81,7 +80,7 @@ appId: app.steady.mobile
 - assertVisible: Дата скопирована
 - tapOn:
     id: save-schedule
-- assertVisible: 25 дек. · 18:00
+- assertVisible: 25 дек. 2027 · 18:00
 - tapOn: Назад
 
 - stopApp
@@ -95,7 +94,7 @@ appId: app.steady.mobile
     id: list-all
 - tapOn:
     id: task-title
-- assertVisible: 25 дек. · 18:00
+- assertVisible: 25 дек. 2027 · 18:00
 
 # «Убрать дату» takes the time away too; «Входящие» lists the task without a day.
 - tapOn:

@@ -18,6 +18,7 @@ import {
   today,
 } from './sync-stand.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
+import { checkTaskPlanning } from './task-planning-sync.mjs'
 import { checkTaskRemoval } from './task-removal-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
@@ -86,7 +87,8 @@ async function setTimeInDetails(page, title, time) {
   const details = page.getByRole('complementary', { name: 'Детали задачи' })
   await expect(details.getByRole('heading', { name: title })).toBeVisible()
   await details.getByRole('button', { name: /^Расписание: / }).click()
-  await page.getByLabel('Время', { exact: true }).fill(time)
+  await page.getByRole('button', { name: /^Время/ }).click()
+  await page.getByLabel('Плановое время').fill(time)
   await page.getByRole('button', { name: 'Готово' }).click()
   await expect(details.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
     'Расписание: Сегодня · ' + time,
@@ -305,6 +307,7 @@ try {
     signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
     today,
   })
+  await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
   await checkTaskRemoval(device)
   await app.close()
 

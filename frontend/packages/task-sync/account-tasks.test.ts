@@ -1869,3 +1869,56 @@ test('a file of the version before the registry sends its queued mark and keeps 
   await closeLast()
   expect(await listed(open(accountA, focus))).toMatchObject(kept)
 })
+
+test.each(['title', 'priority', 'note', 'schedule'] as const)(
+  'the last of three quick changes of the %s stays when the first one conflicts with the same value',
+  async (field) => {
+    const focus = fakeFocus()
+    const tasks = open(accountA, focus)
+    const task = await tasks.createTask({ title: 'Имя', day: '2026-12-10' })
+    await delivered(tasks)
+    await checkpoint(tasks, focus)
+    const values = {
+      title: ['Один', 'Два', 'Три'],
+      priority: ['low', 'high', 'medium'],
+      note: ['Один', 'Два', 'Три'],
+      schedule: ['2026-12-11', '2026-12-12', '2026-12-13'],
+    } as const
+    const set = (step: 0 | 1 | 2) => {
+      if (field === 'title') return tasks.renameTask(task.taskId, values.title[step])
+      if (field === 'priority') return tasks.setPriority(task.taskId, values.priority[step])
+      if (field === 'note') return tasks.setNote(task.taskId, values.note[step])
+      return tasks.setSchedule(task.id, { day: values.schedule[step], plannedTime: null })
+    }
+    // Another device made the first change too.
+    if (field === 'schedule') {
+      focus.scheduled.get(task.id)!.scheduled_on = values.schedule[0]
+      focus.times.set(task.id, { plannedTime: null, revision: 2 })
+    } else focus.edited.get(task.taskId)![field] = { value: values[field][0], revision: 2 }
+    // The third change comes after the answer to the first and before the second leaves the queue.
+    const file = database(tasks)
+    const next = file.getNextCrudTransaction.bind(file)
+    let sendSecond = () => {}
+    const second = new Promise<void>((resolve) => {
+      sendSecond = resolve
+    })
+    let waiting = false
+    const release = holdAnswers(focus)
+    await set(0)
+    await set(1)
+    await eventually(() => focus.uploads.length === 2)
+    file.getNextCrudTransaction = async () => {
+      waiting = true
+      await second
+      return next()
+    }
+    release()
+    await eventually(() => waiting)
+    await set(2)
+    sendSecond()
+    await delivered(tasks)
+    await checkpoint(tasks, focus)
+    const shown = await detailsWhen(tasks, task.id, () => true)
+    expect(field === 'schedule' ? shown.scheduledOn : shown[field]).toBe(values[field][2])
+  },
+)

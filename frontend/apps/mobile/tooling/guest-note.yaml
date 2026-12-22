@@ -53,7 +53,6 @@ appId: app.steady.mobile
 - assertVisible: Жирный
 - waitForAnimationToEnd
 - assertVisible: Сохранено
-- takeScreenshot: note-editing
 - tapOn:
     id: note-done
 - assertNotVisible:
@@ -61,7 +60,6 @@ appId: app.steady.mobile
 - assertVisible: Детали задачи
 - assertVisible: Draft two versions of it
 - assertVisible: Check contrast
-- takeScreenshot: note-shown
 
 # A note typed right before the app is closed stays.
 - tapOn: Narrow screen

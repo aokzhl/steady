@@ -10,6 +10,20 @@ import { tasksFor } from '../service/task-spaces'
  */
 const unsaved = new Map<string, NoteKeeper>()
 
+const keyOf = (owner: string, taskId: string) => owner + '/' + taskId
+
+/** Tries to write the note that waits under `key`, if there is one. */
+async function saveWaiting(key: string) {
+  const keeper = unsaved.get(key)
+  if (keeper && (await keeper.save()) && unsaved.get(key) === keeper) unsaved.delete(key)
+}
+
+/** Brings a deleted task back with the note that could not be written while it was deleted. */
+export async function restoreTask(owner: string, taskId: string) {
+  await tasksFor(owner).restoreTask(taskId)
+  void saveWaiting(keyOf(owner, taskId))
+}
+
 /** A note that the user edits, whoever keeps it. */
 export type EditedNote = {
   /** The text with the last change of the user. */
@@ -49,7 +63,7 @@ function toldKeeper(keeper: NoteKeeper) {
  * one, null until it is read. The app leaving the foreground and the details closing save at once.
  */
 export function useTaskNote(owner: string, taskId: string, details: TaskDetails | null) {
-  const key = owner + '/' + taskId
+  const key = keyOf(owner, taskId)
   const [keeper] = useState(() =>
     toldKeeper(
       unsaved.get(key) ??
@@ -75,9 +89,7 @@ export function useTaskNote(owner: string, taskId: string, details: TaskDetails 
   useEffect(
     () => () => {
       unsaved.set(key, keeper)
-      void keeper.save().then((saved) => {
-        if (saved && unsaved.get(key) === keeper) unsaved.delete(key)
-      })
+      void saveWaiting(key)
     },
     [key, keeper],
   )

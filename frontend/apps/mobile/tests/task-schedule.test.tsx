@@ -107,7 +107,7 @@ test('a preset, the month and a typed day each choose the day, which «Гото�
   await restartApp()
   await showList(/^Выполненные/)
   await press(/^Отчёт/)
-  expect(screen.getByRole('button', { name: '5 янв. · 09:00' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '5 янв. 2027 · 09:00' })).toBeVisible()
   expect(stored()).toEqual([{ ...before, scheduledOn: '2027-01-05' }])
 })
 
@@ -244,6 +244,25 @@ test('a schedule is based on the revision «Расписание» was opened wi
   expect(day('Завтра')).toBeSelected()
   await press('Готово')
   expect(device.schedules).toEqual([{ day: '2026-12-23', plannedTime: null, basedOn: 4 }])
+})
+
+test.each([
+  ['the same', '2026-12-22', 4],
+  // Whatever Focus has now is newer than what the user saw.
+  ['another', '2026-12-25', 1],
+])('a revision read after «Расписание» was opened, with %s schedule', async (_, now, basedOn) => {
+  await openLists([{ title: 'Отчёт', scheduledOn: '2026-12-22' }])
+  device.scheduleRevision = 4
+  device.holdDetails = true
+  await openSchedule('Отчёт, Сегодня', 'Сегодня')
+  await press('Завтра')
+  await act(() => {
+    device.holdDetails = false
+    device.files.set('guest', [{ ...stored()[0]!, scheduledOn: now }])
+    device.spaces.at(-1)!.publish()
+  })
+  await press('Готово')
+  expect(device.schedules).toEqual([{ day: '2026-12-23', plannedTime: null, basedOn }])
 })
 
 test('the schedule of the full form is kept in the draft and given to the task', async () => {

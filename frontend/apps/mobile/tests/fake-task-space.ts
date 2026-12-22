@@ -43,6 +43,8 @@ export const device = {
   noteRevision: 1,
   /** The notes written, each with the revision it was based on. */
   notes: [] as { note: string | null; basedOn: number | undefined }[],
+  /** The details of a task are not read yet, as from a slow disk. */
+  holdDetails: false,
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -63,6 +65,7 @@ export const device = {
     device.schedules = []
     device.noteRevision = 1
     device.notes = []
+    device.holdDetails = false
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -161,6 +164,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
+        if (device.holdDetails) return
         const task = tasks().find((stored) => stored.id === id)
         const { delivery } = task ?? {}
         listener(

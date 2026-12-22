@@ -34,8 +34,11 @@ export function createNoteKeeper({
   let kept: string | null | undefined
   /** The revision of the note the user types on. */
   let basedOn: number | undefined
-  /** Notes written since the file last answered with the current one: they may still arrive. */
-  const own = new Set<string | null>()
+  /**
+   * Notes the file held before the last write, since it last answered with the current one. A read
+   * that began before the write may still bring them.
+   */
+  const earlier = new Set<string | null>()
   /** What arrived while something typed was unsaved. */
   let missed: { note: string | null; revision: number } | null = null
   let writing: Promise<boolean> | null = null
@@ -64,7 +67,7 @@ export function createNoteKeeper({
           update({ status: 'failed', problem })
           return false
         }
-        own.add(next)
+        earlier.add(kept).add(next)
         await write(next, basedOn)
         // Given up meanwhile.
         if (kept === undefined) return true
@@ -95,9 +98,9 @@ export function createNoteKeeper({
       return
     }
     const same = normalNote(note) === typed()
-    // An earlier write of this device that arrives after a later one, on the same revision.
-    if (!same && kept !== undefined && own.has(note) && revision === basedOn) return
-    own.clear()
+    // A note from before the last write of this device that arrives after it, on the same revision.
+    if (!same && kept !== undefined && earlier.has(note) && revision === basedOn) return
+    earlier.clear()
     missed = null
     kept = note
     basedOn = revision

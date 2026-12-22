@@ -244,8 +244,9 @@ try {
   const late = 'Перенести старую папку'
   await page.evaluate(async (title) => {
     const { scope } = await window.steady.getAccountContext()
-    const task = await window.steady.createTask(scope, { title, day: '2026-01-05' })
-    await window.steady.setTaskPlannedTime(scope, task.id, 540)
+    const day = '2026-01-05'
+    const task = await window.steady.createTask(scope, { title, day })
+    await window.steady.setTaskSchedule(scope, task.id, { day, plannedTime: 540 })
     await window.steady.setTaskPriority(scope, task.taskId, 'high')
   }, late)
   const overdue = () => region('Задачи на сегодня').getByRole('region', { name: 'Просроченные' })
@@ -300,7 +301,7 @@ try {
   await expect(main().locator('[data-overdue]')).toHaveCount(0)
   for (const change of [
     ['setTaskCompleted', true],
-    ['setTaskPlannedTime', 600],
+    ['setTaskSchedule', { day: '2026-01-05', plannedTime: 600 }],
     ['renameTask', 'Другое'],
     ['setTaskPriority', null],
   ]) {

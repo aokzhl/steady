@@ -17,6 +17,7 @@ appId: app.steady.mobile
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Без даты
+- waitForAnimationToEnd
 - inputText: Разобрать фотографии с поездки, отобрать лучшие для альбома и отправить их родителям
 - tapOn:
     id: create-task
@@ -47,6 +48,7 @@ appId: app.steady.mobile
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Без даты
+- waitForAnimationToEnd
 - inputText: Купить билеты
 - tapOn:
     id: create-task
