@@ -16,6 +16,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type TaskSchedule,
   type TaskSpace,
   type TaskSyncPorts,
   type FirstLoad,
@@ -179,8 +180,8 @@ export function createTaskSpaces({
     setCompleted(owner: TaskOwner, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
     },
-    setPlannedTime(owner: TaskOwner, occurrence: string, minutes: number | null) {
-      return open(owner).setPlannedTime(occurrence, minutes)
+    setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn?: number) {
+      return open(owner).setSchedule(occurrence, schedule, basedOn)
     },
     rename(owner: TaskOwner, task: string, title: string, basedOn?: number) {
       return open(owner).renameTask(task, title, basedOn)

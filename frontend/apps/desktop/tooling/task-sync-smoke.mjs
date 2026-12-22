@@ -86,7 +86,8 @@ async function setTimeInDetails(page, title, time) {
   const details = page.getByRole('complementary', { name: 'Детали задачи' })
   await expect(details.getByRole('heading', { name: title })).toBeVisible()
   await details.getByRole('button', { name: /^Расписание: / }).click()
-  await page.getByLabel('Время', { exact: true }).fill(time)
+  await page.getByRole('button', { name: /^Время/ }).click()
+  await page.getByLabel('Плановое время').fill(time)
   await page.getByRole('button', { name: 'Готово' }).click()
   await expect(details.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
     'Расписание: Сегодня · ' + time,

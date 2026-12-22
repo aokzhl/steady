@@ -6,7 +6,7 @@ import {
   renameTask,
   reopenTasks,
   setTaskCompleted,
-  setTaskPlannedTime,
+  setTaskSchedule,
   setTaskPriority,
   watchTask,
   watchTasksEmpty,
@@ -19,6 +19,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type TaskSchedule,
 } from '@/shared/api'
 
 /** A change the user made that the live list may not show yet. */
@@ -117,8 +118,9 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
   const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
-  const times = useListedChange((id, minutes: number | null) =>
-    setTaskPlannedTime(scope, id, minutes),
+  const schedules = useListedChange(
+    (id, { schedule, basedOn }: { schedule: TaskSchedule; basedOn: number | undefined }) =>
+      setTaskSchedule(scope, id, schedule, basedOn),
   )
   // The title and the priority are the task's, so their changes go by its id.
   const titles = useListedChange(
@@ -130,7 +132,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     setTaskPriority(scope, task, priority),
   )
   const { listed: markListed } = marks
-  const { listed: timeListed } = times
+  const { listed: scheduleListed } = schedules
   const { listed: titleListed } = titles
   const { listed: priorityListed } = priorities
   useEffect(() => {
@@ -140,11 +142,11 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       if (!next) return
       setListed({ list, day: today, items: next })
       markListed()
-      timeListed()
+      scheduleListed()
       titleListed()
       priorityListed()
     })
-  }, [scope, list, today, opening, markListed, timeListed, titleListed, priorityListed])
+  }, [scope, list, today, opening, markListed, scheduleListed, titleListed, priorityListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
@@ -180,18 +182,18 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       items &&
       items.map((item) => {
         const mark = marks.requested.get(item.id)
-        const time = times.requested.get(item.id)
+        const planned = schedules.requested.get(item.id)?.value.schedule
         const title = titles.requested.get(item.taskId)
         const priority = priorities.requested.get(item.taskId)
         return {
           ...item,
           ...(mark ? { completed: mark.value } : {}),
-          ...(time ? { plannedTime: time.value } : {}),
+          ...(planned ? { scheduledOn: planned.day, plannedTime: planned.plannedTime } : {}),
           ...(title ? { title: title.value.title } : {}),
           ...(priority ? { priority: priority.value } : {}),
         }
       }),
-    [items, marks.requested, times.requested, titles.requested, priorities.requested],
+    [items, marks.requested, schedules.requested, titles.requested, priorities.requested],
   )
   return {
     items: shown,
@@ -205,8 +207,9 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
     create,
     complete,
     opening,
-    saveTime: times.change,
-    timeFailed: times.failed,
+    saveSchedule: (id: string, schedule: TaskSchedule, basedOn: number | undefined) =>
+      schedules.change(id, { schedule, basedOn }),
+    scheduleFailed: schedules.failed,
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>
       titles.change(task, { title: normalTitle(title), basedOn }),
     savePriority: priorities.change,

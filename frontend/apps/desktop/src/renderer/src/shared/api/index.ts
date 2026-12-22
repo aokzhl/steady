@@ -33,8 +33,12 @@ export const restoreTask: DesktopApi['restoreTask'] = (scope, task) =>
   window.steady.restoreTask(scope, task)
 export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurrence, completed) =>
   window.steady.setTaskCompleted(scope, occurrence, completed)
-export const setTaskPlannedTime: DesktopApi['setTaskPlannedTime'] = (scope, occurrence, minutes) =>
-  window.steady.setTaskPlannedTime(scope, occurrence, minutes)
+export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
+  scope,
+  occurrence,
+  schedule,
+  basedOn,
+) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
 export const watchTask: DesktopApi['watchTask'] = (scope, occurrence, listener) =>
   window.steady.watchTask(scope, occurrence, listener)
 export const renameTask: DesktopApi['renameTask'] = (scope, task, title, basedOn) =>
@@ -69,5 +73,6 @@ export type {
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskSchedule,
   ViewState,
 } from '../../../../ipc'

@@ -282,7 +282,8 @@ try {
   await flag().press('Enter')
   await page.getByRole('menuitemradio', { name: 'Высокий', exact: true }).press('Enter')
   await chip().click()
-  await page.getByLabel('Время', { exact: true }).fill('09:30')
+  await page.getByRole('button', { name: /^Время/ }).click()
+  await page.getByLabel('Плановое время').fill('09:30')
   await page.getByRole('button', { name: 'Готово' }).click()
   await expect(chip()).toHaveAccessibleName('Расписание: Завтра · 09:30')
   // ⌘N in the open form only moves the focus, also from the Russian layout.

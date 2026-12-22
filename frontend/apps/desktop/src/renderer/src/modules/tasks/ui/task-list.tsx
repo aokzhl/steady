@@ -324,8 +324,9 @@ function OpenList({ space }: { space: Space }) {
           onTitleEdit={space.setTitleEdit}
           savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
           priorityFailed={space.priorityFailed === selected.taskId}
-          saveTime={(minutes) => space.saveTime(selected.id, minutes)}
-          timeFailed={space.timeFailed === selected.id}
+          scheduleRevision={space.scheduleRevision}
+          saveSchedule={(schedule, basedOn) => space.saveSchedule(selected.id, schedule, basedOn)}
+          scheduleFailed={space.scheduleFailed === selected.id}
           remove={() =>
             space.afterTitle(async () => {
               if (!(await space.remove.run(selected))) return

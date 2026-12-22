@@ -108,7 +108,12 @@ try {
   const completed = window.getByRole('checkbox', { name: 'Выполнено: ' + task })
   const details = window.getByRole('complementary', { name: 'Детали задачи' })
   const chip = window.getByRole('button', { name: /^Расписание: / })
-  const time = window.getByLabel('Время', { exact: true })
+  const time = window.getByLabel('Плановое время')
+  // «Время» of «Расписание» opens its options; the day in the grid has the focus at first.
+  const openTime = async () => {
+    await expect(window.locator('[role=gridcell] [tabindex="0"]')).toBeFocused()
+    await window.getByRole('button', { name: /^Время/ }).press('Enter')
+  }
   const done = window.getByRole('button', { name: 'Готово' })
   // A guest task has no delivery note.
   await expect(title).toHaveAccessibleDescription('Сегодня')
@@ -124,13 +129,14 @@ try {
   // The selected task stays: another one that comes before it now, as from another device, does not
   // take its place.
   const { id: otherId } = (await listedTasks(window)).find((listed) => listed.title === other)
+  const otherDay = (await listedTasks(window))[0].scheduledOn
   const setOtherTime = (minutes) =>
     window.evaluate(
-      async ([id, time]) => {
+      async ([id, day, plannedTime]) => {
         const { scope } = await window.steady.getAccountContext()
-        await window.steady.setTaskPlannedTime(scope, id, time)
+        await window.steady.setTaskSchedule(scope, id, { day, plannedTime })
       },
-      [otherId, minutes],
+      [otherId, otherDay, minutes],
     )
   const titles = window.getByRole('region', { name: 'Задачи на сегодня' }).locator('.task-title')
   await setOtherTime(8 * 60)
@@ -141,12 +147,12 @@ try {
   await completed.press('Space')
   await expect(completed).toBeChecked()
 
-  // The details open with the focus on the schedule chip; «Расписание» on the time field.
+  // The details open with the focus on the schedule chip.
   await title.press('Enter')
   await expect(chip).toBeFocused()
   await expect(chip).toHaveAccessibleName('Расписание: Сегодня')
   await chip.press('Enter')
-  await expect(time).toBeFocused()
+  await openTime()
   await time.fill('09:00')
   // A failed save keeps the typed time in «Расписание».
   await whileLocked(guestFile, async () => {
@@ -161,6 +167,7 @@ try {
   await expect(chip).toBeFocused()
   await expect(chip).toHaveAccessibleName('Расписание: Сегодня · 09:00')
   await chip.press('Enter')
+  await openTime()
   await time.press('ArrowUp')
   const changedTime = await time.inputValue()
   expect(changedTime).not.toBe('09:00')
@@ -184,13 +191,13 @@ try {
   await expect(completed).toBeChecked()
   await expect(unmark).toBeVisible()
 
-  // Escape and × leave «Расписание» without a change.
+  // Escape and «Отмена» leave «Расписание» without a change.
   for (const close of [
     () => time.press('Escape'),
-    () => window.getByRole('button', { name: 'Закрыть', exact: true }).press('Enter'),
+    () => window.getByRole('button', { name: 'Отмена', exact: true }).press('Enter'),
   ]) {
     await chip.press('Enter')
-    await expect(time).toBeFocused()
+    await openTime()
     await time.press('ArrowUp')
     await close()
     await expect(time).toBeHidden()
@@ -241,11 +248,13 @@ try {
   await otherTitle.click()
   await expect(details.getByRole('heading', { name: other })).toBeVisible()
   await chip.click()
+  await openTime()
   await time.fill('18:30')
   await done.click()
   await expect(time).toBeHidden()
   await expect(otherTitle).toHaveAccessibleDescription('Сегодня, 18:30')
   await chip.click()
+  await openTime()
   await window.getByRole('button', { name: 'Убрать время' }).click()
   await expect(time).toHaveValue('')
   await done.click()
@@ -330,15 +339,17 @@ try {
     'true',
   )
   await expect(inbox.getByRole('checkbox')).toHaveCount(3)
-  // A task without a date takes no time until it gets a day.
+  // A task without a date takes a time only with a day: today until another one is chosen.
   const undatedChip = inspector.getByRole('button', { name: 'Расписание: Без даты' })
   await undatedChip.click()
-  await expect(window.getByLabel('Время', { exact: true })).toBeDisabled()
-  await expect(window.getByLabel('Время', { exact: true })).toHaveAccessibleDescription(
-    'Время можно задать только задаче с датой.',
-  )
+  await window.getByRole('button', { name: /^Время/ }).click()
+  await window.getByRole('button', { name: '13:00', exact: true }).click()
+  await expect(
+    window.getByRole('button', { name: 'Сегодня', exact: true, pressed: true }),
+  ).toBeVisible()
   await window.keyboard.press('Escape')
-  await expect(window.getByLabel('Время', { exact: true })).toBeHidden()
+  await expect(window.getByLabel('Плановое время')).toBeHidden()
+  await expect(undatedChip).toBeFocused()
 
   // «Все задачи» groups every open task under «Входящие» and adds tasks without a date, which
   // show no day and enter no list by days.
@@ -493,8 +504,8 @@ try {
   const caption = await window.locator('.workspace-heading .meta-line').textContent()
   await todayList.getByRole('button', { name: other, exact: true }).press('Enter')
   await inspector.getByRole('button', { name: /^Расписание: / }).press('Enter')
-  const typedTime = window.getByLabel('Время', { exact: true })
-  await expect(typedTime).toBeFocused()
+  const typedTime = window.getByLabel('Плановое время')
+  await window.getByRole('button', { name: /^Время/ }).press('Enter')
   await typedTime.fill('07:45')
   const untilMidnight = await window.evaluate(() => {
     const now = new Date()
@@ -695,7 +706,12 @@ try {
   await rm(scratch, { recursive: true, force: true })
 }
 
-for (const smoke of ['./task-editing-smoke.mjs', './task-removal-smoke.mjs', './auth-smoke.mjs'])
+for (const smoke of [
+  './task-editing-smoke.mjs',
+  './task-schedule-smoke.mjs',
+  './task-removal-smoke.mjs',
+  './auth-smoke.mjs',
+])
   execFileSync(process.execPath, [fileURLToPath(new URL(smoke, import.meta.url))], {
     stdio: 'inherit',
   })

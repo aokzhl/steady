@@ -93,13 +93,13 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
         </div>
         <div className="detail-chips">
           <SchedulePicker
-            day={draft.day}
+            schedule={{ day: draft.day, plannedTime: draft.plannedTime }}
             today={today}
-            minutes={draft.plannedTime}
             open={scheduling}
             onOpenChange={setScheduling}
-            onSave={async (minutes) => {
-              setValue('plannedTime', minutes)
+            onSave={async ({ day, plannedTime }) => {
+              setValue('day', day)
+              setValue('plannedTime', plannedTime)
               changed()
               return true
             }}

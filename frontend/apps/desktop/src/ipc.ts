@@ -8,6 +8,7 @@ import type {
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
 
@@ -21,6 +22,7 @@ export type {
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
 
@@ -42,7 +44,7 @@ export const undoTaskCreationChannel = 'tasks:undoCreation'
 export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
-export const setTaskPlannedTimeChannel = 'tasks:setPlannedTime'
+export const setTaskScheduleChannel = 'tasks:setSchedule'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
 export const readDraftChannel = 'tasks:readDraft'
@@ -121,10 +123,16 @@ export interface DesktopApi {
   /** Marks or unmarks a task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
   /**
-   * Sets the planned time of a task occurrence in minutes since midnight, or clears it
-   * with null; the live list shows it at once.
+   * Plans a task occurrence for a day or without a date, with a time or without one; the live lists
+   * show it at once. `basedOn` is the revision of the schedule the change began on, from
+   * `TaskDetails.revisions`.
    */
-  setTaskPlannedTime(scope: string, occurrence: string, minutes: number | null): Promise<void>
+  setTaskSchedule(
+    scope: string,
+    occurrence: string,
+    schedule: TaskSchedule,
+    basedOn: number | undefined,
+  ): Promise<void>
   /**
    * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
    * the revision of the title the edit began on, from `TaskDetails.revisions`.

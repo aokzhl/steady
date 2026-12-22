@@ -10,6 +10,7 @@ import {
   type TaskList,
   type TaskListItem,
   type TaskOccurrence,
+  type TaskSchedule,
   type ViewState,
 } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
@@ -45,6 +46,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   deliveries: TaskDetails['deliveries'] | null
   /** The revision of the title `selected` shows; undefined until it is known. */
   titleRevision: number | undefined
+  /** The revision of the schedule `selected` shows, as `titleRevision`. */
+  scheduleRevision: number | undefined
   newTask: ReturnType<typeof useNewTask>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
@@ -245,6 +248,17 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           // The list and the details arrive apart: a revision belongs to its own title only.
           titleRevision:
             details && details.title === selected?.title ? details.revisions.title : undefined,
+          scheduleRevision:
+            details &&
+            details.scheduledOn === selected?.scheduledOn &&
+            details.plannedTime === selected.plannedTime
+              ? details.revisions.schedule
+              : undefined,
+          saveSchedule(occurrence: string, schedule: TaskSchedule, basedOn: number | undefined) {
+            // On another day the task leaves the list, but not the details.
+            selection.hold(occurrence)
+            return space.saveSchedule(occurrence, schedule, basedOn)
+          },
           newTask,
           notice,
           added(task) {

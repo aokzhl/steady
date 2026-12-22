@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { isDeleted } from '@steady/task-sync/task-list'
-import type { TaskDetails as Details, TaskListItem, TaskPriority } from '@/shared/api'
+import type { TaskDetails as Details, TaskListItem, TaskPriority, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { TitleEdit } from '../model/title-edit'
 import { Inspector } from './inspector'
@@ -35,9 +35,11 @@ type TaskDetailsProps = {
   onTitleEdit: (edit: TitleEdit | null) => void
   savePriority: (priority: TaskPriority | null) => void
   priorityFailed: boolean
-  saveTime: (minutes: number | null) => Promise<boolean>
-  /** The time was not saved: it tells in «Расписание» while that is open, else here once open. */
-  timeFailed: boolean
+  /** The revision of the schedule of `task`; undefined until it is known. */
+  scheduleRevision: number | undefined
+  saveSchedule: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<boolean>
+  /** The schedule was not saved: it tells in «Расписание» while that is open, else here once open. */
+  scheduleFailed: boolean
   setCompleted: (completed: boolean) => void
   /** Moves the task to «Удалённые». */
   remove: () => void
@@ -99,8 +101,9 @@ export function TaskDetails({
   onTitleEdit,
   savePriority,
   priorityFailed,
-  saveTime,
-  timeFailed,
+  scheduleRevision,
+  saveSchedule,
+  scheduleFailed,
   setCompleted,
   remove,
   removeFailed,
@@ -126,7 +129,7 @@ export function TaskDetails({
     chip.current?.focus()
   }, [deleted])
   const notes = deliveryNotes(deliveries)
-  const timeError = timeFailed && (
+  const scheduleError = scheduleFailed && (
     <p role="alert" className="text-sm text-destructive">
       {notSaved}
     </p>
@@ -157,13 +160,13 @@ export function TaskDetails({
           <div className="detail-chips">
             <SchedulePicker
               chipRef={chip}
-              day={task.scheduledOn}
+              schedule={{ day: task.scheduledOn, plannedTime: task.plannedTime }}
+              revision={scheduleRevision}
               today={today}
-              minutes={task.plannedTime}
               open={scheduling}
               onOpenChange={setScheduling}
-              onSave={saveTime}
-              error={scheduling && timeError}
+              onSave={saveSchedule}
+              error={scheduling && scheduleError}
             />
             <PriorityPicker
               value={task.priority}
@@ -177,7 +180,7 @@ export function TaskDetails({
             {note}
           </p>
         ))}
-        {open && !scheduling && timeError}
+        {open && !scheduling && scheduleError}
         {priorityFailed && (
           <p role="alert" className="text-sm text-destructive">
             {priorityNotSaved}
