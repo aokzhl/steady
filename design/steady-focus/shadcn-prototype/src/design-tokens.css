@@ -43,6 +43,7 @@
   --priority-high: #e38368;
   --priority-urgent: #ef6578;
   --priority-critical: #b79ae7;
+  --note-highlight: #d8aa6452;
   --radius: .625rem;
   --font-interface: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --radius-pill: 999px;
@@ -141,4 +142,5 @@
   --priority-high: #93472c;
   --priority-urgent: #ad2f53;
   --priority-critical: #664798;
+  --note-highlight: #f2c14e70;
 }

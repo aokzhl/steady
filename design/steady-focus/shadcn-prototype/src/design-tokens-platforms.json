@@ -43,7 +43,8 @@
       "priority-medium": "#D8AA64",
       "priority-high": "#E38368",
       "priority-urgent": "#EF6578",
-      "priority-critical": "#B79AE7"
+      "priority-critical": "#B79AE7",
+      "note-highlight": "#D8AA6452"
     },
     "light": {
       "background": "#F7F8FC",
@@ -87,7 +88,8 @@
       "priority-medium": "#7C5019",
       "priority-high": "#93472C",
       "priority-urgent": "#AD2F53",
-      "priority-critical": "#664798"
+      "priority-critical": "#664798",
+      "note-highlight": "#F2C14E70"
     }
   },
   "typography": {

@@ -207,7 +207,11 @@ export function Sidebar({ scope, onScope, tasks, actions }: ScopeProps & { tasks
         ))}
       </nav>
       <section className="side-group" aria-label="Проекты">
-        <h2>Проекты{manage && <Button variant="ghost" size="icon-xs" className="side-add" aria-label="Новый проект" onClick={() => setEditing("new-project")}><Plus /></Button>}</h2>
+        {/* #157: «＋» in the heading, and the name field in its place. */}
+        <h2>Проекты{manage && (editing === "new-project" ? (
+          <InlineName value="" label="Название нового проекта" placeholder="Название" className="side-heading-edit"
+            onDone={name => { if (name) actions.createProject(name); setEditing(null); }} />
+        ) : <Button variant="ghost" size="icon-xs" className="side-add" aria-label="Новый проект" onClick={() => setEditing("new-project")}><Plus /></Button>)}</h2>
         {activeProjects().map(project => manage && editing === project.id ? (
           <InlineName key={project.id} value={project.name} label="Название проекта" icon={<ProjectDot project={project.id} />}
             onDone={name => { if (name) actions.renameProject(project.id, name); setEditing(null); }} />
@@ -223,10 +227,6 @@ export function Sidebar({ scope, onScope, tasks, actions }: ScopeProps & { tasks
             <ProjectDot project={project.id} /><span>{project.name}</span>
           </Button>
         ))}
-        {manage && editing === "new-project" && (
-          <InlineName value="" label="Название нового проекта" placeholder="Название проекта" icon={<ProjectDot project="" />}
-            onDone={name => { if (name) actions.createProject(name); setEditing(null); }} />
-        )}
         {manage && archived.length > 0 && <>
           <Button variant="ghost" className="side-link side-archive-toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen(open => !open)}>
             <ChevronRight /><span>Архив проектов</span><small>{archived.length}</small>

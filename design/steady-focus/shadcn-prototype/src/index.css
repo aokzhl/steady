@@ -141,8 +141,8 @@
 .detail-section h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; font-weight: 630; }
 .detail-section h3 span { color: var(--muted-foreground); font-size: 10px; }
 .detail-section textarea:not(.detail-title) { background: color-mix(in srgb, var(--secondary) 72%,transparent); border-color: transparent; box-shadow: none; }
-/* The note marker is not a platform colour role yet: it mixes the amber of the priorities (Q4 (#136)). */
-.note-editor { --note-highlight: color-mix(in srgb, var(--priority-medium) 34%, transparent); min-height: 88px; padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--secondary) 72%,transparent); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; outline: none; }
+/* The note marker is the `note-highlight` token (Q4 (#136)). */
+.note-editor { min-height: 88px; padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--secondary) 72%,transparent); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; outline: none; }
 .note-editor:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .note-editor:empty::before { content: attr(data-placeholder); color: var(--muted-foreground); pointer-events: none; }
 .note-editor.is-readonly { min-height: 0; padding: 0; background: none; color: var(--muted-foreground); }
@@ -305,6 +305,8 @@
 .side-row:hover .side-more, .side-row:focus-within .side-more, .side-more[data-state="open"] { opacity: 1; }
 .side-row:hover .side-link > small, .side-row:has(.side-more[data-state="open"]) .side-link > small { opacity: 0; }
 .side-row:has(.side-more[data-state="open"]) .side-link { background: color-mix(in srgb, var(--secondary) 83%, transparent); }
+.side-heading-edit { flex: 1; min-width: 0; margin: -6px -4px -6px 10px; }
+.side-heading-edit input { height: 26px; padding-inline: 6px; font-size: 12px; font-weight: 500; color: var(--foreground); }
 .side-edit { display: flex; align-items: center; gap: 9px; height: 33px; padding-inline: 8px; }
 .side-edit input { height: 26px; padding-inline: 6px; font-size: 12px; }
 .side-edit > svg { width: 15px; height: 15px; color: var(--muted-foreground); flex: none; }

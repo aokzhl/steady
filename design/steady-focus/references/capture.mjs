@@ -545,6 +545,16 @@ Object.assign(macShots, {
     await page.getByRole('menuitem', { name: 'Настроить помодоро…' }).click()
     await page.waitForTimeout(450)
   },
+  // #177: «Собрать черновик» follows its parent, which keeps its own settings.
+  'details-tools-child': async ({ page, reload, side, click }) => {
+    await patchTasks(page, reload, {
+      landing: { pomodoro: { settings: { count: 3, work: 50, short: 10, long: 20, after: 3 }, autoBreak: true, autoNext: false } },
+    })
+    await side(/^Все задачи/)
+    await click('Подзадачи: ' + task)
+    await click(task + ' › Собрать черновик')
+    await scrollTo(page, '.inspector .tools-section')
+  },
   // #177: «лендинг» keeps its own pomodoro settings.
   'details-tools': async ({ page, reload, side, click }) => {
     await patchTasks(page, reload, {
@@ -627,15 +637,25 @@ Object.assign(macShots, {
     await actions.tick(5_000)
   }),
   // After signing in as a guest with tasks, results and changed pomodoro settings (#192, #193).
-  'guest-import-offer': async (actions) => {
-    await seed(actions.page, actions.reload, { 'focus-plan': { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false } })
-    await account()(actions)
-    await typeIn(actions.page, 'Email', 'anna@example.com')
-    await typeIn(actions.page, 'Пароль', 'steady-2026')
-    await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+  'guest-import-offer': (actions) => importOffer(actions),
+  // #192: the move fails and the offer keeps the data with «Повторить».
+  'guest-import-error': async (actions) => {
+    await importOffer(actions, { 'account-import-fails': true })
+    await actions.page.getByRole('button', { name: 'Перенести', exact: true }).click()
+    await actions.page.getByRole('alert').waitFor()
     await actions.settle()
   },
 })
+
+async function importOffer(actions, flags = {}) {
+  const plan = { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false }
+  await seed(actions.page, actions.reload, { 'focus-plan': plan, ...flags })
+  await account()(actions)
+  await typeIn(actions.page, 'Email', 'anna@example.com')
+  await typeIn(actions.page, 'Пароль', 'steady-2026')
+  await actions.page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await actions.settle()
+}
 
 // The owner in the session shelf opens «Фокус»; the start notice may still cover it.
 async function openOwner({ page, settle }) {

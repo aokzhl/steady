@@ -25,12 +25,12 @@ export type CatalogActions = {
 export const sameLabel = (a: string, b: string) => a.trim().toLocaleLowerCase("ru-RU") === b.trim().toLocaleLowerCase("ru-RU");
 
 // Rename in place: Enter saves, Escape and an empty name cancel.
-export function InlineName({ value, label, placeholder, icon, onDone }: {
-  value: string; label: string; placeholder?: string; icon?: ReactNode; onDone: (name: string | null) => void;
+export function InlineName({ value, label, placeholder, icon, className, onDone }: {
+  value: string; label: string; placeholder?: string; icon?: ReactNode; className?: string; onDone: (name: string | null) => void;
 }) {
   const [name, setName] = useState(value);
   return (
-    <div className="side-edit">
+    <div className={className ?? "side-edit"}>
       {icon}
       <Input
         autoFocus

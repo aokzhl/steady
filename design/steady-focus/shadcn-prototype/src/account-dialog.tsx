@@ -185,8 +185,18 @@ export function AccountDialog({ guest, onSignedIn, onImport }: { guest: GuestDat
             {error && <Alert>{error}</Alert>}
             {submitRow(<>
               <Button variant="outline" disabled={importing} onClick={() => setOpen(false)}>Оставить в гостевом режиме</Button>
-              <Button disabled={importing} onClick={() => { setImporting(true); setTimeout(() => { setImporting(false); onImport(); setOpen(false); }, 1200); }}>
-                {importing ? "Переносим…" : "Перенести"}
+              <Button disabled={importing} onClick={() => {
+                setImporting(true);
+                setError(null);
+                // `account-import-fails` in the preview storage shows the error of #192; nothing moves then.
+                setTimeout(() => {
+                  setImporting(false);
+                  if (readPreviewStorage("account-import-fails", false)) return setError("Не удалось перенести данные. Повторите попытку.");
+                  onImport();
+                  setOpen(false);
+                }, 1200);
+              }}>
+                {importing ? "Переносим…" : error ? "Повторить" : "Перенести"}
               </Button>
             </>)}
           </>
