@@ -1,5 +1,6 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
+import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
   isTaskList,
@@ -136,6 +137,11 @@ export type TaskSpace = {
    * from an empty list.
    */
   watchEmpty(listener: (empty: boolean) => void, onError?: (error: Error) => void): () => void
+  /**
+   * Calls `listener` with whether the tasks of the account have reached this device, live; see
+   * `FirstLoad`. It tells an empty list from one whose tasks are still to come.
+   */
+  watchFirstLoad(listener: (load: FirstLoad) => void, onError?: (error: Error) => void): () => void
   /** The place the user left this space at; Today with nothing selected on the first run. */
   readViewState(): Promise<ViewState>
   /** Keeps the named parts of the place the user is at, on this device only. */
@@ -145,6 +151,12 @@ export type TaskSpace = {
   /** Ends the commands and watches and closes the file, which keeps everything written. */
   close(): Promise<void>
 }
+
+/**
+ * How long the end of the first load waits for the lists: they read the rows of the checkpoint a
+ * moment after the status reports it, and must not look empty in between.
+ */
+const listsCatchUp = 200
 
 const calendarDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
@@ -316,6 +328,43 @@ export function openTaskSpace<Row extends ListedRow>({
         listener,
         onError,
       )
+    },
+    watchFirstLoad(listener, onError) {
+      assertOpen()
+      const watch = new AbortController()
+      watches.add(watch)
+      let shown: FirstLoad | null = null
+      const report = (load: FirstLoad) => {
+        if (watch.signal.aborted || load === shown) return
+        shown = load
+        listener(load)
+      }
+      void opening.then(
+        () => {
+          if (watch.signal.aborted) return
+          // The guest's file gets its tasks from nowhere else.
+          report(owner === null ? 'loaded' : firstLoadOf(database.currentStatus))
+          if (shown === 'loaded') return
+          const stop = database.registerListener({
+            statusChanged(status) {
+              const load = firstLoadOf(status)
+              if (load !== 'loaded') return report(load)
+              // Loaded for good: later losses of the connection do not matter.
+              stop()
+              const timer = setTimeout(report, listsCatchUp, load)
+              watch.signal.addEventListener('abort', () => clearTimeout(timer))
+            },
+          })
+          watch.signal.addEventListener('abort', stop)
+        },
+        (error: Error) => {
+          if (!watch.signal.aborted) onError?.(error)
+        },
+      )
+      return () => {
+        watch.abort()
+        watches.delete(watch)
+      }
     },
     async readViewState() {
       assertOpen()

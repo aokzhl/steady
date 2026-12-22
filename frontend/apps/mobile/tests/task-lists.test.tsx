@@ -71,6 +71,11 @@ async function openLists(tasks: (Partial<TaskOccurrence> & { title: string })[] 
       ...task,
     })),
   )
+  await startApp()
+}
+
+/** The app starts with what the files on the device hold. */
+async function startApp() {
   stopFollowing = followWorkspaceTasks()
   const client = new QueryClient()
   await render(<TasksPage />, {
@@ -81,17 +86,26 @@ async function openLists(tasks: (Partial<TaskOccurrence> & { title: string })[] 
   await act(async () => {})
 }
 
+async function restartApp() {
+  await screen.unmount()
+  stopFollowing()
+  await startApp()
+}
+
 const press = (name: string | RegExp) =>
   act(() => fireEvent.press(screen.getByRole('button', { name })))
 
 /** ☰ opens the drawer and its item `name` shows that list. */
 async function showList(name: string | RegExp) {
   await press('Списки и проекты')
-  await press(name)
+  // The drawer comes before the list it covers, where a group may have the same name.
+  await act(() => fireEvent.press(screen.getAllByRole('button', { name })[0]!))
 }
 
 const heading = () =>
-  screen.getByRole('header', { name: /^(Сегодня|Завтра|Следующие 7 дней|Входящие)$/ })
+  screen.getByRole('header', {
+    name: /^(Все задачи|Сегодня|Завтра|Следующие 7 дней|Входящие|Выполненные)$/,
+  })
 
 test('the drawer shows the lists with their open tasks counted and opens the chosen one', async () => {
   await openLists([
@@ -110,6 +124,10 @@ test('the drawer shows the lists with their open tasks counted and opens the cho
   expect(screen.getByRole('button', { name: 'Сегодня, открытых: 2' })).toBeSelected()
   expect(screen.getByRole('button', { name: 'Завтра, открытых: 1' })).not.toBeSelected()
   expect(screen.getByRole('button', { name: 'Следующие 7 дней, открытых: 3' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Все задачи, открытых: 5' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Входящие, открытых: 5' })).toBeVisible()
+  // «Выполненные» counts nothing: its tasks are not open.
+  expect(screen.getByRole('button', { name: 'Выполненные' })).toBeVisible()
 
   await press('Завтра, открытых: 1')
   expect(screen.queryByText('Списки и проекты')).toBeNull()
@@ -206,7 +224,7 @@ async function addTask(title: string, where: string) {
 }
 
 test('＋ in Tomorrow plans the task for tomorrow and the list shows it', async () => {
-  await openLists()
+  await openLists([{ title: 'Без даты' }])
   await showList('Завтра')
   expect(screen.getByText('На завтра задач нет')).toBeVisible()
   expect(screen.getByText('Добавьте задачу кнопкой ＋')).toBeVisible()
@@ -214,9 +232,9 @@ test('＋ in Tomorrow plans the task for tomorrow and the list shows it', async 
   expect(heading()).toHaveTextContent('Завтра')
   expect(rows()).toEqual(['Провести ревью'])
   expect(screen.getByRole('button', { name: 'Провести ревью, Завтра' })).toBeVisible()
-  expect(device.files.get('guest')).toEqual([
+  expect(device.files.get('guest')).toContainEqual(
     expect.objectContaining({ title: 'Провести ревью', scheduledOn: '2026-12-23' }),
-  ])
+  )
 })
 
 test('＋ in the next 7 days adds a task without a day and opens «Входящие», which shows it', async () => {
@@ -228,9 +246,96 @@ test('＋ in the next 7 days adds a task without a day and opens «Входящ�
   expect(device.files.get('guest')).toContainEqual(
     expect.objectContaining({ title: 'Когда-нибудь', scheduledOn: null }),
   )
-  // The drawer has no item for «Входящие» yet, and its lists lead back.
+  await press('Списки и проекты')
+  expect(screen.getByRole('button', { name: 'Входящие, открытых: 2' })).toBeSelected()
+  await press('Сегодня, открытых: 1')
+  expect(rows()).toEqual(['Сегодняшнее'])
+})
+
+test('＋ in «Все задачи» and «Входящие» adds a task without a day, which both show', async () => {
+  await openLists([
+    { title: 'Когда-нибудь' },
+    { title: 'Завтрашнее', scheduledOn: '2026-12-23' },
+    { title: 'Прошлое', scheduledOn: '2026-12-20', plannedTime: 540 },
+    { title: 'Сделанное', scheduledOn: '2026-12-22', completed: true },
+  ])
+  await showList('Все задачи, открытых: 3')
+  expect(heading()).toHaveTextContent('Все задачи')
+  await addTask('Из всех задач', 'Входящие · Без даты')
+  expect(heading()).toHaveTextContent('Все задачи')
+  const all = within(screen.getByLabelText('Все задачи'))
+  expect(all.getByRole('button', { name: 'Входящие, открытых: 4' })).toBeExpanded()
+  // Only the open tasks, the ones without a day last and without a day in their row.
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее', 'Когда-нибудь', 'Из всех задач'])
+  expect(screen.getByRole('button', { name: 'Из всех задач' })).toBeVisible()
+
+  await showList('Входящие, открытых: 4')
+  await addTask('Из входящих', 'Входящие · Без даты')
+  expect(within(screen.getByLabelText('Входящие задачи')).getByText('Из входящих')).toBeVisible()
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее', 'Когда-нибудь', 'Из всех задач', 'Из входящих'])
+  expect(device.files.get('guest')!.slice(-2)).toEqual([
+    expect.objectContaining({ title: 'Из всех задач', scheduledOn: null }),
+    expect.objectContaining({ title: 'Из входящих', scheduledOn: null }),
+  ])
+
+  // The lists by days do not get them, today or later, and they are never overdue.
   await showList('Сегодня, открытых: 1')
-  expect(heading()).toHaveTextContent('Сегодня')
+  expect(rows()).toEqual(['Прошлое', 'Сделанное, выполнено'])
+  await showList('Следующие 7 дней, открытых: 1')
+  expect(rows()).toEqual(['Сделанное, выполнено', 'Завтрашнее'])
+  await comeBack(new Date(2026, 11, 24, 8, 0))
+  await showList('Сегодня, открытых: 2')
+  expect(rows()).toEqual(['Прошлое', 'Завтрашнее'])
+})
+
+test('«Выполненные» lists the last marked first, and unmarking returns a task to its lists', async () => {
+  await openLists([
+    { title: 'Без даты' },
+    { title: 'Сегодняшнее', scheduledOn: '2026-12-22' },
+    {
+      title: 'Давно сделанное',
+      scheduledOn: '2026-12-01',
+      completed: true,
+      completedAt: new Date(2026, 11, 1, 15, 0).toISOString(),
+    },
+  ])
+  await showList('Все задачи, открытых: 2')
+  await tick('Без даты')
+  expect(rows()).toEqual(['Сегодняшнее'])
+  await act(() => jest.advanceTimersByTime(60_000))
+  await tick('Сегодняшнее')
+  expect(screen.getByText('Здесь пока пусто')).toBeVisible()
+
+  await showList('Выполненные')
+  expect(heading()).toHaveTextContent('Выполненные')
+  expect(within(screen.getByLabelText('Выполненные задачи')).getAllByRole('checkbox')).toHaveLength(
+    3,
+  )
+  expect(rows()).toEqual([
+    'Сегодняшнее, выполнено',
+    'Без даты, выполнено',
+    'Давно сделанное, выполнено',
+  ])
+  // The rows tell when each was marked instead of its planned day, which the details keep.
+  expect(screen.getByText('Выполнено сегодня, 10:01')).toBeVisible()
+  expect(screen.getByText('Выполнено сегодня, 10:00')).toBeVisible()
+  expect(screen.getByText('Выполнено 1 дек., 15:00')).toBeVisible()
+  await press('Давно сделанное, Выполнено 1 дек., 15:00')
+  expect(screen.getByRole('button', { name: '1 дек.' })).toBeVisible()
+  await press('Назад')
+  // Tasks are not added there.
+  expect(screen.queryByRole('button', { name: 'Новая задача' })).toBeNull()
+
+  await tick('Без даты, выполнено')
+  await tick('Сегодняшнее, выполнено')
+  expect(rows()).toEqual(['Давно сделанное, выполнено'])
+  await tick('Давно сделанное, выполнено')
+  expect(screen.getByText('Нет выполненных задач')).toBeVisible()
+  await showList('Входящие, открытых: 3')
+  expect(rows()).toEqual(['Давно сделанное', 'Сегодняшнее', 'Без даты'])
+  expect(screen.getByRole('button', { name: 'Новая задача' })).toBeVisible()
+  await showList('Сегодня, открытых: 2')
+  expect(rows()).toEqual(['Давно сделанное', 'Сегодняшнее'])
 })
 
 test('closing the create sheet while the task is written does not lose it', async () => {
@@ -245,6 +350,21 @@ test('closing the create sheet while the task is written does not lose it', asyn
   expect(heading()).toHaveTextContent('Следующие 7 дней')
   await act(async () => written())
   expect(heading()).toHaveTextContent('Входящие')
+  expect(rows()).toEqual(['Когда-нибудь'])
+})
+
+test('a task written after another list was opened stays in that list if it shows it', async () => {
+  await openLists()
+  await showList('Следующие 7 дней')
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Когда-нибудь'))
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Готово')
+  await press('Назад')
+  await showList('Все задачи')
+  await act(async () => written())
+  expect(heading()).toHaveTextContent('Все задачи')
   expect(rows()).toEqual(['Когда-нибудь'])
 })
 
@@ -359,4 +479,123 @@ test('the system back closes the drawer and the details', async () => {
   await act(() => device.spaces.at(-1)!.publish())
   expect(rows()).toEqual(['Прошлое'])
   expect(screen.queryByText('Детали задачи')).toBeNull()
+})
+
+test('a restart returns to the last list with the drawer and the details closed', async () => {
+  await openLists([
+    { title: 'Без даты' },
+    { title: 'Сегодняшнее', scheduledOn: '2026-12-22' },
+    { title: 'На среду', scheduledOn: '2026-12-23' },
+  ])
+  // The first run opens Today.
+  expect(heading()).toHaveTextContent('Сегодня')
+  await showList('Входящие, открытых: 3')
+  await press('Без даты')
+  expect(screen.getByText('Детали задачи')).toBeVisible()
+  await restartApp()
+  expect(heading()).toHaveTextContent('Входящие')
+  expect(rows()).toEqual(['Сегодняшнее', 'На среду', 'Без даты'])
+  expect(screen.queryByText('Детали задачи')).toBeNull()
+
+  // «Входящие» that ＋ opened is the last list as well.
+  await showList('Следующие 7 дней, открытых: 2')
+  await addTask('Когда-нибудь', 'Входящие · Без даты')
+  await press('Списки и проекты')
+  await restartApp()
+  expect(heading()).toHaveTextContent('Входящие')
+  expect(screen.queryByText('Списки и проекты')).toBeNull()
+
+  // Today comes back as the current day, not the one it was left on.
+  await showList('Сегодня, открытых: 1')
+  jest.setSystemTime(new Date(2026, 11, 23, 8, 0))
+  await restartApp()
+  expect(heading()).toHaveTextContent('Сегодня')
+  expect(screen.getByText('среда, 23 декабря')).toBeVisible()
+  expect(rows()).toEqual(['Сегодняшнее', 'На среду'])
+})
+
+test('an empty storage reads differently from an empty list', async () => {
+  await openLists()
+  for (const list of ['Все задачи', 'Сегодня', 'Завтра', 'Следующие 7 дней', 'Входящие']) {
+    await showList(list)
+    expect(screen.getByText('Задач пока нет')).toBeVisible()
+    expect(screen.getByText('Добавьте первую задачу кнопкой ＋')).toBeVisible()
+  }
+  await showList('Выполненные')
+  expect(screen.getByText('Нет выполненных задач')).toBeVisible()
+  expect(screen.queryByText('Добавьте первую задачу кнопкой ＋')).toBeNull()
+
+  // A completed task is a task: the lists are empty, the storage is not.
+  await showList('Завтра')
+  await addTask('Провести ревью', 'Входящие · Завтра')
+  await tick('Провести ревью')
+  await showList('Сегодня')
+  expect(screen.getByText('На сегодня задач нет')).toBeVisible()
+  expect(screen.getByText('Добавьте задачу кнопкой ＋')).toBeVisible()
+  for (const list of ['Все задачи', 'Входящие']) {
+    await showList(list)
+    expect(screen.getByText('Здесь пока пусто')).toBeVisible()
+    expect(screen.queryByText(/кнопкой ＋/)).toBeNull()
+  }
+})
+
+/** Keeps the failures a test causes out of its output. */
+const silenceErrors = () => jest.spyOn(console, 'error').mockImplementation(() => {})
+
+test('«Повторить» opens the last list once the file can be opened again', async () => {
+  await openLists([{ title: 'Без даты' }, { title: 'На среду', scheduledOn: '2026-12-23' }])
+  await showList('Входящие, открытых: 2')
+  silenceErrors()
+  device.failOpening = true
+  await restartApp()
+  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось открыть задачи')
+  expect(screen.queryByText('Задач пока нет')).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  // A task could not be written either, and its title would be lost.
+  expect(screen.queryByRole('button', { name: 'Новая задача' })).toBeNull()
+
+  await press('Повторить')
+  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось открыть задачи')
+  device.failOpening = false
+  await press('Повторить')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(heading()).toHaveTextContent('Входящие')
+  expect(rows()).toEqual(['На среду', 'Без даты'])
+  expect(device.spaces.filter(({ closed }) => !closed)).toHaveLength(1)
+
+  // Everything works again, the kept place too.
+  await addTask('Новое', 'Входящие · Без даты')
+  expect(rows()).toEqual(['На среду', 'Без даты', 'Новое'])
+  await showList('Завтра, открытых: 1')
+  await restartApp()
+  expect(heading()).toHaveTextContent('Завтра')
+})
+
+test('a list chosen while the file could not be opened stays after «Повторить»', async () => {
+  await openLists([{ title: 'На среду', scheduledOn: '2026-12-23' }])
+  await showList('Входящие, открытых: 1')
+  silenceErrors()
+  device.failOpening = true
+  await restartApp()
+  await showList('Завтра')
+  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось открыть задачи')
+  device.failOpening = false
+  await press('Повторить')
+  expect(heading()).toHaveTextContent('Завтра')
+  expect(rows()).toEqual(['На среду'])
+  await restartApp()
+  expect(heading()).toHaveTextContent('Завтра')
+})
+
+test('a place that cannot be kept is no error of the tasks', async () => {
+  await openLists([{ title: 'На среду', scheduledOn: '2026-12-23' }])
+  silenceErrors()
+  device.failPlaces = true
+  await showList('Завтра, открытых: 1')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(rows()).toEqual(['На среду'])
+  device.failPlaces = false
+  await showList('Входящие, открытых: 1')
+  await restartApp()
+  expect(heading()).toHaveTextContent('Входящие')
 })

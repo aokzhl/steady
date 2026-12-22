@@ -1,0 +1,59 @@
+appId: app.steady.mobile
+# The first run opens Today; a restart returns to the last list, with the drawer and the details
+# closed.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- assertVisible:
+    text: Сегодня
+    below: Steady
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- tapOn:
+    id: new-task
+- inputText: Провести ревью
+- tapOn:
+    id: create-task
+- assertVisible: Провести ревью, Завтра
+
+# Left with the drawer open.
+- tapOn:
+    id: open-lists
+- assertVisible:
+    id: list-today
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Провести ревью, Завтра
+    timeout: 30000
+- assertVisible:
+    text: Завтра
+    below: Steady
+- assertNotVisible:
+    id: list-today
+
+# Left with the details open in another list.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-inbox
+- tapOn: Провести ревью, Завтра
+- assertVisible: Детали задачи
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Входящие
+    timeout: 30000
+- assertVisible: Провести ревью, Завтра
+- assertNotVisible: Детали задачи
+
+# An empty list reads differently from the empty storage of the first run.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+- assertVisible: На сегодня задач нет
+- assertVisible: Добавьте задачу кнопкой ＋

@@ -9,8 +9,9 @@ const viewModules: readonly ViewModule[] = ['tasks']
 /**
  * The place the user left a space at, which the next start returns to. A client restores the
  * parts its screen has: the phone only the list. A new part, such as the month of the calendar,
- * is a new column of `view_state` with its first value in `firstView`. Pure: no database, no
- * platform. `@steady/task-sync/view-state` exports it for every client.
+ * is a new column of `view_state` with its first value in `firstView`; `docs/task-sync.md` lists
+ * every step. Pure: no database, no platform. `@steady/task-sync/view-state` exports it for every
+ * client.
  */
 export type ViewState = {
   module: ViewModule
@@ -47,7 +48,7 @@ export function readView(row: StoredView | null): ViewState {
     module: module ?? firstView.module,
     list: isTaskList(row.list) ? row.list : firstView.list,
     occurrence: row.occurrence,
-    sidebarHidden: row.sidebar_hidden === 1,
+    sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
   }
 }
 
