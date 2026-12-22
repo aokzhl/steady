@@ -4,7 +4,7 @@ import { mkdirSync, openSync, readdirSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 
-import { appId, cache, run, say, succeeds, tryLock, until } from './host.mjs'
+import { appId, background, cache, run, say, succeeds, tryLock, until } from './host.mjs'
 
 const sdk = (...path) => join(process.env.ANDROID_HOME, ...path)
 const adb = (args, options) =>
@@ -111,6 +111,10 @@ export async function startAndroid({ build }) {
       await shell('settings put global hide_error_dialogs 1')
       await device(['install', '-r', build])
       say(`android: эмулятор ${name} запущен`)
+    },
+    /** Writes everything the system logs to a file until the returned process is stopped. */
+    record(log) {
+      return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })
     },
     /** Without `metro` the build is a release one: it has no dev client to set up. */
     async reset({ theme, metro }) {

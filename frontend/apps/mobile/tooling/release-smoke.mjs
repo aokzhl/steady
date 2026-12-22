@@ -47,8 +47,10 @@ async function build() {
 async function flows() {
   const device = await start({ build: existsSync(repacked) ? repacked : native })
   const failed = []
+  let recording
   try {
     await device.boot()
+    recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of knownFlows().filter(({ account }) => !account)) {
       const output = join(results, 'flows', flow.name)
       emptyDirectory(output)
@@ -64,6 +66,7 @@ async function flows() {
       }
     }
   } finally {
+    await recording?.stop()
     await device.stop()
   }
   if (failed.length) throw new Error(`Не прошли: ${failed.join(', ')}.`)
