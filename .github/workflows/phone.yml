@@ -148,3 +148,49 @@ jobs:
             ${{ env.RESULTS }}
             !${{ env.RESULTS }}/native
             !${{ env.RESULTS }}/repacked
+
+  # One issue tells which platforms fail now; it closes once none does.
+  report:
+    needs: phone
+    if: always() && needs.phone.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: phone-report
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Падает прогон телефона в CI
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          issue="$(gh api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.title == env.TITLE))[0] // empty')"
+          number="$(jq -r .number <<< "$issue")"
+          # A line per failing platform: «- android: <link to the job>».
+          failing="$(jq -r .body <<< "$issue" | tr -d '\r' | grep -E '^- (android|ios): ' || true)"
+          while read -r platform conclusion url; do
+            echo "$platform: $conclusion"
+            case "$conclusion" in success | failure) ;; *) continue ;; esac
+            failing="$(grep -v "^- $platform: " <<< "$failing" || true)"
+            if [ "$conclusion" = failure ]; then
+              failing="$(printf '%s\n- %s: %s' "$failing" "$platform" "$url")"
+            fi
+          done < <(gh api "$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
+            | select(.name | startswith("phone ("))
+            | [(.name | ltrimstr("phone (") | rtrimstr(")")), .conclusion, .html_url] | join(" ")')
+          failing="$(sed '/^$/d' <<< "$failing")"
+
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$failing" ]; then
+            body="$(printf '%s\n\n%s\n\n%s' 'Сценарии Maestro не проходят в релизной сборке:' "$failing" \
+              'Снимки и логи — в артефактах прогона. Workflow «Phone» сам обновляет эту issue и закроет её после зелёного прогона.')"
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label bug --body "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Прогон прошёл: $run"
+          fi
