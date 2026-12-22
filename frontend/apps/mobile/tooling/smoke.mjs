@@ -12,37 +12,23 @@
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
+import { emptyDirectory, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, root, run, say, stopCommands, until } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
 import { coolDown } from './smoke/warm.mjs'
 
-const flowDirectory = import.meta.dirname
 const results = join(mobile, 'test-results/smoke')
 const start = { ios: startIos, android: startAndroid }
 const themes = ['light', 'dark']
 
-function readFlow(file) {
-  const header = readFileSync(file, 'utf8').split(/^---$/m)[0]
-  const tagged = (tag) => new RegExp(`^tags:[^:]*\\b${tag}\\b`, 'm').test(header)
-  return {
-    file,
-    name: basename(file, '.yaml'),
-    account: tagged('account'),
-    themes: tagged('themes'),
-    query: file.replace(/\.yaml$/, '.sql'),
-  }
-}
-
 function parse(args) {
-  const known = readdirSync(flowDirectory)
-    .filter((name) => name.endsWith('.yaml'))
-    .map((name) => readFlow(join(flowDirectory, name)))
+  const known = knownFlows()
   const platforms = Object.keys(start).filter((platform) => args.includes(platform))
   const flows = args
     .filter((arg) => !themes.includes(arg) && !(arg in start))
@@ -61,8 +47,7 @@ function parse(args) {
 }
 
 async function runFlow({ device, flow, theme, output, metro, stand }) {
-  rmSync(output, { recursive: true, force: true })
-  mkdirSync(output, { recursive: true })
+  emptyDirectory(output)
   const account = flow.account && (await stand.createAccount())
   await device.reset({ theme, metro: metro.port, ca: account && stand.ca })
   await device.open(metro.url)
@@ -70,12 +55,8 @@ async function runFlow({ device, flow, theme, output, metro, stand }) {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
   })
-  const env = account ? ['-e', `EMAIL=${account.email}`, '-e', `PASSWORD=${account.password}`] : []
-  await run(
-    'maestro',
-    ['--device', device.id, '--no-ansi', 'test', '--test-output-dir', output, ...env, flow.file],
-    { log: join(output, 'maestro.txt') },
-  )
+  const env = account ? { EMAIL: account.email, PASSWORD: account.password } : {}
+  await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)
 }
 

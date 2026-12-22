@@ -47,6 +47,7 @@ appId: app.steady.mobile
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Завтра
+- waitForAnimationToEnd
 - inputText: Провести ревью
 - tapOn:
     id: create-task
@@ -65,6 +66,7 @@ appId: app.steady.mobile
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Сегодня
+- waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn:
     id: create-task
@@ -84,6 +86,7 @@ appId: app.steady.mobile
 - tapOn:
     id: new-task
 - assertVisible: Входящие · Без даты
+- waitForAnimationToEnd
 - inputText: Разобрать фотографии
 - tapOn:
     id: create-task
