@@ -76,7 +76,8 @@ const command = (name, title, ...args) =>
         ...(await all('completed')),
         ...(await all('deleted')),
       ].find((listed) => listed.title === title)
-      const id = name === 'renameTask' || name === 'setTaskPriority' ? task.taskId : task.id
+      const ofTask = ['renameTask', 'setTaskPriority', 'deleteTask', 'restoreTask']
+      const id = ofTask.includes(name) ? task.taskId : task.id
       return window.steady[name](scope, id, ...args)
     },
     [name, title, args],
@@ -186,6 +187,47 @@ try {
   await inNone(lists, 'Позвонить в банк')
   await link('Сегодня').click()
   await expect(main().locator('.task-title')).toHaveText(['Купить хлеб', 'Первая'])
+
+  // Deleted on another device while its title is being edited, the task keeps the typed text to be
+  // copied. It holds the user until the edit is given up; another try is not offered.
+  const typed = 'Первая, но длиннее'
+  const gone = () => details().getByText('Задача удалена на другом устройстве.')
+  const giveUp = () => details().getByRole('button', { name: 'Отменить правку' })
+  async function deleteWhileTyping() {
+    await row('Первая').click()
+    await titleField().fill(typed)
+    await command('deleteTask', 'Первая')
+    await expect(gone()).toBeVisible()
+    await expect(row('Первая')).toHaveCount(0)
+    await expect(titleField()).toHaveValue(typed)
+    await expect(titleField()).toBeEnabled()
+    await expect(titleField()).toBeFocused()
+    await expect(details().getByRole('button', { name: 'Повторить' })).toHaveCount(0)
+  }
+  await deleteWhileTyping()
+  await page.keyboard.press('Meta+a')
+  expect(
+    await titleField().evaluate((field) =>
+      field.value.slice(field.selectionStart, field.selectionEnd),
+    ),
+  ).toBe(typed)
+  await row('Купить хлеб').click()
+  await expect(titleField()).toHaveValue(typed)
+  await expect(titleField()).toBeFocused()
+  await giveUp().click()
+  await expect(titleField()).toHaveValue('Купить хлеб')
+  await row('Купить хлеб').click()
+  await expect(chip()).toBeFocused()
+  await command('restoreTask', 'Первая')
+  // Restored, the task takes the typed title, and the user may leave it.
+  await deleteWhileTyping()
+  await restoreButton().click()
+  await expect(row(typed)).toBeVisible()
+  await expect(gone()).toHaveCount(0)
+  await row('Купить хлеб').click()
+  await expect(titleField()).toHaveValue('Купить хлеб')
+  await command('renameTask', typed, 'Первая')
+  await expect(row('Первая')).toBeVisible()
 
   // Deleting from the details with the keyboard: the task leaves every list and count, nothing is
   // selected, and the focus goes to the list, next to «Отменить».

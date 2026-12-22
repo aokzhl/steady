@@ -153,7 +153,7 @@ export function TaskDetails({
         <TitleField
           title={title}
           revision={titleRevision}
-          readOnly={deleted}
+          deleted={deleted}
           locked={deliveries !== null && awaitsChoice(deliveries.title)}
           note={notes.title}
           save={saveTitle}
