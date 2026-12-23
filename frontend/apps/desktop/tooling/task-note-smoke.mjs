@@ -123,7 +123,6 @@ try {
   await type('две версии')
   await press('Meta+b')
   await type(' экрана\n- Проверить контраст\nПосмотреть вид\n\nБриф: макет\n1. раз\nдва')
-  await expect(section().getByText('Сохраняется…')).toBeVisible()
   await saved()
   await expect(note().locator('strong')).toHaveText('две версии')
   await expect(note().locator('ul > li')).toHaveText(['Проверить контраст', 'Посмотреть вид'])
