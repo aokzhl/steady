@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Keyboard, Pressable, View, type TextInputInstance } from 'react-native'
+import {
+  Keyboard,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type TextInputInstance,
+} from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { TextField } from '@/shared/ui/text-field'
 import { spacing, touchTarget } from '@/shared/ui/theme'
@@ -34,6 +40,8 @@ export function ProjectNameField({
    * for a moment to ask for the keyboard again, so while it waits, a lost focus is not the user's.
    */
   const awaited = useRef(0)
+  // Beside «Отмена» the largest text would have room for a few letters.
+  const stacked = useWindowDimensions().fontScale > 1.6
   const edit = names.edits[id]
   const fresh = edit?.fresh ?? false
   const [opened] = useState(fresh)
@@ -59,13 +67,21 @@ export function ProjectNameField({
   if (!edit) return null
   return (
     <View
-      style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: spacing['space-2'] }}
+      style={{
+        flex: 1,
+        flexDirection: stacked ? 'column' : 'row',
+        alignItems: stacked ? 'stretch' : 'flex-start',
+        gap: spacing['space-2'],
+      }}
     >
       <Pressable
         // The field itself is what a screen reader reaches.
         accessible={false}
         onPress={() => field.current?.focus()}
-        style={{ flex: 1, paddingVertical: Math.max(0, (touchTarget - height) / 2) }}
+        style={{
+          flex: stacked ? undefined : 1,
+          paddingVertical: Math.max(0, (touchTarget - height) / 2),
+        }}
       >
         <TextField
           ref={field}

@@ -125,9 +125,6 @@ export function ArchiveBanner({ space }: { space: Space }) {
   return (
     <View
       style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
         gap: spacing['space-2'],
         paddingVertical: spacing['space-2'],
         paddingHorizontal: spacing['space-3'],
@@ -137,26 +134,24 @@ export function ArchiveBanner({ space }: { space: Space }) {
         backgroundColor: colors.secondary + '70',
       }}
     >
-      <Archive size={15} color={colors['muted-foreground']} />
-      <Text
-        style={{
-          flexGrow: 1,
-          flexShrink: 1,
-          // Beside the button the text would be a narrow column.
-          flexBasis: 220,
-          color: colors['muted-foreground'],
-          fontSize: typography.label.size - 1,
-          lineHeight: typography.label.lineHeight,
-        }}
-      >
-        Проект в архиве. Задачи доступны только для просмотра и не попадают в общие списки и
-        календарь.
-      </Text>
+      <View style={{ flexDirection: 'row', gap: spacing['space-2'] }}>
+        <Archive size={15} color={colors['muted-foreground']} />
+        <Text
+          style={{
+            flex: 1,
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            lineHeight: typography.label.lineHeight,
+          }}
+        >
+          Проект в архиве. Задачи доступны только для просмотра и не попадают в общие списки и
+          календарь.
+        </Text>
+      </View>
       <Action
         label="Восстановить"
         icon={RotateCcw}
         variant="secondary"
-        centered
         testID="restore-open-project"
         disabled={projectChanges.restoring}
         onPress={() => void projectChanges.restore(project.id)}
