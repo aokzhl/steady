@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { planLabel } from '@steady/task-sync/time-session'
 import { setPomodoroPlan, type PomodoroLaunch, type PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -21,8 +22,13 @@ type PlanSectionProps = {
   ofParent?: boolean
   title: string
   disabled?: boolean
-  /** Gives it settings of its own, or the inherited ones again with null; true once they are saved. */
-  onChange: (plan: PomodoroPlan | null) => Promise<boolean>
+  /** What a change of them begins on; none for a task that is not created yet. */
+  revision?: number | undefined
+  /**
+   * Gives it settings of its own, or the inherited ones again with null, over the ones of `basedOn`; the
+   * result is why they were not saved, null once they are.
+   */
+  onChange: (plan: PomodoroPlan | null, basedOn: number | undefined) => Promise<string | null>
 }
 
 /**
@@ -36,12 +42,17 @@ export function PlanSection({
   ofParent = false,
   title,
   disabled = false,
+  revision,
   onChange,
 }: PlanSectionProps) {
   const id = useId()
-  const [editing, setEditing] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const change = async (next: PomodoroPlan | null) => setFailed(!(await onChange(next)))
+  /** The settings as the user opened them: another device may change them meanwhile. */
+  const [editing, setEditing] = useState<{
+    plan: PomodoroPlan
+    basedOn: number | undefined
+  } | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const change = async (next: PomodoroPlan | null) => setFailure(await onChange(next, revision))
   return (
     <section aria-labelledby={id} className="detail-section tools-section">
       <h3 id={id}>{heading}</h3>
@@ -71,38 +82,42 @@ export function PlanSection({
             variant="ghost"
             size="xs"
             disabled={disabled}
-            onClick={() => setEditing(true)}
+            onClick={() => setEditing({ plan, basedOn: revision })}
           >
             Изменить…
           </Button>
         )}
       </div>
-      {failed && (
+      {failure && (
         <p role="alert" className="text-sm text-destructive">
-          {notSaved}
+          {failure}
         </p>
       )}
-      {editing && plan && (
+      {editing && (
         <PlanDialog
-          plan={plan}
+          plan={editing.plan}
           title={title}
-          onSave={async (next) => ((await onChange(next)) ? null : notSaved)}
-          onClose={() => setEditing(false)}
+          onSave={(next) => onChange(next, editing.basedOn)}
+          onClose={() => setEditing(null)}
         />
       )}
     </section>
   )
 }
 
-/** Saves the settings of a task; the result is why they were not saved, null once they are. */
+/**
+ * Saves the settings of a task over the ones of `basedOn`; the result is why they were not saved, null once
+ * they are.
+ */
 export const savePlan = (
   scope: string,
-  { task, revision }: { task: string; revision: number },
+  task: string,
   plan: PomodoroPlan | null,
+  basedOn: number | undefined,
 ): Promise<string | null> =>
-  setPomodoroPlan(scope, task, plan, revision).then(
+  setPomodoroPlan(scope, task, plan, basedOn).then(
     () => null,
-    () => notSaved,
+    (error) => refusalOf(error) ?? notSaved,
   )
 
 type OfTask = {
@@ -134,9 +149,10 @@ export function TaskPlanSection({
       ofParent={task.isChild}
       title={title}
       disabled={task.locked}
-      onChange={async (plan) => {
+      revision={task.revision}
+      onChange={(plan, basedOn) => {
         onEdit()
-        return (await savePlan(scope, task, plan)) === null
+        return savePlan(scope, task.task, plan, basedOn)
       }}
     />
   )
@@ -158,13 +174,17 @@ export function PomodoroLauncher({
 }) {
   const task = useTaskPlan(of, of.occurrence)
   const settings = usePomodoroSettings(of)
-  if (!task || !settings) return null
+  /** The settings as they were read first: another device may change them while the dialog is open. */
+  const [opened, setOpened] = useState<{ plan: PomodoroPlan; basedOn: number } | null>(null)
+  if (!opened && task && settings)
+    setOpened({ plan: effectivePlan(task, settings.plan), basedOn: task.revision })
+  if (!opened) return null
   return (
     <PlanDialog
-      plan={effectivePlan(task, settings.plan)}
+      plan={opened.plan}
       title={of.title}
       launch
-      onSave={(plan, remember) => onStart({ plan, remember })}
+      onSave={(plan, remember) => onStart({ plan, remember, basedOn: opened.basedOn })}
       onClose={onClose}
       returnFocus={returnFocus}
     />

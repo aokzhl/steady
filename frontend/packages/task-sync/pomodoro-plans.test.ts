@@ -205,6 +205,35 @@ test('the draft keeps the plans of the task and its subtasks, and creates all or
   expect(await plansOf(tasks, task.children![0]!.id)).toEqual([short, long])
 })
 
+test('«Запомнить» over a change of another device is a conflict, and the pomodoro starts', async () => {
+  const focus = fakeFocus()
+  const mac = device('mac', focus)
+  const phone = device('phone', focus)
+  const task = await mac.createTask({ title: 'Отчёт', day: today })
+  await sync(mac, focus)
+  await sync(phone, focus)
+  // The settings are open on the phone while the ones of the Mac come.
+  const basedOn = (await detailsOf(phone, task.id))!.revisions.pomodoroPlan
+  await mac.setPomodoroPlan(task.taskId, long)
+  await sync(mac, focus)
+  await sync(phone, focus)
+  await phone.startSession({
+    tool: 'pomodoro',
+    occurrence: task.id,
+    plan: short,
+    remember: true,
+    basedOn,
+  })
+  expect(await planOfSession(phone)).toEqual(short)
+  await sync(phone, focus)
+  await sync(mac, focus)
+  const kept = (await detailsOf(phone, task.id))!
+  expect(kept.pomodoroPlan).toEqual(short)
+  expect(kept.deliveries.pomodoro_plan).toMatchObject({ state: 'conflict' })
+  expect(await planOfSession(phone)).toEqual(short)
+  expect(await plansOf(mac, task.id)).toEqual([long, null])
+})
+
 test('the plan of a task goes to another device, and two at once are a conflict of it alone', async () => {
   const focus = fakeFocus()
   const mac = device('mac', focus)
