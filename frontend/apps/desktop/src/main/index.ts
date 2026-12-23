@@ -8,6 +8,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   nativeTheme,
   powerMonitor,
   shell,
@@ -16,6 +17,7 @@ import {
 
 import { createDesktopSession } from './modules/account'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
+import { applicationMenu, createThemeSetting } from './modules/settings'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
@@ -119,6 +121,13 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
+  readThemeChannel,
+  chooseThemeChannel,
+  settingsAskedChannel,
+  takeSettingsAskChannel,
+  watchProfileChannel,
+  setProfileNameChannel,
+  themes,
   guestImportChannel,
   leaveGuestChannel,
   importGuestChannel,
@@ -249,6 +258,7 @@ function startApplication() {
   const account = createDesktopSession(origins)
   const profile = app.getPath('userData')
   removeDemoTask(profile)
+  const theme = createThemeSetting(profile, nativeTheme)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   endPageWatches = spaces.unwatchAll
   closeBeforeQuit(app, spaces.close)
@@ -448,6 +458,44 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.saveSession(account.taskOwner(scope))
   })
+  ipcMain.handle(watchProfileChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchProfile(owner, watch, (read) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, read)
+    })
+  })
+  ipcMain.handle(readThemeChannel, (event) => {
+    assertTrustedSender(event)
+    return theme.read()
+  })
+  ipcMain.handle(chooseThemeChannel, (event, chosen: unknown) => {
+    assertTrustedSender(event)
+    return theme.choose(z.literal(themes).parse(chosen))
+  })
+  let settingsAsked = false
+  ipcMain.handle(takeSettingsAskChannel, (event) => {
+    assertTrustedSender(event)
+    const asked = settingsAsked
+    settingsAsked = false
+    return asked
+  })
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      applicationMenu(() => {
+        if (!mainWindow) {
+          settingsAsked = true
+          return startWindow()
+        }
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        // The page asks for it once it is there.
+        if (mainWindow.webContents.isLoading()) settingsAsked = true
+        else mainWindow.webContents.send(settingsAskedChannel)
+      }),
+    ),
+  )
   ipcMain.handle(watchPomodoroSettingsChannel, (event, scope: unknown, id: unknown) => {
     assertTrustedSender(event)
     const owner = account.taskOwner(scope)
@@ -702,6 +750,15 @@ function startApplication() {
       assertTrustedSender(event)
       const change = titleChange.parse([project, name, basedOn])
       return spaces.renameProject(account.taskOwner(scope), ...change)
+    },
+  )
+  const nameChange = z.tuple([z.string(), revision])
+  ipcMain.handle(
+    setProfileNameChannel,
+    (event, scope: unknown, name: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = nameChange.parse([name, basedOn])
+      return spaces.setProfileName(account.taskOwner(scope), ...change)
     },
   )
   const colorChange = z.tuple([z.uuid(), z.literal(projectColors)])

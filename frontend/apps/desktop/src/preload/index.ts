@@ -73,6 +73,12 @@ import {
   watchResultsQueueChannel,
   sendNowChannel,
   unsentTaskChangesChannel,
+  readThemeChannel,
+  chooseThemeChannel,
+  settingsAskedChannel,
+  takeSettingsAskChannel,
+  watchProfileChannel,
+  setProfileNameChannel,
   guestImportChannel,
   leaveGuestChannel,
   importGuestChannel,
@@ -177,6 +183,20 @@ const api: DesktopApi = {
   changeSession: (scope, session, action) =>
     ipcRenderer.invoke(changeSessionChannel, scope, session, action),
   saveSession: (scope) => ipcRenderer.invoke(saveSessionChannel, scope),
+  watchProfile: (scope, listener) => watch(watchProfileChannel, [scope], listener),
+  setProfileName: (scope, name, basedOn) =>
+    ipcRenderer.invoke(setProfileNameChannel, scope, name, basedOn),
+  readTheme: () => ipcRenderer.invoke(readThemeChannel),
+  chooseTheme: (theme) => ipcRenderer.invoke(chooseThemeChannel, theme),
+  onSettingsAsked(listener) {
+    const stop = onSignal(settingsAskedChannel, listener)
+    // The menu may have opened this window, which did not listen yet.
+    ipcRenderer.invoke(takeSettingsAskChannel).then(
+      (asked) => asked && listener(),
+      () => {},
+    )
+    return stop
+  },
   watchPomodoroSettings: (scope, listener) =>
     watch(watchPomodoroSettingsChannel, [scope], listener),
   resetCycle: (scope) => ipcRenderer.invoke(resetCycleChannel, scope),

@@ -2601,3 +2601,68 @@
     clip-path: inset(50%);
   }
 }
+/* «Настройки» (#238). */
+.settings-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.settings-sections section {
+  display: grid;
+  gap: 8px;
+}
+.settings-sections h3 {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 620;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.settings-profile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.settings-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--active);
+  color: var(--primary);
+  font-size: 18px;
+  font-weight: 650;
+}
+.settings-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+.settings-theme {
+  display: grid;
+  gap: 6px;
+}
+.settings-theme .segments {
+  display: flex;
+}
+.settings-theme .segment {
+  flex: 1;
+  justify-content: center;
+  height: 32px;
+  padding-inline: 4px;
+  font-size: 13px;
+}
+.settings-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.settings-line > span {
+  min-width: 0;
+}

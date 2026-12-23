@@ -4,6 +4,9 @@ import { isCommandKey } from './command-key'
 /** An open dialog or menu, which keeps the keyboard to itself. */
 const layer = ':is([role=dialog], [role=menu])[data-state=open]'
 
+/** Whether a dialog or a menu is open over the window. */
+export const hasOpenLayer = () => document.querySelector(layer) !== null
+
 /**
  * Calls `run` for ⌘ with `letter` anywhere in the window but over an open dialog or menu, and with
  * `inNotes` false but in formatted text the user is typing.

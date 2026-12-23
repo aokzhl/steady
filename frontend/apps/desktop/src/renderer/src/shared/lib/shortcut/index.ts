@@ -1,1 +1,1 @@
-export { useCommandKey } from './use-command-key'
+export { hasOpenLayer, useCommandKey } from './use-command-key'

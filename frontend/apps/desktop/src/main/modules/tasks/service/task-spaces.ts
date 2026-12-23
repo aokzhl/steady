@@ -36,6 +36,7 @@ import {
   type PeriodTasks,
   type PomodoroPlan,
   type PomodoroSettings,
+  type Profile,
   type SessionAction,
   type SessionTool,
   type TaskSchedule,
@@ -329,6 +330,13 @@ export function createTaskSpaces({
     /** Puts the session of the open space on a pause, as the user goes away. */
     async suspendSession() {
       await current?.tasks.suspendSession()
+    },
+    /** Watches the profile of the space under the renderer's watch `id`. */
+    watchProfile(owner: TaskOwner, id: string, send: (profile: Profile | null) => void) {
+      watch(id, send, (listener, onError) => open(owner).watchProfile(listener, onError))
+    },
+    setProfileName(owner: TaskOwner, name: string, basedOn?: number) {
+      return open(owner).setProfileName(name, basedOn)
     },
     /** Watches the settings of the next pomodoros under the renderer's watch `id`. */
     watchPomodoroSettings(
