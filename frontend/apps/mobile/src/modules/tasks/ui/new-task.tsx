@@ -24,6 +24,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { TaskTools } from '@/modules/focus'
 import { LabelChips, LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectPicker } from '@/modules/projects'
 import { showKeyboard } from '@/shared/lib/show-keyboard'
@@ -229,7 +230,7 @@ function NewTaskSheet({
   function askToRemoveChild({ id, title }: DraftChild) {
     SystemDialog.alert(
       'Удалить подзадачу?',
-      `«${title.trim()}» с заметкой и метками будет удалена из черновика.`,
+      `«${title.trim()}» со всем введённым будет удалена из черновика.`,
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -248,7 +249,7 @@ function NewTaskSheet({
   function askToDiscard() {
     SystemDialog.alert(
       'Удалить черновик?',
-      'Название, расписание, приоритет, проект, подзадачи, метки и заметка новой задачи будут удалены.',
+      'Название, расписание, приоритет, проект, подзадачи, метки, параметры помодоро и заметка новой задачи будут удалены.',
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -354,6 +355,15 @@ function NewTaskSheet({
           onOpen={leaveFields}
         />
       )}
+      {draft && (
+        <TaskTools
+          title={draft.title}
+          plan={draft.pomodoroPlan ?? null}
+          disabled={creating}
+          onOpen={leaveFields}
+          onChange={async (pomodoroPlan) => form.change({ pomodoroPlan })}
+        />
+      )}
       {draft && form.failed && <NotSaved testID="retry-draft" onRetry={() => void form.save()} />}
       {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
       {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
@@ -411,6 +421,7 @@ function NewTaskSheet({
         <DraftSubtaskSheet
           key={child.id}
           child={child}
+          parentPlan={draft?.pomodoroPlan ?? null}
           labels={space.labels}
           save={form.save}
           failed={form.failed}

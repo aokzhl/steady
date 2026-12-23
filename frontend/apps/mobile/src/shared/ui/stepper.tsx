@@ -4,33 +4,28 @@ import { useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { dimensions, touchTarget, useColors } from './theme'
 
-/** The whole number a text tells, from 1 to `most`; null for any other text. */
-export function countOf(text: string, most: number): number | null {
-  const count = /^\d+$/.test(text.trim()) ? Number(text) : 0
-  return count >= 1 && count <= most ? count : null
-}
-
-/** A whole number from 1 to `most` between «−» and «+», typed as well; `text` is what is typed, valid or not. */
+/** A whole number within `limits` between «−» and «+», typed as well; `text` is what is typed, valid or not. */
 export function Stepper({
   label,
   text,
-  most,
+  limits: [least, most],
   testID,
   onChange,
 }: {
   label: string
   text: string
-  most: number
+  limits: readonly [least: number, most: number]
   /** The buttons have it with `-less` and `-more`. */
   testID: string
   onChange: (text: string) => void
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
-  const count = countOf(text, most)
+  const typed = /^\d+$/.test(text.trim()) ? Number(text) : NaN
+  const count = typed >= least && typed <= most ? typed : null
   const button = (name: string, by: 1 | -1) => {
     const Icon = by === 1 ? Plus : Minus
-    const disabled = count === (by === 1 ? most : 1)
+    const disabled = count === (by === 1 ? most : least)
     return (
       <Pressable
         accessibilityRole="button"
@@ -39,7 +34,7 @@ export function Stepper({
         disabled={disabled}
         testID={testID + (by === 1 ? '-more' : '-less')}
         // From a text that is no such number it begins with the least one.
-        onPress={() => onChange(String(count === null ? 1 : count + by))}
+        onPress={() => onChange(String(count === null ? least : count + by))}
         style={({ pressed }) => ({
           width: touchTarget,
           height: touchTarget,

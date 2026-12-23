@@ -1,7 +1,8 @@
-import type { SessionTool, ViewState } from '@steady/task-sync'
+import type { PomodoroPlan, SessionTool, ViewState } from '@steady/task-sync'
 import { sessionTitle } from '@steady/task-sync/time-session'
 import { firstView } from '@steady/task-sync/view-state'
 import Play from 'lucide-react-native/icons/play'
+import Settings2 from 'lucide-react-native/icons/settings-2'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { useLastPlace } from '@/modules/task-space'
@@ -12,10 +13,12 @@ import { Select } from '@/shared/ui/select'
 import { useColors } from '@/shared/ui/theme'
 import { useOpenTasksToStart } from '../model/open-tasks'
 import { startProblem, useStartSession, type ShownSession } from '../model/session'
+import { planOfNext, useSavePlan, useTaskPlan, type TaskPlan } from '../model/task-plan'
 import { CycleReset } from './cycle-reset'
 import { IdleDial, SessionDial } from './dial'
 import { FocusDay } from './focus-day'
 import { useFocus } from './focus-provider'
+import { PlanSheet } from './plan-sheet'
 import { SessionActions } from './session-actions'
 import { TimeAdjustment } from './time-adjustment'
 import { ToolTabs } from './tool-tabs'
@@ -113,7 +116,10 @@ function Start({ tool, today, opening }: { tool: SessionTool; today: string; ope
   const start = useStartSession(owner)
   // A task that was done or deleted meanwhile is not there any more.
   const task = tasks.find(({ occurrence }) => occurrence === chosen) ?? null
-  const { plan } = settings
+  const ofTask = useTaskPlan(owner, task?.occurrence ?? null, opening)
+  const plan = planOfNext(ofTask, settings.plan)
+  const save = useSavePlan(owner)
+  const [editing, setEditing] = useState(false)
   return (
     <>
       <IdleDial plan={tool === 'pomodoro' ? plan : null} />
@@ -133,14 +139,60 @@ function Start({ tool, today, opening }: { tool: SessionTool; today: string; ope
         />
       </View>
       {start.isError && <Alert>{startProblem(start)}</Alert>}
-      <Action
-        label="Начать"
-        icon={Play}
-        centered
-        testID="start-session"
-        disabled={!known || start.isPending}
-        onPress={() => start.mutate({ tool, occurrence: task?.occurrence ?? null })}
-      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        <Action
+          label="Начать"
+          icon={Play}
+          centered
+          testID="start-session"
+          disabled={!known || start.isPending}
+          onPress={() => start.mutate({ tool, occurrence: task?.occurrence ?? null })}
+        />
+        {tool === 'pomodoro' && (
+          <Action
+            label="Параметры"
+            accessibilityLabel="Параметры помодоро"
+            icon={Settings2}
+            variant="secondary"
+            centered
+            testID="edit-settings"
+            // The ones of the task are not read yet.
+            disabled={!known || (task !== null && ofTask === null)}
+            onPress={() => setEditing(true)}
+          />
+        )}
+      </View>
+      {editing && (
+        <EditedPlan
+          plan={plan}
+          task={ofTask}
+          onSave={(next) => save.mutateAsync(next)}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </>
+  )
+}
+
+/** The settings of the task they were opened for, or the general ones, whatever is chosen or read meanwhile. */
+function EditedPlan({
+  plan,
+  task,
+  onSave,
+  onClose,
+}: {
+  plan: PomodoroPlan
+  task: TaskPlan | null
+  onSave: (saved: { task: TaskPlan | null; plan: PomodoroPlan }) => Promise<unknown>
+  onClose: () => void
+}) {
+  const [opened] = useState({ plan, task })
+  return (
+    <PlanSheet
+      plan={opened.plan}
+      {...(opened.task ? { title: opened.task.title } : {})}
+      onSave={(next) => onSave({ task: opened.task, plan: next })}
+      onClose={onClose}
+    />
   )
 }

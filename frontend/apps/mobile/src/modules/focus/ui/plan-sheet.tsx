@@ -1,60 +1,29 @@
-import type { PomodoroPlan } from '@steady/task-sync'
+import type { PlanNumber, PomodoroPlan } from '@steady/task-sync'
+import {
+  hasBreaks,
+  planInput,
+  planLimits,
+  planNumberProblem,
+  readPlanInput,
+} from '@steady/task-sync/pomodoro'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { Fragment, useState, type ReactNode } from 'react'
 import { Pressable, Switch, Text, useWindowDimensions, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { CheckboxSquare } from '@/shared/ui/checkbox'
 import { Sheet } from '@/shared/ui/sheet'
-import { countOf, Stepper } from '@/shared/ui/stepper'
+import { Stepper } from '@/shared/ui/stepper'
 import { spacing, surfaceRadius, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { CycleReset } from './cycle-reset'
 import { useFocus } from './focus-provider'
 
-type Count = 'work' | 'intervals' | 'shortBreak' | 'longBreak' | 'longBreakAfter'
-
-/** The most of each number; the least is 1 (`docs/design/steady-design-system.md`, «Фокус»). */
-const most: Record<Count, number> = {
-  work: 180,
-  intervals: 99,
-  shortBreak: 60,
-  longBreak: 120,
-  longBreakAfter: 12,
-}
-const counts = Object.keys(most) as Count[]
-const ofWork: readonly Count[] = ['work', 'intervals']
-
-const fields: Record<Count, { label: string; unit?: string }> = {
+const fields: Record<PlanNumber, { label: string; unit?: string }> = {
   work: { label: 'Рабочий интервал', unit: 'мин' },
   intervals: { label: 'Число интервалов' },
   shortBreak: { label: 'Короткий отдых', unit: 'мин' },
   longBreak: { label: 'Длинный отдых', unit: 'мин' },
   longBreakAfter: { label: 'Длинный отдых после', unit: 'полных интервалов' },
-}
-
-/** What is typed for a plan, valid or not. */
-type Draft = Record<Count, string> & Pick<PomodoroPlan, 'autoBreak' | 'autoNext'>
-
-const draftOf = (plan: PomodoroPlan): Draft => ({
-  ...plan,
-  ...(Object.fromEntries(counts.map((name) => [name, String(plan[name])])) as Record<
-    Count,
-    string
-  >),
-})
-
-/**
- * The plan of a draft; null while a number on screen is not valid. The breaks of a single interval are not on
- * screen: they keep what is typed, or what they were.
- */
-function planOf(draft: Draft, before: PomodoroPlan): PomodoroPlan | null {
-  const single = countOf(draft.intervals, most.intervals) === 1
-  const plan = { ...before, autoBreak: draft.autoBreak, autoNext: draft.autoNext }
-  for (const name of counts) {
-    const count = countOf(draft[name], most[name])
-    if (count !== null) plan[name] = count
-    else if (!single || ofWork.includes(name)) return null
-  }
-  return plan
 }
 
 /**
@@ -69,7 +38,7 @@ export function PlanSheet({
   onClose,
 }: {
   plan: PomodoroPlan
-  /** The task they are of; without it they are the general ones. */
+  /** The task they are of, also without a title yet; undefined for the general ones. */
   title?: string
   launch?: boolean
   /** Saves the plan or starts with it, `remember` for the task too; the sheet closes once it is done. */
@@ -78,30 +47,40 @@ export function PlanSheet({
 }) {
   const colors = useColors()
   const { settings } = useFocus()
-  const [draft, setDraft] = useState(() => draftOf(before))
+  const [draft, setDraft] = useState(() => planInput(before))
   const [remember, setRemember] = useState(false)
-  const [state, setState] = useState<'typing' | 'saving' | 'failed'>('typing')
-  const plan = planOf(draft, before)
-  const intervals = countOf(draft.intervals, most.intervals)
-  const single = intervals === 1
-  const cycle = countOf(draft.longBreakAfter, most.longBreakAfter)
+  const [saving, setSaving] = useState(false)
+  /** Why it was not done; null until it was tried. */
+  const [problem, setProblem] = useState<string | null>(null)
+  const plan = readPlanInput(draft, before)
+  const single = !hasBreaks(draft)
+  const cycle =
+    planNumberProblem('longBreakAfter', draft.longBreakAfter) === null
+      ? Number(draft.longBreakAfter)
+      : null
 
   async function save() {
-    if (plan === null || state === 'saving') return
-    setState('saving')
+    if (plan === null || saving) return
+    setSaving(true)
+    setProblem(null)
     try {
       await onSave(plan, remember)
-      onClose()
     } catch (error) {
       console.error('Steady pomodoro', error)
-      setState('failed')
+      setSaving(false)
+      return setProblem(
+        refusalOf(error) ??
+          `Не удалось ${launch ? 'запустить помодоро' : 'сохранить параметры'}. Повторите попытку.`,
+      )
     }
+    onClose()
   }
-  const row = (name: Count) => (
+  const row = (name: PlanNumber) => (
     <CountRow
       {...fields[name]}
       text={draft[name]}
-      most={most[name]}
+      limits={planLimits[name]}
+      problem={planNumberProblem(name, draft[name])}
       testID={'plan-' + name}
       onChange={(text) => setDraft({ ...draft, [name]: text })}
     />
@@ -136,13 +115,7 @@ export function PlanSheet({
       onClose={onClose}
       footer={
         <View style={{ flex: 1, gap: 10, paddingVertical: spacing['space-1'] }}>
-          {state === 'failed' && (
-            <Alert>
-              {launch
-                ? 'Не удалось запустить помодоро. Повторите попытку.'
-                : 'Не удалось сохранить параметры. Повторите попытку.'}
-            </Alert>
-          )}
+          {problem !== null && <Alert>{problem}</Alert>}
           {launch && (
             <Pressable
               accessibilityRole="checkbox"
@@ -194,14 +167,14 @@ export function PlanSheet({
             <Action
               label={launch ? 'Начать' : 'Сохранить'}
               testID="save-plan"
-              disabled={plan === null || state === 'saving'}
+              disabled={plan === null || saving}
               onPress={() => void save()}
             />
           </View>
         </View>
       }
     >
-      {title !== undefined && (
+      {title !== undefined && title.trim() !== '' && (
         <Text
           testID="plan-task"
           numberOfLines={2}
@@ -210,7 +183,7 @@ export function PlanSheet({
           {title}
         </Text>
       )}
-      <Group title="Работа" rows={ofWork.map(row)} />
+      <Group title="Работа" rows={[row('work'), row('intervals')]} />
       {!single && (
         <>
           <Group
@@ -267,14 +240,16 @@ function CountRow({
   label,
   unit,
   text,
-  most,
+  limits,
+  problem,
   testID,
   onChange,
 }: {
   label: string
   unit?: string
   text: string
-  most: number
+  limits: readonly [least: number, most: number]
+  problem: string | null
   testID: string
   onChange: (text: string) => void
 }) {
@@ -298,9 +273,9 @@ function CountRow({
         >
           {label}
         </Text>
-        {countOf(text, most) === null ? (
+        {problem !== null ? (
           <Text accessibilityRole="alert" style={{ color: colors.destructive, fontSize: 12 }}>
-            От 1 до {most}
+            {problem}
           </Text>
         ) : (
           unit !== undefined && (
@@ -308,7 +283,7 @@ function CountRow({
           )
         )}
       </View>
-      <Stepper label={label} text={text} most={most} testID={testID} onChange={onChange} />
+      <Stepper label={label} text={text} limits={limits} testID={testID} onChange={onChange} />
     </View>
   )
 }

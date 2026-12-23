@@ -1,4 +1,4 @@
-import type { ActiveSession, SessionAction, SessionTool } from '@steady/task-sync'
+import type { ActiveSession, PomodoroPlan, SessionAction, SessionTool } from '@steady/task-sync'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { sessionTime } from '@steady/task-sync/time-session'
 import { useMutation } from '@tanstack/react-query'
@@ -64,11 +64,18 @@ export function usePassedMs(session: ShownSession): number {
   return clock.session === session ? clock.passed : 0
 }
 
+type SessionStart = {
+  tool: SessionTool
+  occurrence: string | null
+  /** The settings of this pomodoro alone, or with `remember` of its task from now on. */
+  plan?: PomodoroPlan
+  remember?: boolean
+}
+
 /** Starts a tool for an occurrence, or without a task; the space refuses a second session. */
 export function useStartSession(owner: string | null) {
   return useMutation({
-    mutationFn: async (start: { tool: SessionTool; occurrence: string | null }) =>
-      tasksFor(owner ?? '').startSession(start),
+    mutationFn: async (start: SessionStart) => tasksFor(owner ?? '').startSession(start),
     ...command,
   })
 }

@@ -14,6 +14,8 @@ const next = 'next'
 type Focus = {
   /** Whose space the session is in; null while there is none. */
   owner: string | null
+  /** Counts the openings of its file; what is watched there is watched anew with each. */
+  opening: number
   /** The only session of the space, also a paused one. */
   session: ShownSession | null
   /** Whether it is known if there is a session. */
@@ -71,6 +73,7 @@ export function FocusProvider({
     <FocusContext
       value={{
         owner,
+        opening,
         session,
         known: owner !== null && read !== undefined,
         settings,

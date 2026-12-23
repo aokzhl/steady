@@ -297,7 +297,13 @@ test('the flag opens the six priorities, and the chosen one stays after a restar
   ])
   await press('Купить билеты, Сегодня')
   await act(() => fireEvent.press(flag('Без приоритета')))
-  expect(screen.getAllByRole('radio').map((item) => item.props.accessibilityLabel)).toEqual([
+  const priorities = () =>
+    screen
+      .queryAllByRole('radio')
+      .map((item) => item.props.accessibilityLabel as string)
+      // The settings of the pomodoro are chosen in the details as well.
+      .filter((name) => !['Общие', 'Свои'].includes(name))
+  expect(priorities()).toEqual([
     'Без приоритета',
     'Самый высокий',
     'Высокий',
@@ -310,12 +316,12 @@ test('the flag opens the six priorities, and the chosen one stays after a restar
 
   // The system back closes the menu first, then the details.
   await act(() => fireEvent(screen.getByLabelText('Приоритет'), 'requestClose'))
-  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(priorities()).toEqual([])
   expect(detailsAreOpen()).toBe(true)
 
   await act(() => fireEvent.press(flag('Без приоритета')))
   await choose('Высокий')
-  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(priorities()).toEqual([])
   expect(flag('Высокий')).toBeVisible()
   await systemBack('Детали задачи')
   expect(detailsAreOpen()).toBe(false)

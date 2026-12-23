@@ -1,5 +1,6 @@
 import type {
   BasedOn,
+  PomodoroPlan,
   TaskDetails,
   TaskOccurrence,
   TaskPriority,
@@ -70,6 +71,11 @@ export function useTaskChanges(
     mutationFn: (value: string | null) => tasksFor(owner).setTaskProject(taskId, value),
     ...command,
   })
+  const plan = useMutation({
+    mutationFn: ({ value, basedOn }: { value: PomodoroPlan | null; basedOn: number | undefined }) =>
+      tasksFor(owner).setPomodoroPlan(taskId, value, basedOn),
+    ...command,
+  })
   const remove = useMutation({
     mutationFn: () => tasksFor(owner).deleteTask(taskId),
     onSuccess: onDeleted,
@@ -99,6 +105,8 @@ export function useTaskChanges(
     priority,
     /** Moves the task to a project by its id, or to «Без проекта» with null. */
     project,
+    /** Gives the task pomodoro settings of its own, or with null none. */
+    plan,
     /** Moves the task to «Удалённые». */
     remove,
     /** Removes a task whose creation Focus refused from this device for good. */
