@@ -2751,7 +2751,7 @@
   --ring: #b8c6ff;
   --destructive: #ee8a8f;
   width: fit-content;
-  margin: 0 auto;
+  margin: 0 auto 24px;
   border: 0;
   border-radius: 0 0 13px 13px;
   background: none;

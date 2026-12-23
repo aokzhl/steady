@@ -1,7 +1,7 @@
 // The session outside the window in the packaged app (#179, #180): the panel and the window show one session, the
 // session goes on with the window closed, and the panel has nothing but it. The checks have no icon in the menu bar
 // and drive the page of the panel. Run by `run-smoke.mjs`.
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
@@ -20,8 +20,8 @@ let app
 let page
 let panel
 
-async function open() {
-  app = await openPackagedApp(scratch, env)
+async function open(more = {}) {
+  app = await openPackagedApp(scratch, { ...env, ...more })
   page = app.window
   panel = app.panel
   for (const each of [page, panel]) each.setDefaultTimeout(15_000)
@@ -112,8 +112,47 @@ try {
   await expect(inShelf('Продолжить')).toBeVisible()
   await inShelf('Стоп').click()
   await expect(region()).toContainText('Сессии нет')
+
+  // The same panel at the notch (#181), of a MacBook the check gives: closed there are the ears alone.
+  await app.quit()
+  await app.quitted
+  const screens = join(scratch, 'screens.json')
+  await writeFile(
+    screens,
+    JSON.stringify({
+      displays: [{ id: 1, internal: true, bounds: { x: 0, y: 0, width: 1512, height: 982 } }],
+      probe: [{ id: 1, width: 1512, top: 32, left: 663, right: 664 }],
+    }),
+  )
+  await open({ STEADY_SCREENS_FILE: screens })
+  await expect(region()).toHaveAttribute('data-at', 'notch')
+  await expect(inPanel('Помодоро')).toHaveCount(0)
+  await region().hover()
+  await inPanel('Помодоро').click()
+  await expect(shelf()).toContainText('Интервал 1 из 4')
+  await expect(region()).toContainText('Работа')
+  const started = await seconds(shelf())
+  for (let count = 0; count < 2; count += 1) {
+    await adjust().click()
+    await inPanel('Применить').click()
+    await expect(inPanel('Применить')).toHaveCount(0)
+  }
+  await expect.poll(() => seconds(shelf())).toBeGreaterThan(started + 9 * 60)
+  // The first Escape is of the choice, the next one of the panel.
+  await adjust().click()
+  await expect(inPanel('Применить')).toBeVisible()
+  await panel.keyboard.press('Escape')
+  await expect(inPanel('Применить')).toHaveCount(0)
+  await expect(inPanel('Открыть Steady')).toBeVisible()
+  await panel.keyboard.press('Escape')
+  await expect(inPanel('Открыть Steady')).toHaveCount(0)
+  await expect(region()).toHaveText(/^\s*Работа\d\d:\d\d$/)
+  await inShelf('Пауза').click()
+  await expect(region()).toHaveText(/^\s*Пауза\d\d:\d\d$/)
+  await inShelf('Стоп').click()
+  await expect(region()).toHaveText('')
   console.log(
-    'Packaged Steady.app: the panel started, changed and stopped the session of the window, which went on with the window closed and came back with it, and had none of the channels of the tasks',
+    'Packaged Steady.app: the panel started, changed and stopped the session of the window, which went on with the window closed and came back with it, had none of the channels of the tasks, and opened and closed at the notch',
   )
 } finally {
   await app?.close()
