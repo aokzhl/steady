@@ -127,6 +127,228 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "ProjectsDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "projects",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "ProjectsDelete",
+        "type": "object"
+      },
+      "ProjectsExpected": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "exclusiveMinimum": 0.0,
+            "title": "Archived",
+            "type": "integer"
+          },
+          "color": {
+            "exclusiveMinimum": 0.0,
+            "title": "Color",
+            "type": "integer"
+          },
+          "name": {
+            "exclusiveMinimum": 0.0,
+            "title": "Name",
+            "type": "integer"
+          }
+        },
+        "title": "ProjectsExpected",
+        "type": "object"
+      },
+      "ProjectsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectsPatchData"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ProjectsExpected",
+            "description": "Revision of each changed group the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "projects",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "ProjectsPatch",
+        "type": "object"
+      },
+      "ProjectsPatchData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "studio",
+                  "personal",
+                  "learning",
+                  "violet",
+                  "rose",
+                  "teal",
+                  "amber"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "ProjectsPatchData",
+        "type": "object"
+      },
+      "ProjectsPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectsPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "projects",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "ProjectsPut",
+        "type": "object"
+      },
+      "ProjectsPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "studio",
+                  "personal",
+                  "learning",
+                  "violet",
+                  "rose",
+                  "teal",
+                  "amber"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ProjectsPutData",
+        "type": "object"
+      },
       "ReadyStatus": {
         "properties": {
           "status": {
@@ -179,6 +401,15 @@
           "operations": {
             "items": {
               "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProjectsPut"
+                },
+                {
+                  "$ref": "#/components/schemas/ProjectsPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/ProjectsDelete"
+                },
                 {
                   "$ref": "#/components/schemas/TasksPut"
                 },
@@ -534,6 +765,11 @@
             "title": "Priority",
             "type": "integer"
           },
+          "project": {
+            "exclusiveMinimum": 0.0,
+            "title": "Project",
+            "type": "integer"
+          },
           "title": {
             "exclusiveMinimum": 0.0,
             "title": "Title",
@@ -631,6 +867,18 @@
               }
             ],
             "title": "Priority"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "title": {
             "maxLength": 500,
@@ -731,6 +979,18 @@
               }
             ],
             "title": "Priority"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "title": {
             "maxLength": 500,

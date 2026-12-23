@@ -103,7 +103,13 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
     ) == [
         {
             "status": "applied",
-            "revisions": {"title": 1, "priority": 1, "note": 1, "deleted": 1},
+            "revisions": {
+                "title": 1,
+                "priority": 1,
+                "note": 1,
+                "project": 1,
+                "deleted": 1,
+            },
         },
         {"status": "applied", "revisions": {"body": 1}},
         {"status": "applied", "revisions": {"body": 2}},

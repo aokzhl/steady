@@ -41,6 +41,8 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   schedule,
   basedOn,
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
+export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
+  window.steady.watchProjects(scope, listener)
 export const watchTask: DesktopApi['watchTask'] = (scope, occurrence, listener) =>
   window.steady.watchTask(scope, occurrence, listener)
 export const renameTask: DesktopApi['renameTask'] = (scope, task, title, basedOn) =>
@@ -49,6 +51,18 @@ export const setTaskPriority: DesktopApi['setTaskPriority'] = (scope, task, prio
   window.steady.setTaskPriority(scope, task, priority)
 export const setTaskNote: DesktopApi['setTaskNote'] = (scope, task, note, basedOn) =>
   window.steady.setTaskNote(scope, task, note, basedOn)
+export const setTaskProject: DesktopApi['setTaskProject'] = (scope, task, project) =>
+  window.steady.setTaskProject(scope, task, project)
+export const createProject: DesktopApi['createProject'] = (scope, name) =>
+  window.steady.createProject(scope, name)
+export const renameProject: DesktopApi['renameProject'] = (scope, project, name, basedOn) =>
+  window.steady.renameProject(scope, project, name, basedOn)
+export const setProjectColor: DesktopApi['setProjectColor'] = (scope, project, color) =>
+  window.steady.setProjectColor(scope, project, color)
+export const archiveProject: DesktopApi['archiveProject'] = (scope, project) =>
+  window.steady.archiveProject(scope, project)
+export const restoreProject: DesktopApi['restoreProject'] = (scope, project) =>
+  window.steady.restoreProject(scope, project)
 export const openLink: DesktopApi['openLink'] = (address) => window.steady.openLink(address)
 export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)
 export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
@@ -73,11 +87,15 @@ export type {
   FirstLoad,
   TaskDetails,
   TaskDraft,
+  ListContext,
+  ProjectColor,
+  ProjectListItem,
   TaskList,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskProject,
   TaskSchedule,
   ViewState,
 } from '../../../../ipc'

@@ -12,7 +12,9 @@ import {
   taskSchema,
   type TaskDetails,
   type TaskDraft,
-  type TaskList,
+  type ListContext,
+  type ProjectColor,
+  type ProjectListItem,
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
@@ -124,7 +126,7 @@ export function createTaskSpaces({
     /** Watches the items of `list` for `today` under the renderer's watch `id`. */
     watchList(
       owner: TaskOwner,
-      list: TaskList,
+      list: ListContext,
       today: string,
       id: string,
       send: (items: TaskListItem[] | null) => void,
@@ -139,6 +141,14 @@ export function createTaskSpaces({
       send: (counts: TaskListCounts | null) => void,
     ) {
       watch(id, send, (listener, onError) => open(owner).watchCounts(today, listener, onError))
+    },
+    /** Watches every project with its open tasks under the renderer's watch `id`. */
+    watchProjects(
+      owner: TaskOwner,
+      id: string,
+      send: (projects: ProjectListItem[] | null) => void,
+    ) {
+      watch(id, send, (listener, onError) => open(owner).watchProjects({}, listener, onError))
     },
     /** Watches whether the space has no task at all under the renderer's watch `id`. */
     watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
@@ -165,7 +175,10 @@ export function createTaskSpaces({
     saveViewState(owner: TaskOwner, change: Partial<ViewState>) {
       return open(owner).saveViewState(change)
     },
-    createTask(owner: TaskOwner, input: { title: string; day: string | null }) {
+    createTask(
+      owner: TaskOwner,
+      input: { title: string; day: string | null; project: string | null },
+    ) {
       return open(owner).createTask(input)
     },
     undoCreation(owner: TaskOwner, task: string) {
@@ -194,6 +207,24 @@ export function createTaskSpaces({
     },
     setNote(owner: TaskOwner, task: string, note: string | null, basedOn?: number) {
       return open(owner).setNote(task, note, basedOn)
+    },
+    setTaskProject(owner: TaskOwner, task: string, project: string | null) {
+      return open(owner).setTaskProject(task, project)
+    },
+    createProject(owner: TaskOwner, name: string) {
+      return open(owner).createProject({ name })
+    },
+    renameProject(owner: TaskOwner, project: string, name: string, basedOn?: number) {
+      return open(owner).renameProject(project, name, basedOn)
+    },
+    setProjectColor(owner: TaskOwner, project: string, color: ProjectColor | null) {
+      return open(owner).setProjectColor(project, color)
+    },
+    archiveProject(owner: TaskOwner, project: string) {
+      return open(owner).archiveProject(project)
+    },
+    restoreProject(owner: TaskOwner, project: string) {
+      return open(owner).restoreProject(project)
     },
     readDraft(owner: TaskOwner) {
       return open(owner).readDraft()

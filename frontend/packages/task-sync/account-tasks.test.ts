@@ -154,7 +154,7 @@ function fakeFocus() {
         focus.times.set(row, { plannedTime: data.planned_time ?? null, revision: 1 })
         focus.versions.set(row, 1)
         focus.scheduled.set(row, { task_id: data.task_id, scheduled_on: data.scheduled_on ?? null })
-      } else {
+      } else if (operation.table === 'tasks') {
         const { title, priority = null, note = null } = operation.data
         focus.tasks.set(row, { title })
         focus.edited.set(row, {
@@ -1385,6 +1385,7 @@ test('a refused creation keeps the note of its task', async () => {
     title: 'Позвонить врачу',
     priority: null,
     note: 'Взять справку',
+    project: null,
     day: '2026-12-10',
     plannedTime: null,
   })

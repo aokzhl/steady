@@ -1,6 +1,7 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 import type { components } from '@steady/native-session/focus'
 
+import type { HasActiveSession } from '../model/project.ts'
 import type { RefusalReason } from '../model/task-schema.ts'
 
 type FocusSchemas = components['schemas']
@@ -51,6 +52,8 @@ export type TaskSyncPorts = {
   newId: () => string
   /** The current moment, for the moments of creation and completion; the clock by default. */
   now?: () => Date
+  /** See `HasActiveSession`. */
+  hasActiveSession?: HasActiveSession
   /**
    * Waits `ms` before the next upload attempt and returns early once `signal` aborts.
    * Defaults to a timer; tests replace it to observe the intervals.

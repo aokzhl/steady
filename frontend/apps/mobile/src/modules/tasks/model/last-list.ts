@@ -1,10 +1,11 @@
-import type { TaskList } from '@steady/task-sync'
+import type { ListContext } from '@steady/task-sync'
+import { listKey } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tasksFor } from '../service/task-spaces'
 
 const readList = async (owner: string) => (await tasksFor(owner).readViewState()).list
-const keepList = async (owner: string, list: TaskList) => tasksFor(owner).saveViewState({ list })
+const keepList = async (owner: string, list: ListContext) => tasksFor(owner).saveViewState({ list })
 
 /** The last list is not a task: a failure with it shows nowhere on the screen. */
 const report = (error: unknown) => console.error('Steady last list', error)
@@ -15,11 +16,11 @@ const report = (error: unknown) => console.error('Steady last list', error)
  * get in the way: Today opens, and what was not kept goes along with the next list or `restore`.
  */
 export function useLastList(owner: string) {
-  const [list, setList] = useState<TaskList | null>(null)
+  const [list, setList] = useState<ListContext | null>(null)
   /** Whether the kept list was read. */
   const known = useRef(false)
   /** The list the user opened and the file does not hold yet, a new object with each opening. */
-  const unsaved = useRef<{ list: TaskList } | null>(null)
+  const unsaved = useRef<{ list: ListContext } | null>(null)
 
   const save = useCallback(() => {
     const saving = unsaved.current
@@ -47,8 +48,9 @@ export function useLastList(owner: string) {
 
   useEffect(() => void restore(), [restore])
 
-  function show(next: TaskList) {
-    setList(next)
+  function show(next: ListContext) {
+    // The context of a project may be a new object of the list on screen, which is watched already.
+    setList((shown) => (shown !== null && listKey(shown) === listKey(next) ? shown : next))
     unsaved.current = { list: next }
     // While the kept list is not known, this one is saved only after it was read.
     void restore()

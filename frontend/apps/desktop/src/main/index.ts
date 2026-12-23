@@ -17,6 +17,7 @@ import {
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { isTaskList } from '@steady/task-sync/task-list'
+import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type { TaskDraft, TaskSchedule, ViewState } from '@steady/task-sync'
@@ -30,6 +31,7 @@ import {
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
+  watchProjectsChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -44,6 +46,12 @@ import {
   renameTaskChannel,
   setTaskPriorityChannel,
   setTaskNoteChannel,
+  setTaskProjectChannel,
+  createProjectChannel,
+  renameProjectChannel,
+  setProjectColorChannel,
+  archiveProjectChannel,
+  restoreProjectChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -208,7 +216,11 @@ function startApplication() {
     assertTrustedSender(event)
     return account.getAccountContext()
   })
-  const listRequest = z.tuple([z.string().refine(isTaskList), z.iso.date(), z.uuid()])
+  const listContext = z.union([
+    z.string().refine(isTaskList),
+    z.strictObject({ project: z.uuid() }),
+  ])
+  const listRequest = z.tuple([listContext, z.iso.date(), z.uuid()])
   ipcMain.handle(
     watchTaskListChannel,
     (event, scope: unknown, list: unknown, today: unknown, id: unknown) => {
@@ -229,6 +241,15 @@ function startApplication() {
     const sender = event.sender
     spaces.watchCounts(owner, day, watch, (counts) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
+    })
+  })
+  ipcMain.handle(watchProjectsChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchProjects(owner, watch, (projects) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, projects)
     })
   })
   ipcMain.handle(watchTasksEmptyChannel, (event, scope: unknown, id: unknown) => {
@@ -271,7 +292,7 @@ function startApplication() {
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
     module: z.literal('tasks').exactOptional(),
-    list: z.string().refine(isTaskList).exactOptional(),
+    list: listContext.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
@@ -280,7 +301,11 @@ function startApplication() {
     return spaces.saveViewState(account.taskOwner(scope), viewChange.parse(change))
   })
   // The package tells what to correct in a title, here and in a change of it.
-  const newTask = z.strictObject({ title: z.string(), day: z.iso.date().nullable() })
+  const newTask = z.strictObject({
+    title: z.string(),
+    day: z.iso.date().nullable(),
+    project: z.uuid().nullable().default(null),
+  })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
     return spaces.createTask(account.taskOwner(scope), newTask.parse(input))
@@ -355,11 +380,52 @@ function startApplication() {
       return spaces.setNote(account.taskOwner(scope), ...change)
     },
   )
+  const taskProject = z.tuple([z.uuid(), z.uuid().nullable()])
+  ipcMain.handle(
+    setTaskProjectChannel,
+    (event, scope: unknown, task: unknown, project: unknown) => {
+      assertTrustedSender(event)
+      return spaces.setTaskProject(account.taskOwner(scope), ...taskProject.parse([task, project]))
+    },
+  )
+  // The package tells what to correct in a name.
+  ipcMain.handle(createProjectChannel, (event, scope: unknown, name: unknown) => {
+    assertTrustedSender(event)
+    return spaces.createProject(account.taskOwner(scope), z.string().parse(name))
+  })
+  ipcMain.handle(
+    renameProjectChannel,
+    (event, scope: unknown, project: unknown, name: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = titleChange.parse([project, name, basedOn])
+      return spaces.renameProject(account.taskOwner(scope), ...change)
+    },
+  )
+  const colorChange = z.tuple([z.uuid(), z.literal(projectColors)])
+  ipcMain.handle(
+    setProjectColorChannel,
+    (event, scope: unknown, project: unknown, color: unknown) => {
+      assertTrustedSender(event)
+      return spaces.setProjectColor(
+        account.taskOwner(scope),
+        ...colorChange.parse([project, color]),
+      )
+    },
+  )
+  ipcMain.handle(archiveProjectChannel, (event, scope: unknown, project: unknown) => {
+    assertTrustedSender(event)
+    return spaces.archiveProject(account.taskOwner(scope), z.uuid().parse(project))
+  })
+  ipcMain.handle(restoreProjectChannel, (event, scope: unknown, project: unknown) => {
+    assertTrustedSender(event)
+    return spaces.restoreProject(account.taskOwner(scope), z.uuid().parse(project))
+  })
   // A new field of the draft does not compile without its check here.
   const draftInput = z.strictObject({
     title: z.string(),
     priority,
     note: z.string().nullable(),
+    project: z.uuid().nullable(),
     day,
     plannedTime,
   } satisfies Record<keyof TaskDraft, z.ZodType>)

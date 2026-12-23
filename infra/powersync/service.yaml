@@ -27,13 +27,14 @@ sync_config:
         # The columns of each table and the revision of each group of its fields, as the Focus
         # publication carries them (docs/task-sync.md, «Новое поле или таблица»).
         queries:
-          - SELECT id, owner_id, title, priority, note, created_at, deleted_at, title_revision, priority_revision, note_revision, deleted_revision FROM tasks WHERE owner_id = auth.user_id() AND deleted_at IS NULL
+          - SELECT id, owner_id, name, color, archived, created_at, name_revision, color_revision, archived_revision FROM projects WHERE owner_id = auth.user_id()
+          - SELECT id, owner_id, title, priority, note, project_id, created_at, deleted_at, title_revision, priority_revision, note_revision, project_revision, deleted_revision FROM tasks WHERE owner_id = auth.user_id() AND deleted_at IS NULL
           - SELECT id, task_id, owner_id, scheduled_on, planned_time, completed, completed_at, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id()
       # The deleted tasks go only to clients that know about deletion and pass the parameter. An
       # earlier client would list them as open: for it a deleted task is gone until restored.
       deleted_tasks:
         auto_subscribe: true
-        query: SELECT id, owner_id, title, priority, note, created_at, deleted_at, title_revision, priority_revision, note_revision, deleted_revision FROM tasks WHERE owner_id = auth.user_id() AND deleted_at IS NOT NULL AND connection.parameter('deleted_tasks') = '1'
+        query: SELECT id, owner_id, title, priority, note, project_id, created_at, deleted_at, title_revision, priority_revision, note_revision, project_revision, deleted_revision FROM tasks WHERE owner_id = auth.user_id() AND deleted_at IS NOT NULL AND connection.parameter('deleted_tasks') = '1'
 
 telemetry:
   disable_telemetry_sharing: true

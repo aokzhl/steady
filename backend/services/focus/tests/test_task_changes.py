@@ -285,6 +285,7 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
         "title": 1,
         "priority": 1,
         "note": 1,
+        "project": 1,
         "deleted": 1,
     }
     stored = "SELECT title, priority FROM tasks WHERE id = :id"
@@ -499,7 +500,7 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
     timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
     response = send(focus, account, [*operations, timed])
     assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
-        {"title": 1, "priority": 1, "note": 1, "deleted": 1},
+        {"title": 1, "priority": 1, "note": 1, "project": 1, "deleted": 1},
         {"schedule": 1, "completed": 1},
         {"schedule": 1, "completed": 1},
     ]
@@ -818,6 +819,7 @@ def test_the_sync_stream_selects_the_published_columns(rows):
         assert set(columns.split(", ")) == published[table]
     # A deleted task goes only to the clients that say they know about deletion.
     assert sorted((table, where) for _, table, where in queries) == [
+        ("projects", ""),
         ("task_occurrences", ""),
         (
             "tasks",

@@ -132,6 +132,117 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** ProjectsDelete */
+        ProjectsDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "projects";
+        };
+        /** ProjectsExpected */
+        ProjectsExpected: {
+            /** Archived */
+            archived?: number;
+            /** Color */
+            color?: number;
+            /** Name */
+            name?: number;
+        };
+        /** ProjectsPatch */
+        ProjectsPatch: {
+            data: components["schemas"]["ProjectsPatchData"];
+            /** @description Revision of each changed group the change was made on. */
+            expected: components["schemas"]["ProjectsExpected"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "projects";
+        };
+        /** ProjectsPatchData */
+        ProjectsPatchData: {
+            /** Archived */
+            archived?: boolean;
+            /** Color */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | null;
+            /** Name */
+            name?: string;
+        };
+        /** ProjectsPut */
+        ProjectsPut: {
+            data: components["schemas"]["ProjectsPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "projects";
+        };
+        /** ProjectsPutData */
+        ProjectsPutData: {
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /** Color */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
+            /** Name */
+            name: string;
+        };
         /** ReadyStatus */
         ReadyStatus: {
             /**
@@ -168,7 +279,7 @@ export interface components {
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"])[];
+            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
@@ -320,6 +431,8 @@ export interface components {
             note?: number;
             /** Priority */
             priority?: number;
+            /** Project */
+            project?: number;
             /** Title */
             title?: number;
         };
@@ -358,6 +471,8 @@ export interface components {
             note?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
+            /** Project Id */
+            project_id?: string | null;
             /** Title */
             title?: string;
         };
@@ -399,6 +514,8 @@ export interface components {
             note?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
+            /** Project Id */
+            project_id?: string | null;
             /** Title */
             title: string;
         };

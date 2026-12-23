@@ -23,12 +23,14 @@ import {
   type TaskChangeOperation,
   type TaskChangeOutcome,
   type TaskDetails,
-  type TaskList,
+  type ListContext,
+  type ProjectListItem,
   type TaskListItem,
   type TaskOccurrence,
 } from '../index.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
-import { legacyTaskSchema, openLegacyClient } from './legacy-client.ts'
+import { listKey } from '../model/task-lists.ts'
+import { legacyTaskSchema, openLegacyClient, schemaBeforeProjects } from './legacy-client.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -249,6 +251,7 @@ function addTask(owner: string, title: string): TaskOccurrence {
     taskId: task,
     title,
     priority: null,
+    project: null,
     completed: false,
     delivery: { state: 'confirmed' },
     scheduledOn: day,
@@ -278,7 +281,7 @@ async function waitFor<T>(found: () => Promise<T | undefined | false>): Promise<
 }
 
 /** The items of `list` for the day of the check once they satisfy `expected`. */
-function listed(tasks: TaskSpace, list: TaskList, expected: (items: TaskListItem[]) => boolean) {
+function listed(tasks: TaskSpace, list: ListContext, expected: (items: TaskListItem[]) => boolean) {
   return new Promise<TaskListItem[]>((resolve, reject) => {
     let last: TaskListItem[] | null = null
     const end = (settle: () => void) => {
@@ -287,7 +290,8 @@ function listed(tasks: TaskSpace, list: TaskList, expected: (items: TaskListItem
       settle()
     }
     const timer = setTimeout(
-      () => end(() => reject(new Error(`Timed out, last ${list}: ` + JSON.stringify(last)))),
+      () =>
+        end(() => reject(new Error(`Timed out, last ${listKey(list)}: ` + JSON.stringify(last)))),
       30_000,
     )
     const stop = tasks.watchList(
@@ -296,6 +300,30 @@ function listed(tasks: TaskSpace, list: TaskList, expected: (items: TaskListItem
       (items) => {
         last = items
         if (expected(items)) end(() => resolve(items))
+      },
+      (error) => end(() => reject(error)),
+    )
+  })
+}
+
+/** The projects of an account, archived ones too, once they satisfy `expected`. */
+function projectsOf(tasks: TaskSpace, expected: (projects: ProjectListItem[]) => boolean) {
+  return new Promise<ProjectListItem[]>((resolve, reject) => {
+    let last: ProjectListItem[] | null = null
+    const end = (settle: () => void) => {
+      clearTimeout(timer)
+      stop()
+      settle()
+    }
+    const timer = setTimeout(
+      () => end(() => reject(new Error('Timed out, last projects: ' + JSON.stringify(last)))),
+      30_000,
+    )
+    const stop = tasks.watchProjects(
+      {},
+      (projects) => {
+        last = projects
+        if (expected(projects)) end(() => resolve(projects))
       },
       (error) => end(() => reject(error)),
     )
@@ -691,6 +719,7 @@ try {
     title: 'Из черновика Mac',
     priority: 'low',
     note: 'Взять **полис**',
+    project: null,
     day,
     plannedTime: 615,
   })
@@ -845,10 +874,117 @@ try {
   await macA.until((list) => list.some(is))
   assert.equal(deletion(), 'Переименована на iPhone false 8')
 
+  // A project and its task from the Mac are on the iPhone with the moment of the creation; B gets
+  // neither, and cannot rename the project or take it for a task.
+  const studio = await macA.createProject({ name: 'Студия', color: 'studio' })
+  const layout = await macA.createTask({ title: 'Собрать макет', day, project: studio.id })
+  const settled = (name: string) => (projects: ProjectListItem[]) =>
+    projects.some((project) => project.name === name && project.delivery.state === 'confirmed')
+  const [onPhone] = await projectsOf(phoneA, settled('Студия'))
+  assert.deepEqual([onPhone?.id, onPhone?.color, onPhone?.archived], [studio.id, 'studio', false])
+  assert.match(onPhone?.createdAt ?? '', powerSyncMoment)
+  await listed(phoneA, { project: studio.id }, (items) =>
+    items.some((task) => task.id === layout.id && task.project?.name === 'Студия'),
+  )
+  await projectsOf(phoneA, ([project]) => project?.open === 1)
+  const macB = device('mac-b', stand, dir)
+  assert.equal((await macB.session.signIn(accountB))?.id, accountB.id)
+  const tasksB = macB.open(accountB.id)
+  await tasksB.until((list) => list.some((task) => task.id === taskB.id))
+  assert.deepEqual(await projectsOf(tasksB, () => true), [])
+  const byB = await macB.applyTaskChanges([
+    {
+      id: randomUUID(),
+      table: 'projects',
+      op: 'patch',
+      row_id: studio.id,
+      data: { name: 'Чужое' },
+      expected: { name: 1 },
+    },
+    {
+      id: randomUUID(),
+      table: 'tasks',
+      op: 'patch',
+      row_id: taskB.taskId,
+      data: { project_id: studio.id },
+      expected: { project: 1 },
+    },
+  ])
+  assert.ok(Array.isArray(byB))
+  assert.deepEqual(
+    byB.map((outcome) => outcome.status),
+    ['rejected', 'rejected'],
+  )
+  await tasksB.close()
+
+  // A client from before projects lists the task as any other, archived or not, renames it without
+  // a change of its project, and its own task has none.
+  const beforeDevice = device('before-projects', stand, dir)
+  assert.equal((await beforeDevice.session.signIn(accountA))?.id, accountA.id)
+  const before = openLegacyClient({
+    database: new PowerSyncDatabase({
+      schema: schemaBeforeProjects,
+      database: {
+        dbFilename: `before-projects-${accountA.id}.sqlite`,
+        dbLocation: dir,
+        implementation: { type: 'node:sqlite' },
+      },
+    }),
+    credentials: async () => {
+      const token = await beforeDevice.syncToken()
+      return token && { endpoint: stand.sync, token: token.token }
+    },
+    applyTaskChanges: beforeDevice.applyTaskChanges,
+    newId: randomUUID,
+    params: { deleted_tasks: '1' },
+  })
+  await waitFor(async () => (await before.list(day)).some((task) => task.id === layout.id))
+  await before.rename(layout.taskId, 'Собрать макет лендинга')
+  const ofBefore = await before.create(accountA.id, 'С прежней версии', day)
+  await waitFor(async () => (await before.unsent()) === 0)
+  await listed(macA, 'inbox', (items) =>
+    items.some((task) => task.taskId === ofBefore && task.project === null),
+  )
+
+  // Renamed on the iPhone and archived on the Mac before either heard of the other: both stay, and
+  // the task leaves the shared lists of both devices.
+  await link.offline()
+  await phoneA.renameProject(studio.id, 'Студия дизайна')
+  await macA.archiveProject(studio.id)
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA]) {
+    const [joined] = await projectsOf(tasks, settled('Студия дизайна'))
+    assert.equal(joined?.archived, true)
+    await tasks.until((list) => !list.some((task) => task.id === layout.id))
+  }
+  await waitFor(async () =>
+    (await before.list(day)).some((task) => task.title === 'Собрать макет лендинга'),
+  )
+  await before.close()
+  await macA.restoreProject(studio.id)
+  await phoneA.until((list) => list.some((task) => task.id === layout.id))
+
+  // Two names conflict: the iPhone keeps its own, Focus the one of the Mac.
+  await link.offline()
+  await phoneA.renameProject(studio.id, 'Мастерская')
+  await macA.renameProject(studio.id, 'Студия света')
+  await delivered(macA)
+  await link.online()
+  const [disputed] = await projectsOf(phoneA, ([project]) => project?.delivery.state === 'conflict')
+  assert.deepEqual(
+    [disputed?.name, disputed?.delivery],
+    ['Мастерская', { state: 'conflict', group: 'name' }],
+  )
+  assert.equal(
+    focusSql(`SELECT name || ' ' || archived FROM projects WHERE id = '${studio.id}'`),
+    'Студия света false',
+  )
+
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, and a deletion against a restoration conflicted.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, and two names conflicted.',
   )
 } finally {
   link?.stop()

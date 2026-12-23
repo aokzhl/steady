@@ -1,6 +1,7 @@
 import Plus from 'lucide-react-native/icons/plus'
 import type { TaskDraft } from '@steady/task-sync'
-import { hasQuickAdd, quickAddContext } from '@steady/task-sync/task-list'
+import { chosenProjectProblem } from '@steady/task-sync/project'
+import { hasQuickAdd, quickAddContext, quickAddProject } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -25,19 +26,24 @@ import { useCreateTask } from '../model/task-list'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
+import { ProjectPicker } from './project-picker'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
-/** The schedule and the priority of the form; the day is first the one of the list. */
+/** The schedule, the priority and the project of the form, first those of the list. */
 function DraftFields({
   draft,
+  projects,
+  projectProblem,
   disabled,
   onLeave,
   onChange,
 }: {
   draft: TaskDraft
+  projects: NonNullable<Space['projects']>
+  projectProblem: string | null
   disabled: boolean
   /** The user is done with the fields of the form. */
   onLeave: () => void
@@ -46,20 +52,30 @@ function DraftFields({
   const { today } = useTasks()
   const [scheduling, setScheduling] = useState(false)
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
-      <ScheduleChip
-        label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
-        disabled={disabled}
-        onPress={() => {
-          onLeave()
-          setScheduling(true)
-        }}
-      />
-      <PriorityPicker
-        priority={draft.priority}
+    <>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
+        <ScheduleChip
+          label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
+          disabled={disabled}
+          onPress={() => {
+            onLeave()
+            setScheduling(true)
+          }}
+        />
+        <PriorityPicker
+          priority={draft.priority}
+          disabled={disabled}
+          onOpen={onLeave}
+          onChange={(priority) => onChange({ priority })}
+        />
+      </View>
+      <ProjectPicker
+        value={draft.project}
+        projects={projects}
+        problem={projectProblem}
         disabled={disabled}
         onOpen={onLeave}
-        onChange={(priority) => onChange({ priority })}
+        onChange={(project) => onChange({ project })}
       />
       {scheduling && (
         <ScheduleSheet
@@ -72,15 +88,15 @@ function DraftFields({
           onClose={() => setScheduling(false)}
         />
       )}
-    </View>
+    </>
   )
 }
 
 /**
  * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
- * day of the list, without a project. «Подробнее» turns the same sheet into the full form with
+ * day and the project of the list. «Подробнее» turns the same sheet into the full form with
  * that title, and «Продолжить черновик» with the draft of the space, which stays as it was left
- * (M9 (#136)). A task the list does not show, as one without a day, opens «Входящие».
+ * (M9 (#136)). A task the list does not show opens the list of its project, «Входящие» without one.
  */
 function NewTaskSheet({
   space,
@@ -115,6 +131,10 @@ function NewTaskSheet({
   /** What to correct in the note the user tried to create a task with. */
   const [wrongNote, setWrongNote] = useState(false)
   const typed = draft?.title ?? title
+  const { projects } = space
+  /** Another device may archive the chosen project; what is typed waits for another one. */
+  const projectProblem =
+    projects && chosenProjectProblem(draft ? draft.project : quickAddProject(list), projects)
   const creating = quick.isPending || form.create.isPending
   const ready = typed.trim() !== '' && !creating
 
@@ -129,7 +149,7 @@ function NewTaskSheet({
     if (!ready) return
     const invalid = titleProblem(typed)
     setProblem(invalid)
-    if (invalid !== null) return
+    if (invalid !== null || projectProblem !== null) return
     if (noteProblem(note) !== null) return setWrongNote(true)
     if (draft) form.create.mutate()
     else quick.mutate(title, { onSuccess: onClose })
@@ -168,7 +188,7 @@ function NewTaskSheet({
   function askToDiscard() {
     SystemDialog.alert(
       'Удалить черновик?',
-      'Название, расписание, приоритет и заметка новой задачи будут удалены.',
+      'Название, расписание, приоритет, проект и заметка новой задачи будут удалены.',
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -233,6 +253,8 @@ function NewTaskSheet({
       {draft && (
         <DraftFields
           draft={draft}
+          projects={projects ?? []}
+          projectProblem={projectProblem}
           disabled={creating}
           onLeave={() => {
             // The editor of the note does not hear `Keyboard.dismiss`.
@@ -271,6 +293,7 @@ function NewTaskSheet({
       )}
       {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
       {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
+      {!draft && projectProblem !== null && <Alert>{projectProblem}</Alert>}
       {!draft && (
         <View
           style={{
@@ -290,7 +313,7 @@ function NewTaskSheet({
               fontSize: typography.label.size,
             }}
           >
-            {quickAddContext(list, today)}
+            {quickAddContext(list, today, space.project)}
           </Text>
           <View style={{ flexDirection: 'row', gap: spacing['space-2'] }}>
             {form.hasDraft !== null && (
@@ -315,8 +338,8 @@ function NewTaskSheet({
 }
 
 /**
- * «＋» in the bottom right corner of a list, which opens «Новая задача». «Выполненные» and a file
- * that cannot be read have none: a task could not be added there.
+ * «＋» in the bottom right corner of a list, which opens «Новая задача». «Выполненные», an
+ * archived project and a file that cannot be read have none: a task could not be added there.
  */
 export function NewTask() {
   const tasks = useRestoredTasks()
@@ -327,7 +350,7 @@ export function NewTask() {
   if (!tasks?.space) return null
   const { list, space } = tasks
   // A sheet already open keeps what the user typed.
-  if (!sheet && (!hasQuickAdd(list) || space.unreadable)) return null
+  if (!sheet && (!hasQuickAdd(list, space.project) || space.unreadable)) return null
   return (
     <>
       <Pressable

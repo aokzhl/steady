@@ -5,11 +5,11 @@ import Play from 'lucide-react-native/icons/play'
 import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import type { HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
-import { measureAnchor, Menu, MenuItem, MenuSeparator, type Rect } from '@/shared/ui/menu'
+import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from '@/shared/ui/menu'
 
 /** ▶ as the mockup draws it: filled with its colour. */
 function FilledPlay(props: LucideProps) {
@@ -25,18 +25,12 @@ const later = 'Появится позже'
  */
 export function ToolMenu({ title, variant }: { title: string; variant: 'row' | 'details' }) {
   const trigger = useRef<HostInstance>(null)
-  const [open, setOpen] = useState(false)
-  const [anchor, setAnchor] = useState<Rect | null>(null)
+  const menu = useMenuAnchor(trigger)
   const label = timeToolsLabel(title)
-  function show() {
-    setAnchor(null)
-    setOpen(true)
-    measureAnchor(trigger, setAnchor)
-  }
   return (
     <>
       {variant === 'row' ? (
-        <IconButton ref={trigger} label={label} icon={FilledPlay} subtle onPress={show} />
+        <IconButton ref={trigger} label={label} icon={FilledPlay} subtle onPress={menu.show} />
       ) : (
         <Action
           ref={trigger}
@@ -47,11 +41,11 @@ export function ToolMenu({ title, variant }: { title: string; variant: 'row' | '
           variant="secondary"
           icon={FilledPlay}
           trailingIcon={ChevronDown}
-          onPress={show}
+          onPress={menu.show}
         />
       )}
-      {open && (
-        <Menu anchor={anchor} label="Инструменты времени" onClose={() => setOpen(false)}>
+      {menu.open && (
+        <Menu anchor={menu.anchor} label="Инструменты времени" onClose={menu.close}>
           <MenuItem label="Помодоро" caption={later} icon={Timer} />
           <MenuItem label="Настроить помодоро…" caption={later} icon={Settings2} />
           <MenuSeparator />

@@ -86,6 +86,7 @@ test('Today and «Все задачи» show their groups with their open tasks,
     taskId: title,
     title,
     priority: null,
+    project: null,
     completed,
     delivery: { state: 'local' },
     scheduledOn: overdue ? '2026-12-20' : '2026-12-21',
@@ -110,7 +111,7 @@ test('Today and «Все задачи» show their groups with their open tasks,
     listSections('next7', items.slice(1)).map(({ title, items }) => [title, items.length]),
   ).toEqual([[null, 2]])
   expect(listSections('tomorrow', [])).toEqual([])
-  // «Все задачи» groups by project: until projects it is the one group «Входящие».
+  // «Все задачи» groups by project: without projects it is the one group «Входящие».
   const undated = { ...item('D', false), scheduledOn: null }
   expect(
     listSections('all', [item('B', false), undated]).map(({ key, title, open, items }) => [

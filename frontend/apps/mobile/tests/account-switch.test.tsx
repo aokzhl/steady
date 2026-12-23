@@ -61,9 +61,12 @@ beforeEach(async () => {
   signIns = []
 })
 
-async function openMenu(unsentChanges: (owner: string) => Promise<number>) {
+async function openMenu(
+  unsentChanges: (owner: string) => Promise<number>,
+  saveInput = async (): Promise<string | null> => null,
+) {
   const close = jest.fn()
-  await render(<AccountMenu close={close} unsentChanges={unsentChanges} />)
+  await render(<AccountMenu close={close} saveInput={saveInput} unsentChanges={unsentChanges} />)
   expect(await screen.findByText(lapsedNote)).toBeVisible()
   return close
 }

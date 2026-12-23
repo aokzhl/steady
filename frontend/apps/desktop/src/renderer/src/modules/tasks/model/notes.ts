@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
 import { setTaskNote } from '@/shared/api'
-import { holdUnsavedInput } from './unsaved-input'
+import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 
 /**
  * The notes the user works with, by the id of their task. A note stays here until it is saved, also
@@ -15,7 +15,7 @@ export function createNotes(
   type Kept = { keeper: NoteKeeper; shown: number; release: (() => void) | null; stop: () => void }
   const notes = new Map<string, Kept>()
 
-  function drop(task: string) {
+  function forget(task: string) {
     const kept = notes.get(task)
     if (!kept) return
     notes.delete(task)
@@ -55,17 +55,20 @@ export function createNotes(
         kept.shown -= 1
         void kept.keeper.save().then((saved) => {
           // Opened again, or typed in meanwhile, it stays.
-          if (saved && kept.shown === 0 && notes.get(task) === kept) drop(task)
+          if (saved && kept.shown === 0 && notes.get(task) === kept) forget(task)
         })
       }
     },
-    /** Saves what is typed in the note of the task, as before a command on the whole task. */
-    save: async (task: string) => (await notes.get(task)?.keeper.save()) ?? true,
-    /** Gives up the note of a task that is gone. */
-    drop,
+    /** Saves what is typed in the notes of the tasks, as before a command on a whole task. */
+    async save(tasks: readonly string[]) {
+      const saved = await Promise.all(tasks.map((task) => notes.get(task)?.keeper.save() ?? true))
+      return saved.every(Boolean)
+    },
+    /** Gives up the notes of the tasks, which are gone. */
+    drop: (tasks: readonly string[]) => tasks.forEach(forget),
     /** Gives up all of them with their space. */
     end() {
-      for (const task of notes.keys()) drop(task)
+      for (const task of notes.keys()) forget(task)
     },
   }
 }

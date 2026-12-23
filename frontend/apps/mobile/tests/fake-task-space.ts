@@ -1,12 +1,15 @@
 import type {
   FirstLoad,
+  ListContext,
+  ProjectDelivery,
   TaskDraft,
-  TaskList,
   TaskOccurrence,
+  TaskProject,
   TaskSchedule,
   TaskSpace,
 } from '@steady/task-sync'
-import { isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
+import { isArchived, isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
+import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
 
@@ -23,12 +26,18 @@ type FakeDatabase = { options: { database: { dbLocation: string } } }
 export const device = {
   /** The tasks of each file, by its location, in the order they were created. */
   files: new Map<string, StoredTask[]>(),
+  /** The projects of each file, in the order they were created. */
+  projects: new Map<string, TaskProject[]>(),
+  /** How far the changes of projects got; null as far as the tasks of their space. */
+  projectDelivery: null as ProjectDelivery | null,
+  /** The names of projects written, each with the revision it was based on. */
+  projectRenames: [] as { name: string; basedOn: number | undefined }[],
   /** The spaces opened on the files. */
   spaces: [] as { file: string; closed: boolean; publish: () => void }[],
   /** How far the first synchronization of an account got on this device. */
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
-  places: new Map<string, TaskList>(),
+  places: new Map<string, ListContext>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -55,6 +64,9 @@ export const device = {
   writing: Promise.resolve(),
   reset() {
     device.files = new Map()
+    device.projects = new Map()
+    device.projectDelivery = null
+    device.projectRenames = []
     device.spaces = []
     device.firstLoad = 'loaded'
     device.places = new Map()
@@ -76,7 +88,14 @@ export const device = {
 export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
   const file = (database as FakeDatabase).options.database.dbLocation
   const watches = new Set<() => void>()
-  const tasks = () => device.files.get(file) ?? []
+  const projects = () => device.projects.get(file) ?? []
+  const projectOf = (id: string | null | undefined) =>
+    projects().find((project) => project.id === id) ?? null
+  /** The tasks with their projects as those are now. */
+  const tasks = () =>
+    (device.files.get(file) ?? []).map((task) =>
+      task.project ? { ...task, project: projectOf(task.project.id) } : task,
+    )
   const stored = () =>
     tasks().map((task, index) => ({ ...task, createdAt: String(index).padStart(6, '0') }))
   const space = {
@@ -110,22 +129,40 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     device.files.set(file, change(tasks()))
     space.publish()
   }
-  /** As in the package, a deleted task takes only its restoration. */
+  /** As in the package, a deleted task and one of an archived project take only a restoration. */
   const changed = (task: StoredTask, patch: Partial<StoredTask>) => {
     if (isDeleted(task) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
+    if (isArchived(task) && patch.deletedAt !== null) throw new Error('Проект в архиве.')
     return { ...task, ...patch }
   }
   const update = (id: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
+  /** The project a task goes to; an archived one takes none. */
+  function takingTasks(project: string | null) {
+    const delivery = created as ProjectDelivery
+    const known = projects().map((each) => ({ ...each, delivery }))
+    const problem = chosenProjectProblem(project, known)
+    if (problem) throw new Error(problem)
+    return projectOf(project)
+  }
+  async function updateProject(id: string, patch: Partial<TaskProject>) {
+    await write((all) => all)
+    device.projects.set(
+      file,
+      projects().map((project) => (project.id === id ? { ...project, ...patch } : project)),
+    )
+    space.publish()
+  }
   const newTask = (
     title: string,
     day: string | null,
-    { priority = null, note = null, plannedTime = null }: Partial<TaskDraft> = {},
+    { priority = null, note = null, project = null, plannedTime = null }: Partial<TaskDraft> = {},
   ): StoredTask => ({
     id: `${file}#${tasks().length + 1}`,
     taskId: `${file}#task-${tasks().length + 1}`,
     title: title.trim(),
     priority,
+    project: takingTasks(project),
     completed: false,
     delivery: created,
     scheduledOn: day,
@@ -136,8 +173,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   return {
-    async createTask({ title, day }) {
-      const task = newTask(title, day)
+    async createTask({ title, day, project = null }) {
+      const task = newTask(title, day, { project })
       await write((all) => [...all, task])
       return task
     },
@@ -160,6 +197,43 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
+    setTaskProject: async (taskId, project) =>
+      updateTask(taskId, { project: takingTasks(project) }),
+    async createProject({ name, color = null }) {
+      await write((all) => all)
+      const project = {
+        id: `${file}#project-${projects().length + 1}`,
+        name: normalProjectName(name),
+        color,
+        archived: false,
+        createdAt: String(projects().length).padStart(6, '0'),
+      }
+      device.projects.set(file, [...projects(), project])
+      space.publish()
+      return project
+    },
+    async renameProject(id, name, basedOn) {
+      await updateProject(id, { name: normalProjectName(name) })
+      device.projectRenames.push({ name, basedOn })
+    },
+    setProjectColor: (id, color) => updateProject(id, { color }),
+    archiveProject: (id) => updateProject(id, { archived: true }),
+    restoreProject: (id) => updateProject(id, { archived: false }),
+    watchProjects: ({ archived }, listener, onError) =>
+      watch(
+        () =>
+          listener(
+            projects()
+              .filter((project) => archived === undefined || project.archived === archived)
+              .map((project) => ({
+                ...project,
+                open: listItems({ project: project.id }, '', stored()).length,
+                delivery: device.projectDelivery ?? (created as ProjectDelivery),
+                revisions: { name: 1 },
+              })),
+          ),
+        onError,
+      ),
     deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
@@ -171,6 +245,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           task && delivery
             ? {
                 priority: null,
+                project: null,
                 scheduledOn: null,
                 plannedTime: null,
                 completedAt: null,
@@ -181,6 +256,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   title: delivery,
                   priority: delivery,
                   note: delivery,
+                  project: delivery,
                   schedule: delivery,
                   deleted: delivery,
                   completed: delivery,
@@ -196,7 +272,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       }, onError),
     watchDay: (day, listener, onError) =>
       watch(
-        () => listener(tasks().filter((task) => task.scheduledOn === day && !isDeleted(task))),
+        () =>
+          listener(
+            tasks().filter(
+              (task) => task.scheduledOn === day && !isDeleted(task) && !isArchived(task),
+            ),
+          ),
         onError,
       ),
     watchList: (list, today, listener, onError) =>
@@ -214,7 +295,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     async saveViewState({ list }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
-      if (list) device.places.set(file, list)
+      if (list !== undefined) device.places.set(file, list)
     },
     async readDraft() {
       assertOpened()

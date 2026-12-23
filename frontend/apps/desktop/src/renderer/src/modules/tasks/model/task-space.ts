@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { listKey } from '@steady/task-sync/task-list'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
@@ -8,6 +9,7 @@ import {
   setTaskCompleted,
   setTaskSchedule,
   setTaskPriority,
+  setTaskProject,
   watchTask,
   watchTasksEmpty,
   watchTaskCounts,
@@ -15,10 +17,11 @@ import {
   watchFirstLoad,
   type FirstLoad,
   type TaskDetails,
-  type TaskList,
+  type ListContext,
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type TaskProject,
   type TaskSchedule,
 } from '@/shared/api'
 
@@ -102,9 +105,9 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
  * new ones arrive, and nothing is without a list. Commands keep what the user typed when they fail, so
  * the user can repeat them.
  */
-export function useTaskSpace(scope: string, list: TaskList | null, today: string) {
+export function useTaskSpace(scope: string, list: ListContext | null, today: string) {
   const [listed, setListed] = useState<{
-    list: TaskList
+    list: ListContext
     day: string
     items: TaskListItem[]
   } | null>(null)
@@ -130,10 +133,14 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   const priorities = useListedChange((task, priority: TaskPriority | null) =>
     setTaskPriority(scope, task, priority),
   )
+  const placements = useListedChange((task, project: TaskProject | null) =>
+    setTaskProject(scope, task, project?.id ?? null),
+  )
   const { listed: markListed } = marks
   const { listed: scheduleListed } = schedules
   const { listed: titleListed } = titles
   const { listed: priorityListed } = priorities
+  const { listed: placementListed } = placements
   useEffect(() => {
     if (list === null) return
     return watchTaskList(scope, list, today, (next) => {
@@ -144,15 +151,27 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       scheduleListed()
       titleListed()
       priorityListed()
+      placementListed()
     })
-  }, [scope, list, today, opening, markListed, scheduleListed, titleListed, priorityListed])
+  }, [
+    scope,
+    list,
+    today,
+    opening,
+    markListed,
+    scheduleListed,
+    titleListed,
+    priorityListed,
+    placementListed,
+  ])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
   useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
-    mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
+    mutationFn: (input: { title: string; day: string | null; project: string | null }) =>
+      createTask(scope, input),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -175,7 +194,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       marks.mutation.mutate({ id, value: completed }),
   }
   // The items of another list are not shown while the new ones are read.
-  const items = listed?.list === list ? listed.items : null
+  const items = listed && list && listKey(listed.list) === listKey(list) ? listed.items : null
   const shown = useMemo(
     () =>
       items &&
@@ -184,15 +203,24 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
         const planned = schedules.requested.get(item.id)?.value.schedule
         const title = titles.requested.get(item.taskId)
         const priority = priorities.requested.get(item.taskId)
+        const placement = placements.requested.get(item.taskId)
         return {
           ...item,
           ...(mark ? { completed: mark.value } : {}),
           ...(planned ? { scheduledOn: planned.day, plannedTime: planned.plannedTime } : {}),
           ...(title ? { title: title.value.title } : {}),
           ...(priority ? { priority: priority.value } : {}),
+          ...(placement ? { project: placement.value } : {}),
         }
       }),
-    [items, marks.requested, schedules.requested, titles.requested, priorities.requested],
+    [
+      items,
+      marks.requested,
+      schedules.requested,
+      titles.requested,
+      priorities.requested,
+      placements.requested,
+    ],
   )
   return {
     items: shown,
@@ -213,5 +241,7 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
       titles.change(task, { title: normalTitle(title), basedOn }),
     savePriority: priorities.change,
     priorityFailed: priorities.failed,
+    saveProject: placements.change,
+    projectFailed: placements.failed,
   }
 }

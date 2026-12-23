@@ -96,38 +96,78 @@ export function Screen({
   )
 }
 
-/** The heading of a screen: a caption such as the date above the large title. */
-export function ScreenHeading({ caption, title }: { caption?: string; title: string }) {
+/**
+ * The heading of a screen: a caption such as the date above the large title. `mark` stands before
+ * the caption, `field` in place of the title while it is edited, `action` at the end, and the
+ * children under it all.
+ */
+export function ScreenHeading({
+  caption,
+  mark,
+  title,
+  field,
+  action,
+  children,
+}: PropsWithChildren<{
+  caption?: string
+  mark?: ReactNode
+  title: string
+  field?: ReactNode
+  action?: ReactNode
+}>) {
   const colors = useColors()
-  return (
-    <View style={{ paddingHorizontal: spacing['space-1'], paddingBottom: spacing['space-1'] }}>
+  const text = (
+    <>
       {caption ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {mark}
+          <Text
+            style={{
+              flexShrink: 1,
+              color: colors['muted-foreground'],
+              fontSize: typography.label.size - 1,
+              lineHeight: typography.label.lineHeight - 1,
+              fontWeight: '500',
+            }}
+          >
+            {caption}
+          </Text>
+        </View>
+      ) : null}
+      {field ? (
+        <View style={{ marginTop: spacing['space-1'] }}>{field}</View>
+      ) : (
         <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.5}
           style={{
-            color: colors['muted-foreground'],
-            fontSize: typography.label.size - 1,
-            lineHeight: typography.label.lineHeight - 1,
-            fontWeight: '500',
+            marginTop: spacing['space-1'],
+            color: colors.foreground,
+            fontSize: screenTitle.size,
+            lineHeight: screenTitle.lineHeight,
+            // The mockups draw Android's title a little lighter and less tight than iPhone's.
+            fontWeight: Platform.OS === 'ios' ? '700' : '600',
+            letterSpacing: screenTitle.size * (Platform.OS === 'ios' ? -0.055 : -0.04),
           }}
         >
-          {caption}
+          {title}
         </Text>
-      ) : null}
-      <Text
-        accessibilityRole="header"
-        maxFontSizeMultiplier={1.5}
-        style={{
-          marginTop: spacing['space-1'],
-          color: colors.foreground,
-          fontSize: screenTitle.size,
-          lineHeight: screenTitle.lineHeight,
-          // The mockups draw Android's title a little lighter and less tight than iPhone's.
-          fontWeight: Platform.OS === 'ios' ? '700' : '600',
-          letterSpacing: screenTitle.size * (Platform.OS === 'ios' ? -0.055 : -0.04),
-        }}
-      >
-        {title}
-      </Text>
+      )}
+    </>
+  )
+  return (
+    <View
+      style={{
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing['space-1'],
+        paddingBottom: spacing['space-1'],
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: spacing['space-3'] }}>
+        <View style={{ flex: 1 }}>{text}</View>
+        {action}
+      </View>
+      {children}
     </View>
   )
 }

@@ -28,6 +28,20 @@ export type SyncedTableSpec = {
 }
 
 export const taskTables = {
+  projects: {
+    columns: {
+      name: 'text',
+      // The name of a `ProjectColor`; null is «Без цвета».
+      color: 'text',
+      archived: 'boolean',
+      created_at: 'text',
+    },
+    groups: {
+      name: { revision: 'name_revision', columns: ['name'] },
+      color: { revision: 'color_revision', columns: ['color'] },
+      archived: { revision: 'archived_revision', columns: ['archived'] },
+    },
+  },
   tasks: {
     columns: {
       title: 'text',
@@ -35,6 +49,8 @@ export const taskTables = {
       priority: 'text',
       // The Markdown subset of `task-note.ts`; null is no note.
       note: 'text',
+      // A row of `projects`; null is «Без проекта».
+      project_id: 'text',
       created_at: 'text',
       // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
       deleted_at: 'text',
@@ -43,6 +59,7 @@ export const taskTables = {
       title: { revision: 'title_revision', columns: ['title'] },
       priority: { revision: 'priority_revision', columns: ['priority'] },
       note: { revision: 'note_revision', columns: ['note'] },
+      project: { revision: 'project_revision', columns: ['project_id'] },
       deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
   },

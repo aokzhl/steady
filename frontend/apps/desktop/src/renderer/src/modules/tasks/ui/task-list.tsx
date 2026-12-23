@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,12 +12,16 @@ import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Plus } from 'lucide-react'
 import {
   hasQuickAdd,
+  isArchived,
   listSections,
   quickAddContext,
   quickAddDay,
+  quickAddProject,
+  rowProject,
 } from '@steady/task-sync/task-list'
+import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
-import type { TaskList, TaskListItem } from '@/shared/api'
+import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { isCreateShortcut } from '../model/create-shortcut'
 import { AppNotice, NoticeStatus } from './app-notice'
@@ -61,7 +66,7 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
     addNext.current = false
     // The failure shows below the line and keeps the title for a repeat.
     const task = await create
-      .mutateAsync({ title, day: quickAddDay(list, today) })
+      .mutateAsync({ title, day: quickAddDay(list, today), project: quickAddProject(list) })
       .catch(() => null)
     adding.current = null
     if (!task) return
@@ -100,7 +105,7 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
             validate: (value) => value.trim() !== '' && (titleProblem(value) ?? true),
           })}
         />
-        <span className="quick-context">{quickAddContext(list, today)}</span>
+        <span className="quick-context">{quickAddContext(list, today, space.project)}</span>
       </div>
       {problem && (
         <p id={id} role="alert" className="mt-2 text-sm text-destructive">
@@ -119,10 +124,13 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
 /** A titled group of the list: «Просроченные» or a project, with its open tasks counted. */
 function TaskGroup({
   title,
+  project,
   open,
   children,
 }: {
   title: string
+  /** The project of the group, null for «Входящие»; without it the group has no dot. */
+  project: TaskProject | null | undefined
   open: number
   children: ReactNode
 }) {
@@ -130,6 +138,7 @@ function TaskGroup({
   return (
     <section aria-labelledby={id} className="task-group">
       <div className="group-heading">
+        {project !== undefined && <ProjectDot project={project} />}
         <h2 id={id}>{title}</h2>
         <small>
           <span className="sr-only">открытых: </span>
@@ -225,6 +234,10 @@ function OpenList({ space }: { space: Space }) {
   useLayoutEffect(() => {
     if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
+  const { project, projects } = space
+  /** «Восстановить» of the project takes the focus once its menu has archived it. */
+  const [archivedHere, setArchivedHere] = useState(false)
+  const bannerFocused = useCallback(() => setArchivedHere(false), [])
   const notice = <AppNotice notice={space.notice} focusList={focusList} />
   function closeForm() {
     formClosed.current = true
@@ -244,6 +257,8 @@ function OpenList({ space }: { space: Space }) {
       data-task-id={item.id}
       title={item.title}
       priority={item.priority}
+      project={rowProject(list, item)}
+      readOnly={isArchived(item)}
       completed={item.completed}
       onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
       day={item.scheduledOn}
@@ -278,11 +293,28 @@ function OpenList({ space }: { space: Space }) {
     <>
       <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
-        <ListHeading addTask={{ ref: addButton, open: openForm }} />
+        <ListHeading
+          addTask={{ ref: addButton, open: openForm }}
+          onArchived={() => setArchivedHere(true)}
+        />
         <div className="desk-content">
-          {hasQuickAdd(list) && <QuickAdd space={space} draft={draft} />}
+          {project?.archived && (
+            <ArchiveBanner
+              project={project}
+              projects={projects}
+              takesFocus={archivedHere}
+              onFocused={bannerFocused}
+              onRestored={focusList}
+            />
+          )}
+          {hasQuickAdd(list, project) && <QuickAdd space={space} draft={draft} />}
           {!details.inDetails && notice}
           {failed && <ReadError space={space} draft={draft} />}
+          {projects.failure !== null && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {projects.failure}
+            </p>
+          )}
           {complete.isError && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
@@ -297,17 +329,31 @@ function OpenList({ space }: { space: Space }) {
             <section
               ref={region}
               tabIndex={-1}
-              aria-label={regionNames[list]}
+              aria-label={
+                typeof list === 'string'
+                  ? regionNames[list]
+                  : `Задачи проекта ${project?.name ?? ''}`.trimEnd()
+              }
               className="task-list"
             >
               {!failed && noItems && empty !== null && firstLoad !== null && (
-                <EmptyList list={list} storageEmpty={empty} firstLoad={firstLoad} />
+                <EmptyList
+                  list={list}
+                  project={project}
+                  storageEmpty={empty}
+                  firstLoad={firstLoad}
+                />
               )}
               {listSections(list, items).map((section) =>
                 section.title === null ? (
                   section.items.map(row)
                 ) : (
-                  <TaskGroup key={section.key} title={section.title} open={section.open}>
+                  <TaskGroup
+                    key={section.key}
+                    title={section.title}
+                    project={section.key === 'overdue' ? undefined : section.project}
+                    open={section.open}
+                  >
                     {section.items.map(row)}
                   </TaskGroup>
                 ),
@@ -320,6 +366,7 @@ function OpenList({ space }: { space: Space }) {
       {newTask.shown ? (
         <NewTaskForm
           newTask={newTask}
+          projects={projects}
           today={day}
           open={formVisit === visit}
           onClose={closeForm}
@@ -329,44 +376,39 @@ function OpenList({ space }: { space: Space }) {
             details.open(task.id)
           }}
         />
-      ) : selected ? (
+      ) : selected && space.fields ? (
         <TaskDetails
           key={selected.id}
           task={selected}
           today={day}
-          deliveries={space.deliveries}
-          titleRevision={space.titleRevision}
+          fields={space.fields}
+          projects={projects.offered}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          saveTitle={(title, basedOn) => space.saveTitle(selected.taskId, title, basedOn)}
-          onTitleEdit={space.setTitleEdit}
-          notes={space.notes}
-          hold={space.hold}
-          storedNote={space.storedNote}
-          savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
-          priorityFailed={space.priorityFailed === selected.taskId}
-          scheduleRevision={space.scheduleRevision}
-          saveSchedule={(schedule, basedOn) => space.saveSchedule(selected.id, schedule, basedOn)}
-          scheduleFailed={space.scheduleFailed === selected.id}
-          remove={() =>
-            space.afterTitle(async () => {
-              if (!(await space.remove.run(selected))) return
+          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          remove={{
+            run: () =>
+              space.afterTitle(async () => {
+                if (!(await space.remove.run(selected))) return
+                details.close()
+                focusList()
+              }),
+            failed: space.remove.failed === selected.id,
+          }}
+          discard={{
+            async run() {
+              if (!(await space.discard.run(selected))) return false
               details.close()
               focusList()
-            })
-          }
-          removeFailed={space.remove.failed === selected.id}
-          discard={async () => {
-            if (!(await space.discard.run(selected))) return false
-            details.close()
-            focusList()
-            return true
+              return true
+            },
+            failed: space.discard.failed === selected.id,
           }}
-          discardFailed={space.discard.failed === selected.id}
-          restore={() => void space.restore.run(selected)}
-          restoreFailed={space.restore.failed === selected.id}
-          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          restore={{
+            run: () => void space.restore.run(selected),
+            failed: space.restore.failed === selected.id,
+          }}
           onEnter={() => {
             details.enter()
             // The user's choice also while the stored place is not known, when the first task is

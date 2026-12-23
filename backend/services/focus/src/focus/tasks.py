@@ -185,6 +185,18 @@ class AccountChanges:
             if not table.known_to(name, sent):
                 row[name] = table.column(name).server(row, self.now)  # ty: ignore[not-callable]
 
+    def refers_to_own(self, table: SyncedTable, values: Mapping[str, Any]) -> bool:
+        """Whether every row `values` refer to is of the account. A missing row and a row of
+        another account give the same refusal."""
+        return all(
+            self.run(
+                f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner",
+                id=values[name],
+            ).first()
+            for name, referenced in table.references.items()
+            if values.get(name) is not None
+        )
+
     def put(self, target: "Target", data: BaseModel) -> Applied | Rejected | Conflict:
         table, sent = target.table, data.model_fields_set
         row = {
@@ -195,16 +207,8 @@ class AccountChanges:
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
         if not all(group.valid(row) for group in table.groups):
             return target.rejected("invalid")
-        # A missing row and a row of another account give the same refusal.
-        for name, referenced in table.references.items():
-            if (
-                row[name] is not None
-                and not self.run(
-                    f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner",
-                    id=row[name],
-                ).first()
-            ):
-                return target.rejected("refused")
+        if not self.refers_to_own(table, row):
+            return target.rejected("refused")
         try:
             with self.connection.begin_nested():
                 created = self.run(
@@ -266,7 +270,7 @@ class AccountChanges:
         if not groups or any(expected.get(group.name) is None for group in groups):
             return target.rejected("invalid")
         current = self.select(target)
-        if current is None:
+        if current is None or not self.refers_to_own(table, changed):
             return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
         if any(revision != expected[name] for name, revision in revisions.items()):

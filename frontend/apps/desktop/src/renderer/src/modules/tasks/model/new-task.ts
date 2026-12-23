@@ -9,9 +9,9 @@ import {
   readDraft,
   saveDraft,
   type TaskDraft,
-  type TaskList,
+  type ListContext,
 } from '@/shared/api'
-import { useUnsavedInput } from './unsaved-input'
+import { useUnsavedInput } from '@/shared/lib/unsaved-input'
 
 /**
  * The draft as the file of the space of `scope` had it when the form first opened. From then on
@@ -34,7 +34,7 @@ export function draftQuery(scope: string) {
  * every change is saved, and closing the form keeps it. A new form has the day of `list`, and an
  * empty one keeps no draft (spec #3, decision 1).
  */
-export function useNewTask(scope: string, list: TaskList, today: string) {
+export function useNewTask(scope: string, list: ListContext, today: string) {
   const queryClient = useQueryClient()
   // Read by the first opening of the form, through the keeper.
   const stored = useQuery({ ...draftQuery(scope), enabled: false })

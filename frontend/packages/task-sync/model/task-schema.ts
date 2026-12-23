@@ -1,5 +1,6 @@
 import { column, Schema, Table } from '@powersync/common'
 
+import type { TaskProject } from './project.ts'
 import type { TaskPriority } from './task-priority.ts'
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
 
@@ -35,6 +36,8 @@ const viewStateTable = new Table(
   {
     module: column.text,
     list: column.text,
+    // The project whose list is open instead of `list`.
+    project: column.text,
     occurrence: column.text,
     sidebar_hidden: column.integer,
   },
@@ -47,6 +50,7 @@ const taskDraftTable = new Table(
     title: column.text,
     priority: column.text,
     note: column.text,
+    project_id: column.text,
     scheduled_on: column.text,
     planned_time: column.integer,
   },
@@ -108,7 +112,7 @@ export const guestTaskSchema = new Schema({
 export type RefusalReason = 'refused' | 'invalid'
 
 /** A group of fields that changes apart from the completion; see `task-tables.ts`. */
-export type EditedField = 'title' | 'priority' | 'note' | 'schedule' | 'deleted'
+export type EditedField = 'title' | 'priority' | 'note' | 'project' | 'schedule' | 'deleted'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
@@ -130,8 +134,8 @@ export type TaskDelivery =
   /** Focus holds another completion made on another device; the task keeps the local value. */
   | { state: 'conflict'; confirmed: boolean }
   /**
-   * Focus holds another title, priority, note, day or time made on another device; the task keeps the
-   * local one, and later changes of the field on this device change it. The others are still sent.
+   * Focus holds another title, priority, note, project, day or time made on another device; the task
+   * keeps the local one, and later changes of the field on this device change it. The others are still sent.
    */
   | { state: 'conflict'; group: Exclude<EditedField, 'deleted'> }
   /**
@@ -147,6 +151,8 @@ export type TaskOccurrence = {
   title: string
   /** The priority of the task; null is «Без приоритета». */
   priority?: TaskPriority | null
+  /** The project of the task; null is «Без проекта». */
+  project?: TaskProject | null
   /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
   delivery: TaskDelivery

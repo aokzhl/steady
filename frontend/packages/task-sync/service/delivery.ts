@@ -1,8 +1,10 @@
 import { awaitsChoice } from '../model/delivery-note.ts'
+import type { ProjectDelivery } from '../model/project.ts'
+import { readProjectColor } from '../model/project-values.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
-import { tableSpec, type StoredValue } from '../model/task-tables.ts'
-import type { ItemFields } from './task-space.ts'
+import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
+import type { ItemFields, ListedProject, Projects } from './task-space.ts'
 import { heldByFocus, stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
 
 const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_table = 'tasks'
@@ -17,9 +19,9 @@ const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_tab
  */
 export const listQuery = (where: string, order: string, fields?: ItemFields) => `WITH items AS (
     SELECT o.id, o.task_id, t.title, t.priority,
-      ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.created_at, t.deleted_at, o.scheduled_on,
+      ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
-      t.title_revision, t.priority_revision, t.deleted_revision
+      t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
     SELECT u.row_id, json_extract(u.local_values, '$.task_id'),
@@ -27,10 +29,11 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) => 
       IIF(t.id IS NULL, json_extract(k.local_values, '$.priority'), t.priority),
       ${fields?.note ? "IIF(t.id IS NULL, json_extract(k.local_values, '$.note'), t.note)" : keptNote},
       t.note_revision,
+      IIF(t.id IS NULL, json_extract(k.local_values, '$.project_id'), t.project_id),
       COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')), t.deleted_at,
       json_extract(u.local_values, '$.scheduled_on'), json_extract(u.local_values, '$.planned_time'),
       json_extract(u.local_values, '$.completed'), json_extract(u.local_values, '$.completed_at'),
-      NULL, NULL, t.title_revision, t.priority_revision, t.deleted_revision
+      NULL, NULL, t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM unaccepted_changes u
     LEFT JOIN tasks t ON t.id = json_extract(u.local_values, '$.task_id')
     LEFT JOIN unaccepted_changes k ON k.row_table = 'tasks' AND k.field_group IS NULL
@@ -77,6 +80,7 @@ export type DayRow = {
   /** Always in the details; see `listQuery`. */
   note: string | null
   note_revision: number | null
+  project_id: string | null
   created_at: string | null
   deleted_at: string | null
   scheduled_on: string | null
@@ -87,6 +91,7 @@ export type DayRow = {
   completed_revision: number | null
   title_revision: number | null
   priority_revision: number | null
+  project_revision: number | null
   deleted_revision: number | null
   queued: number
   changes: string
@@ -100,6 +105,7 @@ const fields = [
   ['tasks', 'title'],
   ['tasks', 'priority'],
   ['tasks', 'note'],
+  ['tasks', 'project'],
   ['tasks', 'deleted'],
   ['task_occurrences', 'schedule'],
   ['task_occurrences', 'completed'],
@@ -124,17 +130,41 @@ function precedence(delivery: TaskDelivery) {
   return locks ? 1 : 3
 }
 
-/** One listed occurrence; `signInRequired` reports that the last upload found no session. */
-export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
+/** A change of a group in `changes` of a row: one that waits, or one Focus applied. */
+type SentChange = { row: string; group: string; status: string; revision: number | null }
+
+/** Whether a change of `group` waits for Focus or for the checkpoint with it; `stored` is its row. */
+function waits(
+  changes: SentChange[],
+  { table, id, group }: { table: SyncedTableName; id: string; group: string },
+  stored: Values,
+) {
+  const revision = Number(stored[tableSpec(table).groups[group]!.revision] ?? 0)
+  // An applied change is newer than the synced row until the checkpoint that includes it.
+  return changes.some(
+    (change) =>
+      change.row === id &&
+      change.group === group &&
+      (change.status === 'pending' || Number(change.revision) > revision),
+  )
+}
+
+/**
+ * One listed occurrence; `signInRequired` reports that the last upload found no session. Its
+ * project comes from `projects`.
+ */
+export function toDetails(row: DayRow, projects: Projects, signInRequired: boolean): TaskDetails {
   const rows: Record<string, Values> = {
     tasks: {
       title: row.title,
       priority: row.priority,
       note: row.note,
+      project_id: row.project_id,
       deleted_at: row.deleted_at,
       title_revision: row.title_revision,
       priority_revision: row.priority_revision,
       note_revision: row.note_revision,
+      project_revision: row.project_revision,
       deleted_revision: row.deleted_revision,
     },
     task_occurrences: {
@@ -169,24 +199,12 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
   const waiting: TaskDelivery = {
     state: signInRequired ? 'signInRequired' : 'pending',
   }
-  const changes = JSON.parse(row.changes) as {
-    row: string
-    group: string
-    status: string
-    revision: number | null
-  }[]
+  const changes = JSON.parse(row.changes) as SentChange[]
   const deliveryOf = (table: 'tasks' | 'task_occurrences', field: Field): TaskDelivery => {
     const kept = unaccepted.get(field)
     if (kept) return kept
     const id = table === 'tasks' ? row.task_id : row.id
-    const revision = Number(rows[table]![tableSpec(table).groups[field]!.revision] ?? 0)
-    // An applied change is newer than the synced row until the checkpoint that includes it.
-    const changed = changes.some(
-      (change) =>
-        change.row === id &&
-        change.group === field &&
-        (change.status === 'pending' || Number(change.revision) > revision),
-    )
+    const changed = waits(changes, { table, id, group: field }, rows[table]!)
     return !synced || changed ? waiting : { state: 'confirmed' }
   }
   const deliveries = Object.fromEntries(
@@ -203,6 +221,7 @@ export function toDetails(row: DayRow, signInRequired: boolean): TaskDetails {
     taskId: row.task_id,
     title: String(task.title ?? ''),
     priority: readPriority(task.priority),
+    project: projects.get(String(task.project_id))?.project ?? null,
     note: (task.note as string | null) ?? null,
     completed: occurrence.completed === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
@@ -231,4 +250,91 @@ function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | n
   return change.field_group === null || field === 'completed'
     ? { state: 'rejected', reason: change.reason }
     : { state: 'rejected', reason: change.reason, group: field }
+}
+
+/**
+ * The projects of the account with their changes, as `listQuery` the occurrences: also one whose
+ * creation Focus refused.
+ */
+export const projectsQuery = `WITH items AS (
+    SELECT id, name, color, archived, created_at, name_revision, color_revision, archived_revision
+    FROM projects
+    UNION ALL
+    SELECT u.row_id, json_extract(u.local_values, '$.name'), json_extract(u.local_values, '$.color'),
+      json_extract(u.local_values, '$.archived'), json_extract(u.local_values, '$.created_at'),
+      NULL, NULL, NULL
+    FROM unaccepted_changes u
+    WHERE u.row_table = 'projects' AND u.field_group IS NULL
+      AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = u.row_id)
+  )
+  SELECT i.*,
+    (SELECT json_group_array(json_object('row', f.row_id, 'group', f.field,
+        'status', f.status, 'revision', f.revision))
+      FROM field_changes f WHERE f.row_id = i.id AND f.status IN ('pending', 'applied')) AS changes,
+    (SELECT json_group_array(json_object('row_table', u.row_table, 'row_id', u.row_id,
+        'field_group', u.field_group, 'reason', u.reason, 'local_values', u.local_values,
+        'confirmed_values', u.confirmed_values, 'confirmed_revision', u.confirmed_revision))
+      FROM unaccepted_changes u WHERE u.row_id = i.id) AS unaccepted
+  FROM items i`
+
+export type ProjectRow = {
+  id: string
+  name: string | null
+  color: string | null
+  archived: number | null
+  created_at: string | null
+  name_revision: number | null
+  color_revision: number | null
+  archived_revision: number | null
+  changes: string
+  unaccepted: string
+}
+
+const projectFields = ['name', 'archived', 'color'] as const
+
+/** One project of `projectsQuery`, as this device shows it. */
+export function toListedProject(row: ProjectRow, signInRequired: boolean): ListedProject {
+  const { changes, unaccepted, ...stored } = row
+  let shown: Values = stored
+  const refusals: ProjectDelivery[] = []
+  const kept = JSON.parse(unaccepted) as Unaccepted[]
+  for (const change of kept) {
+    const local = stillUnaccepted(change, stored)
+    if (!local) continue
+    shown = { ...shown, ...local }
+    refusals.push(unacceptedProject(change, stored))
+  }
+  const sent = JSON.parse(changes) as SentChange[]
+  // A created project has no revision until a checkpoint brings the one Focus gave it.
+  const pending =
+    row.name_revision === null ||
+    projectFields.some((group) => waits(sent, { table: 'projects', id: row.id, group }, stored))
+  // A refused creation goes first, then what Focus refused, then what another device changed.
+  const [refusal] = refusals.sort((a, b) => projectPrecedence(a) - projectPrecedence(b))
+  const waiting = signInRequired ? 'signInRequired' : 'pending'
+  return {
+    project: {
+      id: row.id,
+      name: String(shown.name ?? ''),
+      color: readProjectColor(shown.color),
+      archived: shown.archived === 1,
+      createdAt: (shown.created_at as string | null) ?? null,
+    },
+    delivery: refusal ?? { state: pending ? waiting : 'confirmed' },
+    revisions: { name: revisionOf(row.name_revision) },
+  }
+}
+
+function unacceptedProject(change: Unaccepted, synced: Values): ProjectDelivery {
+  const group = change.field_group as (typeof projectFields)[number] | null
+  if (change.reason !== 'conflict')
+    return { state: 'rejected', reason: change.reason, ...(group ? { group } : {}) }
+  if (group !== 'archived') return { state: 'conflict', group: group ?? 'name' }
+  const held = heldByFocus(change, tableSpec('projects').groups[group]!, synced)
+  return { state: 'conflict', group, archived: held.archived === 1 }
+}
+
+function projectPrecedence(delivery: ProjectDelivery) {
+  if (delivery.state !== 'rejected') return 2
+  return delivery.group === undefined ? 0 : 1
 }

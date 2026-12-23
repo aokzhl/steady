@@ -1,25 +1,23 @@
-import { useMutation } from '@tanstack/react-query'
-import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { takesTasks } from '@steady/task-sync/project'
 import { firstView } from '@steady/task-sync/view-state'
-import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
-import {
-  deleteTask,
-  discardRefusedTask,
-  restoreTask,
-  undoTaskCreation,
-  type TaskDetails,
-  type TaskList,
-  type TaskListItem,
-  type TaskOccurrence,
-  type TaskSchedule,
-  type ViewState,
+import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
+import { useProjects, type Projects } from '@/modules/projects'
+import type {
+  ListContext,
+  ProjectListItem,
+  TaskListItem,
+  TaskOccurrence,
+  ViewState,
 } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
-import { useNotes, type Notes } from '../model/notes'
+import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
+import { asListItem, useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
-import { useSelectedDetails, useTaskSpace } from '../model/task-space'
-import { useTitleEdit, type TitleEdit } from '../model/title-edit'
+import { useTaskCommands, type TaskCommand } from '../model/task-commands'
+import { useTaskSpace } from '../model/task-space'
+import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
 
@@ -27,9 +25,9 @@ import { useViewState } from '../model/view-state'
 type Navigation = {
   /** The current local day, which the lists are watched for. */
   today: string
-  list: TaskList
+  list: ListContext
   /** Opens `list`, with `occurrence` selected if given. */
-  showList: (list: TaskList, occurrence?: string) => void
+  showList: (list: ListContext, occurrence?: string) => void
   /** Counts the choices of a list; each one leaves the details for the list. */
   visit: number
   sidebarHidden: boolean
@@ -37,6 +35,9 @@ type Navigation = {
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
+  projects: Projects
+  /** The project whose list is open; null for a shared list, or until it is known. */
+  project: ProjectListItem | null
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
    * takes its place and is selected from then on. A task the user still works with stays selected
@@ -44,21 +45,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    */
   selected: TaskListItem | null
   select: (id: string) => void
-  /** The delivery of each field of the selected task; null until it is known. */
-  deliveries: TaskDetails['deliveries'] | null
-  /** The revision of the title `selected` shows; undefined until it is known. */
-  titleRevision: number | undefined
-  /** The revision of the schedule `selected` shows, as `titleRevision`. */
-  scheduleRevision: number | undefined
-  /** The notes being written, also of tasks that are not selected any more. */
-  notes: Notes
-  /**
-   * Keeps the selected task while the user is in the middle of changing it: another device may take
-   * it out of the list meanwhile.
-   */
-  hold: () => void
-  /** The note of the selected task with its revision; null until it is known. */
-  storedNote: { note: string | null; revision: number } | null
+  /** The fields of the selected task for its details; null without one. */
+  fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
@@ -69,13 +57,11 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   added: (task: TaskOccurrence) => void
   created: (task: TaskOccurrence) => void
   /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
-  remove: Command
+  remove: TaskCommand
   /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
-  discard: Command
+  discard: TaskCommand
   /** Brings a deleted task back; its details stay open with it. */
-  restore: Command
-  /** Tells about an edit of the title of the selected task, null once there is none. */
-  setTitleEdit: (edit: TitleEdit | null) => void
+  restore: TaskCommand
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
   afterTitle: (action: () => void) => void
   /**
@@ -83,14 +69,6 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * title typed for the day of the list, the list stays.
    */
   retry: (keepList: boolean) => void
-}
-
-/** A command on a task as a whole. */
-type Command = {
-  /** Runs it; true once it is done. */
-  run: (task: TaskOccurrence) => Promise<boolean>
-  /** The occurrence it failed for the last time; null after it was done. */
-  failed: string | null
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
@@ -143,7 +121,9 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
     list: view.list,
     showList(list, occurrence) {
       setVisit((visits) => visits + 1)
-      move(occurrence === undefined ? { list } : { list, occurrence })
+      // The same list keeps its items.
+      const next = listKey(list) === listKey(view.list) ? view.list : list
+      move(occurrence === undefined ? { list: next } : { list: next, occurrence })
     },
     visit,
     sidebarHidden: view.sidebarHidden,
@@ -153,39 +133,9 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
 
 /** The window without a space, as when the account cannot be read: a place it does not keep. */
 function NoSpace({ children }: { children: ReactNode }) {
-  const [view, setView] = useState(firstView)
+  const [view, setView] = useState<ViewState>(firstView)
   const navigation = useNavigation(view, (change) => setView({ ...view, ...change }))
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
-}
-
-/** A task just created as `list` will show it. */
-function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, scheduledOn = null, plannedTime = null } = task
-  const { completedAt = null, deletedAt = null } = task
-  const fields = { priority, scheduledOn, plannedTime, completedAt, deletedAt }
-  return { ...task, ...fields, group: groupOf(list, today, task) }
-}
-
-function useCommand(command: (task: TaskOccurrence) => Promise<void>): Command {
-  const mutation = useMutation({
-    mutationFn: command,
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  return {
-    async run(task) {
-      // A second press while it runs is the same command.
-      if (mutation.isPending) return false
-      try {
-        await mutation.mutateAsync(task)
-        return true
-      } catch {
-        return false
-      }
-    },
-    failed: mutation.isError ? mutation.variables.id : null,
-  }
 }
 
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
@@ -193,20 +143,29 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today } = navigation
   const space = useTaskSpace(scope, view && list, today)
-  const newTask = useNewTask(scope, list, today)
+  const projects = useProjects(scope, space.opening)
+  const project = typeof list === 'string' ? null : projects.find(list.project)
+  // A kept place may name a project this file does not have: Today opens instead.
+  const missing = typeof list !== 'string' && projects.all !== null && project === null
+  useEffect(() => {
+    if (missing) move({ list: firstView.list })
+  }, [missing, move])
+  // The form opened over a project that takes no tasks cannot give it one.
+  const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing)
   const selectedId = selection.selected?.id ?? null
-  const details = useSelectedDetails(scope, selectedId, space.opening)
-  const storedNote = useMemo(
-    () => details && { note: details.note, revision: details.revisions.note },
-    [details],
-  )
-  // The list does not follow a task it does not show; the details do.
-  const selected =
-    selection.standsIn && details ? asListItem(list, today, details) : selection.selected
+  const { selected, fields } = useSelectedTask({
+    scope,
+    list,
+    today,
+    space,
+    selection,
+    notes,
+    onTitleEdit: setTitleEdit,
+  })
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
@@ -214,52 +173,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  /** Runs a command that takes a task away; its details stay until the task is gone. */
-  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof deleteTask) {
-    selection.hold(id)
-    await command(scope, taskId)
-    selection.remove(id)
-  }
-  /** A command that leaves nothing of a task, with what is typed in its note. */
-  const withNote =
-    (command: typeof deleteTask): typeof deleteTask =>
-    async (scope, taskId) => {
-      await command(scope, taskId)
-      notes.drop(taskId)
-    }
-  /** Restores a task and saves what a deletion on another device met in its note. */
-  async function bringBack({ taskId }: TaskOccurrence) {
-    await restoreTask(scope, taskId)
-    await notes.save(taskId)
-  }
-  const remove = useCommand(async (task) => {
-    // A deleted task takes no changes: what is typed in its note goes first.
-    await notes.save(task.taskId)
-    await takeAway(task, deleteTask)
-    notice.show({
-      label: 'Задача перемещена в «Удалённые»',
-      failure: 'Не удалось восстановить задачу.',
-      undo: () => bringBack(task),
-    })
-  })
-  const discard = useCommand((task) => takeAway(task, withNote(discardRefusedTask)))
-  const restore = useCommand(async (task) => {
-    selection.hold(task.id)
-    await bringBack(task)
-  })
+  const { tellCreated, ...commands } = useTaskCommands({ scope, selection, notes, notice })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
     const next = listAfterAdding(list, today, task)
     selection.create(asListItem(next, today, task))
     move({ list: next, occurrence: task.id })
-  }
-  function tellCreated(task: TaskOccurrence) {
-    notice.show({
-      label: 'Задача создана',
-      failure: 'Не удалось отменить добавление.',
-      undo: () => takeAway(task, withNote(undoTaskCreation)),
-    })
   }
   return (
     <TasksContext
@@ -272,47 +192,27 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           }),
         space: {
           ...space,
+          projects,
+          project,
           selected,
           select(occurrence) {
             selection.choose(occurrence)
             if (occurrence !== view.occurrence) move({ occurrence })
           },
-          deliveries: details?.deliveries ?? null,
-          // The list and the details arrive apart: a revision belongs to its own title only.
-          titleRevision:
-            details && details.title === selected?.title ? details.revisions.title : undefined,
-          scheduleRevision:
-            details &&
-            details.scheduledOn === selected?.scheduledOn &&
-            details.plannedTime === selected.plannedTime
-              ? details.revisions.schedule
-              : undefined,
-          saveSchedule(occurrence: string, schedule: TaskSchedule, basedOn: number | undefined) {
-            // On another day the task leaves the list, but not the details.
-            selection.hold(occurrence)
-            return space.saveSchedule(occurrence, schedule, basedOn)
-          },
-          notes,
-          storedNote,
-          hold() {
-            if (selectedId !== null) selection.hold(selectedId)
-          },
+          fields,
           newTask,
           notice,
           added(task) {
             tellCreated(task)
             // An edit the user has not finished keeps its task, unless the list has to change.
-            if (!editing || listAfterAdding(list, today, task) !== list)
+            if (!editing || listKey(listAfterAdding(list, today, task)) !== listKey(list))
               afterTitle(() => showCreated(task))
           },
           created(task) {
             tellCreated(task)
             showCreated(task)
           },
-          remove,
-          discard,
-          restore,
-          setTitleEdit,
+          ...commands,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })

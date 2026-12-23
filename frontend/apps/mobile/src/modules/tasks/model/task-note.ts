@@ -18,6 +18,11 @@ async function saveWaiting(key: string) {
   if (keeper && (await keeper.save()) && unsaved.get(key) === keeper) unsaved.delete(key)
 }
 
+/** Tries again to write the notes that wait, as once a project came back from the archive. */
+export function saveWaitingNotes(owner: string) {
+  for (const key of unsaved.keys()) if (key.startsWith(owner + '/')) void saveWaiting(key)
+}
+
 /** Brings a deleted task back with the note that could not be written while it was deleted. */
 export async function restoreTask(owner: string, taskId: string) {
   await tasksFor(owner).restoreTask(taskId)

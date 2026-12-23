@@ -6,9 +6,9 @@ import {
   taskPriorities,
 } from '@steady/task-sync/task-priority'
 import Flag from 'lucide-react-native/icons/flag'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Pressable, View, type HostInstance } from 'react-native'
-import { measureAnchor, Menu, MenuChoice, type Rect } from '@/shared/ui/menu'
+import { Menu, MenuChoice, useMenuAnchor } from '@/shared/ui/menu'
 import { controlHeight, dimensions, touchSlop, touchTarget, useColors } from '@/shared/ui/theme'
 
 /** How wide the phone mockups draw the flag button beside the schedule chip. */
@@ -49,14 +49,7 @@ export function PriorityPicker({
 }) {
   const colors = useColors()
   const trigger = useRef<HostInstance>(null)
-  const [open, setOpen] = useState(false)
-  const [anchor, setAnchor] = useState<Rect | null>(null)
-  function show() {
-    onOpen?.()
-    setAnchor(null)
-    setOpen(true)
-    measureAnchor(trigger, setAnchor)
-  }
+  const menu = useMenuAnchor(trigger)
   return (
     <>
       <Pressable
@@ -67,7 +60,10 @@ export function PriorityPicker({
         accessibilityState={{ disabled }}
         testID="priority-flag"
         disabled={disabled}
-        onPress={show}
+        onPress={() => {
+          onOpen?.()
+          menu.show()
+        }}
         hitSlop={{
           top: touchSlop,
           bottom: touchSlop,
@@ -86,8 +82,8 @@ export function PriorityPicker({
       >
         <PriorityFlag priority={priority} />
       </Pressable>
-      {open && (
-        <Menu anchor={anchor} label="Приоритет" width={192} onClose={() => setOpen(false)}>
+      {menu.open && (
+        <Menu anchor={menu.anchor} label="Приоритет" width={192} onClose={menu.close}>
           {taskPriorities.map((value) => (
             <MenuChoice
               key={value ?? 'none'}
@@ -95,7 +91,7 @@ export function PriorityPicker({
               icon={<PriorityFlag priority={value} />}
               selected={value === priority}
               onPress={() => {
-                setOpen(false)
+                menu.close()
                 if (value !== priority) onChange(value)
               }}
             />

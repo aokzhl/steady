@@ -1,16 +1,19 @@
 import type {
   FirstLoad,
-  TaskList,
+  ListContext,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
 } from '@steady/task-sync'
-import { quickAddDay } from '@steady/task-sync/task-list'
+import { quickAddDay, quickAddProject } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { reopenTasks, tasksFor } from '../service/task-spaces'
 import { command, watchSpace } from './space-access'
 import { restoreTask } from './task-note'
+
+/** How long after a restored row left the next one may be under the same finger, in ms. */
+export const rowsMove = 500
 
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {
@@ -66,7 +69,7 @@ export function useStorage(owner: string) {
  * account's, live from its local file; each `opening` of the file is watched anew. A failed
  * command keeps what the user entered, so the user can repeat it.
  */
-export function useTaskList(owner: string, list: TaskList, today: string, opening: number) {
+export function useTaskList(owner: string, list: ListContext, today: string, opening: number) {
   // After midnight the items stay those of the day they were read for until the new ones arrive.
   const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -119,18 +122,22 @@ export function useTaskCounts(owner: string | null, today: string, opening: numb
 }
 
 /**
- * Creates a task with the day of `list` in the space of `owner`. `onCreated` hears of it even if
- * the form was closed while the task was being written.
+ * Creates a task with the day and the project of `list` in the space of `owner`. `onCreated` hears of
+ * it even if the form was closed while the task was being written.
  */
 export function useCreateTask(
   owner: string,
-  list: TaskList,
+  list: ListContext,
   today: string,
   onCreated: (task: TaskOccurrence) => void,
 ) {
   return useMutation({
     mutationFn: (title: string) =>
-      tasksFor(owner).createTask({ title, day: quickAddDay(list, today) }),
+      tasksFor(owner).createTask({
+        title,
+        day: quickAddDay(list, today),
+        project: quickAddProject(list),
+      }),
     onSuccess: onCreated,
     ...command,
   })

@@ -1,4 +1,4 @@
-import type { TaskDraft, TaskList, TaskOccurrence } from '@steady/task-sync'
+import type { ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
@@ -12,7 +12,7 @@ import { command } from './space-access'
  */
 export function useNewTaskForm(
   owner: string,
-  list: TaskList,
+  list: ListContext,
   today: string,
   onCreated: (task: TaskOccurrence) => void,
 ) {
@@ -69,7 +69,7 @@ export function useNewTaskForm(
     unreadable: opening.isError,
     /** The input; null while the form is closed. */
     draft: form,
-    /** Whether the form holds nothing but a day, so there is no draft to delete. */
+    /** Whether the form holds nothing but a day and a project, so there is no draft to delete. */
     empty: form !== null && isEmptyDraft(form),
     change(change: Partial<TaskDraft>) {
       if (form) show({ ...form, ...change })

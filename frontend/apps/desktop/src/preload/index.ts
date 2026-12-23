@@ -9,6 +9,7 @@ import {
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
+  watchProjectsChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -23,6 +24,12 @@ import {
   renameTaskChannel,
   setTaskPriorityChannel,
   setTaskNoteChannel,
+  setTaskProjectChannel,
+  createProjectChannel,
+  renameProjectChannel,
+  setProjectColorChannel,
+  archiveProjectChannel,
+  restoreProjectChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -81,6 +88,7 @@ const api: DesktopApi = {
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
+  watchProjects: (scope, listener) => watch(watchProjectsChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
   renameTask: (scope, task, title, basedOn) =>
@@ -89,6 +97,15 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskPriorityChannel, scope, task, priority),
   setTaskNote: (scope, task, note, basedOn) =>
     ipcRenderer.invoke(setTaskNoteChannel, scope, task, note, basedOn),
+  setTaskProject: (scope, task, project) =>
+    ipcRenderer.invoke(setTaskProjectChannel, scope, task, project),
+  createProject: (scope, name) => ipcRenderer.invoke(createProjectChannel, scope, name),
+  renameProject: (scope, project, name, basedOn) =>
+    ipcRenderer.invoke(renameProjectChannel, scope, project, name, basedOn),
+  setProjectColor: (scope, project, color) =>
+    ipcRenderer.invoke(setProjectColorChannel, scope, project, color),
+  archiveProject: (scope, project) => ipcRenderer.invoke(archiveProjectChannel, scope, project),
+  restoreProject: (scope, project) => ipcRenderer.invoke(restoreProjectChannel, scope, project),
   readDraft: (scope) => ipcRenderer.invoke(readDraftChannel, scope),
   saveDraft: (scope, draft) => ipcRenderer.invoke(saveDraftChannel, scope, draft),
   deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),

@@ -3,11 +3,22 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
-import { anyTask, keptChange, listQuery, revisionOf, toDetails, type DayRow } from './delivery.ts'
+import {
+  anyTask,
+  keptChange,
+  listQuery,
+  projectsQuery,
+  revisionOf,
+  toDetails,
+  toListedProject,
+  type DayRow,
+  type ProjectRow,
+} from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
+  notFound,
   notRefused,
   openTaskSpace,
   updateRow,
@@ -26,6 +37,9 @@ import {
 } from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
+const notAccepted = (table: SyncedTableName) =>
+  `Сервер не принял изменение ${table === 'projects' ? 'этого проекта' : 'этой задачи'}.`
+
 /**
  * Changes one group of a synced row in the writing transaction: the local row at once, and an
  * operation for Focus with the revision the change was made on. A change of a group that keeps
@@ -41,15 +55,15 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
     [table, rowId],
   )
   // Choosing between a refused or conflicting change and Focus's value is a later stage.
-  if (refused) throw new Error('Сервер не принял изменение этой задачи.')
+  if (refused) throw new Error(notAccepted(table))
   const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
-  if (!row) throw new Error('Задача не найдена.')
+  if (!row) throw new Error(notFound(table))
   const kept = await tx.getOptional<Unaccepted>(
     'SELECT * FROM unaccepted_changes WHERE row_table = ? AND row_id = ? AND field_group = ?',
     [table, rowId, name],
   )
   const local = kept ? stillUnaccepted(kept, row) : null
-  if (local && !change.joinUnaccepted) throw new Error('Сервер не принял изменение этой задачи.')
+  if (local && !change.joinUnaccepted) throw new Error(notAccepted(table))
   if (!changesGroup(group, { ...row, ...local }, values)) return
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them. So the kept change stays for
@@ -181,25 +195,28 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     .catch((error: unknown) => console.error('Steady task file upgrade', error))
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
-  const core = openTaskSpace<DayRow>({
+  const core = openTaskSpace<DayRow, ProjectRow>({
     database,
     owner,
     newId,
     now,
     writer: accountWriter(newId),
+    hasActiveSession: ports.hasActiveSession,
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
-      toOccurrence(row) {
+      toOccurrence(row, projects) {
         const {
           deliveries: _deliveries,
           revisions: _revisions,
           note: _note,
           ...occurrence
-        } = toDetails(row, signInRequired)
+        } = toDetails(row, projects, signInRequired)
         return occurrence
       },
-      toDetails: (row) => toDetails(row, signInRequired),
+      toDetails: (row, projects) => toDetails(row, projects, signInRequired),
+      projects: projectsQuery,
+      toProject: (row) => toListedProject(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
     },
