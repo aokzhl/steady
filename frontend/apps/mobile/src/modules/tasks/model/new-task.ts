@@ -1,4 +1,4 @@
-import type { DraftChild, ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
+import type { DraftChild, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import {
   isEmptyDraft,
@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
+import type { NewTaskPlace } from './task-list'
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is
@@ -17,10 +18,11 @@ import { command, tasksFor } from '@/modules/task-space'
  */
 export function useNewTaskForm(
   owner: string,
-  list: ListContext,
+  { list, day }: NewTaskPlace,
   today: string,
   onCreated: (task: TaskOccurrence) => void,
 ) {
+  const emptyDraft = (): TaskDraft => ({ ...newDraft(list, today), day })
   const [keeper] = useState(() =>
     createDraftKeeper({
       read: async () => tasksFor(owner).readDraft(),
@@ -67,7 +69,7 @@ export function useNewTaskForm(
     onSuccess(stored, typed) {
       // The stored draft stays as it is, whatever was typed before.
       if (stored) open(stored)
-      else show({ ...newDraft(list, today), ...typed })
+      else show({ ...emptyDraft(), ...typed })
     },
     ...command,
   })
@@ -141,7 +143,7 @@ export function useNewTaskForm(
     /** Deletes the draft and starts the form anew. */
     discard() {
       create.reset()
-      show(newDraft(list, today))
+      show(emptyDraft())
     },
     create,
   }

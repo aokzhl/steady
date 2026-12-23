@@ -1,14 +1,17 @@
 import Plus from 'lucide-react-native/icons/plus'
-import type { DraftChild, ProjectListItem, TaskDraft } from '@steady/task-sync'
+import type { DraftChild, ProjectListItem, TaskDraft, TaskOccurrence } from '@steady/task-sync'
+import { addToDayLabel } from '@steady/task-sync/calendar'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import {
   hasQuickAdd,
+  listTitle,
   quickAddContext,
+  quickAddDay,
   quickAddLabels,
   quickAddProject,
 } from '@steady/task-sync/task-list'
 import { plannedFor } from '@steady/task-sync/series'
-import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { noteProblem } from '@steady/task-sync/task-note'
@@ -32,7 +35,7 @@ import { TextField } from '@/shared/ui/text-field'
 import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useNewTaskForm } from '../model/new-task'
 import { useNoteEditor } from '../model/note-editor'
-import { useCreateTask } from '../model/task-list'
+import { useCreateTask, type NewTaskPlace } from '../model/task-list'
 import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
@@ -110,24 +113,31 @@ function DraftFields({
 
 /**
  * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
- * day, the project and the label of the list; the label can be taken away. «Подробнее» turns the same
+ * day, the project and the label of `place`; the label can be taken away. «Подробнее» turns the same
  * sheet into the full form with that title, and «Продолжить черновик» with the draft of the space,
- * which stays as it was left (M9 (#136)). A task the list does not show opens the list of its
- * project, «Входящие» without one.
+ * which stays as it was left (M9 (#136)).
  */
 function NewTaskSheet({
   space,
+  place,
+  context,
   firstTitle,
   onSetAside,
+  onAdded,
   onClose,
 }: {
   space: Space
+  place: NewTaskPlace
+  /** What tells the user the place: «Входящие · Завтра». */
+  context: string
   firstTitle: string
   /** The draft opened instead of the title typed before it, which the next sheet starts with. */
   onSetAside: (title: string) => void
+  onAdded: OnAdded
   onClose: () => void
 }) {
-  const { list, today } = useTasks()
+  const { today } = useTasks()
+  const { list } = place
   const colors = useColors()
   const field = useRef<TextInputInstance>(null)
   const [title, setTitle] = useState(firstTitle)
@@ -135,10 +145,10 @@ function NewTaskSheet({
   const [quickLabels, setQuickLabels] = useState<readonly string[]>(() => quickAddLabels(list))
   /** What to correct in the title the user tried to create a task with. */
   const [problem, setProblem] = useState<string | null>(null)
-  const quick = useCreateTask(space.owner, list, today, space.showAdded)
-  const form = useNewTaskForm(space.owner, list, today, (task) => {
+  const quick = useCreateTask(space.owner, place, (task) => onAdded(task, { details: false }))
+  const form = useNewTaskForm(space.owner, place, today, (task) => {
     onClose()
-    space.showAdded(task, { details: true })
+    onAdded(task, { details: true })
   })
   const { draft } = form
   const picker = useLabelPicker(space.labels, ({ id }, assigned) => form.setLabel(id, assigned))
@@ -379,7 +389,7 @@ function NewTaskSheet({
               fontSize: typography.label.size,
             }}
           >
-            {quickAddContext(list, today, space.project)}
+            {context}
           </Text>
           <View style={{ flexDirection: 'row', gap: spacing['space-2'] }}>
             {form.hasDraft !== null && (
@@ -419,25 +429,71 @@ function NewTaskSheet({
   )
 }
 
+/** Hears of a task just created; `details` asks to open them, as after the full form. */
+type OnAdded = (task: TaskOccurrence, options: { details: boolean }) => void
+
 /**
  * «＋» in the bottom right corner of a list, which opens «Новая задача». «Выполненные», an
- * archived project and a file that cannot be read have none: a task could not be added there.
+ * archived project and a file that cannot be read have none: a task could not be added there. A task
+ * the list does not show opens the list of its project, «Входящие» without one.
  */
 export function NewTask() {
   const tasks = useRestoredTasks()
+  if (!tasks?.space) return null
+  const { list, today, space } = tasks
+  return (
+    <NewTaskButton
+      space={space}
+      place={{ list, day: quickAddDay(list, today) }}
+      context={quickAddContext(list, today, space.project)}
+      available={hasQuickAdd(list, space.project)}
+      onAdded={space.showAdded}
+    />
+  )
+}
+
+/** «＋» of a day of the calendar: it puts the new task on that day, without a project. */
+export function NewTaskOn({ day, onAdded }: { day: string; onAdded: OnAdded }) {
+  const { today, space } = useTasks()
+  if (!space) return null
+  return (
+    <NewTaskButton
+      space={space}
+      place={{ list: 'inbox', day }}
+      context={listTitle('inbox') + ' · ' + dayLabel(day, today)}
+      label={addToDayLabel(day, today)}
+      onAdded={onAdded}
+    />
+  )
+}
+
+function NewTaskButton({
+  space,
+  place,
+  context,
+  label = 'Новая задача',
+  available = true,
+  onAdded,
+}: {
+  space: Space
+  place: NewTaskPlace
+  context: string
+  label?: string
+  /** Whether the place takes a new task. */
+  available?: boolean
+  onAdded: OnAdded
+}) {
   const colors = useColors()
   const [sheet, setSheet] = useState<{ firstTitle: string } | null>(null)
   /** The title for the next sheet; another space starts the screen, and so this, anew. */
   const [setAside, keepAside] = useState('')
-  if (!tasks?.space) return null
-  const { list, space } = tasks
   // A sheet already open keeps what the user typed.
-  if (!sheet && (!hasQuickAdd(list, space.project) || space.unreadable)) return null
+  if (!sheet && (!available || space.unreadable)) return null
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Новая задача"
+        accessibilityLabel={label}
         testID="new-task"
         onPress={() => {
           setSheet({ firstTitle: setAside })
@@ -459,8 +515,11 @@ export function NewTask() {
       {sheet && (
         <NewTaskSheet
           space={space}
+          place={place}
+          context={context}
           firstTitle={sheet.firstTitle}
           onSetAside={keepAside}
+          onAdded={onAdded}
           onClose={() => setSheet(null)}
         />
       )}
