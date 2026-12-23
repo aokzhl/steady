@@ -20,11 +20,13 @@ export function useFocusDay({ scope, opening }: Watched, today: string) {
   const timeZone = deviceTimeZone() ?? 'UTC'
   const [day, setDay] = useState<FocusDay | null>(null)
   const [last, setLast] = useState<TimeResult[] | null>(null)
-  const [failed, setFailed] = useState(false)
+  // Each read tells only of itself.
+  const [dayFailed, setDayFailed] = useState(false)
+  const [lastFailed, setLastFailed] = useState(false)
   useEffect(
     () =>
       watchTimeResults(scope, dayBounds(today, timeZone), (results) => {
-        setFailed(results === null)
+        setDayFailed(results === null)
         if (results) setDay(focusDay(results, today, timeZone))
       }),
     [scope, opening, today, timeZone],
@@ -32,12 +34,12 @@ export function useFocusDay({ scope, opening }: Watched, today: string) {
   useEffect(
     () =>
       watchTimeResults(scope, { limit: lastResults }, (results) => {
-        setFailed(results === null)
+        setLastFailed(results === null)
         if (results) setLast(results)
       }),
     [scope, opening],
   )
-  return { day, last, failed }
+  return { day, last, failed: dayFailed || lastFailed }
 }
 
 /** The settings of the next pomodoro with the count towards the long break; null until read. */

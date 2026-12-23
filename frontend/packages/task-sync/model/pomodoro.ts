@@ -89,6 +89,30 @@ export function afterWork(pomodoro: Pomodoro, before: number): NextStage {
   return { pomodoro: onto(ended, long ? 'longBreak' : 'shortBreak'), over: false, cycle }
 }
 
+/** How many minutes one change of the time left takes away or adds at most. */
+export const mostAdjustment = 20
+/** The change offered first. */
+export const firstAdjustment = 5
+
+export const isAdjustment = (minutes: number): boolean =>
+  Number.isInteger(minutes) && Math.abs(minutes) <= mostAdjustment
+
+/**
+ * The work interval with `minutes` more or less of it, `passed` ms since `leftMs` was told. With nothing
+ * left the user has ended it by hand (Q13 (#136)): it is no full pomodoro, and the break waits for them
+ * whatever Auto Break says.
+ */
+export function adjusted(
+  pomodoro: Pomodoro,
+  minutes: number,
+  passed: number,
+): { pomodoro: Pomodoro; ended: boolean } {
+  const leftMs = pomodoro.leftMs + minutes * minute
+  return leftMs - passed > 0
+    ? { pomodoro: { ...pomodoro, leftMs }, ended: false }
+    : { pomodoro: onto(pomodoro, 'shortBreak', { waiting: true }), ended: true }
+}
+
 /** After a break, whether it is over, cut short or skipped: a new cycle begins after the long one. */
 export function afterBreak(pomodoro: Pomodoro, before: number): NextStage {
   const { stage, resumeMs, interval } = pomodoro
