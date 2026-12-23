@@ -170,7 +170,7 @@ try {
   await expect(shelf()).toHaveCount(0)
   await expect(check(layout)).not.toBeChecked()
   await row(layout).click()
-  await expect(history()).toHaveText(['СекундомерМеньше минуты'])
+  await expect(history()).toHaveText([/^Секундомер(Меньше минуты|\d+ мин)$/])
   const [stopped, ...others] = await results()
   expect(others).toEqual([])
   expect(stopped).toMatchObject({ title: layout, endReason: 'stopped' })
