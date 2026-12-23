@@ -43,6 +43,7 @@ import {
   legacyTaskSchema,
   openLegacyClient,
   schemaBeforeLabels,
+  schemaBeforePomodoroPlans,
   schemaBeforeProjects,
   schemaBeforeRepeats,
   schemaBeforeSubtasks,
@@ -2174,6 +2175,49 @@ try {
     await lastBuild.mark(worked.id, false)
     await shownTask(macA, worked.id, ({ completed }) => !completed)
     assert.equal((await resultsOf(macA, worked.taskId)).length, 2)
+
+    // Pomodoro settings of a task (#176): the client of the build before changes the task around them, and
+    // they stay as the Mac chose them.
+    const plan = { ...defaultPlan, work: 45 }
+    await macA.setPomodoroPlan(worked.taskId, plan)
+    const plansDevice = device('before-plans', stand, dir)
+    assert.equal((await plansDevice.session.signIn(accountA))?.id, accountA.id)
+    const beforePlans = openLegacyClient({
+      database: new PowerSyncDatabase({
+        schema: schemaBeforePomodoroPlans,
+        database: {
+          dbFilename: `before-plans-${accountA.id}.sqlite`,
+          dbLocation: dir,
+          implementation: { type: 'node:sqlite' },
+        },
+      }),
+      credentials: async () => {
+        const token = await plansDevice.syncToken()
+        return token && { endpoint: stand.sync, token: token.token }
+      },
+      applyTaskChanges: plansDevice.applyTaskChanges,
+      newId: randomUUID,
+      params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
+    })
+    await waitFor(async () => (await beforePlans.list(day)).some(({ id }) => id === worked.id))
+    await beforePlans.rename(worked.taskId, 'Учёт времени за год')
+    await beforePlans.mark(worked.id, true)
+    await waitFor(async () => (await beforePlans.unsent()) === 0)
+    for (const tasks of [macA, phoneA])
+      await details(
+        tasks,
+        ({ title, completed, pomodoroPlan, deliveries }) =>
+          title === 'Учёт времени за год' &&
+          completed &&
+          pomodoroPlan?.work === 45 &&
+          deliveries.pomodoro_plan.state === 'confirmed',
+        worked.id,
+      )
+    assert.equal(
+      focusSql(`SELECT pomodoro_plan FROM tasks WHERE id = '${worked.taskId}'`),
+      JSON.stringify(plan),
+    )
+    await beforePlans.close()
   }
   await lastBuild.close()
 

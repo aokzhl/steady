@@ -240,6 +240,33 @@ export const schemaBeforeWeeks = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
+const occurrencesOfWeeks = new Table(
+  {
+    owner_id: column.text,
+    task_id: column.text,
+    parent_occurrence_id: column.text,
+    period: column.text,
+    source_on: column.text,
+    time_zone: column.text,
+    scheduled_on: column.text,
+    planned_time: column.integer,
+    completed: column.integer,
+    completed_at: column.text,
+    skipped: column.integer,
+    schedule_revision: column.integer,
+    completed_revision: column.integer,
+  },
+  {
+    indexes: {
+      day: ['scheduled_on'],
+      parent: ['parent_occurrence_id'],
+      task: ['task_id'],
+      source: ['period', 'source_on'],
+    },
+    trackMetadata: true,
+  },
+)
+
 /**
  * The task schema of 936ba60, verbatim for the synced tables: the clients from before a repeating task
  * could have subtasks (#163), which know the rows of both, and before the time tools (#183).
@@ -247,34 +274,40 @@ export const schemaBeforeWeeks = new Schema({
 export const schemaBeforeSeriesSubtasks = new Schema({
   projects: tablesBeforeSubtasks.projects,
   tasks: tasksOfSeries,
-  task_occurrences: new Table(
-    {
-      owner_id: column.text,
-      task_id: column.text,
-      parent_occurrence_id: column.text,
-      period: column.text,
-      source_on: column.text,
-      time_zone: column.text,
-      scheduled_on: column.text,
-      planned_time: column.integer,
-      completed: column.integer,
-      completed_at: column.text,
-      skipped: column.integer,
-      schedule_revision: column.integer,
-      completed_revision: column.integer,
-    },
-    {
-      indexes: {
-        day: ['scheduled_on'],
-        parent: ['parent_occurrence_id'],
-        task: ['task_id'],
-        source: ['period', 'source_on'],
-      },
-      trackMetadata: true,
-    },
-  ),
+  task_occurrences: occurrencesOfWeeks,
   labels: labelsBeforeRepeats,
   task_labels: linksBeforeRepeats,
+})
+
+/**
+ * The task schema of 5011704, verbatim for the synced tables: the clients from before a task had pomodoro
+ * settings (#176), which have the results of the time tools.
+ */
+export const schemaBeforePomodoroPlans = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: tasksOfSeries,
+  task_occurrences: occurrencesOfWeeks,
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+  time_tool_results: new Table(
+    {
+      owner_id: column.text,
+      session_id: column.text,
+      tool: column.text,
+      task_id: column.text,
+      occurrence_id: column.text,
+      task_title: column.text,
+      started_at: column.text,
+      ended_at: column.text,
+      time_zone: column.text,
+      active_seconds: column.integer,
+      full_pomodoros: column.integer,
+      end_reason: column.text,
+      plan: column.text,
+      segments: column.text,
+    },
+    { indexes: { task: ['task_id'], ended: ['ended_at'] }, trackMetadata: true },
+  ),
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }
