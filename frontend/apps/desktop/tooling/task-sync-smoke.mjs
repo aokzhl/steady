@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkAccount } from './account-sync.mjs'
 import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
@@ -45,6 +46,7 @@ const scenarios = {
   stopwatch: checkStopwatch,
   'pomodoro-plan': checkPomodoroPlan,
   'guest-import': checkGuestImport,
+  account: checkAccount,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))

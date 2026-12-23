@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { observer } from 'mobx-react-lite'
 import { X } from 'lucide-react'
 import {
@@ -6,8 +7,10 @@ import {
   guestImportGoing,
   guestImportLines,
   guestImportNote,
+  guestImportNotLeft,
   guestImportTitle,
   guestImportUnread,
+  guestImportWaits,
 } from '@steady/task-sync/guest-import'
 import { Button } from '@/shared/ui/button'
 import {
@@ -36,7 +39,7 @@ export const GuestImportDialog = observer(function GuestImportDialog({
       open={shown !== null}
       onOpenChange={(open) => {
         // What has begun goes on to its end.
-        if (!open && shown?.step !== 'moving') void currentAccount.leaveGuestData()
+        if (!open && shown?.step !== 'moving') currentAccount.closeGuestImport()
       }}
     >
       <DialogContent
@@ -47,7 +50,7 @@ export const GuestImportDialog = observer(function GuestImportDialog({
           onClosed()
         }}
       >
-        {shown && <GuestImportStep shown={shown} email={email} />}
+        {shown && <GuestImportStep shown={shown} email={email} canMove={currentAccount.canMove} />}
       </DialogContent>
     </Dialog>
   )
@@ -56,17 +59,27 @@ export const GuestImportDialog = observer(function GuestImportDialog({
 /** What is still to move: nothing once the account has it. */
 const offered = ({ begun, offer }: GuestImport) => (begun === 'taken' ? null : offer)
 
-const failure = ({ step, begun }: GuestImport) => {
+const failure = ({ step, begun, notLeft }: GuestImport) => {
   if (step === 'unread') return guestImportUnread
   if (step !== 'failed') return null
+  if (notLeft) return guestImportNotLeft
   return begun === 'taken' ? guestImportAlmost : guestImportFailed
 }
 
-function GuestImportStep({ shown, email }: { shown: GuestImport; email: string | null }) {
+type GuestImportStepProps = {
+  shown: GuestImport
+  email: string | null
+  /** Whether the account is open for it now. */
+  canMove: boolean
+}
+
+function GuestImportStep({ shown, email, canMove }: GuestImportStepProps) {
   const { step, begun } = shown
   const offer = offered(shown)
   const isMoving = step === 'moving'
   const problem = failure(shown)
+  const waits = useId()
+  const isBlocked = isMoving || !canMove
   return (
     <>
       <DialogTitle className="pr-8">
@@ -92,21 +105,39 @@ function GuestImportStep({ shown, email }: { shown: GuestImport; email: string |
         </>
       )}
       {problem && <Alert>{problem}</Alert>}
+      {!canMove && (
+        <p id={waits} role="status" className="text-sm text-muted-foreground">
+          {guestImportWaits}
+        </p>
+      )}
       <div className="flex flex-wrap justify-end gap-2">
-        {/* With everything in the account there is nothing to leave. */}
-        {begun !== 'taken' && (
+        {step === 'unread' ? (
+          // Nothing was asked, so there is nothing to refuse.
           <DialogClose asChild>
-            <Button type="button" variant="outline" disabled={isMoving}>
-              Оставить в гостевом режиме
+            <Button type="button" variant="outline">
+              Закрыть
             </Button>
           </DialogClose>
+        ) : (
+          // With everything in the account there is nothing to leave.
+          begun !== 'taken' && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isMoving}
+              onClick={() => void currentAccount.leaveGuestData()}
+            >
+              Оставить в гостевом режиме
+            </Button>
+          )
         )}
         <Button
           type="button"
           // It keeps the focus while it works.
           className="aria-disabled:opacity-50"
-          aria-disabled={isMoving || undefined}
-          onClick={() => isMoving || void currentAccount.importGuestData()}
+          aria-disabled={isBlocked || undefined}
+          aria-describedby={canMove ? undefined : waits}
+          onClick={() => isBlocked || void currentAccount.importGuestData()}
         >
           {isMoving ? 'Переносим…' : problem ? 'Повторить' : 'Перенести'}
         </Button>
