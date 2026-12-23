@@ -1,11 +1,20 @@
 import { autorun } from 'mobx'
 import { expect, test, vi } from 'vitest'
 
-import { getAccountContext, readUnsentTaskChanges, signIn, type AccountContext } from '@/shared/api'
+import {
+  getAccountContext,
+  importGuest,
+  readGuestImportOffer,
+  readUnsentTaskChanges,
+  signIn,
+  type AccountContext,
+} from '@/shared/api'
 import { currentAccount } from './current-account'
 
 vi.mock('@/shared/api', () => ({
   getAccountContext: vi.fn(),
+  importGuest: vi.fn(),
+  readGuestImportOffer: vi.fn(async () => null),
   readUnsentTaskChanges: vi.fn(),
   signIn: vi.fn(),
 }))
@@ -110,4 +119,48 @@ test('signing in to another account from a closed session first warns that its c
   expect(currentAccount.state).toEqual(signedIn)
   // A signed-in account has no closed session to leave.
   expect(await currentAccount.signInWarning(accountA.email)).toBeNull()
+})
+
+test('a guest who signs in is offered to move, every time and nobody else', async () => {
+  const account = { id: 'account-a', email: 'a@example.test' }
+  const guest = { kind: 'guest', scope: 'guest' } as const
+  const signedIn = { kind: 'signedIn', account, scope: 'scope-a' } as const
+  const offer = { tasks: 2, results: 0, settings: false }
+  const password = { email: account.email, password: 'test' }
+  vi.mocked(signIn).mockReset().mockResolvedValue(account)
+  vi.mocked(readGuestImportOffer).mockReset().mockResolvedValue(offer)
+  const enter = async (from: AccountContext) => {
+    vi.mocked(getAccountContext).mockReset().mockResolvedValueOnce(from).mockResolvedValue(signedIn)
+    await currentAccount.refresh()
+    return currentAccount.signIn(password)
+  }
+  expect(await enter(guest)).toBe('signedIn')
+  expect(readGuestImportOffer).toHaveBeenCalledExactlyOnceWith('scope-a')
+  expect(currentAccount.guestImport).toEqual(offer)
+  currentAccount.leaveGuestData()
+  expect(currentAccount.guestImport).toBeNull()
+  // The next sign-in of the guest offers it again.
+  await enter(guest)
+  expect(currentAccount.guestImport).toEqual(offer)
+
+  // It stays for a repeat until everything has moved.
+  vi.mocked(importGuest).mockRejectedValueOnce(new Error('disk I/O error'))
+  await expect(currentAccount.importGuestData()).rejects.toThrow()
+  expect(currentAccount.guestImport).toEqual(offer)
+  vi.mocked(importGuest).mockResolvedValueOnce()
+  await currentAccount.importGuestData()
+  expect(importGuest).toHaveBeenLastCalledWith('scope-a')
+  expect(currentAccount.guestImport).toBeNull()
+
+  // The same account signing in again was not a guest.
+  vi.mocked(readGuestImportOffer).mockClear()
+  await enter({ kind: 'signInRequired', account, scope: 'scope-a' })
+  expect(readGuestImportOffer).not.toHaveBeenCalled()
+
+  // An offer that cannot be read leaves everything with the guest and does not fail the sign-in.
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(readGuestImportOffer).mockRejectedValueOnce(new Error('database is locked'))
+  expect(await enter(guest)).toBe('signedIn')
+  expect(currentAccount.guestImport).toBeNull()
+  logged.mockRestore()
 })

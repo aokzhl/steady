@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { verifyRegistration } from './auth-registration.mjs'
-import { newTitle, typeUnsavedDraft, unsaved, whileLocked } from './guest-fixtures.mjs'
+import {
+  guestImport,
+  leaveGuestData,
+  newTitle,
+  typeUnsavedDraft,
+  unsaved,
+  whileLocked,
+} from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 import { startSessionFixture } from './session-fixture.mjs'
 
@@ -32,7 +39,7 @@ async function verifyAccount(page, expected) {
 
 async function signIn(page, address, { tryWrongPassword = false } = {}) {
   await page.getByRole('button', { name: 'Войти' }).click()
-  const form = page.getByRole('dialog')
+  const form = page.getByRole('dialog', { name: 'Вход в Steady' })
   await form.getByLabel('Email').fill(address)
   if (tryWrongPassword) {
     await form.getByLabel('Пароль').fill(testPassword + '-incorrect')
@@ -76,6 +83,10 @@ async function verifySignInKeepsDraft(page, email, password) {
     await expect(unsaved(page)).toBeVisible()
   })
   await unsaved(page).getByRole('button', { name: 'Повторить' }).click()
+  // Nothing goes into the account without consent.
+  await expect(guestImport(page)).toContainText(email)
+  await expect(guestImport(page).getByRole('listitem')).toHaveText(['Задачи 1 задача'])
+  await leaveGuestData(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await readAccount(page)).email).toBe(email)
 }
@@ -104,6 +115,8 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const [accountA, accountB] = fixture.accounts
   await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
   await signIn(reopened, accountB.email, { tryWrongPassword: true })
+  // A refusal is not remembered (Q20 (#136)).
+  await leaveGuestData(reopened)
   // Commands of the scope of A no longer reach any task space.
   await expect(
     reopened.evaluate(
@@ -140,6 +153,19 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const guest = await openToday(env)
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
+  // The guest moves into A: a file that cannot be written fails it, and the repeat ends it.
+  await whileLocked(taskFile('guest'), async () => {
+    await guestImport(guest).getByRole('button', { name: 'Перенести', exact: true }).click()
+    await expect(guestImport(guest).getByRole('alert')).toHaveText(
+      'Не удалось перенести данные. Повторите попытку.',
+      { timeout: 60_000 },
+    )
+  })
+  await guestImport(guest).getByRole('button', { name: 'Повторить' }).click()
+  await expect(guestImport(guest)).toHaveCount(0, { timeout: 30_000 })
+  await openList(guest, 'Выполненные')
+  await expect(guestCompletion(guest)).toBeChecked()
+  await openList(guest, 'Все задачи')
   await expectAccountTasks(guest)
   // A keeps its place and its task, which waits in its file for delivery, across the other
   // sign-ins.

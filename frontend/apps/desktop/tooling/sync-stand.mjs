@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
+import { leaveGuestData } from './guest-fixtures.mjs'
 
 export const env = (name) => {
   const value = process.env[name]
@@ -42,13 +43,19 @@ export const completedInFocus = (title) =>
   focusSql(`SELECT o.completed FROM tasks t JOIN task_occurrences o ON o.task_id = t.id
     WHERE t.title = '${title}'`)
 
+/** Signs in and leaves what a guest has with them. */
 export async function signInToday(page, email, password) {
+  const contextOf = () => page.evaluate(() => window.steady.getAccountContext())
+  const { kind } = await contextOf()
   await page.getByRole('button', { name: 'Войти' }).click()
-  const form = page.getByRole('dialog')
+  const form = page.getByRole('dialog', { name: 'Вход в Steady' })
   await form.getByLabel('Email').fill(email)
   await form.getByLabel('Пароль').fill(password)
   await form.getByRole('button', { name: 'Войти' }).click()
   await expect(form).toBeHidden()
+  const { scope } = await contextOf()
+  const offers = (scope) => window.steady.readGuestImportOffer(scope)
+  if (kind === 'guest' && (await page.evaluate(offers, scope))) await leaveGuestData(page)
   return page.getByRole('region', { name: 'Задачи на сегодня' })
 }
 

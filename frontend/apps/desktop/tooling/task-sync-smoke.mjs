@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
@@ -33,17 +34,7 @@ const unsentWarning = 'Изменения задач ещё не отправл�
 
 // The features of an account, in the order of the whole run. Names in the arguments run only them.
 const scenarios = {
-  editing: (device) =>
-    checkTaskEditing({
-      ...device,
-      async signOut(page) {
-        await page.getByRole('button', { name: 'Аккаунт' }).click()
-        await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
-        await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
-      },
-      signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
-      today,
-    }),
+  editing: (device) => checkTaskEditing({ ...device, today }),
   planning: checkTaskPlanning,
   removal: checkTaskRemoval,
   projects: checkProjects,
@@ -53,6 +44,7 @@ const scenarios = {
   series: checkSeries,
   stopwatch: checkStopwatch,
   'pomodoro-plan': checkPomodoroPlan,
+  'guest-import': checkGuestImport,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))
@@ -161,6 +153,13 @@ const device = {
   },
   changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   send: sendFromAnotherDevice,
+  async signOut(page) {
+    await page.getByRole('button', { name: 'Аккаунт' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+    await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  },
+  signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
+  accountA: { ...accountA, password: env('STEADY_TEST_PASSWORD') },
   accountB: accountB.id,
 }
 

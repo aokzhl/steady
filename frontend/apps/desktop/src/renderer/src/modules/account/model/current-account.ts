@@ -2,11 +2,14 @@ import { makeObservable, observable, observableRef, runInAction } from 'mobx'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import {
   getAccountContext,
+  importGuest,
+  readGuestImportOffer,
   readUnsentTaskChanges,
   signIn,
   signOut,
   type AccountContext,
   type Credentials,
+  type GuestImportOffer,
 } from '@/shared/api'
 
 type AccountState = AccountContext | { kind: 'checking' }
@@ -21,6 +24,11 @@ class CurrentAccount {
   earlierPassword = false
   /** The user asked for the sign-in elsewhere in the window, as next to what waits for it. */
   signInAsked = false
+  /**
+   * What the guest, who has just signed in, could bring into the account; null without an offer. A refusal is
+   * not remembered: the next sign-in of the guest offers it again (Q20 (#136)).
+   */
+  guestImport: GuestImportOffer | null = null
   private read: Promise<AccountContext> | null = null
 
   constructor() {
@@ -28,6 +36,7 @@ class CurrentAccount {
       state: observableRef,
       earlierPassword: observable,
       signInAsked: observable,
+      guestImport: observableRef,
     })
   }
 
@@ -43,6 +52,36 @@ class CurrentAccount {
     runInAction(() => {
       this.signInAsked = ask
     })
+  }
+
+  private setGuestImport(offer: GuestImportOffer | null) {
+    runInAction(() => {
+      this.guestImport = offer
+    })
+  }
+
+  /** «Оставить в гостевом режиме»: nothing changes. */
+  leaveGuestData() {
+    this.setGuestImport(null)
+  }
+
+  /** «Перенести»: the offer stays until everything has moved, also for a repeat after a failure. */
+  async importGuestData() {
+    const { scope } = this.state as { scope?: string | null }
+    if (!scope) throw new Error('Аккаунт недоступен.')
+    await importGuest(scope)
+    this.setGuestImport(null)
+  }
+
+  private async offerGuestImport() {
+    const { state } = this
+    if (state.kind !== 'signedIn') return
+    try {
+      this.setGuestImport(await readGuestImportOffer(state.scope))
+    } catch (error) {
+      // Everything is still with the guest, and the next sign-in offers it.
+      console.error('Steady guest import', error)
+    }
   }
 
   private setState(state: AccountState) {
@@ -74,11 +113,13 @@ class CurrentAccount {
   async signIn(
     credentials: Credentials,
   ): Promise<'signedIn' | 'wrongPassword' | 'emailNotConfirmed'> {
+    const wasGuest = this.state.kind === 'guest'
     try {
       const answer = await signIn(credentials)
       if (answer === null) return 'wrongPassword'
       if (answer === 'emailNotConfirmed') return answer
       await this.changed()
+      if (wasGuest) await this.offerGuestImport()
       return 'signedIn'
     } catch (error) {
       this.read = null

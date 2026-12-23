@@ -4,6 +4,7 @@ import type {
   BasedOn,
   DeletedLabel,
   FirstLoad,
+  GuestImportOffer,
   LabelListItem,
   ListFilter,
   MovedOccurrence,
@@ -44,6 +45,7 @@ export type {
   DeletedLabel,
   DraftChild,
   FirstLoad,
+  GuestImportOffer,
   LabelListItem,
   ListFilter,
   MovedOccurrence,
@@ -91,6 +93,8 @@ export const requestPasswordResetChannel = 'account:requestPasswordReset'
 export const resetPasswordChannel = 'account:resetPassword'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
+export const guestImportOfferChannel = 'account:guestImportOffer'
+export const importGuestChannel = 'account:importGuest'
 // Task channels take the scope of the account context; main opens the space of its guest or
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
@@ -434,6 +438,13 @@ export interface DesktopApi {
    * leaves them on this device until the next sign-in to that account; 0 for a guest.
    */
   readUnsentTaskChanges(): Promise<number>
+  /** What the guest has to bring into the account of `scope`; null for nothing. */
+  readGuestImportOffer(scope: string): Promise<GuestImportOffer | null>
+  /**
+   * Moves it into the account and out of the guest, which the user agreed to. After a failure it can be repeated
+   * and doubles nothing; the guest keeps what the account has not taken.
+   */
+  importGuest(scope: string): Promise<void>
   /** Null refuses the email or the password. */
   signIn(credentials: Credentials): Promise<Account | 'emailNotConfirmed' | null>
   /**

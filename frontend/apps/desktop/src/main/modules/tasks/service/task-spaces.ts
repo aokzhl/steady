@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { Worker } from 'node:worker_threads'
@@ -7,10 +7,18 @@ import type { Worker } from 'node:worker_threads'
 import { PowerSyncDatabase } from '@powersync/node'
 import type { Schema } from '@powersync/common'
 import {
+  finishGuestImport,
+  guestImportOffer,
   guestTaskSchema,
+  importGuest,
   openAccountTasks,
   openGuestTasks,
+  readGuestImport,
+  settleGuestImport,
   taskSchema,
+  untilFirstLoad,
+  type AccountFile,
+  type GuestImportOffer,
   type ActiveSession,
   type TaskDetails,
   type TaskDraft,
@@ -68,8 +76,23 @@ export function createTaskSpaces({
   endpoint: string
   session: SessionPorts
 }) {
-  type Space = { owner: TaskOwner; tasks: TaskSpace; workers: Worker[] }
+  type Space = {
+    owner: TaskOwner
+    tasks: TaskSpace
+    database: PowerSyncDatabase
+    workers: Worker[]
+  }
   let current: Space | null = null
+  /** The spaces that close and the work on the file of the guest without its space, one after another. */
+  let last: Promise<unknown> = Promise.resolve()
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = last.catch(() => {}).then(work)
+    last = next
+    return next
+  }
+  const guestFolder = join(profile, 'guest')
+  const accountFolder = (account: string) => join(profile, 'accounts', account)
+  const hasFile = (location: string) => existsSync(join(location, 'tasks.sqlite'))
   const watches = new Map<string, () => void>()
 
   function database(location: string, schema: Schema, workers: Worker[]) {
@@ -89,26 +112,85 @@ export function createTaskSpaces({
     })
   }
 
+  /** Opens a file for a moment, without its space. */
+  function openFile(location: string, schema: Schema): AccountFile {
+    const workers: Worker[] = []
+    const opened = database(location, schema, workers)
+    return {
+      database: opened,
+      async close() {
+        try {
+          await opened.close()
+        } finally {
+          await Promise.all(workers.map((worker) => worker.terminate()))
+        }
+      },
+    }
+  }
+  const accountFile = async (account: string) =>
+    hasFile(accountFolder(account)) ? openFile(accountFolder(account), taskSchema) : null
+
+  /**
+   * Works with the file of the guest while the space of the account `owner` is open; null when the guest has
+   * none. A move that was interrupted is settled first, whatever account it was into.
+   */
+  function withGuest<T>(
+    owner: TaskOwner,
+    work: (files: { guest: PowerSyncDatabase; account: PowerSyncDatabase }) => Promise<T>,
+  ): Promise<T | null> {
+    open(owner)
+    const account = current!.database
+    return inTurn(async () => {
+      if (!hasFile(guestFolder)) return null
+      const file = openFile(guestFolder, guestTaskSchema)
+      const guest = file.database as PowerSyncDatabase
+      try {
+        const mark = await readGuestImport(guest)
+        if (mark?.account === owner) await finishGuestImport({ guest, account })
+        else if (mark) await settleGuestImport(guest, accountFile)
+        return await work({ guest, account })
+      } finally {
+        await file.close()
+      }
+    })
+  }
+
+  /** Whether a move interrupted by the end of the app was looked for. */
+  let isSettled = false
   function open(owner: TaskOwner) {
     if (current?.owner === owner) return current.tasks
     void close().catch((error: unknown) => console.error('Steady task space close', error))
     const workers: Worker[] = []
+    const before = last
+    const opened =
+      owner === 'guest'
+        ? database(guestFolder, guestTaskSchema, workers)
+        : database(accountFolder(owner), taskSchema, workers)
     const tasks =
       owner === 'guest'
         ? openGuestTasks({
-            database: database(join(profile, 'guest'), guestTaskSchema, workers),
+            database: opened,
             newId: randomUUID,
             monotonic,
+            // The space of the account may still be closing.
+            accountFile: (account) => before.catch(() => {}).then(() => accountFile(account)),
           })
         : openAccountTasks({
-            database: database(join(profile, 'accounts', owner), taskSchema, workers),
+            database: opened,
             owner,
             endpoint,
             newId: randomUUID,
             monotonic,
             ...session,
           })
-    current = { owner, tasks, workers }
+    current = { owner, tasks, database: opened, workers }
+    if (owner !== 'guest' && !isSettled) {
+      isSettled = true
+      // Otherwise it is settled before the guest or the next offer.
+      withGuest(owner, async () => {}).catch((error: unknown) =>
+        console.error('Steady guest import', error),
+      )
+    }
     return tasks
   }
 
@@ -131,11 +213,14 @@ export function createTaskSpaces({
     watches.clear()
   }
 
+  /** Closes the open space; what works with it, as a move of the guest into it, ends first. */
   async function close() {
     unwatchAll()
     const closing = current
     current = null
-    if (!closing) return
+    await inTurn(async () => closing && closeSpace(closing))
+  }
+  async function closeSpace(closing: Space) {
     // Whoever has the session next, as the same account after a sign-in, finds it on a pause.
     await closing.tasks
       .suspendSession()
@@ -403,6 +488,18 @@ export function createTaskSpaces({
     /** Changes of the account that Focus has not accepted yet, for the sign-out warning. */
     unsentChanges(owner: TaskOwner) {
       return open(owner).unsentChanges()
+    },
+    /** What the guest has to bring into the account `owner`; null for nothing. */
+    guestImportOffer(owner: TaskOwner): Promise<GuestImportOffer | null> {
+      return withGuest(owner, guestImportOffer)
+    },
+    /** Moves what the guest has into the account `owner`, which the user has agreed to. */
+    async importGuest(owner: TaskOwner) {
+      const tasks = open(owner)
+      await withGuest(owner, async (files) => {
+        await untilFirstLoad(tasks)
+        await importGuest({ ...files, owner, newId: randomUUID })
+      })
     },
     /** Closes the open space unless it belongs to `owner`, as after signing in. */
     async keepOnly(owner: TaskOwner) {

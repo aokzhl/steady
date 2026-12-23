@@ -119,6 +119,8 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
+  guestImportOfferChannel,
+  importGuestChannel,
 } from '../ipc'
 
 const origins = {
@@ -818,6 +820,20 @@ function startApplication() {
     assertTrustedSender(event)
     const owner = await account.storedAccountId()
     return owner ? spaces.unsentChanges(owner) : 0
+  })
+  /** The account of a scope, which a guest moves into. */
+  function accountOwner(scope: unknown) {
+    const owner = account.taskOwner(scope)
+    if (owner === 'guest') throw new Error('Переносить данные гостя некуда.')
+    return owner
+  }
+  ipcMain.handle(guestImportOfferChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.guestImportOffer(accountOwner(scope))
+  })
+  ipcMain.handle(importGuestChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.importGuest(accountOwner(scope))
   })
   ipcMain.handle(signInChannel, async (event, input: unknown) => {
     assertTrustedSender(event)

@@ -125,6 +125,9 @@ export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>
 export const answerLeave: DesktopApi['answerLeave'] = (leave) => window.steady.answerLeave(leave)
 export const readUnsentTaskChanges: DesktopApi['readUnsentTaskChanges'] = () =>
   window.steady.readUnsentTaskChanges()
+export const readGuestImportOffer: DesktopApi['readGuestImportOffer'] = (scope) =>
+  window.steady.readGuestImportOffer(scope)
+export const importGuest: DesktopApi['importGuest'] = (scope) => window.steady.importGuest(scope)
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
 export const register: DesktopApi['register'] = (credentials) => window.steady.register(credentials)
 export const resendConfirmationCode: DesktopApi['resendConfirmationCode'] = (email) =>
@@ -156,6 +159,7 @@ export type {
   DeletedLabel,
   DraftChild,
   FirstLoad,
+  GuestImportOffer,
   LabelListItem,
   ListFilter,
   MovedOccurrence,
