@@ -1,6 +1,6 @@
 import { sessionTitle } from '@steady/task-sync/time-session'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
-import { Modal, Platform, ScrollView, Text, View } from 'react-native'
+import { Platform, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
@@ -10,6 +10,7 @@ import { SessionDial } from './dial'
 import { isOfTask, useFocus } from './focus-provider'
 import { SessionActions } from './session-actions'
 import { TimeAdjustment } from './time-adjustment'
+import { Window } from '@/shared/ui/window'
 
 const android = Platform.OS === 'android'
 
@@ -29,7 +30,7 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
   const insets = useSafeAreaInsets()
   const { pomodoro } = session
   return (
-    <Modal
+    <Window
       visible
       animationType="slide"
       statusBarTranslucent
@@ -113,6 +114,6 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
           <SessionActions session={session} />
         </ScrollView>
       </View>
-    </Modal>
+    </Window>
   )
 }

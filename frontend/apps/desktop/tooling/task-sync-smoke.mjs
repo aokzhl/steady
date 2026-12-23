@@ -158,7 +158,7 @@ const device = {
   changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   send: sendFromAnotherDevice,
   async signOut(page) {
-    await page.getByRole('button', { name: 'Аккаунт' }).click()
+    await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
     await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
   },
@@ -356,7 +356,7 @@ async function runBase() {
   await page.waitForTimeout(3000)
   expect(completedInFocus('Вторая задача A')).toBe('t')
   // B has nothing unsent, so its sign-out asks nothing.
-  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await menu.getByRole('button', { name: 'Выйти' }).click()
   await expect(menu).toBeHidden()
   await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
@@ -393,7 +393,7 @@ async function runSignOut() {
   let page = await openToday(offlineEnv)
   await completion(page, 'Задача A с Focus').uncheck()
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
-  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
   await expect(page.getByRole('dialog')).toContainText(unsentWarning)
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()

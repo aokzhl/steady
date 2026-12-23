@@ -14,7 +14,6 @@ import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import {
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -33,6 +32,7 @@ import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
 import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { useSearch, type SearchPlace, type ShownResults } from '../model/search'
+import { Window } from '@/shared/ui/window'
 
 const placeholder = 'Найти задачу…'
 
@@ -221,7 +221,7 @@ export function SearchScreen({
       ? emptySearchText({ list: place.list, everywhere, storageEmpty })
       : { title: loading, hint: null }
   return (
-    <Modal
+    <Window
       visible
       animationType="fade"
       statusBarTranslucent
@@ -355,6 +355,6 @@ export function SearchScreen({
           <View style={{ height: keyboardShown ? 0 : insets.bottom }} />
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </Window>
   )
 }

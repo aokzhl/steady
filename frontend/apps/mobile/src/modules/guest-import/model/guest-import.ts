@@ -2,7 +2,7 @@ import type { GuestImportStatus } from '@steady/task-sync'
 import { makeObservable, observableRef, reaction, runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
 import { leaveGuestData, moveGuest, readGuestMove } from '@/modules/task-space'
-import { begunMove } from '../api/begun-move'
+import { begunMove, openQuestion } from '../api/begun-move'
 
 /** What the page of the move shows; see `guestImportStatus`. */
 export type GuestImport = GuestImportStatus & {
@@ -59,17 +59,28 @@ class GuestImports {
       ([owner]) => {
         // It is not known for a moment, as while the account is being left.
         if (owner === null) return
+        const starts = this.before === null
         if (owner === 'guest') {
           this.asksGuest = false
+          void openQuestion.set(null)
           this.lookedAt = null
           this.show(null)
-        } else if (this.before === 'guest') this.asksGuest = true
-        else if (this.before !== null && this.before !== owner) this.show(null)
+        } else if (this.before === 'guest') {
+          this.asksGuest = true
+          void openQuestion.set(owner)
+        } else if (this.before !== null && this.before !== owner) this.show(null)
         this.before = owner
-        this.looking = this.look()
+        this.looking = starts && owner !== 'guest' ? this.askAgain(owner) : this.look()
       },
       { fireImmediately: true },
     )
+  }
+
+  /** Goes on with the question the app ended with, before anything else is looked for. */
+  private async askAgain(account: string) {
+    const asked = (await openQuestion.of()) === account
+    if (asked && this.account === account) this.asksGuest = true
+    await this.look()
   }
 
   /** Settles once it is known what to ask the guest who has just signed in. */
@@ -100,6 +111,8 @@ class GuestImports {
       return
     }
     if (this.account !== account) return
+    // The consent is in the file of the guest, or there is nothing to ask.
+    if (status.begun || (asks && !status.offer)) void openQuestion.set(null)
     if (status.begun) {
       this.show({ ...status, step: 'moving' })
       // The page tells how it goes.
@@ -116,6 +129,7 @@ class GuestImports {
   close() {
     if (this.shown?.step === 'moving') return
     this.asksGuest = false
+    void openQuestion.set(null)
     this.show(null)
   }
 
@@ -157,11 +171,13 @@ class GuestImports {
     try {
       await moveGuest(account)
       await begunMove.set(false)
+      await openQuestion.set(null)
       show(null)
     } catch (error) {
       report(error)
       // Whether the account has everything already decides what is left to choose.
       const status = await readGuestMove(account).catch(() => null)
+      if (status?.begun) await openQuestion.set(null)
       show({ begun: status?.begun ?? begun, offer, step: 'failed' })
     }
   }
