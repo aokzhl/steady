@@ -1,4 +1,13 @@
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
@@ -350,9 +359,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       else move({ occurrence: item.id })
       setFound(item.id)
     })
+  /** Where the user is now, for what waits for an answer: they may have gone on meanwhile. */
+  const place = useRef({ visit, kept })
+  useLayoutEffect(() => {
+    place.current = { visit, kept }
+  }, [visit, kept])
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
+    if (place.current.visit !== visit || place.current.kept !== kept) return
     // The calendar stays at its month, whatever day the task is planned for.
     if (inCalendar) {
       selection.create(asListItem('all', today, task))
