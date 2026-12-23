@@ -13,6 +13,7 @@ import {
   type HostInstance,
   type TextInputInstance,
 } from 'react-native'
+import { useLeftField } from '@/shared/lib/left-field'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { useReveal } from '@/shared/lib/reveal'
 import { Alert } from '@/shared/ui/alert'
@@ -141,8 +142,8 @@ function NewSubtask({
 }) {
   const colors = useColors()
   const row = useRef<HostInstance>(null)
-  /** The user has left the field. */
-  const left = useRef(false)
+  // Leaving the field adds what is typed, as «Готово» does.
+  const leaving = useLeftField(onAdd)
   const reveal = useReveal()
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => {
@@ -191,20 +192,13 @@ function NewSubtask({
           editable={!disabled}
           returnKeyType="done"
           submitBehavior="submit"
-          onFocus={() => {
-            left.current = false
-          }}
+          onFocus={leaving.entered}
           onChangeText={(typed) => {
             onChange(typed)
-            // The keyboard of Android may give its text only after the field lost the focus.
-            if (left.current) onAdd()
+            leaving.typed()
           }}
           onSubmitEditing={onAdd}
-          // Leaving the field adds what is typed, as «Готово» does.
-          onBlur={() => {
-            left.current = true
-            onAdd()
-          }}
+          onBlur={leaving.left}
           testID="new-subtask"
           style={{ minHeight: touchTarget, paddingHorizontal: 6 }}
         />

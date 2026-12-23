@@ -31,6 +31,7 @@ import {
 } from 'react-native'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
+import { useLeftField } from '@/shared/lib/left-field'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
@@ -282,6 +283,7 @@ function TitleField({
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
+  const leaving = useLeftField(() => void edit.save())
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
@@ -302,15 +304,21 @@ function TitleField({
           scrollEnabled={false}
           editable={!disabled}
           value={edit.text}
-          onChangeText={edit.type}
+          onChangeText={(text) => {
+            edit.type(text)
+            leaving.typed()
+          }}
           // «Готово» instead of a new line: a title is one line, however long.
           returnKeyType={returnKey('done', focused)}
           submitBehavior="blurAndSubmit"
           onSubmitEditing={() => void edit.save()}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true)
+            leaving.entered()
+          }}
           onBlur={() => {
             setFocused(false)
-            void edit.save()
+            leaving.left()
           }}
           style={{
             ...titleFont,
