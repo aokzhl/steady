@@ -82,7 +82,7 @@ try {
   const tool = () => main().getByRole('button', { name: /^Инструмент отчёта: / })
   await tool().click()
   await page.getByRole('menuitemradio', { name: 'Помодоро' }).click()
-  await expect(main()).toContainText('Нет записей по выбранному фильтру')
+  await expect(main()).toContainText('Нет записей по выбранным фильтрам')
   await button('Сбросить фильтр').click()
   await expect(tool()).toBeFocused()
   await expect(timeline()).toHaveCount(2)

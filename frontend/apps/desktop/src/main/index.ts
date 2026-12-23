@@ -23,7 +23,12 @@ import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-s
 import { isTaskList } from '@steady/task-sync/task-list'
 import { isPlan } from '@steady/task-sync/pomodoro'
 import { projectColors } from '@steady/task-sync/project'
-import { reportPeriods, reportViews } from '@steady/task-sync/time-report'
+import {
+  inboxProject,
+  reportGroups,
+  reportPeriods,
+  reportViews,
+} from '@steady/task-sync/time-report'
 import { noteLink } from '@steady/task-sync/task-note'
 import { isAdjustment, sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
@@ -524,10 +529,18 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, results)
     })
   })
+  const reportFilter = {
+    project: z.union([z.uuid(), z.literal(inboxProject)]).nullable(),
+    labels: labelIds,
+    match: z.literal(labelMatches),
+  }
   const reportRequest = z.strictObject({
     period: z.enum(reportPeriods),
     day: z.iso.date(),
     tool: sessionTool.nullable(),
+    project: reportFilter.project.exactOptional(),
+    labels: reportFilter.labels.exactOptional(),
+    match: reportFilter.match.exactOptional(),
   } satisfies Record<keyof ReportRequest, z.ZodType>)
   ipcMain.handle(watchReportChannel, (event, scope: unknown, request: unknown, id: unknown) => {
     assertTrustedSender(event)
@@ -584,7 +597,9 @@ function startApplication() {
         period: z.enum(reportPeriods),
         day: z.iso.date().nullable(),
         view: z.enum(reportViews),
+        group: z.enum(reportGroups),
         tool: sessionTool.nullable(),
+        ...reportFilter,
       } satisfies Record<keyof ReportPlace, z.ZodType>)
       .exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)

@@ -185,7 +185,7 @@ test('nothing ever, nothing in the period, nothing of the tool and a failure dif
   await press('Предыдущий период')
   await press('Инструмент отчёта: Все инструменты')
   await choose('Помодоро')
-  expect(screen.getByText('Нет записей по выбранному фильтру')).toBeOnTheScreen()
+  expect(screen.getByText('Нет записей по выбранным фильтрам')).toBeOnTheScreen()
   await press('Сбросить фильтр')
   expect(time()).toBe('10 мин')
   device.failDay = true

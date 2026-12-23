@@ -18,7 +18,7 @@ import {
   toProfile,
   toListedLabel,
   toListedProject,
-  taskTitles,
+  reportedTasks,
   type DayRow,
   type EntityRow,
 } from './delivery.ts'
@@ -311,7 +311,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       toProfile: (row) => toProfile(row, signInRequired),
       results: accountResults,
       toResult: (row) => readResult(row, signInRequired),
-      titles: taskTitles,
+      reported: reportedTasks,
       resultsQueue: accountQueue,
       toResultsQueue: (counts) => ({
         ...counts,

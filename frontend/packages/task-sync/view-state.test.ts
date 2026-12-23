@@ -26,7 +26,10 @@ const firstView: ViewState = {
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
-  report: { period: 'week', day: null, view: 'summary', tool: null },
+  report: {
+    ...{ period: 'week', day: null, view: 'summary', group: 'tasks' },
+    ...{ tool: null, project: null, labels: [], match: 'any' },
+  },
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -194,7 +197,11 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       period: 'month',
       day: '2026-11-01',
       view: 'timeline',
+      group: 'projects',
       tool: 'stopwatch',
+      project: 'inbox',
+      labels: ['study', 'morning'],
+      match: 'all',
     } as const
     await tasks.saveViewState({ module: 'report', report })
     await closeAll()
@@ -205,6 +212,16 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     await expect(
       again.saveViewState({ report: { ...report, day: '2026-02-31' } }),
     ).rejects.toThrow()
+    // A row of the version before has only a part of it.
+    await databases
+      .get(again)!
+      .execute(
+        'UPDATE view_state SET report_group = NULL, report_project = NULL, report_labels = NULL, report_match = NULL',
+      )
+    expect((await again.readViewState()).report).toEqual({
+      ...firstView.report,
+      ...{ period: 'month', day: null, view: 'timeline' },
+    })
   })
 
   test('is not a change to send', async () => {

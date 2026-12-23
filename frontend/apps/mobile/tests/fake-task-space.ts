@@ -1003,12 +1003,24 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             results,
             marks: all.flatMap(({ id, title, parentTitle, completed, completedAt }) =>
               completed && completedAt
-                ? { id, title, parent: parentTitle, completedAt, timeZone: null }
+                ? {
+                    ...{ id, title, parent: parentTitle, completedAt },
+                    ...{ timeZone: null, project: null, labels: [] },
+                  }
                 : [],
             ),
-            titles: new Map(
-              all.map(({ taskId, title, parentTitle }) => [taskId, { title, parent: parentTitle }]),
+            tasks: new Map(
+              all.map(({ taskId, title, parentTitle }) => [
+                taskId,
+                {
+                  title,
+                  parent: parentTitle === null ? null : { task: parentTitle, title: parentTitle },
+                  ...{ project: null, labels: [] },
+                },
+              ]),
             ),
+            projects: new Map(),
+            labels: new Set(),
             hasHistory: results.length > 0,
             timeZone: deviceZone(),
           }),

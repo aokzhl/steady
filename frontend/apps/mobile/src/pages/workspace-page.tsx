@@ -1,4 +1,5 @@
 import type { ReportPlace, ViewModule } from '@steady/task-sync'
+import { noReportFilter } from '@steady/task-sync/time-report'
 import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
@@ -131,7 +132,10 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
             today={tasks.today}
             covered={covered}
             onTimeline={() => {
-              setRequested({ period: 'day', day: null, view: 'timeline', tool: null })
+              setRequested({
+                ...{ period: 'day', day: null, view: 'timeline', group: 'tasks' },
+                ...noReportFilter,
+              })
               tasks.showModule('report')
             }}
           >

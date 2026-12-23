@@ -64,11 +64,15 @@ export type {
 } from './model/time-results.ts'
 export type {
   EmptyReport,
+  ReportFilter,
+  ReportGroup,
+  ReportGroupRow,
   ReportMark,
   ReportPeriod,
   ReportRequest,
   ReportRow,
   ReportSession,
+  ReportTask,
   ReportToolTime,
   ReportView,
   TimeReport,

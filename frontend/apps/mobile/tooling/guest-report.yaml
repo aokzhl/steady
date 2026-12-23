@@ -89,11 +89,11 @@ tags:
 - tapOn:
     id: report-tool
 - tapOn: Помодоро
-- assertVisible: Нет записей по выбранному фильтру
+- assertVisible: Нет записей по выбранным фильтрам
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: Нет записей по выбранному фильтру
+    visible: Нет записей по выбранным фильтрам
     timeout: 30000
 - takeScreenshot: report-filter
 - tapOn:
