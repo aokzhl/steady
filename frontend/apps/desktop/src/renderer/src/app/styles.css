@@ -1426,6 +1426,9 @@
   margin-top: -8px;
   color: var(--muted-foreground);
 }
+.cycle-reset[aria-disabled] {
+  opacity: 0.5;
+}
 .focus-task-name {
   overflow: hidden;
   max-width: 100%;
@@ -1436,6 +1439,7 @@
 .focus-task {
   width: 100%;
   max-width: 260px;
+  background: var(--card);
   font-weight: 400;
 }
 .focus-task > span {
@@ -2224,6 +2228,13 @@
 @media (width < 520px) {
   .task-row {
     gap: 8px;
+  }
+  /* The error and its button need the room of the name. */
+  .focus-shelf:has(.save-error) .focus-owner > span {
+    display: none;
+  }
+  .focus-shelf:has(.save-error) .focus-owner {
+    flex: none;
   }
   .quick-context {
     display: none;
