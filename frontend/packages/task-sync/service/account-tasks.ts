@@ -65,7 +65,8 @@ const metadataOf = (
  * Changes one group of a synced row in the writing transaction: the local row at once, and an
  * operation for Focus with the revision the change was made on. A change of a group that keeps
  * a change Focus did not accept joins its local side when `joinUnaccepted`, without an operation
- * and without touching the synced row, which holds what Focus has; otherwise it is refused.
+ * and without touching the synced row, which holds what Focus has; with `replacesUnaccepted` it goes to
+ * Focus in its place; otherwise it is refused.
  * Setting the values the row already shows records nothing. A row that every device computes is created
  * by its first change; Focus takes that as a change too, so the ones after it follow it the same way.
  * Returns the recorded operation; null without one.
@@ -81,7 +82,17 @@ async function changeGroup(
     [table, rowId],
   )
   // Choosing between a refused or conflicting change and Focus's value is a later stage.
-  if (refused) throw new Error(notAccepted(table))
+  if (refused && !change.replacesUnaccepted) throw new Error(notAccepted(table))
+  // The answer to a change that still waits comes to what is kept.
+  const replaces = change.replacesUnaccepted && !(await waitsForAnswer(tx, rowId, name))
+  if (refused && replaces) {
+    await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [refused.id])
+    // Until a checkpoint takes it away, the refused row is still there; it goes from under the view.
+    await tx.execute(
+      `DELETE FROM ps_data__${table} WHERE id = ? AND json_extract(data, '$.${group.revision}') IS NULL`,
+      [rowId],
+    )
+  }
   const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
   if (!row && computed) {
     if (!changesGroup(group, computed, values)) return null
@@ -98,16 +109,16 @@ async function changeGroup(
   )
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error(notAccepted(table))
-  if (!changesGroup(group, { ...row, ...local }, values)) return null
+  if (!(local && replaces) && !changesGroup(group, { ...row, ...local }, values)) return null
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them. So the kept change stays for
   // them, also when it differs from Focus's value no more.
   const settled = kept !== null && !(await waitsForAnswer(tx, rowId, name))
-  if (settled && local) {
+  if (settled && local && !replaces) {
     await joinUnaccepted(tx, kept, row, values)
     return null
   }
-  // A conflict that no longer matters gave this device the revision Focus holds.
+  // A conflict that no longer matters, or that ends so, gave this device the revision Focus holds.
   if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const { onlyWith } = change
   const metadata: ChangeMetadata = {

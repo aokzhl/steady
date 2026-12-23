@@ -200,6 +200,11 @@ export type GroupChange = {
    */
   joinUnaccepted: boolean
   /**
+   * Whether it goes to Focus in the place of one that was not accepted, made on what Focus holds: for a value
+   * the user settles by giving another one, without a choice between the two.
+   */
+  replacesUnaccepted?: boolean
+  /**
    * The revision of the group the user began the change on; without it, the one this device holds
    * now. The guest has no revisions.
    */
@@ -814,10 +819,11 @@ function assertPlannedTime(minutes: number | null) {
 
 export function notFound(table: SyncedTableName) {
   if (table === 'projects') return 'Проект не найден.'
+  if (table === 'profiles') return 'Профиль не найден.'
   return table === 'labels' ? 'Метка не найдена.' : 'Задача не найдена.'
 }
 export function notAccepted(table: SyncedTableName) {
-  const changed = { projects: 'этого проекта', labels: 'этой метки' }
+  const changed = { projects: 'этого проекта', labels: 'этой метки', profiles: 'имени профиля' }
   return `Сервер не принял изменение ${table in changed ? changed[table as 'labels'] : 'этой задачи'}.`
 }
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
@@ -1626,6 +1632,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           group: 'display_name',
           values: { display_name: normalProfileName(name) },
           joinUnaccepted: true,
+          replacesUnaccepted: true,
           basedOn,
           // Two devices that give the first name offline make one row.
           computed: { owner_id: owner, display_name: null },

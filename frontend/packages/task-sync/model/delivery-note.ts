@@ -70,7 +70,7 @@ export function switchesAccount(lapsedEmail: string, email: string): boolean {
 export function signOutWarning(unsent: number | null, email: string | null): string | null {
   if (unsent === 0) return null
   return (
-    'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+    'Изменения ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
     `когда вы снова войдёте в ${email ? 'аккаунт ' + email : 'этот аккаунт'}.`
   )
 }

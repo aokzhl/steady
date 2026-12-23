@@ -121,7 +121,9 @@ def test_nobody_names_another_account(focus, keys, rows):
     assert rows() == [(A, "Анна", 2), (B, "Борис", 2)]
 
 
-@pytest.mark.parametrize("value", ["", "   ", "я" * 49, "а\x00б"])
+@pytest.mark.parametrize(
+    "value", ["", "   ", "\u0085", "\u200b \u2060", "\ufeff", "я" * 49, "а\x00б"]
+)
 def test_a_name_has_from_1_to_48_characters(focus, keys, rows, value):
     assert name(focus, A, keys, value) == 422
     assert rows() == []

@@ -18,7 +18,7 @@ jest.mock('expo-secure-store', () => ({
 const accountA = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
 const accountB = { id: '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78', email: 'b@example.test' }
 const warning =
-  'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+  'Изменения ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
   'когда вы снова войдёте в аккаунт a@example.test.'
 const lapsedNote = `Сессия ${accountA.email} завершилась. Войдите снова, чтобы отправить изменения задач.`
 /** Emails that asked sso for a session: none means no tokens were issued. */

@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import type { Profile, TaskSpace } from './index.ts'
 import { profileId } from './model/derived-id.ts'
 import {
+  normalProfileName,
   profileDeliveryNote,
   profileInitial,
   profileLabel,
@@ -74,10 +75,71 @@ test('the first names of two devices offline are one row, and two different ones
   expect(profileDeliveryNote(kept.delivery)).toBe('Конфликт: на сервере другое имя')
   await sync(mac, focus)
   expect(await profileOf(mac)).toMatchObject({ name: 'Анна', delivery: { state: 'confirmed' } })
-  // With the name of the other device the conflict is over.
-  await phone.setProfileName('Анна')
+  // The next name goes to Focus in its place, as the user knows of the other one: also the same again.
+  await phone.setProfileName('Аня')
+  expect(await profileOf(phone)).toMatchObject({ name: 'Аня', delivery: { state: 'pending' } })
   await sync(phone, focus)
-  expect(await profileOf(phone)).toMatchObject({ name: 'Анна', delivery: { state: 'confirmed' } })
+  await sync(mac, focus)
+  for (const tasks of [mac, phone])
+    expect(await profileOf(tasks)).toMatchObject({ name: 'Аня', delivery: { state: 'confirmed' } })
+})
+
+test('a new name ends a conflict before the checkpoint too', async () => {
+  const focus = fakeFocus()
+  const [mac, phone] = [device('mac', focus), device('phone', focus)]
+  await mac.setProfileName('Анна')
+  await sync(mac, focus)
+  await phone.setProfileName('Аня')
+  await expect.poll(() => phone.unsentChanges(), { timeout: 15_000 }).toBe(0)
+  expect(await profileOf(phone)).toMatchObject({ delivery: { state: 'conflict' } })
+  await phone.setProfileName('Анна К.')
+  await sync(phone, focus)
+  expect(await profileOf(phone)).toMatchObject({
+    ...{ name: 'Анна К.', delivery: { state: 'confirmed' }, revision: 3 },
+  })
+  expect(focus.rows.get(profileId(accountA))!.values.display_name).toBe('Анна К.')
+})
+
+test('a refused name does not lock the profile', async () => {
+  const focus = fakeFocus()
+  const [mac, phone] = [device('mac', focus), device('phone', focus)]
+  const refuse = async (name: string) => {
+    focus.respond = () => 'invalid'
+    await mac.setProfileName(name)
+    await expect.poll(() => mac.unsentChanges(), { timeout: 15_000 }).toBe(0)
+    focus.respond = null
+  }
+  // The first name, whose refused row is still on the device, and then after a checkpoint.
+  for (const checkpoint of [false, true]) {
+    await refuse('Плохое')
+    if (checkpoint) await sync(mac, focus)
+    const { name, delivery } = await profileOf(mac)
+    expect([name, delivery.state]).toEqual(['Плохое', 'rejected'])
+    expect(profileDeliveryNote(delivery)).toBe('Не отправлено: сервер не принял данные')
+    await mac.setProfileName(checkpoint ? 'Анна' : 'Аня')
+    await sync(mac, focus)
+    expect(await profileOf(mac)).toMatchObject({ delivery: { state: 'confirmed' } })
+    if (!checkpoint) focus.rows.clear()
+    if (!checkpoint) await sync(mac, focus)
+  }
+  await sync(phone, focus)
+  expect(await profileOf(phone)).toMatchObject({ name: 'Анна' })
+  // And a change of a name that is there.
+  await refuse('Плохое')
+  await mac.setProfileName('Анна К.')
+  await sync(mac, focus)
+  expect(await profileOf(mac)).toMatchObject({ name: 'Анна К.', delivery: { state: 'confirmed' } })
+  // Named on the other device after a refusal here: the next name is a change of that one.
+  focus.rows.clear()
+  await sync(mac, focus)
+  await sync(phone, focus)
+  await refuse('Плохое')
+  await phone.setProfileName('Телефон')
+  await sync(phone, focus)
+  await sync(mac, focus)
+  await mac.setProfileName('Мак')
+  await sync(mac, focus)
+  expect(focus.rows.get(profileId(accountA))!.values.display_name).toBe('Мак')
 })
 
 test('a change begun before another device renamed it is a conflict, not a silent change', async () => {
@@ -100,6 +162,12 @@ test('a name has at most 48 characters, and without one the email or the guest s
   const guest = spaces.open('guest')
   expect(profileNameProblem('🦊'.repeat(48))).toBeNull()
   expect(profileNameProblem('')).toBeNull()
+  // Nothing to see is no name, as in Focus.
+  for (const empty of ['\u0085', '\u200b', ' \u2060\ufeff ', '\u3164', '\u200d'.repeat(60)]) {
+    expect(profileNameProblem(empty)).toBeNull()
+    expect(normalProfileName(empty)).toBeNull()
+  }
+  expect(normalProfileName(' ❤️ Аня\u200b ')).toBe('❤️ Аня\u200b')
   const long = 'я'.repeat(49)
   expect(profileNameProblem(long)).toBe('Сократите имя до 48 символов. Сейчас 49.')
   await expect(guest.setProfileName(long)).rejects.toThrow('Сократите имя до 48 символов.')

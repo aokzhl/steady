@@ -4,6 +4,7 @@ A synced table or column joins by its description here, a migration and a Sync S
 the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md).
 """
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime
@@ -11,7 +12,7 @@ from types import EllipsisType
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
-from pydantic import AwareDatetime, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, StringConstraints
 
 from focus.pomodoro_plan import PomodoroPlan
 from focus.recurrence import MinuteOfDay, Recurrence
@@ -138,12 +139,27 @@ LabelName = Annotated[
         strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]*$"
     ),
 ]
-# What the user calls themselves; an empty name is NULL.
+# A character that shows, the same set as `visible` in task-sync/model/profile.ts.
+VISIBLE = re.compile(
+    "[^\u0000-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5"
+    "\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164"
+    "\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]"
+)
+
+
+def shown_name(name: str) -> str:
+    if not VISIBLE.search(name):
+        raise ValueError("The name has nothing to see.")
+    return name
+
+
+# What the user calls themselves; a name with nothing to see is NULL.
 DisplayName = Annotated[
     str,
     StringConstraints(
         strip_whitespace=True, min_length=1, max_length=48, pattern=r"^[^\x00]*$"
     ),
+    AfterValidator(shown_name),
 ]
 # The colours of the design tokens `project-*`, without the prefix.
 Color = Literal["studio", "personal", "learning", "violet", "rose", "teal", "amber"]
