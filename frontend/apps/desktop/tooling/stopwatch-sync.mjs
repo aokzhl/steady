@@ -25,14 +25,23 @@ const resultsOf = (title) =>
       JOIN task_occurrences o ON o.id = r.occurrence_id AND o.task_id = t.id
     WHERE t.title = '${title}' AND r.task_title = t.title AND r.owner_id = t.owner_id`)
 
-/** Works on a task with the stopwatch until it shows `count` seconds. */
-async function work(page, title, count) {
+/** The seconds the shelf shows. */
+async function shown(page) {
+  const [minutes, seconds] = (await shelf(page).getByRole('timer').textContent()).split(':')
+  return Number(minutes) * 60 + Number(seconds)
+}
+
+/** Works on a task with the stopwatch for a second or more and pauses it; gives the time it shows. */
+async function work(page, title) {
   await main(page)
     .getByRole('button', { name: 'Инструменты времени: ' + title })
     .click()
   await page.getByRole('menuitem', { name: 'Секундомер', exact: true }).click()
   await expect(shelf(page)).toContainText(title)
-  await expect(shelf(page).getByRole('timer')).toHaveText(`00:0${count}`)
+  await eventually(() => shown(page)).toBeGreaterThanOrEqual(1)
+  await inShelf(page, 'Пауза').click()
+  await expect(inShelf(page, 'Продолжить')).toBeVisible()
+  return shown(page)
 }
 
 /** Runs with `openToday` and `send` as `checkLabels`. */
@@ -43,13 +52,10 @@ export async function checkStopwatch({ openToday, send }) {
   const line = main(page).getByRole('textbox', { name: 'Новая задача' })
   await line.fill(report)
   await line.press('Enter')
-  await work(page, report, 1)
-  // Paused, the time is known to the second.
-  await inShelf(page, 'Пауза').click()
-  await expect(inShelf(page, 'Продолжить')).toBeVisible()
+  const reported = await work(page, report)
   await inShelf(page, 'Стоп').click()
   await expect(shelf(page)).toHaveCount(0)
-  await eventually(() => resultsOf(report)).toMatch(/^stopped [12] open$/)
+  await eventually(() => resultsOf(report)).toBe(`stopped ${reported} open`)
   await row(page, report).click()
   await expect(history(page)).toHaveCount(1)
 
@@ -69,7 +75,7 @@ export async function checkStopwatch({ openToday, send }) {
     '1',
   )
   page = await openToday('offline')
-  await work(page, reading, 1)
+  const read = await work(page, reading)
   await check(page, reading).click()
   await expect(shelf(page)).toHaveCount(0)
   page = await openToday('offline')
@@ -79,7 +85,7 @@ export async function checkStopwatch({ openToday, send }) {
   await expect(history(page)).toHaveCount(1)
   expect(resultsOf(reading)).toBe('')
   page = await openToday('online')
-  await eventually(() => resultsOf(reading)).toMatch(/^owner_completed [12] done$/)
+  await eventually(() => resultsOf(reading)).toBe(`owner_completed ${read} done`)
 
   // The time of another device joins the history of the open task.
   await row(page, report).click()

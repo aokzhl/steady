@@ -6,7 +6,8 @@ import type * as DerivedId from './model/derived-id.ts'
 import { sessionBusyProblem, sessionOwnerProblem } from './model/time-session.ts'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, accountB, testSpaces } from './tooling/test-spaces.ts'
-import { addSeries, detailsOf, when } from './tooling/watches.ts'
+import { addSeries, calendarOf, detailsOf, itemsOf, when } from './tooling/watches.ts'
+import { localDay } from './model/calendar-day.ts'
 
 // The ids of occurrences this process has made: after `clear`, as after a restart, nothing tells their
 // places until they are made anew.
@@ -322,4 +323,117 @@ test('a refused task is discarded only without its session, and its time stays',
   expect(await resultsOf(mac)).toMatchObject([
     { refused: 'invalid', activeSeconds: 120, title: 'Отчёт' },
   ])
+})
+
+const daily = { kind: 'daily' } as const
+const weekly = { kind: 'weekly' } as const
+const step = () => ({ id: randomUUID(), title: 'Шаг', note: null, labels: [] })
+/** What the list of all tasks shows of the only task on `day`: itself, or its subtask. */
+async function listed(tasks: TaskSpace, of: 'task' | 'subtask', day = today) {
+  const [item] = await itemsOf(tasks, day, 'all')
+  return of === 'task' ? item! : item!.children[0]!
+}
+
+test.each([
+  ['daily', 'weekly', 'task'],
+  ['daily', 'weekly', 'subtask'],
+  ['weekly', 'daily', 'task'],
+  ['weekly', 'daily', 'subtask'],
+] as const)('a session goes on with the new repeat: %s, %s, of a %s', async (from, to, of) => {
+  const tasks = open('guest')
+  const kinds = { daily, weekly }
+  const repeat = { day: today, repeat: kinds[from], children: [step()] }
+  const series = await addSeries(tasks, 'Прогулка', repeat)
+  const session = await startOn(tasks, (await listed(tasks, of)).id)
+  pass(2)
+  const day = from === 'weekly' ? null : today
+  const next = await tasks.setSchedule(series.id, { day, plannedTime: null, repeat: kinds[to] })
+  expect(next).not.toBeNull()
+  const shown = await listed(tasks, of)
+  expect(await sessionOf(tasks)).toMatchObject({
+    id: session,
+    owner: { occurrence: shown.id },
+    activeMs: 2 * minute,
+  })
+  await tasks.setCompleted(shown.id, true)
+  expect(await sessionOf(tasks)).toBeNull()
+  expect(await resultsOf(tasks)).toMatchObject([
+    { session, owner: { task: shown.taskId, occurrence: shown.id }, activeSeconds: 120 },
+  ])
+})
+
+test('a session goes on with the series a missed task becomes', async () => {
+  const tasks = open('guest')
+  const task = await tasks.createTask({ title: 'Отчёт', day: '2026-12-20' })
+  await startOn(tasks, task.id)
+  pass(1)
+  await tasks.setSchedule(task.id, { day: '2026-12-20', plannedTime: null, repeat: daily })
+  const shown = await listed(tasks, 'task')
+  expect(shown.id).not.toBe(task.id)
+  await tasks.setCompleted(shown.id, true)
+  expect(await sessionOf(tasks)).toBeNull()
+  expect(await resultsOf(tasks)).toMatchObject([{ owner: { occurrence: shown.id } }])
+})
+
+const day = 24 * 60
+test.each([
+  ['daily', day, 'task'],
+  ['daily', day, 'subtask'],
+  ['weekly', 7 * day, 'task'],
+  ['weekly', 7 * day, 'subtask'],
+] as const)(
+  '%s: the current mark ends a session begun %i minutes ago, of a %s',
+  async (kind, ago, of) => {
+    const tasks = open(accountA)
+    const repeat = kind === 'daily' ? daily : weekly
+    await addSeries(tasks, 'Прогулка', { day: today, repeat, children: [step()] })
+    const begun = await listed(tasks, of)
+    const session = await startOn(tasks, begun.id)
+    pass(1)
+    await tasks.pauseSession(session)
+    // The day it began on is not over: the mark of another one is not of this session.
+    if (kind === 'daily') {
+      const { planned } = await calendarOf(tasks, '2026-12-26', '2026-12-26', today)
+      const ahead = of === 'task' ? planned[0]! : planned[0]!.children[0]!
+      await tasks.setCompleted(ahead.id, true)
+      expect(await sessionOf(tasks)).toMatchObject({ id: session })
+      await tasks.setCompleted(ahead.id, false)
+    }
+    pass(ago)
+    const shown = await listed(tasks, of, localDay(clocks.now()))
+    expect(shown.id).not.toBe(begun.id)
+    await tasks.setCompleted(shown.id, true)
+    expect(await sessionOf(tasks)).toBeNull()
+    expect(await resultsOf(tasks)).toMatchObject([
+      { session, owner: { occurrence: begun.id }, endReason: 'owner_completed', activeSeconds: 60 },
+    ])
+    expect(await detailsOf(tasks, begun.id)).toMatchObject({ completed: false })
+    expect(await detailsOf(tasks, shown.id)).toMatchObject({ completed: true })
+  },
+)
+
+test('the time of a task undone on another device leaves without it', async () => {
+  const focus = fakeFocus()
+  const mac = device('mac', focus, clocks)
+  const phone = device('phone', focus, clocks)
+  const task = await phone.createTask({ title: 'Отчёт', day: today })
+  await sync(phone, focus)
+  await sync(mac, focus)
+  const session = await startOn(mac, task.id)
+  pass(10)
+  await phone.undoCreation(task.taskId)
+  await sync(phone, focus)
+  // This device does not know it yet, and the first answer to the second try is lost.
+  let tries = 0
+  focus.respond = ([operation]) => {
+    if (operation?.table !== 'time_tool_results' || (tries += 1) !== 2) return null
+    focus.apply(operation)
+    throw new Error('connection lost')
+  }
+  await mac.stopSession(session)
+  await sync(mac, focus)
+  await sync(phone, focus)
+  const left = { session, owner: null, title: 'Отчёт', activeSeconds: 600, refused: null }
+  expect(await resultsOf(mac)).toMatchObject([left])
+  expect(await resultsOf(phone)).toMatchObject([left])
 })

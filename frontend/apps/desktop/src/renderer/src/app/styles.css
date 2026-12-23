@@ -1338,6 +1338,9 @@
   font-size: 12px;
   font-weight: 640;
 }
+.focus-history li > :last-child {
+  flex: none;
+}
 .focus-history li {
   display: flex;
   justify-content: space-between;
