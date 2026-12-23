@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
-import { CircleUserRound, LogIn } from 'lucide-react'
+import { CircleUserRound, LogIn, X } from 'lucide-react'
 import { signOutWarning } from '@steady/task-sync/delivery-note'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -317,6 +317,20 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               </Button>
             </div>
           </form>
+        )}
+        {!unsentWarning && !showAccount && (
+          // Last, so that the first field gets the focus.
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Закрыть"
+              disabled={busy}
+              className="absolute top-2 right-2 text-muted-foreground"
+            >
+              <X />
+            </Button>
+          </DialogClose>
         )}
       </DialogContent>
     </Dialog>

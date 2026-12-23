@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { observer } from 'mobx-react-lite'
+import { useWatch } from 'react-hook-form'
 
 import { Button } from '@/shared/ui/button'
 import { DialogDescription } from '@/shared/ui/dialog'
@@ -75,7 +76,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   const { steps, form, run, pending, onAccepted, signingIn } = props
   const { problem } = steps
   const confirms = steps.step === 'confirm'
-  const { email, code } = form.watch()
+  const [email, code] = useWatch({ control: form.control, name: ['email', 'code'] })
   const codeProblem = problem?.field === 'code'
   const busy = pending || signingIn
   return (

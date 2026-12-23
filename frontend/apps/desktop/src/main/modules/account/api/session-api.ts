@@ -103,8 +103,8 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
     async register(credentials: Credentials) {
       const { response } = await sso().POST('/accounts', {
         body: credentials,
-        // sso answers once the mail service has taken the letter, which it repeats for up to 20 s.
-        signal: AbortSignal.timeout(25000),
+        // sso waits up to 8 s for the mail service before it answers.
+        signal: AbortSignal.timeout(15000),
       })
       return codeRequestOutcome(response)
     },

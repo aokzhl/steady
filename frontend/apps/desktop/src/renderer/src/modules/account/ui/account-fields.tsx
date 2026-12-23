@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { UseFormReturn } from 'react-hook-form'
+import { useFormState, type UseFormReturn } from 'react-hook-form'
 
 import { newPasswordProblem } from '@/shared/api'
 import { Input } from '@/shared/ui/input'
@@ -57,7 +57,8 @@ const newPasswordErrors = {
 
 /** The password of a new account or after a reset. sso takes it by its length alone. */
 export function NewPasswordField({ form, label }: { form: AccountForm; label: string }) {
-  const { error } = form.getFieldState('password', form.formState)
+  const { errors } = useFormState({ control: form.control, name: 'password' })
+  const error = errors.password
   return (
     <Field id="account-new-password" label={label}>
       <Input
