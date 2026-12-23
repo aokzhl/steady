@@ -1,11 +1,11 @@
 import type { Transaction } from '@powersync/common'
 
 import {
-  activeMs,
   applyCommand,
   lastMoment,
   sessionBusyProblem,
   sessionClock,
+  shownSession,
   type ActiveSession,
   type SessionCommand,
   type SessionOwner,
@@ -159,15 +159,7 @@ export function openTimeTools({
     },
     /** The session as it is at this moment. */
     shown({ session, title }: { session: TimeSession; title: string | null }): ActiveSession {
-      const { id, tool, owner, running } = session
-      return {
-        id,
-        tool,
-        owner: owner && { task: owner.task, occurrence: owner.occurrence },
-        title,
-        running: running !== null,
-        activeMs: activeMs(session, clock.at(clock.read())),
-      }
+      return shownSession(session, { title, at: clock.at(clock.read()), unsaved: false })
     },
   }
 }
