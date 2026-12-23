@@ -11,7 +11,8 @@ import { openPackagedApp } from './packaged-app.mjs'
 import { completion, createTask, env, focusSql, startDeviceLink, today } from './sync-stand.mjs'
 
 const main = (page) => page.getByRole('main')
-const row = (page, title) => main(page).getByRole('button', { name: title, exact: true })
+/** The row of a task, whose name goes on with its labels. */
+const row = (page, title) => main(page).getByRole('button', { name: new RegExp('^' + title) })
 const step = (page, title) => page.getByRole('dialog', { name: title, exact: true })
 const shelf = (page) => page.getByRole('region', { name: 'Активная сессия фокуса' })
 const inShelf = (page, name) => shelf(page).getByRole('button', { name, exact: true })
