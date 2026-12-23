@@ -214,7 +214,7 @@ function useCreateShortcut(create: () => void) {
 function OpenList({ space }: { space: Space }) {
   const { list, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, day, failed, empty, firstLoad, complete, selected, select, newTask } = space
+  const { items, day, failed, empty, firstLoad, notSaved, selected, select, newTask } = space
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
@@ -260,7 +260,7 @@ function OpenList({ space }: { space: Space }) {
       project={rowProject(list, item)}
       readOnly={isArchived(item)}
       completed={item.completed}
-      onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
+      onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
@@ -315,7 +315,7 @@ function OpenList({ space }: { space: Space }) {
               {projects.failure}
             </p>
           )}
-          {complete.isError && (
+          {notSaved.completed !== undefined && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
             </p>
@@ -386,7 +386,7 @@ function OpenList({ space }: { space: Space }) {
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           remove={{
             run: () =>
               space.afterTitle(async () => {

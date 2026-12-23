@@ -1,0 +1,118 @@
+import { expect, test } from 'vitest'
+
+import { createNameKeeper } from './model/name-keeper.ts'
+import { projectNameProblem } from './model/project.ts'
+
+const studio = { id: 'studio', name: 'Студия', revision: 3 }
+
+function setUp() {
+  const file = { broken: false, written: [] as unknown[][], held: 0 }
+  let answer = () => {}
+  let writing = Promise.resolve()
+  const write = async (...values: unknown[]) => {
+    await writing
+    if (file.broken) throw new Error('database is locked')
+    file.written.push(values)
+  }
+  const names = createNameKeeper<'sidebar' | 'heading'>({
+    create: write,
+    rename: write,
+    problem: projectNameProblem,
+    hold: () => {
+      file.held += 1
+      return () => {
+        file.held -= 1
+      }
+    },
+  })
+  return {
+    file,
+    names,
+    /** Holds the writes until the returned function is called. */
+    slow() {
+      writing = new Promise((resolve) => (answer = resolve))
+      return () => answer()
+    },
+  }
+}
+
+test('a new name is saved once, and an empty one tells what is missing', async () => {
+  const { file, names } = setUp()
+  await names.start(null, 'sidebar')
+  expect(await names.save(true)).toBe(false)
+  expect(names.state()?.problem).toBe('Введите название проекта.')
+  names.change('Ремонт')
+  expect(names.state()?.problem).toBeNull()
+  // Enter and leaving the field at once are one creation.
+  expect(await Promise.all([names.save(true), names.save(false)])).toEqual([true, true])
+  expect(file.written).toEqual([['Ремонт']])
+  expect(names.state()).toBeNull()
+})
+
+test('leaving a field without a new name closes it and writes nothing', async () => {
+  const { file, names } = setUp()
+  await names.start(null, 'sidebar')
+  expect(await names.save(false)).toBe(true)
+  expect(names.state()).toBeNull()
+  await names.start(studio, 'heading')
+  names.change('  Студия ')
+  expect(await names.save(true)).toBe(true)
+  await names.start(studio, 'heading')
+  names.change(' ')
+  expect(await names.save(false)).toBe(true)
+  expect(names.state()).toBeNull()
+  expect(file.written).toEqual([])
+  expect(file.held).toBe(0)
+})
+
+test('a name that could not be written stays, and the client asks about it', async () => {
+  const { file, names } = setUp()
+  await names.start(studio, 'heading')
+  names.change('Студия дизайна')
+  expect(file.held).toBe(1)
+  file.broken = true
+  expect(await names.save(false)).toBe(false)
+  expect(names.state()).toMatchObject({
+    id: 'studio',
+    name: 'Студия дизайна',
+    problem: 'Не удалось сохранить название. Повторите попытку.',
+    saving: false,
+  })
+  // Another field does not take its place.
+  await names.start(null, 'sidebar')
+  expect(names.state()?.id).toBe('studio')
+  expect(file.held).toBe(1)
+  file.broken = false
+  await names.start(null, 'sidebar')
+  expect(file.written).toEqual([['studio', 'Студия дизайна', 3]])
+  expect(names.state()).toMatchObject({ id: null, name: '' })
+  expect(file.held).toBe(0)
+})
+
+test('while a name is being written it takes no changes and cannot be given up', async () => {
+  const { file, names, slow } = setUp()
+  await names.start(studio, 'sidebar')
+  names.change('Студия дизайна')
+  const written = slow()
+  const saved = names.save(true)
+  names.cancel()
+  names.change('Другое')
+  expect(names.state()).toMatchObject({ name: 'Студия дизайна', saving: true })
+  file.broken = true
+  written()
+  expect(await saved).toBe(false)
+  expect(names.state()).toMatchObject({ name: 'Студия дизайна', saving: false })
+})
+
+test('a name can be given up, also with its space', async () => {
+  const { file, names } = setUp()
+  await names.start(studio, 'sidebar')
+  names.change('Другое')
+  names.cancel()
+  expect(names.state()).toBeNull()
+  await names.start(studio, 'sidebar')
+  names.change('Другое')
+  names.end()
+  expect(file.held).toBe(0)
+  expect(file.written).toEqual([])
+})

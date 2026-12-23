@@ -3,8 +3,8 @@ import { ChevronRight, CircleAlert, Ellipsis, Plus, RotateCcw } from 'lucide-rea
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { NameField } from '@/shared/ui/name-field'
 import type { Projects } from '../model/projects'
-import { NameField } from './name-field'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
 
@@ -41,7 +41,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
   }, [focus, active, archived, edit])
   const naming = edit?.place === 'sidebar' ? edit : null
   const row = (project: ProjectListItem) =>
-    naming?.project === project.id ? (
+    naming?.id === project.id ? (
       <NameField
         key={project.id}
         edit={naming}
@@ -67,7 +67,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
     <section ref={section} aria-labelledby={id} className="side-group">
       <div className="side-heading">
         <h2 id={id}>Проекты</h2>
-        {naming?.project === null ? (
+        {naming?.id === null ? (
           <NameField
             edit={naming}
             names={names}

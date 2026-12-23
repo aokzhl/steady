@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { takesTasks } from '@steady/task-sync/project'
+import { createNameKeeper } from '@steady/task-sync/name-keeper'
+import { projectNameProblem, takesTasks } from '@steady/task-sync/project'
 import {
   archiveProject,
   createProject,
@@ -11,8 +12,11 @@ import {
   type ProjectColor,
   type ProjectListItem,
 } from '@/shared/api'
+import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 import { commandFailure } from './command-failure'
-import { createNameEditor } from './name-editor'
+
+/** Where the user types a name: in the sidebar, or in the heading of the list of the project. */
+export type NamePlace = 'sidebar' | 'heading'
 
 type Change = { failure: string; send: () => Promise<void> }
 
@@ -25,9 +29,11 @@ export function useProjects(scope: string, opening: number) {
   // The list of tasks reports a space that cannot be read.
   useEffect(() => watchProjects(scope, (next) => next && setProjects(next)), [scope, opening])
   const [names] = useState(() =>
-    createNameEditor({
+    createNameKeeper<NamePlace>({
       create: (name) => createProject(scope, name),
       rename: (project, name, basedOn) => renameProject(scope, project, name, basedOn),
+      problem: projectNameProblem,
+      hold: holdUnsavedInput,
     }),
   )
   useEffect(() => names.end, [names])

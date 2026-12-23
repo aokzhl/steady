@@ -14,8 +14,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
-import type { NamePlace } from '../model/name-editor'
-import type { Projects } from '../model/projects'
+import type { NamePlace, Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 
 /** Radix menus take only strings for the values of their items. */

@@ -108,11 +108,11 @@ export function useSelectedTask({
           hold(id)
           return space.saveSchedule(id, schedule, basedOn)
         },
-        failed: space.scheduleFailed === id,
+        failed: space.notSaved.schedule === id,
       },
       priority: {
         save: (priority) => space.savePriority(taskId, priority),
-        failed: space.priorityFailed === taskId,
+        failed: space.notSaved.priority === taskId,
       },
       project: {
         save(project) {
@@ -120,7 +120,7 @@ export function useSelectedTask({
           hold(id)
           return space.saveProject(taskId, project)
         },
-        failed: space.projectFailed === taskId,
+        failed: space.notSaved.project === taskId,
       },
       note: { notes, stored },
       hold: () => hold(id),
