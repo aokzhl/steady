@@ -170,7 +170,7 @@ export const taskTables = {
       segments: 'text',
     },
     groups: {},
-    indexes: { task: ['task_id'], ended: ['ended_at'] },
+    indexes: { task: ['task_id'], ended: ['ended_at'], occurrence: ['occurrence_id'] },
   },
 } as const satisfies Record<string, SyncedTableSpec>
 

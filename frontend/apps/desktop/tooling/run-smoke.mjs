@@ -22,6 +22,7 @@ const scenarios = [
   'focus',
   'pomodoro',
   'pomodoro-plan',
+  'session-owner',
   'auth',
 ]
 const except = process.argv[2] === '--except'

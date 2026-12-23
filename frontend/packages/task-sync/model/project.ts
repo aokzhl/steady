@@ -69,12 +69,6 @@ export type ProjectListItem = TaskProject & {
   revisions: { name: number }
 }
 
-/**
- * Whether a task of a project has an active session of a time tool, which has to be finished before
- * the project goes to the archive. No client has sessions until #142, so by default none has.
- */
-export type HasActiveSession = (project: string) => Promise<boolean>
-
 /** Why a project with an active session does not go to the archive, for the user. */
 export const activeSessionProblem = 'В проекте идёт сессия. Сначала закончите её.'
 

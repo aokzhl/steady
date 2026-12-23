@@ -235,7 +235,7 @@ export function createTaskSpaces({
       owner: TaskOwner,
       tool: SessionTool,
       occurrence: string | null,
-      launch: { plan: PomodoroPlan; remember: boolean } | null,
+      launch: { plan: PomodoroPlan; remember: boolean; basedOn: number } | null,
     ) {
       return open(owner).startSession({ tool, occurrence, ...launch })
     },
@@ -306,8 +306,8 @@ export function createTaskSpaces({
     discardRefused(owner: TaskOwner, task: string) {
       return open(owner).discardRefused(task)
     },
-    deleteTask(owner: TaskOwner, task: string) {
-      return open(owner).deleteTask(task)
+    deleteTask(owner: TaskOwner, task: string, stopSession: boolean) {
+      return open(owner).deleteTask(task, { stopSession })
     },
     restoreTask(owner: TaskOwner, task: string) {
       return open(owner).restoreTask(task)

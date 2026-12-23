@@ -42,7 +42,10 @@ export async function checkPomodoroPlan({ openToday, send }) {
   await line.fill(title)
   await line.press('Enter')
   await row(page, title).click()
-  await tools(page).getByRole('radio', { name: 'Свои' }).check()
+  const own = tools(page).getByRole('radio', { name: 'Свои' })
+  // It is chosen once it is saved.
+  await own.click()
+  await expect(own).toBeChecked()
   await choose(page, 50)
   await eventually(() => planOf(title)).toBe(plan(50))
 

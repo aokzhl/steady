@@ -106,6 +106,7 @@ try {
   await page.keyboard.press('Escape')
   await expect(dialog()).toHaveCount(0)
   await expect(main()).toContainText('4 × 25 мин')
+  await expect(button('Параметры')).toBeFocused()
   await button('Параметры').press('Enter')
   await number('Работа, мин').fill('50')
   await number('Короткий отдых, мин').fill('10')
@@ -197,6 +198,8 @@ try {
   await app.quit()
   await app.quitted
   await open()
+  // The window knows where the user was.
+  await expect(rail('Задачи')).toHaveAttribute('aria-current', 'page')
   await rail('Фокус').click()
   await expect(main()).toContainText('3 × 50 мин · отдых 10 / 15 мин')
   await main()

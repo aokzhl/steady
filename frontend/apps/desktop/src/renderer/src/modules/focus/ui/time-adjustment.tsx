@@ -20,13 +20,18 @@ type TimeAdjustmentProps = { focus: FocusSession; shown: ShownSession }
  * last change, so the same one again is one press.
  */
 export function TimeAdjustment({ focus, shown }: TimeAdjustmentProps) {
+  if (!canAdjust(shown.session)) return null
+  // The next interval has a closed one of its own, whatever was open as this one ended.
+  return <Adjustment key={shown.session.pomodoro?.interval} focus={focus} shown={shown} />
+}
+
+function Adjustment({ focus, shown }: TimeAdjustmentProps) {
   const { session } = shown
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const id = useId()
-  if (!canAdjust(session)) return null
   const minutes = typed.trim() === '' ? NaN : Number(typed)
   /** Nothing to add is told as it is, but there is nothing to apply. */
   const valid = minutes === 0 || isAdjustment(minutes)
@@ -127,7 +132,12 @@ export function TimeAdjustment({ focus, shown }: TimeAdjustmentProps) {
                 Целое число от −{mostAdjustment} до {mostAdjustment}
               </span>
             )}
-            <Button type="submit" size="sm" aria-disabled={!isAdjustment(minutes) || undefined}>
+            <Button
+              type="submit"
+              size="sm"
+              className="aria-disabled:opacity-50"
+              aria-disabled={!isAdjustment(minutes) || undefined}
+            >
               Применить
             </Button>
           </div>

@@ -97,8 +97,13 @@ export type SessionCommand =
 
 /** Why a second session does not start, for the user. */
 export const sessionBusyProblem = 'Уже идёт сессия. Сначала остановите её.'
-/** Why a task with a session is not taken away for good. */
+/**
+ * Why a task with a session, or with the one of a subtask, is not taken away; `deleteTask` takes it with
+ * `stopSession`, once the user has confirmed it.
+ */
 export const sessionOwnerProblem = 'По задаче идёт сессия. Сначала остановите её.'
+/** Why the week of a session is not skipped (#170). */
+export const sessionSkipProblem = 'Сначала нажмите «Стоп».'
 
 /** The last moment a session knows: nothing after it goes back before it, whatever the clock says. */
 export const lastMoment = (session: TimeSession): number =>
@@ -388,6 +393,10 @@ export function stageEnds(
 export type ActiveSession = Pick<TimeSession, 'id' | 'tool'> & {
   /** The occurrence it is of; null for one without a task. */
   owner: OccurrenceOf | null
+  /** The task its owner is a subtask of; null for any other session. */
+  parent: (OccurrenceOf & { title: string }) | null
+  /** The project its task is in, by its id: it does not go to the archive meanwhile. Null for none. */
+  project: string | null
   /** The title its task has now, or the last one this device knew; null for a session without any. */
   title: string | null
   running: boolean
@@ -419,10 +428,20 @@ export function shownSession(
   session: TimeSession,
   {
     title,
+    parentTitle = null,
+    project = null,
     at,
     unsaved,
     adjustment = firstAdjustment,
-  }: { title: string | null; at: number; unsaved: boolean; adjustment?: number },
+  }: {
+    title: string | null
+    /** The title the task of a subtask has now. */
+    parentTitle?: string | null
+    project?: string | null
+    at: number
+    unsaved: boolean
+    adjustment?: number
+  },
 ): ActiveSession {
   const { id, tool, owner, running, pomodoro } = session
   const passed = running ? Math.max(0, at - running.startedAt) : 0
@@ -430,6 +449,8 @@ export function shownSession(
     id,
     tool,
     owner: owner && { task: owner.task, occurrence: owner.occurrence },
+    parent: owner?.parent && parentTitle !== null ? { ...owner.parent, title: parentTitle } : null,
+    project,
     title,
     running: running !== null,
     activeMs: activeMs(session, at),
@@ -531,13 +552,32 @@ export function clockText(ms: number): string {
     .join(':')
 }
 
-/** What a session is called: the title of its task, or «Без задачи». */
-export const sessionTitle = ({ title }: Pick<ActiveSession, 'title'>): string =>
-  title ?? 'Без задачи'
+/** What a session is called: the title of its task, «Макет › Черновик» of a subtask, or «Без задачи». */
+export const sessionTitle = ({
+  title,
+  parent,
+}: Pick<ActiveSession, 'title'> & Partial<Pick<ActiveSession, 'parent'>>): string =>
+  (parent ? parent.title + ' › ' : '') + (title ?? 'Без задачи')
 
 /** Why the tools of the other tasks are unavailable: «Уже идёт сессия: Собрать макет». */
-export const busyLabel = (session: Pick<ActiveSession, 'title'>): string =>
+export const busyLabel = (session: Parameters<typeof sessionTitle>[0]): string =>
   `Уже идёт сессия: ${sessionTitle(session)}`
+
+/**
+ * Whether the session is of a task, by its id, or of a subtask of it: its deletion asks to stop the
+ * session first.
+ */
+export const isSessionOf = (
+  session: Pick<ActiveSession, 'owner' | 'parent'> | null,
+  task: string,
+): boolean => session?.owner?.task === task || session?.parent?.task === task
+
+/** The same for an occurrence, which is not skipped until «Стоп», see `sessionSkipProblem`. */
+export const isSessionAt = (
+  session: Pick<ActiveSession, 'owner' | 'parent'> | null,
+  occurrence: string,
+): boolean =>
+  session?.owner?.occurrence === occurrence || session?.parent?.occurrence === occurrence
 
 /** What the clocks of a device say at one moment, in ms. */
 export type ClockReading = { wall: number; steady: number }

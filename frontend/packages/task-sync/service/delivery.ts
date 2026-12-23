@@ -100,6 +100,12 @@ export const subtasksQuery = (fields?: ItemFields) =>
     'wanted AS MATERIALIZED (SELECT value AS id FROM json_each(?)),',
   )
 
+/** Whether a time tool counted time for the item `i`, an occurrence. */
+export const hasResult = 'EXISTS (SELECT 1 FROM time_tool_results r WHERE r.occurrence_id = i.id)'
+/** The same with the results Focus refused, which only this device keeps, as `accountResults`. */
+const hasOwnResult = `(${hasResult} OR i.id IN (SELECT json_extract(u.local_values, '$.occurrence_id')
+      FROM unaccepted_changes u WHERE u.row_table = 'time_tool_results'))`
+
 /** The `items` a query selects with what their delivery state is made of; `before` are more CTEs. */
 const withDelivery = (items: string, where: string, order: string, before = '') => `WITH ${before}
   queue AS MATERIALIZED (
@@ -108,7 +114,7 @@ const withDelivery = (items: string, where: string, order: string, before = '') 
     FROM ps_crud
   ), items AS (${items}
   )
-  SELECT i.*,
+  SELECT i.*, ${hasOwnResult} AS worked,
     i.id IN (SELECT id FROM queue) OR i.task_id IN (SELECT id FROM queue)
       OR i.task_id IN (SELECT task FROM queue WHERE task IS NOT NULL) AS queued,
     i.task_id IN (SELECT task FROM queue WHERE type = 'task_labels' AND task IS NOT NULL)
@@ -197,6 +203,7 @@ export type DayRow = {
   completed: number
   completed_at: string | null
   skipped: number | null
+  worked: number
   schedule_revision: number | null
   completed_revision: number | null
   title_revision: number | null
@@ -359,6 +366,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     parentPlan: null,
     completed: occurrence.completed === 1,
     skipped: occurrence.skipped === 1,
+    ...(row.worked === 1 ? { worked: true } : {}),
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
     plannedTime: (occurrence.planned_time as number | null) ?? null,
     series: null,

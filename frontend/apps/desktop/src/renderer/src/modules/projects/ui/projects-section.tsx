@@ -4,12 +4,12 @@ import { projectDeliveryNote } from '@steady/task-sync/project'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
-import type { Projects } from '../model/projects'
+import type { OpenProjects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
 
 type ProjectsSectionProps = {
-  projects: Projects
+  projects: OpenProjects
   /** The project whose list is open; null for a shared list. */
   current: string | null
   /** What marks it for assistive technologies: `page` while it is on screen, not the calendar. */
@@ -120,7 +120,7 @@ type ProjectRowProps = {
   project: ProjectListItem
   current: ProjectsSectionProps['mark'] | undefined
   onOpen: (project: string) => void
-  projects: Projects
+  projects: OpenProjects
   onArchived: () => void
   onRestored: () => void
 }

@@ -1,8 +1,7 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, type RefObject } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
-import { sessionTitle } from '@steady/task-sync/time-session'
-import { PomodoroLauncher } from '@/modules/focus'
+import { isSessionAt, sessionSkipProblem, sessionTitle } from '@steady/task-sync/time-session'
 import type { SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -38,8 +37,6 @@ export function TimeToolsMenu({
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
   const button = useRef<HTMLButtonElement>(null)
-  const [configuring, setConfiguring] = useState(false)
-  const { space } = useTasks()
   const row = variant === 'row'
   const trigger = (
     <DropdownMenuTrigger asChild>
@@ -62,73 +59,58 @@ export function TimeToolsMenu({
     </DropdownMenuTrigger>
   )
   return (
-    <>
-      <DropdownMenu>
-        {row ? (
-          <Tooltip>
-            <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-            <TooltipContent>Инструменты времени</TooltipContent>
-          </Tooltip>
-        ) : (
-          trigger
-        )}
-        <DropdownMenuContent
-          align={row ? 'end' : 'start'}
-          className="max-w-64 min-w-52"
-          onCloseAutoFocus={(event) => {
-            if (leaving.current) event.preventDefault()
-            else skip?.onClosed(event)
-            leaving.current = false
-          }}
-        >
-          <TimeTools
-            occurrence={occurrence}
-            onLeave={() => (leaving.current = true)}
-            onConfigure={() => {
-              // The dialog has the focus from here on.
-              leaving.current = true
-              setConfiguring(true)
-            }}
-          />
-          {skip && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={skip.run}>
-                <SkipForward /> Пропустить неделю
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {configuring && space && (
-        <PomodoroLauncher
-          scope={space.scope}
-          opening={space.opening}
+    <DropdownMenu>
+      {row ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          <TooltipContent>Инструменты времени</TooltipContent>
+        </Tooltip>
+      ) : (
+        trigger
+      )}
+      <DropdownMenuContent
+        align={row ? 'end' : 'start'}
+        className="max-w-64 min-w-52"
+        onCloseAutoFocus={(event) => {
+          if (leaving.current) event.preventDefault()
+          else skip?.onClosed(event)
+          leaving.current = false
+        }}
+      >
+        <TimeTools
           occurrence={occurrence}
           title={title}
-          onStart={(launch) => space.launchPomodoro(occurrence, launch)}
-          onClose={() => setConfiguring(false)}
-          returnFocus={() => button.current}
+          button={button}
+          skip={skip && skip.run}
+          onLeave={() => (leaving.current = true)}
         />
-      )}
-    </>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 /** The items of the open menu; a closed one does not follow the session. */
 function TimeTools({
   occurrence,
+  title,
+  button,
+  skip,
   onLeave,
-  onConfigure,
 }: {
   occurrence: string
+  title: string
+  /** The button of the menu, which gets the focus back from the settings. */
+  button: RefObject<HTMLButtonElement | null>
+  skip: (() => void) | null
+  /** The focus goes elsewhere than to the button. */
   onLeave: () => void
-  onConfigure: () => void
 }) {
   const note = useId()
+  const skipNote = useId()
   const { space } = useTasks()
   if (!space) return null
   const session = space.focus.shown?.session ?? null
+  const ofSession = isSessionAt(session, occurrence)
   // It stays focusable, so that why it is unavailable can be read.
   const unavailable = {
     'aria-disabled': true,
@@ -150,7 +132,16 @@ function TimeTools({
       <DropdownMenuItem {...start('pomodoro')}>
         <Timer /> Помодоро
       </DropdownMenuItem>
-      <DropdownMenuItem {...(session ? unavailable : { onSelect: onConfigure })}>
+      <DropdownMenuItem
+        {...(session
+          ? unavailable
+          : {
+              onSelect() {
+                onLeave()
+                space.configurePomodoro({ occurrence, title, from: button.current })
+              },
+            })}
+      >
         <Settings2 /> Настроить помодоро…
       </DropdownMenuItem>
       <DropdownMenuSeparator />
@@ -167,6 +158,21 @@ function TimeTools({
             }}
           >
             <ArrowRight /> К текущей задаче
+          </DropdownMenuItem>
+        </>
+      )}
+      {skip && (
+        <>
+          <DropdownMenuSeparator />
+          {ofSession && (
+            <DropdownMenuLabel id={skipNote} className="busy-note">
+              {sessionSkipProblem}
+            </DropdownMenuLabel>
+          )}
+          <DropdownMenuItem
+            {...(ofSession ? { ...unavailable, 'aria-describedby': skipNote } : { onSelect: skip })}
+          >
+            <SkipForward /> Пропустить неделю
           </DropdownMenuItem>
         </>
       )}

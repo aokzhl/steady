@@ -25,9 +25,9 @@ import {
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
-import { useFocusSession, type FocusSession } from '@/modules/focus'
+import { PomodoroLauncher, useFocusSession, type FocusSession } from '@/modules/focus'
 import { useLabels, type Labels } from '@/modules/labels'
-import { useProjects, type Projects } from '@/modules/projects'
+import { useProjects, type OpenProjects } from '@/modules/projects'
 import type {
   CalendarView,
   LabelListItem,
@@ -53,6 +53,7 @@ import { readTask, useTaskSpace } from '../model/task-space'
 import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
+import { useStopSession } from './stop-session-dialog'
 
 /** Where the user is: the module, the list, the selected task, the sidebar and the calendar. */
 type Navigation = {
@@ -84,7 +85,7 @@ type Navigation = {
 const pomodoroStarted = 'Помодоро началось'
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
-  projects: Projects
+  projects: OpenProjects
   /** The project whose list is open; null for a shared list, or until it is known. */
   project: ProjectListItem | null
   labels: Labels
@@ -92,8 +93,12 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   focus: FocusSession
   /** Starts a tool for an occurrence, or without a task, and tells it, or why it did not start. */
   startTool: (tool: SessionTool, occurrence: string | null) => Promise<void>
-  /** Starts a pomodoro with settings of its own and tells it; the result is why it did not start. */
-  launchPomodoro: (occurrence: string, launch: PomodoroLaunch) => Promise<string | null>
+  /** «Настроить помодоро…»: opens the settings to start a pomodoro with; `from` gets the focus back. */
+  configurePomodoro: (target: {
+    occurrence: string
+    title: string
+    from: HTMLElement | null
+  }) => void
   /** Opens the task of the session where the user is, else in its own list. */
   openSession: () => Promise<void>
   /** Narrows the open list. */
@@ -320,12 +325,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const foundOpened = useCallback(() => setFound(null), [])
   const [listFocus, setListFocus] = useState(0)
   const focusList = useCallback(() => setListFocus((request) => request + 1), [])
+  const working = focus.shown?.session ?? null
+  const stopSession = useStopSession(working)
   const { tellCreated, tellMoved, tellSkipped, ...commands } = useTaskCommands({
     scope,
     selection,
     notes,
     subtasks,
     notice,
+    stopsSession: stopSession.stopsSession,
     onUndone(moved, next) {
       if (selectedId === moved) goOnWith(next)
     },
@@ -377,7 +385,32 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useLayoutEffect(() => {
     place.current = { visit, kept }
   }, [visit, kept])
+  const [configuring, setConfiguring] = useState<
+    Parameters<OpenSpace['configurePomodoro']>[0] | null
+  >(null)
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
+
+  /** Opens the task of the session where the user is, else in its own list. */
+  async function openSession() {
+    const owner = focus.shown?.session.owner
+    const task = owner && (await readTask(scope, owner.occurrence))
+    if (!task) {
+      notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+      return focusList()
+    }
+    const item = asListItem(aside ? 'all' : list, today, task)
+    const listed = space.items?.some(
+      ({ id, children }) => id === item.id || children.some((child) => child.id === item.id),
+    )
+    openFound({ item, opens: listed ? null : homeOf(item) })
+  }
+
+  /** Starts the pomodoro that was configured and tells it; the result is why it did not start. */
+  async function launchPomodoro(launch: PomodoroLaunch) {
+    const failure = await focus.start('pomodoro', configuring!.occurrence, launch)
+    if (failure === null) notice.show({ label: pomodoroStarted, undo: null })
+    return failure
+  }
 
   function showCreated(task: TaskOccurrence) {
     if (place.current.visit !== visit || place.current.kept !== kept) return
@@ -419,7 +452,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           focusList,
           listFocus,
           openFound,
-          projects,
+          projects: {
+            ...projects,
+            session: { project: working?.project ?? null, open: openSession },
+          },
           project,
           labels,
           focus,
@@ -427,25 +463,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             const started = tool === 'pomodoro' ? pomodoroStarted : 'Секундомер запущен'
             notice.show({ label: (await focus.start(tool, occurrence)) ?? started, undo: null })
           },
-          async launchPomodoro(occurrence, launch) {
-            const failure = await focus.start('pomodoro', occurrence, launch)
-            if (failure === null) notice.show({ label: pomodoroStarted, undo: null })
-            return failure
-          },
-          async openSession() {
-            const owner = focus.shown?.session.owner
-            const task = owner && (await readTask(scope, owner.occurrence))
-            if (!task) {
-              notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
-              return focusList()
-            }
-            const item = asListItem(aside ? 'all' : list, today, task)
-            const listed = space.items?.some(
-              ({ id, children }) =>
-                id === item.id || children.some((child) => child.id === item.id),
-            )
-            openFound({ item, opens: listed ? null : homeOf(item) })
-          },
+          configurePomodoro: setConfiguring,
+          openSession,
           narrow: (next) =>
             afterTitle(() => {
               selection.choose(null)
@@ -521,6 +540,23 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       }}
     >
       {children}
+      {stopSession.dialog}
+      {/* Above the rows: the task may leave its list, and what was typed stays. */}
+      {configuring && (
+        <PomodoroLauncher
+          scope={scope}
+          opening={space.opening}
+          occurrence={configuring.occurrence}
+          title={configuring.title}
+          onStart={launchPomodoro}
+          onClose={() => setConfiguring(null)}
+          returnFocus={() => {
+            if (configuring.from?.isConnected) return configuring.from
+            focusList()
+            return null
+          }}
+        />
+      )}
     </TasksContext>
   )
 }
