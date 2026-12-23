@@ -18,12 +18,15 @@ const toolLabel = (tool: SessionTool | null) => (tool ? timeToolName(tool) : 'В
  */
 export function ReportFilters({
   place,
+  kept,
   projects,
   labels,
   onChange,
 }: {
   /** What of the chosen filters works. */
   place: ReportPlace
+  /** The filters as the user chose them: a label deleted meanwhile stays among them for its undo. */
+  kept: ReportPlace
   projects: Projects
   labels: Labels
   onChange: (change: Partial<ReportPlace>) => void
@@ -33,12 +36,16 @@ export function ReportFilters({
   // Beside another control the largest text would have room for a few letters.
   const alone = useWindowDimensions().fontScale > 1.6
   const all = projects.all ?? []
-  const byLabels = !!labels.all?.length
+  // A chosen project has no name yet, and the chosen labels keep their place.
+  const projectName =
+    projects.all || project === null || project === 'inbox' ? reportProjectLabel(project, all) : ' '
+  const byLabels = labels.all ? labels.all.length > 0 : place.labels.length > 0
   // The last label was deleted: the sheet does not come back with the next one.
   if (choosing && !byLabels) setChoosing(false)
   const filter = { ...noFilter, labels: place.labels, match }
   // As the list of all the tasks names them: «#дизайн или #важное».
-  const [words = null] = listHeading('all', filter, { labels: labels.all ?? [] }).narrowed
+  const [named = null] = listHeading('all', filter, { labels: labels.all ?? [] }).narrowed
+  const words = labels.all ? named : ' '
   return (
     <>
       <View style={alone ? { width: '100%' } : { flexGrow: 1, flexBasis: 132, maxWidth: 260 }}>
@@ -46,7 +53,7 @@ export function ReportFilters({
           label="Проект отчёта"
           hint="Открывает список проектов"
           value={project}
-          valueText={reportProjectLabel(project, all)}
+          valueText={projectName}
           choices={[
             { value: null, label: reportProjectLabel(null, all) },
             { value: 'inbox', label: reportProjectLabel('inbox', all) },
@@ -79,7 +86,9 @@ export function ReportFilters({
           chosen={place.labels}
           own={null}
           match={match}
-          onToggle={(label) => onChange({ labels: withLabel(filter, label).labels })}
+          onToggle={(label) =>
+            onChange({ labels: withLabel({ ...filter, labels: kept.labels }, label).labels })
+          }
           onMatch={(next) => onChange({ match: next })}
           onClose={() => setChoosing(false)}
         />

@@ -212,7 +212,13 @@ function ShownReport({
           maxTextScale={1.6}
           onChange={(next) => onMove({ period: next, day: keptReportDay(next, day, today) })}
         />
-        <ReportFilters place={place} projects={projects} labels={labels} onChange={onMove} />
+        <ReportFilters
+          place={place}
+          kept={kept}
+          projects={projects}
+          labels={labels}
+          onChange={onMove}
+        />
       </View>
       {failed ? (
         <ReportError onRetry={retry} />

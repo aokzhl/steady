@@ -248,3 +248,47 @@ test('only a project tells its week', async () => {
   await showList(/^важное/)
   expect(screen.queryByTestId('open-report')).toBeNull()
 })
+
+test('a chosen project and labels are not named before they are read, and no other ones are', async () => {
+  await open(work(0, 10))
+  await openReport()
+  await chooseProject('Студия')
+  await chooseLabels(['дизайн'])
+  device.holdNames = true
+  await restartApp()
+  const texts = () =>
+    ['report-project', 'label-filter'].map((id) => {
+      const [text] = within(screen.getByTestId(id)).getAllByText(/.*/)
+      return text!.props.children as string
+    })
+  expect(texts()).toEqual([' ', ' '])
+  device.holdNames = false
+  await act(async () => device.spaces.at(-1)!.publish())
+  expect(texts()).toEqual(['Студия', '#дизайн'])
+})
+
+test('a deleted label comes back to the filter with its undo, also after another choice', async () => {
+  await open(work(0, 10), work(2, 20, { hour: 11 }))
+  await openReport()
+  await chooseLabels(['дизайн'])
+  const labels = device.labels.get('guest')!
+  const keep = async (left: typeof labels) => {
+    device.labels.set('guest', left)
+    await act(async () => device.spaces.at(-1)!.publish())
+  }
+  await keep(labels.filter(({ id }) => id !== 'дизайн'))
+  expect(time()).toBe('30 мин')
+  await chooseLabels(['важное'])
+  await keep(labels)
+  expect(screen.getByRole('button', { name: /^Фильтр по меткам: / })).toHaveAccessibleName(
+    'Фильтр по меткам: #дизайн или #важное',
+  )
+})
+
+test('the week of a project tells when it cannot be read', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await open(work(0, 10))
+  device.failDay = true
+  await showList(/^Студия/)
+  expect(week()).toBe('Не удалось прочитать время')
+})

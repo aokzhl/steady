@@ -1,4 +1,4 @@
-import { projectWeek, projectWeekLabel, reportNotes } from '@steady/task-sync/time-report'
+import { projectWeek, projectWeekLabel } from '@steady/task-sync/time-report'
 import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import { Text, View } from 'react-native'
 import { whileStale } from '@/shared/lib/shown-again'
@@ -47,7 +47,7 @@ export function ProjectSummary({
           whileStale(stale),
         ]}
       >
-        {failed ? reportNotes.error.title : report ? projectWeekLabel(report) : ' '}
+        {failed ? 'Не удалось прочитать время' : report ? projectWeekLabel(report) : ' '}
       </Text>
       <Action
         label="Открыть в отчёте"
