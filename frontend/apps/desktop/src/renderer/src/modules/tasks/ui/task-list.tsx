@@ -382,7 +382,7 @@ function OpenList({ space }: { space: Space }) {
           task={selected}
           today={day}
           fields={space.fields}
-          projects={projects.active}
+          projects={projects.offered}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}

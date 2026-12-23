@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { takesTasks } from '@steady/task-sync/project'
 import { firstView } from '@steady/task-sync/view-state'
 import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
 import { useProjects, type Projects } from '@/modules/projects'
@@ -149,8 +150,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (missing) move({ list: firstView.list })
   }, [missing, move])
-  // The form opened over an archived project cannot give it a task.
-  const newTask = useNewTask(scope, project?.archived ? 'inbox' : list, today)
+  // The form opened over a project that takes no tasks cannot give it one.
+  const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
   const notice = useNotice()

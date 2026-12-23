@@ -18,15 +18,13 @@ import {
 } from '../model/task-lists.ts'
 import {
   activeSessionProblem,
-  assertProjectColor,
   chosenProjectProblem,
-  compareProjects,
-  validProjectName,
   type HasActiveSession,
   type ProjectColor,
   type ProjectListItem,
   type TaskProject,
 } from '../model/project.ts'
+import { assertProjectColor, compareProjects, validProjectName } from '../model/project-values.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
 import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
@@ -763,10 +761,13 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   /** The project a task goes to, refused if it takes none; null is «Без проекта». */
   async function assertTakesTasks(tx: Transaction, project: string | null) {
     if (project === null) return null
-    const known = (await readProjects(tx)).get(project)?.project
-    const problem = chosenProjectProblem(project, known ? [known] : [])
+    const known = (await readProjects(tx)).get(project)
+    const problem = chosenProjectProblem(
+      project,
+      known ? [{ ...known.project, delivery: known.delivery }] : [],
+    )
     if (!known || problem) throw new Error(problem ?? '')
-    return known
+    return known.project
   }
 
   /**

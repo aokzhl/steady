@@ -76,8 +76,17 @@ try {
   await newName().press('Enter')
   await expect(projects().getByRole('alert')).toHaveText('Введите название проекта.')
   await newName().fill('Черновик')
+  // Another app takes the focus from the window: half a name is not saved.
+  await newName().evaluate((field) => {
+    const { hasFocus } = document
+    document.hasFocus = () => false
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    document.hasFocus = hasFocus
+  })
+  await expect(newName()).toHaveValue('Черновик')
   await newName().press('Escape')
   await expect(add()).toBeFocused()
+  await expect(link('Черновик')).toHaveCount(0)
   await add().press('Enter')
   await whileLocked(guestFile, async () => {
     await newName().fill('Студия')
@@ -91,6 +100,32 @@ try {
   await newName().press('Enter')
   await expect(link('Студия')).toBeVisible()
   await createProject('Личное')
+
+  // The app refuses what is not a project, a name or a colour before the storage.
+  const accepted = await page.evaluate(async () => {
+    const { steady } = window
+    const { scope } = await steady.getAccountContext()
+    const id = crypto.randomUUID()
+    const calls = {
+      createProject: () => steady.createProject(scope, 7),
+      renameProject: () => steady.renameProject(scope, 'Студия', 'Имя'),
+      renameRevision: () => steady.renameProject(scope, id, 'Имя', 0.5),
+      setProjectColor: () => steady.setProjectColor(scope, id, '#ff0000'),
+      archiveProject: () => steady.archiveProject(scope, 'Студия'),
+      restoreProject: () => steady.restoreProject(scope, null),
+      setTaskProject: () => steady.setTaskProject(scope, id, 'Студия'),
+      createTask: () => steady.createTask(scope, { title: 'Имя', day: null, project: 'Студия' }),
+      saveViewState: () => steady.saveViewState(scope, { list: { project: 'Студия' } }),
+    }
+    const accepted = []
+    for (const [name, call] of Object.entries(calls))
+      await call().then(
+        () => accepted.push(name),
+        ({ message }) => /invalid/i.test(message) || accepted.push(name + ': ' + message),
+      )
+    return accepted
+  })
+  expect(accepted).toEqual([])
 
   // The list of a project gives its tasks the project, and does not repeat it in the rows.
   await link('Студия').click()
@@ -189,6 +224,12 @@ try {
   await expect(main().getByText('Студия дизайна · Без даты', { exact: true })).toBeVisible()
   await row('Собрать макет').click()
   await expect(picker(details())).toHaveText('Студия дизайна')
+  await page.setViewportSize({ width: 700, height: 820 })
+  await page.getByRole('button', { name: 'Назад' }).click()
+  await page.getByRole('button', { name: 'Списки и проекты: Студия дизайна' }).click()
+  await expect(item('Студия дизайна')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 820 })
 
   // Leaving the field saves it; a name that cannot be written stays there.
   await menu('Студия дизайна', main()).click()
@@ -228,6 +269,9 @@ try {
   // The archive takes the project and its tasks out of the shared lists, not out of itself.
   await main().getByRole('checkbox', { name: 'Выполнено: Собрать макет' }).click()
   await expect(row('Собрать макет')).toHaveCount(0)
+  await quickAdd('Удалить черновики')
+  await details().getByRole('button', { name: 'Удалить задачу' }).click()
+  await expect(row('Удалить черновики')).toHaveCount(0)
   await menu('Мастерская', main()).focus()
   await page.keyboard.press('Enter')
   await item('В архив').focus()
@@ -241,9 +285,9 @@ try {
   await expect(main().getByRole('checkbox', { name: 'Выполнено: Провести ревью' })).toBeDisabled()
   await row('Провести ревью').click()
   await expect(details().getByRole('textbox', { name: 'Название задачи' })).toBeDisabled()
-  await expect(details().getByRole('region', { name: 'Только просмотр' })).toContainText(
-    'Мастерская · в архиве',
-  )
+  const readOnly = () => details().getByRole('region', { name: 'Только просмотр' })
+  await expect(readOnly()).toContainText('Мастерская · в архиве')
+  await expect(readOnly()).toBeFocused()
   await expect(details().getByRole('button', { name: /Выполнить|Удалить|Расписание/ })).toHaveCount(
     0,
   )
@@ -266,17 +310,25 @@ try {
   await expect(rowOf('Собрать макет')).toContainText('Мастерская · в архиве')
   await expect(main().getByRole('checkbox', { name: 'Выполнено: Собрать макет' })).toBeDisabled()
 
+  // A task restored from its details can only be read there, and keeps the focus.
+  await link('Удалённые').click()
+  await row('Удалить черновики').click()
+  await details().getByRole('button', { name: 'Восстановить', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(readOnly()).toBeFocused()
+
   // The archive is folded at the end of the projects; a restored one takes the focus.
   await expect(archive()).toHaveAttribute('aria-expanded', 'false')
   await archive().click()
   await link('Мастерская').click()
   await expect(row('Провести ревью')).toBeVisible()
   await sidebar().getByRole('button', { name: 'Восстановить: Мастерская' }).click()
-  await expect(link('Мастерская')).toBeFocused()
+  // Its archived row has the same name, so the focus is looked for once that row is gone.
   await expect(archive()).toHaveCount(0)
+  await expect(link('Мастерская')).toBeFocused()
   await expect(line()).toBeVisible()
   await expect(main().getByRole('checkbox', { name: 'Выполнено: Провести ревью' })).toBeEnabled()
-  await expect(count('Мастерская')).toHaveText('1')
+  await expect(count('Мастерская')).toHaveText('2')
 
   // A project archived after the form chose it keeps the text and asks for another one.
   await page.keyboard.press('Meta+n')

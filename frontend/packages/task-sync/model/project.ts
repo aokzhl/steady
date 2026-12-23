@@ -1,5 +1,5 @@
 import type { RefusalReason } from './task-schema.ts'
-import { lineProblem, normalLine, validLine } from './text-line.ts'
+import { lineProblem, normalLine } from './text-line.ts'
 
 // The rules of a project, the same on every client and in Focus (spec #140, «Проект»): its name,
 // its colours, its place among the others and what the archive leaves of it. Pure: no database, no
@@ -32,15 +32,6 @@ export function projectColorName(color: ProjectColor | null): string {
 /** The design token of a colour; null for none, which shows a neutral ring. */
 export function projectColorToken(color: ProjectColor | null) {
   return color === null ? null : (`project-${color}` as const)
-}
-
-/** A stored colour; one only a later version knows reads as none. */
-export function readProjectColor(value: unknown): ProjectColor | null {
-  return typeof value === 'string' && Object.hasOwn(palette, value) ? (value as ProjectColor) : null
-}
-
-export function assertProjectColor(color: ProjectColor | null) {
-  if (!projectColors.includes(color)) throw new Error('Неизвестный цвет проекта.')
 }
 
 /** A project as this device shows it, also with the task that belongs to it. */
@@ -95,33 +86,36 @@ export function projectNameProblem(text: string): string | null {
   return lineProblem(text, 200, 'Введите название проекта.')
 }
 
-/** The name to keep; throws what to correct in an invalid one. */
-export function validProjectName(text: string): string {
-  return validLine(text, projectNameProblem(text))
-}
-
-/** The order of projects everywhere: as they were created. */
-export function compareProjects(a: TaskProject, b: TaskProject) {
-  return (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id)
-}
-
 /** How a project reads where an archived one shows too: «Обучение · в архиве». */
 export function projectLabel({ name, archived }: Pick<TaskProject, 'name' | 'archived'>) {
   return archived ? name + ' · в архиве' : name
 }
 
+/** Whether Focus refused the creation of a project, which stays on this device alone. */
+const isRefused = ({ delivery }: Pick<ProjectListItem, 'delivery'>) =>
+  delivery.state === 'rejected' && delivery.group === undefined
+
 /**
- * Why a new task cannot go to the project `project` out of the `known` ones, as when it was
- * archived after the form chose it; null when it can. «Без проекта» always can.
+ * Whether tasks can go to a project, so that it is offered for them: neither to an archived one nor
+ * to one Focus refused to create, where they would be refused with it.
+ */
+export function takesTasks(project: Pick<ProjectListItem, 'archived' | 'delivery'>): boolean {
+  return !project.archived && !isRefused(project)
+}
+
+/**
+ * Why a task cannot go to the project `project` out of the `known` ones, as when it was archived
+ * after the form chose it; null when it can, see `takesTasks`. «Без проекта» always can.
  */
 export function chosenProjectProblem(
   project: string | null,
-  known: readonly Pick<TaskProject, 'id' | 'archived'>[],
+  known: readonly Pick<ProjectListItem, 'id' | 'archived' | 'delivery'>[],
 ): string | null {
   if (project === null) return null
   const chosen = known.find(({ id }) => id === project)
   if (!chosen) return 'Проект не найден. Выберите другой.'
-  return chosen.archived ? 'Проект в архиве. Выберите другой.' : null
+  if (chosen.archived) return 'Проект в архиве. Выберите другой.'
+  return isRefused(chosen) ? 'Сервер не принял этот проект. Выберите другой.' : null
 }
 
 /**

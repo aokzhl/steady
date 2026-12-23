@@ -62,6 +62,11 @@ process.on('exit', (code) => {
   if (code === 0) rmSync(results, { recursive: true, force: true })
   else if (existsSync(results)) console.error('Снимки и логи: ' + results)
 })
+// An app that quits by itself, as after «Повторить» over an unsaved note, takes the files of its trace
+// with it while Playwright may still write to them. Nothing of the check depends on that write.
+process.on('unhandledRejection', (error) => {
+  if (error?.code !== 'ENOENT' || !error.path?.includes('playwright-artifacts-')) throw error
+})
 let launches = 0
 
 export async function openPackagedApp(scratch, env) {

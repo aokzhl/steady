@@ -688,6 +688,9 @@
   background: color-mix(in srgb, var(--secondary) 50%, transparent);
   font-size: 12px;
 }
+.read-only-fields:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+}
 .read-only-fields > div {
   display: flex;
   align-items: center;
