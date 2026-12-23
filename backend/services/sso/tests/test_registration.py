@@ -1,8 +1,8 @@
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from io import StringIO
-from threading import Barrier, Lock, Timer
+from threading import Barrier, Event, Lock, Timer
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -428,6 +428,14 @@ def test_failed_letters_do_not_use_up_the_hourly_limit(client, mailbox, email, c
         assert register(client, email).status_code == 503
         clock.advance(seconds=1)
     mailbox.failing = False
+    engine = client.app.state.database
+    with engine.connect() as connection:
+        codes = connection.execute(
+            text("SELECT digest FROM email_codes WHERE email = :email"),
+            {"email": email},
+        )
+        # Nobody was told these codes, so they cannot be entered or guessed.
+        assert set(codes.scalars()) == {None}
     assert register(client, email).status_code == 202
     # But their number is limited too.
     clock.advance(seconds=61)
@@ -478,7 +486,8 @@ def test_an_unconfirmed_registration_is_forgotten_in_a_week(
     assert len(mailbox.to(email)) == 1
 
 
-def test_passwords_are_checked_two_at_a_time(client, account):
+def test_passwords_are_checked_two_at_a_time(client, account, monkeypatch):
+    monkeypatch.setattr("sso.hashing.LONGEST_WAIT", 30)
     running, most = 0, 0
     lock = Lock()
     verify = accounts._hasher.verify
@@ -500,6 +509,46 @@ def test_passwords_are_checked_two_at_a_time(client, account):
         )
     assert statuses == [401] * 8
     assert most == 2
+
+
+def test_a_flood_of_sign_ins_does_not_hold_up_the_rest(
+    client, mailbox, account, monkeypatch
+):
+    monkeypatch.setattr("sso.hashing.LONGEST_WAIT", 0.3)
+    session = sign_in(client, account).json()
+    request_reset(client, account)
+    code = mailbox.code(account)
+    hold = Event()
+    verify = accounts.verify_password
+
+    def slow(*arguments):
+        hold.wait(10)
+        return verify(*arguments)
+
+    unknown = f"{uuid4()}@example.test"
+    # More than the threads the other requests share.
+    emails = [account, unknown] * 25
+    with (
+        patch("sso.accounts.verify_password", side_effect=slow),
+        ThreadPoolExecutor(len(emails)) as pool,
+    ):
+        flood = [pool.submit(sign_in, client, email, "wrong") for email in emails]
+        try:
+            assert client.get("/health/ready").status_code == 200
+            assert client.get("/.well-known/jwks.json").status_code == 200
+            assert refresh(client, session).status_code == 200
+            assert reset(client, account, wrong(code)).status_code == 400
+            busy = reset(client, account, code)
+            assert (busy.status_code, busy.json()) == (503, {"detail": "Too busy"})
+            done, held = wait(flood, timeout=2)
+        finally:
+            hold.set()
+        assert len(held) == 2
+        assert {answer(refused.result())[:2] for refused in done} == {
+            (503, b'{"detail":"Too busy"}')
+        }
+    # The refusal did not spend the code.
+    assert reset(client, account, code).status_code == 204
 
 
 def test_the_command_creates_an_account_and_ends_its_registration(

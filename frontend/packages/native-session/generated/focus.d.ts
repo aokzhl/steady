@@ -94,7 +94,8 @@ export interface components {
         };
         /**
          * Conflict
-         * @description A changed group moved on since the expected revision; nothing was applied.
+         * @description A changed group moved on since the expected revision, or does not go with another row that did;
+         *     nothing was applied.
          */
         Conflict: {
             /**
@@ -559,6 +560,8 @@ export interface components {
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /** Skipped */
+            skipped?: boolean;
         };
         /** TaskOccurrencesPut */
         TaskOccurrencesPut: {
@@ -596,15 +599,26 @@ export interface components {
             completed_at?: string | null;
             /** Parent Occurrence Id */
             parent_occurrence_id?: string | null;
+            /** Period */
+            period?: ("day" | "week") | null;
             /** Planned Time */
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
             /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
+            /** Source On */
+            source_on?: string | null;
+            /**
              * Task Id
              * Format: uuid
              */
             task_id: string;
+            /** Time Zone */
+            time_zone?: string | null;
         };
         /** TasksDelete */
         TasksDelete: {
@@ -640,6 +654,8 @@ export interface components {
             priority?: number;
             /** Project */
             project?: number;
+            /** Recurrence */
+            recurrence?: number;
             /** Title */
             title?: number;
         };
@@ -680,6 +696,8 @@ export interface components {
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */
             project_id?: string | null;
+            /** Recurrence */
+            recurrence?: string | null;
             /** Title */
             title?: string;
         };
@@ -725,6 +743,8 @@ export interface components {
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */
             project_id?: string | null;
+            /** Recurrence */
+            recurrence?: string | null;
             /** Title */
             title: string;
         };

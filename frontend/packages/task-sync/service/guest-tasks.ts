@@ -2,6 +2,7 @@ import type { CommonPowerSyncDatabase } from '@powersync/common'
 
 import type { HasActiveSession } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
+import { placeOf, type SeriesPlace } from '../model/series.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
@@ -27,6 +28,8 @@ export type GuestTaskPorts = {
   newId: () => string
   /** The current moment, for the moments of creation and completion; the clock by default. */
   now?: () => Date
+  /** The name of the time zone of the device; by default the one of the platform. */
+  timeZone?: () => string | null
   /** See `HasActiveSession`. */
   hasActiveSession?: HasActiveSession
 }
@@ -37,9 +40,12 @@ const guestWriter: ChangeWriter = {
   async change(tx, change) {
     const { table, rowId, values } = change
     const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
-    if (!row) throw new Error(notFound(table))
+    const { computed } = change
+    if (!row && !computed) throw new Error(notFound(table))
     const group = tableSpec(table).groups[change.group]!
-    if (changesGroup(group, row, values)) await updateRow(tx, table, rowId, values)
+    if (!changesGroup(group, row ?? computed!, values)) return null
+    if (row) await updateRow(tx, table, rowId, values)
+    else await insertRow(tx, table, { id: rowId, ...computed, ...values })
     return null
   },
   async remove(tx, table, rowId) {
@@ -49,6 +55,10 @@ const guestWriter: ChangeWriter = {
 
 type GuestRow = {
   id: string
+  of_series: number
+  period: string | null
+  source_on: string | null
+  recurrence: string | null
   task_id: string
   parent_occurrence_id: string | null
   title: string
@@ -62,12 +72,17 @@ type GuestRow = {
   planned_time: number | null
   completed: number
   completed_at: string | null
+  skipped: number | null
 }
 
 const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
-    SELECT o.id, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
-      o.scheduled_on, o.planned_time, o.completed, o.completed_at
+    SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+      o.scheduled_on, o.planned_time, o.completed, o.completed_at, o.skipped
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
+    UNION ALL
+    SELECT t.id, 1, NULL, NULL, t.recurrence, t.id, NULL, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+      NULL, NULL, 0, NULL, NULL
+    FROM tasks t WHERE t.recurrence > ''
   ) i
   WHERE ${where}
   ORDER BY ${order}`
@@ -75,7 +90,10 @@ const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELEC
 /** A guest task stays on this device, and so does every field of it. */
 const local: TaskDelivery = { state: 'local' }
 
-const toItem = (row: GuestRow, catalog: Catalog) => ({
+const toItem = (row: GuestRow, catalog: Catalog) =>
+  placeOf(row.recurrence, { period: row.period, on: row.source_on }, { ...itemOf(row, catalog) })
+
+const itemOf = (row: GuestRow, catalog: Catalog) => ({
   id: row.id,
   taskId: row.task_id,
   title: row.title,
@@ -83,9 +101,12 @@ const toItem = (row: GuestRow, catalog: Catalog) => ({
   project: catalog.projects.get(row.project_id ?? '')?.project ?? null,
   labels: catalog.labelsOf(row.task_id),
   completed: row.completed === 1,
+  skipped: row.skipped === 1,
   delivery: local,
   scheduledOn: row.scheduled_on,
   plannedTime: row.planned_time,
+  series: null as SeriesPlace | null,
+  ended: null as SeriesPlace | null,
   completedAt: row.completed_at,
   deletedAt: row.deleted_at,
   parent: null,
@@ -138,6 +159,7 @@ export function openGuestTasks({
   database,
   newId,
   now,
+  timeZone,
   hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
   const core = openTaskSpace<GuestRow, EntityRow>({
@@ -145,15 +167,17 @@ export function openGuestTasks({
     owner: null,
     newId,
     now: now ?? (() => new Date()),
+    timeZone,
     writer: guestWriter,
     hasActiveSession,
     listing: {
       query: guestQuery,
       // The guest keeps no changes apart from its rows.
       mayDiffer: '0',
+      differing: '',
       withOpenChildren: `SELECT o.parent_occurrence_id FROM task_occurrences o
         JOIN tasks t ON t.id = o.task_id
-        WHERE o.parent_occurrence_id IS NOT NULL AND o.completed = 0 AND t.deleted_at IS NULL`,
+        WHERE o.parent_occurrence_id > '' AND o.completed = 0 AND t.deleted_at IS NULL`,
       toOccurrence: toItem,
       catalog: {
         projects: 'SELECT id, name, color, archived, created_at FROM projects',
@@ -170,16 +194,18 @@ export function openGuestTasks({
           priority: local,
           note: local,
           project: local,
+          recurrence: local,
           labels: local,
           schedule: local,
           deleted: local,
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
-        revisions: { title: 1, schedule: 1, note: 1 },
+        revisions: { title: 1, schedule: 1, recurrence: 1, note: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
-        WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL) AS present`,
+        WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)
+        OR EXISTS (SELECT 1 FROM tasks WHERE recurrence > '' AND deleted_at IS NULL) AS present`,
       created: local,
     },
   })

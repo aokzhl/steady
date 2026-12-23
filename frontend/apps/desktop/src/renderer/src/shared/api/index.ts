@@ -37,12 +37,16 @@ export const restoreTask: DesktopApi['restoreTask'] = (scope, task) =>
   window.steady.restoreTask(scope, task)
 export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurrence, completed) =>
   window.steady.setTaskCompleted(scope, occurrence, completed)
+export const setTaskSkipped: DesktopApi['setTaskSkipped'] = (scope, occurrence, skipped) =>
+  window.steady.setTaskSkipped(scope, occurrence, skipped)
 export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   scope,
   occurrence,
   schedule,
   basedOn,
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
+export const undoTaskMove: DesktopApi['undoTaskMove'] = (scope, moved) =>
+  window.steady.undoTaskMove(scope, moved)
 export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
   window.steady.watchProjects(scope, listener)
 export const searchTasks: DesktopApi['searchTasks'] = (scope, search) =>
@@ -110,6 +114,7 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export { newPasswordProblem } from '../../../../ipc'
 export type {
   AccountContext,
+  BasedOn,
   CodeEntry,
   CodeOutcome,
   CodeRequestOutcome,
@@ -119,6 +124,10 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
+  Repeat,
+  RepeatKind,
+  ScheduleRevisions,
   Period,
   TaskDetails,
   TaskDraft,

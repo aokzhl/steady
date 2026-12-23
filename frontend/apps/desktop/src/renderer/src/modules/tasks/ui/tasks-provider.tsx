@@ -6,6 +6,7 @@ import { withExpanded } from '@steady/task-sync/subtask'
 import {
   asListItem,
   filterAfterAdding,
+  inList,
   listAfterAdding,
   listKey,
   listLabel,
@@ -99,6 +100,12 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   discard: TaskCommand
   /** Brings a deleted task back; its details stay open with it. */
   restore: TaskCommand
+  /**
+   * Skips a week from its row; a list that shows it no more tells it with «Отменить», and its details
+   * stay open.
+   */
+  skipFromRow: (item: TaskListItem) => Promise<void>
+  leavesSkipped: (item: TaskListItem) => boolean
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
   afterTitle: (action: () => void) => void
   /**
@@ -235,6 +242,25 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const foundOpened = useCallback(() => setFound(null), [])
   const [listFocus, setListFocus] = useState(0)
   const focusList = useCallback(() => setListFocus((request) => request + 1), [])
+  const { tellCreated, tellMoved, tellSkipped, ...commands } = useTaskCommands({
+    scope,
+    selection,
+    notes,
+    subtasks,
+    notice,
+    onUndone(moved, next) {
+      if (selectedId === moved) goOnWith(next)
+    },
+  })
+  /** Whether the open list shows the week no more once it is skipped, as the ones of all days. */
+  const leavesSkipped = (item: TaskListItem) =>
+    !inList(list, today, { ...item, skipped: true }, filter)
+  /** The details go on with `next`: the lists do not show the occurrence of before any more. */
+  function goOnWith(next: TaskOccurrence) {
+    selection.create(asListItem(list, today, next))
+    move({ occurrence: next.id })
+    setFound(next.id)
+  }
   const { selected, fields } = useSelectedTask({
     scope,
     list,
@@ -244,6 +270,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     notes,
     subtasks,
     onTitleEdit: setTitleEdit,
+    onReplaced: goOnWith,
+    onMoved: tellMoved,
   })
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
@@ -253,13 +281,6 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  const { tellCreated, ...commands } = useTaskCommands({
-    scope,
-    selection,
-    notes,
-    subtasks,
-    notice,
-  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
@@ -348,6 +369,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             showCreated(task)
           },
           ...commands,
+          /** Skips a week from its row, which may leave the list with the menu that had the focus. */
+          async skipFromRow(item) {
+            // The next week takes its row: the details do not jump to another task.
+            if (selectedId === item.id) selection.hold(item.id)
+            if ((await space.setSkipped(item.id, true)) && leavesSkipped(item)) tellSkipped(item.id)
+          },
+          leavesSkipped,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })

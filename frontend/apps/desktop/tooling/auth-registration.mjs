@@ -2,9 +2,16 @@ import { randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
+import { typeUnsavedDraft, unsaved, whileLocked } from './guest-fixtures.mjs'
 
 const step = (page, title) => page.getByRole('dialog', { name: title, exact: true })
 const wrong = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
+
+async function addTask(page, title) {
+  await page.getByLabel('Новая задача').fill(title)
+  await page.getByLabel('Новая задача').press('Enter')
+  await expect(page.getByRole('checkbox', { name: 'Выполнено: ' + title })).toBeVisible()
+}
 
 async function openSignIn(page) {
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
@@ -76,43 +83,75 @@ async function registerWithCode(page, fixture, email, password) {
   const signIn = await trySignIn(page, email, password + '-wrong')
   await expect(signIn.getByRole('alert')).toHaveText('Проверьте email и пароль.')
   fixture.passMinute()
+  fixture.limitCodes(25 * 60)
   await signIn.getByLabel('Пароль').fill(password)
   await signIn.getByRole('button', { name: 'Войти', exact: true }).click()
-  await expect(confirm).toBeVisible()
+  await expect(confirm).toContainText('Слишком много запросов. Повторите через 25 мин.')
+  await expect(confirm).toContainText('Введите последний код, отправленный на ' + email)
+  // At the registration the limit leaves a way to the last code.
+  await confirm.getByRole('button', { name: 'Изменить email' }).click()
+  await form.getByRole('button', { name: 'Создать аккаунт' }).click()
+  await expect(form.getByRole('alert')).toHaveText(
+    'Слишком много запросов. Повторите через 25 мин.',
+  )
+  await form.getByRole('button', { name: 'У меня есть код' }).click()
+  await expect(confirm.getByLabel('Код')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  fixture.limitCodes(0)
+  await trySignIn(page, email, password)
+  await expect(confirm.getByRole('status')).toHaveText(`Код из 6 цифр отправлен на ${email}.`)
   await expect(confirm.getByRole('button', { name: /^Отправить код ещё раз через/ })).toBeDisabled()
   await expect(confirm.getByLabel('Код')).toHaveValue('')
   const next = fixture.lastCode('confirm', email)
   // As copied from a letter, with spaces around and inside.
   await confirm.getByLabel('Код').fill(` ${next.slice(0, 3)} ${next.slice(3)} `)
   await expect(confirm.getByLabel('Код')).toHaveValue(next)
+  // sso accepts the code, but its answer is lost: the repeated code signs in all the same.
+  fixture.loseNextAnswer()
+  await confirm.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(confirm.getByRole('alert')).toHaveText(
+    'Не удалось проверить код. Повторите попытку.',
+  )
   await confirm.getByRole('button', { name: 'Подтвердить' }).click()
   await expectSignedIn(page, email)
 }
 
 const unsentTask = 'Задача до сброса'
 
-async function resetWithCode(page, fixture, email, oldPassword, password) {
-  // The task waits in the file of the account, as the fixture has no PowerSync. sso closes the
-  // session, and the account keeps the task until the new password signs in.
-  await page.getByLabel('Новая задача').fill(unsentTask)
-  await page.getByLabel('Новая задача').press('Enter')
-  await expect(page.getByRole('checkbox', { name: 'Выполнено: ' + unsentTask })).toBeVisible()
-  fixture.closeSessions()
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-  const lapsed = step(page, 'Вход в Steady')
-  await expect(lapsed).toContainText(`Сессия ${email} завершилась.`)
-  await lapsed.getByRole('button', { name: 'Забыли пароль?' }).click()
+/** Goes from the sign-in to the end of a reset; what follows the code is up to the caller. */
+async function enterResetCode(page, fixture, email, password) {
+  await step(page, 'Вход в Steady').getByRole('button', { name: 'Забыли пароль?' }).click()
   const form = step(page, 'Восстановление пароля')
   await form.getByLabel('Email').fill(email)
   await form.getByRole('button', { name: 'Получить код' }).click()
   await expect(form.getByLabel('Код')).toBeFocused()
-  await expect(form).toContainText(email)
+  await expect(form).toContainText('Код из 6 цифр отправлен на ' + email)
   await form.getByLabel('Код').fill(fixture.lastCode('reset', email))
   await form.getByLabel('Новый пароль').fill('7 chars')
   await form.getByRole('button', { name: 'Сменить пароль' }).click()
   await expect(form.getByRole('alert')).toHaveText('Пароль короче 8 символов.')
   await form.getByLabel('Новый пароль').fill(password)
   await form.getByRole('button', { name: 'Сменить пароль' }).click()
+}
+
+async function resetWithCode(page, fixture, email, oldPassword, password) {
+  // The task waits in the file of the account, as the fixture has no PowerSync. sso closes the
+  // session, and the account keeps the task until the new password signs in.
+  await addTask(page, unsentTask)
+  fixture.closeSessions()
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+  const lapsed = step(page, 'Вход в Steady')
+  await expect(lapsed).toContainText(`Сессия ${email} завершилась.`)
+  // A reset of another account warns of the tasks it leaves here, and may be left.
+  const other = fixture.accounts[1].email
+  await enterResetCode(page, fixture, other, password)
+  const leaving = step(page, 'Войти в другой аккаунт?')
+  await expect(leaving).toContainText('Изменения задач ещё не отправлены.')
+  await leaving.getByRole('button', { name: 'Отмена' }).click()
+  await expect(lapsed).toContainText('Пароль изменён. Войдите с новым паролем.')
+  await expect(lapsed.getByLabel('Email')).toHaveValue(other)
+  await enterResetCode(page, fixture, email, password)
   await expectSignedIn(page, email)
   await expect(page.getByRole('checkbox', { name: 'Выполнено: ' + unsentTask })).toBeVisible()
 
@@ -121,6 +160,25 @@ async function resetWithCode(page, fixture, email, oldPassword, password) {
   await expect(signIn.getByRole('alert')).toHaveText('Проверьте email и пароль.')
   await signIn.getByLabel('Пароль').fill(password)
   await signIn.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expectSignedIn(page, email)
+}
+
+/** A guest who stays with an unsaved draft after the code signs in later with the new password. */
+async function stayAfterCode(page, fixture, profile, email, password) {
+  await signOut(page)
+  fixture.passMinute()
+  // The guest's file is open and written before it is locked.
+  await addTask(page, 'Задача гостя')
+  await whileLocked(join(profile, 'profile/guest/tasks.sqlite'), async () => {
+    await typeUnsavedDraft(page, 'Черновик гостя')
+    const signIn = await openSignIn(page)
+    await enterResetCode(page, fixture, email, password)
+    await unsaved(page).getByRole('button', { name: 'Остаться' }).click()
+    await expect(signIn).toContainText('Пароль изменён. Войдите с новым паролем.')
+    await signIn.getByRole('button', { name: 'Войти', exact: true }).click()
+    await expect(unsaved(page)).toBeVisible()
+  })
+  await unsaved(page).getByRole('button', { name: 'Повторить' }).click()
   await expectSignedIn(page, email)
 }
 
@@ -137,16 +195,18 @@ async function expectNotOnDisk(directory, secrets) {
 /** A guest registers, confirms the email and later resets the password, on the stubs of sso. */
 export async function verifyRegistration(page, fixture, profile) {
   const email = 'new@example.test'
-  const [password, nextPassword] = [randomUUID(), randomUUID()]
+  const [password, nextPassword, lastPassword] = [randomUUID(), randomUUID(), randomUUID()]
   try {
     await registerWithCode(page, fixture, email, password)
     await resetWithCode(page, fixture, email, password, nextPassword)
-    await expectNotOnDisk(profile, [password, nextPassword])
+    await stayAfterCode(page, fixture, profile, email, lastPassword)
+    await expectNotOnDisk(profile, [password, nextPassword, lastPassword])
   } catch (error) {
     // A failed assertion may quote the form.
     const message = error instanceof Error ? error.message : String(error)
+    const secrets = [password, nextPassword, lastPassword]
     throw new Error(
-      message.replaceAll(password, '[redacted]').replaceAll(nextPassword, '[redacted]'),
+      secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), message),
     )
   }
 }

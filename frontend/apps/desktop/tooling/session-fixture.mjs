@@ -45,6 +45,8 @@ export async function startSessionFixture(directory) {
   let canSignIn = true
   let canRefresh = true
   let canMail = true
+  let hourlyWait = 0
+  let losesAnswer = false
 
   function issue(account) {
     const tokens = { access_token: randomUUID(), refresh_token: randomUUID() }
@@ -58,7 +60,8 @@ export async function startSessionFixture(directory) {
     if (!canMail) return res.writeHead(503).end('{}')
     const previous = codes.get(purpose + email)
     const wait = previous ? Math.ceil((previous.sentAt + 60_000 - Date.now()) / 1000) : 0
-    if (wait > 0) return res.writeHead(429, { 'Retry-After': wait }).end('{}')
+    const retryAfter = Math.max(wait, hourlyWait)
+    if (retryAfter > 0) return res.writeHead(429, { 'Retry-After': retryAfter }).end('{}')
     const code = String(randomInt(1_000_000)).padStart(6, '0')
     codes.set(purpose + email, { code, attempts: 0, sentAt: Date.now() })
     if (logins.has(email)) letters.push({ purpose, email, code })
@@ -79,6 +82,10 @@ export async function startSessionFixture(directory) {
     if (!owner) accounts.push((owner = { id: randomUUID(), email }))
     for (const [token, account] of tokensByRefresh)
       if (account.id === owner.id) tokensByRefresh.delete(token)
+    if (losesAnswer) {
+      losesAnswer = false
+      return res.destroy()
+    }
     res.writeHead(204).end()
   }
 
@@ -167,6 +174,14 @@ export async function startSessionFixture(directory) {
     },
     acceptMail(accept) {
       canMail = accept
+    },
+    /** Refuses codes for this many seconds, as after five of them within an hour. */
+    limitCodes(seconds) {
+      hourlyWait = seconds
+    },
+    /** Loses the answer to the next code sso accepts. */
+    loseNextAnswer() {
+      losesAnswer = true
     },
     /** Passes the minute sso makes the next code wait. */
     passMinute() {

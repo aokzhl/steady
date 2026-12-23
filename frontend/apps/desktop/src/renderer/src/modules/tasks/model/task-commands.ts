@@ -1,8 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
+import { movedLabel } from '@steady/task-sync/task-schedule'
 import {
   deleteTask,
   discardRefusedTask,
   restoreTask,
+  setTaskSkipped,
+  undoTaskMove,
+  type MovedOccurrence,
   undoTaskCreation,
   type TaskOccurrence,
 } from '@/shared/api'
@@ -47,10 +51,19 @@ type TaskCommandsProps = {
   notes: Notes
   subtasks: Subtasks
   notice: Pick<ReturnType<typeof useNotice>, 'show'>
+  /** The occurrence `moved` is no more once its move was undone: the lists go on with `next`. */
+  onUndone: (moved: string, next: TaskOccurrence) => void
 }
 
 /** The commands on a whole task in the space of `scope`, with its place in the details and notes. */
-export function useTaskCommands({ scope, selection, notes, subtasks, notice }: TaskCommandsProps) {
+export function useTaskCommands({
+  scope,
+  selection,
+  notes,
+  subtasks,
+  notice,
+  onUndone,
+}: TaskCommandsProps) {
   /** Runs a command that takes a task away; its details stay until the task is gone. */
   async function takeAway(id: string, command: () => Promise<void>) {
     selection.hold(id)
@@ -95,6 +108,25 @@ export function useTaskCommands({ scope, selection, notes, subtasks, notice }: T
       selection.hold(task.id)
       await bringBack(task)
     }),
+    /** Tells that an occurrence of a series was moved, with «Отменить», which returns the day it had. */
+    tellMoved(moved: MovedOccurrence) {
+      notice.show({
+        label: movedLabel(moved),
+        failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
+        async undo() {
+          const next = await undoTaskMove(scope, moved)
+          if (next) onUndone(moved.occurrence, next)
+        },
+      })
+    },
+    /** Tells that a week was skipped from a list that shows it no more, with «Отменить». */
+    tellSkipped(occurrence: string) {
+      notice.show({
+        label: 'Неделя пропущена',
+        failure: 'Не удалось вернуть неделю.',
+        undo: () => setTaskSkipped(scope, occurrence, false),
+      })
+    },
     /** Tells that a task was created, with «Отменить», which leaves nothing of it. */
     tellCreated(task: TaskOccurrence) {
       notice.show({
@@ -102,6 +134,7 @@ export function useTaskCommands({ scope, selection, notes, subtasks, notice }: T
         failure: 'Не удалось отменить добавление.',
         undo: () => takeAwayForGood(task, () => undoTaskCreation(scope, task.taskId)),
         near: 'line',
+        takes: task.taskId,
       })
     },
   }

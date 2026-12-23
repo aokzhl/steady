@@ -22,7 +22,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from focus.auth import Account, ErrorDetail, bearer_account
-from focus.task_tables import TASK_TABLES, SyncedTable
+from focus.task_tables import TASK_TABLES, Group, Row, SyncedTable
 
 
 class ClosedModel(BaseModel):
@@ -57,7 +57,8 @@ class Rejected(BaseModel):
 
 
 class Conflict(BaseModel):
-    """A changed group moved on since the expected revision; nothing was applied."""
+    """A changed group moved on since the expected revision, or does not go with another row that did;
+    nothing was applied."""
 
     id: UUID
     status: Literal["conflict"]
@@ -205,6 +206,14 @@ class AccountChanges:
             if values.get(name) is not None
         )
 
+    def agrees(self, row: Mapping[str, Any], *checks: SyncedTable | Group) -> bool:
+        """Whether the values of `row` go with the rows it refers to, by the SQL of `checks`."""
+        return all(
+            self.run(f"SELECT {check.agrees}", **row).scalar_one()
+            for check in checks
+            if check.agrees
+        )
+
     def put(self, target: "Target", data: BaseModel) -> Applied | Rejected | Conflict:
         table, sent = target.table, data.model_fields_set
         row = {
@@ -220,35 +229,30 @@ class AccountChanges:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
-        if table.agrees and not self.run(f"SELECT {table.agrees}", **row).scalar_one():
+        if not self.agrees(row, table):
             return target.rejected("invalid")
+        computed = table.computed(row)
+        stored = {**row, **(computed or {})}
         try:
             with self.connection.begin_nested():
                 created = self.run(
-                    f"INSERT INTO {table.name} (id, owner_id, {', '.join(row)})"
-                    f" VALUES (:row_id, :owner, {', '.join(':' + name for name in row)})"
+                    f"INSERT INTO {table.name} (id, owner_id, {', '.join(stored)})"
+                    f" VALUES (:row_id, :owner, {', '.join(':' + name for name in stored)})"
                     " ON CONFLICT (id) DO NOTHING RETURNING id",
                     row_id=target.row_id,
-                    **row,
+                    **stored,
                 ).first()
         except IntegrityError as error:
             # A row it refers to was deleted after the check above: it is a missing one.
             missing = getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION
             return target.rejected("refused" if missing else "invalid")
-        if created:
+        if created and computed is None:
             return target.applied({group.name: 1 for group in table.groups})
         existing = self.select(target, owned=False)
         if existing is None or existing["owner_id"] != self.owner:
             return target.rejected("refused")
-        if table.merge:
-            changed = {
-                name: row[name]
-                for group in table.groups
-                for name in group.columns
-                if name in sent
-            }
-            created_at = {group.name: 1 for group in table.groups}
-            return self.patch(target, changed, created_at)
+        if computed is not None:
+            return self.change_computed(target, row, computed, existing, sent)
         # A repeated creation with a new operation id changes nothing; other data is refused.
         compared = [name for name in row if table.known_to(name, sent)]
         if any(existing[name] != row[name] for name in compared):
@@ -256,6 +260,27 @@ class AccountChanges:
         return target.applied(
             {group.name: existing[group.revision] for group in table.groups}
         )
+
+    def change_computed(
+        self, target: "Target", row: Row, computed: Row, existing: Row, sent: set[str]
+    ) -> Applied | Rejected | Conflict:
+        """Applies the groups a `put` gives other values than the computed ones, as a change of these.
+        A group that already has the values of the `put` stays as it is."""
+        table = target.table
+        revisions = {group.name: existing[group.revision] for group in table.groups}
+        changed = {
+            name: row[name]
+            for group in table.groups
+            if not group.same(row, computed) and not group.same(row, existing)
+            for name in group.columns
+            if table.known_to(name, sent)
+        }
+        if not changed:
+            return target.applied(revisions)
+        answer = self.patch(target, changed, dict.fromkeys(revisions, 1))
+        if isinstance(answer, Applied):
+            return target.applied({**revisions, **answer.revisions})
+        return answer
 
     def select(self, target: "Target", owned: bool = True):
         table = target.table
@@ -279,7 +304,8 @@ class AccountChanges:
         changed: Mapping[str, Any],
         expected: Mapping[str, int | None],
     ) -> Applied | Rejected | Conflict:
-        """Applies a change if every changed group still has the revision it was made on."""
+        """Applies a change if every changed group still has the revision it was made on and goes with the
+        rows it refers to."""
         table = target.table
         groups = [group for group in table.groups if set(changed) & set(group.columns)]
         if not groups or any(expected.get(group.name) is None for group in groups):
@@ -288,7 +314,16 @@ class AccountChanges:
         if current is None or not self.refers_to_own(table, changed):
             return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
-        if any(revision != expected[name] for name, revision in revisions.items()):
+        row = {name: current[name] for group in groups for name in group.columns}
+        row.update(changed)
+        self.fill_server_values(table, row, list(row), changed)
+        whole = {**current, **row}
+        moved_on = any(
+            revision != expected[name] for name, revision in revisions.items()
+        )
+        if not moved_on and not all(check.valid(whole) for check in (table, *groups)):
+            return target.rejected("invalid")
+        if moved_on or not self.agrees(whole, *groups):
             # A server value the operation did not send stays out of the answer, as earlier
             # clients read only the values they change.
             confirmed = {
@@ -303,12 +338,6 @@ class AccountChanges:
                 confirmed=confirmed,
                 revisions=revisions,
             )
-        row = {name: current[name] for group in groups for name in group.columns}
-        row.update(changed)
-        self.fill_server_values(table, row, list(row), changed)
-        whole = {**current, **row}
-        if not all(check.valid(whole) for check in (table, *groups)):
-            return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]
         assignments += [f"{group.revision} = :version" for group in groups]

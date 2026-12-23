@@ -148,9 +148,14 @@ export async function uploadTaskChanges(
       return { entry, operation: metadata.operation, status: skip, unapplied: skip && skipped }
     }
     const answer = answers.get(operation.id)
-    // Left out: the next checkpoint brings back the row it removed here.
-    if (!answer && metadata.onlyWith !== undefined)
-      return { entry, operation: metadata.operation, status: null, unapplied: null }
+    // Left out: the next checkpoint brings back the row it changed or removed here. For a change queued
+    // on top of it Focus still has the group as this one found it.
+    if (!answer && metadata.onlyWith !== undefined) {
+      const revisions =
+        operation.op === 'patch' ? (operation.expected as Record<string, number>) : undefined
+      const status = revisions ? ('applied' as const) : null
+      return { entry, operation: metadata.operation, status, revisions, unapplied: null }
+    }
     if (!answer) throw new Error('Focus не ответил на операцию.')
     return {
       entry,

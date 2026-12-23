@@ -1,4 +1,4 @@
-// Ids of rows that belong to a pair of others: the UUIDv5 of the pair, with the id of the first one as
+// Ids of rows that come from others: the UUIDv5 of a pair, with the id of the first one as
 // the namespace and the id of the second one as the name. Two devices that make the row offline make
 // one row, and Focus refuses any other id. Pure: no platform has a hash that is both synchronous and
 // the same everywhere.
@@ -47,3 +47,37 @@ export const labelLinkId = (task: string, label: string) => pairId(task, label)
 /** The id of the occurrence of the subtask `child` that belongs to the one of its parent. */
 export const childOccurrenceId = (child: string, parentOccurrence: string) =>
   pairId(child, parentOccurrence)
+
+/** What an occurrence of a series is of: a day of its rule, or a week, named by its Monday. */
+export type SeriesPeriod = 'day' | 'week'
+
+/** An occurrence of a series by what it is of, wherever it was moved to: the day or the Monday `on`. */
+export type SeriesSource = { period: SeriesPeriod; on: string }
+
+export type OccurrencePlace = SeriesSource & { task: string }
+
+const occurrenceIds = new Map<string, string>()
+const occurrencePlaces = new Map<string, OccurrencePlace>()
+
+/**
+ * The id of the occurrence of the series `task` that its rule gives for `source`. The kind of the
+ * period is in it: the week of a Monday is not the day of it. Each one is made once: a list asks for
+ * the same ones after every change.
+ */
+export function occurrenceId(task: string, { period, on }: SeriesSource): string {
+  const name = `${period}/${on}`
+  const known = occurrenceIds.get(task + name)
+  if (known !== undefined) return known
+  const id = pairId(task, name)
+  occurrenceIds.set(task + name, id)
+  occurrencePlaces.set(id, { task, period, on })
+  return id
+}
+
+/**
+ * The task and the source of an id `occurrenceId` has made, which nothing else tells until the
+ * occurrence has a row; null for any other id. A client has only ids a space gave it, and those were
+ * made here.
+ */
+export const occurrencePlace = (id: string): OccurrencePlace | null =>
+  occurrencePlaces.get(id) ?? null

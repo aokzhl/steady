@@ -11,6 +11,8 @@
     "./name-keeper": "./model/name-keeper.ts",
     "./note-keeper": "./model/note-keeper.ts",
     "./project": "./model/project.ts",
+    "./recurrence": "./model/recurrence.ts",
+    "./series": "./model/series.ts",
     "./subtask": "./model/subtask.ts",
     "./subtask-keeper": "./model/subtask-keeper.ts",
     "./task-draft": "./model/task-draft.ts",

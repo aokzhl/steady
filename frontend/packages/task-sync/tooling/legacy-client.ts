@@ -11,6 +11,7 @@ import {
 } from '@powersync/common'
 
 import type { TaskChangeOperation, TaskChangeOutcome } from '../index.ts'
+import { occurrenceId } from '../model/derived-id.ts'
 
 /**
  * The task schema of 106b5e7, verbatim for the synced tables: an iPhone build from before the
@@ -109,29 +110,132 @@ const tablesBeforeSubtasks = {
  */
 export const schemaBeforeLabels = new Schema(tablesBeforeSubtasks)
 
+const labelsBeforeRepeats = new Table(
+  {
+    owner_id: column.text,
+    name: column.text,
+    color: column.text,
+    created_at: column.text,
+    deleted_at: column.text,
+    name_revision: column.integer,
+    color_revision: column.integer,
+    deleted_revision: column.integer,
+  },
+  { trackMetadata: true },
+)
+const linksBeforeRepeats = new Table(
+  { owner_id: column.text, task_id: column.text, label_id: column.text },
+  { indexes: { task: ['task_id'], label: ['label_id'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of dbf2819, verbatim for the synced tables: the clients from before subtasks
  * (#161), which know labels.
  */
 export const schemaBeforeSubtasks = new Schema({
   ...tablesBeforeSubtasks,
-  labels: new Table(
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+})
+
+/**
+ * The task schema of 8ddb90c, verbatim for the synced tables: the clients from before repeats (#164),
+ * which know subtasks.
+ */
+export const schemaBeforeRepeats = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: new Table(
     {
       owner_id: column.text,
-      name: column.text,
-      color: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      parent_id: column.text,
       created_at: column.text,
       deleted_at: column.text,
-      name_revision: column.integer,
-      color_revision: column.integer,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
       deleted_revision: column.integer,
     },
     { trackMetadata: true },
   ),
-  task_labels: new Table(
-    { owner_id: column.text, task_id: column.text, label_id: column.text },
-    { indexes: { task: ['task_id'], label: ['label_id'] }, trackMetadata: true },
+  task_occurrences: new Table(
+    {
+      owner_id: column.text,
+      task_id: column.text,
+      parent_occurrence_id: column.text,
+      scheduled_on: column.text,
+      planned_time: column.integer,
+      completed: column.integer,
+      completed_at: column.text,
+      schedule_revision: column.integer,
+      completed_revision: column.integer,
+    },
+    {
+      indexes: { day: ['scheduled_on'], parent: ['parent_occurrence_id'] },
+      trackMetadata: true,
+    },
   ),
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+})
+
+/**
+ * The task schema of c3cbad0, verbatim for the synced tables: the clients from before a series could
+ * change (#166) and be once a week (#167), which know the days of repeating tasks.
+ */
+export const schemaBeforeWeeks = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: new Table(
+    {
+      owner_id: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      parent_id: column.text,
+      recurrence: column.text,
+      created_at: column.text,
+      deleted_at: column.text,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
+      recurrence_revision: column.integer,
+      deleted_revision: column.integer,
+    },
+    { indexes: { series: ['recurrence'] }, trackMetadata: true },
+  ),
+  task_occurrences: new Table(
+    {
+      owner_id: column.text,
+      task_id: column.text,
+      parent_occurrence_id: column.text,
+      period: column.text,
+      source_on: column.text,
+      time_zone: column.text,
+      scheduled_on: column.text,
+      planned_time: column.integer,
+      completed: column.integer,
+      completed_at: column.text,
+      schedule_revision: column.integer,
+      completed_revision: column.integer,
+    },
+    {
+      indexes: {
+        day: ['scheduled_on'],
+        parent: ['parent_occurrence_id'],
+        task: ['task_id'],
+        source: ['period', 'source_on'],
+      },
+      trackMetadata: true,
+    },
+  ),
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }
@@ -235,6 +339,30 @@ export function openLegacyClient({
     /** Marks an occurrence from the revision of the completion it synced. */
     mark: (occurrence: string, completed: boolean) =>
       change('task_occurrences', occurrence, 'completed', { completed: completed ? 1 : 0 }),
+    /** Marks a day of a series that has no row yet, as the clients that know repeats do. */
+    markDay: (owner: string, task: string, day: string) =>
+      database.execute(
+        `INSERT INTO task_occurrences
+           (id, owner_id, task_id, period, source_on, scheduled_on, completed, _metadata)
+         VALUES (?, ?, ?, 'day', ?, ?, 1, ?)`,
+        [occurrenceId(task, { period: 'day', on: day }), owner, task, day, day, metadata()],
+      ),
+    /** The rule of a task and what its stored occurrences are of: «day 2026-12-24». */
+    series: async (task: string) => ({
+      rule: (
+        await database.getOptional<{ recurrence: string | null }>(
+          'SELECT recurrence FROM tasks WHERE id = ?',
+          [task],
+        )
+      )?.recurrence,
+      rows: (
+        await database.getAll<{ of: string }>(
+          `SELECT COALESCE(period || ' ' || source_on, 'first') AS of FROM task_occurrences
+           WHERE task_id = ? ORDER BY 1`,
+          [task],
+        )
+      ).map((row) => row.of),
+    }),
     /** Renames a task from the revision of the title it synced. */
     rename: (task: string, title: string) => change('tasks', task, 'title', { title }),
     /** Creates a task for `day` with its occurrence. */

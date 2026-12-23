@@ -1,9 +1,11 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  BasedOn,
   DeletedLabel,
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -24,11 +26,16 @@ import type {
 export type { Account, Credentials } from '@steady/native-session'
 export { newPasswordProblem } from '@steady/native-session'
 export type {
+  BasedOn,
   DeletedLabel,
   DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
+  Repeat,
+  RepeatKind,
+  ScheduleRevisions,
   Period,
   TaskDetails,
   TaskDraft,
@@ -79,6 +86,8 @@ export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskScheduleChannel = 'tasks:setSchedule'
+export const undoTaskMoveChannel = 'tasks:undoMove'
+export const setTaskSkippedChannel = 'tasks:setSkipped'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
 export const setTaskNoteChannel = 'tasks:setNote'
@@ -201,17 +210,26 @@ export interface DesktopApi {
   restoreTask(scope: string, task: string): Promise<void>
   /** Marks or unmarks a task occurrence; the live list shows it at once. */
   setTaskCompleted(scope: string, occurrence: string, completed: boolean): Promise<void>
+  /** Skips an occurrence of a week, or takes the skip back; any other one is refused. */
+  setTaskSkipped(scope: string, occurrence: string, skipped: boolean): Promise<void>
   /**
    * Plans a task occurrence for a day or without a date, with a time or without one; the live lists
-   * show it at once. `basedOn` is the revision of the schedule the change began on, from
-   * `TaskDetails.revisions`.
+   * show it at once. `basedOn` has the revisions the change began on, from `TaskDetails.revisions`.
+   * With a repeat a one-off task becomes a series. A day moves an occurrence of a series alone, a time
+   * and a repeat change the series from it on. The result is the occurrence to go on with if the lists
+   * show this one no more.
    */
   setTaskSchedule(
     scope: string,
     occurrence: string,
     schedule: TaskSchedule,
-    basedOn: number | undefined,
-  ): Promise<void>
+    basedOn: BasedOn,
+  ): Promise<TaskOccurrence | null>
+  /**
+   * Returns an occurrence of a series to the day it had before a move. The result is the occurrence to go
+   * on with, as in `setTaskSchedule`.
+   */
+  undoTaskMove(scope: string, moved: MovedOccurrence): Promise<TaskOccurrence | null>
   /**
    * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
    * the revision of the title the edit began on, from `TaskDetails.revisions`.

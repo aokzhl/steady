@@ -7,8 +7,10 @@ import {
   quickAddLabels,
   quickAddProject,
 } from '@steady/task-sync/task-list'
+import { plannedFor } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem } from '@steady/task-sync/task-draft'
+import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { useRef, useState } from 'react'
@@ -65,7 +67,8 @@ function DraftFields({
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
         <ScheduleChip
-          label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
+          label={scheduleChipLabel(draft.plannedTime, { ...plannedFor(draft), today })}
+          repeat={draft.repeat}
           disabled={disabled}
           onPress={() => {
             onLeave()
@@ -89,11 +92,14 @@ function DraftFields({
       />
       {scheduling && (
         <ScheduleSheet
-          schedule={{ day: draft.day, plannedTime: draft.plannedTime }}
+          schedule={{ day: draft.day, plannedTime: draft.plannedTime, repeat: draft.repeat }}
+          repeatProblem={
+            draft.children.length > 0 || draft.newChild.trim() !== '' ? repeatedParentProblem : null
+          }
           today={today}
-          save={async (schedule) => {
-            onChange(schedule)
-            return true
+          save={async ({ day, plannedTime, repeat = null }) => {
+            onChange({ day, plannedTime, repeat })
+            return null
           }}
           onClose={() => setScheduling(false)}
         />
@@ -320,6 +326,7 @@ function NewTaskSheet({
           text={draft.newChild}
           problem={form.childProblem}
           disabled={creating}
+          full={draft.repeat ? seriesChildrenProblem : null}
           onOpen={openChild}
           onChange={form.typeChild}
           onAdd={form.addChild}

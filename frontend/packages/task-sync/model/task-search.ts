@@ -1,5 +1,6 @@
+import { nearestOpen, type Series } from './series.ts'
 import type { ListFilter } from './list-filter.ts'
-import { hasOpen } from './subtask.ts'
+import { hasOpen, isOpen } from './subtask.ts'
 import {
   asListItem,
   compareCompleted,
@@ -65,24 +66,33 @@ function homeOf(item: TaskListItem): ListContext {
   return item.project && isArchived(item) ? { project: item.project.id } : 'all'
 }
 
+/** The nearest open occurrence of a series, and the one with subtasks, which only it has (#163). */
+function standsFor(series: Series<ListedOccurrence>, today: string) {
+  const nearest = nearestOpen(series, today) ?? []
+  const withChildren = series.kept.filter(({ children = [] }) => children.length > 0)
+  return [...new Map([nearest, withChildren].flat().map((each) => [each.id, each])).values()]
+}
+
 /**
  * The results among the listed tasks: the ones with the words in the title, then the ones that have
  * them in the note alone, in both the open ones first, else in the order of their list. So the first
  * `searchLimit` have what the user most likely means. `textOf` gives the searched text of a task by
- * its id. A task that is only context of its subtask is no result.
+ * its id. A task that is only context of its subtask is no result. Through all tasks a series is one
+ * result, its nearest open occurrence.
  */
 export function findTasks(
   { query, list, filter, today, everywhere }: TaskSearch,
   listed: readonly ListedOccurrence[],
   textOf: (task: string) => SearchedText,
+  series: readonly Series<ListedOccurrence>[] = [],
 ): SearchResults {
-  const inList = listItems(list, today, listed, filter)
+  const inList = listItems(list, today, listed, filter, series)
   const places = everywhere
-    ? listed
+    ? [...listed, ...series.flatMap((each) => standsFor(each, today))]
         .filter((task) => !isDeleted(task))
         .sort(
           (a, b) =>
-            Number(a.completed) - Number(b.completed) ||
+            Number(isOpen(b)) - Number(isOpen(a)) ||
             (a.completed ? compareCompleted(a, b) : compareListed(a, b)),
         )
         .map(({ createdAt: _createdAt, ...task }) => asListItem('all', today, task))
@@ -90,10 +100,10 @@ export function findTasks(
   const shown = new Set(inList.flatMap(({ id, children }) => [id, ...children.map((c) => c.id)]))
   const key = searchKey(query.trim())
   /** The groups in their order: 0 and 1 by the title, 2 and 3 by the note; null is no match. */
-  const groupOf = ({ taskId, completed }: TaskListItem) => {
-    const { title, note } = textOf(taskId)
-    if (title.includes(key)) return completed ? 1 : 0
-    return note.includes(key) ? (completed ? 3 : 2) : null
+  const groupOf = (item: TaskListItem) => {
+    const { title, note } = textOf(item.taskId)
+    if (title.includes(key)) return isOpen(item) ? 0 : 1
+    return note.includes(key) ? (isOpen(item) ? 2 : 3) : null
   }
   const groups: SearchResult[][] = [[], [], [], []]
   for (const place of places)

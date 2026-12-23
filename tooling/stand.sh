@@ -5,14 +5,16 @@ set -euo pipefail
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
 #   auth     registration, password reset, session contracts and token lifetimes of sso and Focus
 #   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
-#   desktop  the packaged Steady.app, packaged again if its sources have changed
+#   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
+#            it name the scenarios of `task-sync-smoke.mjs` to run instead of all
 # Any other arguments run as a command against the stand.
-usage='Usage: bash tooling/stand.sh {auth|sync|desktop}... | bash tooling/stand.sh command [args...]'
+usage='Usage: bash tooling/stand.sh {auth|sync|desktop [scenario...]}... | bash tooling/stand.sh command [args...]'
 case ${1:-} in
   '') echo "$usage" >&2; exit 2 ;;
   auth | sync | desktop)
     for check; do
-      [[ $check == auth || $check == sync || $check == desktop ]] || { echo "$usage" >&2; exit 2; }
+      [[ $check != desktop ]] || break
+      [[ $check == auth || $check == sync ]] || { echo "$usage" >&2; exit 2; }
     done
     ;;
 esac
@@ -178,7 +180,9 @@ case $1 in
   auth | sync | desktop) ;;
   *) "$@"; exit ;;
 esac
-for check; do
+while (($#)); do
+  check=$1
+  shift
   case $check in
     auth)
       python3 tooling/session-contract-smoke.py
@@ -191,6 +195,6 @@ for check; do
     sync)
       (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts)
       ;;
-    desktop) (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs) ;;
+    desktop) (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs "$@"); break ;;
   esac
 done

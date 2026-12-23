@@ -58,13 +58,17 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     networkMode: 'always',
     onSuccess(answer) {
       if (answer === 'signedIn') return changeOpen(false)
+      if (steps.settleDoubt('refused', resendCode)) return setUnsentWarning(null)
       if (answer === 'wrongPassword') return backToSignIn()
       // The password stays in the form: the account gets it together with the code.
       setUnsentWarning(null)
       form.resetField('code')
       codeRequest.mutate(() => steps.confirmBeforeSignIn(form.getValues('email')))
     },
-    onError: backToSignIn,
+    onError() {
+      if (steps.settleDoubt('failed', resendCode)) return setUnsentWarning(null)
+      backToSignIn()
+    },
   })
   // Requests of a registration and a password reset. A step keeps its own failures.
   const codeRequest = useMutation({
@@ -73,18 +77,19 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     retry: false,
     gcTime: 0,
   })
-  // An accepted code works once, so a sign-in that did not follow it starts over from here.
-  function backToSignIn() {
-    setUnsentWarning(null)
-    form.resetField('password')
-    form.resetField('code')
-    steps.show('signIn')
+  function resendCode() {
+    codeRequest.mutate(() => steps.resend(form.getValues('email')))
   }
-  // The user stayed instead of signing in: the code is spent, the password is still good.
+  function backToSignIn() {
+    form.resetField('password')
+    leaveCodeStep()
+  }
+  // An accepted code works once, so a sign-in that did not follow it starts over from here. The
+  // password is still good when the user only stayed.
   function leaveCodeStep() {
-    if (steps.step === 'signIn') return
+    setUnsentWarning(null)
     form.resetField('code')
-    steps.show('signIn')
+    if (steps.step !== 'signIn') steps.showSignInAfterCode()
   }
   function showStep(step: AccountStep) {
     login.reset()
@@ -103,6 +108,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
       if (left.note) setUnsentWarning({ note: left.note, leaveBy: 'signIn' })
       else login.mutate()
     },
+    onError: leaveCodeStep,
   })
   const logout = useMutation({
     mutationFn: () => currentAccount.signOut(),
@@ -189,13 +195,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
-              <Button
-                disabled={signingIn}
-                onClick={() => {
-                  setUnsentWarning(null)
-                  leaveCodeStep()
-                }}
-              >
+              <Button disabled={signingIn} onClick={leaveCodeStep}>
                 Отмена
               </Button>
             </div>
@@ -252,7 +252,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
           <CodeStep
             key={steps.step}
             {...stepProps}
-            onAccepted={() => checkSwitch.mutate()}
+            onSignIn={() => checkSwitch.mutate()}
             signingIn={signingIn}
           />
         ) : steps.step !== 'signIn' ? (
@@ -264,6 +264,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
               </p>
             )}
+            {steps.done && <p className="text-sm text-muted-foreground">{steps.done}</p>}
             <EmailField form={form} />
             <Field id="account-password" label="Пароль">
               <Input
@@ -276,7 +277,9 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               />
             </Field>
             {login.data === 'wrongPassword' && <Alert>Проверьте email и пароль.</Alert>}
-            {login.isError && <Alert>Не удалось войти. Повторите попытку.</Alert>}
+            {(login.isError || checkSwitch.isError) && (
+              <Alert>Не удалось войти. Повторите попытку.</Alert>
+            )}
             {leaveError}
             <Button
               type="button"

@@ -1,3 +1,4 @@
+import { givenDayLabel } from '@steady/task-sync/series'
 import { monthDays } from '@steady/task-sync/task-schedule'
 import ChevronLeft from 'lucide-react-native/icons/chevron-left'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
@@ -26,6 +27,10 @@ const dayHeight = 36
 
 /** Seven columns have no room for the largest text. */
 const largestScale = 1.6
+/** How faint a day is that a week cannot be moved to; a tap still tells why. */
+export const outsideOpacity = 0.35
+/** What a screen reader hears after its name. */
+export const outsideLabel = 'вне недели дела'
 
 /** «четверг, 24 декабря 2026 г.» */
 function spokenDay(day: string) {
@@ -47,12 +52,15 @@ function monthFrom(day: string, step: number) {
 
 /**
  * A month to choose one day from, six weeks from Monday. Today is bold and underlined and the
- * chosen day filled, so neither is told by its colour alone.
+ * chosen day filled, so neither is told by its colour alone. A dot marks the days a repeat gives, and
+ * the days `isWithin` a week stand out for an occurrence of it.
  */
 export function MonthGrid({
   month,
   selected,
   today,
+  isGiven,
+  isWithin = null,
   onSelect,
   onMonthChange,
 }: {
@@ -60,6 +68,10 @@ export function MonthGrid({
   month: string
   selected: string | null
   today: string
+  /** Whether the task repeats on a day. */
+  isGiven: (day: string) => boolean
+  /** Whether a day is of the week the only days to choose are of; null when every day is. */
+  isWithin?: ((day: string) => boolean) | null
   onSelect: (day: string) => void
   onMonthChange: (month: string) => void
 }) {
@@ -128,11 +140,18 @@ export function MonthGrid({
           {days.slice(week * 7, week * 7 + 7).map((day) => {
             const chosen = day === selected
             const current = day === today
+            const given = isGiven(day)
+            const within = isWithin?.(day) ?? null
             return (
               <Pressable
                 key={day}
                 accessibilityRole="button"
-                accessibilityLabel={spokenDay(day) + (current ? ', сегодня' : '')}
+                accessibilityLabel={
+                  spokenDay(day) +
+                  (current ? ', сегодня' : '') +
+                  (given ? ', ' + givenDayLabel : '') +
+                  (within === false ? ', ' + outsideLabel : '')
+                }
                 accessibilityState={{ selected: chosen }}
                 testID={'day-' + day}
                 onPress={() => onSelect(day)}
@@ -151,7 +170,10 @@ export function MonthGrid({
                         ? colors.primary
                         : pressed
                           ? colors.accent
-                          : 'transparent',
+                          : within
+                            ? colors.accent + 'B3'
+                            : 'transparent',
+                      opacity: within === false ? outsideOpacity : 1,
                     }}
                   >
                     <Text
@@ -180,6 +202,18 @@ export function MonthGrid({
                           backgroundColor: chosen
                             ? colors['primary-foreground']
                             : colors.foreground,
+                        }}
+                      />
+                    )}
+                    {given && !chosen && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: 1,
+                          width: 4,
+                          height: 4,
+                          borderRadius: 2,
+                          backgroundColor: colors.primary,
                         }}
                       />
                     )}

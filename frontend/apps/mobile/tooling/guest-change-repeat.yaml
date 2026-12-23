@@ -1,0 +1,108 @@
+appId: app.steady.mobile
+# «Расписание» of a day of a repeating task changes the series from it on: its time, its repeat, and
+# «Не повторять», which leaves this day as a one-off task. The screenshots are for the reference of #217.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Прогулка перед работой
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Каждый день
+- waitForAnimationToEnd
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Каждый день
+
+# Another time and the days of the week from today on. The first of them is the one of today, so
+# tomorrow has none, whatever day it is now.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- assertVisible: Новый день перенесёт только это выполнение
+- assertVisible: Повтор и время изменятся с .*
+- assertNotVisible: Убрать дату
+- takeScreenshot: schedule-occurrence
+- tapOn:
+    id: schedule-time
+- waitForAnimationToEnd
+- tapOn: '09:00'
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: По дням недели
+- waitForAnimationToEnd
+- takeScreenshot: schedule-occurrence-repeat
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня · 09:00, По дням недели
+- assertNotVisible: Перенесено
+- tapOn: Назад
+- assertVisible: Прогулка перед работой, Сегодня, 09:00, По дням недели
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: На завтра задач нет
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+
+# The series ends with today, which stays.
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Не повторять
+- waitForAnimationToEnd
+- assertVisible: Серия закончится перед .*, это выполнение станет разовым
+- takeScreenshot: schedule-occurrence-end
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня · 09:00
+- tapOn: Назад
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Прогулка перед работой, Сегодня, 09:00
+    timeout: 30000
+# A series would go on with its next day here.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- tapOn:
+    id: task-checkbox
+- assertNotVisible: Прогулка перед работой.*
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-completed
+- assertVisible: Прогулка перед работой, Выполнено сегодня, .*

@@ -26,6 +26,7 @@ import {
   rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -41,7 +42,7 @@ import { ListHeading } from './list-heading'
 import { NewTaskForm } from './new-task-form'
 import { NoDetails, notRestored, TaskDetails } from './task-details'
 import { SubtaskRow } from './subtask-row'
-import { markNotSaved } from './subtasks'
+import { markNotSaved, skipNotSaved } from './subtasks'
 import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
@@ -287,9 +288,18 @@ function OpenList({ space }: { space: Space }) {
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
-  const near = space.notice.notice?.near
+  const { near, takes } = space.notice.notice ?? {}
+  /** The undo takes the task of the details away, so there is nothing to go back to in them. */
+  const detailsGo =
+    takes !== undefined && (selected?.taskId === takes || selected?.parent?.taskId === takes)
   const notice = !(near === 'sidebar' && !sidebarHidden) && (
-    <AppNotice notice={space.notice} focusList={focusList} />
+    <AppNotice
+      notice={space.notice}
+      // The details stay where they took the place of the list.
+      focusBack={
+        details.inDetails && selectedId && !detailsGo ? () => openDetails(selectedId) : focusList
+      }
+    />
   )
   function closeForm() {
     formClosed.current = true
@@ -362,9 +372,20 @@ function OpenList({ space }: { space: Space }) {
       readOnly={isArchived(item)}
       completed={item.completed}
       onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
+      skip={
+        isOfWeek(item)
+          ? {
+              on: item.skipped,
+              set: (skipped) =>
+                void (skipped ? space.skipFromRow(item) : space.setSkipped(item.id, false)),
+              onLeave: space.leavesSkipped(item) ? focusList : null,
+            }
+          : null
+      }
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
+      series={item.series}
       completedAt={rowCompletedAt(list, filter, item)}
       deleted={
         item.deletedAt === null
@@ -425,6 +446,11 @@ function OpenList({ space }: { space: Space }) {
           {notSaved.completed !== undefined && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               {markNotSaved}
+            </p>
+          )}
+          {notSaved.skipped !== undefined && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {skipNotSaved(notSaved.skipped.refusal)}
             </p>
           )}
           {list === 'deleted' && space.restore.failed !== null && !details.inDetails && (
@@ -507,9 +533,13 @@ function OpenList({ space }: { space: Space }) {
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
+          setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
           openSubtask={openTask}
           openParent={parent && (() => openTask(parent))}
-          markFailed={notSaved.completed ?? null}
+          markFailed={notSaved.completed?.id ?? null}
+          skipFailure={
+            notSaved.skipped?.id === selected.id ? skipNotSaved(notSaved.skipped.refusal) : null
+          }
           remove={{
             run() {
               // A second press of the same button is not for the task that has come under it.

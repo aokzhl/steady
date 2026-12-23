@@ -19,7 +19,8 @@ export type ChangeMetadata = {
   task?: string
   /**
    * The operation of the same transaction this one is part of: it is sent only once Focus applied
-   * that one. So a deletion of a label that gave way leaves the label on its tasks.
+   * that one. So a deletion of a label that gave way leaves the label on its tasks, and a repeat that
+   * did leaves the day of the task.
    */
   onlyWith?: string
 }

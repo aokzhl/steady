@@ -19,6 +19,8 @@ import {
 } from './sync-stand.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
+import { checkRepeats } from './repeats-sync.mjs'
+import { checkSeries } from './series-sync.mjs'
 import { checkSubtasks } from './subtasks-sync.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 import { checkTaskPlanning } from './task-planning-sync.mjs'
@@ -26,6 +28,36 @@ import { checkTaskRemoval } from './task-removal-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
 const unsentWarning = 'Изменения задач ещё не отправлены. Они сохранены на этом устройстве'
+
+// The features of an account, in the order of the whole run. Names in the arguments run only them.
+const scenarios = {
+  editing: (device) =>
+    checkTaskEditing({
+      ...device,
+      async signOut(page) {
+        await page.getByRole('button', { name: 'Аккаунт' }).click()
+        await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+        await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+      },
+      signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
+      today,
+    }),
+  planning: checkTaskPlanning,
+  removal: checkTaskRemoval,
+  projects: checkProjects,
+  labels: checkLabels,
+  subtasks: checkSubtasks,
+  repeats: checkRepeats,
+  series: checkSeries,
+}
+const named = process.argv.slice(2)
+const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))
+if (unknown.length > 0) {
+  console.error(
+    `No scenario ${unknown.join(', ')}. There are: ${Object.keys(scenarios).join(', ')}`,
+  )
+  process.exit(2)
+}
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
 let app
@@ -110,7 +142,34 @@ async function openToday(env) {
   return page
 }
 
-try {
+const offline = 'https://127.0.0.1:9'
+const offlineEnv = {
+  ...process.env,
+  STEADY_SSO_ORIGIN: offline,
+  STEADY_FOCUS_ORIGIN: offline,
+  STEADY_SYNC_ORIGIN: offline,
+}
+/** What a scenario gets: the app signed in to A, with a network or without, and another device. */
+const device = {
+  async openToday(network) {
+    await app.close()
+    return openToday(network === 'online' ? { ...process.env } : offlineEnv)
+  },
+  changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
+  send: sendFromAnotherDevice,
+  accountB: accountB.id,
+}
+
+async function runNamed() {
+  const page = await openToday({ ...process.env })
+  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
+  for (const name of named) {
+    await scenarios[name](device)
+    console.log(`${name}: passed`)
+  }
+}
+
+async function runAll() {
   addTask(accountA.id, 'Задача A с Focus')
   addTask(accountB.id, 'Задача B с Focus')
   let page = await openToday({ ...process.env })
@@ -158,13 +217,6 @@ try {
     throw new Error('The file of A holds foreign rows: ' + JSON.stringify(owners))
 
   // No service answers now: the confirmed account keeps its tasks from the local copy.
-  const offline = 'https://127.0.0.1:9'
-  const offlineEnv = {
-    ...process.env,
-    STEADY_SSO_ORIGIN: offline,
-    STEADY_FOCUS_ORIGIN: offline,
-    STEADY_SYNC_ORIGIN: offline,
-  }
   page = await openToday(offlineEnv)
   const reopened = accountList(page)
   await expect(reopened.getByText('Задача A с Focus')).toBeVisible()
@@ -297,29 +349,8 @@ try {
   expect(completedInFocus('Создано на Mac')).toBe('f')
   await app.close()
 
-  // The title, the priority and the draft of A, then its undone and deleted tasks.
-  const device = {
-    async openToday(network) {
-      await app.close()
-      return openToday(network === 'online' ? { ...process.env } : offlineEnv)
-    },
-    changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
-  }
-  await checkTaskEditing({
-    ...device,
-    async signOut(page) {
-      await page.getByRole('button', { name: 'Аккаунт' }).click()
-      await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
-      await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
-    },
-    signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
-    today,
-  })
-  await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
-  await checkTaskRemoval(device)
-  await checkProjects({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
-  await checkLabels({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
-  await checkSubtasks({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
+  // The features of A one after another: each leaves the app signed in to A.
+  for (const check of Object.values(scenarios)) await check(device)
   await app.close()
 
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
@@ -346,6 +377,10 @@ try {
   console.log(
     'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, kept a project with its tasks through an offline rename, the archive and a conflict of two names, kept subtasks with their parent through marks, a deletion and additions of two devices, searched the tasks of its account alone, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
+}
+
+try {
+  await (named.length > 0 ? runNamed() : runAll())
 } finally {
   await app?.close()
   link?.stop()

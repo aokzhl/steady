@@ -50,7 +50,7 @@
         "type": "object"
       },
       "Conflict": {
-        "description": "A changed group moved on since the expected revision; nothing was applied.",
+        "description": "A changed group moved on since the expected revision, or does not go with another row that did;\nnothing was applied.",
         "properties": {
           "confirmed": {
             "additionalProperties": {
@@ -1017,6 +1017,10 @@
               }
             ],
             "title": "Scheduled On"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "boolean"
           }
         },
         "title": "TaskOccurrencesPatchData",
@@ -1092,6 +1096,21 @@
             ],
             "title": "Parent Occurrence Id"
           },
+          "period": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
           "planned_time": {
             "anyOf": [
               {
@@ -1117,10 +1136,41 @@
             ],
             "title": "Scheduled On"
           },
+          "skipped": {
+            "default": false,
+            "title": "Skipped",
+            "type": "boolean"
+          },
+          "source_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source On"
+          },
           "task_id": {
             "format": "uuid",
             "title": "Task Id",
             "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           }
         },
         "required": [
@@ -1184,6 +1234,11 @@
           "project": {
             "exclusiveMinimum": 0.0,
             "title": "Project",
+            "type": "integer"
+          },
+          "recurrence": {
+            "exclusiveMinimum": 0.0,
+            "title": "Recurrence",
             "type": "integer"
           },
           "title": {
@@ -1295,6 +1350,19 @@
               }
             ],
             "title": "Project Id"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays`, `days`, `weekly`, once a week on any day of it, or `none`, no repeat from this day on; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out; `last` of the last `none` is `day` or `week`: the occurrence that stays as a one-off task.",
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
           },
           "title": {
             "maxLength": 500,
@@ -1419,6 +1487,19 @@
               }
             ],
             "title": "Project Id"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays`, `days`, `weekly`, once a week on any day of it, or `none`, no repeat from this day on; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out; `last` of the last `none` is `day` or `week`: the occurrence that stays as a one-off task.",
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
           },
           "title": {
             "maxLength": 500,

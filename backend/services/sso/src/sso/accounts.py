@@ -3,7 +3,6 @@ import getpass
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
-from threading import BoundedSemaphore
 
 from pwdlib import PasswordHash
 from sqlalchemy import Engine, delete, select
@@ -17,18 +16,15 @@ from sso.models import Account, Registration
 REGISTRATION_LIFETIME = timedelta(days=7)
 
 _hasher = PasswordHash.recommended()
-# Each operation takes 64 MB, and the container has 512. Callers hold no database connection.
-_hashing = BoundedSemaphore(2)
 
 
 def hash_password(password: str) -> str:
-    with _hashing:
-        return _hasher.hash(password)
+    """Takes 64 MB, so requests come here through `sso.hashing`."""
+    return _hasher.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    with _hashing:
-        return _hasher.verify(password, password_hash)
+    return _hasher.verify(password, password_hash)
 
 
 _dummy_hash = hash_password("unused")

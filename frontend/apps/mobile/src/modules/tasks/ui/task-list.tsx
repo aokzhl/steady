@@ -16,8 +16,9 @@ import {
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { childrenShown } from '@steady/task-sync/subtask'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { AccessibilityInfo, View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
 import { useMovingRows } from '@/shared/lib/moving-rows'
@@ -28,7 +29,7 @@ import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
 import { ListFilters } from './list-filters'
-import { markFailed, notRestored, TaskDetails } from './task-details'
+import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
 import { ChildRow, EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, useWorkingFilter, type Space } from './tasks-provider'
 
@@ -140,6 +141,7 @@ function OpenList({ space }: { space: Space }) {
     filter: readFilter,
     failed,
     complete,
+    skip,
     restore,
   } = useTaskList(space.owner, { list, filter }, today, space.opening)
   const moving = useMovingRows()
@@ -157,6 +159,14 @@ function OpenList({ space }: { space: Space }) {
     marked.current = id
     complete.mutate({ id, completed })
   }
+  /** Takes the skip of a week back from its row. */
+  function unskip(id: string) {
+    if (!moving.still()) return
+    skip.mutate(
+      { id, skipped: false },
+      { onSuccess: () => AccessibilityInfo.announceForAccessibility('Пропуск снят') },
+    )
+  }
   const listed = items?.flatMap((item) => [item, ...item.children])
   useEffect(() => {
     if (marked.current === null || !listed || listed.some(({ id }) => id === marked.current)) return
@@ -164,10 +174,13 @@ function OpenList({ space }: { space: Space }) {
     moving.moved()
   })
   const unreadable = failed || space.unreadable
-  /** Whose details are open; `held` for a task opened from its subtask, which the list may not show. */
-  const [details, setDetails] = useState<{ id: string; held: boolean } | null>(null)
+  /**
+   * Whose details are open; `held` for a task opened from its subtask, which the list may not show.
+   * They stay the same ones, `opened` for the first id, when they go on with another day of a series.
+   */
+  const [details, setDetails] = useState<{ opened: string; id: string; held: boolean } | null>(null)
   const openId = details?.id ?? null
-  const open = (id: string, held = false) => setDetails({ id, held })
+  const open = (id: string, held = false) => setDetails({ opened: id, id, held })
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = listed?.find((item) => item.id === openId) ?? null
   const sections = items ? listSections(list, items) : []
@@ -209,9 +222,11 @@ function OpenList({ space }: { space: Space }) {
             contextOnly={item.contextOnly}
             priority={item.priority ?? null}
             completed={item.completed}
+            skipped={item.skipped}
             day={item.scheduledOn}
             today={day}
             minutes={item.plannedTime}
+            series={item.series}
             completedAt={rowCompletedAt(list, working, item)}
             deleted={
               item.deletedAt === null
@@ -224,6 +239,7 @@ function OpenList({ space }: { space: Space }) {
             // A deleted task of an archived project can still be brought back.
             readOnly={isArchived(item)}
             onCompletedChange={(completed) => mark(item.id, completed)}
+            onUnskip={() => unskip(item.id)}
             onOpen={() => open(item.id)}
           />
           {shown?.open &&
@@ -248,6 +264,7 @@ function OpenList({ space }: { space: Space }) {
       <ArchiveBanner project={project} projects={space.projects} />
       {!unreadable && <ListFilters space={space} items={items} />}
       {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
+      {skip.isError && openId === null && <Alert>{refusalOf(skip.error) ?? skipFailed}</Alert>}
       {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {empty && (
@@ -285,16 +302,21 @@ function OpenList({ space }: { space: Space }) {
       )}
       {details !== null && (
         <TaskDetails
-          key={details.id}
+          key={details.opened}
           id={details.id}
           listed={opened}
           space={space}
           today={today}
           complete={complete}
+          skip={skip}
           restore={restore}
           // Another task may be open by the time this one is written.
           onClose={() => setDetails((shown) => (shown === details ? null : shown))}
           held={details.held}
+          onGoOn={(from, id) =>
+            // They may show another task by now.
+            setDetails((shown) => (shown?.id === from ? { ...shown, id } : shown))
+          }
           onOpenParent={({ id }) => open(id, true)}
         />
       )}

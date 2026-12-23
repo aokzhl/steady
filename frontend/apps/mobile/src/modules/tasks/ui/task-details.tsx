@@ -6,20 +6,30 @@ import type {
   TaskProject,
 } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { isOfWeek, repeatOf } from '@steady/task-sync/series'
+import {
+  refusalOf,
+  repeatedParentProblem,
+  seriesChildrenProblem,
+} from '@steady/task-sync/task-refusal'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
 import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import Folder from 'lucide-react-native/icons/folder'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
+import SkipForward from 'lucide-react-native/icons/skip-forward'
 import Trash from 'lucide-react-native/icons/trash-2'
+import Undo2 from 'lucide-react-native/icons/undo-2'
 import type { LucideIcon } from 'lucide-react-native'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  AccessibilityInfo,
   Alert as SystemDialog,
   Keyboard,
   Platform,
@@ -33,8 +43,9 @@ import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { useLeftField } from '@/shared/lib/left-field'
 import { useMovingRows } from '@/shared/lib/moving-rows'
-import { Action } from '@/shared/ui/action'
+import { Action, type ActionProps } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { FittedRow } from '@/shared/ui/fitted-row'
 import { IconButton } from '@/shared/ui/icon-button'
 import { Sheet } from '@/shared/ui/sheet'
 import { returnKey } from '@/shared/ui/text-field'
@@ -55,6 +66,7 @@ import type { Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
 
 export const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
+export const skipFailed = 'Не удалось изменить пропуск. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 // Why nothing the user typed can be kept, as once another device took the task away.
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
@@ -71,10 +83,13 @@ type DetailsProps = {
   space: Space
   today: string
   complete: ReturnType<typeof useTaskList>['complete']
+  skip: ReturnType<typeof useTaskList>['skip']
   restore: ReturnType<typeof useTaskList>['restore']
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   held?: boolean
   onClose: () => void
+  /** Goes on with the occurrence `next` where the lists have `from` no more, both by their ids. */
+  onGoOn?: (from: string, next: string) => void
   /** Goes to the task of a subtask once its own details are closed. */
   onOpenParent: (parent: TaskParent) => void
 }
@@ -114,23 +129,54 @@ const titleFont = {
   letterSpacing: -0.8,
 } as const
 
-/** The project of the task above its title; «Входящие» without one. */
-function ProjectLine({ project }: { project: TaskProject | null }) {
+/**
+ * The project of the task above its title, «Входящие» without one, and which day or week of a
+ * repeating task this is, whatever day it was moved to.
+ */
+function ProjectLine({ project, place }: { project: TaskProject | null; place: string | null }) {
   const colors = useColors()
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-2'] }}>
-      <ProjectDot color={project?.color ?? null} inbox={project === null} />
-      <Text
-        numberOfLines={2}
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: spacing['space-2'],
+      }}
+    >
+      <View
         style={{
-          flexShrink: 1,
-          color: colors['muted-foreground'],
-          fontSize: typography.label.size - 1,
-          fontWeight: '500',
+          maxWidth: '100%',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing['space-2'],
         }}
       >
-        {project ? projectLabel(project) : listTitle('inbox')}
-      </Text>
+        <ProjectDot color={project?.color ?? null} inbox={project === null} />
+        <Text
+          numberOfLines={2}
+          style={{
+            flexShrink: 1,
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            fontWeight: '500',
+          }}
+        >
+          {project ? projectLabel(project) : listTitle('inbox')}
+        </Text>
+      </View>
+      {place !== null && (
+        <Text
+          testID="series-place"
+          style={{
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            fontWeight: '500',
+          }}
+        >
+          {'· ' + place}
+        </Text>
+      )}
     </View>
   )
 }
@@ -338,12 +384,12 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, labels, schedule, completed, deleted } = deliveries
+  const { title, priority, note, project, labels, schedule, recurrence, completed, deleted } =
+    deliveries
   const notes = new Map(
-    [title, priority, note, project, labels, schedule, completed, deleted].map((delivery) => [
-      deliveryNote(delivery),
-      delivery,
-    ]),
+    [title, priority, note, project, labels, schedule, recurrence, completed, deleted].map(
+      (delivery) => [deliveryNote(delivery), delivery],
+    ),
   )
   return [...notes].map(
     ([note, { state }]) =>
@@ -365,15 +411,40 @@ function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   )
 }
 
+/** «Пропущено» of a week in the place of «Выполнить». */
+function SkippedMark({ icon, room }: { icon: boolean; room: 'narrow' | 'least' }) {
+  const colors = useColors()
+  return (
+    <View
+      accessible
+      accessibilityLabel="Пропущено"
+      testID="skipped"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing[room === 'narrow' ? 'space-2' : 'space-1'],
+      }}
+    >
+      {icon && <SkipForward size={dimensions['icon-small']} color={colors['muted-foreground']} />}
+      <Text style={{ color: colors['muted-foreground'], fontSize: typography.body.size + 1 }}>
+        Пропущено
+      </Text>
+    </View>
+  )
+}
+
 function OpenDetails({
   space,
   task,
   listed,
   today,
   complete,
+  skip,
   restore,
   held = false,
   onClose,
+  onGoOn,
   onOpenParent,
 }: DetailsProps & { task: TaskOccurrence | Details; listed: boolean }) {
   const colors = useColors()
@@ -429,6 +500,10 @@ function OpenDetails({
   const failedChange = space.projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
+  const series = task.series ?? null
+  const repeat = repeatOf(task)
+  const skipped = task.skipped ?? false
+  const isWeek = isOfWeek(task)
 
   useEffect(() => {
     const unsaved =
@@ -448,6 +523,25 @@ function OpenDetails({
     // Another device took the task away: its note can only be read.
     if (blocked !== null) void leave()
   })
+
+  /** Skips the week or takes the skip back; the details stay to tell it, wherever the week is listed. */
+  function changeSkip() {
+    leaveFields()
+    setKept(true)
+    // «Вернуть» comes to the place of «Пропустить», and the other way round.
+    void buttons.run(() =>
+      skip.mutateAsync({ id: task.id, skipped: !skipped }).then(
+        () => {
+          AccessibilityInfo.announceForAccessibilityWithOptions(
+            skipped ? 'Пропуск снят' : 'Пропущено',
+            { queue: true },
+          )
+          return true
+        },
+        () => false,
+      ),
+    )
+  }
 
   /** Another control of the details is used, so the user is done with the title and the note. */
   function leaveFields() {
@@ -623,6 +717,41 @@ function OpenDetails({
   )
   /** Whose mark could not be changed, by its id: this task or a subtask of it. */
   const markFailedOn = complete.isError ? complete.variables.id : null
+  /** Until the user can choose between the local and Focus's mark, or skip, it stays. */
+  const markFixed = awaitsChoice(deliveries?.completed ?? task.delivery)
+  const completeButton = ({
+    room = 'normal',
+    icons = true,
+  }: { room?: ActionProps['room']; icons?: boolean } = {}) => (
+    <Action
+      label={task.completed ? 'Выполнено' : 'Выполнить'}
+      variant="text"
+      centered
+      room={room}
+      testID="complete-task"
+      {...(icons ? { icon: Check } : {})}
+      disabled={markFixed}
+      onPress={() => {
+        leaveFields()
+        complete.mutate({ id: task.id, completed: !task.completed })
+      }}
+    />
+  )
+  const deleteButton = (
+    <IconButton
+      label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
+      icon={Trash}
+      subtle
+      iconSize={dimensions['icon-small']}
+      testID="delete-task"
+      disabled={remove.isPending || discard.isPending}
+      onPress={() => {
+        if (!buttons.still()) return
+        if (refused) askToDiscard()
+        else void moveToDeleted()
+      }}
+    />
+  )
   /** What to do first before a deleted subtask can come back. */
   const notRestorable = deleted ? restoreProblem({ parent }) : null
   return (
@@ -646,35 +775,48 @@ function OpenDetails({
           />
         ) : archived ? null : (
           <>
-            <ToolMenu title={task.title} variant="details" />
-            <Action
-              label={task.completed ? 'Выполнено' : 'Выполнить'}
-              variant="text"
-              centered
-              testID="complete-task"
-              icon={Check}
-              // Until the user can choose between the local and Focus's mark, it stays.
-              disabled={awaitsChoice(deliveries?.completed ?? task.delivery)}
-              onPress={() => {
-                leaveFields()
-                complete.mutate({ id: task.id, completed: !task.completed })
-              }}
-            />
-            <View style={{ marginLeft: 'auto' }}>
-              <IconButton
-                label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
-                icon={Trash}
-                subtle
-                iconSize={dimensions['icon-small']}
-                testID="delete-task"
-                disabled={remove.isPending || discard.isPending}
-                onPress={() => {
-                  if (!buttons.still()) return
-                  if (refused) askToDiscard()
-                  else void moveToDeleted()
+            {isWeek ? (
+              // Without this it would take two lines on a narrow phone.
+              <FittedRow
+                levels={2}
+                contentKey={skipped ? 'skipped' : task.completed ? 'completed' : 'open'}
+                end={deleteButton}
+              >
+                {(level) => {
+                  const room = level === 0 ? 'narrow' : 'least'
+                  const icons = level < 2
+                  return (
+                    <>
+                      <ToolMenu title={task.title} variant="compact" />
+                      {skipped ? (
+                        <SkippedMark icon={icons} room={room} />
+                      ) : (
+                        completeButton({ room, icons })
+                      )}
+                      {!task.completed && (
+                        <Action
+                          label={skipped ? 'Вернуть' : 'Пропустить'}
+                          accessibilityLabel={skipped ? 'Вернуть пропущенную неделю' : 'Пропустить'}
+                          variant="text"
+                          centered
+                          room={room}
+                          testID="skip-task"
+                          {...(icons ? { icon: skipped ? Undo2 : SkipForward } : {})}
+                          disabled={markFixed}
+                          onPress={changeSkip}
+                        />
+                      )}
+                    </>
+                  )
                 }}
-              />
-            </View>
+              </FittedRow>
+            ) : (
+              <>
+                <ToolMenu title={task.title} variant="details" />
+                {completeButton()}
+                <View style={{ marginLeft: 'auto' }}>{deleteButton}</View>
+              </>
+            )}
           </>
         )
       }
@@ -687,7 +829,7 @@ function OpenDetails({
           onOpen={() => void close(() => onOpenParent(parent))}
         />
       ) : (
-        <ProjectLine project={task.project ?? null} />
+        <ProjectLine project={task.project ?? null} place={seriesPlaceLabel(task, today)} />
       )}
       {blocked !== null ? (
         <FixedTitle
@@ -712,7 +854,10 @@ function OpenDetails({
       )}
       {(archived || parent) && !deleted && (
         <ReadOnlyFields
-          schedule={scheduleChipLabel(minutes, { day, today })}
+          schedule={
+            scheduleChipLabel(minutes, { day, today, series }) +
+            (repeat ? ' · ' + repeatLabel(repeat.kind) : '')
+          }
           project={task.project ?? null}
           reason={
             archived
@@ -724,7 +869,8 @@ function OpenDetails({
       {blocked === null && !parent && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
           <ScheduleChip
-            label={scheduleChipLabel(minutes, { day, today })}
+            label={scheduleChipLabel(minutes, { day, today, series })}
+            repeat={repeat}
             onPress={() => {
               leaveFields()
               setScheduling(true)
@@ -760,6 +906,7 @@ function OpenDetails({
           problem={subtask.problem}
           disabled={refused || remove.isPending}
           blocked={blocked}
+          full={series ? seriesChildrenProblem : null}
           onOpen={(id) => {
             leaveFields()
             // Only something not kept yet holds such details, and they would close with the subtask.
@@ -780,6 +927,9 @@ function OpenDetails({
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
       {labels.failed && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
       {markFailedOn === task.id && <Alert>{markFailed}</Alert>}
+      {skip.isError && skip.variables.id === task.id && (
+        <Alert>{refusalOf(skip.error) ?? skipFailed}</Alert>
+      )}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
       )}
@@ -791,14 +941,34 @@ function OpenDetails({
       )}
       {scheduling && blocked === null && (
         <ScheduleSheet
-          schedule={{ day, plannedTime: minutes }}
-          revision={details?.revisions.schedule}
+          schedule={{ day, plannedTime: minutes, repeat }}
+          revisions={details?.revisions}
+          series={series}
+          ended={task.ended ?? null}
+          repeatProblem={
+            // What repeats already may go on another way.
+            series === null && (children.length > 0 || subtask.unsaved)
+              ? repeatedParentProblem
+              : null
+          }
           today={today}
-          save={(schedule, basedOn) => {
+          save={async (schedule, basedOn) => {
             setKept(true)
-            return saveSchedule(schedule, basedOn)
+            const { problem, next } = await saveSchedule(schedule, basedOn)
+            if (next) onGoOn?.(task.id, next.id)
+            const to = schedule.day
+            // Another device may have moved it to the same day.
+            if (problem === null && series && to !== day)
+              space.tellMoved({ occurrence: task.id, from: day, to }, (next) =>
+                onGoOn?.(task.id, next.id),
+              )
+            return problem
           }}
-          onClose={() => setScheduling(false)}
+          onClose={() => {
+            // «Удалить задачу» is under «Готово».
+            buttons.moved()
+            setScheduling(false)
+          }}
         />
       )}
       {childId !== null && (
@@ -809,6 +979,7 @@ function OpenDetails({
           space={space}
           today={today}
           complete={complete}
+          skip={skip}
           restore={restore}
           // Another subtask may be open by the time this one is deleted.
           onClose={() => {

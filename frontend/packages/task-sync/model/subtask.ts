@@ -1,3 +1,4 @@
+import { seriesChildrenProblem } from './task-refusal.ts'
 import type { TaskOccurrence, TaskParent } from './task-schema.ts'
 
 // The rules of subtasks, the same on every client (spec #140, «Подзадача»; Q5 (#136)): what one
@@ -17,15 +18,18 @@ export function ofParent<Child extends TaskOccurrence>(child: Child, parent: Tas
     scheduledOn: parent.scheduledOn ?? null,
     plannedTime: parent.plannedTime ?? null,
     deletedAt: child.deletedAt ?? deletedAt,
-    parent: { id, taskId, title, completed, deletedAt },
+    parent: { id, taskId, title, completed, deletedAt, repeats: parent.series != null },
   }
 }
 
-type Marked = Pick<TaskOccurrence, 'completed'>
+type Marked = Pick<TaskOccurrence, 'completed' | 'skipped'>
+
+/** Whether an occurrence is still to do: neither done nor skipped. */
+export const isOpen = ({ completed, skipped = false }: Marked) => !completed && !skipped
 
 /** Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). */
-export function hasOpen({ completed, children = [] }: Marked & { children?: readonly Marked[] }) {
-  return !completed || children.some((child) => !child.completed)
+export function hasOpen({ children = [], ...task }: Marked & { children?: readonly Marked[] }) {
+  return isOpen(task) || children.some(isOpen)
 }
 
 /** How many subtasks a task has and how many of them are done. */
@@ -89,14 +93,16 @@ export function withExpanded(
 
 /**
  * Why a deleted task cannot be restored by itself; null when it can. A subtask comes back to its
- * parent, so that one goes first.
+ * parent, so that one goes first, and until #163 it must not repeat.
  */
 export function restoreProblem({
   parent = null,
 }: {
-  parent?: Pick<TaskParent, 'title' | 'deletedAt'> | null
+  parent?: Pick<TaskParent, 'title' | 'deletedAt' | 'repeats'> | null
 }): string | null {
-  return parent && parent.deletedAt !== null
-    ? `Сначала восстановите задачу «${parent.title}».`
+  if (!parent) return null
+  if (parent.deletedAt !== null) return `Сначала восстановите задачу «${parent.title}».`
+  return parent.repeats
+    ? `Задача «${parent.title}» теперь повторяется. ${seriesChildrenProblem}`
     : null
 }

@@ -52,6 +52,8 @@ export type TaskSyncPorts = {
   newId: () => string
   /** The current moment, for the moments of creation and completion; the clock by default. */
   now?: () => Date
+  /** The name of the time zone of the device; by default the one of the platform. */
+  timeZone?: () => string | null
   /** See `HasActiveSession`. */
   hasActiveSession?: HasActiveSession
   /**

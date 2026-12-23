@@ -3,12 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { withTaskLabel } from '@steady/task-sync/label'
 import { filterKey } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
   renameTask,
   reopenTasks,
   setTaskCompleted,
+  setTaskSkipped,
   setTaskSchedule,
   setTaskLabel,
   setTaskPriority,
@@ -18,6 +20,7 @@ import {
   watchTaskCounts,
   watchTaskList,
   watchFirstLoad,
+  type BasedOn,
   type FirstLoad,
   type TaskDetails,
   type ListContext,
@@ -27,11 +30,22 @@ import {
   type TaskListItem,
   type TaskPriority,
   type TaskProject,
+  type TaskOccurrence,
   type TaskSchedule,
 } from '@/shared/api'
 
 /** What the user changes of a task in place, each by a command of its own. */
-type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project' | 'labels'
+type ChangedField =
+  | 'completed'
+  | 'skipped'
+  | 'schedule'
+  | 'title'
+  | 'priority'
+  | 'project'
+  | 'labels'
+
+/** A change that was not saved: of which occurrence or task, and why the space refused it, if it did. */
+type FailedChange = { id: string; refusal: string | null }
 
 type FieldChange = {
   field: ChangedField
@@ -46,7 +60,9 @@ type FieldChange = {
   onceSaved?: boolean
 }
 
-const changeKey = ({ field, id, part = '' }: FieldChange) => `${field}/${id}/${part}`
+/** A mark and a skip are one choice: the later of them is what shows. */
+const changeKey = ({ field, id, part = '' }: FieldChange) =>
+  `${field === 'skipped' ? 'completed' : field}/${id}/${part}`
 
 /**
  * The changes of tasks whose result arrives through the live list, all in one collection. Until
@@ -58,8 +74,7 @@ function useListedChanges() {
   const [requested, setRequested] = useState<
     ReadonlyMap<string, { change: FieldChange; settled: boolean }>
   >(new Map())
-  /** The id each field was not saved for the last time. */
-  const [failed, setFailed] = useState<Partial<Record<ChangedField, string>>>({})
+  const [failed, setFailed] = useState<Partial<Record<ChangedField, FailedChange>>>({})
   const { mutateAsync } = useMutation({
     mutationFn: ({ send }: FieldChange) => send(),
     onMutate(change) {
@@ -75,8 +90,11 @@ function useListedChanges() {
           ? new Map(current).set(changeKey(change), { change, settled: true })
           : current,
       ),
-    onError(_error, change) {
-      setFailed((current) => ({ ...current, [change.field]: change.id }))
+    onError(error, change) {
+      setFailed((current) => ({
+        ...current,
+        [change.field]: { id: change.id, refusal: refusalOf(error) },
+      }))
       setRequested((current) => {
         const others = new Map(current)
         others.delete(changeKey(change))
@@ -237,22 +255,40 @@ export function useTaskSpace(
     counts,
     create,
     opening,
-    /** The id the last change of each field was not saved for; none after a saved one. */
+    /** The last change of each field that was not saved; none after a saved one. */
     notSaved,
     setCompleted: (id: string, completed: boolean) =>
       change({
         field: 'completed',
         id,
-        shown: { completed },
+        // A mark takes the place of the skip of a week.
+        shown: { completed, skipped: false },
         send: () => setTaskCompleted(scope, id, completed),
       }),
-    saveSchedule: (id: string, schedule: TaskSchedule, basedOn: number | undefined) =>
+    /** Skips an occurrence of a week, or takes the skip back: one choice with its mark. */
+    setSkipped: (id: string, skipped: boolean) =>
       change({
+        field: 'skipped',
+        id,
+        shown: { completed: false, skipped },
+        send: () => setTaskSkipped(scope, id, skipped),
+      }),
+    /**
+     * Tells whether the schedule is saved, and which occurrence goes on once the task repeats so that
+     * the lists show this one no more.
+     */
+    async saveSchedule(id: string, schedule: TaskSchedule, basedOn: BasedOn) {
+      let next: TaskOccurrence | null = null
+      const saved = await change({
         field: 'schedule',
         id,
         shown: { scheduledOn: schedule.day, plannedTime: schedule.plannedTime },
-        send: () => setTaskSchedule(scope, id, schedule, basedOn),
-      }),
+        async send() {
+          next = await setTaskSchedule(scope, id, schedule, basedOn)
+        },
+      })
+      return { saved, next: next as TaskOccurrence | null }
+    },
     // The title, the priority, the project and the labels are the task's, so their changes go by its id.
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>
       change({

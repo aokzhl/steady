@@ -2,6 +2,7 @@ import type {
   LabelListItem,
   ListContext,
   ListFilter,
+  MovedOccurrence,
   ProjectListItem,
   SearchResult,
   TaskOccurrence,
@@ -13,6 +14,8 @@ import {
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
+import { refusalOf } from '@steady/task-sync/task-refusal'
+import { movedLabel } from '@steady/task-sync/task-schedule'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { tasksFor } from '@/modules/task-space'
@@ -64,6 +67,11 @@ export type Space = {
   clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
+  /**
+   * Tells that the user moved one occurrence of a repeating task and offers to move it back;
+   * `onGoOn` hears what to show instead if the rule gives it no more there.
+   */
+  tellMoved: (moved: MovedOccurrence, onGoOn: (next: TaskOccurrence) => void) => void
   /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
   forget: (taskId: string) => void
   /** What the user types for new subtasks of the saved tasks. */
@@ -251,6 +259,16 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
         label: `${parent ? 'Подзадача' : 'Задача'} перемещена в «Удалённые»`,
         failure: `Не удалось восстановить ${parent ? 'подзадачу' : 'задачу'}.`,
         undo: () => restoreTask(owner, taskId),
+      }),
+    tellMoved: (moved, onGoOn) =>
+      notice.show({
+        label: movedLabel(moved),
+        failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
+        refusal: refusalOf,
+        undo: async () => {
+          const next = await tasksFor(owner).undoMove(moved)
+          if (next) onGoOn(next)
+        },
       }),
     subtaskTitles,
     notice,

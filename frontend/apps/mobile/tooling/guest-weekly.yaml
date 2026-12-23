@@ -1,0 +1,103 @@
+appId: app.steady.mobile
+# «Раз в неделю»: a week without a day is in «Сегодня», takes only a day of its own week and loses it
+# again, and «Пропустить» is no completion. The screenshots are for the references of #218.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подвести итоги недели
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Раз в неделю
+- waitForAnimationToEnd
+- assertVisible: Одно дело на неделю пн–вс.*
+- takeScreenshot: schedule-weekly
+- tapOn:
+    id: save-schedule
+- assertVisible: Эта неделя, Раз в неделю
+- assertVisible: .*Эта неделя · день не выбран
+- waitForAnimationToEnd
+- takeScreenshot: details-skip
+
+# A week from now is another week on any day, and today is always of this one.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- assertVisible: День не выбран.*
+- takeScreenshot: schedule-week
+- tapOn: Через неделю.*
+- assertVisible: Недельное дело можно перенести только на день его недели.*
+- takeScreenshot: schedule-week-outside
+- tapOn: Сегодня
+- assertVisible: День выбран внутри недели.*
+- assertNotVisible: Недельное дело можно перенести.*
+- takeScreenshot: schedule-week-day
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Раз в неделю
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Убрать день
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- assertVisible: День убран
+- assertVisible: Эта неделя, Раз в неделю
+
+# A skipped week stays in «Сегодня» and is not among the done ones; the next one has its own.
+- tapOn:
+    id: skip-task
+- assertVisible:
+    id: skipped
+- waitForAnimationToEnd
+- takeScreenshot: details-skipped
+- tapOn: Назад
+- assertVisible: Подвести итоги недели, Эта неделя · день не выбран, пропущено, Раз в неделю
+- waitForAnimationToEnd
+- takeScreenshot: today-weekly
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Подвести итоги недели, пропущено
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-completed
+- assertNotVisible: Подвести итоги недели.*
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- assertVisible: Подвести итоги недели, Неделя .* · день не выбран, Раз в неделю
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+- tapOn:
+    id: unskip-task
+- assertNotVisible: .*пропущено.*
+- tapOn:
+    id: task-checkbox
+- assertVisible: Подвести итоги недели, выполнено
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-completed
+- assertVisible: Подвести итоги недели, Выполнено сегодня, .*, Раз в неделю

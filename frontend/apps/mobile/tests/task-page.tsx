@@ -1,4 +1,4 @@
-import type { TaskLabel, TaskOccurrence, TaskProject } from '@steady/task-sync'
+import type { Recurrence, TaskLabel, TaskOccurrence, TaskProject } from '@steady/task-sync'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
@@ -34,7 +34,12 @@ export const aLabel = (name: string): TaskLabel => ({
  * created. The `taskId` of the first task is `task-0`, which a subtask of it has as `parentId`.
  */
 export async function openLists(
-  tasks: (Partial<TaskOccurrence> & { title: string; note?: string; parentId?: string })[] = [],
+  tasks: (Partial<TaskOccurrence> & {
+    title: string
+    note?: string
+    parentId?: string
+    rule?: Recurrence
+  })[] = [],
   projects: TaskProject[] = [],
   labels: TaskLabel[] = [],
 ) {

@@ -11,7 +11,9 @@ from types import EllipsisType
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, StringConstraints
+
+from focus.recurrence import MinuteOfDay, Recurrence
 
 Row = Mapping[str, Any]
 
@@ -41,8 +43,19 @@ class Group:
     """The column with the version of the row in which the group last changed."""
     columns: tuple[str, ...]
     _: KW_ONLY
+    compare: tuple[str, ...] | None = None
+    """The columns that tell two values of the group apart when a `put` meets the row another device
+    created (`computed`); all by default. A mark of one day on two devices is the same mark at
+    different moments."""
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of the group make sense together; otherwise `invalid`."""
+    agrees: str | None = None
+    """An SQL condition between the values of the row and the rows it refers to, checked when the group
+    changes. Another device may have changed these rows meanwhile, so otherwise it is a conflict: the row
+    stays as it is, and its other groups still change."""
+
+    def same(self, a: Row, b: Row) -> bool:
+        return all(a[name] == b[name] for name in self.compare or self.columns)
 
 
 @dataclass(frozen=True)
@@ -70,9 +83,11 @@ class SyncedTable:
     refers to; otherwise `invalid`. It is about columns that never change."""
     delete: bool = False
     """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
-    merge: bool = False
-    """Whether a `put` of an existing row applies its data as a change from the revisions
-    of creation instead of being refused for different data."""
+    computed: Callable[[Row], Row | None] = lambda _row: None
+    """The values of the groups of a row that every device computes until one of them changes it, as an
+    occurrence of a series; None for a row that begins with its creation. A `put` of a computed row
+    is a change of these values, made on revision 1: so devices that change one row offline
+    make one row, and what each of them left as computed is not taken for its choice."""
 
     def column(self, name: str) -> Column:
         return next(column for column in self.columns if column.name == name)
@@ -106,7 +121,60 @@ LabelName = Annotated[
 ]
 # The colours of the design tokens `project-*`, without the prefix.
 Color = Literal["studio", "personal", "learning", "violet", "rose", "teal", "amber"]
-MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
+# The name of a time zone as the device gives it, `Asia/Almaty`; Focus only keeps it.
+TimeZone = Annotated[
+    str, StringConstraints(min_length=1, max_length=64, pattern=r"^[ -~]+$")
+]
+
+
+def occurrence_id(row: Row) -> UUID | None:
+    """The only id of an occurrence of a subtask, from the one of its parent, or of a series, from
+    its day; None for the one of a one-off task."""
+    if row["parent_occurrence_id"]:
+        return uuid5(row["task_id"], str(row["parent_occurrence_id"]))
+    if row["period"]:
+        return uuid5(row["task_id"], f"{row['period']}/{row['source_on']}")
+    return None
+
+
+def valid_occurrence(row: Row) -> bool:
+    source = row["source_on"]
+    if row["period"] is None:
+        # A subtask is planned with its parent, and is not skipped.
+        own = (row["scheduled_on"], row["planned_time"], row["skipped"] or None)
+        return source is None and not (row["parent_occurrence_id"] and any(own))
+    # The time of an occurrence of a series is the one of the rule. Without a day is a week whose day is
+    # not chosen, or the last occurrence of a series that ended, as a one-off task.
+    if source is None or row["planned_time"] is not None or row["parent_occurrence_id"]:
+        return False
+    # Only a week is skipped, and its first day names it.
+    return source.isoweekday() == 1 if row["period"] == "week" else not row["skipped"]
+
+
+def computed_occurrence(row: Row) -> Row | None:
+    """Until something is done with an occurrence of a series, no device has a row of it."""
+    if row["period"] is None:
+        return None
+    return {
+        # Nobody chose a day of the week yet.
+        "scheduled_on": row["source_on"] if row["period"] == "day" else None,
+        "planned_time": None,
+        "completed": False,
+        "completed_at": None,
+        "skipped": False,
+    }
+
+
+# The occurrence of a week is planned for a day of it, until the series ends with it: then it is a
+# one-off task and goes to any day.
+WITHIN_ITS_WEEK = """
+    CAST(:period AS text) IS DISTINCT FROM 'week' OR CAST(:scheduled_on AS date) IS NULL
+    OR CAST(:scheduled_on AS date) - CAST(:source_on AS date) BETWEEN 0 AND 6
+    OR (SELECT rule ->> 'last' = 'week'
+            AND CAST(rule ->> 'from' AS date) - CAST(:source_on AS date) BETWEEN 0 AND 6
+        FROM (SELECT CAST(recurrence AS jsonb) -> -1 AS rule FROM tasks WHERE id = :task_id) AS t)
+"""
+
 
 TASK_TABLES = (
     SyncedTable(
@@ -141,6 +209,8 @@ TASK_TABLES = (
             Column("project_id", UUID | None, default=None),
             # The task a subtask belongs to, for good; NULL is a task of its own.
             Column("parent_id", UUID | None, default=None),
+            # NULL is a one-off task.
+            Column("recurrence", Recurrence | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -155,12 +225,16 @@ TASK_TABLES = (
             Group("priority", "priority_revision", ("priority",)),
             Group("note", "note_revision", ("note",)),
             Group("project", "project_revision", ("project_id",)),
+            Group("recurrence", "recurrence_revision", ("recurrence",)),
             # «Удалённые» and its restoration: a change like any other, not a `delete`.
             Group("deleted", "deleted_revision", ("deleted_at",)),
         ),
         references={"project_id": "projects", "parent_id": "tasks"},
-        # A subtask is in the project of its parent.
-        valid=lambda row: row["parent_id"] is None or row["project_id"] is None,
+        # A subtask is in the project of its parent and repeats with it.
+        valid=lambda row: (
+            row["parent_id"] is None
+            or (row["project_id"] is None and row["recurrence"] is None)
+        ),
         # There is one level of them.
         agrees="NOT EXISTS (SELECT 1 FROM tasks"
         " WHERE id = :parent_id AND parent_id IS NOT NULL)",
@@ -172,6 +246,12 @@ TASK_TABLES = (
             Column("task_id", UUID),
             # The occurrence of the parent an occurrence of a subtask belongs to.
             Column("parent_occurrence_id", UUID | None, default=None),
+            # The day of the rule an occurrence of a series is of, or the Monday of its week, for good;
+            # NULL is of a one-off task, or the one a task had before it became a series.
+            Column("period", Literal["day", "week"] | None, default=None),
+            Column("source_on", date | None, default=None),
+            # Of the device that wrote the row.
+            Column("time_zone", TimeZone | None, default=None),
             # «Без даты» and «без времени».
             Column("scheduled_on", date | None, default=None),
             Column("planned_time", MinuteOfDay | None, default=None),
@@ -183,6 +263,16 @@ TASK_TABLES = (
                 default=None,
                 server=lambda row, now: now if row["completed"] else None,
             ),
+            # A week the user skipped, which is not done. A client that does not know it marks the
+            # occurrence over it.
+            Column(
+                "skipped",
+                bool,
+                default=False,
+                server=lambda row, _now: (
+                    bool(row.get("skipped")) and not row["completed"]
+                ),
+            ),
         ),
         groups=(
             # A time of day means nothing without a day.
@@ -193,30 +283,28 @@ TASK_TABLES = (
                 valid=lambda row: (
                     row["planned_time"] is None or row["scheduled_on"] is not None
                 ),
+                agrees=WITHIN_ITS_WEEK,
             ),
             Group(
                 "completed",
                 "completed_revision",
-                ("completed", "completed_at"),
-                valid=lambda row: row["completed"] == (row["completed_at"] is not None),
+                ("completed", "completed_at", "skipped"),
+                compare=("completed", "skipped"),
+                valid=lambda row: (
+                    row["completed"] == (row["completed_at"] is not None)
+                    and not (row["completed"] and row["skipped"])
+                ),
             ),
         ),
         references={"task_id": "tasks", "parent_occurrence_id": "task_occurrences"},
-        # A subtask is planned with its parent.
-        valid=lambda row: (
-            row["parent_occurrence_id"] is None
-            or (row["scheduled_on"] is None and row["planned_time"] is None)
-        ),
-        # Its id comes from the pair, so two devices that make the subtask of one occurrence make
-        # one row.
-        row_id=lambda row: (
-            row["parent_occurrence_id"]
-            and uuid5(row["task_id"], str(row["parent_occurrence_id"]))
-        ),
+        valid=valid_occurrence,
+        # Two devices that make the occurrence of one subtask or of one day make one row.
+        row_id=occurrence_id,
         # The parent of the occurrence is one of the parent of the task; both or none have it.
         agrees="(SELECT parent_id FROM tasks WHERE id = :task_id) IS NOT DISTINCT FROM"
         " (SELECT task_id FROM task_occurrences WHERE id = :parent_occurrence_id)",
         delete=True,
+        computed=computed_occurrence,
     ),
     SyncedTable(
         "labels",

@@ -2,6 +2,7 @@ import { column, Schema, Table } from '@powersync/common'
 
 import type { TaskLabel } from './label.ts'
 import type { TaskProject } from './project.ts'
+import type { SeriesPlace } from './series.ts'
 import type { TaskPriority } from './task-priority.ts'
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
 
@@ -46,6 +47,11 @@ const viewStateTable = new Table(
     filter_labels: column.text,
     filter_match: column.text,
     occurrence: column.text,
+    // The task and what of its rule an occurrence of a series is of, which may have no row; a null
+    // period is `day`.
+    occurrence_task: column.text,
+    occurrence_period: column.text,
+    occurrence_day: column.text,
     sidebar_hidden: column.integer,
     // The ids of the tasks whose subtasks show, as a JSON array.
     expanded: column.text,
@@ -64,6 +70,8 @@ const taskDraftTable = new Table(
     labels: column.text,
     scheduled_on: column.text,
     planned_time: column.integer,
+    // The `Repeat` as JSON; null is none.
+    repeat: column.text,
     // The subtasks as a JSON array, and the title being typed for the next one.
     children: column.text,
     new_child: column.text,
@@ -126,7 +134,14 @@ export const guestTaskSchema = new Schema({
 export type RefusalReason = 'refused' | 'invalid'
 
 /** A group of fields that changes apart from the completion; see `task-tables.ts`. */
-export type EditedField = 'title' | 'priority' | 'note' | 'project' | 'schedule' | 'deleted'
+export type EditedField =
+  | 'title'
+  | 'priority'
+  | 'note'
+  | 'project'
+  | 'schedule'
+  | 'recurrence'
+  | 'deleted'
 
 /** How far this device's changes of a task got on their way to Focus. */
 export type TaskDelivery =
@@ -145,10 +160,13 @@ export type TaskDelivery =
       /** Set when only a change of this field was refused; the other fields are still sent. */
       group?: EditedField
     }
-  /** Focus holds another completion made on another device; the task keeps the local value. */
-  | { state: 'conflict'; confirmed: boolean }
   /**
-   * Focus holds another title, priority, note, project, day or time made on another device; the task
+   * Focus holds another completion made on another device; the task keeps the local value. `skipped` is
+   * set when it was skipped there.
+   */
+  | { state: 'conflict'; confirmed: boolean; skipped?: true }
+  /**
+   * Focus holds another title, priority, note, project, repeat, day or time made on another device; the task
    * keeps the local one, and later changes of the field on this device change it. The others are still sent.
    */
   | { state: 'conflict'; group: Exclude<EditedField, 'deleted'> }
@@ -171,15 +189,27 @@ export type TaskOccurrence = {
   labels?: readonly TaskLabel[]
   /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
+  /** Whether the user skipped the week: it is neither open nor completed. Only a week is skipped. */
+  skipped?: boolean
   delivery: TaskDelivery
-  /** The planned day, `YYYY-MM-DD`; null is «Без даты». */
+  /** The planned day, `YYYY-MM-DD`; null is «Без даты», and for a week that its day is not chosen. */
   scheduledOn?: string | null
-  /** The planned time in minutes since midnight; null is no time. */
+  /**
+   * The planned time in minutes since midnight; null is no time. The one of a series is the same for
+   * its occurrences.
+   */
   plannedTime?: number | null
   /** The ISO 8601 moment of the completion, if completed and known. */
   completedAt?: string | null
   /** The ISO 8601 moment its task was moved to «Удалённые»; null while it is not deleted. */
   deletedAt?: string | null
+  /** What the occurrence of a repeating task is of; null for a one-off task. See `repeatOf`. */
+  series?: SeriesPlace | null
+  /**
+   * What the last occurrence of a series that ended was of: it is a one-off task now (Q8 (#136)), with
+   * `series` null. Null for any other occurrence.
+   */
+  ended?: SeriesPlace | null
   /** What a subtask belongs to: its project, day and time are the ones of it; null otherwise. */
   parent?: TaskParent | null
   /** The subtasks in the order they were added, but the ones deleted apart from the task. */
@@ -194,6 +224,8 @@ export type TaskParent = {
   title: string
   completed: boolean
   deletedAt: string | null
+  /** Whether it repeats: then it takes no subtask back until #163. */
+  repeats: boolean
 }
 
 /**
@@ -208,5 +240,5 @@ export type TaskDetails = Required<TaskOccurrence> & {
    * The revisions of the fields the user changes for a while. The client keeps the one from when
    * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
    */
-  revisions: { title: number; schedule: number; note: number }
+  revisions: { title: number; schedule: number; recurrence: number; note: number }
 }

@@ -15,7 +15,18 @@ import {
   type Period,
 } from './list-filter.ts'
 import type { TaskPriority } from './task-priority.ts'
-import { hasOpen, progressOf, type SubtaskProgress } from './subtask.ts'
+import {
+  currentOccurrence,
+  isOfWeek,
+  nearestOpen,
+  occurrencesBetween,
+  shownWithin,
+  undatedWeek,
+  type Series,
+  type SeriesPlace,
+} from './series.ts'
+import { mondayOf } from './recurrence.ts'
+import { hasOpen, isOpen, progressOf, type SubtaskProgress } from './subtask.ts'
 import type { TaskOccurrence, TaskParent } from './task-schema.ts'
 import { dayLabel, isOverdue } from './task-row.ts'
 
@@ -77,6 +88,7 @@ export type TaskGroup = { kind: 'overdue' } | { kind: 'project'; project: string
 
 /** An occurrence of a list with its group; its fields are always known. */
 export type TaskListItem = Omit<TaskOccurrence, 'children'> & {
+  skipped: boolean
   priority: TaskPriority | null
   project: TaskProject | null
   labels: readonly TaskLabel[]
@@ -84,6 +96,10 @@ export type TaskListItem = Omit<TaskOccurrence, 'children'> & {
   plannedTime: number | null
   completedAt: string | null
   deletedAt: string | null
+  /** What an occurrence of a repeating task is of; null for a one-off task. */
+  series: SeriesPlace | null
+  /** What the last occurrence of a series that ended was of; null for any other. */
+  ended: SeriesPlace | null
   /** What a subtask belongs to; a list has one apart from its parent only in «Удалённые». */
   parent: TaskParent | null
   /** The subtasks to show under the task: all of them, or the ones the filter keeps. */
@@ -140,10 +156,11 @@ function matchesLabels(
 }
 
 /**
- * The occurrences a list stores for `today`, by their stored day and completion: the days from
+ * The one-off occurrences a list stores for `today`, by their stored day and completion: the days from
  * `from` to `to`, and the open occurrences of the days before `openBefore` if set; `open` takes
  * every open occurrence and `completed` every completed one, with a day or without. None of them
- * is deleted; `deleted` takes every deleted one. The shown values decide with `inList`.
+ * is deleted; `deleted` takes every deleted one. The shown values decide with `inList`. See
+ * `seriesDays` for the series.
  */
 export type ListDays = {
   from: string
@@ -178,14 +195,13 @@ export function listDays(
   return { ...day, open: true }
 }
 
-/** Every open occurrence and no other, as the numbers of the projects count them. */
-export const openDays: ListDays = {
-  from: '',
-  to: '',
-  openBefore: null,
-  open: true,
-  completed: false,
-  deleted: false,
+/**
+ * The days of a series the list of `days` needs the rows of: its own, or all from today on where one
+ * open occurrence stands for the series, with the week of the first one, which may have no day yet. So
+ * the rows of the years before are not read.
+ */
+export function seriesDays({ from, to, open, deleted }: ListDays) {
+  return { from: mondayOf(from), through: open || deleted ? '9999-12-31' : to }
 }
 
 /** The occurrences every counted list of `today` together stores. */
@@ -223,16 +239,21 @@ function inPlace(
     if (own !== null && project?.id !== own) return false
     // An archived project shows its open tasks, which no shared list does.
     if (period === 'all' && own !== null) return hasOpen(occurrence)
-    if (period === 'undated' && (occurrence.scheduledOn ?? null) !== null) return false
+    // A week whose day is not chosen has its days all the same.
+    const dated = (occurrence.scheduledOn ?? null) !== null || occurrence.series != null
+    if (period === 'undated' && dated) return false
     return inPlace(periodList(period), today, occurrence, noFilter)
   }
   if (list === 'deleted') return false
-  if (list === 'completed') return !hasOpen(occurrence)
+  // The days of a series are done one by one: subtasks of one of them keep it nowhere (#163).
+  if (list === 'completed') return occurrence.series ? occurrence.completed : !hasOpen(occurrence)
   if (project?.archived) return false
   if (list === 'all') return hasOpen(occurrence)
   if (list === 'inbox') return hasOpen(occurrence) && project === null
   const day = occurrence.scheduledOn ?? null
-  if (day === null) return false
+  // A week whose day is not chosen is in Today on each day of it, see `undatedWeek`.
+  if (day === null)
+    return list === 'today' && isOfWeek(occurrence) && occurrence.series?.on === mondayOf(today)
   const { from, to, openBefore } = listDays(list, today)
   return (day >= from && day <= to) || (openBefore !== null && isLate(occurrence, openBefore))
 }
@@ -251,11 +272,32 @@ export function groupOf(list: ListContext, today: string, occurrence: TaskOccurr
 export type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
- * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
- * last; then the timed ones by time, then the untimed; then by the moment the task was created.
+ * The occurrences of a series that `list` of `today` may show: the ones of its days, else one for the
+ * whole series (spec #141, «Списки»). `inList` decides the rest.
+ */
+function occurrencesIn(
+  series: Series<ListedOccurrence>,
+  list: TaskList,
+  today: string,
+): ListedOccurrence[] {
+  if (isDeleted(series.task)) return list === 'deleted' ? [currentOccurrence(series, today)] : []
+  if (list === 'completed') return series.kept.filter(({ completed }) => completed)
+  const { from, to } = listDays(list, today)
+  if (list === 'today')
+    return [...occurrencesBetween(series, from, to), undatedWeek(series, today) ?? []].flat()
+  if (list === 'tomorrow') return occurrencesBetween(series, from, to)
+  if (list === 'next7') return shownWithin(series, from, to)
+  const nearest = nearestOpen(series, today)
+  return nearest ? [nearest] : []
+}
+
+/**
+ * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, a week whose
+ * day is not chosen by its Sunday, «Без даты» last; then the timed ones by time, then the untimed; then by the moment the task was created.
  */
 export function compareListed(a: ListedOccurrence, b: ListedOccurrence) {
-  const day = (item: TaskOccurrence) => item.scheduledOn ?? '9999-99-99'
+  const day = ({ scheduledOn, series }: TaskOccurrence) =>
+    scheduledOn ?? (series ? addDays(series.on, 6) : '9999-99-99')
   const time = (item: TaskOccurrence) => item.plannedTime ?? 24 * 60
   return (
     day(a).localeCompare(day(b)) ||
@@ -307,6 +349,9 @@ export function asListItem(
     labels: occurrence.labels ?? [],
     scheduledOn: occurrence.scheduledOn ?? null,
     plannedTime: occurrence.plannedTime ?? null,
+    series: occurrence.series ?? null,
+    ended: occurrence.ended ?? null,
+    skipped: occurrence.skipped ?? false,
     completedAt: occurrence.completedAt ?? null,
     deletedAt: occurrence.deletedAt ?? null,
     group: groupOf(list, today, occurrence),
@@ -314,7 +359,8 @@ export function asListItem(
 }
 
 /**
- * The items of `list` of `today` under `filter` out of the listed occurrences, grouped and in order.
+ * The items of `list` of `today` under `filter` out of the listed occurrences of one-off tasks and out
+ * of the series, grouped and in order.
  * A task the chosen labels leave out comes as context if they keep a subtask of it.
  */
 export function listItems(
@@ -322,10 +368,12 @@ export function listItems(
   today: string,
   listed: readonly ListedOccurrence[],
   filter: ListFilter = noFilter,
+  series: readonly Series<ListedOccurrence>[] = [],
 ): TaskListItem[] {
   const chosen = chosenLabels(list, filter)
   const matches = ({ labels = [] }: TaskOccurrence) => matchesLabels(labels, chosen, filter.match)
-  return listed
+  const place = shownList(list, filter.period)
+  return [...listed, ...series.flatMap((each) => occurrencesIn(each, place, today))]
     .flatMap((occurrence) => {
       const { children = [] } = occurrence
       if (matches(occurrence)) return [{ ...occurrence, contextOnly: false, of: children }]
@@ -365,10 +413,16 @@ export function taskCountLabel(count: number): string {
   return count + (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? ' задачи' : ' задач')
 }
 
-/** The open occurrences of each list of `today` out of the listed ones. */
-export function listCounts(today: string, listed: TaskOccurrence[]): TaskListCounts {
+/** The open occurrences of each list of `today` out of the listed ones and the series. */
+export function listCounts(
+  today: string,
+  listed: readonly TaskOccurrence[],
+  series: readonly Series<ListedOccurrence>[] = [],
+): TaskListCounts {
   const count = (list: TaskList) =>
-    listed.filter((occurrence) => !occurrence.completed && inList(list, today, occurrence)).length
+    [...listed, ...series.flatMap((each) => occurrencesIn(each, list, today))].filter(
+      (occurrence) => isOpen(occurrence) && inList(list, today, occurrence),
+    ).length
   return {
     all: count('all'),
     today: count('today'),
@@ -408,7 +462,7 @@ export function listSections(list: ListContext, items: TaskListItem[]): TaskList
     key,
     title,
     project,
-    open: items.filter((item) => !item.completed && !item.contextOnly).length,
+    open: items.filter((item) => isOpen(item) && !item.contextOnly).length,
     items,
   })
   if (!groupsByProject(list)) return items.length > 0 ? [section('flat', null, items)] : []

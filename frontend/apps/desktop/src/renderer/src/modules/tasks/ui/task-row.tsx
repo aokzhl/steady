@@ -1,5 +1,13 @@
-import { useId, type ComponentProps, type Ref } from 'react'
-import { CalendarDays, ChevronRight, ListChecks, RotateCcw } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react'
+import {
+  CalendarDays,
+  ChevronRight,
+  ListChecks,
+  Repeat2,
+  RotateCcw,
+  SkipForward,
+  Undo2,
+} from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
@@ -8,7 +16,9 @@ import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask
 import { rowLabels } from '@steady/task-sync/label'
 import { RowLabels } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
+import { repeatName } from '@steady/task-sync/series'
 import type { TaskLabel, TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
+import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
@@ -25,12 +35,21 @@ type TaskRowProps = {
   readOnly?: boolean
   completed: boolean
   onCompletedChange: (completed: boolean) => void
+  /** An occurrence of a week, which can be skipped, and whether it is; null for any other. */
+  skip?: {
+    on: boolean
+    set: (skipped: boolean) => void
+    /** Takes the focus once the week is skipped and its row leaves the list; null while it stays. */
+    onLeave: (() => void) | null
+  } | null
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
   day: string | null
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
+  /** What an occurrence of a repeating task is of; null for a one-off task. */
+  series?: TaskOccurrence['series']
   /** The moment of the mark, which a row of «Выполненные» shows instead of the planned day. */
   completedAt?: string | null
   /**
@@ -56,7 +75,7 @@ type TaskRowProps = {
 } & Omit<ComponentProps<'div'>, 'title'>
 
 /**
- * A task in a list of variant A: the completion checkbox, the title over the metadata line,
+ * A task in a list of variant A: the completion checkbox, or the mark of a skipped week, the title over the metadata line,
  * the flag of its priority and ▶ with the time tools. Guest and account tasks share it.
  */
 export function TaskRow({
@@ -67,9 +86,11 @@ export function TaskRow({
   readOnly = false,
   completed,
   onCompletedChange,
+  skip = null,
   day,
   today,
   minutes = null,
+  series = null,
   completedAt = null,
   deleted = null,
   progress = null,
@@ -87,8 +108,17 @@ export function TaskRow({
     minutes,
     completedAt,
     deletedAt: deleted?.at ?? null,
+    series,
     ...(delivery ? { delivery } : {}),
   })
+  const skipped = skip?.on ?? false
+  const back = useRef<HTMLButtonElement>(null)
+  const checkbox = useRef<HTMLButtonElement>(null)
+  /** Whether the week was just skipped by the menu, which goes away with its button and the focus. */
+  const skippedHere = useRef(false)
+  useLayoutEffect(() => {
+    if (skipped && skippedHere.current) back.current?.focus()
+  }, [skipped])
   const labelNames = rowLabels(labels).label
   const done = subtaskProgress(progress)
   // Until the user can choose between the local and Focus's value, the mark stays locked.
@@ -97,7 +127,14 @@ export function TaskRow({
     <>
       <span
         id={id + 'title'}
-        className={'task-title ' + (completed ? 'text-muted-foreground line-through' : '')}
+        className={
+          'task-title ' +
+          (completed
+            ? 'text-muted-foreground line-through'
+            : skipped
+              ? 'text-muted-foreground'
+              : '')
+        }
       >
         {title}
       </span>
@@ -108,6 +145,17 @@ export function TaskRow({
           <span className="task-date" data-overdue={meta.overdue || undefined}>
             <CalendarDays aria-hidden />
             {meta.schedule}
+          </span>
+        )}
+        {skipped && (
+          <Badge variant="outline" className="task-label skip-badge">
+            Пропущено
+          </Badge>
+        )}
+        {series && (
+          <span className="task-repeat">
+            <Repeat2 aria-hidden />
+            <span className="sr-only">{repeatName({ series })}</span>
           </span>
         )}
         {project && (
@@ -174,12 +222,19 @@ export function TaskRow({
         >
           <RotateCcw />
         </Button>
+      ) : skipped ? (
+        <span aria-hidden className="skip-mark">
+          <SkipForward />
+        </span>
       ) : (
         <Checkbox
+          ref={checkbox}
           aria-label={completionLabel(title)}
           checked={completed}
           disabled={unaccepted || readOnly || contextOnly}
           aria-describedby={meta.note ? id + 'note' : undefined}
+          // A double click is one press: another task may have come under it.
+          onClick={(event) => event.detail > 1 && event.preventDefault()}
           onCheckedChange={(checked) => onCompletedChange(checked === true)}
         />
       )}
@@ -209,10 +264,49 @@ export function TaskRow({
           <PriorityFlag priority={priority} />
         </span>
       )}
+      {skip && skipped && !deleted && !readOnly && (
+        <Button
+          ref={back}
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="shrink-0 text-muted-foreground"
+          aria-label={'Вернуть: ' + title}
+          disabled={unaccepted}
+          onClick={(event) => {
+            // The mark comes back in place of the button, which had the focus.
+            if (event.detail > 1) return
+            skippedHere.current = false
+            skip.set(false)
+            requestAnimationFrame(() => checkbox.current?.focus())
+          }}
+        >
+          <Undo2 /> Вернуть
+        </Button>
+      )}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && !deleted && !readOnly && !contextOnly && (
-        <TimeToolsMenu title={title} variant="row" />
+      {!completed && !skipped && !deleted && !readOnly && !contextOnly && (
+        <TimeToolsMenu
+          title={title}
+          variant="row"
+          skip={
+            skip && !unaccepted
+              ? {
+                  run() {
+                    skippedHere.current = true
+                    skip.set(true)
+                  },
+                  onClosed(event) {
+                    if (!skippedHere.current) return
+                    event.preventDefault()
+                    if (skip.onLeave) skip.onLeave()
+                    else back.current?.focus()
+                  },
+                }
+              : null
+          }
+        />
       )}
       {(completed || contextOnly) && !deleted && priority && (
         <span aria-hidden className="task-tools-gap" />

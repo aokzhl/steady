@@ -1,11 +1,14 @@
 import type {
   ListContext,
   ListFilter,
+  Repeat,
   TaskDetails,
+  TaskDraft,
   TaskListCounts,
   TaskListItem,
   TaskSpace,
 } from '../index.ts'
+import { newDraft } from '../model/task-draft.ts'
 
 // What the watches of a space show, once, for the tests.
 
@@ -43,3 +46,20 @@ export const outline = (items: readonly TaskListItem[]) =>
     (item.parent ? item.parent.title + ' › ' : '') + item.title,
     ...item.children.map((child) => item.title + ' › ' + child.title),
   ])
+
+export const periodOf = (tasks: TaskSpace, from: string, through: string) =>
+  when<TaskListItem[]>((...on) => tasks.watchPeriod({ from, through }, from, ...on))
+
+/** Creates a repeating task through the draft, as the form does. */
+export async function addSeries(
+  tasks: TaskSpace,
+  title: string,
+  { day, repeat, ...draft }: { day: string; repeat: Repeat } & Partial<TaskDraft>,
+) {
+  await tasks.saveDraft({ ...newDraft('inbox', day), title, day, repeat, ...draft })
+  return tasks.createTaskFromDraft()
+}
+
+/** The days of items with a mark at the done ones: «2026-12-24 ✓». */
+export const daysOf = (items: readonly TaskListItem[]) =>
+  items.map((item) => item.scheduledOn + (item.completed ? ' ✓' : ''))
