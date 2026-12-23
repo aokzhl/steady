@@ -88,12 +88,14 @@ export function TopBar({
   action?: ReactNode
   centre?: ReactNode
 }) {
+  // As wide as the end, so that the middle is in the middle; a phone 320 pt wide has no room for it.
+  const even = useWindowDimensions().width >= 360
   return (
     <Bar>
       <View
         style={{
           flex: 1,
-          minWidth: startRoom,
+          minWidth: centre !== null && even ? endRoom : startRoom,
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing['space-2'],
