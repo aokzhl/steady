@@ -1,6 +1,7 @@
 import { useId, useRef, useSyncExternalStore } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask'
 import type { TypedSubtask } from '@steady/task-sync/subtask-keeper'
 import { completionLabel } from '@steady/task-sync/task-row'
@@ -149,9 +150,12 @@ export function SubtasksSection({
   const id = useId()
   const read = () => typed.state(task.taskId)
   const entered = useSyncExternalStore(typed.subscribe, read, read)
-  const takesMore = blocked === null && !refused
+  /** A repeating task has none until #163; a title typed before it began to repeat can be given up. */
+  const repeats = task.series !== null
+  const takesMore = blocked === null && !refused && !repeats
   const hasTyped = entered.text.trim() !== ''
-  if (!takesMore && !hasTyped && task.children.length === 0) return null
+  const toldRepeats = repeats && blocked === null && !refused
+  if (!takesMore && !toldRepeats && !hasTyped && task.children.length === 0) return null
   return (
     <section aria-labelledby={id} className="detail-section">
       <SubtasksHeading id={id} progress={task.progress} />
@@ -191,7 +195,12 @@ export function SubtasksSection({
       )}
       {(takesMore || hasTyped) && (
         <NewSubtask
-          typed={{ text: entered.text, problem: hasTyped && blocked ? blocked : entered.problem }}
+          typed={{
+            text: entered.text,
+            problem:
+              (hasTyped && (blocked ?? (repeats ? seriesChildrenProblem : null))) ||
+              entered.problem,
+          }}
           readOnly={!takesMore}
           onChange={(text) => {
             onEdit()
@@ -201,6 +210,7 @@ export function SubtasksSection({
           onLeave={() => takesMore && void typed.add(task.taskId)}
         />
       )}
+      {toldRepeats && !hasTyped && <p className="detail-note">{seriesChildrenProblem}</p>}
       {!takesMore && hasTyped && (
         <Button
           type="button"

@@ -5,17 +5,17 @@ import type { useNotice } from '../model/notice'
 type AppNoticeProps = {
   notice: ReturnType<typeof useNotice>
   /** Takes the focus after an undo, unless the user came to it from a field. */
-  focusList: () => void
+  focusBack: () => void
 }
 
 /**
  * What the notice says, for a screen reader. It is always there and in one place, unlike the
  * notice itself: a screen reader tells only what changes in a status it knows.
  */
-export function NoticeStatus({ notice: { notice, failed } }: Pick<AppNoticeProps, 'notice'>) {
+export function NoticeStatus({ notice: { notice, failure } }: Pick<AppNoticeProps, 'notice'>) {
   return (
     <div role="status" className="sr-only">
-      {notice && (failed ? notice.failure : notice.label)}
+      {notice && (failure ?? notice.label)}
     </div>
   )
 }
@@ -25,8 +25,8 @@ export function NoticeStatus({ notice: { notice, failed } }: Pick<AppNoticeProps
  * focus itself. Its place in the page is next to where the user works, so the keyboard reaches
  * «Отменить» before the notice goes away. `NoticeStatus` tells it to a screen reader.
  */
-export function AppNotice({ notice: shown, focusList }: AppNoticeProps) {
-  const { notice, failed, pending, hold, undo } = shown
+export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
+  const { notice, failure, pending, hold, undo } = shown
   /** The field the user came to «Отменить» from. */
   const field = useRef<HTMLInputElement>(null)
   // Taken away with the focus on it, it gets no blur.
@@ -43,7 +43,7 @@ export function AppNotice({ notice: shown, focusList }: AppNoticeProps) {
         }}
         onBlur={() => hold(false)}
       >
-        <span>{failed ? notice.failure : notice.label}</span>
+        <span>{failure ?? notice.label}</span>
         <Button
           type="button"
           variant="ghost"
@@ -54,10 +54,10 @@ export function AppNotice({ notice: shown, focusList }: AppNoticeProps) {
             if (!(await undo())) return
             hold(false)
             if (field.current?.isConnected) field.current.focus()
-            else focusList()
+            else focusBack()
           }}
         >
-          {failed ? 'Повторить' : 'Отменить'}
+          {failure === null ? 'Отменить' : 'Повторить'}
         </Button>
       </div>
     )

@@ -56,7 +56,7 @@ function buttons(deliveries: Details['deliveries']) {
       fields: {
         deliveries,
         title: { revision: 1, save, onEdit: vi.fn() },
-        schedule: { revision: 1, save, failed: false },
+        schedule: { revision: 1, save, failure: null },
         priority: { save, failed: false },
         project: { save, failed: false },
         labels: { save, failed: false },

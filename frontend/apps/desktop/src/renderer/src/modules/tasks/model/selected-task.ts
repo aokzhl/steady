@@ -4,7 +4,9 @@ import type {
   TaskDetails,
   ListContext,
   TaskLabel,
+  MovedOccurrence,
   TaskListItem,
+  TaskOccurrence,
   TaskPriority,
   TaskProject,
   TaskSchedule,
@@ -35,7 +37,8 @@ export type TaskFields = {
   schedule: {
     revision: Revision
     save: (schedule: TaskSchedule, basedOn: Revision) => Promise<boolean>
-    failed: boolean
+    /** Why it was not saved the last time; null otherwise. */
+    failure: string | null
   }
   priority: { save: (priority: TaskPriority | null) => Promise<boolean>; failed: boolean }
   project: { save: (project: TaskProject | null) => Promise<boolean>; failed: boolean }
@@ -67,7 +70,13 @@ type SelectedTaskProps = {
   notes: Notes
   subtasks: Subtasks
   onTitleEdit: (edit: TitleEdit | null) => void
+  /** The task has become a series; its details go on with `next`. */
+  onReplaced: (next: TaskOccurrence) => void
+  /** One day of a series was moved. */
+  onMoved: (moved: MovedOccurrence) => void
 }
+
+const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 
 /** The task the details show with its fields, both null without one. */
 export function useSelectedTask({
@@ -79,6 +88,8 @@ export function useSelectedTask({
   notes,
   subtasks,
   onTitleEdit,
+  onReplaced,
+  onMoved,
 }: SelectedTaskProps): { selected: TaskListItem | null; fields: TaskFields | null } {
   const { selected: listed, standsIn, hold } = selection
   const details = useSelectedDetails(scope, listed?.id ?? null, space.opening)
@@ -96,7 +107,7 @@ export function useSelectedTask({
         ? { ...listed, children: read.children, progress: read.progress }
         : listed
   if (!selected) return { selected, fields: null }
-  const { id, taskId } = selected
+  const { id, taskId, series, scheduledOn } = selected
   // The list and the details arrive apart: a revision belongs to its own value only.
   const sameSchedule =
     details?.scheduledOn === selected.scheduledOn && details.plannedTime === selected.plannedTime
@@ -111,12 +122,17 @@ export function useSelectedTask({
       },
       schedule: {
         revision: sameSchedule ? details.revisions.schedule : undefined,
-        save(schedule, basedOn) {
+        async save(schedule, basedOn) {
           // On another day the task leaves the list, but not the details.
           hold(id)
-          return space.saveSchedule(id, schedule, basedOn)
+          const { saved, next } = await space.saveSchedule(id, schedule, basedOn)
+          if (next) onReplaced(next)
+          const { day } = schedule
+          if (saved && series && scheduledOn !== null && day !== null && day !== scheduledOn)
+            onMoved({ occurrence: id, from: scheduledOn, to: day })
+          return saved
         },
-        failed: space.notSaved.schedule === id,
+        failure: space.notSaved.schedule === id ? (space.refusal ?? notSaved) : null,
       },
       priority: {
         save: (priority) => space.savePriority(taskId, priority),

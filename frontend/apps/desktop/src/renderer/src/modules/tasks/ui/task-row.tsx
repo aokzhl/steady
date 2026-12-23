@@ -1,5 +1,5 @@
 import { useId, type ComponentProps, type Ref } from 'react'
-import { CalendarDays, ChevronRight, ListChecks, RotateCcw } from 'lucide-react'
+import { CalendarDays, ChevronRight, ListChecks, Repeat2, RotateCcw } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
@@ -8,6 +8,8 @@ import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask
 import { rowLabels } from '@steady/task-sync/label'
 import { RowLabels } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatOf } from '@steady/task-sync/series'
 import type { TaskLabel, TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -31,6 +33,8 @@ type TaskRowProps = {
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
+  /** What an occurrence of a repeating task is of; null for a one-off task. */
+  series?: TaskOccurrence['series']
   /** The moment of the mark, which a row of «Выполненные» shows instead of the planned day. */
   completedAt?: string | null
   /**
@@ -70,6 +74,7 @@ export function TaskRow({
   day,
   today,
   minutes = null,
+  series = null,
   completedAt = null,
   deleted = null,
   progress = null,
@@ -87,6 +92,7 @@ export function TaskRow({
     minutes,
     completedAt,
     deletedAt: deleted?.at ?? null,
+    series,
     ...(delivery ? { delivery } : {}),
   })
   const labelNames = rowLabels(labels).label
@@ -108,6 +114,12 @@ export function TaskRow({
           <span className="task-date" data-overdue={meta.overdue || undefined}>
             <CalendarDays aria-hidden />
             {meta.schedule}
+          </span>
+        )}
+        {series && (
+          <span className="task-repeat">
+            <Repeat2 aria-hidden />
+            <span className="sr-only">{repeatLabel(repeatOf({ series })?.kind ?? null)}</span>
           </span>
         )}
         {project && (
@@ -180,6 +192,8 @@ export function TaskRow({
           checked={completed}
           disabled={unaccepted || readOnly || contextOnly}
           aria-describedby={meta.note ? id + 'note' : undefined}
+          // A double click is one press: another task may have come under it.
+          onClick={(event) => event.detail > 1 && event.preventDefault()}
           onCheckedChange={(checked) => onCompletedChange(checked === true)}
         />
       )}

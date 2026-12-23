@@ -3,6 +3,8 @@ import {
   deleteTask,
   discardRefusedTask,
   restoreTask,
+  undoTaskMove,
+  type MovedOccurrence,
   undoTaskCreation,
   type TaskOccurrence,
 } from '@/shared/api'
@@ -95,6 +97,14 @@ export function useTaskCommands({ scope, selection, notes, subtasks, notice }: T
       selection.hold(task.id)
       await bringBack(task)
     }),
+    /** Tells that a day of a series was moved, with «Отменить», which returns the day it had. */
+    tellMoved(moved: MovedOccurrence) {
+      notice.show({
+        label: 'Перенесено',
+        failure: 'Не удалось отменить перенос.',
+        undo: () => undoTaskMove(scope, moved),
+      })
+    },
     /** Tells that a task was created, with «Отменить», which leaves nothing of it. */
     tellCreated(task: TaskOccurrence) {
       notice.show({

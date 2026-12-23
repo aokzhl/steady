@@ -22,6 +22,7 @@ import {
   restoreTaskChannel,
   setTaskCompletedChannel,
   setTaskScheduleChannel,
+  undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -92,6 +93,7 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
+  undoTaskMove: (scope, moved) => ipcRenderer.invoke(undoTaskMoveChannel, scope, moved),
   watchTaskList: (scope, list, today, listener, filter) =>
     watch(watchTaskListChannel, [scope, list, today, filter], listener),
   watchTaskCounts: (scope, today, listener) =>
