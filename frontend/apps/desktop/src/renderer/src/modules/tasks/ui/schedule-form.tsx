@@ -69,7 +69,7 @@ export function ScheduleForm({
 }: ScheduleFormProps) {
   const { schedule } = current
   const series = current.series ?? null
-  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions })
+  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions, series })
   const known = withRevisions(opened, schedule, revisions)
   if (known !== opened) setOpened(known)
   const [kept, setKept] = useState(() => openSchedule(schedule, today, series))

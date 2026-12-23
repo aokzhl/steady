@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import type { TaskDetails, TaskSchedule, TaskSpace } from '@steady/task-sync'
+import type { Recurrence, Repeat, TaskDetails, TaskSchedule, TaskSpace } from '@steady/task-sync'
 import { newRule } from './model/recurrence.ts'
 import {
   chooseDay,
@@ -22,6 +22,7 @@ import {
   withDay,
   withRevisions,
   withTime,
+  type OpenedSchedule,
   type ScheduleDraft,
 } from './model/task-schedule.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
@@ -138,6 +139,7 @@ describe('the draft of «Расписание»', () => {
       problem: null,
       month: '2027-01-05',
       series: null,
+      chosen: { day: true },
     })
     // The month the user leafed to stays without a day to show.
     const leafed = { ...planned, month: '2027-03-01' }
@@ -147,6 +149,7 @@ describe('the draft of «Расписание»', () => {
       problem: null,
       month: '2027-03-01',
       series: null,
+      chosen: { day: true, plannedTime: true },
     })
     // The same day chosen again is in view again.
     expect(chooseDay(leafed, '2026-12-24').month).toBe('2026-12-24')
@@ -161,6 +164,7 @@ describe('the draft of «Расписание»', () => {
       problem: null,
       month: '2027-01-05',
       series: null,
+      chosen: { day: true },
     })
   })
 
@@ -408,6 +412,61 @@ describe('the repeat of «Расписание»', () => {
       schedule: 3,
       recurrence: 2,
     })
+  })
+
+  test('a choice taken back is still one: another device does not take its place', () => {
+    const before = { day: today, plannedTime: null, repeat: { kind: 'daily' } } as const
+    const seriesOf = (repeat: Repeat) =>
+      ({ period: 'day', on: today, rule: newRule(today, repeat, null) }) as const
+    const revisions = { schedule: 1, recurrence: 2 }
+    const opened = { schedule: before, revisions, series: seriesOf(before.repeat) }
+    const as = { schedule: before, series: seriesOf(before.repeat), revisions }
+    let [draft, over]: [ScheduleDraft, OpenedSchedule] = [
+      openSchedule(before, today, as.series),
+      opened,
+    ]
+    for (const kind of ['weekdays', 'daily'] as const)
+      [over, draft] = [
+        openedOver(draft, over, as),
+        chooseRepeat(draftOver(draft, over, as), kind, today),
+      ]
+    const weekly = { kind: 'weekly' } as const
+    const now = {
+      schedule: { ...before, repeat: weekly },
+      series: seriesOf(weekly),
+      revisions: { schedule: 1, recurrence: 3 },
+    }
+    const shown = draftOver(draft, over, now)
+    expect(shown.schedule.repeat).toEqual(before.repeat)
+    expect(scheduleToApply(shown.schedule, openedOver(draft, over, now), now)).toEqual({
+      schedule: before,
+      basedOn: { schedule: 1, recurrence: 2 },
+    })
+  })
+
+  test('a later change of another device the user has not seen is not taken away', () => {
+    const daily = { kind: 'daily' } as const
+    const before = { day: today, plannedTime: null, repeat: daily }
+    const place = (rule: Recurrence) => ({ period: 'day', on: today, rule }) as const
+    const plain = newRule(today, daily, null)
+    const revisions = { schedule: 1, recurrence: 2 }
+    const changed: Recurrence = [
+      ...plain,
+      { from: thursday, repeat: { kind: 'weekly' }, time: null },
+    ]
+    const now = { schedule: before, series: place(changed) }
+    const later = { ...before, plannedTime: 540 }
+    const based = (seen: Recurrence) =>
+      scheduleToApply(later, { schedule: before, revisions, series: place(seen) }, now).basedOn
+    expect(based(plain)).toEqual({ schedule: 1, recurrence: 2 })
+    expect(based(changed)).toEqual({ schedule: 1, recurrence: undefined })
+    // An end stays with another time, so nothing goes away.
+    const ended: Recurrence = [...plain, { from: thursday, repeat: null, time: null, last: 'day' }]
+    const over = { schedule: before, series: place(ended) }
+    const opened = { schedule: before, revisions, series: place(plain) }
+    expect(scheduleToApply(later, opened, over).basedOn.recurrence).toBeUndefined()
+    const weekdays = { ...before, repeat: { kind: 'weekdays' } as const }
+    expect(scheduleToApply(weekdays, opened, over).basedOn.recurrence).toBe(2)
   })
 
   test('the draft of a series follows another device where the user chose nothing', () => {

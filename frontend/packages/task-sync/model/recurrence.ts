@@ -112,11 +112,14 @@ export const givesDay = (rule: Recurrence, day: string): boolean =>
 export const givesSource = (rule: Recurrence, { period, on }: SeriesSource): boolean =>
   period === 'day' ? givesDay(rule, on) : segmentsOfWeek(rule, on).some(({ repeat }) => repeat)
 
-/** The repeat and the planned time of the occurrence of `source`. */
+/**
+ * The repeat and the planned time of the occurrence of `source`; `unread` when a later version wrote
+ * them.
+ */
 export function ruleOn(
   rule: Recurrence,
   { period, on }: SeriesSource,
-): Pick<RuleSegment, 'repeat' | 'time'> {
+): Pick<RuleSegment, 'repeat' | 'time' | 'unread'> {
   // A week that is not of the rule any more has the last segment of its days.
   const segment =
     period === 'day'
@@ -189,9 +192,14 @@ const joined = (rule: Recurrence): Recurrence =>
     return !(before && repeat && time === before.time && sameRepeat(repeat, before.repeat))
   })
 
+/** The segments that begin after the change of the series from the occurrence of `source`. */
+const segmentsAfter = (rule: Recurrence, source: SeriesSource) =>
+  rule.filter(({ from }) => from > changeStart(rule, source))
+
 /**
  * The rule changed from the occurrence of `source` on (#166): what it gave before stays, the later
- * changes go. A repeat of null ends the series with this occurrence.
+ * changes go. A repeat of null ends the series with this occurrence. Another time alone does not begin a
+ * series again that ends or pauses later: that stays, with what comes after it.
  */
 export function changedRule(
   rule: Recurrence,
@@ -199,10 +207,31 @@ export function changedRule(
   { repeat, time }: Pick<RuleSegment, 'repeat' | 'time'>,
 ): Recurrence {
   const from = changeStart(rule, source)
+  const after = segmentsAfter(rule, source)
+  const stop = after.findIndex((segment) => segment.repeat === null)
+  const sameRepeats = repeat !== null && sameRepeat(repeat, ruleOn(rule, source).repeat)
   return joined([
     ...rule.filter((segment) => segment.from < from),
     { from, repeat, time, ...(repeat ? {} : { last: source.period }) },
+    ...(sameRepeats && stop >= 0 ? after.slice(stop) : []),
   ])
+}
+
+/**
+ * Whether `changed`, made of `rule` from the occurrence of `source` on, takes away a later change that
+ * was not there in `known`, which the user saw: another device made it since.
+ */
+export function dropsUnseen(
+  changed: Recurrence,
+  rule: Recurrence,
+  source: SeriesSource,
+  known: Recurrence | null,
+): boolean {
+  const has = (segments: Recurrence, segment: RuleSegment) =>
+    segments.some((each) => storedRule([each]) === storedRule([segment]))
+  return segmentsAfter(rule, source).some(
+    (segment) => !has(changed, segment) && !has(known ?? [], segment),
+  )
 }
 
 /**

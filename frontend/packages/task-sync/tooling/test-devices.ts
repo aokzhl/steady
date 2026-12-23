@@ -13,6 +13,7 @@ import {
   type TaskSpace,
 } from '../index.ts'
 import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
+import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
 import { taskTables } from '../model/task-tables.ts'
 import { accountA } from './test-spaces.ts'
 
@@ -69,7 +70,7 @@ export function fakeFocus() {
     })
     for (const { name, revision, columns, chosen } of groups) {
       if (!chosen) continue
-      if (Number(values[revision]) !== 1)
+      if (Number(values[revision]) !== 1 || !goesWithRule({ ...values, ...data }))
         return {
           id,
           status: 'conflict',
@@ -84,6 +85,26 @@ export function fakeFocus() {
       status: 'applied',
       revisions: Object.fromEntries(groups.map((g) => [g.name, Number(values[g.revision])])),
     }
+  }
+  /** What Focus checks of an occurrence (`valid` in `focus/task_tables.py`). */
+  function isValid(row: Row) {
+    const { period = null, planned_time: time = null, scheduled_on: planned = null } = row
+    const marked = Boolean(row.completed) === ((row.completed_at ?? null) !== null)
+    if (!marked || (row.completed && row.skipped)) return false
+    if (period === null) return time === null || planned !== null
+    const isMonday = weekDay(String(row.source_on)) === 1
+    return time === null && (period === 'week' ? isMonday : !row.skipped)
+  }
+  /** Whether the day of a week is one of it, or the series ended with this week (`WITHIN_ITS_WEEK`). */
+  function goesWithRule({
+    period,
+    scheduled_on: planned = null,
+    source_on: on,
+    task_id: task,
+  }: Row) {
+    if (period !== 'week' || planned === null || mondayOf(String(planned)) === on) return true
+    const last = lastSource(readRule(rows.get(String(task))?.values.recurrence) ?? [])
+    return last?.period === 'week' && last.on === on
   }
   function apply(operation: TaskChangeOperation): TaskChangeOutcome {
     const { id, row_id: rowId, table } = operation
@@ -103,6 +124,8 @@ export function fakeFocus() {
         return { id, status: 'rejected', reason: 'refused' }
       const revisions = Object.fromEntries(groupsOf(table).map(([, group]) => [group.revision, 1]))
       const data = operation.data as Row
+      if (table === 'task_occurrences' && !isValid(data))
+        return { id, status: 'rejected', reason: 'invalid' }
       if (data.period != null) return change(operation, data, revisions)
       rows.set(rowId, { table, values: { ...data, ...revisions } })
       return { id, status: 'applied', revisions: {} }
@@ -118,7 +141,11 @@ export function fakeFocus() {
       each.columns.some((column) => column in data),
     )!
     const revision = Number(row.values[group.revision])
-    if ((operation.expected as Record<string, number>)[name] !== revision)
+    const isCurrent = (operation.expected as Record<string, number>)[name] === revision
+    const changed = { ...row.values, ...data }
+    if (table === 'task_occurrences' && isCurrent && !isValid(changed))
+      return { id, status: 'rejected', reason: 'invalid' }
+    if (!isCurrent || (table === 'task_occurrences' && !goesWithRule(changed)))
       return {
         id,
         status: 'conflict',

@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 
 import type { ListContext, Repeat, TaskSchedule, TaskSpace } from '@steady/task-sync'
+import { localDay } from '@steady/task-sync/task-list'
 import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { scheduleChipLabel, seriesPlaceLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import {
@@ -262,6 +263,70 @@ describe('a change between days and weeks', () => {
       series: { on: '2027-01-11' },
     })
     expect(await sourcesIn(tasks, 'all')).toEqual(['week/2027-01-11'])
+  })
+})
+
+test('a skip of the first week means nothing once it is the first day', async () => {
+  for (const owner of ['guest', accountA]) {
+    const tasks = open(owner, { now })
+    const { id } = await tasks.createTask({ title: 'Итоги', day: wednesday })
+    await tasks.setSchedule(id, plan(wednesday))
+    await tasks.setSkipped(id, true)
+    await tasks.setSchedule(id, plan(null, daily))
+    expect(await itemsIn(tasks, 'today')).toMatchObject([{ id, skipped: false }])
+    await tasks.setCompleted(id, true)
+    expect(await rowsOf(tasks)).toMatchObject([{ id, completed: 1, skipped: 0 }])
+    await closeAll()
+  }
+})
+
+test('the list of the next days has the nearest of them beside a week without one', async () => {
+  const tasks = open('guest', { now })
+  await addSeries(tasks, 'Итоги', { day: monday, repeat: weekly })
+  const [next] = await itemsIn(tasks, 'today', nextMonday)
+  await tasks.setSchedule(next!.id, plan(null, daily))
+  expect(await sourcesIn(tasks, 'all')).toEqual([thisWeek])
+  expect(await daysIn(tasks, 'next7')).toEqual([nextMonday])
+})
+
+describe('the clock of the device', () => {
+  const zone = process.env.TZ
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+  const sundayNight = () => new Date(2026, 11, 27, 23, 59)
+
+  test('Sunday 23:59 is of one week and Monday 00:00 of the next', async () => {
+    let at = sundayNight()
+    const tasks = open('guest', { now: () => at })
+    expect(localDay(at)).toBe(sunday)
+    const { id } = await addSeries(tasks, 'Итоги', { day: localDay(at), repeat: weekly })
+    expect(await sourcesIn(tasks, 'today', localDay(at))).toEqual([thisWeek])
+    at = new Date(at.getTime() + 60_000)
+    expect(localDay(at)).toBe(nextMonday)
+    expect(await sourcesIn(tasks, 'today', localDay(at))).toEqual([nextWeek])
+    // «Расписание» of the week before was open over midnight: it goes on with the one of now.
+    const goesOn = await tasks.setSchedule(id, plan(null, { kind: 'days', days: [2] }))
+    expect(goesOn).toMatchObject({ scheduledOn: '2026-12-29' })
+    const fresh = await addSeries(tasks, 'Отчёт', { day: localDay(at), repeat: weekly })
+    expect(fresh.series).toMatchObject({ on: nextMonday })
+  })
+
+  test('one moment is of two weeks in two zones, and a done week leaves Today by the zone', async () => {
+    process.env.TZ = 'Asia/Almaty'
+    const at = sundayNight()
+    const tasks = open('guest', { now: () => at })
+    const { id } = await addSeries(tasks, 'Итоги', { day: localDay(at), repeat: weekly })
+    await tasks.setCompleted(id, true)
+    expect(await daysIn(tasks, 'today', localDay(at))).toEqual(['null ✓'])
+    // The device flew to the east: it is Monday there already.
+    process.env.TZ = 'Asia/Tokyo'
+    expect(localDay(at)).toBe(nextMonday)
+    expect(await sourcesIn(tasks, 'today', localDay(at))).toEqual([nextWeek])
+    process.env.TZ = 'Europe/Berlin'
+    expect(localDay(at)).toBe(sunday)
+    expect(await sourcesIn(tasks, 'today', localDay(at))).toEqual([thisWeek])
   })
 })
 

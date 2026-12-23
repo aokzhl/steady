@@ -11,6 +11,8 @@ export const repeatedParentProblem = 'Задача с подзадачами п�
 export const seriesScheduleProblem = 'Время повторяющейся задачи меняется в «Расписании».'
 export const unknownRepeatProblem =
   'Этот повтор задан в новой версии Steady. Обновите приложение, чтобы изменить время.'
+export const endedSeriesProblem =
+  'Серия закончилась раньше этого дня. Чтобы изменить время, выберите повтор.'
 export const seriesDayProblem = 'У дня повторяющейся задачи всегда есть дата.'
 export const weekDayProblem = 'Недельное дело можно перенести только на день его недели (пн–вс)'
 export const skipProblem = 'Пропустить можно только неделю дела «Раз в неделю».'
@@ -23,6 +25,7 @@ const refusals = [
   repeatedParentProblem,
   seriesScheduleProblem,
   unknownRepeatProblem,
+  endedSeriesProblem,
   seriesDayProblem,
   weekDayProblem,
   skipProblem,

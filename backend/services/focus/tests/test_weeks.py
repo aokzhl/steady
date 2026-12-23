@@ -88,33 +88,45 @@ def test_a_week_is_one_row_with_a_day_of_it(focus, rows, account, task):
 
 
 def test_a_week_takes_no_day_outside_it(focus, rows, account, task):
+    # Another device may have known the series as ended, so the row stays there for its mark.
+    def conflict(revision, day):
+        return {
+            "status": "conflict",
+            "confirmed": {"scheduled_on": day, "planned_time": None},
+            "revisions": {"schedule": revision},
+        }
+
+    assert answers(
+        focus,
+        account,
+        of_week(task, scheduled_on=NEXT_MONDAY),
+        of_week(task, scheduled_on="2026-12-20"),
+        of_week(task, completed=True, completed_at=AT),
+        of_week(task, scheduled_on=SUNDAY),
+        patch(
+            "task_occurrences", week_id(task), "schedule", 3, scheduled_on=NEXT_MONDAY
+        ),
+    ) == [
+        conflict(1, None),
+        conflict(1, None),
+        applied(1, 2),
+        applied(3, 2),
+        conflict(3, SUNDAY),
+    ]
     assert (
         answers(
             focus,
             account,
-            of_week(task, scheduled_on=NEXT_MONDAY),
-            of_week(task, scheduled_on="2026-12-20"),
             of_week(task, THURSDAY),
             of_week(task, row_id=str(uuid5(UUID(task), "day/" + MONDAY))),
             of_week(task, planned_time=540),
         )
-        == [INVALID] * 5
+        == [INVALID] * 3
     )
-    assert answers(focus, account, of_week(task, scheduled_on=SUNDAY)) == [
-        applied(2, 1)
-    ]
-    assert answers(
-        focus,
-        account,
-        patch(
-            "task_occurrences",
-            week_id(task),
-            "schedule",
-            2,
-            scheduled_on=NEXT_MONDAY,
-        ),
-    ) == [INVALID]
-    assert [stored["scheduled_on"] for stored in rows(STORED, task=task)] == [SUNDAY]
+    assert [
+        (stored["scheduled_on"], stored["completed"])
+        for stored in rows(STORED, task=task)
+    ] == [(SUNDAY, True)]
 
 
 def test_a_skip_and_a_mark_are_one_choice(focus, rows, account, task):
@@ -182,10 +194,15 @@ def test_the_last_occurrence_of_a_series_is_planned_as_a_one_off_task(
     )[1:4] == [
         {"status": "applied", "revisions": {"recurrence": 2}},
         {"status": "applied", "revisions": {"schedule": 3}},
-        INVALID,
+        {
+            "status": "conflict",
+            "confirmed": {"scheduled_on": None, "planned_time": None},
+            "revisions": {"schedule": 1},
+        },
     ]
     assert [stored["scheduled_on"] for stored in rows(STORED, task=task)] == [
-        "2027-01-15"
+        None,
+        "2027-01-15",
     ]
     assert [stored["scheduled_on"] for stored in rows(STORED, task=day)] == [None]
 

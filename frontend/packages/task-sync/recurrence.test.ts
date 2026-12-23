@@ -234,3 +234,13 @@ test('what a later version wrote stays in a changed rule', () => {
     `[{"from":"2026-12-01","kind":"daily"},${later},{"from":"2026-12-23","kind":"weekly"}]`,
   )
 })
+
+test('another time alone does not begin a series again that ends later', () => {
+  const ended = changedRule(daily('2026-12-01'), dayOf('2026-12-23'), { repeat: null, time: null })
+  const changed = changedRule(ended, dayOf('2026-12-22'), { repeat: { kind: 'daily' }, time: 540 })
+  expect(changed.map(({ from }) => from)).toEqual(['2026-12-01', '2026-12-22', '2026-12-23'])
+  expect(lastSource(changed)).toEqual(dayOf('2026-12-23'))
+  // Another repeat does.
+  const again = changedRule(ended, dayOf('2026-12-22'), { repeat: weekly, time: null })
+  expect(lastSource(again)).toBeNull()
+})

@@ -101,7 +101,11 @@ async function changeGroup(
   }
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
-  const metadata: ChangeMetadata = { operation: change.operation }
+  const { onlyWith } = change
+  const metadata: ChangeMetadata = {
+    operation: change.operation,
+    ...(onlyWith ? { onlyWith } : {}),
+  }
   await recordGroupChange(tx, metadata, {
     rowId,
     group: name,
