@@ -1,6 +1,6 @@
 name: Phone
 
-# The full Maestro runs of the phone apps, too long to wait for. They run at night on main, so
+# The full Maestro runs of the phone apps, too long to wait for. Android runs at night on main, so
 # neither a pull request nor a merge starts them: the flows of a feature run on the Mac of its
 # author. A failure in main opens an issue.
 on:
@@ -18,8 +18,8 @@ on:
 permissions: {}
 
 jobs:
-  # The night leaves out a platform whose last green run had the same phone code. iPhone comes back
-  # the next night if GitHub had no macOS runner for it, which cancels the job after 15 minutes.
+  # The night runs Android unless its last green run had the same phone code. iPhone starts only by
+  # hand: GitHub had no macOS runner for it at night either.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -42,26 +42,23 @@ jobs:
             both) platforms='android ios' ;;
             ?*) platforms="$PLATFORM" ;;
             *)
-              platforms=
+              platforms=android
               runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/phone.yml/runs?branch=main&status=completed&per_page=30" \
                 --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')"
-              for platform in android ios; do
-                green=
-                while read -r run sha; do
-                  [ -n "$run" ] || continue
-                  result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
-                    --jq ".jobs[] | select(.name == \"phone ($platform)\") | .conclusion")"
-                  if [ "$result" = success ]; then green="$sha"; break; fi
-                done <<< "$runs"
-                echo "$platform: last green at ${green:-no commit}"
-                if [ -n "$green" ] && git diff --quiet "$green" HEAD -- \
-                  frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
-                  design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
-                  echo "$platform: nothing has changed since"
-                else
-                  platforms="$platforms $platform"
-                fi
-              done ;;
+              green=
+              while read -r run sha; do
+                [ -n "$run" ] || continue
+                result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+                  --jq '.jobs[] | select(.name == "phone (android)") | .conclusion')"
+                if [ "$result" = success ]; then green="$sha"; break; fi
+              done <<< "$runs"
+              echo "Last green at ${green:-no commit}"
+              if [ -n "$green" ] && git diff --quiet "$green" HEAD -- \
+                frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
+                design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
+                echo 'Nothing has changed since'
+                platforms=
+              fi ;;
           esac
           # shellcheck disable=SC2086
           echo "platforms=$(jq -cn '$ARGS.positional' --args $platforms)" | tee -a "$GITHUB_OUTPUT"

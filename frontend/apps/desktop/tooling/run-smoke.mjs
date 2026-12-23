@@ -1,4 +1,5 @@
-// The checks of the packaged app: all of them, or only the named ones. Each starts it with a clean
+// The checks of the packaged app: all of them, only the named ones, or with `--except` all but the
+// named ones, so that the two machines of CI miss no new one. Each starts it with a clean
 // profile and services of its own, so none needs another.
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -12,13 +13,15 @@ const scenarios = [
   'projects',
   'auth',
 ]
-const named = process.argv.slice(2)
+const except = process.argv[2] === '--except'
+const named = process.argv.slice(except ? 3 : 2)
 const unknown = named.filter((name) => !scenarios.includes(name))
 if (unknown.length > 0) {
   console.error(`Нет сценария «${unknown.join('», «')}». Есть: ${scenarios.join(', ')}.`)
   process.exit(2)
 }
-for (const name of named.length > 0 ? named : scenarios) {
+const chosen = except ? scenarios.filter((name) => !named.includes(name)) : named
+for (const name of chosen.length > 0 ? chosen : scenarios) {
   const file = name === 'base' ? 'smoke.mjs' : name + '-smoke.mjs'
   const check = spawnSync(process.execPath, [join(import.meta.dirname, file)], { stdio: 'inherit' })
   if (check.status !== 0) {
