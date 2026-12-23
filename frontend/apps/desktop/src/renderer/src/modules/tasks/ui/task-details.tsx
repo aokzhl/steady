@@ -24,7 +24,7 @@ import { Inspector } from './inspector'
 import { TaskNote } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
-import { SubtasksSection } from './subtasks'
+import { MarkFailure, SubtasksSection } from './subtasks'
 import { TimeToolsMenu } from './time-tools-menu'
 import { TitleField } from './title-field'
 
@@ -59,8 +59,10 @@ type TaskDetailsProps = {
   setCompleted: (completed: boolean) => void
   /** Opens the details of a subtask of the task. */
   openSubtask: (subtask: TaskListItem) => void
-  /** Opens the task a subtask belongs to; null while the open list does not have it. */
+  /** Opens the task a subtask belongs to; null for any other. */
   openParent: (() => void) | null
+  /** The occurrence whose mark was not saved the last time; null after a saved one. */
+  markFailed: string | null
   /** Moves the task to «Удалённые». */
   remove: DetailsCommand<void>
   /** Removes a task whose creation Focus refused from this Mac; true once it is gone. */
@@ -121,6 +123,7 @@ export function TaskDetails({
   setCompleted,
   openSubtask,
   openParent,
+  markFailed,
   remove,
   discard,
   restore,
@@ -200,13 +203,9 @@ export function TaskDetails({
         {parent ? (
           <nav aria-label="Путь подзадачи" className="subtask-path">
             <ProjectDot project={task.project} />
-            {openParent ? (
-              <button type="button" onClick={openParent}>
-                {parent.title}
-              </button>
-            ) : (
-              <span>{parent.title}</span>
-            )}
+            <button type="button" onClick={() => openParent?.()}>
+              {parent.title}
+            </button>
             <ChevronRight aria-hidden />
             <span aria-current="page">{title}</span>
           </nav>
@@ -276,6 +275,7 @@ export function TaskDetails({
           </p>
         ))}
         {open && !scheduling && scheduleError}
+        {markFailed === task.id && <MarkFailure />}
         {priority.failed && (
           <p role="alert" className="text-sm text-destructive">
             {priorityNotSaved}
@@ -305,6 +305,10 @@ export function TaskDetails({
             onEdit={hold}
             blocked={blocked}
             refused={discardable}
+            markFailed={markFailed}
+            onGiveUp={() =>
+              (restoreButton.current ?? readOnlyFields.current ?? chip.current)?.focus()
+            }
           />
         )}
         {/* A subtask has its labels first, as in the design. */}
@@ -360,7 +364,8 @@ export function TaskDetails({
               className="ml-auto text-muted-foreground hover:text-destructive"
               aria-label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
               title={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
-              onClick={remove.run}
+              // A double click is one press.
+              onClick={(event) => event.detail <= 1 && remove.run()}
             >
               <Trash2 />
             </Button>

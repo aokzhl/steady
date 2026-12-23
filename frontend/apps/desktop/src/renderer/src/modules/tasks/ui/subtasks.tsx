@@ -10,6 +10,17 @@ import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
 import type { Subtasks } from '../model/subtasks'
 
+export const markNotSaved = 'Не удалось изменить отметку. Повторите попытку.'
+
+/** What the list tells over its rows, for a window where the details take its place. */
+export function MarkFailure() {
+  return (
+    <p role="alert" className="in-place-of-list text-sm text-destructive">
+      {markNotSaved}
+    </p>
+  )
+}
+
 /** «Подзадачи 1/3» over what `children` show of them. */
 export function SubtasksHeading({
   id,
@@ -117,6 +128,10 @@ type SubtasksSectionProps = {
   blocked: string | null
   /** Whether Focus refused the creation of the task, so it would refuse a subtask too. */
   refused: boolean
+  /** The occurrence whose mark was not saved the last time; null after a saved one. */
+  markFailed: string | null
+  /** What was typed for a task that takes no changes was given up, with the focus on its button. */
+  onGiveUp: () => void
 }
 
 /** «Подзадачи» in the details of a task: each is marked and opened by itself, and new ones added. */
@@ -128,6 +143,8 @@ export function SubtasksSection({
   onEdit,
   blocked,
   refused,
+  markFailed,
+  onGiveUp,
 }: SubtasksSectionProps) {
   const id = useId()
   const read = () => typed.state(task.taskId)
@@ -166,6 +183,7 @@ export function SubtasksSection({
                     {note}
                   </small>
                 )}
+                {markFailed === child.id && <MarkFailure />}
               </li>
             )
           })}
@@ -182,6 +200,20 @@ export function SubtasksSection({
           onAdd={() => void typed.add(task.taskId)}
           onLeave={() => takesMore && void typed.add(task.taskId)}
         />
+      )}
+      {!takesMore && hasTyped && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="justify-self-start"
+          onClick={() => {
+            typed.change(task.taskId, '')
+            onGiveUp()
+          }}
+        >
+          Не добавлять
+        </Button>
       )}
     </section>
   )
