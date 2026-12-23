@@ -121,6 +121,14 @@ run = "pnpm android"
 description = "Прогнать сценарии Maestro в dev-сборке: [ios|android] [light] [dark] [сценарий...]"
 run = "tooling/one-at-a-time.sh node --no-warnings frontend/apps/mobile/tooling/smoke.mjs"
 
+[tasks."mobile:look"]
+description = "Открыть экран сценария для правки вёрстки: ios|android [light|dark] сценарий [снимок]"
+run = "tooling/one-at-a-time.sh node --no-warnings frontend/apps/mobile/tooling/smoke.mjs look"
+
+[tasks."mobile:shot"]
+description = "Снять экран, открытый mobile:look: [light|dark] [размер шрифта]; stop закрывает его"
+run = "node --no-warnings frontend/apps/mobile/tooling/smoke/look.mjs"
+
 [tasks."mobile:check"]
 description = "Проверить типы и Jest мобильного клиента"
 dir = "frontend/apps/mobile"

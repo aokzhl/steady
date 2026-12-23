@@ -65,8 +65,8 @@ export async function startIos({ build }) {
      */
     async reset({ theme, metro, ca }) {
       healthy = false
-      await simctl('ui', id, 'appearance', theme)
-      await simctl('ui', id, 'content_size', 'large')
+      await this.theme(theme)
+      await this.textSize('large')
       await simctl('ui', id, 'increase_contrast', 'disabled')
       await succeeds('xcrun', ['simctl', 'uninstall', id, appId])
       await simctl('privacy', id, 'reset', 'all')
@@ -82,6 +82,19 @@ export async function startIos({ build }) {
       // The floating button of the dev menu covers the app.
       const button = 'EXDevMenuShowFloatingActionButton'
       await run('defaults', ['write', preferences, button, '-bool', 'false'])
+    },
+    theme(name) {
+      return simctl('ui', id, 'appearance', name)
+    },
+    /** From «extra-small» to «accessibility-extra-extra-extra-large», see `simctl ui`. */
+    async textSize(name) {
+      await simctl('ui', id, 'content_size', name)
+      // simctl takes an unknown name without a word.
+      if ((await simctl('ui', id, 'content_size')).trim() !== name)
+        throw new Error(`Нет размера шрифта «${name}». Есть: xcrun simctl help ui.`)
+    },
+    screenshot(file) {
+      return simctl('io', id, 'screenshot', file)
     },
     async open(url) {
       await simctl('launch', id, appId, ...(url ? ['--initialUrl', url] : []))
