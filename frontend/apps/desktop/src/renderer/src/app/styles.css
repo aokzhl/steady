@@ -2716,18 +2716,92 @@
   background: transparent;
 }
 .session-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
   width: 312px;
   margin: 6px 24px 24px;
-  padding: 14px;
   border: 1px solid var(--shell-edge);
   border-radius: 14px;
   outline: none;
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--shadow-color) 22%, transparent);
+}
+.session-panel-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px;
+}
+/*
+ * At the notch (#181) the panel grows out of it: black in both themes, with the values of the dark tokens. It is
+ * as wide as the notch with an ear of 125 pixels on each side.
+ */
+.session-panel[data-at='notch'] {
+  --foreground: #f2f2f4;
+  --popover-foreground: #f2f2f4;
+  --muted-foreground: #a5a7b2;
+  --primary: #b8c6ff;
+  --primary-foreground: #181d35;
+  --secondary: #26272e;
+  --secondary-foreground: #ecedf3;
+  --accent: #2e3141;
+  --accent-foreground: #f0f1ff;
+  --border: #ffffff17;
+  --input: #ffffff2e;
+  --card: #26272e;
+  --ring: #b8c6ff;
+  --destructive: #ee8a8f;
+  width: fit-content;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0 0 13px 13px;
+  background: none;
+  color: var(--foreground);
+  box-shadow: none;
+}
+.session-panel-notch {
+  width: var(--notch-width);
+  height: var(--notch-height);
+  margin-inline: auto;
+  border-radius: 0 0 11px 11px;
+  background: #000;
+}
+.session-panel-notch[data-ears] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(var(--notch-width) + 250px);
+  padding-inline: 14px;
+  border-radius: 0 0 13px 13px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.session-panel-notch > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.session-panel-notch svg {
+  width: 14px;
+  height: 14px;
+}
+.session-panel-notch [role='timer'] {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.session-panel-notch[data-paused] [role='timer'] {
+  color: var(--muted-foreground);
+}
+.session-panel[data-at='notch'] .session-panel-body {
+  width: calc(var(--notch-width) + 250px);
+  padding: 16px 18px 12px;
+  border-radius: 0 0 24px 24px;
+  background: #000;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 40%);
+}
+/* The open panel and the ears are one shape. */
+.session-panel-notch:has(+ .session-panel-body) {
+  border-radius: 0;
 }
 .session-panel-owner {
   display: grid;

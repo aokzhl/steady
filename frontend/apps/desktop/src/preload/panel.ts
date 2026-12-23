@@ -41,7 +41,7 @@ const api: PanelApi = {
     follow<SurfaceSession | null>(panelSessionChannel, panelReadChannel, listener, null),
   watchPlace: (listener) => follow(panelPlaceChannel, panelReadPlaceChannel, listener),
   point: (inside) => ipcRenderer.invoke(panelPointChannel, inside),
-  press: () => ipcRenderer.invoke(panelPressChannel),
+  press: (byKeys) => ipcRenderer.invoke(panelPressChannel, byKeys),
   start: (tool) => ipcRenderer.invoke(panelStartChannel, tool),
   change: (session, action) => ipcRenderer.invoke(panelChangeChannel, session, action),
   adjust: (session, minutes) => ipcRenderer.invoke(panelAdjustChannel, session, minutes),

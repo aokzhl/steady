@@ -11,41 +11,62 @@ import {
   Timer,
 } from 'lucide-react'
 import { AdjustmentForm, SessionActions, SessionTime, type ShownSession } from '@/modules/focus'
-import { panelApi } from '@/shared/panel-api'
+import { panelApi, type PanelPlace } from '@/shared/panel-api'
 import { Button } from '@/shared/ui/button'
 
 import { useOpenSession, type OpenSession } from '../model/open-session'
-import { panelView } from '../model/panel'
+import { earStatus, panelView } from '../model/panel'
 
 const stageIcons = { work: Timer, break: Coffee, stopwatch: Clock3, pause: Pause }
 
+/** Where the panel is; null until main tells. */
+function usePlace() {
+  const [place, setPlace] = useState<PanelPlace | null>(null)
+  useEffect(() => panelApi.watchPlace(setPlace), [])
+  return place
+}
+
 /**
- * The session outside the window of Steady, under its icon in the menu bar: the same one with the same commands.
- * Escape closes it.
+ * The session outside the window of Steady: the panel under the icon of the menu bar, or at the notch, where it is
+ * closed to two ears beside it until the pointer comes. The same session with the same commands in both. Escape
+ * closes it.
  */
 export function SessionPanel() {
   const session = useOpenSession()
+  const place = usePlace()
   const { open, shown } = session
   const panel = useRef<HTMLElement>(null)
+  const [at, isOpen] = [place?.at ?? 'icon', place?.open ?? false]
+  const atNotch = at === 'notch'
   useLayoutEffect(() => {
     const element = panel.current!
     // The window is as high as the panel, whatever is in it.
-    const observer = new ResizeObserver(() => void panelApi.resize(element.offsetHeight))
+    const observer = new ResizeObserver(
+      () => void panelApi.resize({ at, open: isOpen, height: element.offsetHeight }),
+    )
     observer.observe(element)
+    return () => observer.disconnect()
+  }, [at, isOpen])
+  useEffect(() => {
     // It takes the keys as it opens: Tab goes to the first action.
     const focused = () => {
-      if (document.activeElement === document.body) element.focus()
+      if (document.activeElement === document.body) panel.current?.focus()
     }
-    window.addEventListener('focus', focused)
     // Wherever the focus is: a press beside the buttons leaves it nowhere.
-    const pressed = (event: KeyboardEvent) => {
+    const typed = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) void panelApi.close()
     }
-    window.addEventListener('keydown', pressed)
+    // The room for the shadow around the panel is not the panel.
+    const pressed = (event: PointerEvent) => {
+      if (!panel.current?.contains(event.target as Node)) void panelApi.close()
+    }
+    window.addEventListener('focus', focused)
+    window.addEventListener('keydown', typed)
+    window.addEventListener('pointerdown', pressed)
     return () => {
-      observer.disconnect()
-      window.removeEventListener('keydown', pressed)
       window.removeEventListener('focus', focused)
+      window.removeEventListener('keydown', typed)
+      window.removeEventListener('pointerdown', pressed)
     }
   }, [])
   const takeFocus = () => panel.current?.focus()
@@ -55,25 +76,63 @@ export function SessionPanel() {
       tabIndex={-1}
       role="region"
       aria-label="Сессия фокуса"
-      className="session-panel"
+      className={atNotch ? 'session-panel dark' : 'session-panel'}
+      data-at={at}
+      style={
+        place?.at === 'notch'
+          ? {
+              ['--notch-width' as string]: place.notch.width + 'px',
+              ['--notch-height' as string]: place.notch.height + 'px',
+            }
+          : undefined
+      }
+      onPointerEnter={() => atNotch && void panelApi.point(true)}
+      onPointerLeave={() => atNotch && void panelApi.point(false)}
+      onPointerDown={() => atNotch && void panelApi.press(false)}
+      onKeyDown={() => atNotch && void panelApi.press(true)}
     >
-      {shown ? (
-        // Another session has nothing of this one.
-        <Session key={shown.session.id} session={session} shown={shown} onStopped={takeFocus} />
-      ) : (
-        <Tools session={session} known={open !== null} offered={open === true} />
+      {atNotch && <Notch shown={shown} />}
+      {(!atNotch || isOpen) && (
+        <div className="session-panel-body">
+          {shown ? (
+            // Another session has nothing of this one, and neither has the panel opened anew.
+            <Session
+              key={shown.session.id + String(isOpen)}
+              session={session}
+              shown={shown}
+              onStopped={takeFocus}
+            />
+          ) : (
+            <Tools session={session} known={open !== null} offered={open === true} />
+          )}
+          <div className="session-panel-line" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start"
+            onClick={() => void panelApi.openSteady()}
+          >
+            <Activity /> Открыть Steady <ArrowUpRight className="ml-auto" />
+          </Button>
+        </div>
       )}
-      <div className="session-panel-line" />
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="w-full justify-start"
-        onClick={() => void panelApi.openSteady()}
-      >
-        <Activity /> Открыть Steady <ArrowUpRight className="ml-auto" />
-      </Button>
     </main>
+  )
+}
+
+/** The black around the notch: only it without a session, else with an ear on each side. */
+function Notch({ shown }: { shown: ShownSession | null }) {
+  if (!shown) return <div className="session-panel-notch" />
+  const { icon, text } = earStatus(shown.session)
+  const Icon = stageIcons[icon]
+  return (
+    <div className="session-panel-notch" data-ears data-paused={icon === 'pause' || undefined}>
+      <span>
+        <Icon aria-hidden /> {text}
+      </span>
+      <SessionTime shown={shown} />
+    </div>
   )
 }
 

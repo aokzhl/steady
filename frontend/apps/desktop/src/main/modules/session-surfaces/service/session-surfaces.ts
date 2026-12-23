@@ -86,7 +86,6 @@ export function createSessionSurfaces({
       // The checks find it by its page, which has to stay as it was.
       if (!background && !window.isDestroyed()) window.hide()
     },
-    isVisible: () => !window.isDestroyed() && window.isVisible(),
     hasKeys: () => !background && !window.isDestroyed() && window.isFocused(),
     tell: (place) => send(panelPlaceChannel, place),
     tellSession: (read) => send(panelSessionChannel, read),

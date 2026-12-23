@@ -21,6 +21,19 @@ export type PanelView = {
   unsaved: boolean
 }
 
+/** What the ear on the left of the notch says; the time is on the right. */
+export function earStatus(session: Pick<ActiveSession, 'running' | 'pomodoro'>): {
+  icon: PanelView['stage']['icon']
+  text: string
+} {
+  const { running, pomodoro } = session
+  if (!running && !pomodoro?.waiting) return { icon: 'pause', text: 'Пауза' }
+  if (!pomodoro) return { icon: 'stopwatch', text: 'Секундомер' }
+  return pomodoro.stage === 'work'
+    ? { icon: 'work', text: 'Работа' }
+    : { icon: 'break', text: 'Отдых' }
+}
+
 type Shown = Pick<ActiveSession, 'title' | 'parent' | 'running' | 'pomodoro' | 'unsaved'>
 
 export function panelView(session: Shown): PanelView {

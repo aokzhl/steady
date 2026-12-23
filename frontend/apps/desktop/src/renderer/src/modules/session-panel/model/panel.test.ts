@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { ActiveSession } from '@steady/task-sync/time-session'
 import { defaultPlan } from '@steady/task-sync/time-session'
 
-import { panelView } from './panel'
+import { earStatus, panelView } from './panel'
 
 type Pomodoro = NonNullable<ActiveSession['pomodoro']>
 const work: Pomodoro = {
@@ -66,4 +66,19 @@ test('a session that could not be saved is saved again or stopped', () => {
     stage: { icon: 'pause', text: 'Пауза · Интервал 2 из 4' },
     ...{ actions: ['stop'], unsaved: true, adjusts: false },
   })
+})
+
+test('the ear beside the notch says what goes on in a word', () => {
+  const ear = (running: boolean, pomodoro: Pomodoro | null) => earStatus({ running, pomodoro })
+  const rest: Pomodoro = { ...work, stage: 'longBreak' }
+  expect([ear(true, work), ear(true, rest), ear(true, null)]).toEqual([
+    { icon: 'work', text: 'Работа' },
+    { icon: 'break', text: 'Отдых' },
+    { icon: 'stopwatch', text: 'Секундомер' },
+  ])
+  expect([ear(false, work), ear(false, rest), ear(false, null)].map(({ text }) => text)).toEqual([
+    ...['Пауза', 'Пауза', 'Пауза'],
+  ])
+  // A break that waits to begin is not a pause.
+  expect(ear(false, { ...rest, waiting: true }).text).toBe('Отдых')
 })

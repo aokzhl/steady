@@ -27,7 +27,6 @@ export type PanelWindow = {
   /** Shows it with the keys, `takesKeys`, or leaves them with the app they are with. */
   show: (takesKeys: boolean) => void
   hide: () => void
-  isVisible: () => boolean
   hasKeys: () => boolean
   tell: (place: PanelPlace) => void
   tellSession: (read: SurfaceSession | null) => void
@@ -79,6 +78,8 @@ export function createSurfaces(ports: SurfacesPorts) {
   /** Escape closed the panel under the pointer, which opens it again only once it has left. */
   let dismissed = false
   let isPointed = false
+  /** The user works in the open panel by the keyboard, wherever the pointer is. */
+  let typing = false
   let ticking: NodeJS.Timeout | undefined
   let hovering: NodeJS.Timeout | undefined
   let looking: NodeJS.Timeout | undefined
@@ -122,6 +123,7 @@ export function createSurfaces(ports: SurfacesPorts) {
   function close() {
     if (open === null) return
     open = null
+    typing = false
     closedAt = ports.now()
     show()
   }
@@ -135,8 +137,7 @@ export function createSurfaces(ports: SurfacesPorts) {
     if (inside && open === null && !dismissed) {
       hovering = setTimeout(() => isPointed && openAtNotch(false), opensAfter)
     } else if (!inside && open === 'notch') {
-      // Whoever pressed it works in it, wherever the pointer is.
-      hovering = setTimeout(() => !isPointed && !panel.hasKeys() && close(), closesAfter)
+      hovering = setTimeout(() => !isPointed && !typing && close(), closesAfter)
     }
   }
   /** A window without the keys may not hear of the pointer, so the pointer itself is asked. */
@@ -240,8 +241,11 @@ export function createSurfaces(ports: SurfacesPorts) {
       if (open === 'icon' || (open === 'notch' && !isPointed)) close()
     },
     point,
-    /** The panel at the notch was pressed: it takes the keys. */
-    press: () => openAtNotch(true),
+    /** The panel at the notch was pressed, and takes the keys, or a key was pressed in it. */
+    press(byKeys: boolean) {
+      if (byKeys) typing = open === 'notch'
+      else openAtNotch(true)
+    },
     resize({ at, open: isOpen, height }: PanelSize) {
       // A size of what the page showed a moment ago is not of this.
       const shown = place()

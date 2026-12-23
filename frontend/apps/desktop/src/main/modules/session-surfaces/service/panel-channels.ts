@@ -55,7 +55,7 @@ export function handlePanelChannels(
   handle(panelReadPlaceChannel, surfaces.place)
   handle(panelSizeChannel, (next) => surfaces.resize(size.parse(next)))
   handle(panelPointChannel, (inside) => surfaces.point(z.boolean().parse(inside)))
-  handle(panelPressChannel, surfaces.press)
+  handle(panelPressChannel, (byKeys) => surfaces.press(z.boolean().parse(byKeys)))
   handle(panelCloseChannel, surfaces.dismiss)
   handle(panelOpenSteadyChannel, () => {
     surfaces.dismiss()

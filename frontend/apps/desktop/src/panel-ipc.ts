@@ -52,8 +52,11 @@ export type PanelApi = {
   resize(size: PanelSize): Promise<void>
   /** The pointer came to the panel at the notch, or left it. */
   point(inside: boolean): Promise<void>
-  /** The panel at the notch was pressed: it opens and takes the keys. */
-  press(): Promise<void>
+  /**
+   * The panel at the notch was pressed: it opens and takes the keys. With `byKeys` a key was, and it stays open
+   * without the pointer.
+   */
+  press(byKeys: boolean): Promise<void>
   close(): Promise<void>
   /** Shows the window of Steady and makes the app active, which nothing else of the panel does. */
   openSteady(): Promise<void>

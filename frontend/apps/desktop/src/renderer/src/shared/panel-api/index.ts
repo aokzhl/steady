@@ -13,8 +13,11 @@ export const panelApi: PanelApi = {
   change: (session, action) => window.steadyPanel.change(session, action),
   adjust: (session, minutes) => window.steadyPanel.adjust(session, minutes),
   save: () => window.steadyPanel.save(),
-  resize: (height) => window.steadyPanel.resize(height),
+  watchPlace: (listener) => window.steadyPanel.watchPlace(listener),
+  resize: (size) => window.steadyPanel.resize(size),
+  point: (inside) => window.steadyPanel.point(inside),
+  press: (byKeys) => window.steadyPanel.press(byKeys),
   close: () => window.steadyPanel.close(),
   openSteady: () => window.steadyPanel.openSteady(),
 }
-export type { SurfaceSession } from '../../../../panel-ipc'
+export type { PanelPlace, SurfaceSession } from '../../../../panel-ipc'
