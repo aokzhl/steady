@@ -156,6 +156,9 @@ export async function checkSeries({ openToday, send }) {
   await create(page, cactus, 'Раз в неделю')
   await expect(chip(page)).toHaveAccessibleName('Расписание: Эта неделя, Раз в неделю')
   expect(occurrencesOf(cactus)).toBe('')
+  // With a day of its own it is in Today no more, and in the list of all days it is.
+  await link(page, 'Все задачи').click()
+  await row(page, cactus).click()
   await send(changeOf(cactus, 'week', monday, { scheduled_on: sunday }))
   await expect(inDetails(page, 'Расписание: Эта неделя, Раз в неделю')).toHaveCount(0, arrives)
   await chip(page).click()

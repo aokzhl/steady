@@ -460,10 +460,13 @@ function startApplication() {
       keyof TaskSchedule,
       z.ZodType
     >),
-    z.strictObject({ schedule: revision, recurrence: revision } satisfies Record<
-      keyof BasedOn,
-      z.ZodType
-    >),
+    // Left out by a caller that does not follow another device.
+    z
+      .strictObject({ schedule: revision, recurrence: revision } satisfies Record<
+        keyof BasedOn,
+        z.ZodType
+      >)
+      .default({}),
   ])
   ipcMain.handle(
     setTaskScheduleChannel,
