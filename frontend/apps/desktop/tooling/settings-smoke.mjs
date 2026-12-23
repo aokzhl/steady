@@ -12,6 +12,8 @@ const settingsOf = (window) => window.getByRole('dialog', { name: 'Настро�
 const nameOf = (window) => settingsOf(window).getByLabel('Имя профиля')
 const theme = (window, name) => settingsOf(window).getByRole('radio', { name })
 const signIn = (window) => window.getByRole('button', { name: 'Войти' })
+/** The window follows the theme of the app: Playwright would keep it light. */
+const followApp = (window) => window.emulateMedia({ colorScheme: null })
 
 async function openSettings(window) {
   await signIn(window).click()
@@ -34,6 +36,7 @@ try {
   app = await openPackagedApp(scratch, env)
   let { window } = app
   window.setDefaultTimeout(15_000)
+  await followApp(window)
 
   // The name: empty at first, at most 48 characters, and only with «Сохранить».
   await openSettings(window)
@@ -84,6 +87,7 @@ try {
   app = await openPackagedApp(scratch, env)
   window = app.window
   window.setDefaultTimeout(15_000)
+  await followApp(window)
   await expect(window.locator('html')).toHaveAttribute('data-color-theme', 'dark')
   await openSettings(window)
   await expect(nameOf(window)).toHaveValue('Анна')
