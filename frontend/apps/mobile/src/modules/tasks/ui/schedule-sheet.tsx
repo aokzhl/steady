@@ -614,6 +614,7 @@ export function ScheduleChip({
       hitSlop={touchSlop}
       style={({ pressed }) => ({
         alignSelf: 'flex-start',
+        maxWidth: '100%',
         minHeight: controlHeight,
         flexDirection: 'row',
         alignItems: 'center',
@@ -627,6 +628,7 @@ export function ScheduleChip({
       <CalendarDays size={dimensions['icon-small']} color={colors['secondary-foreground']} />
       <Text
         style={{
+          flexShrink: 1,
           color: colors['secondary-foreground'],
           fontSize: typography.body.size,
           fontWeight: '500',
