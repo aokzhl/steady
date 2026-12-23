@@ -43,12 +43,15 @@ export type SurfacesPorts = {
   onDisplays: (changed: () => void) => void
   /** The whole of the screen `area` is on. */
   screenOf: (area: Area) => Area
-  /** What `probeScreens` tells. */
-  probe: () => Promise<string>
+  /** What `probeScreens` tells; `signal` ends it. */
+  probe: (signal: AbortSignal) => Promise<string>
   /** Where the pointer is; null when only the page tells it, as in the checks. */
   pointer: (() => { x: number; y: number }) | null
   now: () => number
 }
+
+/** Why nobody looks at the screen: the Mac sleeps, is locked, or another user has it. */
+export type Away = 'asleep' | 'locked' | 'switched'
 
 /** A press on the icon takes the keys from the open panel first, which closes it: it is not to open again. */
 const samePress = 300
@@ -56,6 +59,10 @@ const samePress = 300
 const opensAfter = 120
 const closesAfter = 300
 const looksEach = 200
+/** The same with nothing at the notch to see. */
+const looksIdle = 500
+/** How long the Mac is without a place of the session while its screens are asked about. */
+const answersWithin = 1500
 /** Several events come for one change of the screens. */
 const settlesAfter = 300
 /** The screens of AppKit may be late: a probe that found nothing where the notch was is asked again. */
@@ -84,7 +91,11 @@ export function createSurfaces(ports: SurfacesPorts) {
   let hovering: NodeJS.Timeout | undefined
   let looking: NodeJS.Timeout | undefined
   let settling: NodeJS.Timeout | undefined
-  let probes = 0
+  let probing: AbortController | null = null
+  let waiting: NodeJS.Timeout | undefined
+  /** Why nobody is at the Mac now. */
+  const away = new Set<Away>()
+  let stopped = false
 
   const seen = () =>
     plan.notch &&
@@ -128,8 +139,19 @@ export function createSurfaces(ports: SurfacesPorts) {
     show()
   }
 
-  /** The pointer came to what is seen at the notch, or left it. */
-  function point(inside: boolean) {
+  /** Whether the pointer is at what is seen at the notch; null when it cannot be asked. */
+  function pointsAt() {
+    if (!ports.pointer) return null
+    const area = seen()
+    return area !== null && isIn(ports.pointer(), area)
+  }
+  /**
+   * The pointer came to what is seen at the notch, or left it, as the page tells. A window that goes or grows tells
+   * so too, so the pointer itself decides.
+   */
+  function point(pageTells: boolean) {
+    if (open === 'icon') return
+    const inside = pointsAt() ?? pageTells
     if (inside === isPointed) return
     isPointed = inside
     clearTimeout(hovering)
@@ -142,13 +164,22 @@ export function createSurfaces(ports: SurfacesPorts) {
   }
   /** A window without the keys may not hear of the pointer, so the pointer itself is asked. */
   function look() {
-    clearInterval(looking)
-    const { pointer } = ports
-    if (!pointer || !plan.notch) return
-    looking = setInterval(() => {
-      const area = seen()
-      if (area && open !== 'icon') point(isIn(pointer(), area))
-    }, looksEach)
+    clearTimeout(looking)
+    if (!ports.pointer || !plan.notch || away.size > 0 || stopped) return
+    looking = setTimeout(
+      () => {
+        point(false)
+        look()
+      },
+      told?.session || open === 'notch' ? looksEach : looksIdle,
+    )
+  }
+
+  /** Closes the panel under the icon of a screen that is there no more. */
+  function leaveGoneScreen() {
+    if (open !== 'icon' || !pressed) return
+    const middle = { x: pressed.x + pressed.width / 2, y: pressed.y + pressed.height / 2 }
+    if (!ports.displays().some(({ bounds }) => isIn(middle, bounds))) close()
   }
 
   function apply(next: SurfacePlan) {
@@ -179,15 +210,23 @@ export function createSurfaces(ports: SurfacesPorts) {
   }
 
   async function probe(left: number) {
-    const own = ++probes
+    // A later change has a probe of its own.
+    probing?.abort()
+    const own = new AbortController()
+    probing = own
+    // The session is never without a place for long, whatever the system is busy with.
+    clearTimeout(waiting)
+    waiting = setTimeout(() => {
+      if (!icon && !plan.notch) apply({ notch: null, menuBar: true })
+    }, answersWithin)
     let screens: ReturnType<typeof readProbe> = []
     try {
-      screens = readProbe(await ports.probe())
+      screens = readProbe(await ports.probe(own.signal))
     } catch (error) {
-      console.error('Steady screens', error)
+      if (!own.signal.aborted) console.error('Steady screens', error)
     }
-    // A later change has a probe of its own.
-    if (own !== probes) return
+    if (own.signal.aborted) return
+    clearTimeout(waiting)
     const next = planSurfaces(ports.displays(), screens)
     const isLate =
       !next.notch &&
@@ -199,7 +238,9 @@ export function createSurfaces(ports: SurfacesPorts) {
     if (isLate && left > 1) settling = setTimeout(() => void probe(left - 1), settlesAfter * 2)
   }
   function changed() {
+    if (stopped) return
     clearTimeout(settling)
+    leaveGoneScreen()
     const { notch } = plan
     const display = notch && ports.displays().find(({ id }) => id === notch.display)
     // What is gone goes at once; the rest waits for the probe.
@@ -219,6 +260,7 @@ export function createSurfaces(ports: SurfacesPorts) {
     told && { session: told.session, passed: ports.now() - told.at }
 
   ports.session.follow((next) => {
+    if (stopped) return
     const hadEars = Boolean(told?.session)
     told = next && { session: next.session, at: ports.now() }
     showTime()
@@ -238,6 +280,7 @@ export function createSurfaces(ports: SurfacesPorts) {
     },
     /** The window lost the keys: the user is in another app. */
     lostKeys() {
+      typing = false
       if (open === 'icon' || (open === 'notch' && !isPointed)) close()
     },
     point,
@@ -255,9 +298,17 @@ export function createSurfaces(ports: SurfacesPorts) {
     },
     /** After a sleep the screens may be others. */
     refresh: changed,
+    /** Nobody looks at the notch of a Mac that sleeps or is locked. */
+    rest(why: Away, isAway: boolean) {
+      if (isAway) away.add(why)
+      else away.delete(why)
+      look()
+    },
+    /** Ends everything that goes on; nothing comes after it. */
     stop() {
-      for (const timer of [ticking, hovering, settling]) clearTimeout(timer)
-      clearInterval(looking)
+      stopped = true
+      probing?.abort()
+      for (const timer of [ticking, hovering, looking, settling, waiting]) clearTimeout(timer)
     },
   }
 }

@@ -24,12 +24,13 @@ JSON.stringify(found)`
 /** How long the answer may take; after that there is only the menu bar. */
 const longest = 5000
 
-export const probeScreens = () =>
+/** Once `signal` aborts, its process ends too: a stuck one does not hear a milder signal. */
+export const probeScreens = (signal: AbortSignal) =>
   new Promise<string>((resolve, reject) => {
     execFile(
       '/usr/bin/osascript',
       ['-l', 'JavaScript', '-e', script],
-      { timeout: longest },
+      { timeout: longest, killSignal: 'SIGKILL', signal },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     )
   })

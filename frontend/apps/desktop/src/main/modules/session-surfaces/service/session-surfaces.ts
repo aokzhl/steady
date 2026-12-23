@@ -100,7 +100,16 @@ export function createSessionSurfaces({
   })
   void load()
   if (!background) window.on('blur', surfaces.lostKeys)
-  if (!background) powerMonitor.on('resume', surfaces.refresh)
+  if (!background) {
+    powerMonitor.on('resume', surfaces.refresh)
+    // A Mac that wakes may still be locked, or be of another user.
+    powerMonitor.on('suspend', () => surfaces.rest('asleep', true))
+    powerMonitor.on('resume', () => surfaces.rest('asleep', false))
+    powerMonitor.on('lock-screen', () => surfaces.rest('locked', true))
+    powerMonitor.on('unlock-screen', () => surfaces.rest('locked', false))
+    powerMonitor.on('user-did-resign-active', () => surfaces.rest('switched', true))
+    powerMonitor.on('user-did-become-active', () => surfaces.rest('switched', false))
+  }
   window.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || isQuitting()) return
     console.error('Steady panel stopped', details)

@@ -34,6 +34,8 @@ afterEach(() => {
 /** A Mac with these screens; the surfaces have settled once it is returned. */
 async function mac(displays: KnownDisplay[], probe: SurfacesPorts['probe'] | null = null) {
   const world = {
+    /** How often the pointer was asked for. */
+    looks: 0,
     displays,
     pointer: { x: 700, y: 500 },
     bounds: null as Area | null,
@@ -80,7 +82,10 @@ async function mac(displays: KnownDisplay[], probe: SurfacesPorts['probe'] | nul
       probe ??
       (async () =>
         JSON.stringify(world.displays.map(({ id }) => (id === 1 ? notched : { ...plain, id })))),
-    pointer: () => world.pointer,
+    pointer() {
+      world.looks += 1
+      return world.pointer
+    },
     now: () => Date.now(),
   })
   await vi.advanceTimersByTimeAsync(0)
@@ -125,14 +130,18 @@ test('the pointer opens the panel at the notch and closes it, and the keys stay 
 
 test('a passing pointer does not open it, and Escape under the pointer keeps it closed', async () => {
   const { world, surfaces, point } = await mac([builtIn])
+  world.pointer = { x: 700, y: 10 }
   surfaces.point(true)
   await vi.advanceTimersByTimeAsync(50)
+  world.pointer = { x: 700, y: 600 }
   surfaces.point(false)
   await vi.advanceTimersByTimeAsync(100)
   expect(world.place).toMatchObject({ open: false })
   await point(700, 10)
   expect(world.place).toMatchObject({ open: true })
   surfaces.dismiss()
+  // The window that goes tells that the pointer has left it, and the pointer has not.
+  surfaces.point(false)
   await point(701, 10)
   expect(world.place).toMatchObject({ open: false })
   await point(700, 600)
@@ -222,4 +231,75 @@ test('a late answer of the system is asked for again', async () => {
   await vi.advanceTimersByTimeAsync(3000)
   expect(asked).toBe(3)
   expect(world).toMatchObject({ icons: 0, bounds: notch, visible: true })
+})
+
+test('a pressed panel does not stay over the app the user went to', async () => {
+  const { world, surfaces, point } = await mac([builtIn])
+  await point(700, 10)
+  surfaces.press(false)
+  surfaces.press(true)
+  world.keys = false
+  // ⌘Tab with the pointer still over it.
+  surfaces.lostKeys()
+  expect(world.place).toMatchObject({ open: true })
+  await point(700, 600)
+  expect(world.place).toMatchObject({ open: false })
+})
+
+test('while the system does not answer there is the icon, and the answer takes its place', async () => {
+  let answer = (_output: string) => {}
+  const slow = await mac([builtIn], () => new Promise((resolve) => (answer = resolve)))
+  expect(slow.world.icons).toBe(0)
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(slow.world).toMatchObject({ icons: 1, visible: false })
+  answer(JSON.stringify([notched]))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(slow.world).toMatchObject({ icons: 0, visible: true, bounds: notch })
+})
+
+test('the panel under the icon goes with its screen', async () => {
+  const third = { ...outer, id: 4, bounds: { x: 3432, y: 0, width: 1920, height: 1080 } }
+  const { world, pressIcon, screens } = await mac([outer, third])
+  pressIcon()
+  await screens([outer])
+  // The icon was pressed on the one that stayed.
+  expect(world.place).toEqual({ at: 'icon', open: true })
+  await screens([third])
+  expect(world).toMatchObject({ visible: false, icons: 1, place: { at: 'icon', open: false } })
+})
+
+test('nobody asks for the pointer of a Mac that sleeps or is locked, and seldom without a session', async () => {
+  const { world, surfaces, tell } = await mac([builtIn])
+  const looksIn = async (ms: number) => {
+    const before = world.looks
+    await vi.advanceTimersByTimeAsync(ms)
+    return world.looks - before
+  }
+  expect(await looksIn(10_000)).toBeLessThanOrEqual(20)
+  tell(session)
+  expect(await looksIn(10_000)).toBeGreaterThan(40)
+  surfaces.rest('asleep', true)
+  surfaces.rest('locked', true)
+  expect(await looksIn(10_000)).toBe(0)
+  // Awake, but locked still.
+  surfaces.rest('asleep', false)
+  expect(await looksIn(10_000)).toBe(0)
+  surfaces.rest('locked', false)
+  expect(await looksIn(10_000)).toBeGreaterThan(40)
+})
+
+test('nothing comes after the end, not even a late answer', async () => {
+  let answer = (_output: string) => {}
+  let asked: AbortSignal | null = null
+  const { world, surfaces, screens } = await mac([builtIn], (signal) => {
+    asked = signal
+    return new Promise((resolve) => (answer = resolve))
+  })
+  surfaces.stop()
+  expect(asked!.aborted).toBe(true)
+  answer(JSON.stringify([notched]))
+  await screens([builtIn, outer])
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(world).toMatchObject({ icons: 0, visible: false, looks: 0 })
+  expect(vi.getTimerCount()).toBe(0)
 })
