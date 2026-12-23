@@ -23,6 +23,8 @@ import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
   BasedOn,
+  CalendarGroup,
+  CalendarView,
   DeletedLabel,
   ListFilter,
   DraftChild,
@@ -30,6 +32,7 @@ import type {
   TaskSearch,
   MovedOccurrence,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '@steady/task-sync'
 import { z } from 'zod'
@@ -45,6 +48,7 @@ import {
   flushRevocationsChannel,
   newPasswordProblem,
   watchTaskListChannel,
+  watchPeriodChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   searchTasksChannel,
@@ -64,6 +68,7 @@ import {
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskScheduleChannel,
+  moveTaskChannel,
   undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -271,6 +276,23 @@ function startApplication() {
       })
     },
   )
+  const periodRequest = z.tuple([
+    z.strictObject({ from: z.iso.date(), through: z.iso.date() }),
+    z.iso.date(),
+    z.uuid(),
+  ])
+  ipcMain.handle(
+    watchPeriodChannel,
+    (event, scope: unknown, period: unknown, today: unknown, id: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      const [days, day, watch] = periodRequest.parse([period, today, id])
+      const sender = event.sender
+      spaces.watchPeriod(owner, days, day, watch, (tasks) => {
+        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, tasks)
+      })
+    },
+  )
   const countsRequest = z.tuple([z.iso.date(), z.uuid()])
   ipcMain.handle(watchTaskCountsChannel, (event, scope: unknown, today: unknown, id: unknown) => {
     assertTrustedSender(event)
@@ -358,12 +380,21 @@ function startApplication() {
   })
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
-    module: z.literal('tasks').exactOptional(),
+    module: z.enum(['tasks', 'calendar'] satisfies ViewModule[]).exactOptional(),
     list: listContext.exactOptional(),
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
     expanded: z.array(z.uuid()).readonly().exactOptional(),
+    // The package tells whether the month is one.
+    calendar: z
+      .strictObject({
+        month: z.string().max(7).nullable(),
+        day: z.iso.date().nullable(),
+        completed: z.boolean(),
+        folded: z.array(z.enum(['undated', 'week'] satisfies CalendarGroup[])).readonly(),
+      } satisfies Record<keyof CalendarView, z.ZodType>)
+      .exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)
@@ -459,7 +490,13 @@ function startApplication() {
     occurrence: z.uuid(),
     from: day,
     to: day,
+    plannedTime: plannedTime.exactOptional(),
   } satisfies Record<keyof MovedOccurrence, z.ZodType>)
+  ipcMain.handle(moveTaskChannel, (event, scope: unknown, move: unknown) => {
+    assertTrustedSender(event)
+    const change = movedOccurrence.omit({ plannedTime: true }).parse(move)
+    return spaces.moveTask(account.taskOwner(scope), change)
+  })
   ipcMain.handle(undoTaskMoveChannel, (event, scope: unknown, moved: unknown) => {
     assertTrustedSender(event)
     return spaces.undoMove(account.taskOwner(scope), movedOccurrence.parse(moved))

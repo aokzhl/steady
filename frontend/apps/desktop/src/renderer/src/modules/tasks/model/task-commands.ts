@@ -95,8 +95,7 @@ export function useTaskCommands({
       await takeAway(task.id, () => deleteTask(scope, task.taskId))
       notice.show({
         label: (task.parent ? 'Подзадача перемещена' : 'Задача перемещена') + ' в «Удалённые»',
-        failure: 'Не удалось восстановить задачу.',
-        undo: () => bringBack(task),
+        undo: { run: () => bringBack(task), failure: 'Не удалось восстановить задачу.' },
       })
     }),
     /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
@@ -108,31 +107,38 @@ export function useTaskCommands({
       selection.hold(task.id)
       await bringBack(task)
     }),
-    /** Tells that an occurrence of a series was moved, with «Отменить», which returns the day it had. */
+    /** Tells that an occurrence was moved, with «Отменить», which returns the day it had. */
     tellMoved(moved: MovedOccurrence) {
       notice.show({
         label: movedLabel(moved),
-        failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
-        async undo() {
-          const next = await undoTaskMove(scope, moved)
-          if (next) onUndone(moved.occurrence, next)
+        undo: {
+          async run() {
+            const next = await undoTaskMove(scope, moved)
+            if (next) onUndone(moved.occurrence, next)
+          },
+          failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
         },
+        moved: moved.occurrence,
       })
     },
     /** Tells that a week was skipped from a list that shows it no more, with «Отменить». */
     tellSkipped(occurrence: string) {
       notice.show({
         label: 'Неделя пропущена',
-        failure: 'Не удалось вернуть неделю.',
-        undo: () => setTaskSkipped(scope, occurrence, false),
+        undo: {
+          run: () => setTaskSkipped(scope, occurrence, false),
+          failure: 'Не удалось вернуть неделю.',
+        },
       })
     },
     /** Tells that a task was created, with «Отменить», which leaves nothing of it. */
     tellCreated(task: TaskOccurrence) {
       notice.show({
         label: 'Задача создана',
-        failure: 'Не удалось отменить добавление.',
-        undo: () => takeAwayForGood(task, () => undoTaskCreation(scope, task.taskId)),
+        undo: {
+          run: () => takeAwayForGood(task, () => undoTaskCreation(scope, task.taskId)),
+          failure: 'Не удалось отменить добавление.',
+        },
         near: 'line',
         takes: task.taskId,
       })

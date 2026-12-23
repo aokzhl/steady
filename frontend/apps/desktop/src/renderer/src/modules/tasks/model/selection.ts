@@ -68,7 +68,7 @@ export function useSelection(
      */
     choose(next: TaskListItem | null, keep = false) {
       setRemoved(null)
-      if (next !== null && next.id === occurrence) return
+      if (next !== null && next.id === occurrence && (listed || standIn)) return
       setHeld(next !== null && keep ? new Set([next.id]) : none)
       const stands = next !== null && !inList(next.id)
       setAwaited(stands ? next.id : null)

@@ -1,7 +1,6 @@
 appId: app.steady.mobile
 # A task repeats: «Расписание» gives it a repeat, each day has a mark of its own that a restart keeps,
-# a repeating task takes no subtasks, and the full form creates one too. The screenshots are for the
-# references of #215.
+# and the full form creates one too. The screenshots are for the references of #215.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
@@ -43,7 +42,6 @@ appId: app.steady.mobile
 - tapOn:
     id: save-schedule
 - assertVisible: Сегодня, По дням недели
-- assertVisible: Подзадачи у повторяющейся задачи появятся позже.
 - waitForAnimationToEnd
 - takeScreenshot: today-recurring
 - tapOn: Назад
@@ -96,7 +94,6 @@ appId: app.steady.mobile
     id: save-schedule
 - waitForAnimationToEnd
 - assertVisible: Сегодня, По будням
-- assertVisible: Подзадачи у повторяющейся задачи появятся позже.
 - tapOn:
     id: create-from-draft
 - assertVisible: Детали задачи

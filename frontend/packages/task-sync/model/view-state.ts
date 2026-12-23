@@ -1,18 +1,34 @@
+import { isCalendarDay } from './calendar-day.ts'
+import { isMonth } from './calendar.ts'
 import { labelMatches, mainPeriods, morePeriods, noFilter, type ListFilter } from './list-filter.ts'
 import { readIds } from './stored-ids.ts'
 import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
 
-/** A module of Steady with a place to return to; the calendar, focus and report come later. */
-export type ViewModule = 'tasks'
+/** A module of Steady with a place to return to; focus and report come later. */
+export type ViewModule = 'tasks' | 'calendar'
+
+/** A group of tasks without a day beside the month: `PeriodTasks` has their tasks. */
+export type CalendarGroup = 'undated' | 'week'
+
+/** Where the user is in the calendar. */
+export type CalendarView = {
+  /** The month on screen, `YYYY-MM`; null is the one of today, whatever day the place is opened on. */
+  month: string | null
+  /** The day chosen in it; null for none on the Mac, which shows the month, and today on the phone. */
+  day: string | null
+  /** «Показывать выполненные». */
+  completed: boolean
+  folded: readonly CalendarGroup[]
+}
 
 const periods = [...mainPeriods, ...morePeriods]
-const viewModules: readonly ViewModule[] = ['tasks']
+const viewModules: readonly ViewModule[] = ['tasks', 'calendar']
+const calendarGroups: readonly CalendarGroup[] = ['undated', 'week']
 
 /**
  * The place the user left a space at, which the next start returns to. A client restores the
- * parts its screen has: the phone only the list. A new part, such as the month of the calendar,
- * is a new column of `view_state` with its first value in `firstView`; `docs/task-sync.md` lists
+ * parts its screen has: the phone only the list. A new part is a new column of `view_state` with its first value in `firstView`; `docs/task-sync.md` lists
  * every step. Pure: no database, no platform. `@steady/task-sync/view-state` exports it for every
  * client.
  */
@@ -30,6 +46,7 @@ export type ViewState = {
   sidebarHidden: boolean
   /** The tasks whose subtasks show under them, by the ids of the tasks; see `childrenShown`. */
   expanded: readonly string[]
+  calendar: CalendarView
 }
 
 /** The place of the first run: Today with nothing selected. */
@@ -40,6 +57,7 @@ export const firstView: ViewState & { list: TaskList } = {
   occurrence: null,
   sidebarHidden: false,
   expanded: [],
+  calendar: { month: null, day: null, completed: false, folded: [] },
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -54,6 +72,10 @@ export type StoredView = {
   occurrence: string | null
   sidebar_hidden: number | null
   expanded: string | null
+  calendar_month: string | null
+  calendar_day: string | null
+  calendar_completed: number | null
+  calendar_folded: string | null
 }
 
 /**
@@ -74,6 +96,18 @@ export function readView(row: StoredView | null): ViewState {
     occurrence: row.occurrence,
     sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
     expanded: readIds(row.expanded),
+    calendar: readCalendar(row),
+  }
+}
+
+function readCalendar(row: StoredView): CalendarView {
+  const { calendar_month: month, calendar_day: day } = row
+  const folded = readIds(row.calendar_folded)
+  return {
+    month: month !== null && isMonth(month) ? month : null,
+    day: day !== null && isCalendarDay(day) ? day : null,
+    completed: row.calendar_completed === 1,
+    folded: calendarGroups.filter((group) => folded.includes(group)),
   }
 }
 
@@ -85,10 +119,14 @@ function readList({ list, project, label }: StoredView): ListContext {
 
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
-  const { module, list, filter, occurrence, sidebarHidden, expanded } = change
+  const { module, list, filter, occurrence, sidebarHidden, expanded, calendar } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
   if (list !== undefined && !isListContext(list)) throw new Error('Неизвестный список задач.')
+  if (calendar && calendar.month !== null && !isMonth(calendar.month))
+    throw new Error('Месяц должен быть в формате ГГГГ-ММ.')
+  if (calendar && calendar.day !== null && !isCalendarDay(calendar.day))
+    throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
   return {
     ...(module !== undefined ? { module } : {}),
     // The shared list stays behind the project or the label, for a version that does not know them.
@@ -107,5 +145,13 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
     ...(occurrence !== undefined ? { occurrence } : {}),
     ...(sidebarHidden !== undefined ? { sidebar_hidden: sidebarHidden ? 1 : 0 } : {}),
     ...(expanded !== undefined ? { expanded: JSON.stringify(expanded) } : {}),
+    ...(calendar !== undefined
+      ? {
+          calendar_month: calendar.month,
+          calendar_day: calendar.day,
+          calendar_completed: calendar.completed ? 1 : 0,
+          calendar_folded: JSON.stringify(calendar.folded),
+        }
+      : {}),
   }
 }

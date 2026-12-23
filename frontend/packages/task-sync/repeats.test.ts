@@ -2,9 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import type { ListContext, ProjectListItem, TaskSpace } from '@steady/task-sync'
-import { restoreProblem } from '@steady/task-sync/subtask'
 import { newDraft } from '@steady/task-sync/task-draft'
-import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { localDay } from '@steady/task-sync/task-list'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import {
@@ -13,7 +11,6 @@ import {
   daysOf,
   detailsOf,
   itemsOf,
-  outline,
   periodOf,
   ticking,
   when,
@@ -427,18 +424,6 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       expect(await daysIn(tasks, 'completed')).toEqual(['2026-12-26 ✓'])
     })
 
-    test('takes no deleted subtask back, and keeps it in «Удалённые»', async () => {
-      const tasks = start()
-      const { id, taskId } = await tasks.createTask({ title: 'Прогулка', day: today })
-      const child = await tasks.addChild(taskId, { title: 'Взять воду' })
-      await tasks.deleteTask(child.taskId)
-      await tasks.setSchedule(id, repeated(today))
-      await expect(tasks.restoreTask(child.taskId)).rejects.toThrow('теперь повторяется')
-      const [deleted] = await itemsOf(tasks, today, 'deleted')
-      expect(deleted).toMatchObject({ title: 'Взять воду' })
-      expect(restoreProblem(deleted!)).toContain(seriesChildrenProblem)
-    })
-
     test('an archived or a deleted one takes no repeat', async () => {
       const tasks = start()
       const project = await tasks.createProject({ name: 'Студия' })
@@ -461,35 +446,6 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       expect(await daysIn(tasks, 'all')).toEqual(['2026-12-25'])
       expect((await occurrenceIn(tasks, 'all')).series).toBeNull()
     })
-  })
-
-  test('subtasks and a repeat exclude each other for now, and nothing typed is lost', async () => {
-    const tasks = start()
-    const series = await addSeries(tasks, 'Прогулка', { day: today, repeat: daily })
-    await expect(tasks.addChild(series.taskId, { title: 'Вода' })).rejects.toThrow(
-      seriesChildrenProblem,
-    )
-    const { id, taskId } = await tasks.createTask({ title: 'Макет', day: today })
-    await tasks.addChild(taskId, { title: 'Черновик' })
-    await expect(
-      tasks.setSchedule(id, { day: '2026-12-24', plannedTime: 540, repeat: daily }),
-    ).rejects.toThrow(repeatedParentProblem)
-    expect(await detailsOf(tasks, id)).toMatchObject({ scheduledOn: today, plannedTime: null })
-    // A draft with both stays as it is, with what is still typed too.
-    const draft = {
-      ...newDraft('today', today),
-      title: 'Поход',
-      repeat: daily,
-      newChild: 'Палатка',
-    }
-    await tasks.saveDraft(draft)
-    await expect(tasks.createTaskFromDraft()).rejects.toThrow(repeatedParentProblem)
-    expect(await tasks.readDraft()).toEqual(draft)
-    expect(outline(await itemsOf(tasks, today, 'all'))).toEqual([
-      'Прогулка',
-      'Макет',
-      'Макет › Черновик',
-    ])
   })
 })
 

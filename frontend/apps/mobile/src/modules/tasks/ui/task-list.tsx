@@ -3,7 +3,6 @@ import {
   emptyListText,
   firstLoadTitle,
   hasQuickAdd,
-  isArchived,
   listHeading,
   listKey,
   listLabel,
@@ -15,22 +14,19 @@ import {
   type TaskListSection,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { childrenShown } from '@steady/task-sync/subtask'
-import { refusalOf } from '@steady/task-sync/task-refusal'
-import { Fragment, useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
-import { useMovingRows } from '@/shared/lib/moving-rows'
-import { Alert } from '@/shared/ui/alert'
 import { LostName } from '@/shared/ui/name-field'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
+import { whileStale } from '@/shared/lib/shown-again'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
 import { ListFilters } from './list-filters'
-import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
-import { ChildRow, EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
+import { OpenedDetails, TaskItem, TaskProblems, useOpenTasks } from './task-items'
+import { EmptyList, ReadError, TaskGroup, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, useWorkingFilter, type Space } from './tasks-provider'
 
 /** The name of the list region for assistive technologies. */
@@ -131,7 +127,7 @@ export function TaskListView() {
  * opens. Guest tasks have no delivery note.
  */
 function OpenList({ space }: { space: Space }) {
-  const { list, filter, narrow, expanded, expand, today } = useTasks()
+  const { list, filter, narrow, expanded, today } = useTasks()
   const working = useWorkingFilter()
   const { added, clearAdded, found, clearFound, project } = space
   const scroll = useScreenScroll()
@@ -139,55 +135,24 @@ function OpenList({ space }: { space: Space }) {
     items,
     day,
     filter: readFilter,
+    stale,
     failed,
-    complete,
-    skip,
-    restore,
   } = useTaskList(space.owner, { list, filter }, today, space.opening)
-  const moving = useMovingRows()
-  const restoreRow = (taskId: string) =>
-    void moving.run(() =>
-      restore.mutateAsync(taskId).then(
-        () => true,
-        () => false,
-      ),
-    )
-  /** The task or the subtask the user marked last, until the list came without it. */
-  const marked = useRef<string | null>(null)
-  function mark(id: string, completed: boolean) {
-    if (!moving.still()) return
-    marked.current = id
-    complete.mutate({ id, completed })
-  }
-  /** Takes the skip of a week back from its row. */
-  function unskip(id: string) {
-    if (!moving.still()) return
-    skip.mutate(
-      { id, skipped: false },
-      { onSuccess: () => AccessibilityInfo.announceForAccessibility('Пропуск снят') },
-    )
-  }
-  const listed = items?.flatMap((item) => [item, ...item.children])
-  useEffect(() => {
-    if (marked.current === null || !listed || listed.some(({ id }) => id === marked.current)) return
-    marked.current = null
-    moving.moved()
-  })
+  const tasks = useOpenTasks(space, items)
+  const { open } = tasks
+  const openId = tasks.details?.id ?? null
   const unreadable = failed || space.unreadable
-  /**
-   * Whose details are open; `held` for a task opened from its subtask, which the list may not show.
-   * They stay the same ones, `opened` for the first id, when they go on with another day of a series.
-   */
-  const [details, setDetails] = useState<{ opened: string; id: string; held: boolean } | null>(null)
-  const openId = details?.id ?? null
-  const open = (id: string, held = false) => setDetails({ opened: id, id, held })
   const [folded, setFolded] = useState<readonly string[]>([])
-  const opened = listed?.find((item) => item.id === openId) ?? null
   const sections = items ? listSections(list, items) : []
   const addedTo = sections.find((section) =>
     section.items.some((item) => item.id === added?.id),
   )?.key
-  useEffect(() => scroll.toStart(), [scroll])
+  /** The screen shown again, after another module, stays where it was. */
+  const started = useRef(false)
+  useEffect(() => {
+    if (!started.current) scroll.toStart()
+    started.current = true
+  }, [scroll])
   // A result of the search may be in a folded group, whose row must be there after its details.
   const openedIn = sections.find((section) =>
     section.items.some(({ id, children }) => [id, ...children.map((c) => c.id)].includes(openId!)),
@@ -199,10 +164,11 @@ function OpenList({ space }: { space: Space }) {
     setFolded(folded.filter((key) => key !== addedTo))
   if (addedTo !== undefined && added?.details && openId !== added.id) open(added.id)
   // A result of the search opens at once, also while its list is still read.
-  if (found !== null && openId !== found) open(found, true)
+  const foundHere = found?.module === 'tasks' ? found.id : null
+  if (foundHere !== null && openId !== foundHere) open(foundHere, true)
   useEffect(() => {
-    if (found !== null) clearFound()
-  }, [found, clearFound])
+    if (foundHere !== null) clearFound()
+  }, [foundHere, clearFound])
   useEffect(() => {
     if (addedTo === undefined || added === null) return
     // A task added with its title only has no time and is the latest, so it ends its list.
@@ -210,62 +176,26 @@ function OpenList({ space }: { space: Space }) {
     clearAdded()
   }, [scroll, addedTo, added, clearAdded])
   const rows = (section: TaskListSection) =>
-    section.items.map((item) => {
-      const shown = childrenShown(item, expanded)
-      return (
-        <Fragment key={item.id}>
-          <TaskRow
-            title={item.title}
-            parent={item.parent}
-            progress={item.progress}
-            subtasks={shown && { ...shown, onToggle: () => expand(item.taskId, !shown.open) }}
-            contextOnly={item.contextOnly}
-            priority={item.priority ?? null}
-            completed={item.completed}
-            skipped={item.skipped}
-            day={item.scheduledOn}
-            today={day}
-            minutes={item.plannedTime}
-            series={item.series}
-            completedAt={rowCompletedAt(list, working, item)}
-            deleted={
-              item.deletedAt === null
-                ? null
-                : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
-            }
-            delivery={item.delivery}
-            project={rowProject(list, item)}
-            labels={item.labels}
-            // A deleted task of an archived project can still be brought back.
-            readOnly={isArchived(item)}
-            onCompletedChange={(completed) => mark(item.id, completed)}
-            onUnskip={() => unskip(item.id)}
-            onOpen={() => open(item.id)}
-          />
-          {shown?.open &&
-            item.children.map((child) => (
-              <ChildRow
-                key={child.id}
-                child={child}
-                readOnly={isArchived(item)}
-                onCompletedChange={(completed) => mark(child.id, completed)}
-                onOpen={() => open(child.id)}
-              />
-            ))}
-        </Fragment>
-      )
-    })
+    section.items.map((item) => (
+      <TaskItem
+        key={item.id}
+        item={item}
+        today={day}
+        expanded={expanded}
+        project={rowProject(list, item)}
+        completedAt={rowCompletedAt(list, working, item)}
+        actions={tasks.actions}
+      />
+    ))
   const empty =
     !unreadable && items?.length === 0 && space.storage
       ? emptyList(list, readFilter, space, today, space.storage)
       : null
   return (
-    <>
+    <View style={[{ gap: spacing['space-4'] }, !unreadable && whileStale(stale)]}>
       <ArchiveBanner project={project} projects={space.projects} />
       {!unreadable && <ListFilters space={space} items={items} />}
-      {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
-      {skip.isError && openId === null && <Alert>{refusalOf(skip.error) ?? skipFailed}</Alert>}
-      {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
+      <TaskProblems tasks={tasks} />
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {empty && (
         <EmptyList
@@ -300,26 +230,7 @@ function OpenList({ space }: { space: Space }) {
           )}
         </View>
       )}
-      {details !== null && (
-        <TaskDetails
-          key={details.opened}
-          id={details.id}
-          listed={opened}
-          space={space}
-          today={today}
-          complete={complete}
-          skip={skip}
-          restore={restore}
-          // Another task may be open by the time this one is written.
-          onClose={() => setDetails((shown) => (shown === details ? null : shown))}
-          held={details.held}
-          onGoOn={(from, id) =>
-            // They may show another task by now.
-            setDetails((shown) => (shown?.id === from ? { ...shown, id } : shown))
-          }
-          onOpenParent={({ id }) => open(id, true)}
-        />
-      )}
-    </>
+      <OpenedDetails tasks={tasks} space={space} items={items} />
+    </View>
   )
 }

@@ -21,6 +21,8 @@ export type SearchPlace = {
   list: ListContext
   filter: ListFilter
   today: string
+  /** Whether it looks through every task from the start, as where no list is open. */
+  everywhere: boolean
   /** Whether the space has no task but deleted ones; null until it is known. */
   storageEmpty: boolean | null
   /** Opens the details of a result, in another list if the open one does not show it. */
@@ -109,7 +111,7 @@ function SearchField({
   place: SearchPlace
   onChoose: (result: SearchResult) => void
 }) {
-  const { scope, list, filter, today, storageEmpty } = place
+  const { scope, list, filter, today, storageEmpty, everywhere: noList } = place
   const id = useId()
   /**
    * The typed text, whether it looks everywhere and the option Enter takes: the id of a result or
@@ -120,7 +122,7 @@ function SearchField({
     query: string
     everywhere: boolean
     active: string | null
-  }>({ query: '', everywhere: false, active: null })
+  }>({ query: '', everywhere: noList, active: null })
   const setActive = (active: string | null) => setField({ query, everywhere, active })
   const field = useRef<HTMLInputElement>(null)
   const options = useRef<HTMLDivElement>(null)

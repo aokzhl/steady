@@ -1,7 +1,17 @@
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
+import { isInCalendar } from '@steady/task-sync/calendar'
 import { withExpanded } from '@steady/task-sync/subtask'
 import {
   asListItem,
@@ -12,9 +22,12 @@ import {
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
+import { moveOf } from '@steady/task-sync/task-schedule'
+import { useForm, type UseFormReturn } from 'react-hook-form'
 import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
 import type {
+  CalendarView,
   LabelListItem,
   ListContext,
   ListFilter,
@@ -22,6 +35,7 @@ import type {
   SearchResult,
   TaskListItem,
   TaskOccurrence,
+  ViewModule,
   ViewState,
 } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
@@ -36,16 +50,22 @@ import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
 
-/** Where the user is in the tasks: the list, the selected task and the sidebar. */
+/** Where the user is: the module, the list, the selected task, the sidebar and the calendar. */
 type Navigation = {
   /** The current local day, which the lists are watched for. */
   today: string
+  /** What the window shows: the lists or the calendar. */
+  module: ViewModule
+  showModule: (module: ViewModule) => void
+  /** Where the user is in the calendar. */
+  calendar: CalendarView
+  moveCalendar: (change: Partial<CalendarView>) => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
-  /** Opens `list`. */
+  /** Opens `list` in the module of the tasks. */
   showList: (list: ListContext) => void
-  /** Counts the choices of a list; each one leaves the details for the list. */
+  /** Counts the choices of a list and of a module; each one leaves the details for it. */
   visit: number
   sidebarHidden: boolean
   toggleSidebar: () => void
@@ -86,6 +106,15 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** The fields of the selected task for its details; null without one. */
   fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
+  /**
+   * Opens the form «Новая задача», for `day` if one is given: a draft goes to it. Without it a new form has
+   * the day of the open list or of the calendar.
+   */
+  openForm: (day?: string) => void
+  /** Whether the form was opened or used where the user is now: a narrow window shows it only then. */
+  formHere: boolean
+  /** The title typed in the quick add line, which outlives the lists without one and the calendar. */
+  quickAdd: UseFormReturn<{ title: string }>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
   /**
@@ -105,7 +134,13 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * stay open.
    */
   skipFromRow: (item: TaskListItem) => Promise<void>
+  /** Whether what is open shows the week no more once it is skipped. */
   leavesSkipped: (item: TaskListItem) => boolean
+  /**
+   * Moves an occurrence as it shows now to `day`, null for none, and tells it with «Отменить»; the rest of
+   * its schedule and its mark stay. A move that is not saved is in `notSaved.schedule`.
+   */
+  moveTask: (item: TaskListItem, day: string | null) => Promise<void>
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
   afterTitle: (action: () => void) => void
   /**
@@ -133,12 +168,13 @@ export function useRestoredTasks() {
 export function useSearchPlace() {
   const tasks = useRestoredTasks()
   if (!tasks?.space) return null
-  const { list, filter, today, space } = tasks
+  const { list, filter, today, module, space } = tasks
   return {
     scope: space.scope,
     list,
     filter,
     today,
+    everywhere: module !== 'tasks',
     storageEmpty: space.empty,
     open: space.openFound,
     focusList: space.focusList,
@@ -184,6 +220,13 @@ function useNavigation(
   const [visit, setVisit] = useState(0)
   return {
     today,
+    module: view.module,
+    showModule(module) {
+      setVisit((visits) => visits + 1)
+      move({ module })
+    },
+    calendar: view.calendar,
+    moveCalendar: (change) => move({ calendar: { ...view.calendar, ...change } }),
     list: view.list,
     filter: view.filter,
     showList(list, occurrence) {
@@ -191,7 +234,12 @@ function useNavigation(
       // The same list keeps its items.
       const next = listKey(list) === listKey(view.list) ? view.list : list
       const filter = openedFilter(next, view.filter)
-      move({ list: next, filter, ...(occurrence === undefined ? {} : { occurrence }) })
+      move({
+        module: 'tasks',
+        list: next,
+        filter,
+        ...(occurrence === undefined ? {} : { occurrence }),
+      })
     },
     visit,
     sidebarHidden: view.sidebarHidden,
@@ -211,9 +259,10 @@ function NoSpace({ children }: { children: ReactNode }) {
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
   const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
-  const { list, today } = navigation
+  const { list, today, calendar, visit } = navigation
+  const inCalendar = navigation.module === 'calendar'
   const kept = navigation.filter
-  const space = useTaskSpace(scope, view && list, kept, today)
+  const space = useTaskSpace(scope, view && !inCalendar ? list : null, kept, today)
   const projects = useProjects(scope, space.opening)
   const labels = useLabels(scope, space.opening)
   const project = projects.find(listProject(list))
@@ -231,7 +280,14 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const subject = { project, labels: labels.all ?? [] }
   const filter = labels.all ? workingFilter(kept, list, labels.all, project) : kept
   // The form opened over a project that takes no tasks cannot give it one.
-  const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
+  const newTask = useNewTask(
+    scope,
+    inCalendar || (project && !takesTasks(project)) ? 'inbox' : list,
+    today,
+    inCalendar ? calendar.day : null,
+  )
+  const [formVisit, setFormVisit] = useState(visit)
+  const quickAdd = useForm({ defaultValues: { title: '' } })
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
   const subtasks = useSubtasks(scope)
@@ -254,7 +310,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   })
   /** Whether the open list shows the week no more once it is skipped, as the ones of all days. */
   const leavesSkipped = (item: TaskListItem) =>
-    !inList(list, today, { ...item, skipped: true }, filter)
+    inCalendar
+      ? !isInCalendar({ ...item, skipped: true }, calendar.completed)
+      : !inList(list, today, { ...item, skipped: true }, filter)
   /** The details go on with `next`: the lists do not show the occurrence of before any more. */
   function goOnWith(next: TaskOccurrence) {
     selection.create(asListItem(list, today, next))
@@ -281,9 +339,20 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
+  /** Where the user is now, for what waits for an answer: they may have gone on meanwhile. */
+  const place = useRef({ visit, kept })
+  useLayoutEffect(() => {
+    place.current = { visit, kept }
+  }, [visit, kept])
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
+    if (place.current.visit !== visit || place.current.kept !== kept) return
+    // The calendar stays at its month, whatever day the task is planned for.
+    if (inCalendar) {
+      selection.create(asListItem('all', today, task))
+      return move({ occurrence: task.id })
+    }
     const next = listAfterAdding(list, today, task, filter, subject)
     selection.create(asListItem(next, today, task))
     move({
@@ -302,6 +371,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             selection.choose(null)
             navigation.showList(list)
           }),
+        showModule: (module) =>
+          afterTitle(() => {
+            if (module === navigation.module) return
+            selection.choose(null)
+            newTask.close()
+            navigation.showModule(module)
+          }),
         space: {
           ...space,
           scope,
@@ -312,10 +388,11 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           openFound: ({ item, opens }) =>
             afterTitle(() => {
               newTask.close()
-              selection.choose(item)
+              // The calendar opens the details beside it, as of any task it does not show.
+              selection.choose(item, inCalendar)
               if (item.parent && item.deletedAt === null)
                 navigation.expand(item.parent.taskId, true)
-              if (opens) navigation.showList(opens, item.id)
+              if (opens && !inCalendar) navigation.showList(opens, item.id)
               else move({ occurrence: item.id })
               setFound(item.id)
             }),
@@ -332,8 +409,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             if (undo)
               notice.show({
                 label: 'Метка удалена',
-                failure: 'Не удалось вернуть метку.',
-                undo,
+                undo: { run: undo, failure: 'Не удалось вернуть метку.' },
                 near: 'sidebar',
               })
             return undo !== null
@@ -354,7 +430,20 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           },
           fields,
           newTask,
+          openForm: (day) =>
+            afterTitle(() => {
+              setFormVisit(visit)
+              newTask.open(day)
+            }),
+          formHere: formVisit === visit,
+          quickAdd,
           notice,
+          async moveTask(item, day) {
+            // It may leave the open list, but not the details.
+            selection.hold(item.id)
+            const moved = await space.saveMove(moveOf(item, day))
+            if (moved) tellMoved(moved)
+          },
           added(task) {
             tellCreated(task)
             // An edit the user has not finished keeps its task, unless the list has to change.

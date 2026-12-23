@@ -16,7 +16,6 @@ import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
 import { isOfWeek, repeatName, repeatOf } from '@steady/task-sync/series'
 import { restoreProblem } from '@steady/task-sync/subtask'
-import { repeatedParentProblem } from '@steady/task-sync/task-refusal'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
 import { LabelPicker, type Labels } from '@/modules/labels'
@@ -56,6 +55,8 @@ type TaskDetailsProps = {
   labels: Pick<Labels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
+  /** Whether a wide window shows × for `onLeave`, as beside the calendar. */
+  closable?: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
@@ -128,6 +129,7 @@ export function TaskDetails({
   projects,
   labels,
   open,
+  closable = false,
   focusRequest,
   takeFocus,
   setCompleted,
@@ -206,6 +208,7 @@ export function TaskDetails({
       caption="Детали"
       open={open}
       onLeave={onLeave}
+      closable={closable}
       onFocus={onEnter}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onExit()
@@ -251,7 +254,6 @@ export function TaskDetails({
               }}
               series={task.series}
               ended={task.ended}
-              noRepeat={task.children.length > 0 ? repeatedParentProblem : null}
               revisions={schedule.revisions}
               today={today}
               open={scheduling}
@@ -326,6 +328,7 @@ export function TaskDetails({
         {!parent && (
           <SubtasksSection
             task={task}
+            today={today}
             typed={fields.subtasks.typed}
             setCompleted={fields.subtasks.setCompleted}
             onOpen={openSubtask}

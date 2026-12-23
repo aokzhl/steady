@@ -26,6 +26,8 @@ Tests do not show whether a screen matches the design. Before handing over a cha
 
 The MVP ships on Mac, iPhone and Android, and screens are built for all of them in step. Every ticket that changes Mac screens has a separate mobile ticket that pairs with it. Only the desktop ticket changes `@steady/task-sync`; the mobile ticket starts after it, runs alongside the next desktop ticket, and asks the desktop ticket for any package API it lacks.
 
+VoiceOver and TalkBack are out of the MVP (decision of the product owner, 23.12.2026): skip the ticket criteria about them, and do no work, tests or review for spoken announcements. Leave what is there. Keep giving controls a role and a name, because the Playwright and Maestro scenarios find them by it, and keep the keyboard working on the Mac.
+
 Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
 
 ## Issue tracker

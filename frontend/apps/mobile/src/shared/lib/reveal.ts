@@ -5,7 +5,6 @@ import type {
   NativeSyntheticEvent,
   ScrollViewInstance,
 } from 'react-native'
-import { spacing } from '@/shared/ui/theme'
 
 /** Scrolls a part of the content into the space the keyboard leaves. */
 export type Reveal = (part: RefObject<HostInstance | null>) => void
@@ -18,27 +17,33 @@ export const RevealContext = createContext<Reveal>(() => {})
  */
 export const useReveal = () => use(RevealContext)
 
-/** Scrolls the content so that a part of it stands clear of the edges; see `useReveal`. */
-export function useContentReveal(content: RefObject<ScrollViewInstance | null>) {
+const margin = 12
+
+/**
+ * Scrolls `content` inside `viewport` so that a part of it stands clear of the edges, and of the
+ * `covered` points at its end that something stands over.
+ */
+export function useContentReveal(content: RefObject<ScrollViewInstance | null>, covered = 0) {
   const viewport = useRef<HostInstance>(null)
   const offset = useRef(0)
   const reveal = useCallback<Reveal>(
     (part) =>
       part.current?.measureInWindow((_x, y, _width, height) =>
         viewport.current?.measureInWindow((_left, top, _across, room) => {
-          const margin = spacing['space-3']
-          const below = y + height + margin - (top + room)
+          const below = y + height + margin - (top + room - covered)
           const above = top + margin - y
           if (below <= 0 && above <= 0) return
           const next = offset.current + (below > 0 ? below : -above)
           content.current?.scrollTo({ y: Math.max(0, next), animated: true })
         }),
       ),
-    [content],
+    [content, covered],
   )
   return {
     viewport,
     reveal,
+    /** How far the content is scrolled. */
+    offset,
     onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
       offset.current = nativeEvent.contentOffset.y
     },

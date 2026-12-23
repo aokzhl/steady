@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { listQuery, withOpenChildren } from './service/delivery.ts'
+import { hasOpenChildren, listQuery } from './service/delivery.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { itemsOf } from './tooling/watches.ts'
 
@@ -12,7 +12,7 @@ test('a list reads the upload queue once, whatever number of rows it has', async
   const database = databaseOf(open(accountA))
   await database.waitForReady()
   const plan = await database.getAll<{ detail: string }>(
-    'EXPLAIN QUERY PLAN ' + listQuery(`i.completed = 0 OR i.id IN (${withOpenChildren})`, 'i.id'),
+    'EXPLAIN QUERY PLAN ' + listQuery(`i.completed = 0 OR ${hasOpenChildren}`, 'i.id'),
   )
   const steps = plan.map(({ detail }) => detail)
   expect(steps).toContain('MATERIALIZE queue')
@@ -55,8 +55,9 @@ test.each(['guest', accountA])(
     expect(steps.join('\n')).toMatch(/task_occurrences__source/)
     // The one of the done days, which only «Выполненные» asks for.
     const parts = query.match(/WHERE \? AND completed = 1/g)!
-    const scans = steps.filter((step) => step.startsWith('SCAN'))
     expect(parts).toHaveLength(1)
-    expect(scans.length).toBe(steps.filter((step) => step.includes('__day')).length)
+    // Nor are the marks of its subtasks, whose rows have no day either.
+    expect(steps.join('\n')).toMatch(/task_occurrences__own/)
+    expect(steps.filter((step) => step.startsWith('SCAN'))).toEqual([])
   },
 )

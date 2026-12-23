@@ -44,7 +44,7 @@ export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
         onBlur={() => hold(false)}
       >
         <span>{failure ?? notice.label}</span>
-        {!refused && (
+        {!refused && notice.undo && (
           <Button
             type="button"
             variant="ghost"

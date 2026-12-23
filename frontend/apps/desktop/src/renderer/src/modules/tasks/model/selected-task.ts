@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { storedRule } from '@steady/task-sync/recurrence'
+import { moveOf } from '@steady/task-sync/task-schedule'
 import { asListItem } from '@steady/task-sync/task-list'
 import type {
   BasedOn,
@@ -76,7 +77,7 @@ type SelectedTaskProps = {
   onTitleEdit: (edit: TitleEdit | null) => void
   /** The task repeats so that this occurrence is no more; its details go on with `next`. */
   onReplaced: (next: TaskOccurrence) => void
-  /** One occurrence of a series was moved. */
+  /** The occurrence was moved to another day. */
   onMoved: (moved: MovedOccurrence) => void
 }
 
@@ -137,9 +138,9 @@ export function useSelectedTask({
           hold(id)
           const { saved, next } = await space.saveSchedule(id, schedule, basedOn)
           if (next) onReplaced(next)
-          const { day } = schedule
-          if (saved && series && day !== scheduledOn)
-            onMoved({ occurrence: id, from: scheduledOn, to: day })
+          const { day, repeat = null } = schedule
+          // A one-off task that begins to repeat has another place, not another day.
+          if (saved && day !== scheduledOn && (series || !repeat)) onMoved(moveOf(selected, day))
           return saved
         },
         failure:

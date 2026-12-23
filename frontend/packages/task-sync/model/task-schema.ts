@@ -52,9 +52,19 @@ const viewStateTable = new Table(
     occurrence_task: column.text,
     occurrence_period: column.text,
     occurrence_day: column.text,
+    // The subtask and the occurrence of its parent, if the selected one is of a subtask: the columns
+    // before are of the parent then.
+    occurrence_child: column.text,
+    occurrence_parent: column.text,
     sidebar_hidden: column.integer,
     // The ids of the tasks whose subtasks show, as a JSON array.
     expanded: column.text,
+    // The month (`YYYY-MM`) and the open day of the calendar, null for the one of today and for none.
+    calendar_month: column.text,
+    calendar_day: column.text,
+    calendar_completed: column.integer,
+    // The groups beside the month that are folded, as a JSON array.
+    calendar_folded: column.text,
   },
   { localOnly: true },
 )
@@ -210,7 +220,7 @@ export type TaskOccurrence = {
    * `series` null. Null for any other occurrence.
    */
   ended?: SeriesPlace | null
-  /** What a subtask belongs to: its project, day and time are the ones of it; null otherwise. */
+  /** What a subtask belongs to: its project, day, time and `series` are the ones of it; null otherwise. */
   parent?: TaskParent | null
   /** The subtasks in the order they were added, but the ones deleted apart from the task. */
   children?: readonly TaskOccurrence[]
@@ -224,8 +234,6 @@ export type TaskParent = {
   title: string
   completed: boolean
   deletedAt: string | null
-  /** Whether it repeats: then it takes no subtask back until #163. */
-  repeats: boolean
 }
 
 /**

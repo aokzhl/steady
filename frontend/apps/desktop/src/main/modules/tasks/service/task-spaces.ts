@@ -23,6 +23,7 @@ import {
   type TaskPriority,
   type BasedOn,
   type MovedOccurrence,
+  type PeriodTasks,
   type TaskSchedule,
   type TaskSearch,
   type TaskSpace,
@@ -142,6 +143,18 @@ export function createTaskSpaces({
         open(owner).watchList(list, today, listener, onError, filter),
       )
     },
+    /** Watches the tasks of the calendar for a period under the renderer's watch `id`. */
+    watchPeriod(
+      owner: TaskOwner,
+      period: { from: string; through: string },
+      today: string,
+      id: string,
+      send: (tasks: PeriodTasks | null) => void,
+    ) {
+      watch(id, send, (listener, onError) =>
+        open(owner).watchPeriod(period, today, listener, onError),
+      )
+    },
     /** Watches the open tasks of each list for `today` under the renderer's watch `id`. */
     watchCounts(
       owner: TaskOwner,
@@ -231,6 +244,9 @@ export function createTaskSpaces({
     },
     setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn: BasedOn) {
       return open(owner).setSchedule(occurrence, schedule, basedOn)
+    },
+    moveTask(owner: TaskOwner, move: Pick<MovedOccurrence, 'occurrence' | 'from' | 'to'>) {
+      return open(owner).moveTask(move)
     },
     undoMove(owner: TaskOwner, moved: MovedOccurrence) {
       return open(owner).undoMove(moved)

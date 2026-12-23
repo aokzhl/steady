@@ -24,6 +24,7 @@ const firstView: ViewState = {
   occurrence: null,
   sidebarHidden: false,
   expanded: [],
+  calendar: { month: null, day: null, completed: false, folded: [] },
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -179,7 +180,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     // What a later version with more modules and lists leaves in the file.
     await databases
       .get(tasks)!
-      .execute("UPDATE view_state SET module = 'calendar', list = 'project:1'")
+      .execute("UPDATE view_state SET module = 'report', list = 'project:1'")
     expect(await tasks.readViewState()).toEqual({ ...firstView, sidebarHidden: true })
   })
 

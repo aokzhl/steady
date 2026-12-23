@@ -12,7 +12,7 @@ import type { ReactNode } from 'react'
 import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { followWorkspaceTasks } from '@/modules/task-space'
-import { TasksPage } from '@/pages/tasks-page'
+import { WorkspacePage } from '@/pages/workspace-page'
 import { device, fakeSpace } from './fake-task-space'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -108,7 +108,7 @@ async function renderToday() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return render(<TasksPage />, { wrapper })
+  return render(<WorkspacePage />, { wrapper })
 }
 
 /** «＋» opens the create sheet; «Готово» adds the task for today. */
@@ -652,6 +652,20 @@ test('an empty list of an account waits for its first load', async () => {
   device.firstLoad = 'loaded'
   await publish()
   expect(screen.getByText('На завтра задач нет')).toBeVisible()
+})
+
+test('the calendar of an account tells no empty day before its first load', async () => {
+  device.firstLoad = 'loading'
+  await renderToday()
+  await signIn()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Календарь' })))
+  expect(screen.getByText('Загружаем задачи…')).toBeVisible()
+  expect(screen.queryByText('На этот день задач нет')).toBeNull()
+  expect(screen.queryByText('Все задачи с датой')).toBeNull()
+  device.firstLoad = 'loaded'
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(screen.getByText('На этот день задач нет')).toBeVisible()
+  expect(screen.getByText('Все задачи с датой')).toBeVisible()
 })
 
 test('the guest and an account search only their own tasks, and a switch closes the search', async () => {

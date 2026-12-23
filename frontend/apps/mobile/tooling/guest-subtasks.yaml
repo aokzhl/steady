@@ -2,9 +2,9 @@ appId: app.steady.mobile
 tags:
   - themes
 # Subtasks in the full form and in the details, each with its own mark, labels and note; the arrow of
-# their task, the task that a filter keeps only for its subtask, and a done task with open ones. The
-# screenshots are for comparing with the references of #213. On Android the note is in Latin letters,
-# see guest-note.yaml.
+# their task, the task that a filter keeps only for its subtask, a done task with open ones, and the
+# marks of each day of a repeating task. The screenshots are for comparing with the references of #213.
+# On Android the note is in Latin letters, see guest-note.yaml.
 ---
 - evalScript: "${output.note = maestro.platform === 'android' ? 'Two landings: light and dark.' : 'Две версии лендинга: светлая и тёмная.'}"
 - extendedWaitUntil:
@@ -222,3 +222,73 @@ tags:
 - assertVisible: 'Подготовить первый экран лендинга › Собрать черновик.*'
 - waitForAnimationToEnd
 - takeScreenshot: row-children-context
+
+# A task with subtasks repeats: its marks are of this day, and the next one has all of them open.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- waitForAnimationToEnd
+- tapOn: Отправить прототип команде, Сегодня.*
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Каждый день
+- waitForAnimationToEnd
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Каждый день
+- waitForAnimationToEnd
+- tapOn:
+    id: subtask-checkbox
+    text: Собрать ссылки на макеты
+- assertVisible: 'Подзадачи: выполнено 1 из 1'
+- waitForAnimationToEnd
+- takeScreenshot: series-details
+- tapOn: Назад
+- waitForAnimationToEnd
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: 'Отправить прототип команде, Завтра, Каждый день, Подзадачи: выполнено 0 из 1.*'
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- waitForAnimationToEnd
+- takeScreenshot: series-tomorrow
+# The first mark of tomorrow lasts through a restart, and so does the one of today.
+- tapOn:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: child-checkbox
+      text: Собрать ссылки на макеты, выполнено
+    timeout: 30000
+- tapOn:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено

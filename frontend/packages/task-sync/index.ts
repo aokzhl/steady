@@ -17,6 +17,7 @@ export type {
 export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'
 export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
 export type { TaskSpace } from './service/task-space.ts'
+export type { PeriodTasks } from './model/calendar.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'
@@ -34,7 +35,7 @@ export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { DeletedLabel, LabelDelivery, LabelListItem, TaskLabel } from './model/label.ts'
 export type { LabelMatch, ListFilter, Period } from './model/list-filter.ts'
-export type { ViewModule, ViewState } from './model/view-state.ts'
+export type { CalendarGroup, CalendarView, ViewModule, ViewState } from './model/view-state.ts'
 export type {
   ListContext,
   TaskGroup,

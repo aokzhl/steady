@@ -6,6 +6,7 @@ import type {
   ProjectListItem,
   SearchResult,
   TaskOccurrence,
+  ViewModule,
 } from '@steady/task-sync'
 import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import {
@@ -34,6 +35,9 @@ type AddedTask = {
   details: boolean
 }
 
+/** A result of the search whose details are to open, in the module it was looked for from. */
+type FoundTask = { id: string; module: ViewModule }
+
 /** The open space of the guest or an account. */
 export type Space = {
   owner: string
@@ -59,16 +63,21 @@ export type Space = {
    * place for it, without the filters that would hide it, and offers to undo it.
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
+  /** Tells that a task was created and offers to undo it. */
+  tellAdded: (task: Pick<TaskOccurrence, 'taskId'>) => void
   clearAdded: () => void
-  /** A result of the search whose details are to open, by its id, until they are. */
-  found: string | null
-  /** Shows a result of the search in the list that has it, with its details open. */
+  /** Until its details are open. */
+  found: FoundTask | null
+  /**
+   * Shows a result of the search with its details open: in the tasks over the list that has it, in
+   * another module over that one.
+   */
   showFound: (result: SearchResult) => void
   clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
   /**
-   * Tells that the user moved one occurrence of a repeating task and offers to move it back;
+   * Tells that the user moved an occurrence to another day and offers to move it back;
    * `onGoOn` hears what to show instead if the rule gives it no more there.
    */
   tellMoved: (moved: MovedOccurrence, onGoOn: (next: TaskOccurrence) => void) => void
@@ -84,9 +93,13 @@ export type Space = {
 type Tasks = {
   /** The current local day, which the lists are watched for. */
   today: string
+  /** The open module, which the user returns to; the lists stay as they were left meanwhile. */
+  module: ViewModule
+  showModule: (module: ViewModule) => void
   list: ListContext
   /** What narrows the list, as the user chose it; see `workingFilter` for what of it works. */
   filter: ListFilter
+  /** Opens a list, from another module too. */
   showList: (list: ListContext) => void
   narrow: (filter: ListFilter) => void
   /** The tasks whose subtasks show under them; see `childrenShown`. */
@@ -148,14 +161,20 @@ export function TasksProvider({
 /** The lists while the account cannot be read: nothing is in them and no list is kept. */
 function NoSpace({ children }: { children: ReactNode }) {
   const today = useToday()
-  const [list, showList] = useState<ListContext>(firstView.list)
+  const [module, showModule] = useState<ViewModule>(firstView.module)
+  const [list, setList] = useState<ListContext>(firstView.list)
   return (
     <TasksContext
       value={{
         today,
+        module,
+        showModule,
         list,
         filter: noFilter,
-        showList,
+        showList(next) {
+          setList(next)
+          showModule('tasks')
+        },
         narrow() {},
         expanded: [],
         expand() {},
@@ -169,11 +188,11 @@ function NoSpace({ children }: { children: ReactNode }) {
 
 function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) {
   const today = useToday()
-  const { place, restore, show, narrow, expand } = useLastList(owner)
+  const { place, restore, show, showModule, narrow, expand } = useLastList(owner)
   const list = place?.list ?? null
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
-  const [found, setFound] = useState<string | null>(null)
+  const [found, setFound] = useState<FoundTask | null>(null)
   const notice = useNotice()
   const subtaskTitles = useSubtaskTitles(owner)
   const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
@@ -213,6 +232,15 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     subtaskTitles.drop([taskId])
     forgetNotes(owner, taskId)
   }
+  const tellAdded = ({ taskId }: Pick<TaskOccurrence, 'taskId'>) =>
+    notice.show({
+      label: 'Задача создана',
+      failure: 'Не удалось отменить добавление.',
+      undo: async () => {
+        await tasksFor(owner).undoCreation(taskId)
+        forget(taskId)
+      },
+    })
   const space: Space = {
     forget,
     owner,
@@ -234,24 +262,23 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       }
       const next = listAfterAdding(shown.list, today, task, shown.filter, subject)
       const filter = filterAfterAdding(shown.list, today, task, shown.filter, subject)
-      if (next !== shown.list || filter !== shown.filter) show(next, filter)
-      setAdded({ id: task.id, details })
-      notice.show({
-        label: 'Задача создана',
-        failure: 'Не удалось отменить добавление.',
-        undo: async () => {
-          await tasksFor(owner).undoCreation(task.taskId)
-          forget(task.taskId)
-        },
-      })
+      if (next !== shown.list || filter !== shown.filter) show(next, { filter })
+      // Its details would cover another module, opened while the task was being written.
+      setAdded({ id: task.id, details: details && shown.module === 'tasks' })
+      tellAdded(task)
     },
+    tellAdded,
     clearAdded: () => setAdded(null),
     found,
     showFound({ item, opens }) {
       const shown = current.current ?? place
-      // The row of a subtask is there once its task shows it.
-      show(opens ?? shown.list, opens === null ? shown.filter : undefined, item.parent?.taskId)
-      setFound(item.id)
+      if (shown.module === 'tasks')
+        show(opens ?? shown.list, {
+          ...(opens === null ? { filter: shown.filter } : {}),
+          // The row of a subtask is there once its task shows it.
+          ...(item.parent ? { parent: item.parent.taskId } : {}),
+        })
+      setFound({ id: item.id, module: shown.module })
     },
     clearFound: () => setFound(null),
     tellDeleted: ({ taskId, parent }) =>
@@ -277,9 +304,11 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     <TasksContext
       value={{
         today,
+        module: place.module,
+        showModule,
         list,
         filter: place.filter,
-        showList: (next) => show(next),
+        showList: (next) => show(next, { module: 'tasks' }),
         narrow,
         expanded: place.expanded,
         expand,

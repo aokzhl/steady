@@ -32,14 +32,35 @@ export type TaskSchedule = {
 }
 
 /**
- * An occurrence of a series moved from the day `from` to `to`, for `TaskSpace.undoMove`; null is a week
- * whose day is not chosen.
+ * An occurrence moved from the day `from` to `to`, for `TaskSpace.undoMove`; null is a one-off task
+ * without a date, or a week whose day is not chosen. `plannedTime` is the time a one-off task lost with
+ * its date.
  */
-export type MovedOccurrence = { occurrence: string; from: string | null; to: string | null }
+export type MovedOccurrence = {
+  occurrence: string
+  from: string | null
+  to: string | null
+  plannedTime?: number | null
+}
 
 /** What tells of a move, with «Отменить». */
 export const movedLabel = ({ to }: Pick<MovedOccurrence, 'to'>): string =>
   to === null ? 'День убран' : 'Перенесено'
+
+/** The move of an occurrence to `day` out of what it shows now, to tell and to undo it, see `undoMove`. */
+export function moveOf(
+  {
+    id,
+    scheduledOn = null,
+    plannedTime = null,
+    series,
+  }: Pick<TaskOccurrence, 'id' | 'scheduledOn' | 'plannedTime' | 'series'>,
+  day: string | null,
+): MovedOccurrence {
+  // A week keeps its time without a day.
+  const lost = day === null && !series
+  return { occurrence: id, from: scheduledOn, to: day, ...(lost ? { plannedTime } : {}) }
+}
 
 /** What to tell about text that `enteredDay` does not read. */
 export const dayProblem = 'Не удалось разобрать дату. Пример: 24.12.2026'

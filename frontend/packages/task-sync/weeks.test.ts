@@ -115,6 +115,34 @@ describe.each(['guest', accountA])('a series of %s once a week', (owner) => {
     expect(await sourcesIn(reopened, 'today', thursday)).toEqual([thisWeek])
   })
 
+  test('is in Today after its chosen day passed, until the Sunday of its week', async () => {
+    const tasks = open(owner, { now })
+    const { id } = await addSeries(tasks, 'Итоги', { day: monday, repeat: weekly })
+    await tasks.setSchedule(id, plan(monday))
+    for (const day of [monday, wednesday, sunday]) {
+      expect(await itemsIn(tasks, 'today', day)).toMatchObject([
+        { id, scheduledOn: monday, group: { kind: 'project', project: null } },
+      ])
+      expect((await countsOf(tasks, day)).today).toBe(1)
+    }
+    expect(await daysIn(tasks, 'next7')).toEqual([])
+    expect(await sourcesIn(tasks, 'today', nextMonday)).toEqual([nextWeek])
+    // Skipped it stays to be taken back, and done it is there that day alone.
+    await tasks.setSkipped(id, true)
+    expect((await countsOf(tasks, wednesday)).today).toBe(0)
+    expect(await itemsIn(tasks, 'today')).toMatchObject([{ id, skipped: true }])
+    await tasks.setSkipped(id, false)
+    await tasks.setCompleted(id, true)
+    expect(await daysIn(tasks, 'today')).toEqual([`${monday} ✓`])
+    expect(await itemsIn(tasks, 'today', thursday)).toEqual([])
+    await tasks.setCompleted(id, false)
+    // A day still to come takes it out of Today again.
+    await tasks.setSchedule(id, plan(thursday))
+    expect(await itemsIn(tasks, 'today')).toEqual([])
+    expect(await daysIn(tasks, 'today', thursday)).toEqual([thursday])
+    expect(await daysIn(tasks, 'today', sunday)).toEqual([thursday])
+  })
+
   test('takes a day of its week, and gives it up', async () => {
     const tasks = open(owner, { now })
     const { id } = await addSeries(tasks, 'Итоги', { day: monday, repeat: weekly })
@@ -124,7 +152,7 @@ describe.each(['guest', accountA])('a series of %s once a week', (owner) => {
     expect(await daysIn(tasks, 'next7')).toEqual([thursday])
     expect(daysOf(await periodOf(tasks, monday, sunday))).toEqual([thursday])
     // Its day is over, and it can still be done this week: no debt, and not lost.
-    expect(await itemsIn(tasks, 'today', sunday)).toEqual([])
+    expect(await sourcesIn(tasks, 'today', sunday)).toEqual([thisWeek])
     expect(await sourcesIn(tasks, 'all', sunday)).toEqual([thisWeek])
     for (const day of ['2026-12-20', nextMonday])
       await expect(tasks.setSchedule(id, plan(day))).rejects.toThrow(weekDayProblem)

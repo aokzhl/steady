@@ -11,6 +11,7 @@ import {
   signOutChannel,
   flushRevocationsChannel,
   watchTaskListChannel,
+  watchPeriodChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
@@ -28,6 +29,7 @@ import {
   setTaskCompletedChannel,
   setTaskSkippedChannel,
   setTaskScheduleChannel,
+  moveTaskChannel,
   undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -101,9 +103,12 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskSkippedChannel, scope, occurrence, skipped),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
+  moveTask: (scope, move) => ipcRenderer.invoke(moveTaskChannel, scope, move),
   undoTaskMove: (scope, moved) => ipcRenderer.invoke(undoTaskMoveChannel, scope, moved),
   watchTaskList: (scope, list, today, listener, filter) =>
     watch(watchTaskListChannel, [scope, list, today, filter], listener),
+  watchPeriod: (scope, period, today, listener) =>
+    watch(watchPeriodChannel, [scope, period, today], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),

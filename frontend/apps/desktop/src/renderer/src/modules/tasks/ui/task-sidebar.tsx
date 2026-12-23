@@ -18,7 +18,7 @@ import { noFilter } from '@steady/task-sync/list-filter'
 import { listHeading, listLabel, listProject, listTitle } from '@steady/task-sync/task-list'
 import { LabelsSection } from '@/modules/labels'
 import { ProjectDot, ProjectsSection } from '@/modules/projects'
-import type { TaskList } from '@/shared/api'
+import type { TaskList, ViewModule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -81,8 +81,11 @@ export function SidebarToggle() {
   )
 }
 
+/** The open list stays marked beside the calendar, which is what the window shows then. */
+const listMark = (module: ViewModule) => (module === 'tasks' ? 'page' : 'true')
+
 function SidebarLink({ list }: { list: TaskList }) {
-  const { list: current, showList, space } = useTasks()
+  const { list: current, showList, module, space } = useTasks()
   const id = useId()
   const Icon = icons[list]
   // «Выполненные» and «Удалённые» show no count.
@@ -91,7 +94,7 @@ function SidebarLink({ list }: { list: TaskList }) {
     <button
       type="button"
       className="side-link"
-      aria-current={list === current ? 'page' : undefined}
+      aria-current={list === current ? listMark(module) : undefined}
       aria-labelledby={id + 'name'}
       aria-describedby={open ? id + 'count' : undefined}
       onClick={() => showList(list)}
@@ -111,7 +114,7 @@ export function TaskSidebar() {
   const tasks = useRestoredTasks()
   if (!tasks) return <div className="sidebar" />
   if (tasks.sidebarHidden) return null
-  const { list, showList, space } = tasks
+  const { list, showList, module, space } = tasks
   return (
     <aside aria-label="Списки и проекты" className="sidebar">
       <nav aria-label="Списки" className="sidebar-nav">
@@ -123,6 +126,7 @@ export function TaskSidebar() {
         <ProjectsSection
           projects={space.projects}
           current={listProject(list)}
+          mark={listMark(module)}
           onOpen={(project) => showList({ project })}
         />
       )}
@@ -130,6 +134,7 @@ export function TaskSidebar() {
         <LabelsSection
           labels={space.labels}
           current={listLabel(list)}
+          mark={listMark(module)}
           onOpen={(label) => showList({ label })}
           onDelete={space.removeLabel}
           notice={(focus) =>
