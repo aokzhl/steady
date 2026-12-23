@@ -62,6 +62,8 @@ export const taskTables = {
       parent_id: 'text',
       // The rule of `recurrence.ts` as `storedRule` writes it; null is a one-off task.
       recurrence: 'text',
+      // The `PomodoroPlan` as `storedPlan` writes it; null is the one of the parent, or the general one.
+      pomodoro_plan: 'text',
       created_at: 'text',
       // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
       deleted_at: 'text',
@@ -72,6 +74,7 @@ export const taskTables = {
       note: { revision: 'note_revision', columns: ['note'] },
       project: { revision: 'project_revision', columns: ['project_id'] },
       recurrence: { revision: 'recurrence_revision', columns: ['recurrence'] },
+      pomodoro_plan: { revision: 'pomodoro_plan_revision', columns: ['pomodoro_plan'] },
       deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
     indexes: { series: ['recurrence'], parent: ['parent_id'] },

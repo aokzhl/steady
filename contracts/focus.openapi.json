@@ -1235,6 +1235,11 @@
             "title": "Note",
             "type": "integer"
           },
+          "pomodoro_plan": {
+            "exclusiveMinimum": 0.0,
+            "title": "Pomodoro Plan",
+            "type": "integer"
+          },
           "priority": {
             "exclusiveMinimum": 0.0,
             "title": "Priority",
@@ -1329,6 +1334,19 @@
               }
             ],
             "title": "Note"
+          },
+          "pomodoro_plan": {
+            "anyOf": [
+              {
+                "description": "The pomodoro settings of the task as JSON, the lengths in minutes: `{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}`, in this order and without spaces.",
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pomodoro Plan"
           },
           "priority": {
             "anyOf": [
@@ -1466,6 +1484,19 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "pomodoro_plan": {
+            "anyOf": [
+              {
+                "description": "The pomodoro settings of the task as JSON, the lengths in minutes: `{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}`, in this order and without spaces.",
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pomodoro Plan"
           },
           "priority": {
             "anyOf": [

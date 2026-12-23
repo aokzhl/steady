@@ -281,6 +281,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
           deliveries: _deliveries,
           revisions: _revisions,
           note: _note,
+          pomodoroPlan: _pomodoroPlan,
+          parentPlan: _parentPlan,
           ...occurrence
         } = toDetails(row, catalog, signInRequired)
         return occurrence

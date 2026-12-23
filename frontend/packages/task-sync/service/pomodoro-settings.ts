@@ -1,6 +1,6 @@
 import type { Transaction } from '@powersync/common'
 
-import { defaultPlan, type PomodoroPlan } from '../model/pomodoro.ts'
+import { defaultPlan, isPlan, type PomodoroPlan } from '../model/pomodoro.ts'
 
 /** The settings of a space for its next pomodoros, on this device only. */
 export type PomodoroSettings = {
@@ -48,13 +48,34 @@ export async function readPomodoroSettings(
   }
 }
 
-/** Keeps the count of full pomodoros and nothing else. */
-export async function storeCycle(tx: Transaction, cycle: number) {
+/** Writes the named columns and leaves the others. */
+async function store(tx: Transaction, values: Partial<SettingsRow>) {
   const kept = await tx.getOptional('SELECT id FROM pomodoro_settings WHERE id = ?', [settingsRow])
+  const names = Object.keys(values)
   await tx.execute(
     kept
-      ? 'UPDATE pomodoro_settings SET cycle = ? WHERE id = ?'
-      : 'INSERT INTO pomodoro_settings (cycle, id) VALUES (?, ?)',
-    [cycle, settingsRow],
+      ? `UPDATE pomodoro_settings SET ${names.map((name) => name + ' = ?').join(', ')} WHERE id = ?`
+      : `INSERT INTO pomodoro_settings (${names.join(', ')}, id) VALUES (${names.map(() => '?').join(', ')}, ?)`,
+    [...Object.values(values), settingsRow],
   )
+}
+
+/** Keeps the count of full pomodoros and nothing else. */
+export const storeCycle = (tx: Transaction, cycle: number) => store(tx, { cycle })
+
+/** Keeps the plan of the next pomodoros; the count goes on. */
+export const storeGeneralPlan = (tx: Transaction, plan: PomodoroPlan) =>
+  store(tx, {
+    work: plan.work,
+    short_break: plan.shortBreak,
+    long_break: plan.longBreak,
+    intervals: plan.intervals,
+    long_break_after: plan.longBreakAfter,
+    auto_break: plan.autoBreak ? 1 : 0,
+    auto_next: plan.autoNext ? 1 : 0,
+  })
+
+/** A client checks what the user typed itself, see `readPlanInput`. */
+export function assertPlan(plan: PomodoroPlan) {
+  if (!isPlan(plan)) throw new Error('Параметры помодоро вне допустимых пределов.')
 }

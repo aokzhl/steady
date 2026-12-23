@@ -12,6 +12,7 @@
     "./list-filter": "./model/list-filter.ts",
     "./name-keeper": "./model/name-keeper.ts",
     "./note-keeper": "./model/note-keeper.ts",
+    "./pomodoro": "./model/pomodoro.ts",
     "./project": "./model/project.ts",
     "./recurrence": "./model/recurrence.ts",
     "./series": "./model/series.ts",

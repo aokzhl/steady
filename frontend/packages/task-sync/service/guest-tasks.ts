@@ -1,6 +1,7 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
+import { readPlan } from '../model/pomodoro.ts'
 import type { HasActiveSession } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { placeOf, type SeriesPlace } from '../model/series.ts'
@@ -63,6 +64,7 @@ type GuestRow = {
   period: string | null
   source_on: string | null
   recurrence: string | null
+  pomodoro_plan: string | null
   task_id: string
   parent_occurrence_id: string | null
   parent_id?: string | null
@@ -81,11 +83,11 @@ type GuestRow = {
 }
 
 const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
-    SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+    SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, t.pomodoro_plan, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       o.scheduled_on, o.planned_time, o.completed, o.completed_at, o.skipped
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
-    SELECT t.id, 1, NULL, NULL, t.recurrence, t.id, NULL, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+    SELECT t.id, 1, NULL, NULL, t.recurrence, t.pomodoro_plan, t.id, NULL, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       NULL, NULL, 0, NULL, NULL
     FROM tasks t WHERE t.recurrence > ''
   ) i
@@ -93,7 +95,7 @@ const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELEC
   ORDER BY ${order}`
 
 const guestSubtasks = (fields?: ItemFields) => `SELECT t.id, 1 AS of_series, NULL AS period,
-      NULL AS source_on, NULL AS recurrence, t.id AS task_id, NULL AS parent_occurrence_id, t.parent_id, t.title, t.priority,
+      NULL AS source_on, NULL AS recurrence, t.pomodoro_plan, t.id AS task_id, NULL AS parent_occurrence_id, t.parent_id, t.title, t.priority,
       t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       NULL AS scheduled_on, NULL AS planned_time, 0 AS completed, NULL AS completed_at, NULL AS skipped
     FROM tasks t WHERE t.parent_id IN (SELECT value FROM json_each(?))
@@ -207,19 +209,22 @@ export function openGuestTasks({
       toDetails: (row, catalog) => ({
         ...toItem(row, catalog),
         note: row.note ?? null,
+        pomodoroPlan: readPlan(row.pomodoro_plan),
+        parentPlan: null,
         deliveries: {
           title: local,
           priority: local,
           note: local,
           project: local,
           recurrence: local,
+          pomodoro_plan: local,
           labels: local,
           schedule: local,
           deleted: local,
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
-        revisions: { title: 1, schedule: 1, recurrence: 1, note: 1 },
+        revisions: { title: 1, schedule: 1, recurrence: 1, note: 1, pomodoroPlan: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
         WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)
