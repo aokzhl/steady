@@ -41,7 +41,7 @@ appId: app.steady.mobile
 - tapOn: Выделение
 - pressKey: Enter
 - waitForAnimationToEnd
-- inputText: Narrow screen
+- inputText: Small screen
 - pressKey: Enter
 - pressKey: Enter
 # «Ссылка» without a selection inserts the address.
@@ -62,7 +62,7 @@ appId: app.steady.mobile
 - assertVisible: Check contrast
 
 # A change stays without «Готово» once the note tells it is saved.
-- tapOn: Narrow screen
+- tapOn: Small screen
 - assertVisible: Жирный
 - waitForAnimationToEnd
 - inputText: ' of a phone'
@@ -77,7 +77,7 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: task-title
-- assertVisible: Narrow screen of a phone
+- assertVisible: Small screen of a phone
 - assertVisible: Draft two versions of it
 - assertVisible: Check contrast
 - assertVisible: example.com/m

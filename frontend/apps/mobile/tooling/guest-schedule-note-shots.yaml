@@ -11,7 +11,7 @@ tags:
 - evalScript: "${output.rest = output.android ? ' of the first screen for the review on Monday.' : ' первого экрана для ревью в понедельник.'}"
 - evalScript: "${output.check = output.android ? 'Check the title and ' : 'Проверить заголовок и '}"
 - evalScript: "${output.contrast = output.android ? 'contrast' : 'контраст'}"
-- evalScript: "${output.narrow = output.android ? 'See it on a narrow screen' : 'Посмотреть вид на узком экране'}"
+- evalScript: "${output.narrow = output.android ? 'See it on a small screen' : 'Посмотреть вид на узком экране'}"
 - evalScript: "${output.brief = output.android ? 'Brief: ' : 'Бриф: '}"
 - evalScript: "${output.ask = output.android ? 'Ask about ' : 'Уточнить '}"
 - evalScript: "${output.limit = output.android ? 'the card limit' : 'лимит по карте'}"
