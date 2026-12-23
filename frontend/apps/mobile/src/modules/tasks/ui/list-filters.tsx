@@ -128,6 +128,8 @@ export function ListFilters({
   const { labels, project } = space
   const offered = filtersOf(list, project)
   const byLabels = offered.labels && !!labels.all?.length
+  // The last label was deleted: the sheet does not come back with the next one.
+  if (choosing && !byLabels) setChoosing(false)
   if (!offered.periods && !byLabels) return null
   const own = listLabel(list)
   const chosen = chosenLabels(list, working)

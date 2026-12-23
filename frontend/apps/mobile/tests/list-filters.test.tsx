@@ -124,8 +124,8 @@ test('labels narrow by any of them, and by all once it is asked', async () => {
   expect(header('Студия · #дизайн')).toBeVisible()
   expect(titles()).toEqual(['Макет', 'Ревью'])
   await press('Фильтр по меткам: #дизайн')
-  // One label has no condition to choose.
-  expect(screen.queryByLabelText('Условие меток')).toBeNull()
+  // One label has no condition to choose, but its place is kept: no row moves under the finger.
+  expect(screen.getByRole('radio', { name: 'Любая' })).toBeDisabled()
   await press('Готово')
   await chooseLabels(['важное'])
   expect(header('Студия · #дизайн или #важное')).toBeVisible()
@@ -265,4 +265,42 @@ test('without a label there is no chip, and an archived project has no filters',
   await press(/^Архив проектов/)
   await press('Старый')
   expect(screen.queryByTestId('list-filters')).toBeNull()
+})
+
+test('the sheet of the filter does not come back with the next label', async () => {
+  await openStudio()
+  await showList(/^Студия/)
+  await press('Фильтр по меткам')
+  const labels = device.labels.get('guest')!
+  const change = (next: typeof labels) =>
+    act(async () => {
+      device.labels.set('guest', next)
+      device.spaces.at(-1)!.publish()
+    })
+  await change([])
+  expect(screen.queryByTestId('label-filter-sheet')).toBeNull()
+  await change(labels)
+  expect(screen.queryByTestId('label-filter-sheet')).toBeNull()
+})
+
+test('«Завтра» of a filter is of the day it is opened on', async () => {
+  const now = new Date()
+  jest.useFakeTimers({ now })
+  await openLists(
+    [
+      { title: 'Завтрашнее', project: studio, scheduledOn: tomorrow() },
+      { title: 'Послезавтрашнее', project: studio, scheduledOn: addDays(today(), 2) },
+    ],
+    [studio],
+  )
+  await showList(/^Студия/)
+  await choosePeriod('Завтра')
+  expect(titles()).toEqual(['Завтрашнее'])
+  jest.setSystemTime(new Date(now.getTime() + 24 * 60 * 60_000))
+  await restartApp()
+  expect(header('Студия · Завтра')).toBeVisible()
+  expect(titles()).toEqual(['Послезавтрашнее'])
+  await choosePeriod('Сегодня')
+  expect(titles()).toEqual(['Завтрашнее'])
+  jest.useRealTimers()
 })

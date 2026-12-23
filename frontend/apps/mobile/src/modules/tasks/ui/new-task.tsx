@@ -14,14 +14,14 @@ import { useRef, useState } from 'react'
 import {
   Alert as SystemDialog,
   Keyboard,
-  Platform,
   Pressable,
   Text,
   View,
   type TextInputInstance,
 } from 'react-native'
-import { LabelChips, LabelsField } from '@/modules/labels'
+import { LabelChips, LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectPicker } from '@/modules/projects'
+import { showKeyboard } from '@/shared/lib/show-keyboard'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
@@ -100,9 +100,10 @@ function DraftFields({
 
 /**
  * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
- * day, the project and the label of the list; the label can be taken away. «Подробнее» turns the same sheet into the full form with
- * that title, and «Продолжить черновик» with the draft of the space, which stays as it was left
- * (M9 (#136)). A task the list does not show opens the list of its project, «Входящие» without one.
+ * day, the project and the label of the list; the label can be taken away. «Подробнее» turns the same
+ * sheet into the full form with that title, and «Продолжить черновик» with the draft of the space,
+ * which stays as it was left (M9 (#136)). A task the list does not show opens the list of its
+ * project, «Входящие» without one.
  */
 function NewTaskSheet({
   space,
@@ -130,6 +131,7 @@ function NewTaskSheet({
     space.showAdded(task, { details: true })
   })
   const { draft } = form
+  const picker = useLabelPicker(space.labels, ({ id }, assigned) => form.setLabel(id, assigned))
   const note = draft?.note ?? ''
   const editor = useNoteEditor({
     note,
@@ -180,22 +182,6 @@ function NewTaskSheet({
     )
   }
 
-  /**
-   * Android gives the keyboard only to a field focused once the window of the sheet has the focus,
-   * which may come a moment after the sheet is on screen.
-   */
-  function showKeyboard() {
-    if (Platform.OS !== 'android') return
-    const focusAnew = () => {
-      field.current?.blur()
-      field.current?.focus()
-    }
-    focusAnew()
-    setTimeout(() => {
-      if (field.current?.isFocused() && !Keyboard.isVisible()) focusAnew()
-    }, 250)
-  }
-
   /** Another control of the form is used, so the user is done with its fields. */
   function leaveFields() {
     // The editor of the note does not hear `Keyboard.dismiss`.
@@ -230,7 +216,7 @@ function NewTaskSheet({
       onClose={() => void close()}
       onBack={() => void close()}
       fit
-      onShow={showKeyboard}
+      onShow={() => showKeyboard(field)}
       keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
         draft && (
@@ -290,10 +276,9 @@ function NewTaskSheet({
       {draft && (
         <LabelsField
           value={labelsOf(draft.labels)}
-          labels={space.labels}
+          picker={picker}
           disabled={creating}
           onOpen={leaveFields}
-          onSet={({ id }, assigned) => form.setLabel(id, assigned)}
         />
       )}
       {draft && form.failed && (

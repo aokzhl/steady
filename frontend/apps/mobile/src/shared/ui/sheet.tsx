@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
-import { backdrop, dimensions, spacing, useColors } from './theme'
+import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
 
 /** Whether the keyboard covers the bottom of the screen, so nothing has to stay clear of it. */
 function useKeyboardShown() {
@@ -130,6 +130,8 @@ export function Sheet({
         >
           <View
             style={{
+              // As high without a button at its end as with one.
+              minHeight: touchTarget + spacing['space-2'],
               flexDirection: 'row',
               alignItems: 'center',
               gap: spacing['space-2'],

@@ -3,12 +3,15 @@ import { rowLabels } from '@steady/task-sync/label'
 import { Text, View } from 'react-native'
 import { useColors } from '@/shared/ui/theme'
 
+/** The longer the name, the more of the lack of room it takes; the shortest are never cut. */
+const shrinkOf = (name: string) => Math.max(0, name.length - 8)
+
 function Badge({ children }: { children: string }) {
   const colors = useColors()
   return (
     <View
       style={{
-        flexShrink: 1,
+        flexShrink: shrinkOf(children),
         paddingVertical: 1,
         paddingHorizontal: 6,
         borderRadius: 5,
@@ -42,12 +45,7 @@ export function LabelBadges({ labels }: { labels: readonly TaskLabel[] }) {
       {shown.map(({ id, name }) => (
         <Badge key={id}>{name}</Badge>
       ))}
-      {more > 0 && (
-        // The names give way to it, not it to them.
-        <View style={{ flexShrink: 0 }}>
-          <Badge>{'+' + more}</Badge>
-        </View>
-      )}
+      {more > 0 && <Badge>{'+' + more}</Badge>}
     </View>
   )
 }

@@ -24,7 +24,7 @@ export function LabelChips({
   onRemove: ((label: TaskLabel) => void) | null
 }>) {
   const colors = useColors()
-  const onMovingChip = useMovingRows()
+  const chips = useMovingRows()
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
       {labels.map((label) => (
@@ -74,13 +74,12 @@ export function LabelChips({
               accessibilityState={{ disabled }}
               disabled={disabled}
               testID="remove-label"
-              onPress={() =>
-                // The next chip moves to the place of this one.
-                void onMovingChip(async () => {
-                  onRemove(label)
-                  return true
-                })
-              }
+              onPress={() => {
+                if (!chips.still()) return
+                onRemove(label)
+                // The next chip comes to the place of this one.
+                chips.moved()
+              }}
               style={{
                 position: 'absolute',
                 top: 0,

@@ -7,6 +7,7 @@ import {
   listHeading,
   listKey,
   listLabel,
+  listProject,
   listSections,
   quickAddDay,
   rowProject,
@@ -83,19 +84,19 @@ function OpenListHeading({ list, filter, today, space }: ReturnType<typeof useTa
     project: space?.project ?? null,
     labels: space?.labels.all ?? [],
   })
-  if (listLabel(list) !== null)
+  if (listLabel(list) !== null && space?.label)
     return (
-      space?.label && (
-        <LabelHeading
-          label={space.label}
-          labels={space.labels}
-          caption={caption}
-          title={title}
-          narrowed={narrowed}
-        />
-      )
+      <LabelHeading
+        label={space.label}
+        labels={space.labels}
+        caption={caption}
+        title={title}
+        narrowed={narrowed}
+      />
     )
-  if (typeof list !== 'string')
+  // The name is read a moment after the list is known, unless the file cannot be read.
+  if (listLabel(list) !== null && !space?.unreadable) return null
+  if (listProject(list) !== null)
     return (
       space && (
         <ProjectHeading
@@ -139,9 +140,9 @@ function OpenList({ space }: { space: Space }) {
     complete,
     restore,
   } = useTaskList(space.owner, { list, filter }, today, space.opening)
-  const onMovingRow = useMovingRows()
+  const moving = useMovingRows()
   const restoreRow = (taskId: string) =>
-    void onMovingRow(() =>
+    void moving.run(() =>
       restore.mutateAsync(taskId).then(
         () => true,
         () => false,
