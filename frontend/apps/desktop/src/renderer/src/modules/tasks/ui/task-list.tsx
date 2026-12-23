@@ -287,12 +287,17 @@ function OpenList({ space }: { space: Space }) {
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
-  const near = space.notice.notice?.near
+  const { near, takes } = space.notice.notice ?? {}
+  /** The undo takes the task of the details away, so there is nothing to go back to in them. */
+  const detailsGo =
+    takes !== undefined && (selected?.taskId === takes || selected?.parent?.taskId === takes)
   const notice = !(near === 'sidebar' && !sidebarHidden) && (
     <AppNotice
       notice={space.notice}
       // The details stay where they took the place of the list.
-      focusBack={details.inDetails && selectedId ? () => openDetails(selectedId) : focusList}
+      focusBack={
+        details.inDetails && selectedId && !detailsGo ? () => openDetails(selectedId) : focusList
+      }
     />
   )
   function closeForm() {
