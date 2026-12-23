@@ -249,6 +249,36 @@ export function draftOver(
   return { ...draft, schedule, series, typed: isRead ? typedDay(schedule.day) : draft.typed }
 }
 
+/**
+ * What «Расписание» is opened on once the user changes something, with `draft` as it was before that: what
+ * they had left as it was is the one of now. So a choice of the value it was opened with is a choice too,
+ * and is made on what the user sees. A client keeps it with each change of the draft that `draftOver` gave.
+ */
+export function openedOver(
+  { schedule: chosen }: Pick<ScheduleDraft, 'schedule'>,
+  opened: OpenedSchedule,
+  current: Parameters<typeof scheduleToApply>[2] & { revisions: ScheduleRevisions | undefined },
+): OpenedSchedule {
+  const { schedule: now, revisions, series, ended } = current
+  const { schedule: before } = opened
+  if (!series && !ended) return opened
+  const sameDay = chosen.day === before.day
+  const sameTime = chosen.plannedTime === before.plannedTime
+  const same = sameRepeat(chosen.repeat ?? null, before.repeat ?? null)
+  return {
+    schedule: {
+      day: (sameDay ? now : before).day,
+      plannedTime: (sameTime ? now : before).plannedTime,
+      repeat: (same ? now : before).repeat ?? null,
+    },
+    revisions: opened.revisions &&
+      revisions && {
+        schedule: (sameDay ? revisions : opened.revisions).schedule,
+        recurrence: (sameTime && same ? revisions : opened.revisions).recurrence,
+      },
+  }
+}
+
 /** The draft with `schedule`, whose day is in view if it is `chosen` or another one. */
 function moved(draft: ScheduleDraft, schedule: TaskSchedule, chosen = false): ScheduleDraft {
   const { day } = schedule

@@ -10,6 +10,7 @@ import {
   draftOver,
   enteredDay,
   monthDays,
+  openedOver,
   openSchedule,
   readDay,
   sameSchedule,
@@ -21,6 +22,7 @@ import {
   withDay,
   withRevisions,
   withTime,
+  type ScheduleDraft,
 } from './model/task-schedule.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 
@@ -368,6 +370,43 @@ describe('the repeat of «Расписание»', () => {
     expect(scheduleToApply(chosen, opened, oneOff)).toEqual({
       schedule: chosen,
       basedOn: revisions,
+    })
+  })
+
+  test('a choice of what it was opened with is one over another device', () => {
+    const before = { day: today, plannedTime: null, repeat: null }
+    const first = { schedule: 1, recurrence: 1 }
+    const opened = { schedule: before, revisions: first }
+    // The task was made to repeat and moved meanwhile.
+    const schedule = { day: thursday, plannedTime: 540, repeat: { kind: 'daily' } } as const
+    const series = { period: 'day', on: today, rule: newRule(today, schedule.repeat, 540) } as const
+    const current = { schedule, series, revisions: { schedule: 3, recurrence: 2 } }
+    const kept = openSchedule(before, today)
+    const choose = (change: (draft: ScheduleDraft) => ScheduleDraft) => {
+      const draft = change(draftOver(kept, opened, current))
+      return { draft, over: openedOver(kept, opened, current) }
+    }
+    const ends = choose((draft) => chooseRepeat(draft, null, today))
+    expect(draftOver(ends.draft, ends.over, current).schedule.repeat).toBeNull()
+    expect(scheduleToApply(ends.draft.schedule, ends.over, current)).toEqual({
+      schedule: { ...schedule, repeat: null },
+      basedOn: { schedule: 3, recurrence: undefined },
+    })
+    const back = choose((draft) => chooseDay(draft, today))
+    expect(scheduleToApply(back.draft.schedule, back.over, current)).toEqual({
+      schedule: { ...schedule, day: today },
+      basedOn: { schedule: 3, recurrence: undefined },
+    })
+    // What came after the choice is a conflict of it.
+    const later = {
+      ...current,
+      schedule: { ...schedule, repeat: { kind: 'weekdays' } as const },
+      revisions: { schedule: 3, recurrence: 5 },
+    }
+    const over = openedOver(ends.draft, ends.over, later)
+    expect(scheduleToApply(ends.draft.schedule, over, later).basedOn).toEqual({
+      schedule: 3,
+      recurrence: 2,
     })
   })
 
