@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import type { TaskListItem } from '@steady/task-sync'
+import type { ActiveSession, TaskListItem, TimeResult } from '@steady/task-sync'
 
 // The bundle has the worker of the app; the tests take the one of the package.
 vi.mock('../api/powersync-worker', () => ({
@@ -226,4 +226,83 @@ test('a consent outlives the app: the same account goes on, and any other one st
   await spaces.leaveGuest(accountA)
   expect(await spaces.guestImport(accountA)).toMatchObject({ begun: null, offer: { tasks: 1 } })
   expect(await titlesOf(spaces, 'guest')).toEqual(['Гостевая'])
+}, 30_000)
+
+/** The session of a space once it is as `expected`. */
+const sessionOf = (
+  spaces: Spaces,
+  owner: TaskOwner,
+  expected: (session: ActiveSession | null) => boolean = () => true,
+) =>
+  new Promise<ActiveSession | null>((resolve, reject) => {
+    const id = 'watch ' + ++watches
+    spaces.watchSession(owner, id, (read) => {
+      if (!read) return reject(new Error('The session cannot be read'))
+      if (!expected(read.session)) return
+      afterwards(() => spaces.unwatch(id))
+      resolve(read.session)
+    })
+  })
+const resultsOf = (spaces: Spaces, owner: TaskOwner) =>
+  new Promise<TimeResult[] | null>((resolve) => {
+    const id = 'watch ' + ++watches
+    spaces.watchTimeResults(owner, {}, id, (results) => {
+      afterwards(() => spaces.unwatch(id))
+      resolve(results)
+    })
+  })
+/** Starts the stopwatch and works for a second or more. */
+async function work(spaces: Spaces, owner: TaskOwner, occurrence: string | null = null) {
+  await spaces.startSession(owner, 'stopwatch', occurrence, null)
+  const begun = performance.now()
+  await vi.waitUntil(() => performance.now() - begun > 1100, { timeout: 5000 })
+}
+
+test('a session is paused with its space and waits there for its owner', async () => {
+  let spaces = launch()
+  const task = await add(spaces, accountA, 'Макет')
+  await work(spaces, accountA, task.id)
+  // A sign-out: nobody else sees it, and it stops no one from starting their own (Q15 (#136)).
+  await spaces.close()
+  expect(await sessionOf(spaces, 'guest')).toBeNull()
+  await work(spaces, 'guest')
+  await spaces.keepOnly(accountB)
+  expect(await sessionOf(spaces, accountB)).toBeNull()
+  await work(spaces, accountB)
+
+  // Back in A the time of its absence is not counted, over a restart too.
+  const back = await sessionOf(spaces, accountA)
+  expect(back).toMatchObject({ title: 'Макет', running: false })
+  expect(back!.activeMs).toBeGreaterThanOrEqual(1000)
+  expect(back!.activeMs).toBeLessThan(2000)
+  await quit(spaces)
+  spaces = launch()
+  expect(await sessionOf(spaces, accountA)).toMatchObject({
+    running: false,
+    activeMs: back!.activeMs,
+  })
+  await spaces.changeSession(accountA, back!.id, 'resume')
+  await spaces.changeSession(accountA, back!.id, 'stop')
+  expect(await resultsOf(spaces, accountA)).toMatchObject([{ title: 'Макет', activeSeconds: 1 }])
+  // The ones of the others are where they were left, and none has the result of A.
+  for (const owner of ['guest', accountB]) {
+    expect(await resultsOf(spaces, owner)).toEqual([])
+    expect(await sessionOf(spaces, owner)).toMatchObject({ title: null, running: false })
+  }
+}, 30_000)
+
+test('the session of a guest stays with them when their tasks move', async () => {
+  const spaces = launch()
+  const task = await add(spaces, 'guest', 'Гостевая')
+  await work(spaces, 'guest', task.id)
+  await spaces.keepOnly(accountA)
+  await spaces.importGuest(accountA)
+  expect(await sessionOf(spaces, accountA)).toBeNull()
+  await spaces.close()
+  const session = await sessionOf(spaces, 'guest')
+  expect(session).toMatchObject({ title: 'Гостевая', running: false })
+  await spaces.changeSession('guest', session!.id, 'resume')
+  await spaces.changeSession('guest', session!.id, 'stop')
+  expect(await resultsOf(spaces, 'guest')).toMatchObject([{ owner: null, title: 'Гостевая' }])
+  expect(await resultsOf(spaces, accountA)).toEqual([])
 }, 30_000)
