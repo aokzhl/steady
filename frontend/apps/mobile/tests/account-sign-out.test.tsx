@@ -142,6 +142,20 @@ test('a guest is told about input that signing in would lose', async () => {
   await accountStore.signOut()
 })
 
+test('the account shows what of it waits to be sent', async () => {
+  await render(
+    <AccountMenu
+      close={() => {}}
+      holdScreen={() => {}}
+      saveInput={async () => null}
+      unsentChanges={async () => 0}
+      pending={(owner) => <Text>{'Ожидает: ' + owner}</Text>}
+    />,
+  )
+  expect(await screen.findByText('Ожидает: ' + accountA.id)).toBeVisible()
+  await accountStore.signOut()
+})
+
 test('an account check that Focus cannot answer still shows on the account screen', async () => {
   // Focus answers but cannot tell the account; sso still accepts the sign-out.
   mockRequest.mockImplementation(async (request) =>
@@ -171,17 +185,4 @@ test('sign-out without network warns about unsent changes without an account che
   await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
   expect(accountStore.workspaceOwner).toBe('guest')
   expect(close).toHaveBeenCalled()
-})
-
-test('the account shows what of it waits to be sent', async () => {
-  await render(
-    <AccountMenu
-      close={() => {}}
-      holdScreen={() => {}}
-      saveInput={async () => null}
-      unsentChanges={async () => 0}
-      pending={(owner) => <Text>{'Ожидает: ' + owner}</Text>}
-    />,
-  )
-  expect(await screen.findByText('Ожидает: ' + accountA.id)).toBeVisible()
 })
