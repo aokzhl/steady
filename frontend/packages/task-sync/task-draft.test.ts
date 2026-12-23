@@ -11,6 +11,7 @@ const draft: TaskDraft = {
   title: '  Позвонить врачу',
   priority: 'high',
   note: 'Взять **полис**\n',
+  project: null,
   day: '2026-12-23',
   plannedTime: 9 * 60 + 30,
 }
@@ -43,7 +44,7 @@ function noteOf(tasks: TaskSpace, occurrence: string) {
 }
 
 test('a new form takes its day from the list it is opened in', () => {
-  const blank = { title: '', priority: null, note: null, plannedTime: null }
+  const blank = { title: '', priority: null, note: null, project: null, plannedTime: null }
   expect(newDraft('today', today)).toEqual({ ...blank, day: '2026-12-22' })
   expect(newDraft('tomorrow', today)).toEqual({ ...blank, day: '2026-12-23' })
   for (const list of ['all', 'next7', 'inbox', 'completed'] as const)

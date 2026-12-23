@@ -121,7 +121,9 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     added,
     showAdded(task, { details } = { details: false }) {
       const shown = current.current ?? list
-      const next = listAfterAdding(shown, today, task)
+      const after = listAfterAdding(shown, today, task)
+      // No task added on the phone has a project until #209.
+      const next = typeof after === 'string' ? after : 'inbox'
       if (next !== shown) show(next)
       setAdded({ id: task.id, details })
       notice.show({

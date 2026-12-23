@@ -3,11 +3,14 @@ import type {
   FirstLoad,
   TaskDetails,
   TaskDraft,
-  TaskList,
+  ListContext,
+  ProjectColor,
+  ProjectListItem,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskProject,
   TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
@@ -17,11 +20,15 @@ export type {
   FirstLoad,
   TaskDetails,
   TaskDraft,
+  ListContext,
+  ProjectColor,
+  ProjectListItem,
   TaskList,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskProject,
   TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
@@ -35,6 +42,7 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
+export const watchProjectsChannel = 'tasks:watchProjects'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
@@ -49,6 +57,12 @@ export const setTaskScheduleChannel = 'tasks:setSchedule'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
 export const setTaskNoteChannel = 'tasks:setNote'
+export const setTaskProjectChannel = 'tasks:setProject'
+export const createProjectChannel = 'projects:create'
+export const renameProjectChannel = 'projects:rename'
+export const setProjectColorChannel = 'projects:setColor'
+export const archiveProjectChannel = 'projects:archive'
+export const restoreProjectChannel = 'projects:restore'
 export const readDraftChannel = 'tasks:readDraft'
 export const saveDraftChannel = 'tasks:saveDraft'
 export const deleteDraftChannel = 'tasks:deleteDraft'
@@ -81,7 +95,7 @@ export interface DesktopApi {
    */
   watchTaskList(
     scope: string,
-    list: TaskList,
+    list: ListContext,
     today: string,
     listener: (items: TaskListItem[] | null) => void,
   ): () => void
@@ -91,6 +105,8 @@ export interface DesktopApi {
     today: string,
     listener: (counts: TaskListCounts | null) => void,
   ): () => void
+  /** Watches every project with its open tasks, archived ones too, as `watchTaskList`. */
+  watchProjects(scope: string, listener: (projects: ProjectListItem[] | null) => void): () => void
   /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
   watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
   /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
@@ -113,10 +129,13 @@ export interface DesktopApi {
   /** Calls `listener` each time the Mac wakes up; returns the unsubscribe function. */
   onSystemResumed(listener: () => void): () => void
   /**
-   * Creates a one-off task on `day`, or without a date with null. It is listed at once; an
-   * account task is delivered later.
+   * Creates a one-off task on `day`, or without a date with null, in the project `project`, or
+   * without one with null. It is listed at once; an account task is delivered later.
    */
-  createTask(scope: string, input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  createTask(
+    scope: string,
+    input: { title: string; day: string | null; project: string | null },
+  ): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>
   /** Removes a task whose creation the server refused from this Mac, by the id of the task. */
@@ -155,6 +174,23 @@ export interface DesktopApi {
     note: string | null,
     basedOn: number | undefined,
   ): Promise<void>
+  /** Moves a task to a project, both by their ids, or to «Без проекта» with null. */
+  setTaskProject(scope: string, task: string, project: string | null): Promise<void>
+  /** Creates a project; an invalid name is refused. */
+  createProject(scope: string, name: string): Promise<TaskProject>
+  /** Changes the name of a project by its id; `basedOn` as in `renameTask`. */
+  renameProject(
+    scope: string,
+    project: string,
+    name: string,
+    basedOn: number | undefined,
+  ): Promise<void>
+  /** Sets the colour of a project, or «Без цвета» with null. */
+  setProjectColor(scope: string, project: string, color: ProjectColor | null): Promise<void>
+  /** Moves a project to the archive with its tasks. */
+  archiveProject(scope: string, project: string): Promise<void>
+  /** Brings a project back from the archive as it was. */
+  restoreProject(scope: string, project: string): Promise<void>
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
   readDraft(scope: string): Promise<TaskDraft | null>
   saveDraft(scope: string, draft: TaskDraft): Promise<void>

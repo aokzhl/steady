@@ -24,7 +24,7 @@ export function ListHeading({ addTask }: ListHeadingProps) {
           <ListsMenu />
         </div>
         <p className="meta-line">{dateCaption(today)}</p>
-        <h1>{listTitle(list)}</h1>
+        <h1>{typeof list === 'string' ? listTitle(list) : 'Проект'}</h1>
       </div>
       {addTask && (
         <Button

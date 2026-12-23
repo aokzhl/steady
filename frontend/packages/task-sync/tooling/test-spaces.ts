@@ -10,6 +10,7 @@ import {
   openAccountTasks,
   openGuestTasks,
   taskSchema,
+  type GuestTaskPorts,
   type TaskSpace,
 } from '../index.ts'
 
@@ -41,7 +42,7 @@ export function testSpaces() {
     closeAll,
     databaseOf: (tasks: TaskSpace) => databases.get(tasks)!,
     /** Opens the space of `guest` or of an account. */
-    open(owner: string) {
+    open(owner: string, ports: Pick<GuestTaskPorts, 'now' | 'hasActiveSession'> = {}) {
       const database = new PowerSyncDatabase({
         schema: owner === 'guest' ? guestTaskSchema : taskSchema,
         database: {
@@ -52,7 +53,7 @@ export function testSpaces() {
       })
       const tasks =
         owner === 'guest'
-          ? openGuestTasks({ database, newId: randomUUID })
+          ? openGuestTasks({ database, newId: randomUUID, ...ports })
           : openAccountTasks({
               database,
               owner,
@@ -61,6 +62,7 @@ export function testSpaces() {
               authorized: async () => null,
               applyTaskChanges: async () => null,
               newId: randomUUID,
+              ...ports,
             })
       opened.push(tasks)
       databases.set(tasks, database)

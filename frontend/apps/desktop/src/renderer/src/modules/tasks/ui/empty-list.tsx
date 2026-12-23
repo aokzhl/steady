@@ -1,9 +1,9 @@
 import { Inbox } from 'lucide-react'
 import { emptyListTitle, firstLoadTitle, hasQuickAdd } from '@steady/task-sync/task-list'
-import type { FirstLoad, TaskList } from '@/shared/api'
+import type { FirstLoad, ListContext } from '@/shared/api'
 
 type EmptyListProps = {
-  list: TaskList
+  list: ListContext
   /** Whether the space has no task at all. */
   storageEmpty: boolean
   firstLoad: FirstLoad

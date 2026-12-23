@@ -15,7 +15,7 @@ import {
   watchFirstLoad,
   type FirstLoad,
   type TaskDetails,
-  type TaskList,
+  type ListContext,
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
@@ -102,9 +102,9 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
  * new ones arrive, and nothing is without a list. Commands keep what the user typed when they fail, so
  * the user can repeat them.
  */
-export function useTaskSpace(scope: string, list: TaskList | null, today: string) {
+export function useTaskSpace(scope: string, list: ListContext | null, today: string) {
   const [listed, setListed] = useState<{
-    list: TaskList
+    list: ListContext
     day: string
     items: TaskListItem[]
   } | null>(null)
@@ -152,7 +152,8 @@ export function useTaskSpace(scope: string, list: TaskList | null, today: string
   useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
-    mutationFn: (input: { title: string; day: string | null }) => createTask(scope, input),
+    mutationFn: (input: { title: string; day: string | null; project: string | null }) =>
+      createTask(scope, input),
     retry: false,
     gcTime: 0,
     networkMode: 'always',

@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { listAfterAdding } from '@steady/task-sync/task-list'
-import type { TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
+import type { ListContext, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
@@ -17,9 +17,9 @@ import { useViewState } from '../model/view-state'
 type Navigation = {
   /** The current local day, which the lists are watched for. */
   today: string
-  list: TaskList
+  list: ListContext
   /** Opens `list`, with `occurrence` selected if given. */
-  showList: (list: TaskList, occurrence?: string) => void
+  showList: (list: ListContext, occurrence?: string) => void
   /** Counts the choices of a list; each one leaves the details for the list. */
   visit: number
   sidebarHidden: boolean
@@ -120,7 +120,7 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
 
 /** The window without a space, as when the account cannot be read: a place it does not keep. */
 function NoSpace({ children }: { children: ReactNode }) {
-  const [view, setView] = useState(firstView)
+  const [view, setView] = useState<ViewState>(firstView)
   const navigation = useNavigation(view, (change) => setView({ ...view, ...change }))
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
 }

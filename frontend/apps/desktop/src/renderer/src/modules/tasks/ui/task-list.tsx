@@ -14,6 +14,7 @@ import {
   listSections,
   quickAddContext,
   quickAddDay,
+  quickAddProject,
 } from '@steady/task-sync/task-list'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem } from '@/shared/api'
@@ -61,7 +62,7 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
     addNext.current = false
     // The failure shows below the line and keeps the title for a repeat.
     const task = await create
-      .mutateAsync({ title, day: quickAddDay(list, today) })
+      .mutateAsync({ title, day: quickAddDay(list, today), project: quickAddProject(list) })
       .catch(() => null)
     adding.current = null
     if (!task) return
@@ -297,7 +298,7 @@ function OpenList({ space }: { space: Space }) {
             <section
               ref={region}
               tabIndex={-1}
-              aria-label={regionNames[list]}
+              aria-label={typeof list === 'string' ? regionNames[list] : 'Задачи проекта'}
               className="task-list"
             >
               {!failed && noItems && empty !== null && firstLoad !== null && (

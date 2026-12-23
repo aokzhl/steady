@@ -22,4 +22,16 @@ export type { NoteLine, NoteSpan } from './model/task-note.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { ViewModule, ViewState } from './model/view-state.ts'
-export type { TaskGroup, TaskList, TaskListCounts, TaskListItem } from './model/task-lists.ts'
+export type {
+  ListContext,
+  TaskGroup,
+  TaskList,
+  TaskListCounts,
+  TaskListItem,
+} from './model/task-lists.ts'
+export type {
+  ProjectColor,
+  ProjectDelivery,
+  ProjectListItem,
+  TaskProject,
+} from './model/project.ts'

@@ -127,7 +127,7 @@ export function TaskSidebar() {
  */
 export function ListsMenu() {
   const { list, showList } = useTasks()
-  const title = listTitle(list)
+  const title = typeof list === 'string' ? listTitle(list) : 'Проект'
   const item = (offered: TaskList) => {
     const Icon = icons[offered]
     return (

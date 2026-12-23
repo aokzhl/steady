@@ -7,6 +7,7 @@
     "./delivery-note": "./model/delivery-note.ts",
     "./draft-keeper": "./model/draft-keeper.ts",
     "./note-keeper": "./model/note-keeper.ts",
+    "./project": "./model/project.ts",
     "./task-draft": "./model/task-draft.ts",
     "./task-list": "./model/task-lists.ts",
     "./task-note": "./model/task-note.ts",

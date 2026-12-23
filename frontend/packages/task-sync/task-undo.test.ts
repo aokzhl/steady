@@ -57,6 +57,7 @@ describe.each(['guest', accountA])('undoing the creation of a task of %s', (owne
       title: 'Из формы',
       priority: 'high',
       note: '',
+      project: null,
       day: today,
       plannedTime: 540,
     })

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { groupOf } from '@steady/task-sync/task-list'
 import type {
   TaskDetails,
-  TaskList,
+  ListContext,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
@@ -50,16 +50,16 @@ export type TaskFields = {
 }
 
 /** A task as `list` shows it, also one just created that the list does not have yet. */
-export function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, scheduledOn = null, plannedTime = null } = task
+export function asListItem(list: ListContext, today: string, task: TaskOccurrence): TaskListItem {
+  const { priority = null, project = null, scheduledOn = null, plannedTime = null } = task
   const { completedAt = null, deletedAt = null } = task
-  const fields = { priority, scheduledOn, plannedTime, completedAt, deletedAt }
+  const fields = { priority, project, scheduledOn, plannedTime, completedAt, deletedAt }
   return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
 type SelectedTaskProps = {
   scope: string
-  list: TaskList
+  list: ListContext
   today: string
   space: ReturnType<typeof useTaskSpace>
   selection: ReturnType<typeof useSelection>

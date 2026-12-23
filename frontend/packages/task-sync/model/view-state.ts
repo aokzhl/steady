@@ -1,4 +1,4 @@
-import { isTaskList, type TaskList } from './task-lists.ts'
+import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
 
 /** A module of Steady with a place to return to; the calendar, focus and report come later. */
@@ -15,14 +15,15 @@ const viewModules: readonly ViewModule[] = ['tasks']
  */
 export type ViewState = {
   module: ViewModule
-  list: TaskList
+  /** The open list: a shared one or the list of a project. */
+  list: ListContext
   /** The occurrence the user selected, which its list may no longer show; null for none. */
   occurrence: string | null
   sidebarHidden: boolean
 }
 
 /** The place of the first run: Today with nothing selected. */
-export const firstView: ViewState = {
+export const firstView: ViewState & { list: TaskList } = {
   module: 'tasks',
   list: 'today',
   occurrence: null,
@@ -33,6 +34,7 @@ export const firstView: ViewState = {
 export type StoredView = {
   module: string | null
   list: string | null
+  project: string | null
   occurrence: string | null
   sidebar_hidden: number | null
 }
@@ -46,7 +48,12 @@ export function readView(row: StoredView | null): ViewState {
   const module = viewModules.find((known) => known === row.module)
   return {
     module: module ?? firstView.module,
-    list: isTaskList(row.list) ? row.list : firstView.list,
+    list:
+      row.project !== null
+        ? { project: row.project }
+        : isTaskList(row.list)
+          ? row.list
+          : firstView.list,
     occurrence: row.occurrence,
     sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
   }
@@ -57,10 +64,15 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
   const { module, list, occurrence, sidebarHidden } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
-  if (list !== undefined && !isTaskList(list)) throw new Error('Неизвестный список задач.')
+  if (list !== undefined && !isListContext(list)) throw new Error('Неизвестный список задач.')
   return {
     ...(module !== undefined ? { module } : {}),
-    ...(list !== undefined ? { list } : {}),
+    // The shared list stays behind the project, for a version that does not know projects.
+    ...(list === undefined
+      ? {}
+      : typeof list === 'string'
+        ? { list, project: null }
+        : { project: list.project }),
     ...(occurrence !== undefined ? { occurrence } : {}),
     ...(sidebarHidden !== undefined ? { sidebar_hidden: sidebarHidden ? 1 : 0 } : {}),
   }

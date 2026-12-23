@@ -4,16 +4,29 @@ import { isCalendarDay } from '../model/calendar-day.ts'
 import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
+  isArchived,
   isDeleted,
-  isTaskList,
+  isListContext,
   listCounts,
   listDays,
   listItems,
+  openDays,
+  type ListContext,
   type ListDays,
-  type TaskList,
   type TaskListCounts,
   type TaskListItem,
 } from '../model/task-lists.ts'
+import {
+  activeSessionProblem,
+  assertProjectColor,
+  chosenProjectProblem,
+  compareProjects,
+  validProjectName,
+  type HasActiveSession,
+  type ProjectColor,
+  type ProjectListItem,
+  type TaskProject,
+} from '../model/project.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
 import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
@@ -90,19 +103,29 @@ export type ListedRow = { created_at: string | null }
  */
 export type ItemFields = { note: boolean }
 
+/** A project as this device shows it, with how far its changes got. */
+export type ListedProject = Pick<ProjectListItem, 'delivery' | 'revisions'> & {
+  project: TaskProject
+}
+/** Every project of the space by its id. */
+export type Projects = ReadonlyMap<string, ListedProject>
+
 /**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
  * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
  */
-export type Listing<Row extends ListedRow> = {
+export type Listing<Row extends ListedRow, ProjectRow> = {
   query: (where: string, order: string, fields?: ItemFields) => string
   /**
    * A condition on an item whose shown values may differ from its stored ones, so a list keeps
    * it whatever its stored day, completion or deletion; false for the guest.
    */
   mayDiffer: string
-  toOccurrence: (row: Row) => TaskOccurrence
-  toDetails: (row: Row) => TaskDetails
+  toOccurrence: (row: Row, projects: Projects) => TaskOccurrence
+  toDetails: (row: Row, projects: Projects) => TaskDetails
+  /** Selects every project of the space. */
+  projects: string
+  toProject: (row: ProjectRow) => ListedProject
   /** Selects `present`: 1 if the space has any task that is not deleted, else 0. */
   anyTask: string
   /** The delivery of a task just created. */
@@ -112,9 +135,14 @@ export type Listing<Row extends ListedRow> = {
 export type TaskSpace = {
   /**
    * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
-   * null, in one local transaction.
+   * null, in one local transaction. `project` is the id of its project, none by default; an archived
+   * one takes no tasks.
    */
-  createTask(input: { title: string; day: string | null }): Promise<TaskOccurrence>
+  createTask(input: {
+    title: string
+    day: string | null
+    project?: string | null
+  }): Promise<TaskOccurrence>
   /**
    * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
    * and its occurrence are gone for good, not moved to «Удалённые», with every change made
@@ -183,6 +211,38 @@ export type TaskSpace = {
    */
   setNote(task: string, note: string | null, basedOn?: number): Promise<void>
   /**
+   * Moves a task (`taskId`) to the project `project` by its id, or to «Без проекта» with null; its
+   * schedule and completion stay. An archived project takes no tasks.
+   */
+  setTaskProject(task: string, project: string | null): Promise<void>
+  /** Creates a project with a valid name, see `projectNameProblem`. Names may repeat. */
+  createProject(input: { name: string; color?: ProjectColor | null }): Promise<TaskProject>
+  /**
+   * Changes the name of a project by its id, as `renameTask` the title of a task: `basedOn` is
+   * `ProjectListItem.revisions.name` from when the user began to type. It works for an archived
+   * project too, so a name typed while another device archived it is not lost.
+   */
+  renameProject(project: string, name: string, basedOn?: number): Promise<void>
+  /** Sets the colour of a project, or «Без цвета» with null. */
+  setProjectColor(project: string, color: ProjectColor | null): Promise<void>
+  /**
+   * Moves a project to the archive. Its tasks stay in it with their fields and completions but can
+   * only be read; every shared list but «Выполненные» and «Удалённые» leaves them out, see `inList`.
+   * Refused with what to do while a task of it has an active session (`HasActiveSession`).
+   */
+  archiveProject(project: string): Promise<void>
+  /** Brings a project back from the archive with its tasks as they were. */
+  restoreProject(project: string): Promise<void>
+  /**
+   * Calls `listener` with the projects in the order they were created, live, each with the number of
+   * its open tasks: only the archived or the other ones with `archived`, else all.
+   */
+  watchProjects(
+    filter: { archived?: boolean },
+    listener: (projects: ProjectListItem[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /**
    * Calls `listener` with one occurrence for its details, live, whatever list shows it; null once
    * the space has no such occurrence.
    */
@@ -192,7 +252,8 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with the day's tasks, the deleted ones left out, now and after every local or
+   * Calls `listener` with the day's tasks, the deleted ones and those of archived projects left
+   * out, now and after every local or
    * synced change. Kept for the installed phone build; the lists use `watchList`.
    */
   watchDay(
@@ -201,11 +262,12 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with the items of `list` for the local day `today` (`YYYY-MM-DD`), grouped
-   * and in order, now and after every local or synced change. A new day takes a new watch.
+   * Calls `listener` with the items of `list`, a shared one or the one of a project, for the local
+   * day `today` (`YYYY-MM-DD`), grouped and in order, now and after every local or synced change. A
+   * new day takes a new watch.
    */
   watchList(
-    list: TaskList,
+    list: ListContext,
     today: string,
     listener: (items: TaskListItem[]) => void,
     onError?: (error: Error) => void,
@@ -286,6 +348,8 @@ function assertPlannedTime(minutes: number | null) {
     throw new Error('Время задачи должно быть от 00:00 до 23:59.')
 }
 
+export const notFound = (table: SyncedTableName) =>
+  table === 'projects' ? 'Проект не найден.' : 'Задача не найдена.'
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
 
 /** A time of day means nothing without a day. */
@@ -296,6 +360,7 @@ function assertSchedule(day: string | null, minutes: number | null) {
 }
 
 const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
+const changeOfArchived = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
 /**
@@ -303,13 +368,14 @@ const timeWithoutDay = 'Время можно задать только зада
  * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
  * an upgrade of the file, before they touch it.
  */
-export function openTaskSpace<Row extends ListedRow>({
+export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   database,
   owner,
   newId,
   now,
   writer,
   listing,
+  hasActiveSession = async () => false,
   ready = Promise.resolve(),
 }: {
   database: CommonPowerSyncDatabase
@@ -318,7 +384,8 @@ export function openTaskSpace<Row extends ListedRow>({
   newId: () => string
   now: () => Date
   writer: ChangeWriter
-  listing: Listing<Row>
+  listing: Listing<Row, ProjectRow>
+  hasActiveSession?: HasActiveSession | undefined
   ready?: Promise<unknown>
 }) {
   const watches = new Set<AbortController>()
@@ -333,13 +400,13 @@ export function openTaskSpace<Row extends ListedRow>({
   }
 
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
-    async createTask({ title, day }) {
+    async createTask({ title, day, project = null }) {
       assertOpen()
       const name = validTitle(title)
       if (day !== null) assertDay(day)
       await opening
       return database.writeTransaction((tx) =>
-        addTask(tx, { title: name, day, priority: null, note: null, plannedTime: null }),
+        addTask(tx, { title: name, day, project, priority: null, note: null, plannedTime: null }),
       )
     },
     async undoCreation(task) {
@@ -372,7 +439,7 @@ export function openTaskSpace<Row extends ListedRow>({
         completed_at: completed ? now().toISOString() : null,
       }
       await database.writeTransaction(async (tx) => {
-        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await assertEditable(tx, 'i.id = ?', occurrence)
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -388,7 +455,7 @@ export function openTaskSpace<Row extends ListedRow>({
       assertSchedule(day, plannedTime)
       await opening
       await database.writeTransaction(async (tx) => {
-        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await assertEditable(tx, 'i.id = ?', occurrence)
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -404,7 +471,7 @@ export function openTaskSpace<Row extends ListedRow>({
       assertPlannedTime(minutes)
       await opening
       await database.writeTransaction(async (tx) => {
-        await assertNotDeleted(tx, 'i.id = ?', occurrence)
+        await assertEditable(tx, 'i.id = ?', occurrence)
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
           [occurrence],
@@ -433,11 +500,79 @@ export function openTaskSpace<Row extends ListedRow>({
       assertOpen()
       await changeTask(task, 'note', { note: validNote(note) }, basedOn)
     },
+    async setTaskProject(task, project) {
+      assertOpen()
+      await changeTask(task, 'project', { project_id: project }, undefined, (tx) =>
+        assertTakesTasks(tx, project),
+      )
+    },
+    async createProject({ name, color = null }) {
+      assertOpen()
+      const valid = validProjectName(name)
+      assertProjectColor(color)
+      await opening
+      const project = {
+        id: newId(),
+        name: valid,
+        color,
+        archived: false,
+        createdAt: now().toISOString(),
+      }
+      await database.writeTransaction((tx) =>
+        writer.insert(tx, 'projects', {
+          id: project.id,
+          owner_id: owner,
+          name: valid,
+          ...(color !== null ? { color } : {}),
+          archived: 0,
+          created_at: project.createdAt,
+        }),
+      )
+      return project
+    },
+    async renameProject(project, name, basedOn) {
+      assertOpen()
+      await changeProject(project, 'name', { name: validProjectName(name) }, basedOn)
+    },
+    async setProjectColor(project, color) {
+      assertOpen()
+      assertProjectColor(color)
+      await changeProject(project, 'color', { color })
+    },
+    async archiveProject(project) {
+      assertOpen()
+      if (await hasActiveSession(project)) throw new Error(activeSessionProblem)
+      assertOpen()
+      await changeProject(project, 'archived', { archived: 1 })
+    },
+    async restoreProject(project) {
+      assertOpen()
+      await changeProject(project, 'archived', { archived: 0 })
+    },
+    watchProjects({ archived }, listener, onError) {
+      return watchRows(
+        listing.query(listCondition(listing.mayDiffer), byDay),
+        listParams(openDays),
+        (rows, projects) => {
+          const tasks = listed(rows, projects)
+          return [...projects.values()]
+            .filter(({ project }) => archived === undefined || project.archived === archived)
+            .sort((a, b) => compareProjects(a.project, b.project))
+            .map(({ project, ...sent }) => ({
+              ...project,
+              ...sent,
+              open: listItems({ project: project.id }, '', tasks).length,
+            }))
+        },
+        listener,
+        onError,
+      )
+    },
     watchTask(occurrence, listener, onError) {
       return watchRows(
         listing.query('i.id = ?', byDay, { note: true }),
         [occurrence],
-        ([row]) => (row ? listing.toDetails(row) : null),
+        ([row], projects) => (row ? listing.toDetails(row, projects) : null),
         listener,
         onError,
       )
@@ -446,18 +581,21 @@ export function openTaskSpace<Row extends ListedRow>({
       return watchRows(
         listing.query('i.scheduled_on = ?', 'i.title, i.id'),
         [day],
-        (rows) => rows.map(listing.toOccurrence).filter((shown) => !isDeleted(shown)),
+        (rows, projects) =>
+          rows
+            .map((row) => listing.toOccurrence(row, projects))
+            .filter((shown) => !isDeleted(shown) && !isArchived(shown)),
         listener,
         onError,
       )
     },
     watchList(list, today, listener, onError) {
-      if (!isTaskList(list)) throw new Error('Неизвестный список задач.')
+      if (!isListContext(list)) throw new Error('Неизвестный список задач.')
       assertDay(today)
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
         listParams(listDays(list, today)),
-        (rows) => listItems(list, today, listed(rows)),
+        (rows, projects) => listItems(list, today, listed(rows, projects)),
         listener,
         onError,
       )
@@ -467,7 +605,7 @@ export function openTaskSpace<Row extends ListedRow>({
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
         listParams(countedDays(today)),
-        (rows) => listCounts(today, listed(rows)),
+        (rows, projects) => listCounts(today, listed(rows, projects)),
         listener,
         onError,
       )
@@ -573,8 +711,9 @@ export function openTaskSpace<Row extends ListedRow>({
   /** Writes a new task with its occurrence in the transaction of a command. */
   async function addTask(
     tx: Transaction,
-    { title, day, priority, note, plannedTime }: TaskDraft,
+    { title, day, project, priority, note, plannedTime }: TaskDraft,
   ): Promise<TaskOccurrence> {
+    const shownProject = await assertTakesTasks(tx, project)
     const task = { id: newId(), taskId: newId(), title }
     await writer.insert(tx, 'tasks', {
       id: task.taskId,
@@ -582,6 +721,7 @@ export function openTaskSpace<Row extends ListedRow>({
       title,
       ...(priority !== null ? { priority } : {}),
       ...(note !== null ? { note } : {}),
+      ...(project !== null ? { project_id: project } : {}),
       created_at: now().toISOString(),
     })
     await writer.insert(tx, 'task_occurrences', {
@@ -597,6 +737,7 @@ export function openTaskSpace<Row extends ListedRow>({
       completed: false,
       delivery: listing.created,
       priority,
+      project: shownProject,
       scheduledOn: day,
       plannedTime,
       completedAt: null,
@@ -614,20 +755,62 @@ export function openTaskSpace<Row extends ListedRow>({
     else await insertRow(tx, table, { id, ...values })
   }
 
-  /** Refuses a change of a task this device shows as deleted; `where` finds its items by `id`. */
-  async function assertNotDeleted(tx: Transaction, where: string, id: string) {
+  async function readProjects(tx: Pick<Transaction, 'getAll'>): Promise<Projects> {
+    const rows = await tx.getAll<ProjectRow>(listing.projects)
+    return new Map(rows.map(listing.toProject).map((listed) => [listed.project.id, listed]))
+  }
+
+  /** The project a task goes to, refused if it takes none; null is «Без проекта». */
+  async function assertTakesTasks(tx: Transaction, project: string | null) {
+    if (project === null) return null
+    const known = (await readProjects(tx)).get(project)?.project
+    const problem = chosenProjectProblem(project, known ? [known] : [])
+    if (!known || problem) throw new Error(problem ?? '')
+    return known
+  }
+
+  /**
+   * Refuses a change of a task this device shows as deleted or in an archived project; `where` finds
+   * its items by `id`. A deleted task may be deleted again.
+   */
+  async function assertEditable(tx: Transaction, where: string, id: string, group?: string) {
     const [row] = await tx.getAll<Row>(listing.query(where, byDay), [id])
-    if (row && isDeleted(listing.toOccurrence(row))) throw new Error(changeOfDeleted)
+    if (!row) return
+    const shown = listing.toOccurrence(row, await readProjects(tx))
+    if (isDeleted(shown) && group !== 'deleted') throw new Error(changeOfDeleted)
+    if (isArchived(shown)) throw new Error(changeOfArchived)
+  }
+
+  /** Changes one group of a project; over one Focus did not accept, its local side. */
+  async function changeProject(project: string, group: string, values: Values, basedOn?: number) {
+    await opening
+    await database.writeTransaction((tx) =>
+      writer.change(tx, {
+        table: 'projects',
+        rowId: project,
+        group,
+        values,
+        joinUnaccepted: true,
+        basedOn,
+      }),
+    )
   }
 
   /**
    * Changes one group of a task; over one Focus did not accept, its local side. A deleted task
-   * takes only its restoration.
+   * takes only its restoration, and so does one of an archived project. `check` refuses the values themselves.
    */
-  async function changeTask(task: string, group: string, values: Values, basedOn?: number) {
+  async function changeTask(
+    task: string,
+    group: string,
+    values: Values,
+    basedOn?: number,
+    check: (tx: Transaction) => Promise<unknown> = async () => {},
+  ) {
     await opening
     await database.writeTransaction(async (tx) => {
-      if (group !== 'deleted') await assertNotDeleted(tx, 'i.task_id = ?', task)
+      if (values.deleted_at !== null) await assertEditable(tx, 'i.task_id = ?', task, group)
+      await check(tx)
       await writer.change(tx, {
         table: 'tasks',
         rowId: task,
@@ -640,49 +823,64 @@ export function openTaskSpace<Row extends ListedRow>({
   }
 
   /** The occurrences of rows with the moments their tasks were created, for the order. */
-  function listed(rows: Row[]) {
-    return rows.map((row) => ({ ...listing.toOccurrence(row), createdAt: row.created_at }))
+  function listed(rows: Row[], projects: Projects) {
+    return rows.map((row) => ({
+      ...listing.toOccurrence(row, projects),
+      createdAt: row.created_at,
+    }))
   }
 
   /**
-   * Watches the rows of `query` and calls `listener` with what `present` makes of them, now,
-   * after every change of the tables and when `relist` asks.
+   * Watches the rows of `query` with the projects of the space and calls `listener` with what
+   * `present` makes of them, now, after every change of the tables and when `relist` asks. Both are
+   * read in one transaction: a task and its project never come from different moments.
    */
   function watchRows<T, R = Row>(
     query: string,
     params: unknown[],
-    present: (rows: R[]) => T,
+    present: (rows: R[], projects: Projects) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let rows: R[] | null = null
+    let read: { rows: R[]; projects: ProjectRow[] } | null = null
     const list = () => {
-      if (rows && !watch.signal.aborted) listener(present(rows))
+      if (!read || watch.signal.aborted) return
+      const projects = read.projects.map(listing.toProject)
+      listener(present(read.rows, new Map(projects.map((listed) => [listed.project.id, listed]))))
     }
     listings.add(list)
     watch.signal.addEventListener('abort', () => listings.delete(list))
-    const failed = (error: Error) => {
-      if (!watch.signal.aborted) onError?.(error)
+    const failed = (error: unknown) => {
+      if (!watch.signal.aborted) onError?.(error as Error)
     }
-    void opening.then(() => {
+    async function onChange() {
       if (watch.signal.aborted) return
-      database.watch(
-        query,
-        params,
-        {
-          onResult: (result) => {
-            if (watch.signal.aborted) return
-            rows = (result.rows?._array ?? []) as R[]
-            list()
-          },
-          onError: failed,
-        },
-        { signal: watch.signal },
-      )
-    }, failed)
+      try {
+        read = await database.readTransaction(async (tx) => ({
+          rows: await tx.getAll<R>(query, params),
+          projects: await tx.getAll<ProjectRow>(listing.projects),
+        }))
+      } catch (error) {
+        return failed(error)
+      }
+      list()
+    }
+    void opening
+      .then(async () => {
+        if (watch.signal.aborted) return
+        const tables = await Promise.all([
+          database.resolveTables(query, params),
+          database.resolveTables(listing.projects),
+        ])
+        database.onChange(
+          { onChange },
+          { tables: tables.flat(), signal: watch.signal, triggerImmediate: true },
+        )
+      })
+      .catch(failed)
     return () => {
       watch.abort()
       watches.delete(watch)

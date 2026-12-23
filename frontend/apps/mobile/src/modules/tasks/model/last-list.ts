@@ -3,7 +3,11 @@ import { firstView } from '@steady/task-sync/view-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tasksFor } from '../service/task-spaces'
 
-const readList = async (owner: string) => (await tasksFor(owner).readViewState()).list
+/** The phone shows the shared lists alone until its lists of projects (#209). */
+async function readList(owner: string): Promise<TaskList> {
+  const { list } = await tasksFor(owner).readViewState()
+  return typeof list === 'string' ? list : firstView.list
+}
 const keepList = async (owner: string, list: TaskList) => tasksFor(owner).saveViewState({ list })
 
 /** The last list is not a task: a failure with it shows nowhere on the screen. */
