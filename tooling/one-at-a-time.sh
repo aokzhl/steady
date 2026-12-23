@@ -34,6 +34,10 @@ until first_in_queue && lockf -s -t 0 9; do
   sleep 1
 done
 rm -f "$ticket"
+# The simulator that mobile:smoke keeps booted gives its memory back to any other check.
+if [[ $* != *apps/mobile/tooling/* && -n $(ls "$HOME/Library/Caches/steady-mobile-smoke/warm" 2>/dev/null) ]]; then
+  node --no-warnings "$(dirname "$0")/../frontend/apps/mobile/tooling/smoke/warm.mjs" --now 9>&- || true
+fi
 # Only this shell holds the lock: neither a daemon the command leaves behind keeps it, nor does a
 # cancelled command lose it before its own cleanup ends.
 "$@" <&0 9>&- &
