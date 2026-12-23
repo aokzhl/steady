@@ -31,6 +31,12 @@ export const countsOf = (tasks: TaskSpace, today: string) =>
 export const detailsOf = (tasks: TaskSpace, occurrence: string) =>
   when<TaskDetails | null>((...on) => tasks.watchTask(occurrence, ...on))
 
+/** A clock that never gives one moment twice, as tasks added by hand: their order is by it. */
+export function ticking(from = '2026-12-23T09:00:00.000Z') {
+  let moment = Date.parse(from)
+  return { now: () => new Date((moment += 100)) }
+}
+
 /** The titles of a list as an outline: «Макет», then «Макет › Черновик» for each subtask shown. */
 export const outline = (items: readonly TaskListItem[]) =>
   items.flatMap((item) => [

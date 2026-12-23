@@ -247,7 +247,8 @@ export function groupOf(list: ListContext, today: string, occurrence: TaskOccurr
   return { kind: 'project', project: occurrence.project?.id ?? null }
 }
 
-type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
+/** An occurrence a space listed, with the moment its task was created for the order. */
+export type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
  * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
@@ -319,7 +320,7 @@ export function asListItem(
 export function listItems(
   list: ListContext,
   today: string,
-  listed: ListedOccurrence[],
+  listed: readonly ListedOccurrence[],
   filter: ListFilter = noFilter,
 ): TaskListItem[] {
   const chosen = chosenLabels(list, filter)
