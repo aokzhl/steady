@@ -4,7 +4,7 @@ import { Keyboard, Text } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
 import { Action } from '@/shared/ui/action'
 import { useColors } from '@/shared/ui/theme'
-import type { PasswordReset } from '../model/password-reset'
+import { limitNote, type PasswordReset } from '../model/password-reset'
 import { CodeField, EmailField, ErrorNote, Lead, NewPasswordField } from './account-fields'
 import type { AccountForm } from './account-fields'
 
@@ -135,6 +135,13 @@ function Resend({
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [waits])
+  // Until a minute is left the limit stands in place of the button.
+  const limit = left > 60 ? limitNote(left) : ''
+  const limited = limit !== ''
+  useEffect(() => {
+    if (limited) announce(limitNote((until - Date.now()) / 1000))
+  }, [limited, until])
+  if (limited) return <Lead>{limit}</Lead>
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
   return (
     <Action

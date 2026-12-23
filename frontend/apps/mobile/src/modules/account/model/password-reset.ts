@@ -6,6 +6,10 @@ type Problem = { field: 'email' | 'code' | 'form'; text: string }
 
 const minute = 60
 const notSent = 'Не удалось отправить письмо с кодом. Повторите попытку.'
+/** What a wait of more than a minute says: nobody watches a clock for that long. */
+export function limitNote(seconds: number) {
+  return `Слишком много запросов. Повторите через ${Math.ceil(seconds / minute)} мин.`
+}
 const notChecked = 'Не удалось проверить код. Повторите попытку.'
 const refusals: Record<Exclude<CodeOutcome, 'accepted'>, string> = {
   wrongCode: 'Неверный или истёкший код',
@@ -21,7 +25,7 @@ export class PasswordReset {
   step: 'email' | 'code' | null = null
   /** The email whose code the user enters. */
   email = ''
-  /** How many codes sso has sent to it; none for one the user has from before. */
+  /** How many codes sso has sent to it here; none for one the user has from before. */
   sent = 0
   /** When sso sends the next code, in milliseconds since the epoch. */
   resendAt = 0
@@ -106,7 +110,8 @@ export class PasswordReset {
     if (this.pending) return false
     const first = this.step === 'email'
     // The user only went back to look at the email.
-    if (first && email === this.email && this.sent > 0 && Date.now() < this.resendAt) {
+    const left = this.resendAt - Date.now()
+    if (first && email === this.email && left > 0 && left <= minute * 1000) {
       this.show('code')
       return false
     }
@@ -123,24 +128,20 @@ export class PasswordReset {
           : { field: 'form', text: notSent }
         return false
       }
-      if (outcome.status === 'wait' && outcome.seconds > minute) {
-        const minutes = Math.ceil(outcome.seconds / minute)
-        const text = `Слишком много запросов. Повторите через ${minutes} мин.`
-        this.problem = { field: 'form', text }
+      this.become(email)
+      const seconds = outcome.status === 'sent' ? minute : outcome.seconds
+      this.resendAt = Date.now() + seconds * 1000
+      if (first && seconds > minute) {
+        this.problem = { field: 'form', text: limitNote(seconds) }
         this.limited = true
         return false
       }
-      this.become(email)
-      if (first) this.show('code')
-      this.resendAt = Date.now() + (outcome.status === 'sent' ? minute : outcome.seconds) * 1000
-      if (outcome.status === 'sent') {
-        this.sent++
-        this.unanswered = null
-        return true
-      }
       // Within a minute of the last request its code is still good.
-      this.sent = Math.max(this.sent, 1)
-      return false
+      if (first) this.show('code')
+      if (outcome.status !== 'sent') return false
+      this.sent++
+      this.unanswered = null
+      return true
     })
   }
 

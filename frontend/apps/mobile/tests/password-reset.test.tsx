@@ -178,7 +178,9 @@ test('a request within a minute goes on with the code already sent', async () =>
   answers['/password-resets'] = [() => answer(429, { 'Retry-After': '20' })]
   await openAccount()
   await getCode()
-  expect(screen.getByText(codeSent)).toBeVisible()
+  expect(
+    screen.getByText(`Введите последний код, отправленный на ${accountB.email}.`),
+  ).toBeVisible()
   expect(screen.getByText('Отправить код ещё раз через 0:20')).toBeVisible()
 })
 
@@ -196,11 +198,15 @@ test('one more code waits for its minute, also while the app is away, and is tol
   expect(screen.getByText('Отправить код ещё раз через 0:19')).toBeVisible()
   await wait(19)
 
-  // The limit is told in words, not counted down, and the code entered stays.
+  // The limit is told in words until its last minute, and the code entered stays.
   answers['/password-resets'] = [() => answer(429, { 'Retry-After': '3300' })]
   await press('resend-code')
   expect(screen.getByText('Слишком много запросов. Повторите через 55 мин.')).toBeVisible()
+  expect(screen.queryByTestId('resend-code')).toBeNull()
   expect(screen.getByTestId('reset-code')).toHaveProp('value', '111111')
+  await wait(3240)
+  expect(screen.getByText('Отправить код ещё раз через 1:00')).toBeVisible()
+  await wait(60)
 
   announced.mockClear()
   await press('resend-code')
@@ -243,7 +249,8 @@ test('a lost answer to an accepted code does not turn it into a wrong one', asyn
 })
 
 test('a code that was wrong all along is told so after a lost answer', async () => {
-  answers['/password-resets/confirmation'] = [offline]
+  // sso too busy to check the code has not taken it either.
+  answers['/password-resets/confirmation'] = [() => answer(503)]
   answers['/sessions'] = [offline]
   await openAccount()
   await getCode()
