@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import type { ListContext, ListFilter, TaskLabel, TaskProject } from '@steady/task-sync'
+import type {
+  ListContext,
+  ListFilter,
+  TaskLabel,
+  TaskOccurrence,
+  TaskProject,
+} from '@steady/task-sync'
 import {
   chosenLabels,
   filterKey,
@@ -41,9 +47,9 @@ type Given = {
   labels?: TaskLabel[]
   day?: string | null
   done?: true
-  children?: { labels: TaskLabel[] }[]
+  children?: TaskOccurrence[]
 }
-const task = (title: string, given: Given = {}) => ({
+const task = (title: string, given: Given = {}): TaskOccurrence & { createdAt: null } => ({
   id: title,
   taskId: title,
   title,
@@ -122,9 +128,12 @@ describe('the labels', () => {
 })
 
 test('a task whose subtask alone matches is only context: neither counted nor a result', () => {
-  const parent = task('Родитель', { labels: [urgent], children: [{ labels: [design] }] })
-  const both = task('Сама', { labels: [design], children: [{ labels: [design] }] })
-  const neither = task('Нет', { children: [{ labels: [urgent] }] })
+  const parent = task('Родитель', {
+    labels: [urgent],
+    children: [task('Шаг', { labels: [design] })],
+  })
+  const both = task('Сама', { labels: [design], children: [task('Шаг', { labels: [design] })] })
+  const neither = task('Нет', { children: [task('Шаг', { labels: [urgent] })] })
   const items = listItems('all', today, [parent, both, neither], {
     ...noFilter,
     labels: ['дизайн'],

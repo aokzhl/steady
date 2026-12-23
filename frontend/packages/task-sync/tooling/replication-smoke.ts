@@ -773,6 +773,8 @@ try {
     project: null,
     day,
     plannedTime: 615,
+    children: [],
+    newChild: '',
   })
   assert.equal(await macA.unsentChanges(), 0)
   assert.equal(await phoneA.readDraft(), null)

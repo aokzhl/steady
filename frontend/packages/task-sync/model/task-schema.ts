@@ -47,6 +47,8 @@ const viewStateTable = new Table(
     filter_match: column.text,
     occurrence: column.text,
     sidebar_hidden: column.integer,
+    // The ids of the tasks whose subtasks show, as a JSON array.
+    expanded: column.text,
   },
   { localOnly: true },
 )
@@ -62,6 +64,9 @@ const taskDraftTable = new Table(
     labels: column.text,
     scheduled_on: column.text,
     planned_time: column.integer,
+    // The subtasks as a JSON array, and the title being typed for the next one.
+    children: column.text,
+    new_child: column.text,
   },
   { localOnly: true },
 )
@@ -175,6 +180,20 @@ export type TaskOccurrence = {
   completedAt?: string | null
   /** The ISO 8601 moment its task was moved to «Удалённые»; null while it is not deleted. */
   deletedAt?: string | null
+  /** What a subtask belongs to: its project, day and time are the ones of it; null otherwise. */
+  parent?: TaskParent | null
+  /** The subtasks in the order they were added, but the ones deleted apart from the task. */
+  children?: readonly TaskOccurrence[]
+}
+
+/** The task a subtask belongs to, for its path and what the state of the parent means for it. */
+export type TaskParent = {
+  /** The occurrence and the task, by their ids. */
+  id: string
+  taskId: string
+  title: string
+  completed: boolean
+  deletedAt: string | null
 }
 
 /**

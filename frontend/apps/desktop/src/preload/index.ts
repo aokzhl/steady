@@ -15,6 +15,7 @@ import {
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
+  addChildChannel,
   undoTaskCreationChannel,
   discardRefusedTaskChannel,
   deleteTaskChannel,
@@ -80,6 +81,7 @@ function onSignal(channel: string, listener: () => void) {
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
+  addChild: (scope, parent, title) => ipcRenderer.invoke(addChildChannel, scope, parent, title),
   undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
   discardRefusedTask: (scope, task) => ipcRenderer.invoke(discardRefusedTaskChannel, scope, task),
   deleteTask: (scope, task) => ipcRenderer.invoke(deleteTaskChannel, scope, task),

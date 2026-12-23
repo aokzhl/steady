@@ -1080,6 +1080,18 @@
             ],
             "title": "Completed At"
           },
+          "parent_occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Occurrence Id"
+          },
           "planned_time": {
             "anyOf": [
               {
@@ -1365,6 +1377,18 @@
               }
             ],
             "title": "Note"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           },
           "priority": {
             "anyOf": [

@@ -25,6 +25,8 @@ export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
   window.steady.createTask(scope, input)
+export const addChild: DesktopApi['addChild'] = (scope, parent, title) =>
+  window.steady.addChild(scope, parent, title)
 export const undoTaskCreation: DesktopApi['undoTaskCreation'] = (scope, task) =>
   window.steady.undoTaskCreation(scope, task)
 export const discardRefusedTask: DesktopApi['discardRefusedTask'] = (scope, task) =>
@@ -97,6 +99,7 @@ export type {
   AccountContext,
   Credentials,
   DeletedLabel,
+  DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,

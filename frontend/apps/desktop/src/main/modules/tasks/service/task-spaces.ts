@@ -196,6 +196,9 @@ export function createTaskSpaces({
     ) {
       return open(owner).createTask(input)
     },
+    addChild(owner: TaskOwner, parent: string, title: string) {
+      return open(owner).addChild(parent, { title })
+    },
     undoCreation(owner: TaskOwner, task: string) {
       return open(owner).undoCreation(task)
     },

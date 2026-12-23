@@ -61,6 +61,8 @@ describe.each(['guest', accountA])('undoing the creation of a task of %s', (owne
       labels: [],
       day: today,
       plannedTime: 540,
+      children: [],
+      newChild: '',
     })
     const added = await tasks.createTaskFromDraft()
     await tasks.undoCreation(added.taskId)

@@ -22,6 +22,7 @@ import type {
 export type { Account, Credentials } from '@steady/native-session'
 export type {
   DeletedLabel,
+  DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
@@ -58,6 +59,7 @@ export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
+export const addChildChannel = 'tasks:addChild'
 export const undoTaskCreationChannel = 'tasks:undoCreation'
 export const discardRefusedTaskChannel = 'tasks:discardRefused'
 export const deleteTaskChannel = 'tasks:delete'
@@ -159,6 +161,8 @@ export interface DesktopApi {
       labels?: readonly string[]
     },
   ): Promise<TaskOccurrence>
+  /** Adds a subtask to a task, by the id of the task; an invalid title is refused. */
+  addChild(scope: string, parent: string, title: string): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>
   /** Removes a task whose creation the server refused from this Mac, by the id of the task. */

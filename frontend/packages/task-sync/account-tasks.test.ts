@@ -1389,6 +1389,8 @@ test('a refused creation keeps the note of its task', async () => {
     labels: [],
     day: '2026-12-10',
     plannedTime: null,
+    children: [],
+    newChild: '',
   })
   const task = await tasks.createTaskFromDraft()
   await delivered(tasks)

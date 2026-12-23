@@ -40,10 +40,18 @@ import {
 } from '../model/label.ts'
 import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
 import { validLine } from '../model/text-line.ts'
-import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
+import {
+  readDraft,
+  storedDraft,
+  withTypedChild,
+  type DraftChild,
+  type StoredDraft,
+  type TaskDraft,
+} from '../model/task-draft.ts'
 import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
 import type { TaskSchedule } from '../model/task-schedule.ts'
+import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
@@ -118,8 +126,21 @@ export type ChangeWriter = {
   ): Promise<void>
 }
 
-/** A listed row: an occurrence with the moment its task was created. */
-export type ListedRow = { created_at: string | null }
+/**
+ * A listed row: an occurrence with the moment its task was created, and the occurrence of the parent
+ * if it is of a subtask.
+ */
+export type ListedRow = {
+  id: string
+  created_at: string | null
+  parent_occurrence_id: string | null
+}
+
+/**
+ * Rows with what shows around them: the parents of the subtasks among them, and the subtasks of the
+ * others.
+ */
+type Family<Row> = { rows: Row[]; parents: Row[]; children: Row[] }
 
 /**
  * Whether the items have the `note` of their task. It may be long and no list shows it, so only the
@@ -156,7 +177,8 @@ type CatalogRows<EntityRow> = {
 
 /**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
- * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
+ * `id`, `task_id`, `parent_occurrence_id`, `scheduled_on`, `completed`, `created_at` and
+ * `deleted_at` for `where` and `order`.
  */
 export type Listing<Row extends ListedRow, EntityRow> = {
   query: (where: string, order: string, fields?: ItemFields) => string
@@ -165,6 +187,11 @@ export type Listing<Row extends ListedRow, EntityRow> = {
    * it whatever its stored day, completion or deletion; false for the guest.
    */
   mayDiffer: string
+  /**
+   * Selects the occurrences with a subtask that is open, or may show so: a done one still is in the
+   * lists of the open ones (Q5 (#136) (а)).
+   */
+  withOpenChildren: string
   toOccurrence: (row: Row, catalog: Catalog) => TaskOccurrence
   toDetails: (row: Row, catalog: Catalog) => TaskDetails
   /**
@@ -194,16 +221,23 @@ export type TaskSpace = {
     labels?: readonly string[]
   }): Promise<TaskOccurrence>
   /**
+   * Adds a subtask to a task (`taskId`) with its occurrence, in one local transaction. It is in the
+   * project of the task and planned with it. One level: a subtask has none, and neither has a task
+   * that takes no changes, as a deleted one. A client adds what the user types through
+   * `createSubtaskKeeper`.
+   */
+  addChild(parent: string, input: { title: string }): Promise<TaskOccurrence>
+  /**
    * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
-   * and its occurrence are gone for good, not moved to «Удалённые», with every change made
-   * since, on another device too. An account sends the deletion to Focus after the creation if that
+   * and its occurrence are gone for good, not moved to «Удалённые», with its subtasks and every change
+   * made since, on another device too. An account sends the deletion to Focus after the creation if that
    * still waits. Without such a task it does nothing, so it can be repeated.
    */
   undoCreation(task: string): Promise<void>
   /**
    * Removes a task (`taskId`) whose creation Focus refused, which only this device has: nothing of
    * it stays, not in «Удалённые» either, and nothing is sent. `awaitsChoice(deliveries.deleted)`
-   * tells such a task; any other one is refused.
+   * tells such a task; any other one is refused. Its subtasks go with it.
    */
   discardRefused(task: string): Promise<void>
   /**
@@ -212,9 +246,15 @@ export type TaskSpace = {
    * the title it had, for its focus history. An account sends the change to Focus with the
    * revision it was made on, so it joins changes of other fields on another device and conflicts
    * with a restoration there. Deleting a deleted task keeps its first moment.
+   *
+   * The subtasks go with the task and come back with it without changes of their own. One deleted
+   * by itself stays in «Удалённые» as it is.
    */
   deleteTask(task: string): Promise<void>
-  /** Brings a deleted task back to its lists exactly as it was; also undoes `deleteTask`. */
+  /**
+   * Brings a deleted task back to its lists exactly as it was; also undoes `deleteTask`. A subtask
+   * comes back to its parent, which must not be deleted, see `restoreProblem`.
+   */
   restoreTask(task: string): Promise<void>
   /**
    * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it.
@@ -404,8 +444,10 @@ export type TaskSpace = {
 const listsCatchUp = 200
 
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
-const listCondition = (mayDiffer: string) =>
-  `(i.deleted_at IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (i.completed = 0 AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
+const listCondition = (mayDiffer: string, isOpen = 'i.completed = 0') =>
+  `(i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
+/** Items whose `column` is among the ids of a JSON array. */
+const among = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
 // No day is before '', so an empty bound keeps no overdue occurrences.
 const listParams = ({ from, to, openBefore, open, completed, deleted }: ListDays) => [
   from,
@@ -421,6 +463,8 @@ const viewRow = 'view'
 const draftRow = 'draft'
 /** The rules of the lists order the occurrences after they are read, see `listItems`. */
 const byDay = 'i.scheduled_on, i.id'
+/** The subtasks of a task in the order they were added. */
+const byCreation = 'i.created_at, i.id'
 
 function assertDay(day: string) {
   if (!isCalendarDay(day)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
@@ -450,6 +494,8 @@ function assertSchedule(day: string | null, minutes: number | null) {
 
 const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
 const changeOfArchived = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
+const noChildren = 'У подзадачи не бывает своих подзадач.'
+const ownOfParent = 'Проект, расписание и приоритет у подзадачи — как у её задачи.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
 /**
@@ -503,22 +549,50 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           priority: null,
           note: null,
           plannedTime: null,
+          children: [],
         }),
       )
+    },
+    async addChild(parent, { title }) {
+      assertOpen()
+      const name = validTitle(title)
+      await opening
+      return database.writeTransaction(async (tx) => {
+        const catalog = await readCatalog(tx)
+        const [row] = await tx.getAll<Row>(listing.query('i.task_id = ?', byDay), [parent])
+        if (!row) throw new Error(notFound('tasks'))
+        if (row.parent_occurrence_id !== null) throw new Error(noChildren)
+        const shown = listing.toDetails(row, catalog)
+        assertTakesChanges(shown)
+        // Focus would refuse it with its parent.
+        if (awaitsChoice(shown.deliveries.deleted)) throw new Error(notAccepted('tasks'))
+        const child = { title: name, note: null, labels: [] }
+        return addChildTask(tx, shown, child, catalog, now())
+      })
     },
     async undoCreation(task) {
       assertOpen()
       await opening
       await database.writeTransaction(async (tx) => {
         // The listing knows a creation Focus refused as well, whose rows are gone.
-        const occurrences = await tx.getAll<{ id: string }>(
-          `SELECT id FROM (${listing.query('i.task_id = ?', byDay)})`,
-          [task],
-        )
-        const links = await linksOf(tx, 'task_id', task)
-        for (const { id } of links) await writer.remove(tx, 'task_labels', id)
-        for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
-        await writer.remove(tx, 'tasks', task)
+        const occurrencesOf = (where: string, param: string) =>
+          tx.getAll<{ id: string; task_id: string }>(
+            `SELECT id, task_id FROM (${listing.query(where, byDay)})`,
+            [param],
+          )
+        const own = await occurrencesOf('i.task_id = ?', task)
+        const ids = JSON.stringify(own.map(({ id }) => id))
+        const ofChildren = await occurrencesOf(among('i.parent_occurrence_id'), ids)
+        // The subtasks first: they refer to the task.
+        for (const [removed, occurrences] of [
+          ...ofChildren.map((child) => [child.task_id, [child]] as const),
+          [task, own] as const,
+        ]) {
+          const links = await linksOf(tx, 'task_id', removed)
+          for (const { id } of links) await writer.remove(tx, 'task_labels', id)
+          for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
+          await writer.remove(tx, 'tasks', removed)
+        }
       })
     },
     async deleteTask(task) {
@@ -554,7 +628,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertSchedule(day, plannedTime)
       await opening
       await database.writeTransaction(async (tx) => {
-        await assertEditable(tx, 'i.id = ?', occurrence)
+        await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -570,7 +644,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertPlannedTime(minutes)
       await opening
       await database.writeTransaction(async (tx) => {
-        await assertEditable(tx, 'i.id = ?', occurrence)
+        await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
           [occurrence],
@@ -610,9 +684,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await opening
       await database.writeTransaction(async (tx) => {
         const catalog = await readCatalog(tx)
-        const [row] = await tx.getAll<Row>(listing.query('i.task_id = ?', byDay), [task])
-        if (!row) throw new Error(notFound('tasks'))
-        const shown = listing.toDetails(row, catalog)
+        const [shown] = toDetails(
+          await readFamily(tx, 'i.task_id = ?', [task], { children: false }),
+          catalog,
+        )
+        if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown)
         if (awaitsChoice(shown.deliveries.labels)) throw new Error(notAccepted('tasks'))
         if (hasLabel(shown.labels, label) === given) return
@@ -739,11 +815,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await changeProject(project, 'archived', { archived: 0 })
     },
     watchProjects({ archived }, listener, onError) {
-      return watchRows(
-        listing.query(listCondition(listing.mayDiffer), byDay),
+      return watchFamily(
+        listCondition(listing.mayDiffer),
         listParams(openDays),
-        (rows, catalog) => {
-          const tasks = listed(rows, catalog)
+        { children: false },
+        (family, catalog) => {
+          const tasks = listed(family, catalog)
           return [...catalog.projects.values()]
             .filter(({ project }) => archived === undefined || project.archived === archived)
             .sort((a, b) => compareCreated(a.project, b.project))
@@ -758,10 +835,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       )
     },
     watchTask(occurrence, listener, onError) {
-      return watchRows(
-        listing.query('i.id = ?', byDay, { note: true }),
+      return watchFamily(
+        'i.id = ?',
         [occurrence],
-        ([row], catalog) => (row ? listing.toDetails(row, catalog) : null),
+        { children: true, note: true },
+        (family, catalog) => toDetails(family, catalog)[0] ?? null,
         listener,
         onError,
       )
@@ -781,14 +859,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     watchList(list, today, listener, onError, filter = noFilter) {
       if (!isListContext(list)) throw new Error('Неизвестный список задач.')
       assertDay(today)
-      return watchRows(
-        listing.query(listCondition(listing.mayDiffer), byDay),
+      return watchFamily(
+        listCondition(
+          listing.mayDiffer,
+          `(i.completed = 0 OR i.id IN (${listing.withOpenChildren}))`,
+        ),
         listParams(listDays(list, today, filter)),
-        (rows, catalog) => {
+        { children: true },
+        (family, catalog) => {
           const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
           const labels = catalog.labels.map(({ label }) => label)
           const working = workingFilter(filter, list, labels, project)
-          return listItems(list, today, listed(rows, catalog), working)
+          return listItems(list, today, listed(family, catalog), working)
         },
         listener,
         onError,
@@ -796,10 +878,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     watchCounts(today, listener, onError) {
       assertDay(today)
-      return watchRows(
-        listing.query(listCondition(listing.mayDiffer), byDay),
+      // Only tasks of their own count.
+      return watchFamily(
+        listCondition(listing.mayDiffer),
         listParams(countedDays(today)),
-        (rows, catalog) => listCounts(today, listed(rows, catalog)),
+        { children: false },
+        (family, catalog) => listCounts(today, listed(family, catalog)),
         listener,
         onError,
       )
@@ -890,11 +974,16 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return database.writeTransaction(async (tx) => {
         const row = await storedDraftOf(tx)
         if (!row) throw new Error('Черновика нет.')
-        const draft = readDraft(row)
+        const stored = readDraft(row)
+        // The title still typed for a subtask is one more; an invalid one is told, not left out.
+        if (stored.newChild.trim() !== '') validTitle(stored.newChild)
+        const draft = withTypedChild(stored, '')
+        const checked = <Entered extends { title: string; note: string | null }>(
+          entered: Entered,
+        ) => ({ ...entered, title: validTitle(entered.title), note: validNote(entered.note) })
         const created = await addTask(tx, {
-          ...draft,
-          title: validTitle(draft.title),
-          note: validNote(draft.note),
+          ...checked(draft),
+          children: draft.children.map(checked),
         })
         await tx.execute('DELETE FROM task_draft WHERE id = ?', [draftRow])
         return created
@@ -902,44 +991,97 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
   }
 
-  /** Writes a new task with its occurrence in the transaction of a command. */
+  /** Writes a new task with its occurrence and its subtasks in the transaction of a command. */
   async function addTask(
     tx: Transaction,
-    { title, day, project, labels, priority, note, plannedTime }: TaskDraft,
+    {
+      title,
+      day,
+      project,
+      labels,
+      priority,
+      note,
+      plannedTime,
+      children,
+    }: Omit<TaskDraft, 'newChild'>,
   ): Promise<TaskOccurrence> {
     const catalog = await readCatalog(tx)
     const shownProject = assertTakesTasks(catalog, project)
-    const given = assignable(catalog, labels)
-    const task = { id: newId(), taskId: newId(), title }
-    await writer.insert(tx, 'tasks', {
-      id: task.taskId,
-      owner_id: owner,
-      title,
-      ...(priority !== null ? { priority } : {}),
-      ...(note !== null ? { note } : {}),
-      ...(project !== null ? { project_id: project } : {}),
-      created_at: now().toISOString(),
-    })
+    const createdAt = now()
+    const created = await insertTask(
+      tx,
+      {
+        title,
+        ...(priority !== null ? { priority } : {}),
+        ...(note !== null ? { note } : {}),
+        ...(project !== null ? { project_id: project } : {}),
+        created_at: createdAt.toISOString(),
+      },
+      { scheduled_on: day, ...(plannedTime !== null ? { planned_time: plannedTime } : {}) },
+      assignable(catalog, labels),
+    )
+    const task = { ...created, priority, project: shownProject, scheduledOn: day, plannedTime }
+    const added: TaskOccurrence[] = []
+    for (const [index, child] of children.entries()) {
+      // The moment of the creation keeps the order they were entered in.
+      const moment = new Date(createdAt.getTime() + index + 1)
+      added.push(await addChildTask(tx, task, child, catalog, moment))
+    }
+    return { ...task, children: added }
+  }
+
+  /** Writes a new subtask of `parent`, which takes one. */
+  async function addChildTask(
+    tx: Transaction,
+    parent: TaskOccurrence,
+    { title, note, labels }: Omit<DraftChild, 'id'>,
+    catalog: Catalog,
+    createdAt: Date,
+  ): Promise<TaskOccurrence> {
+    const created = await insertTask(
+      tx,
+      {
+        title,
+        ...(note !== null ? { note } : {}),
+        parent_id: parent.taskId,
+        created_at: createdAt.toISOString(),
+      },
+      { parent_occurrence_id: parent.id },
+      assignable(catalog, labels),
+    )
+    return ofParent(created, parent)
+  }
+
+  /** Writes a task with its only occurrence and its labels. */
+  async function insertTask(
+    tx: Transaction,
+    task: Values & { title: string },
+    occurrence: Values,
+    labels: TaskLabel[],
+  ) {
+    const created = { id: newId(), taskId: newId(), title: task.title }
+    await writer.insert(tx, 'tasks', { id: created.taskId, owner_id: owner, ...task })
     await writer.insert(tx, 'task_occurrences', {
-      id: task.id,
-      task_id: task.taskId,
+      id: created.id,
+      task_id: created.taskId,
       owner_id: owner,
-      scheduled_on: day,
-      ...(plannedTime !== null ? { planned_time: plannedTime } : {}),
+      ...occurrence,
       completed: 0,
     })
-    for (const { id } of given) await addLink(tx, task.taskId, id)
+    for (const { id } of labels) await addLink(tx, created.taskId, id)
     return {
-      ...task,
+      ...created,
       completed: false,
       delivery: listing.created,
-      priority,
-      project: shownProject,
-      labels: given,
-      scheduledOn: day,
-      plannedTime,
+      priority: null,
+      project: null,
+      labels,
+      scheduledOn: null,
+      plannedTime: null,
       completedAt: null,
       deletedAt: null,
+      parent: null,
+      children: [],
     }
   }
 
@@ -1026,17 +1168,28 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
 
   /**
-   * Refuses a change of a task this device shows as deleted or in an archived project; `where` finds
-   * its items by `id`. A deleted task may be deleted again.
+   * Refuses a change of a task this device shows as deleted or in an archived project, and one of what
+   * a subtask has from its parent; `where` finds its items by `id`. A deleted task may be deleted
+   * again, but not a subtask apart from its deleted parent.
    */
   async function assertEditable(tx: Transaction, where: string, id: string, group?: string) {
-    const [row] = await tx.getAll<Row>(listing.query(where, byDay), [id])
-    if (row) assertTakesChanges(listing.toOccurrence(row, await readCatalog(tx)), group)
+    const [shown] = await shownItems(tx, where, id)
+    if (shown) assertTakesChanges(shown, group)
   }
   function assertTakesChanges(shown: TaskOccurrence, group?: string) {
-    if (isDeleted(shown) && group !== 'deleted') throw new Error(changeOfDeleted)
+    const again = group === 'deleted' && restoreProblem(shown) === null
+    if (isDeleted(shown) && !again) throw new Error(changeOfDeleted)
     if (isArchived(shown)) throw new Error(changeOfArchived)
+    if (shown.parent && group && ['project', 'priority', 'schedule'].includes(group))
+      throw new Error(ownOfParent)
   }
+  async function assertRestorable(tx: Transaction, task: string) {
+    const [shown] = await shownItems(tx, 'i.task_id = ?', task)
+    const problem = shown && restoreProblem(shown)
+    if (problem) throw new Error(problem)
+  }
+  const shownItems = async (tx: Transaction, where: string, id: string) =>
+    shownWith(await readFamily(tx, where, [id], { children: false }), await readCatalog(tx))
 
   /** Changes one group of a project; over one Focus did not accept, its local side. */
   async function changeProject(project: string, group: string, values: Values, basedOn?: number) {
@@ -1066,7 +1219,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   ) {
     await opening
     await database.writeTransaction(async (tx) => {
-      if (values.deleted_at !== null) await assertEditable(tx, 'i.task_id = ?', task, group)
+      if (values.deleted_at === null) await assertRestorable(tx, task)
+      else await assertEditable(tx, 'i.task_id = ?', task, group)
       await check(tx)
       await writer.change(tx, {
         table: 'tasks',
@@ -1079,20 +1233,93 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     })
   }
 
-  /** The occurrences of rows with the moments their tasks were created, for the order. */
-  function listed(rows: Row[], catalog: Catalog) {
-    return rows.map((row) => ({
+  /**
+   * Reads the items of `where`, with their notes if asked, and what shows around them: always the
+   * parents of subtasks, whose project and day they have, and with `children` the subtasks of tasks.
+   */
+  async function readFamily(
+    tx: Pick<Transaction, 'getAll'>,
+    where: string,
+    params: unknown[],
+    { children, note = false }: { children: boolean; note?: boolean },
+  ): Promise<Family<Row>> {
+    const rows = await tx.getAll<Row>(listing.query(where, byDay, { note }), params)
+    const read = async (column: string, order: string, ids: readonly string[]) =>
+      ids.length === 0
+        ? []
+        : tx.getAll<Row>(listing.query(among(column), order), [JSON.stringify(ids)])
+    const parents = new Set(rows.flatMap((row) => row.parent_occurrence_id ?? []))
+    const own = rows.filter((row) => row.parent_occurrence_id === null).map(({ id }) => id)
+    return {
+      rows,
+      parents: await read('i.id', byDay, [...parents]),
+      children: children ? await read('i.parent_occurrence_id', byCreation, own) : [],
+    }
+  }
+
+  /** The rows as `show` reads them, each with its parent or its subtasks. */
+  function withFamily<Shown extends TaskOccurrence>(
+    { rows, parents, children }: Family<Row>,
+    catalog: Catalog,
+    show: (row: Row, catalog: Catalog) => Shown,
+  ): Shown[] {
+    const occurrence = (row: Row) => listing.toOccurrence(row, catalog)
+    const parentOf = new Map(parents.map((row) => [row.id, occurrence(row)]))
+    const childrenOf = new Map<string, TaskOccurrence[]>()
+    for (const row of children) {
+      const child = occurrence(row)
+      // One deleted by itself is in «Удалённые» apart from its parent.
+      if (isDeleted(child)) continue
+      const id = row.parent_occurrence_id!
+      childrenOf.set(id, [...(childrenOf.get(id) ?? []), child])
+    }
+    return rows.map((row) => {
+      const shown = show(row, catalog)
+      const parent = parentOf.get(row.parent_occurrence_id ?? '')
+      if (parent) return ofParent(shown, parent)
+      const own = childrenOf.get(row.id) ?? []
+      return { ...shown, children: own.map((child) => ofParent(child, shown)) }
+    })
+  }
+  const toDetails = (family: Family<Row>, catalog: Catalog) =>
+    withFamily(family, catalog, listing.toDetails)
+
+  /**
+   * The occurrences of rows with the moments their tasks were created, for the order.
+   */
+  function shownWith(family: Family<Row>, catalog: Catalog) {
+    return withFamily(family, catalog, (row) => ({
       ...listing.toOccurrence(row, catalog),
       createdAt: row.created_at,
     }))
   }
 
-  /**
-   * Watches the rows of `query`, none with null, and the projects and labels of the space, and calls
-   * `listener` with what `present` makes of them, now, after every change of the tables and when
-   * `relist` asks. All are read in one transaction: a task never comes from another moment than its
-   * project and its labels.
-   */
+  /** `shownWith` for a list, which has a subtask apart from its parent only once it was deleted. */
+  function listed({ rows, ...around }: Family<Row>, catalog: Catalog) {
+    const own = (row: Row) =>
+      row.parent_occurrence_id === null || isDeleted(listing.toOccurrence(row, catalog))
+    return shownWith({ rows: rows.filter(own), ...around }, catalog)
+  }
+
+  /** `watchRows` for the items of `where` with what shows around them, see `readFamily`. */
+  function watchFamily<T>(
+    where: string,
+    params: unknown[],
+    around: Parameters<typeof readFamily>[3],
+    present: (family: Family<Row>, catalog: Catalog) => T,
+    listener: (value: T) => void,
+    onError?: (error: Error) => void,
+  ) {
+    return watchRead(
+      [listing.query(where, byDay), params],
+      (tx) => readFamily(tx, where, params, around),
+      present,
+      listener,
+      onError,
+    )
+  }
+
+  /** `watchRead` for the rows of `query`, none with null. */
   function watchRows<T, R = Row>(
     query: string | null,
     params: unknown[],
@@ -1100,10 +1327,32 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
+    return watchRead(
+      query === null ? null : [query, params],
+      async (tx) => (query === null ? [] : tx.getAll<R>(query, params)),
+      present,
+      listener,
+      onError,
+    )
+  }
+
+  /**
+   * Watches what `readRows` reads, all of it from the tables of `source`, and the projects and labels
+   * of the space, and calls `listener` with what `present` makes of them, now, after every change of
+   * the tables and when `relist` asks. All are read in one transaction: a task never comes from
+   * another moment than its project, its labels and its parent.
+   */
+  function watchRead<T, R>(
+    source: [query: string, params: unknown[]] | null,
+    readRows: (tx: Pick<Transaction, 'getAll'>) => Promise<R>,
+    present: (rows: R, catalog: Catalog) => T,
+    listener: (value: T) => void,
+    onError?: (error: Error) => void,
+  ) {
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let read: { rows: R[]; catalog: CatalogRows<EntityRow> } | null = null
+    let read: { rows: R; catalog: CatalogRows<EntityRow> } | null = null
     const list = () => {
       if (read && !watch.signal.aborted) listener(present(read.rows, toCatalog(read.catalog)))
     }
@@ -1116,7 +1365,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (watch.signal.aborted) return
       try {
         read = await database.readTransaction(async (tx) => ({
-          rows: query === null ? [] : await tx.getAll<R>(query, params),
+          rows: await readRows(tx),
           catalog: await readCatalogRows(tx),
         }))
       } catch (error) {
@@ -1128,7 +1377,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       .then(async () => {
         if (watch.signal.aborted) return
         const tables = await Promise.all([
-          query === null ? [] : database.resolveTables(query, params),
+          source === null ? [] : database.resolveTables(...source),
           ...Object.values(listing.catalog).map((each) => database.resolveTables(each)),
         ])
         database.onChange(
