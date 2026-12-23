@@ -1,7 +1,7 @@
 import type { Credentials } from '@steady/native-session'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState, type PropsWithChildren } from 'react'
+import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { BackHandler, Keyboard, Text } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
@@ -104,6 +104,7 @@ export const AccountMenu = observer(function AccountMenu({
   holdScreen,
   saveInput,
   unsentChanges,
+  pending,
 }: {
   close: () => void
   /** Set while a swipe from the edge would throw away a started password reset. */
@@ -112,6 +113,8 @@ export const AccountMenu = observer(function AccountMenu({
   saveInput: () => Promise<string | null>
   /** Task changes of the account that leaving it would leave unsent on the device. */
   unsentChanges: (owner: string) => Promise<number>
+  /** What of an account waits to be sent, by its id. */
+  pending?: (owner: string) => ReactNode
 }) {
   // While confirming: the account that is left, null for the guest, what leaving it loses or leaves
   // behind, and how it is left: by signing out, or by signing in to another account.
@@ -285,6 +288,7 @@ export const AccountMenu = observer(function AccountMenu({
             Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
           </Note>
         )}
+        {store.lapsed && pending?.(store.lapsed.id)}
         {reset.changed && <Note>Пароль изменён. Войдите с новым паролем.</Note>}
         <SignInForm
           form={form}
@@ -318,6 +322,7 @@ export const AccountMenu = observer(function AccountMenu({
       {earlierPassword && <Note>{earlierPasswordNote}</Note>}
       <Note>{store.account.email}</Note>
       {store.confirmed && <Note muted>{store.account.id}</Note>}
+      {pending?.(store.account.id)}
       <ErrorNote message={store.error || store.checkError} />
       <Action
         wide

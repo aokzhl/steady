@@ -36,18 +36,21 @@ export function FocusScreen({
   space,
   today,
   covered,
+  onTimeline,
   children,
 }: {
   space: { owner: string; opening: number; retry: () => void } | null
   today: string
   covered: number
+  /** Opens «Хронология» of today. */
+  onTimeline: () => void
   children?: ReactNode
 }) {
   return (
     <ScreenContent covered={covered}>
       <ScreenHeading title="Фокус" centred />
       {children}
-      {space && <Focus key={space.owner} {...space} today={today} />}
+      {space && <Focus key={space.owner} {...space} today={today} onTimeline={onTimeline} />}
     </ScreenContent>
   )
 }
@@ -57,11 +60,13 @@ function Focus({
   opening,
   retry,
   today,
+  onTimeline,
 }: {
   owner: string
   opening: number
   retry: () => void
   today: string
+  onTimeline: () => void
 }) {
   const { session } = useFocus()
   const { place, keep, restore } = useLastPlace(owner, placeOf, first)
@@ -82,7 +87,13 @@ function Focus({
           <Start tool={place.focusTool} today={today} opening={opening} onRetry={retry} />
         )}
       </View>
-      <FocusDay owner={owner} today={today} opening={opening} onRetry={retry} />
+      <FocusDay
+        owner={owner}
+        today={today}
+        opening={opening}
+        onTimeline={onTimeline}
+        onRetry={retry}
+      />
     </>
   )
 }

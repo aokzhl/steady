@@ -24,6 +24,7 @@ jest.mock('@/modules/tasks', () => ({
   useRestoredTasks: () => ({ module: 'tasks' }),
 }))
 jest.mock('@/modules/calendar', () => ({ CalendarScreen: () => null }))
+jest.mock('@/modules/report', () => ({ ReportScreen: () => null }))
 jest.mock('@/modules/focus', () => ({
   FocusProvider: ({ children }: { children: unknown }) => children,
   FocusScreen: () => null,
