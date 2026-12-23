@@ -15,6 +15,10 @@ export const phone = {
   /** What the user answers, or answered, to the question about notifications. */
   answer: 'granted' as 'granted' | 'denied',
   permission: 'undetermined' as 'undetermined' | 'granted' | 'denied',
+  /** The system answers about the permission after it. */
+  answering: Promise.resolve(),
+  /** The user answers after it. */
+  deciding: Promise.resolve(),
   /** How many times the user was asked. */
   asked: 0,
   /** The notifications the system has to show, also without the app. */
@@ -25,6 +29,8 @@ export const phone = {
     phone.clockMoved = 0
     phone.answer = 'granted'
     phone.permission = 'undetermined'
+    phone.answering = Promise.resolve()
+    phone.deciding = Promise.resolve()
     phone.asked = 0
     phone.scheduled = []
     phone.dismissed = 0
@@ -62,9 +68,13 @@ export const notifications = {
   AndroidImportance: { HIGH: 4 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
   setNotificationChannelAsync: async () => null,
-  getPermissionsAsync: async () => permission(),
+  async getPermissionsAsync() {
+    await phone.answering
+    return permission()
+  },
   async requestPermissionsAsync() {
     phone.asked++
+    await phone.deciding
     phone.permission = phone.answer
     return permission()
   },
@@ -75,6 +85,7 @@ export const notifications = {
     content: { title: string; body: string }
     trigger: { date: number }
   }) {
+    if (phone.permission !== 'granted') throw new Error('Notifications are not allowed')
     const id = 'notification-' + ++ids
     phone.scheduled.push({ id, title: content.title, body: content.body, at: trigger.date })
     return id
