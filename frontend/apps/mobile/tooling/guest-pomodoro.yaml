@@ -1,17 +1,32 @@
 appId: app.steady.mobile
 tags:
   - themes
-  - short-pomodoro
-# An interval of a minute that ends without the app: the system tells of its end, and the pomodoro waits
-# for the break. Then the break is left for the next interval, and the full pomodoro is in the day.
+# «Параметры» make the intervals a minute long, and one ends without the app: the system tells of its end,
+# and the pomodoro waits for the break. The rest of the next one is changed, and the full pomodoro is in the
+# day. A task then has settings of its own, for one time and for good. The screenshots are for comparing with
+# the references of #224, #225, #227 and #228.
 ---
-- stopApp
-- launchApp
 - extendedWaitUntil:
     visible: Задач пока нет
     timeout: 30000
 - tapOn:
     id: nav-focus
+- tapOn:
+    id: edit-settings
+- waitForAnimationToEnd
+- assertVisible: 'Сбросить цикл: 0 из 4'
+- takeScreenshot: pomodoro-settings
+- tapOn:
+    id: plan-work
+- eraseText: 3
+- inputText: '1'
+- assertVisible:
+    id: plan-total
+    text: 4 мин
+- tapOn:
+    id: save-plan
+- assertNotVisible:
+    id: save-plan
 - assertVisible:
     id: focus-dial
     text: 'Помодоро, 01:00, 4 × 1 мин · отдых 5 / 15 мин'
@@ -50,6 +65,22 @@ tags:
     id: focus-dial
     text: 'Помодоро, .*, Интервал 2 из 4'
 - tapOn:
+    id: adjust-time
+- waitForAnimationToEnd
+- assertVisible:
+    id: adjusted-time
+    text: 'Новый остаток: 05:\d\d'
+- takeScreenshot: focus-adjust
+- tapOn:
+    id: more-time
+- tapOn:
+    id: apply-adjustment
+- assertNotVisible:
+    id: apply-adjustment
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 0[56]:\d\d, Интервал 2 из 4'
+- tapOn:
     id: stop-session
 - assertVisible: 'Сбросить цикл: 1 из 4'
 - scrollUntilVisible:
@@ -67,3 +98,68 @@ tags:
 - tapOn:
     id: reset-cycle
 - assertVisible: 'Сбросить цикл: 0 из 4'
+
+# «Настроить помодоро…» of a task starts one with settings it keeps.
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
+- tapOn:
+    id: configure-pomodoro
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-work-more
+- tapOn:
+    id: remember-plan
+- takeScreenshot: pomodoro-launch
+- tapOn:
+    id: save-plan
+- assertVisible:
+    id: close-focus
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 0[12]:\d\d, Интервал 1 из 4'
+- waitForAnimationToEnd
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: close-focus
+
+# The details have them as its own, and take the general ones again.
+- tapOn: Подготовить первый экран лендинга, Сегодня
+- assertVisible: Детали задачи
+- scrollUntilVisible:
+    element:
+      id: edit-plan
+    centerElement: false
+- assertVisible:
+    id: task-plan
+    text: 4 × 2 мин · отдых 5 / 15 мин
+- waitForAnimationToEnd
+- takeScreenshot: details-tools
+- tapOn:
+    id: edit-plan
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-intervals
+- eraseText: 2
+- inputText: '1'
+- assertNotVisible: Переходы
+- takeScreenshot: pomodoro-settings-single
+- tapOn:
+    id: save-plan
+- assertVisible:
+    id: task-plan
+    text: 1 интервал · 2 мин
+- tapOn:
+    id: plan-of-task-inherited
+- assertVisible:
+    id: task-plan
+    text: 'Как в общих: 4 × 1 мин · отдых 5 / 15 мин'

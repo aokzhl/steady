@@ -12,8 +12,6 @@
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
 //
-// A flow tagged `short-pomodoro` finds work intervals of a minute once it has started the app anew.
-//
 // A flow tagged `sso` runs on both platforms with a stub of sso instead (smoke/sso-stub.mjs).
 //
 // mise run mobile:look ios|android [light|dark] <flow> [screenshot]
@@ -27,14 +25,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
-import {
-  emptyDirectory,
-  flowUntil,
-  knownFlows,
-  maestro,
-  readFlow,
-  shortenPomodoro,
-} from './smoke/flows.mjs'
+import { emptyDirectory, flowUntil, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
 import {
   cache,
   mobile,
@@ -86,7 +77,6 @@ async function runFlow({ device, flow, theme, output, metro, stand, stub }) {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
   })
-  if (flow.shortPomodoro) await shortenPomodoro(device)
   const env = account ? { EMAIL: account.email, PASSWORD: account.password, MAIL: stand.mail } : {}
   await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)

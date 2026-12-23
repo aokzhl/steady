@@ -1,0 +1,119 @@
+import type { PomodoroPlan } from '@steady/task-sync'
+import { effectivePlan } from '@steady/task-sync/pomodoro'
+import { planLabel } from '@steady/task-sync/time-session'
+import Timer from 'lucide-react-native/icons/timer'
+import { useState } from 'react'
+import { Text, View } from 'react-native'
+import { Action } from '@/shared/ui/action'
+import { Segments } from '@/shared/ui/segments'
+import { spacing, typography, useColors } from '@/shared/ui/theme'
+import { useFocus } from './focus-provider'
+import { PlanSheet } from './plan-sheet'
+
+/**
+ * «Инструменты» of a task or a subtask: whether its pomodoros go by settings of its own (`plan`), or by the
+ * general ones, for a subtask the ones of its task (`parentPlan`). Own ones begin as those it had.
+ */
+export function TaskTools({
+  title,
+  plan,
+  parentPlan = null,
+  subtask = false,
+  disabled = false,
+  onOpen,
+  onChange,
+}: {
+  title: string
+  plan: PomodoroPlan | null
+  parentPlan?: PomodoroPlan | null
+  subtask?: boolean
+  disabled?: boolean
+  /** The user is done with the fields around. */
+  onOpen: () => void
+  /** Keeps the plan, or with null none of its own; rejects if it could not be. */
+  onChange: (plan: PomodoroPlan | null) => Promise<unknown>
+}) {
+  const colors = useColors()
+  const { settings } = useFocus()
+  /** What was there as the dialog opened, and how to keep the next one over it, whatever comes meanwhile. */
+  const [editing, setEditing] = useState<{
+    plan: PomodoroPlan
+    save: (plan: PomodoroPlan) => Promise<unknown>
+  } | null>(null)
+  const inherited = effectivePlan({ pomodoroPlan: null, parentPlan }, settings.plan)
+  const muted = {
+    flexShrink: 1,
+    color: colors['muted-foreground'],
+    fontSize: typography.label.size,
+    lineHeight: typography.label.lineHeight,
+  } as const
+  const row = {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: spacing['space-2'],
+  } as const
+  return (
+    <View
+      testID="task-tools"
+      style={{ paddingTop: spacing['space-4'], borderTopWidth: 1, borderTopColor: colors.border }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{ color: colors.foreground, fontSize: typography.label.size, fontWeight: '600' }}
+      >
+        Инструменты
+      </Text>
+      <View style={row}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Timer size={15} color={colors['muted-foreground']} />
+          <Text style={muted}>Помодоро</Text>
+        </View>
+        <Segments
+          label="Параметры помодоро"
+          options={[
+            { value: 'inherited', name: subtask ? 'Как у родителя' : 'Общие' },
+            { value: 'own', name: 'Свои' },
+          ]}
+          value={plan ? 'own' : 'inherited'}
+          disabled={disabled}
+          testID="plan-of-task"
+          onChange={(value) => {
+            onOpen()
+            // What could not be kept is told by whoever keeps it.
+            void onChange(value === 'own' ? inherited : null).catch(() => {})
+          }}
+        />
+      </View>
+      <View style={row}>
+        <Text testID="task-plan" style={muted}>
+          {plan
+            ? planLabel(plan)
+            : `${subtask ? 'Как у родителя' : 'Как в общих'}: ${planLabel(inherited)}`}
+        </Text>
+        {plan && !disabled && (
+          <Action
+            label="Изменить…"
+            accessibilityLabel="Изменить параметры помодоро"
+            variant="link"
+            centered
+            testID="edit-plan"
+            onPress={() => {
+              onOpen()
+              setEditing({ plan, save: onChange })
+            }}
+          />
+        )}
+      </View>
+      {editing && (
+        <PlanSheet
+          plan={editing.plan}
+          title={title}
+          onSave={editing.save}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </View>
+  )
+}

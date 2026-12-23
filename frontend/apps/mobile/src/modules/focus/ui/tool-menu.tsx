@@ -8,7 +8,7 @@ import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { busyLabel, sessionTitle } from '@steady/task-sync/time-session'
-import { useId, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -23,16 +23,15 @@ import {
   useMenuAnchor,
 } from '@/shared/ui/menu'
 import { startProblem, useStartSession } from '../model/session'
+import { planOfNext, useTaskPlan } from '../model/task-plan'
 import { FullFocus } from './full-focus'
 import { overModules, useFocus } from './focus-provider'
+import { PlanSheet } from './plan-sheet'
 
 /** ▶ as the mockup draws it: filled with its colour. */
 function FilledPlay(props: LucideProps) {
   return <Play {...props} fill={props.color ?? 'currentColor'} />
 }
-
-// The settings come with #227.
-const later = 'Появится позже'
 
 type ToolMenuProps = {
   title: string
@@ -59,6 +58,8 @@ export function ToolMenu({
   const label = timeToolsLabel(task.title)
   // The details are over the modules, and their pomodoro opens over them.
   const own = useId()
+  const place = variant === 'row' ? overModules : own
+  const [configuring, setConfiguring] = useState(false)
   return (
     <>
       {variant === 'row' ? (
@@ -89,10 +90,14 @@ export function ToolMenu({
       {menu.open && (
         <Tools
           {...task}
-          place={variant === 'row' ? overModules : own}
+          place={place}
+          onConfigure={() => setConfiguring(true)}
           anchor={menu.anchor}
           onClose={menu.close}
         />
+      )}
+      {configuring && (
+        <Launch occurrence={task.occurrence} place={place} onClose={() => setConfiguring(false)} />
       )}
       {variant !== 'row' && <FullFocus place={own} />}
     </>
@@ -108,11 +113,14 @@ function Tools({
   onLeave,
   place,
   anchor,
+  onConfigure,
   onClose,
 }: ToolMenuProps & {
   /** Where «Фокус» of a pomodoro opens, see `FullFocus`. */
   place: string
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
+  /** Opens «Настроить помодоро…». */
+  onConfigure: () => void
   onClose: () => void
 }) {
   const { owner, session, openTask, openFull } = useFocus()
@@ -151,7 +159,19 @@ function Tools({
           onPress={() => run('pomodoro')}
         />
       )}
-      <MenuItem label="Настроить помодоро…" caption={later} icon={Settings2} />
+      {busy ? (
+        <MenuItem label="Настроить помодоро…" icon={Settings2} />
+      ) : (
+        <MenuAction
+          label="Настроить помодоро…"
+          icon={Settings2}
+          testID="configure-pomodoro"
+          onPress={() => {
+            onClose()
+            onConfigure()
+          }}
+        />
+      )}
       <MenuSeparator />
       {busy ? (
         <MenuItem label="Секундомер" icon={Clock3} />
@@ -185,5 +205,34 @@ function Tools({
         </>
       )}
     </Menu>
+  )
+}
+
+/** «Настроить помодоро…»: starts a pomodoro of the task with settings for this time, or for the task too. */
+function Launch({
+  occurrence,
+  place,
+  onClose,
+}: {
+  occurrence: string
+  place: string
+  onClose: () => void
+}) {
+  const { owner, opening, settings, openFull } = useFocus()
+  const start = useStartSession(owner)
+  const task = useTaskPlan(owner, occurrence, opening)
+  // The sheet begins with the settings the task has, so it waits until they are read.
+  if (task === null) return null
+  return (
+    <PlanSheet
+      launch
+      plan={planOfNext(task, settings.plan)}
+      title={task.title}
+      onSave={async (plan, remember) => {
+        await start.mutateAsync({ tool: 'pomodoro', occurrence, plan, remember })
+        openFull(place)
+      }}
+      onClose={onClose}
+    />
   )
 }
