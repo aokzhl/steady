@@ -165,9 +165,10 @@ describe.each(['guest', accountA])('the search of %s', (owner) => {
   test('gives nothing after the space closed', async () => {
     const tasks = open(owner)
     await tasks.createTask({ title: 'Макет', day: today })
-    const searching = paths(tasks, 'макет')
+    // Expected before the space closes: the refusal may come while it still does.
+    const refused = expect(paths(tasks, 'макет')).rejects.toThrow('закрыто')
     await tasks.close()
-    await expect(searching).rejects.toThrow('закрыто')
+    await refused
   })
 
   test('gives the first results of many and tells how many there are', async () => {
