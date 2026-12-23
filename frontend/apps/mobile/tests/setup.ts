@@ -17,3 +17,16 @@ jest.mock('@/shared/lib/steady-clock', () => ({
     Date.now() - jest.requireActual<typeof import('./fake-phone')>('./fake-phone').phone.clockMoved,
 }))
 jest.mock('expo-notifications', () => jest.requireActual('./fake-phone').notifications)
+// What Node has and Hermes on iPhone does not, as a simulator tells: a call of it ends the screen.
+for (const name of [
+  'PluralRules',
+  'RelativeTimeFormat',
+  'ListFormat',
+  'Segmenter',
+  'DurationFormat',
+  'DisplayNames',
+  'Locale',
+  'supportedValuesOf',
+])
+  Reflect.deleteProperty(Intl, name)
+Reflect.deleteProperty(Array.prototype, 'toSorted')
