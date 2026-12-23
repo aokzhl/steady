@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentProps } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { DayPicker, type DayButton } from 'react-day-picker'
+import { DayPicker, labelDayButton, type DayButton } from 'react-day-picker'
 import { ru } from 'react-day-picker/locale/ru'
 import { cn } from '../lib/utils'
 import { Button, buttonVariants } from './button'
@@ -13,6 +13,8 @@ type CalendarProps = {
   /** The month in view. */
   month: Date
   onMonthChange: (month: Date) => void
+  /** Marks days with a dot, and what the mark says after the name of a day. */
+  marked?: { has: (day: Date) => boolean; label: string } | undefined
   className?: string
 }
 
@@ -32,6 +34,7 @@ export function Calendar({
   today,
   month,
   onMonthChange,
+  marked,
   className,
 }: CalendarProps) {
   return (
@@ -47,6 +50,12 @@ export function Calendar({
       onSelect={onSelect}
       month={month}
       onMonthChange={onMonthChange}
+      modifiers={marked ? { marked: marked.has } : {}}
+      labels={{
+        labelDayButton: (date, modifiers, options, dateLib) =>
+          labelDayButton(date, modifiers, options, dateLib) +
+          (marked && modifiers.marked ? ', ' + marked.label : ''),
+      }}
       data-slot="calendar"
       className={cn('p-3 [--cell-size:--spacing(8)]', className)}
       classNames={{
@@ -92,6 +101,9 @@ function Day({ day: _day, modifiers, className, ...props }: ComponentProps<typeo
       data-selected={modifiers.selected || undefined}
       className={cn(
         'h-full w-full min-w-0 rounded-md leading-none font-[inherit] data-selected:bg-primary data-selected:text-primary-foreground data-selected:hover:bg-primary/90 dark:data-selected:hover:bg-primary/90',
+        modifiers.marked &&
+          !modifiers.selected &&
+          'relative after:absolute after:inset-x-0 after:bottom-px after:mx-auto after:size-1 after:rounded-full after:bg-primary',
         modifiers.today && 'underline decoration-2 underline-offset-4',
         className,
       )}

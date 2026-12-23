@@ -134,7 +134,7 @@ export function TaskSidebar() {
           onDelete={space.removeLabel}
           notice={(focus) =>
             space.notice.notice?.near === 'sidebar' && (
-              <AppNotice notice={space.notice} focusList={focus} />
+              <AppNotice notice={space.notice} focusBack={focus} />
             )
           }
         />

@@ -289,7 +289,11 @@ function OpenList({ space }: { space: Space }) {
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
   const near = space.notice.notice?.near
   const notice = !(near === 'sidebar' && !sidebarHidden) && (
-    <AppNotice notice={space.notice} focusList={focusList} />
+    <AppNotice
+      notice={space.notice}
+      // The details stay where they took the place of the list.
+      focusBack={details.inDetails && selectedId ? () => openDetails(selectedId) : focusList}
+    />
   )
   function closeForm() {
     formClosed.current = true
@@ -365,6 +369,7 @@ function OpenList({ space }: { space: Space }) {
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
+      series={item.series}
       completedAt={rowCompletedAt(list, filter, item)}
       deleted={
         item.deletedAt === null

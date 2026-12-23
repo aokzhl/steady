@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { withTaskLabel } from '@steady/task-sync/label'
 import { filterKey } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
@@ -27,6 +28,7 @@ import {
   type TaskListItem,
   type TaskPriority,
   type TaskProject,
+  type TaskOccurrence,
   type TaskSchedule,
 } from '@/shared/api'
 
@@ -60,6 +62,8 @@ function useListedChanges() {
   >(new Map())
   /** The id each field was not saved for the last time. */
   const [failed, setFailed] = useState<Partial<Record<ChangedField, string>>>({})
+  /** Why the space refused the last change that failed; null for another failure. */
+  const [refusal, setRefusal] = useState<string | null>(null)
   const { mutateAsync } = useMutation({
     mutationFn: ({ send }: FieldChange) => send(),
     onMutate(change) {
@@ -75,7 +79,8 @@ function useListedChanges() {
           ? new Map(current).set(changeKey(change), { change, settled: true })
           : current,
       ),
-    onError(_error, change) {
+    onError(error, change) {
+      setRefusal(refusalOf(error))
       setFailed((current) => ({ ...current, [change.field]: change.id }))
       setRequested((current) => {
         const others = new Map(current)
@@ -130,6 +135,7 @@ function useListedChanges() {
       }
     },
     failed,
+    refusal,
   }
 }
 
@@ -174,7 +180,7 @@ export function useTaskSpace(
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
-  const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
+  const { listed: changesListed, show, change, failed: notSaved, refusal } = useListedChanges()
   useEffect(() => {
     if (list === null) return
     return watchTaskList(
@@ -239,6 +245,8 @@ export function useTaskSpace(
     opening,
     /** The id the last change of each field was not saved for; none after a saved one. */
     notSaved,
+    /** Why the last of them was refused; null for another failure. */
+    refusal,
     setCompleted: (id: string, completed: boolean) =>
       change({
         field: 'completed',
@@ -246,13 +254,22 @@ export function useTaskSpace(
         shown: { completed },
         send: () => setTaskCompleted(scope, id, completed),
       }),
-    saveSchedule: (id: string, schedule: TaskSchedule, basedOn: number | undefined) =>
-      change({
+    /**
+     * Tells whether the schedule is saved, and which occurrence goes on once the task has become a
+     * series that shows this one no more.
+     */
+    async saveSchedule(id: string, schedule: TaskSchedule, basedOn: number | undefined) {
+      let next: TaskOccurrence | null = null
+      const saved = await change({
         field: 'schedule',
         id,
         shown: { scheduledOn: schedule.day, plannedTime: schedule.plannedTime },
-        send: () => setTaskSchedule(scope, id, schedule, basedOn),
-      }),
+        async send() {
+          next = await setTaskSchedule(scope, id, schedule, basedOn)
+        },
+      })
+      return { saved, next: next as TaskOccurrence | null }
+    },
     // The title, the priority, the project and the labels are the task's, so their changes go by its id.
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>
       change({

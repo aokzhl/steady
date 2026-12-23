@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 
 import type { ListContext, ProjectListItem, TaskSpace } from '@steady/task-sync'
 import { newDraft } from '@steady/task-sync/task-draft'
-import { seriesChildrenProblem } from '@steady/task-sync/task-refusal'
+import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import {
   addSeries,
@@ -363,7 +363,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
     test('begins on its day and keeps the occurrence of it', async () => {
       const tasks = start()
       const { id, taskId } = await tasks.createTask({ title: 'Прогулка', day: today })
-      await tasks.setSchedule(id, repeated(today))
+      expect(await tasks.setSchedule(id, repeated(today))).toBeNull()
       expect(await everyList(tasks)).toMatchObject({
         today: [today],
         tomorrow: ['2026-12-24'],
@@ -389,9 +389,11 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       const tasks = start()
       const { id } = await tasks.createTask({ title: 'Прогулка', day: '2026-12-20' })
       expect((await occurrenceIn(tasks, 'today')).group.kind).toBe('overdue')
-      await tasks.setSchedule(id, repeated('2026-12-20'))
+      const next = await tasks.setSchedule(id, repeated('2026-12-20'))
       const items = await itemsOf(tasks, today, 'today')
       expect(items.map((item) => [item.scheduledOn, item.group.kind])).toEqual([[today, 'project']])
+      // The details go on with the day the lists show.
+      expect(next).toMatchObject({ id: items[0]!.id, scheduledOn: today, plannedTime: 540 })
       expect(await detailsOf(tasks, id)).toMatchObject({ scheduledOn: '2026-12-20' })
     })
 
@@ -400,7 +402,11 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       const { id } = await tasks.createTask({ title: 'Отчёт', day: null })
       await expect(tasks.setSchedule(id, repeated(null))).rejects.toThrow('датой')
       // Saturday: the first day of the series is Monday.
-      await tasks.setSchedule(id, repeated('2026-12-26', { kind: 'weekdays' } as never))
+      const next = await tasks.setSchedule(
+        id,
+        repeated('2026-12-26', { kind: 'weekdays' } as never),
+      )
+      expect(next).toMatchObject({ scheduledOn: '2026-12-28' })
       expect(await daysIn(tasks, 'all')).toEqual(['2026-12-28'])
       expect(await daysIn(tasks, 'today', '2026-12-26')).toEqual([])
       // Marked in its details, it counts for its day.
@@ -442,7 +448,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
     await tasks.addChild(taskId, { title: 'Черновик' })
     await expect(
       tasks.setSchedule(id, { day: '2026-12-24', plannedTime: 540, repeat: daily }),
-    ).rejects.toThrow(seriesChildrenProblem)
+    ).rejects.toThrow(repeatedParentProblem)
     expect(await detailsOf(tasks, id)).toMatchObject({ scheduledOn: today, plannedTime: null })
     // A draft with both stays as it is, with what is still typed too.
     const draft = {
@@ -452,7 +458,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       newChild: 'Палатка',
     }
     await tasks.saveDraft(draft)
-    await expect(tasks.createTaskFromDraft()).rejects.toThrow(seriesChildrenProblem)
+    await expect(tasks.createTaskFromDraft()).rejects.toThrow(repeatedParentProblem)
     expect(await tasks.readDraft()).toEqual(draft)
     expect(outline(await itemsOf(tasks, today, 'all'))).toEqual([
       'Прогулка',

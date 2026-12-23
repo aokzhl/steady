@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 
 /** What a command just did, with the way to undo it. */
 export type Notice = {
@@ -53,8 +54,8 @@ export function useNotice() {
   }, [notice, pending, mutateAsync])
   return {
     notice,
-    /** Whether it could not be undone. */
-    failed: own && undoing.isError,
+    /** Why it could not be undone, in the words of the space if it refused; null until then. */
+    failure: own && undoing.isError ? (refusalOf(undoing.error) ?? notice.failure) : null,
     pending,
     show: setNotice,
     /** Keeps the notice while the focus is on it. */

@@ -76,7 +76,7 @@ export function useTaskChanges(
   }
 }
 
-const written = (write: Promise<void>) =>
+const written = (write: Promise<unknown>) =>
   write.then(
     () => true,
     () => false,

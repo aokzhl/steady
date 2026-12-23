@@ -1,28 +1,37 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, Clock3, Copy, X } from 'lucide-react'
+import { Check, ChevronDown, Clock3, Copy, Repeat2, X } from 'lucide-react'
+import { repeatLabel, sameRepeat } from '@steady/task-sync/recurrence'
+import { isGiven } from '@steady/task-sync/series'
 import { localDay } from '@steady/task-sync/task-list'
 import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import {
   chooseDay,
+  chooseRepeat,
   chooseTime,
   openSchedule,
   readDay,
   sameSchedule,
   schedulePresets,
   timePresets,
+  toggleWeekDay,
   typeDay,
   typedDay,
   withRevision,
   type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
-import type { TaskSchedule } from '@/shared/api'
+import type { TaskOccurrence, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Calendar } from '@/shared/ui/calendar'
 import { Input } from '@/shared/ui/input'
+import { RepeatOptions } from './repeat-options'
 
 type ScheduleFormProps = {
   title: ReactNode
   schedule: TaskSchedule
+  /** What the occurrence of a repeating task is of: then a new day moves it alone. */
+  series: TaskOccurrence['series']
+  /** Why the task takes no repeat; null when it does. */
+  noRepeat: string | null
   revision: number | undefined
   today: string
   error: ReactNode
@@ -43,6 +52,8 @@ function dateOf(day: string) {
 export function ScheduleForm({
   title,
   schedule,
+  series = null,
+  noRepeat,
   revision,
   today,
   error,
@@ -54,8 +65,8 @@ export function ScheduleForm({
   if (known !== opened) setOpened(known)
   const [draft, setDraft] = useState(() => openSchedule(schedule, today))
   const { typed, problem } = draft
-  const { day, plannedTime } = draft.schedule
-  const [timing, setTiming] = useState(false)
+  const { day, plannedTime, repeat = null } = draft.schedule
+  const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
   const timeField = useRef<HTMLInputElement>(null)
   const id = useId()
 
@@ -74,14 +85,27 @@ export function ScheduleForm({
     const chosen = read()
     if (!chosen) return
     // Nothing to apply, also over what another device changed meanwhile.
-    if (sameSchedule(chosen, opened.schedule)) return onClose()
-    if (await onSave(chosen, opened.revision)) onClose()
+    const before = opened.schedule
+    if (sameSchedule(chosen, before)) return onClose()
+    // Another device may have made the task repeat meanwhile: what the user left as it was is not a
+    // choice against that.
+    const wanted = {
+      day: chosen.day,
+      plannedTime:
+        chosen.plannedTime === before.plannedTime && series
+          ? schedule.plannedTime
+          : chosen.plannedTime,
+      repeat: sameRepeat(chosen.repeat ?? null, before.repeat ?? null)
+        ? (schedule.repeat ?? null)
+        : (chosen.repeat ?? null),
+    }
+    if (await onSave(wanted, opened.revision)) onClose()
   }
 
   return (
     <form
       className="schedule-form"
-      data-options={timing || undefined}
+      data-options={panel !== null || undefined}
       onSubmit={(event: FormEvent) => {
         event.preventDefault()
         // «Расписание» opens over «Новая задача»: React would submit that form with this one.
@@ -93,19 +117,22 @@ export function ScheduleForm({
         <div className="schedule-main">
           <div className="schedule-heading">
             {title}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Убрать дату"
-              title="Убрать дату"
-              // It keeps the focus after it took the date away.
-              aria-disabled={day === null || undefined}
-              className="aria-disabled:opacity-50"
-              onClick={() => take(chooseDay(draft, null))}
-            >
-              <X />
-            </Button>
+            {/* A day of a series always has a date (Q8 (#136)). */}
+            {!series && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Убрать дату"
+                title="Убрать дату"
+                // It keeps the focus after it took the date away.
+                aria-disabled={day === null || undefined}
+                className="aria-disabled:opacity-50"
+                onClick={() => take(chooseDay(draft, null))}
+              >
+                <X />
+              </Button>
+            )}
           </div>
           <div className="schedule-shortcuts">
             {schedulePresets(today).map((preset) => (
@@ -156,25 +183,47 @@ export function ScheduleForm({
             today={dateOf(today)}
             month={dateOf(draft.month)}
             onMonthChange={(month) => setDraft({ ...draft, month: localDay(month) })}
+            marked={{
+              has: (date) => isGiven(localDay(date), { series }, draft.schedule),
+              label: 'по повтору',
+            }}
           />
+          {series && (
+            <div className="schedule-note">
+              <p role="status" data-active={day !== schedule.day || undefined}>
+                {day === schedule.day
+                  ? 'Новый день перенесёт только это выполнение'
+                  : 'Перенесёт только это выполнение'}
+              </p>
+              <p>Время и повтор серии пока изменить нельзя</p>
+            </div>
+          )}
           <div className="schedule-controls">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start"
-              aria-expanded={timing}
-              onClick={() => setTiming(!timing)}
-            >
-              <Clock3 /> Время
-              <span className="ml-auto text-xs text-muted-foreground">
-                {plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-              </span>
-              <ChevronDown className="size-3.5 text-muted-foreground" />
-            </Button>
+            <Option
+              icon={<Clock3 />}
+              name="Время"
+              value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+              expanded={panel === 'time'}
+              onToggle={series ? null : () => setPanel(panel === 'time' ? null : 'time')}
+            />
+            <Option
+              icon={<Repeat2 />}
+              name="Повтор"
+              value={repeatLabel(repeat?.kind ?? null)}
+              expanded={panel === 'repeat'}
+              onToggle={series ? null : () => setPanel(panel === 'repeat' ? null : 'repeat')}
+            />
           </div>
         </div>
-        {timing && (
+        {panel === 'repeat' && !series && (
+          <RepeatOptions
+            repeat={repeat}
+            onKind={(kind) => take(chooseRepeat(draft, kind, today))}
+            onWeekDay={(weekDay) => take(toggleWeekDay(draft, weekDay))}
+            problem={noRepeat}
+          />
+        )}
+        {panel === 'time' && !series && (
           <section className="schedule-options" aria-label="Настройка времени">
             <h4>Время</h4>
             <div className="flex items-center gap-2">
@@ -229,6 +278,46 @@ export function ScheduleForm({
         </Button>
       </div>
     </form>
+  )
+}
+
+/**
+ * A row under the grid with what is chosen, which opens its options; without `onToggle` it only tells
+ * the value.
+ */
+function Option({
+  icon,
+  name,
+  value,
+  expanded,
+  onToggle,
+}: {
+  icon: ReactNode
+  name: string
+  value: string
+  expanded: boolean
+  onToggle: (() => void) | null
+}) {
+  const content = (
+    <>
+      {icon} {name}
+      <span className="ml-auto truncate text-xs text-muted-foreground">{value}</span>
+    </>
+  )
+  return onToggle ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="w-full justify-start"
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {content}
+      <ChevronDown className="size-3.5 text-muted-foreground" />
+    </Button>
+  ) : (
+    <p className="schedule-fixed">{content}</p>
   )
 }
 

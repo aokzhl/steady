@@ -27,6 +27,7 @@ import type {
   DraftChild,
   TaskDraft,
   TaskSearch,
+  MovedOccurrence,
   TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
@@ -55,6 +56,7 @@ import {
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskScheduleChannel,
+  undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -428,6 +430,15 @@ function startApplication() {
       return spaces.setSchedule(account.taskOwner(scope), ...change)
     },
   )
+  const movedOccurrence = z.strictObject({
+    occurrence: z.uuid(),
+    from: z.iso.date(),
+    to: z.iso.date(),
+  } satisfies Record<keyof MovedOccurrence, z.ZodType>)
+  ipcMain.handle(undoTaskMoveChannel, (event, scope: unknown, moved: unknown) => {
+    assertTrustedSender(event)
+    return spaces.undoMove(account.taskOwner(scope), movedOccurrence.parse(moved))
+  })
   const titleChange = z.tuple([z.uuid(), z.string(), revision])
   ipcMain.handle(
     renameTaskChannel,

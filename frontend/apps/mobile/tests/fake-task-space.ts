@@ -345,6 +345,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       if (day === null && plannedTime !== null) throw new Error('Время без дня.')
       await updateOccurrence(id, { scheduledOn: day, plannedTime })
       device.schedules.push({ day, plannedTime, basedOn })
+      return null
     },
     undoMove: ({ occurrence, from }) => update(occurrence, { scheduledOn: from }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),

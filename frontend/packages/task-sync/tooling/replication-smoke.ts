@@ -268,6 +268,7 @@ function addTask(owner: string, title: string): TaskOccurrence {
     delivery: { state: 'confirmed' },
     scheduledOn: day,
     plannedTime: null,
+    series: null,
     completedAt: null,
     deletedAt: null,
     parent: null,
@@ -1378,15 +1379,17 @@ try {
     const isWalk = (item: TaskListItem) => item.taskId === walk.taskId && expected(item)
     return (await listed(tasks, list, (items) => items.some(isWalk))).find(isWalk)!
   }
+  // The clock of the package is the real one: the created occurrence is of the day it is now.
+  const firstWalk = occurrenceId(walk.taskId, 'day', day)
   const walkThere = await walkOf(phoneA, 'today')
-  assert.equal(walkThere.id, walk.id)
+  assert.equal(walkThere.id, firstWalk)
   assert.deepEqual([walkThere.scheduledOn, walkThere.plannedTime], [day, 540])
   assert.equal(daysOfWalk(), '')
 
   // A mark of a day on the iPhone is the mark of the same day on the Mac.
   await phoneA.setCompleted(walkThere.id, true)
   const markedWalk = await walkOf(macA, 'today', ({ completed }) => completed)
-  assert.equal(markedWalk.id, walk.id)
+  assert.equal(markedWalk.id, firstWalk)
   assert.equal(daysOfWalk(), `${day} ${day} true`)
 
   // Both mark the next day before either heard of the other: it is one occurrence in Focus and on both

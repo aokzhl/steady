@@ -6,14 +6,18 @@ import {
   Folder,
   Hash,
   LayoutGrid,
+  Repeat2,
   RotateCcw,
   Trash2,
 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatOf } from '@steady/task-sync/series'
 import { restoreProblem } from '@steady/task-sync/subtask'
+import { repeatedParentProblem } from '@steady/task-sync/task-refusal'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
-import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import type { TaskDetails as Details, TaskLabel, TaskListItem, TaskProject } from '@/shared/api'
@@ -28,7 +32,6 @@ import { MarkFailure, SubtasksSection } from './subtasks'
 import { TimeToolsMenu } from './time-tools-menu'
 import { TitleField } from './title-field'
 
-const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
@@ -98,8 +101,10 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const { schedule, priority, project, labels, note, completed, deleted } = deliveries
-  const others = [schedule, priority, project, labels, note, completed, deleted].map(deliveryNote)
+  const { schedule, recurrence, priority, project, labels, note, completed, deleted } = deliveries
+  const others = [schedule, recurrence, priority, project, labels, note, completed, deleted].map(
+    deliveryNote,
+  )
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -161,9 +166,9 @@ export function TaskDetails({
   const discardTask = (
     <DiscardTask discard={discard.run} failure={discard.failed ? notDeleted : null} />
   )
-  const scheduleError = schedule.failed && (
+  const scheduleError = schedule.failure !== null && (
     <p role="alert" className="text-sm text-destructive">
-      {notSaved}
+      {schedule.failure}
     </p>
   )
   const noteField = (
@@ -213,6 +218,7 @@ export function TaskDetails({
           <p className="meta-line project-caption">
             <ProjectDot project={task.project} />
             {task.project?.name ?? 'Входящие'}
+            {task.series && <span>· {dayLabel(task.scheduledOn, today)}</span>}
           </p>
         )}
         <TitleField
@@ -229,7 +235,13 @@ export function TaskDetails({
           <div className="detail-chips">
             <SchedulePicker
               chipRef={chip}
-              schedule={{ day: task.scheduledOn, plannedTime: task.plannedTime }}
+              schedule={{
+                day: task.scheduledOn,
+                plannedTime: task.plannedTime,
+                repeat: repeatOf(task),
+              }}
+              series={task.series}
+              noRepeat={task.children.length > 0 ? repeatedParentProblem : null}
               revision={schedule.revision}
               today={today}
               open={scheduling}
@@ -342,7 +354,8 @@ export function TaskDetails({
             size="sm"
             type="button"
             disabled={awaitsChoice(task.delivery)}
-            onClick={() => setCompleted(!completed)}
+            // A double click is one press: another task may have come under it.
+            onClick={(event) => event.detail <= 1 && setCompleted(!completed)}
           >
             {completed ? (
               <>
@@ -405,7 +418,15 @@ function ReadOnlyFields({
         <span>
           <CalendarDays aria-hidden /> Расписание
         </span>
-        <strong>{scheduleChipLabel(task.plannedTime, { day: task.scheduledOn, today })}</strong>
+        <strong>
+          {scheduleChipLabel(task.plannedTime, { day: task.scheduledOn, today })}
+          {task.series && (
+            <>
+              <Repeat2 aria-hidden />
+              <span className="sr-only">{repeatLabel(repeatOf(task)?.kind ?? null)}</span>
+            </>
+          )}
+        </strong>
       </div>
       <div>
         <span>
