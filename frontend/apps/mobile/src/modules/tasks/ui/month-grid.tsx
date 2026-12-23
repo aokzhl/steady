@@ -47,12 +47,13 @@ function monthFrom(day: string, step: number) {
 
 /**
  * A month to choose one day from, six weeks from Monday. Today is bold and underlined and the
- * chosen day filled, so neither is told by its colour alone.
+ * chosen day filled, so neither is told by its colour alone. A dot marks the days a repeat gives.
  */
 export function MonthGrid({
   month,
   selected,
   today,
+  isGiven,
   onSelect,
   onMonthChange,
 }: {
@@ -60,6 +61,8 @@ export function MonthGrid({
   month: string
   selected: string | null
   today: string
+  /** Whether the task repeats on a day. */
+  isGiven: (day: string) => boolean
   onSelect: (day: string) => void
   onMonthChange: (month: string) => void
 }) {
@@ -128,11 +131,14 @@ export function MonthGrid({
           {days.slice(week * 7, week * 7 + 7).map((day) => {
             const chosen = day === selected
             const current = day === today
+            const given = isGiven(day)
             return (
               <Pressable
                 key={day}
                 accessibilityRole="button"
-                accessibilityLabel={spokenDay(day) + (current ? ', сегодня' : '')}
+                accessibilityLabel={
+                  spokenDay(day) + (current ? ', сегодня' : '') + (given ? ', день повтора' : '')
+                }
                 accessibilityState={{ selected: chosen }}
                 testID={'day-' + day}
                 onPress={() => onSelect(day)}
@@ -180,6 +186,18 @@ export function MonthGrid({
                           backgroundColor: chosen
                             ? colors['primary-foreground']
                             : colors.foreground,
+                        }}
+                      />
+                    )}
+                    {given && !chosen && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: 1,
+                          width: 4,
+                          height: 4,
+                          borderRadius: 2,
+                          backgroundColor: colors.primary,
                         }}
                       />
                     )}

@@ -25,13 +25,23 @@ import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/proje
 import { normalNote } from '@steady/task-sync/task-note'
 import { ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
+import { givesDay, newRule, sameRepeat } from '@steady/task-sync/recurrence'
 import {
   computedOccurrence,
+  currentOccurrence,
   occurrencePlace,
   occurrencesBetween,
+  repeatOf,
   type Series,
 } from '@steady/task-sync/series'
 import { withTypedChild } from '@steady/task-sync/task-draft'
+import {
+  movedElsewhereProblem,
+  repeatedParentProblem,
+  seriesChildrenProblem,
+  seriesDayProblem,
+  seriesScheduleProblem,
+} from '@steady/task-sync/task-refusal'
 import { firstView } from '@steady/task-sync/view-state'
 
 /**
@@ -133,6 +143,14 @@ export const device = {
     device.searching = Promise.resolve()
     device.writing = Promise.resolve()
   },
+}
+
+/** The current day of the device. */
+function today() {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-')
 }
 
 export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
@@ -277,7 +295,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     after = 0,
   ): StoredTask => ({
     id: `${file}#${tasks().length + after + 1}`,
-    taskId: `${file}#task-${tasks().length + after + 1}`,
+    // The ids of the days of a repeating task come from a real UUID.
+    taskId: '6f0f4f0e-2d6c-4c0e-9b57-' + String(tasks().length + after + 1).padStart(12, '0'),
     title: title.trim(),
     priority,
     project: takingTasks(project),
@@ -289,6 +308,28 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     completedAt: null,
     note: normalNote(note),
   })
+  /**
+   * The task `id` becomes a series from `day` on. As in the package, its occurrence stays as the one of
+   * the first day, and another one is returned if the lists leave that one out.
+   */
+  async function beginSeries(id: string, rule: Recurrence, day: string) {
+    const task = shown().find((each) => each.id === id)!
+    if ((task.children ?? []).length > 0) throw new Error(repeatedParentProblem)
+    const first = { scheduledOn: day, plannedTime: rule[0]!.time, series: { on: day, rule } }
+    await write((all) =>
+      all.flatMap((each) =>
+        each.id === id
+          ? [
+              changed(each, first),
+              { ...each, id: id + '#series', completed: false, completedAt: null, rule },
+            ]
+          : [each],
+      ),
+    )
+    if (task.completed || (day >= today() && givesDay(rule, day))) return null
+    const series = listed().series.find((each) => each.task.taskId === task.taskId)!
+    return currentOccurrence(series, today())
+  }
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   /** The task is gone for good with its subtasks. */
@@ -304,6 +345,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const parent = shown().find(({ taskId }) => taskId === parentId)
       if (!parent || parent.parent) throw new Error('Подзадачи есть только у задачи.')
       changed(parent, {})
+      if (parent.series || parent.rule) throw new Error(seriesChildrenProblem)
       const child = { ...newTask(title, null), parentId }
       await write((all) => [...all, child])
       return ofParent(child, parent)
@@ -341,13 +383,30 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       await updateTask(taskId, { note: normalNote(note) })
       device.notes.push({ note, basedOn })
     },
-    async setSchedule(id, { day, plannedTime }, basedOn) {
+    async setSchedule(id, { day, plannedTime, repeat }, basedOn) {
       if (day === null && plannedTime !== null) throw new Error('Время без дня.')
-      await updateOccurrence(id, { scheduledOn: day, plannedTime })
-      device.schedules.push({ day, plannedTime, basedOn })
-      return null
+      const occurrence = occurrenceOf(id)
+      const written = { day, plannedTime, ...(repeat === undefined ? {} : { repeat }), basedOn }
+      if (occurrence?.series) {
+        if (day === null) throw new Error(seriesDayProblem)
+        const same = repeat === undefined || sameRepeat(repeat, repeatOf(occurrence))
+        if (!same || plannedTime !== (occurrence.plannedTime ?? null))
+          throw new Error(seriesScheduleProblem)
+        await updateOccurrence(id, { scheduledOn: day })
+        device.schedules.push(written)
+        return null
+      }
+      const next =
+        repeat && day !== null
+          ? await beginSeries(id, newRule(day, repeat, plannedTime), day)
+          : (await update(id, { scheduledOn: day, plannedTime }), null)
+      device.schedules.push(written)
+      return next
     },
-    undoMove: ({ occurrence, from }) => update(occurrence, { scheduledOn: from }),
+    async undoMove({ occurrence, from, to }) {
+      if (occurrenceOf(occurrence)?.scheduledOn !== to) throw new Error(movedElsewhereProblem)
+      await update(occurrence, { scheduledOn: from })
+    },
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
@@ -556,14 +615,17 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const entered = device.drafts.get(file)
       if (!entered) throw new Error('Черновика нет.')
       const draft = withTypedChild(entered, '')
-      const task = newTask(draft.title, draft.day, draft)
+      const { day, plannedTime, repeat } = draft
+      if (repeat && draft.children.length > 0) throw new Error(repeatedParentProblem)
+      const rule = repeat && day !== null ? newRule(day, repeat, plannedTime) : null
+      const task = { ...newTask(draft.title, day, draft), ...(rule ? { rule } : {}) }
       const children = draft.children.map(({ title, note, labels }, index) => ({
         ...newTask(title, null, { note, labels }, index + 1),
         parentId: task.taskId,
       }))
       await write((all) => [...all, task, ...children])
       device.drafts.delete(file)
-      return task
+      return rule ? currentOccurrence({ task, rule, kept: [] }, today()) : task
     },
     unsentChanges: async () => 0,
     async close() {
