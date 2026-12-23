@@ -317,7 +317,7 @@ function Option({
       <ChevronDown className="size-3.5 text-muted-foreground" />
     </Button>
   ) : (
-    <p className="schedule-fixed">{content}</p>
+    <p className="schedule-fixed text-sm font-medium">{content}</p>
   )
 }
 
