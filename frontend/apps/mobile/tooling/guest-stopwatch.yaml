@@ -1,0 +1,150 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# The stopwatch of a task: started from ▶, paused, gone on with and stopped from the top bar, shown in
+# every module and after a restart. The tools of another task tell of the session and lead to its task;
+# «Выполнить» ends it, and the details keep what was counted. No step depends on how long the run takes.
+# The screenshots are for comparing with the references of #220.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Собрать выводы из интервью
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- extendedWaitUntil:
+    notVisible:
+      id: notice
+    timeout: 15000
+
+# ▶ starts the stopwatch, and the top bar shows it.
+- tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
+- assertVisible: Помодоро, появится позже
+- takeScreenshot: tools-menu
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+- takeScreenshot: session-island
+
+# Another task cannot start one, and leads to the task of the session.
+- tapOn: 'Инструменты времени: Собрать выводы из интервью'
+- assertVisible: 'Уже идёт сессия: Подготовить первый экран лендинга'
+- assertNotVisible:
+    id: start-stopwatch
+- takeScreenshot: focus-busy
+- tapOn:
+    id: open-session-task
+- assertVisible: Детали задачи
+- assertVisible:
+    id: details-title
+    text: Подготовить первый экран лендинга
+- assertNotVisible: История фокуса
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+
+# It goes on in another module; the panel pauses it.
+- tapOn:
+    id: nav-calendar
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+- tapOn:
+    id: session-indicator
+- assertVisible:
+    id: session-title
+    text: Подготовить первый экран лендинга
+- takeScreenshot: session-panel
+- tapOn:
+    id: toggle-session
+- assertVisible: Продолжить
+- assertVisible: На паузе
+- takeScreenshot: session-paused
+- tapOn: Закрыть панель
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, на паузе'
+
+# A restart keeps the pause, and later the session that goes on.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: session-indicator
+      text: 'Секундомер, .*, на паузе'
+    timeout: 30000
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: session-indicator
+- tapOn:
+    id: toggle-session
+- assertVisible: Идёт фокус
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: session-indicator
+      text: 'Секундомер, .*, идёт'
+    timeout: 30000
+
+# «Стоп» saves the time and leaves the task open.
+- tapOn:
+    id: session-indicator
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- assertVisible:
+    id: task-checkbox
+    text: Подготовить первый экран лендинга
+- tapOn: Подготовить первый экран лендинга, Сегодня
+- assertVisible: Детали задачи
+- scrollUntilVisible:
+    element:
+      id: focus-result
+      text: 'Секундомер, (Меньше минуты|\d+ мин)'
+    centerElement: false
+- assertVisible: История фокуса
+- waitForAnimationToEnd
+- takeScreenshot: details-focus-history
+
+# «Фокус ▾» of the details starts one more, and «Выполнить» saves it with the mark.
+- tapOn:
+    id: details-focus
+- tapOn:
+    id: start-stopwatch
+- assertNotVisible:
+    id: start-stopwatch
+# Less than a second of work leaves no result.
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 2500
+    optional: true
+- tapOn:
+    id: complete-task
+- assertVisible: Выполнено
+- assertVisible:
+    id: focus-result
+    index: 1
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+- assertNotVisible:
+    id: session-indicator
+- assertVisible:
+    id: task-checkbox
+    text: Подготовить первый экран лендинга, выполнено
