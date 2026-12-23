@@ -47,10 +47,10 @@ export function useDetailsFocus(selectedId: string | null, visit: number) {
     /** Whether the chip should take the focus for `request`; each request is taken once. */
     takeFocus,
     /** Opens the details of `id`, which the same click selects. */
-    open(id: string) {
+    open: useCallback((id: string) => {
       setDetailsOf(id)
       setFocusRequest((request) => request + 1)
-    },
+    }, []),
     /** The focus entered the details, by the row or directly. */
     enter() {
       focusInside.current = true

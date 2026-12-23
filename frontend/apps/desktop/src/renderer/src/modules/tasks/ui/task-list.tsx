@@ -30,8 +30,8 @@ import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subt
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
+import { useCommandKey } from '@/shared/lib/shortcut'
 import { Button } from '@/shared/ui/button'
-import { isCreateShortcut } from '../model/create-shortcut'
 import { AppNotice, NoticeStatus } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
@@ -226,27 +226,6 @@ export function TaskWorkspace() {
   )
 }
 
-/**
- * Calls `create` for ⌘N anywhere in the window but over an open dialog or menu, which keep the
- * keyboard to themselves.
- */
-function useCreateShortcut(create: () => void) {
-  const latest = useRef(create)
-  useEffect(() => {
-    latest.current = create
-  })
-  useEffect(() => {
-    const pressed = (event: KeyboardEvent) => {
-      if (!isCreateShortcut(event) || event.defaultPrevented) return
-      event.preventDefault()
-      const layer = ':is([role=dialog], [role=menu])[data-state=open]'
-      if (!document.querySelector(layer)) latest.current()
-    }
-    window.addEventListener('keydown', pressed)
-    return () => window.removeEventListener('keydown', pressed)
-  }, [])
-}
-
 function OpenList({ space }: { space: Space }) {
   const { list, filter, sidebarHidden, visit, expanded, expand } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
@@ -262,7 +241,7 @@ function OpenList({ space }: { space: Space }) {
       setFormVisit(visit)
       newTask.open()
     })
-  useCreateShortcut(openForm)
+  useCommandKey('n', openForm)
   const region = useRef<HTMLElement>(null)
   const [listFocus, setListFocus] = useState(0)
   /** Moves the focus to the list, once it is back if the details took its place. */
@@ -270,6 +249,15 @@ function OpenList({ space }: { space: Space }) {
   useLayoutEffect(() => {
     if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
+  // A task found by the search opens once its list shows it.
+  const { found, foundOpened } = space
+  const { open: openDetails } = details
+  const selectedId = selected?.id
+  useEffect(() => {
+    if (found === null || found !== selectedId) return
+    openDetails(found)
+    foundOpened()
+  }, [found, selectedId, openDetails, foundOpened])
   const { project, projects, labels } = space
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)

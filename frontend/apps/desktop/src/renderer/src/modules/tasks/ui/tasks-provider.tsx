@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
@@ -18,6 +18,7 @@ import type {
   ListContext,
   ListFilter,
   ProjectListItem,
+  SearchResult,
   TaskListItem,
   TaskOccurrence,
   ViewState,
@@ -69,6 +70,12 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   selected: TaskListItem | null
   /** Selects a task, or a subtask of `parent`, a task by its id, whose subtasks show from then on. */
   select: (id: string, parent?: string) => void
+  scope: string
+  /** Opens a task or a subtask the search found, in the list it leads to. */
+  openFound: (result: SearchResult) => void
+  /** The occurrence whose details open once it is selected; null without one. */
+  found: string | null
+  foundOpened: () => void
   /** The fields of the selected task for its details; null without one. */
   fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
@@ -104,6 +111,24 @@ export function useRestoredTasks() {
   const tasks = use(TasksContext)
   if (tasks === undefined) throw new Error('Tasks are read outside TasksProvider')
   return tasks
+}
+
+/**
+ * Where the search of the window begins and how a result opens; null without a space to search. For
+ * the page, which gives it to the search.
+ */
+export function useSearchPlace() {
+  const tasks = useRestoredTasks()
+  if (!tasks?.space) return null
+  const { list, filter, today, space } = tasks
+  return {
+    scope: space.scope,
+    list,
+    filter,
+    today,
+    storageEmpty: space.empty,
+    open: space.openFound,
+  }
 }
 
 /** The tasks of the window, for what shows only at a known place. */
@@ -196,6 +221,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing, space.narrowing)
   const selectedId = selection.selected?.id ?? null
+  const [found, setFound] = useState<string | null>(null)
+  const foundOpened = useCallback(() => setFound(null), [])
   const { selected, fields } = useSelectedTask({
     scope,
     list,
@@ -244,6 +271,19 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           }),
         space: {
           ...space,
+          scope,
+          found,
+          foundOpened,
+          openFound: ({ item, opens }) =>
+            afterTitle(() => {
+              newTask.close()
+              selection.choose(item.id)
+              if (item.parent && item.deletedAt === null)
+                navigation.expand(item.parent.taskId, true)
+              if (opens) navigation.showList(opens, item.id)
+              else move({ occurrence: item.id })
+              setFound(item.id)
+            }),
           projects,
           project,
           labels,
@@ -266,10 +306,14 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           selected,
           select(occurrence, parent) {
             selection.choose(occurrence)
-            const { expanded } = view
-            const shown = parent === undefined ? expanded : withExpanded(expanded, parent, true)
-            if (occurrence !== view.occurrence || shown !== expanded)
-              move({ occurrence, expanded: shown })
+            // Only what changes is saved: the kept place may not have been read.
+            const expanded =
+              parent === undefined ? view.expanded : withExpanded(view.expanded, parent, true)
+            const change = {
+              ...(occurrence === view.occurrence ? {} : { occurrence }),
+              ...(expanded === view.expanded ? {} : { expanded }),
+            }
+            if (Object.keys(change).length > 0) move(change)
           },
           fields,
           newTask,
