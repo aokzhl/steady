@@ -31,6 +31,15 @@ export function useTaskDrag({
     setDragged(null)
     setOver(null)
   }
+  function dragOver(event: DragEvent) {
+    const target = targetOf(event)
+    const drop = dropOf(target)
+    setOver(drop && 'day' in drop ? target : null)
+    if (!drop) return
+    // A refusing one is dropped on as well, to tell why.
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+  }
   // The preview may go away while it is dragged, as after a change on another device: its `dragend` does
   // not come then. The pointer moves again only once the drag is over.
   useEffect(() => {
@@ -62,15 +71,9 @@ export function useTaskDrag({
         : {},
     /** For what is around every target. */
     targets: {
-      onDragOver(event: DragEvent) {
-        const target = targetOf(event)
-        const drop = dropOf(target)
-        setOver(drop && 'day' in drop ? target : null)
-        if (!drop) return
-        // A refusing one is dropped on as well, to tell why.
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'move'
-      },
+      // A target under a pointer that has stopped gets no `dragover` at once.
+      onDragEnter: dragOver,
+      onDragOver: dragOver,
       onDragLeave(event: DragEvent) {
         const { currentTarget, relatedTarget } = event
         if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) setOver(null)

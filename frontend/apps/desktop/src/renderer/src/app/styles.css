@@ -831,7 +831,7 @@
   }
 }
 /* The time leaves its place to the title; a screen reader still tells it. */
-@container month-day (width < 78px) {
+@container month-day (width < 90px) {
   .month-task time {
     display: none;
   }
