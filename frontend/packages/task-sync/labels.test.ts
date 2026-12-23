@@ -16,6 +16,7 @@ import {
   labelDeliveryNote,
   labelNameProblem,
   rowLabels,
+  withTaskLabel,
 } from '@steady/task-sync/label'
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { quickAddContext, quickAddLabels } from '@steady/task-sync/task-list'
@@ -62,7 +63,7 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     // In the order the labels were created in, whatever order they were given in.
     expect(mock.labels).toEqual([design, urgent])
     const call = await tasks.createTask({ title: 'Звонок', day: null })
-    await tasks.setTaskLabels(call.taskId, [design.id])
+    await tasks.setTaskLabel(call.taskId, design.id, true)
 
     await closeAll()
     const reopened = open(owner)
@@ -73,21 +74,33 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     const [item] = await itemsOf(reopened, 'inbox')
     expect(item).toMatchObject({ title: 'Звонок', labels: [design], contextOnly: false })
 
-    await reopened.setTaskLabels(mock.taskId, [urgent.id])
+    await reopened.setTaskLabel(mock.taskId, design.id, false)
     expect(await titles(reopened, { label: design.id })).toEqual(['Звонок'])
-    await reopened.setTaskLabels(mock.taskId, [])
+    await reopened.setTaskLabel(mock.taskId, urgent.id, false)
     expect((await detailsOf(reopened, mock)).labels).toEqual([])
+    // Two choices from the same state are both kept, and a repeated one changes nothing.
+    await Promise.all([
+      reopened.setTaskLabel(mock.taskId, design.id, true),
+      reopened.setTaskLabel(mock.taskId, urgent.id, true),
+      reopened.setTaskLabel(mock.taskId, urgent.id, true),
+    ])
+    expect((await detailsOf(reopened, mock)).labels).toEqual([design, urgent])
   })
 
   test('have one name whatever its case', async () => {
     const tasks = open(owner)
     const design = await tasks.createLabel({ name: 'Дизайн' })
     expect(await tasks.createLabel({ name: ' дИЗАЙН ' })).toEqual(design)
+    // Neither do inner spaces nor the way «й» is composed tell two names apart; «ё» does.
+    const walk = await tasks.createLabel({ name: 'мой дом' })
+    expect(await tasks.createLabel({ name: 'МОЙ   дом'.normalize('NFD') })).toEqual(walk)
+    const tree = await tasks.createLabel({ name: 'ёлка' })
+    expect((await tasks.createLabel({ name: 'елка' })).id).not.toBe(tree.id)
     const urgent = await tasks.createLabel({ name: 'важное' })
     await expect(tasks.renameLabel(urgent.id, 'ДИЗАЙН')).rejects.toThrow('Метка «Дизайн» уже есть.')
     // Its own name in another case is another name.
     await tasks.renameLabel(design.id, 'дизайн')
-    expect(names(await labelsOf(tasks))).toEqual(['дизайн', 'важное'])
+    expect(names(await labelsOf(tasks))).toEqual(['дизайн', 'мой дом', 'ёлка', 'елка', 'важное'])
     for (const name of ['', ' ', 'я'.repeat(101), 'диз\0айн']) {
       await expect(tasks.createLabel({ name })).rejects.toThrow(labelNameProblem(name, [])!)
       await expect(tasks.renameLabel(design.id, name)).rejects.toThrow()
@@ -131,7 +144,7 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     await expect(tasks.deleteLabel(design.id)).rejects.toThrow('Метка удалена')
     await expect(tasks.renameLabel(design.id, 'другая')).rejects.toThrow('Метка удалена')
     // A deleted label is left out, as when another device deleted it a moment ago.
-    await tasks.setTaskLabels(other.taskId, [design.id, urgent.id])
+    await tasks.setTaskLabel(other.taskId, design.id, true)
     expect((await detailsOf(tasks, other)).labels).toEqual([urgent])
 
     // The tasks go on meanwhile: one is deleted, one changed, one is gone for good.
@@ -179,7 +192,7 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     )
     await expect.poll(() => seen.at(-1)).toEqual(['Обе'])
     const [one] = (await itemsOf(tasks, 'all')).filter(({ title }) => title === 'Одна')
-    await tasks.setTaskLabels(one!.taskId, [urgent.id])
+    await tasks.setTaskLabel(one!.taskId, urgent.id, true)
     await expect.poll(() => seen.at(-1)).toEqual(['Обе', 'Одна'])
     stop()
   })
@@ -190,11 +203,13 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     const project = await tasks.createProject({ name: 'Студия' })
     const task = await tasks.createTask({ title: 'Макет', day: today, project: project.id })
     await tasks.archiveProject(project.id)
-    await expect(tasks.setTaskLabels(task.taskId, [design.id])).rejects.toThrow('Проект в архиве')
+    await expect(tasks.setTaskLabel(task.taskId, design.id, true)).rejects.toThrow(
+      'Проект в архиве',
+    )
     await tasks.restoreProject(project.id)
     await tasks.deleteTask(task.taskId)
-    await expect(tasks.setTaskLabels(task.taskId, [design.id])).rejects.toThrow('Задача удалена')
-    await expect(tasks.setTaskLabels(randomUUID(), [design.id])).rejects.toThrow('не найдена')
+    await expect(tasks.setTaskLabel(task.taskId, design.id, true)).rejects.toThrow('Задача удалена')
+    await expect(tasks.setTaskLabel(randomUUID(), design.id, true)).rejects.toThrow('не найдена')
   })
 
   test('wait in the draft of a new task, which gets the ones still there', async () => {
@@ -256,4 +271,15 @@ test('a change of a label Focus did not accept is told, a waiting one is not', (
   expect(labelDeliveryNote({ state: 'rejected', reason: 'refused' })).toBe(
     'Не отправлено: сервер отклонил изменение',
   )
+})
+
+test('a label joins the ones of a task in its place, once, and leaves them', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => ({ ...label(name), createdAt: name })) as [
+    TaskLabel,
+    TaskLabel,
+    TaskLabel,
+  ]
+  expect(withTaskLabel([a, c], b, true)).toEqual([a, b, c])
+  expect(withTaskLabel([a, b], b, true)).toEqual([a, b])
+  expect(withTaskLabel([a, b], a, false)).toEqual([b])
 })

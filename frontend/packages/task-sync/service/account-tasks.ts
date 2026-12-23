@@ -39,10 +39,15 @@ import {
 } from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
-/** What an operation that creates or removes the row `values` carries. */
-const metadataOf = (operation: string, { task_id: task }: Values): ChangeMetadata => ({
+/** What an operation that creates or removes the row `values` carries; see `ChangeMetadata`. */
+const metadataOf = (
+  operation: string,
+  { task_id: task }: Values,
+  onlyWith: string | null = null,
+): ChangeMetadata => ({
   operation,
   ...(task ? { task: String(task) } : {}),
+  ...(onlyWith !== null ? { onlyWith } : {}),
 })
 
 /**
@@ -50,9 +55,13 @@ const metadataOf = (operation: string, { task_id: task }: Values): ChangeMetadat
  * operation for Focus with the revision the change was made on. A change of a group that keeps
  * a change Focus did not accept joins its local side when `joinUnaccepted`, without an operation
  * and without touching the synced row, which holds what Focus has; otherwise it is refused.
- * Setting the values the row already shows records nothing.
+ * Setting the values the row already shows records nothing. Returns the recorded operation; null
+ * without one.
  */
-async function changeGroup(tx: Transaction, change: GroupChange & { operation: string }) {
+async function changeGroup(
+  tx: Transaction,
+  change: GroupChange & { operation: string },
+): Promise<string | null> {
   const { table, rowId, group: name, values } = change
   const group = tableSpec(table).groups[name]!
   const refused = await tx.getOptional<{ id: string }>(
@@ -69,12 +78,15 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   )
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error(notAccepted(table))
-  if (!changesGroup(group, { ...row, ...local }, values)) return
+  if (!changesGroup(group, { ...row, ...local }, values)) return null
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them. So the kept change stays for
   // them, also when it differs from Focus's value no more.
   const settled = kept !== null && !(await waitsForAnswer(tx, rowId, name))
-  if (settled && local) return joinUnaccepted(tx, kept, row, values)
+  if (settled && local) {
+    await joinUnaccepted(tx, kept, row, values)
+    return null
+  }
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
@@ -87,6 +99,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
     ),
   })
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
+  return change.operation
 }
 
 /**
@@ -96,7 +109,17 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
  */
 async function removeRow(
   tx: Transaction,
-  { table, rowId, operation }: { table: SyncedTableName; rowId: string; operation: string },
+  {
+    table,
+    rowId,
+    operation,
+    onlyWith,
+  }: {
+    table: SyncedTableName
+    rowId: string
+    operation: string
+    onlyWith: string | null | undefined
+  },
 ) {
   await tx.execute('DELETE FROM unaccepted_changes WHERE row_table = ? AND row_id = ?', [
     table,
@@ -104,7 +127,7 @@ async function removeRow(
   ])
   await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [rowId])
   const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
-  const metadata = metadataOf(operation, row ?? {})
+  const metadata = metadataOf(operation, row ?? {}, onlyWith)
   // PowerSync deletes a row so when the deletion carries metadata.
   await tx.execute(`UPDATE ${table} SET _deleted = TRUE, _metadata = ? WHERE id = ?`, [
     JSON.stringify(metadata),
@@ -187,7 +210,8 @@ function accountWriter(newId: () => string): ChangeWriter {
     insert: (tx, table, values) =>
       insertRow(tx, table, { ...values, _metadata: JSON.stringify(metadataOf(newId(), values)) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
-    remove: (tx, table, rowId) => removeRow(tx, { table, rowId, operation: newId() }),
+    remove: (tx, table, rowId, onlyWith) =>
+      removeRow(tx, { table, rowId, operation: newId(), onlyWith }),
   }
 }
 

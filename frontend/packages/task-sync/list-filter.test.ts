@@ -178,9 +178,12 @@ test('a label is chosen and given up by the same choice', () => {
   expect(filterKey({ ...noFilter, match: 'all' })).toBe(filterKey(noFilter))
 })
 
+/** What the open lists of the tests are of. */
+const subject = { project: studio, labels }
+
 test('the heading names the project or the label, the period and the labels', () => {
   const words = (list: ListContext, filter: Partial<ListFilter> = {}) => {
-    const heading = listHeading(list, { ...noFilter, ...filter }, { project: studio, labels })
+    const heading = listHeading(list, { ...noFilter, ...filter }, subject)
     return [heading.title, ...heading.narrowed].join(' · ')
   }
   expect(words(inStudio, { period: 'tomorrow', labels: labelIds, match: 'all' })).toBe(
@@ -201,24 +204,31 @@ test('the heading names the project or the label, the period and the labels', ()
 test('an empty storage, an empty period and labels without tasks read differently', () => {
   const tomorrow = { ...noFilter, period: 'tomorrow' } as const
   const byLabel = { ...tomorrow, labels: ['чтение'] }
-  expect(emptyListText(inStudio, byLabel, true)).toMatchObject({
+  expect(emptyListText(inStudio, byLabel, subject, true)).toMatchObject({
     title: 'Задач пока нет',
     reset: false,
   })
-  expect(emptyListText(inStudio, tomorrow)).toMatchObject({
+  expect(emptyListText(inStudio, tomorrow, subject)).toMatchObject({
     title: 'Завтра: задач нет',
     reset: false,
   })
-  expect(emptyListText(inStudio, byLabel)).toEqual({
+  expect(emptyListText(inStudio, byLabel, subject)).toEqual({
     title: 'Нет задач по выбранным фильтрам',
     hint: 'Измените метки или период',
     reset: true,
   })
-  expect(emptyListText('today', { ...noFilter, labels: ['чтение'] })).toMatchObject({
+  expect(emptyListText('today', { ...noFilter, labels: ['чтение'] }, subject)).toMatchObject({
     hint: 'Измените метки',
     reset: true,
   })
-  expect(emptyListText(withDesign, noFilter).title).toBe('Здесь пока пусто')
+  expect(emptyListText(withDesign, noFilter, subject).title).toBe('Здесь пока пусто')
+  // A label deleted meanwhile narrows nothing, nor does a filter kept from another list.
+  const gone = { ...noFilter, labels: ['удалённая'] }
+  expect(emptyListText('all', gone, subject)).toMatchObject({ title: 'Здесь пока пусто' })
+  expect(emptyListText('deleted', byLabel, subject)).toMatchObject({ reset: false })
+  expect(emptyListText({ project: 'Старый' }, byLabel, { labels, project: old }).title).toBe(
+    'Здесь пока пусто',
+  )
 })
 
 test('the number of the found tasks agrees with its word', () => {
@@ -238,8 +248,8 @@ test('the number of the found tasks agrees with its word', () => {
 test('adding a task gives up only the filters that would hide it', () => {
   const added = task('Новая', { of: studio, labels: [design] })
   const after = (list: ListContext, filter: Partial<ListFilter>, given = added) => [
-    listAfterAdding(list, today, given),
-    filterAfterAdding(list, today, given, { ...noFilter, ...filter }),
+    listAfterAdding(list, today, given, { ...noFilter, ...filter }, subject),
+    filterAfterAdding(list, today, given, { ...noFilter, ...filter }, subject),
   ]
   expect(after(inStudio, { labels: ['дизайн'] })).toEqual([
     inStudio,
@@ -254,6 +264,17 @@ test('adding a task gives up only the filters that would hide it', () => {
     { ...noFilter, period: 'undated' },
   ])
   expect(after(inStudio, { period: 'tomorrow', labels: ['важное'] })).toEqual([inStudio, noFilter])
+  // «Любая» with another label shows a task that has only that one: the list stays as it is.
+  const wider = { labels: ['важное'] }
+  expect(after(withDesign, wider, task('С важной', { labels: [urgent] }))).toEqual([
+    withDesign,
+    { ...noFilter, ...wider },
+  ])
+  // A label deleted meanwhile hides nothing, so nothing is given up.
+  expect(after('inbox', { labels: ['удалённая'] }, task('Любая'))).toEqual([
+    'inbox',
+    { ...noFilter, labels: ['удалённая'] },
+  ])
   // Without the label of the list the task goes to «Входящие».
   expect(after(withDesign, { period: 'undated' }, task('Без метки'))).toEqual(['inbox', noFilter])
 })

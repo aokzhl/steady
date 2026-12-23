@@ -1,3 +1,4 @@
+import { compareCreated } from './project-values.ts'
 import type { ProjectColor } from './project.ts'
 import type { RefusalReason } from './task-schema.ts'
 import { lineProblem, normalLine } from './text-line.ts'
@@ -44,8 +45,12 @@ export function labelTag({ name }: Pick<TaskLabel, 'name'>): string {
   return '#' + name
 }
 
-/** The name as names are compared: the case and the spaces around do not tell two labels apart. */
-const nameKey = (name: string) => normalLine(name).toLocaleLowerCase('ru-RU')
+/**
+ * The name as names are compared: neither its case, nor its spaces, nor the way «й» is composed tell
+ * two labels apart. «Ё» and «е» do.
+ */
+const nameKey = (name: string) =>
+  normalLine(name).normalize('NFC').replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 
 /** The label of `labels` with the name `name` whatever its case; null without one. */
 export function labelNamed<Label extends Pick<TaskLabel, 'name'>>(
@@ -106,6 +111,19 @@ export function labelChoices<Label extends TaskLabel>(
 /** Whether a label with the id `label` is among `labels`. */
 export const hasLabel = (labels: readonly Pick<TaskLabel, 'id'>[], label: string) =>
   labels.some(({ id }) => id === label)
+
+/**
+ * The labels of a task once it has `label`, or no more has it, in the order of the sidebar: what a
+ * client shows until the change is listed, see `TaskSpace.setTaskLabel`.
+ */
+export function withTaskLabel(
+  labels: readonly TaskLabel[],
+  label: TaskLabel,
+  given: boolean,
+): TaskLabel[] {
+  const others = labels.filter(({ id }) => id !== label.id)
+  return given ? [...others, label].sort(compareCreated) : others
+}
 
 /** The most labels a row shows; the others are «+N». */
 const shownInRow = 2

@@ -25,6 +25,7 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  Period,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -72,7 +73,7 @@ export const renameProjectChannel = 'projects:rename'
 export const setProjectColorChannel = 'projects:setColor'
 export const archiveProjectChannel = 'projects:archive'
 export const restoreProjectChannel = 'projects:restore'
-export const setTaskLabelsChannel = 'tasks:setLabels'
+export const setTaskLabelChannel = 'tasks:setLabel'
 export const createLabelChannel = 'labels:create'
 export const renameLabelChannel = 'labels:rename'
 export const deleteLabelChannel = 'labels:delete'
@@ -213,8 +214,8 @@ export interface DesktopApi {
   archiveProject(scope: string, project: string): Promise<void>
   /** Brings a project back from the archive as it was. */
   restoreProject(scope: string, project: string): Promise<void>
-  /** Gives a task exactly these labels, all by their ids. */
-  setTaskLabels(scope: string, task: string, labels: readonly string[]): Promise<void>
+  /** Gives a task a label or takes it away, both by their ids; its other labels stay. */
+  setTaskLabel(scope: string, task: string, label: string, given: boolean): Promise<void>
   /** Creates a label, or gives the one with this name; an invalid name is refused. */
   createLabel(scope: string, name: string): Promise<TaskLabel>
   /** Changes the name of a label by its id; `basedOn` as in `renameTask`. */

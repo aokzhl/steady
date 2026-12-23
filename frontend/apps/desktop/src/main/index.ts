@@ -60,7 +60,7 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
-  setTaskLabelsChannel,
+  setTaskLabelChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -451,11 +451,15 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.restoreProject(account.taskOwner(scope), z.uuid().parse(project))
   })
-  const taskLabels = z.tuple([z.uuid(), labelIds])
-  ipcMain.handle(setTaskLabelsChannel, (event, scope: unknown, task: unknown, labels: unknown) => {
-    assertTrustedSender(event)
-    return spaces.setTaskLabels(account.taskOwner(scope), ...taskLabels.parse([task, labels]))
-  })
+  const taskLabel = z.tuple([z.uuid(), z.uuid(), z.boolean()])
+  ipcMain.handle(
+    setTaskLabelChannel,
+    (event, scope: unknown, task: unknown, label: unknown, given: unknown) => {
+      assertTrustedSender(event)
+      const change = taskLabel.parse([task, label, given])
+      return spaces.setTaskLabel(account.taskOwner(scope), ...change)
+    },
+  )
   ipcMain.handle(createLabelChannel, (event, scope: unknown, name: unknown) => {
     assertTrustedSender(event)
     return spaces.createLabel(account.taskOwner(scope), z.string().parse(name))

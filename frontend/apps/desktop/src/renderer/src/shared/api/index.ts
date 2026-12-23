@@ -65,8 +65,8 @@ export const restoreProject: DesktopApi['restoreProject'] = (scope, project) =>
   window.steady.restoreProject(scope, project)
 export const watchLabels: DesktopApi['watchLabels'] = (scope, listener) =>
   window.steady.watchLabels(scope, listener)
-export const setTaskLabels: DesktopApi['setTaskLabels'] = (scope, task, labels) =>
-  window.steady.setTaskLabels(scope, task, labels)
+export const setTaskLabel: DesktopApi['setTaskLabel'] = (scope, task, label, given) =>
+  window.steady.setTaskLabel(scope, task, label, given)
 export const createLabel: DesktopApi['createLabel'] = (scope, name) =>
   window.steady.createLabel(scope, name)
 export const renameLabel: DesktopApi['renameLabel'] = (scope, label, name, basedOn) =>
@@ -100,6 +100,7 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  Period,
   TaskDetails,
   TaskDraft,
   ListContext,
