@@ -11,7 +11,8 @@ import {
   listQuery,
   catalogQueries,
   revisionOf,
-  withOpenChildren,
+  hasOpenChildren,
+  subtasksQuery,
   toDetails,
   toListedLabel,
   toListedProject,
@@ -47,12 +48,12 @@ import { uploadTaskChanges } from './upload-task-changes.ts'
 /** What an operation that creates or removes the row `values` carries; see `ChangeMetadata`. */
 const metadataOf = (
   operation: string,
-  { task_id: task, period }: Values,
+  { task_id: task, period, parent_occurrence_id: parent }: Values,
   onlyWith: string | null = null,
 ): ChangeMetadata => ({
   operation,
-  // A day of a series waits alone: the others and the task itself are not changed.
-  ...(task && !period ? { task: String(task) } : {}),
+  // A day of a series, or of a subtask of it, waits alone: the others and the task are not changed.
+  ...(task && !period && !parent ? { task: String(task) } : {}),
   ...(onlyWith !== null ? { onlyWith } : {}),
 })
 
@@ -269,9 +270,10 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     timeZone: ports.timeZone,
     listing: {
       query: listQuery,
+      subtasks: subtasksQuery,
       mayDiffer: keptChange,
       differing: keptItems,
-      withOpenChildren,
+      hasOpenChildren,
       toOccurrence(row, catalog) {
         const {
           deliveries: _deliveries,

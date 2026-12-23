@@ -22,15 +22,9 @@ const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_tab
  * from it. A list has the note only of a
  * task that keeps a change of it: whether that still conflicts depends on what Focus holds.
  */
-export const listQuery = (
-  where: string,
-  order: string,
-  fields?: ItemFields,
-) => `WITH queue AS MATERIALIZED (
-    SELECT json_extract(data, '$.id') AS id, json_extract(data, '$.type') AS type,
-      json_extract(json_extract(data, '$.metadata'), '$.task') AS task
-    FROM ps_crud
-  ), items AS (
+export const listQuery = (where: string, order: string, fields?: ItemFields) =>
+  withDelivery(
+    `
     SELECT o.id, 0 AS of_series, o.task_id, o.parent_occurrence_id, o.period, o.source_on, t.recurrence, t.recurrence_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.skipped, o.schedule_revision, o.completed_revision,
@@ -71,7 +65,44 @@ export const listQuery = (
     FROM unaccepted_changes k
     WHERE k.row_table = 'tasks' AND k.field_group IS NULL
       AND json_extract(k.local_values, '$.recurrence') > ''
-      AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = k.row_id)
+      AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = k.row_id)`,
+    where,
+    order,
+  )
+
+/** See `Listing.subtasks`: also the ones whose creation Focus refused, from their kept copies. */
+export const subtasksQuery = (fields?: ItemFields) =>
+  withDelivery(
+    `
+    SELECT t.id, 1 AS of_series, t.id AS task_id, NULL AS parent_occurrence_id, t.parent_id, NULL AS period,
+      NULL AS source_on, NULL AS recurrence, t.recurrence_revision, t.title, t.priority,
+      ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at,
+      NULL AS scheduled_on, NULL AS planned_time, 0 AS completed, NULL AS completed_at, NULL AS skipped,
+      NULL AS schedule_revision, NULL AS completed_revision,
+      t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
+    FROM tasks t WHERE t.parent_id IN (SELECT id FROM wanted)
+    UNION ALL
+    SELECT k.row_id, 1, k.row_id, NULL, json_extract(k.local_values, '$.parent_id'), NULL, NULL, NULL, NULL,
+      json_extract(k.local_values, '$.title'), NULL,
+      ${fields?.note ? "json_extract(k.local_values, '$.note')" : 'NULL'}, NULL, NULL,
+      json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
+      NULL, NULL, NULL, NULL
+    FROM unaccepted_changes k
+    WHERE k.row_table = 'tasks' AND k.field_group IS NULL
+      AND json_extract(k.local_values, '$.parent_id') IN (SELECT id FROM wanted)
+      AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = k.row_id)`,
+    '1',
+    'i.created_at, i.id',
+    'wanted AS MATERIALIZED (SELECT value AS id FROM json_each(?)),',
+  )
+
+/** The `items` a query selects with what their delivery state is made of; `before` are more CTEs. */
+const withDelivery = (items: string, where: string, order: string, before = '') => `WITH ${before}
+  queue AS MATERIALIZED (
+    SELECT json_extract(data, '$.id') AS id, json_extract(data, '$.type') AS type,
+      json_extract(json_extract(data, '$.metadata'), '$.task') AS task
+    FROM ps_crud
+  ), items AS (${items}
   )
   SELECT i.*,
     i.id IN (SELECT id FROM queue) OR i.task_id IN (SELECT id FROM queue)
@@ -100,14 +131,12 @@ const keptParent = `(SELECT p.id FROM
         WHERE row_table = 'task_occurrences' AND field_group IS NULL) p
       WHERE p.id = json_extract(u.local_values, '$.parent_occurrence_id') LIMIT 1)`
 
-/** See `Listing.withOpenChildren`: a kept change may tell another completion than the synced row. */
-export const withOpenChildren = `SELECT o.parent_occurrence_id FROM task_occurrences o
-      JOIN tasks t ON t.id = o.task_id
-      WHERE o.parent_occurrence_id > '' AND (o.completed = 0 AND t.deleted_at IS NULL
-        OR EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (o.id, o.task_id)))
-    UNION ALL
-    SELECT json_extract(local_values, '$.parent_occurrence_id') FROM unaccepted_changes
-      WHERE row_table = 'task_occurrences' AND field_group IS NULL`
+/** See `Listing.hasOpenChildren`: a kept change may tell another completion than the synced row. */
+export const hasOpenChildren = `(EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
+      WHERE o.parent_occurrence_id = i.id AND (o.completed = 0 AND t.deleted_at IS NULL
+        OR EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (o.id, o.task_id))))
+    OR i.id IN (SELECT json_extract(local_values, '$.parent_occurrence_id') FROM unaccepted_changes
+      WHERE row_table = 'task_occurrences' AND field_group IS NULL))`
 
 /** An item with a kept change: what it shows may differ from its synced row. */
 export const keptChange =
@@ -147,6 +176,8 @@ export type DayRow = {
   recurrence_revision: number | null
   task_id: string
   parent_occurrence_id: string | null
+  /** Only in `subtasksQuery`. */
+  parent_id?: string | null
   title: string
   priority: string | null
   /** Always in the details; see `listQuery`. */

@@ -156,7 +156,7 @@ function Calendar({
   const isWhole = space.storage !== null && loading === null
   const row = { today: read?.today ?? today, expanded, actions: tasks.actions, added, addedRow }
   return (
-    <View style={[{ gap: spacing['space-3'] }, !unreadable && whileStale(stale)]}>
+    <View style={{ gap: spacing['space-3'] }}>
       <View>
         <MonthHeading
           month={month}
@@ -175,8 +175,9 @@ function Calendar({
               month={month}
               today={today}
               chosen={day}
-              tasks={days}
-              isRead={isRead}
+              // The numbers of the days stay while the tasks are read anew.
+              tasks={stale ? noTasks : days}
+              isRead={isRead && !stale}
               onChoose={choose}
             />
           </View>
@@ -185,29 +186,30 @@ function Calendar({
       <TaskProblems tasks={tasks} />
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {!unreadable && (
-        <DayTasks
-          {...row}
-          day={day}
-          items={ofDay ?? []}
-          empty={isRead ? (isWhole ? 'На этот день задач нет' : loading) : null}
-        />
+        <View style={[{ gap: spacing['space-3'] }, whileStale(stale)]}>
+          <DayTasks
+            {...row}
+            day={day}
+            items={ofDay ?? []}
+            empty={isRead ? (isWhole ? 'На этот день задач нет' : loading) : null}
+          />
+          {period !== null &&
+            groups.map(
+              (group) =>
+                // The tasks of an account come one after another at first.
+                (isWhole || period[group].length > 0) && (
+                  <UndatedTasks
+                    {...row}
+                    key={group}
+                    group={group}
+                    items={period[group]}
+                    folded={folded.includes(group)}
+                    onFold={(next) => place.fold(group, next)}
+                  />
+                ),
+            )}
+        </View>
       )}
-      {!unreadable &&
-        period !== null &&
-        groups.map(
-          (group) =>
-            // The tasks of an account come one after another at first.
-            (isWhole || period[group].length > 0) && (
-              <UndatedTasks
-                {...row}
-                key={group}
-                group={group}
-                items={period[group]}
-                folded={folded.includes(group)}
-                onFold={(next) => place.fold(group, next)}
-              />
-            ),
-        )}
       <OpenedDetails
         tasks={tasks}
         space={space}

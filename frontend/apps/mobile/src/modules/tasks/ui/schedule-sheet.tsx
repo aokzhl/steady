@@ -298,7 +298,6 @@ export function ScheduleSheet({
   revisions,
   series = null,
   ended = null,
-  repeatProblem,
   today,
   save,
   onClose,
@@ -309,8 +308,6 @@ export function ScheduleSheet({
   /** What the occurrence is of, or was as its series ended; both null for another task and a new one. */
   series?: TaskOccurrence['series']
   ended?: TaskOccurrence['ended']
-  /** Why the task cannot repeat; null when it can. */
-  repeatProblem: string | null
   today: string
   /** Applies the schedule; tells why it could not, or null. */
   save: (schedule: TaskSchedule, basedOn: BasedOn) => Promise<string | null>
@@ -354,8 +351,9 @@ export function ScheduleSheet({
   function change(next: ScheduleDraft, { again = false } = {}) {
     setOpened(over)
     setKept(next)
-    const wrong = isTypedWrong(next) && (again || !typedWrong)
-    if (wrong && Platform.OS === 'ios')
+    // The field tells what is wrong itself, but only once.
+    const sameWrong = isTypedWrong(next) && typedWrong && next.problem === draft.problem
+    if (sameWrong && again && Platform.OS === 'ios')
       AccessibilityInfo.announceForAccessibilityWithOptions(next.problem!, { queue: true })
     const after = notesOf(next)
     if (notes && after)
@@ -570,7 +568,6 @@ export function ScheduleSheet({
               'Повторение',
               <RepeatOptions
                 repeat={repeat}
-                problem={repeatProblem}
                 onKind={(kind) => change(chooseRepeat(draft, kind, today))}
                 onToggleDay={(weekDay) => change(toggleWeekDay(draft, weekDay))}
               />,

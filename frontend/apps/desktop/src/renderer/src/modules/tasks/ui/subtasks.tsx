@@ -1,7 +1,7 @@
 import { useId, useRef, useSyncExternalStore } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
-import { seriesChildrenProblem } from '@steady/task-sync/task-refusal'
+import { newSubtaskNote } from '@steady/task-sync/series'
 import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask'
 import type { TypedSubtask } from '@steady/task-sync/subtask-keeper'
 import { completionLabel } from '@steady/task-sync/task-row'
@@ -120,6 +120,8 @@ export function NewSubtask({ typed, onChange, onAdd, onLeave, readOnly = false }
 
 type SubtasksSectionProps = {
   task: TaskListItem
+  /** The current local day. */
+  today: string
   typed: Subtasks['typed']
   setCompleted: (subtask: string, completed: boolean) => void
   /** Opens the details of a subtask. */
@@ -142,6 +144,7 @@ type SubtasksSectionProps = {
 /** «Подзадачи» in the details of a task: each is marked and opened by itself, and new ones added. */
 export function SubtasksSection({
   task,
+  today,
   typed,
   setCompleted,
   onOpen,
@@ -154,12 +157,11 @@ export function SubtasksSection({
   const id = useId()
   const read = () => typed.state(task.taskId)
   const entered = useSyncExternalStore(typed.subscribe, read, read)
-  /** A repeating task has none until #163; a title typed before it began to repeat can be given up. */
-  const repeats = task.series !== null
-  const takesMore = blocked === null && !refused && !repeats
+  const takesMore = blocked === null && !refused
   const hasTyped = entered.text.trim() !== ''
-  const toldRepeats = repeats && blocked === null && !refused
-  if (!takesMore && !toldRepeats && !hasTyped && task.children.length === 0) return null
+  /** A day of a series that is over takes no new ones, the next days do. */
+  const elsewhere = takesMore ? newSubtaskNote(task, today) : null
+  if (!takesMore && !hasTyped && task.children.length === 0) return null
   return (
     <section aria-labelledby={id} className="detail-section">
       <SubtasksHeading id={id} progress={task.progress} />
@@ -201,9 +203,7 @@ export function SubtasksSection({
         <NewSubtask
           typed={{
             text: entered.text,
-            problem:
-              (hasTyped && (blocked ?? (repeats ? seriesChildrenProblem : null))) ||
-              entered.problem,
+            problem: (hasTyped && blocked) || entered.problem,
           }}
           readOnly={!takesMore}
           onChange={(text) => {
@@ -214,7 +214,7 @@ export function SubtasksSection({
           onLeave={() => takesMore && void typed.add(task.taskId)}
         />
       )}
-      {toldRepeats && !hasTyped && <p className="detail-note">{seriesChildrenProblem}</p>}
+      {elsewhere && <p className="detail-note">{elsewhere}</p>}
       {!takesMore && hasTyped && (
         <Button
           type="button"

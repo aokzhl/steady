@@ -59,9 +59,31 @@ appId: app.steady.mobile
 - assertVisible: Все задачи с датой
 - assertVisible: Записать идеи, Сегодня
 
-# And back to «Без даты».
+# «Отменить» brings the time back with the day it was lost with, and then the task goes to «Без даты».
 - tapOn: Записать идеи, Сегодня
 - assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-time
+- waitForAnimationToEnd
+- tapOn: '18:00'
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня · 18:00
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Убрать дату
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible: Сегодня · 18:00
 - waitForAnimationToEnd
 - tapOn:
     id: schedule-chip

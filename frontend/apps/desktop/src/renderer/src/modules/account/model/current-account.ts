@@ -1,4 +1,4 @@
-import { makeObservable, observableRef, runInAction } from 'mobx'
+import { makeObservable, observable, observableRef, runInAction } from 'mobx'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import {
   getAccountContext,
@@ -14,10 +14,21 @@ const unavailable = { kind: 'unavailable', account: null, scope: null } as const
 
 class CurrentAccount {
   state: AccountState = { kind: 'checking' }
+  /**
+   * An answer that was lost left the account with another password than the one typed last. The
+   * window shows the account anew after a sign-in, so its dialog cannot remember this.
+   */
+  earlierPassword = false
   private read: Promise<AccountContext> | null = null
 
   constructor() {
-    makeObservable(this, { state: observableRef })
+    makeObservable(this, { state: observableRef, earlierPassword: observable })
+  }
+
+  tellEarlierPassword(tell: boolean) {
+    runInAction(() => {
+      this.earlierPassword = tell
+    })
   }
 
   private setState(state: AccountState) {

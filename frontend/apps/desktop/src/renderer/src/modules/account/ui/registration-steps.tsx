@@ -79,7 +79,7 @@ export const RequestCodeStep = observer(function RequestCodeStep(props: StepProp
 
 type CodeStepProps = StepProps & {
   /** Signs in with the password that came with the code. */
-  onSignIn: () => void
+  onSignIn: (password: string) => void
   signingIn: boolean
 }
 
@@ -96,7 +96,8 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
       className="grid gap-4"
       onSubmit={form.handleSubmit((entry) =>
         run(async () => {
-          if (await steps.redeem(entry)) onSignIn()
+          const password = await steps.redeem(entry)
+          if (password !== null) onSignIn(password)
           else form.setFocus('code')
         }),
       )}
@@ -155,7 +156,8 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
           form.resetField('code')
           // The button is about to be disabled, which would drop the focus out of the form.
           form.setFocus('code')
-          if (steps.signsInBeforeResend()) onSignIn()
+          const password = steps.signsInBeforeResend()
+          if (password !== null) onSignIn(password)
           else run(() => steps.resend(email))
         }}
       />

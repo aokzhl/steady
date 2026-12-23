@@ -12,7 +12,7 @@ tags:
     when:
       true: ${typeof TRY_WRONG_PASSWORD !== 'undefined' && TRY_WRONG_PASSWORD === 'yes'}
     commands:
-      - inputText: wrong-test-password
+      - inputText: "${typeof WRONG_PASSWORD !== 'undefined' ? WRONG_PASSWORD : 'wrong-test-password'}"
       - tapOn:
           id: submit-sign-in
       - assertVisible: Неверный email или пароль.

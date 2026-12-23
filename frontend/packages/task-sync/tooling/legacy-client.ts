@@ -238,6 +238,62 @@ export const schemaBeforeWeeks = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
+/**
+ * The task schema of 936ba60, verbatim for the synced tables: the clients from before a repeating task
+ * could have subtasks (#163), which know the rows of both.
+ */
+export const schemaBeforeSeriesSubtasks = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: new Table(
+    {
+      owner_id: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      parent_id: column.text,
+      recurrence: column.text,
+      created_at: column.text,
+      deleted_at: column.text,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
+      recurrence_revision: column.integer,
+      deleted_revision: column.integer,
+    },
+    { indexes: { series: ['recurrence'] }, trackMetadata: true },
+  ),
+  task_occurrences: new Table(
+    {
+      owner_id: column.text,
+      task_id: column.text,
+      parent_occurrence_id: column.text,
+      period: column.text,
+      source_on: column.text,
+      time_zone: column.text,
+      scheduled_on: column.text,
+      planned_time: column.integer,
+      completed: column.integer,
+      completed_at: column.text,
+      skipped: column.integer,
+      schedule_revision: column.integer,
+      completed_revision: column.integer,
+    },
+    {
+      indexes: {
+        day: ['scheduled_on'],
+        parent: ['parent_occurrence_id'],
+        task: ['task_id'],
+        source: ['period', 'source_on'],
+      },
+      trackMetadata: true,
+    },
+  ),
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+})
+
 export type LegacyTask = { id: string; title: string; completed: boolean }
 
 export function openLegacyClient({

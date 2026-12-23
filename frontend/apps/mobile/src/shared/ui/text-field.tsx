@@ -1,4 +1,4 @@
-import { useState, type Ref } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import {
   Platform,
   Text,
@@ -7,6 +7,7 @@ import {
   type TextInputInstance,
   type TextInputProps,
 } from 'react-native'
+import { announce } from '@/shared/lib/announcement'
 import { spacing, touchTarget, typography, useColors } from './theme'
 
 /** The ring around a focused field, as the mockups draw `--ring` around an input. */
@@ -24,6 +25,7 @@ export function TextField({
   label,
   labelHidden = false,
   borderless = false,
+  hint,
   error,
   returnKeyType,
   style,
@@ -36,11 +38,17 @@ export function TextField({
   labelHidden?: boolean
   /** Draws no border until the field is used, for one that stands as the last line of a list. */
   borderless?: boolean
+  /** What the value has to be, under the field; an error takes its place. */
+  hint?: string
   error?: string | undefined
   ref?: Ref<TextInputInstance>
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    // VoiceOver knows no live regions, which tell the error on Android.
+    if (error && Platform.OS === 'ios') announce(error)
+  }, [error])
   return (
     <View style={{ gap: spacing['space-2'] }}>
       {!labelHidden && (
@@ -76,7 +84,7 @@ export function TextField({
             onBlur?.(event)
           }}
           accessibilityLabel={label}
-          accessibilityHint={error}
+          accessibilityHint={error ?? hint}
           style={[
             {
               minHeight: touchTarget + spacing['space-1'],
@@ -108,6 +116,19 @@ export function TextField({
           style={{ color: colors.destructive, fontSize: typography.label.size }}
         >
           {error}
+        </Text>
+      ) : hint ? (
+        <Text
+          // The field itself tells it.
+          accessible={false}
+          importantForAccessibility="no"
+          style={{
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            lineHeight: typography.label.lineHeight - 2,
+          }}
+        >
+          {hint}
         </Text>
       ) : null}
     </View>

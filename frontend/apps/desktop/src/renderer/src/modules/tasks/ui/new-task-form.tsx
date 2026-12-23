@@ -8,7 +8,7 @@ import {
   withTypedChild,
 } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
-import { refusalOf, repeatedParentProblem } from '@steady/task-sync/task-refusal'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectPicker, type Projects } from '@/modules/projects'
@@ -137,11 +137,6 @@ function DraftFields({
         <div className="detail-chips">
           <SchedulePicker
             schedule={{ day: draft.day, plannedTime: draft.plannedTime, repeat: draft.repeat }}
-            noRepeat={
-              draft.children.length > 0 || draft.newChild.trim() !== ''
-                ? repeatedParentProblem
-                : null
-            }
             today={today}
             open={scheduling}
             onOpenChange={setScheduling}
@@ -196,7 +191,6 @@ function DraftFields({
           }}
           labels={labels}
           readOnly={create.isPending}
-          repeats={draft.repeat !== null}
         />
         <NoteField
           note={draft.note ?? ''}

@@ -85,13 +85,10 @@ function WeekDaySwitches({
 /** «Повторение» of «Расписание»: the kind of repeat and, for «По дням недели», its days. */
 export function RepeatOptions({
   repeat,
-  problem,
   onKind,
   onToggleDay,
 }: {
   repeat: Repeat | null
-  /** Why the task cannot repeat; a repeat it has already can still be taken away. */
-  problem: string | null
   onKind: (kind: RepeatKind | null) => void
   onToggleDay: (day: number) => void
 }) {
@@ -104,8 +101,7 @@ export function RepeatOptions({
         hint="Открывает выбор повтора"
         value={kind}
         valueText={repeatLabel(kind)}
-        choices={problem === null ? choices : choices.filter(({ value }) => value === null)}
-        disabled={problem !== null && repeat === null}
+        choices={choices}
         testID="repeat-kind"
         onChange={(next) => {
           onKind(next)
@@ -123,11 +119,6 @@ export function RepeatOptions({
         </Text>
       )}
       {repeat?.kind === 'days' && <WeekDaySwitches days={repeat.days} onToggle={onToggleDay} />}
-      {problem !== null && (
-        <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
-          {problem}
-        </Text>
-      )}
     </>
   )
 }
