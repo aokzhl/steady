@@ -559,6 +559,8 @@ export interface components {
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /** Skipped */
+            skipped?: boolean;
         };
         /** TaskOccurrencesPut */
         TaskOccurrencesPut: {
@@ -597,11 +599,16 @@ export interface components {
             /** Parent Occurrence Id */
             parent_occurrence_id?: string | null;
             /** Period */
-            period?: "day" | null;
+            period?: ("day" | "week") | null;
             /** Planned Time */
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
             /** Source On */
             source_on?: string | null;
             /**

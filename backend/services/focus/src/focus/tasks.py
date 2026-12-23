@@ -22,7 +22,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from focus.auth import Account, ErrorDetail, bearer_account
-from focus.task_tables import TASK_TABLES, Row, SyncedTable
+from focus.task_tables import TASK_TABLES, Group, Row, SyncedTable
 
 
 class ClosedModel(BaseModel):
@@ -205,6 +205,14 @@ class AccountChanges:
             if values.get(name) is not None
         )
 
+    def agrees(self, row: Mapping[str, Any], *checks: SyncedTable | Group) -> bool:
+        """Whether the values of `row` go with the rows it refers to, by the SQL of `checks`."""
+        return all(
+            self.run(f"SELECT {check.agrees}", **row).scalar_one()
+            for check in checks
+            if check.agrees
+        )
+
     def put(self, target: "Target", data: BaseModel) -> Applied | Rejected | Conflict:
         table, sent = target.table, data.model_fields_set
         row = {
@@ -220,7 +228,7 @@ class AccountChanges:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
-        if table.agrees and not self.run(f"SELECT {table.agrees}", **row).scalar_one():
+        if not self.agrees(row, table, *table.groups):
             return target.rejected("invalid")
         computed = table.computed(row)
         stored = {**row, **(computed or {})}
@@ -323,7 +331,9 @@ class AccountChanges:
         row.update(changed)
         self.fill_server_values(table, row, list(row), changed)
         whole = {**current, **row}
-        if not all(check.valid(whole) for check in (table, *groups)):
+        if not all(check.valid(whole) for check in (table, *groups)) or not self.agrees(
+            whole, *groups
+        ):
             return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]

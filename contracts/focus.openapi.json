@@ -1017,6 +1017,10 @@
               }
             ],
             "title": "Scheduled On"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "boolean"
           }
         },
         "title": "TaskOccurrencesPatchData",
@@ -1095,7 +1099,10 @@
           "period": {
             "anyOf": [
               {
-                "const": "day",
+                "enum": [
+                  "day",
+                  "week"
+                ],
                 "type": "string"
               },
               {
@@ -1128,6 +1135,11 @@
               }
             ],
             "title": "Scheduled On"
+          },
+          "skipped": {
+            "default": false,
+            "title": "Skipped",
+            "type": "boolean"
           },
           "source_on": {
             "anyOf": [
@@ -1342,7 +1354,7 @@
           "recurrence": {
             "anyOf": [
               {
-                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays` or `days`; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out.",
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays`, `days`, `weekly`, once a week on any day of it, or `none`, no repeat from this day on; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out; `last` of the last `none` is `day` or `week`: the occurrence that stays as a one-off task.",
                 "maxLength": 20000,
                 "type": "string"
               },
@@ -1479,7 +1491,7 @@
           "recurrence": {
             "anyOf": [
               {
-                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays` or `days`; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out.",
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays`, `days`, `weekly`, once a week on any day of it, or `none`, no repeat from this day on; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out; `last` of the last `none` is `day` or `week`: the occurrence that stays as a one-off task.",
                 "maxLength": 20000,
                 "type": "string"
               },
