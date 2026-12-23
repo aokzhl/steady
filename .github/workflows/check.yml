@@ -188,8 +188,14 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          # A run of the draft may outlive the one of the ready pull request: it has not checked the app.
+          UNCHECKED: ${{ needs.changes.outputs.desktop == 'true' && needs.mac.result == 'skipped' }}
         run: |
           echo "$RESULTS"
+          if [ "$UNCHECKED" = true ]; then
+            echo 'The Mac app is packaged only for a ready pull request: run the check again.'
+            exit 1
+          fi
           for result in $RESULTS; do
             case $result in success | skipped) ;; *) exit 1 ;; esac
           done
