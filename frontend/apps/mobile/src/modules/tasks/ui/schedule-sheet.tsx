@@ -354,8 +354,9 @@ export function ScheduleSheet({
   function change(next: ScheduleDraft, { again = false } = {}) {
     setOpened(over)
     setKept(next)
-    const wrong = isTypedWrong(next) && (again || !typedWrong)
-    if (wrong && Platform.OS === 'ios')
+    // The field tells what is wrong itself, but only once.
+    const sameWrong = isTypedWrong(next) && typedWrong && next.problem === draft.problem
+    if (sameWrong && again && Platform.OS === 'ios')
       AccessibilityInfo.announceForAccessibilityWithOptions(next.problem!, { queue: true })
     const after = notesOf(next)
     if (notes && after)
