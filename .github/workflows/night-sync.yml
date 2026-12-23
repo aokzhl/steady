@@ -36,3 +36,30 @@ jobs:
           # The virtual machine of Docker sees only the home directory of the runner.
           TMPDIR: ${{ runner.temp }}
         run: mise run desktop:sync-smoke
+
+  # One issue tells that the check fails now; it closes once the check passes.
+  report:
+    needs: sync
+    if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure"]'), needs.sync.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.sync.result }}
+          TITLE: Падает ночная проверка синхронизации
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number="$(gh issue list --state open --app github-actions --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE))[0].number // empty')"
+          body="Steady.app с настоящим аккаунтом не прошёл проверку на стенде: $RUN"
+          if [ "$RESULT" = success ]; then
+            [ -z "$number" ] || gh issue close "$number" --comment "Проверка прошла: $RUN"
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --label bug --body "$body"
+          fi
