@@ -1,6 +1,6 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import { useCallback, useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
+import { useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
@@ -9,44 +9,14 @@ import {
   ScrollView,
   Text,
   View,
-  type HostInstance,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
-import { RevealContext, type Reveal } from '@/shared/lib/reveal'
+import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
-
-/** Scrolls the content so that a part of it stands clear of the edges; see `useReveal`. */
-function useContentReveal(content: RefObject<ScrollViewInstance | null>) {
-  const viewport = useRef<HostInstance>(null)
-  const offset = useRef(0)
-  const reveal = useCallback<Reveal>(
-    (part) =>
-      part.current?.measureInWindow((_x, y, _width, height) =>
-        viewport.current?.measureInWindow((_left, top, _across, room) => {
-          const margin = spacing['space-3']
-          const below = y + height + margin - (top + room)
-          const above = top + margin - y
-          if (below <= 0 && above <= 0) return
-          const next = offset.current + (below > 0 ? below : -above)
-          content.current?.scrollTo({ y: Math.max(0, next), animated: true })
-        }),
-      ),
-    [content],
-  )
-  return {
-    viewport,
-    reveal,
-    onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
-      offset.current = nativeEvent.contentOffset.y
-    },
-  }
-}
 
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the

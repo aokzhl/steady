@@ -1,7 +1,15 @@
 import type { LucideProps } from 'lucide-react-native'
 import type { ComponentType, Ref } from 'react'
 import { Pressable, Text, View, type HostInstance } from 'react-native'
-import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
+import {
+  controlHeight,
+  dimensions,
+  spacing,
+  touchSlop,
+  touchTarget,
+  typography,
+  useColors,
+} from './theme'
 
 export type ActionProps = {
   label: string
@@ -10,9 +18,9 @@ export type ActionProps = {
   onPress: () => void
   /**
    * filled: the main action; secondary: a quiet surface; text: no surface; quiet: small and
-   * muted, for an action the user seldom needs.
+   * muted, for an action the user seldom needs; link: a line of the text it stands under.
    */
-  variant?: 'filled' | 'secondary' | 'text' | 'quiet'
+  variant?: 'filled' | 'secondary' | 'text' | 'quiet' | 'link'
   icon?: ComponentType<LucideProps>
   trailingIcon?: ComponentType<LucideProps>
   testID?: string
@@ -48,8 +56,10 @@ export function Action({
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
     text: { background: 'transparent', foreground: colors.foreground },
     quiet: { background: 'transparent', foreground: colors['muted-foreground'] },
+    link: { background: 'transparent', foreground: colors.primary },
   }[variant]
   const quiet = variant === 'quiet'
+  const link = variant === 'link'
   return (
     <Pressable
       ref={ref}
@@ -59,16 +69,16 @@ export function Action({
       testID={testID}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={touchSlop}
+      hitSlop={link ? (touchTarget - typography.body.lineHeight) / 2 : touchSlop}
       style={({ pressed }) => ({
-        minHeight: controlHeight,
+        minHeight: link ? typography.body.lineHeight : controlHeight,
         alignSelf: wide ? 'stretch' : centered ? 'center' : 'flex-start',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing['space-2'],
-        paddingHorizontal: spacing[quiet ? 'space-1' : 'space-4'],
-        paddingVertical: spacing['space-2'],
+        paddingHorizontal: link ? 0 : spacing[quiet ? 'space-1' : 'space-4'],
+        paddingVertical: link ? 0 : spacing['space-2'],
         borderRadius: dimensions['surface-radius'] - 2,
         backgroundColor: surface.background,
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
@@ -78,10 +88,14 @@ export function Action({
       <Text
         style={{
           color: surface.foreground,
-          fontSize: quiet ? typography.caption.size : typography.body.size + 1,
-          lineHeight: typography.body.lineHeight + 2,
-          fontWeight: quiet ? '500' : '600',
-          textAlign: 'center',
+          fontSize: quiet
+            ? typography.caption.size
+            : link
+              ? typography.body.size
+              : typography.body.size + 1,
+          lineHeight: typography.body.lineHeight + (link ? 0 : 2),
+          fontWeight: quiet || link ? '500' : '600',
+          textAlign: link ? 'left' : 'center',
           flexShrink: 1,
         }}
       >

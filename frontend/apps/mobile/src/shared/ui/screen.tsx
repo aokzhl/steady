@@ -9,6 +9,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
 
 type ScreenScroll = { toStart: () => void; toEnd: () => void }
@@ -32,6 +33,7 @@ export function Screen({
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const content = useRef<ScrollViewInstance>(null)
+  const { viewport, reveal, onScroll } = useContentReveal(content)
   const corner = {
     right: Math.max(insets.right, spacing['space-5']),
     bottom: insets.bottom + spacing['space-4'],
@@ -58,23 +60,29 @@ export function Screen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <ScrollView
-          ref={content}
-          contentInsetAdjustmentBehavior="never"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            paddingTop: spacing['space-3'],
-            paddingBottom:
-              insets.bottom +
-              spacing['space-6'] +
-              (floating ? floatingSize + spacing['space-4'] : 0),
-            paddingLeft: Math.max(insets.left, spacing['space-4']),
-            paddingRight: Math.max(insets.right, spacing['space-4']),
-            gap: spacing['space-4'],
-          }}
-        >
-          <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
-        </ScrollView>
+        <View ref={viewport} style={{ flex: 1 }}>
+          <ScrollView
+            ref={content}
+            onScroll={onScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingTop: spacing['space-3'],
+              paddingBottom:
+                insets.bottom +
+                spacing['space-6'] +
+                (floating ? floatingSize + spacing['space-4'] : 0),
+              paddingLeft: Math.max(insets.left, spacing['space-4']),
+              paddingRight: Math.max(insets.right, spacing['space-4']),
+              gap: spacing['space-4'],
+            }}
+          >
+            <ScreenScrollContext value={scroll}>
+              <RevealContext value={reveal}>{children}</RevealContext>
+            </ScreenScrollContext>
+          </ScrollView>
+        </View>
       </KeyboardAvoidingView>
       {notice ? (
         <View
