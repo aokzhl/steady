@@ -80,7 +80,7 @@ appId: app.steady.mobile
 - waitForAnimationToEnd
 - longPressOn:
     id: project
-    text: Студия
+    text: Студия.*
 - waitForAnimationToEnd
 - tapOn:
     id: open-session-task
