@@ -17,7 +17,7 @@ tags:
 - tapOn:
     id: full-form
 - assertVisible:
-    id: add-label
+    id: create-from-draft
 - waitForAnimationToEnd
 # «Метки» are under the keyboard of the title.
 - pressKey: Enter
