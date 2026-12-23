@@ -149,6 +149,8 @@ export function ListFilters({
       {taskCountLabel(foundCount(items))}
     </Text>
   )
+  // A long row scrolls out under the edges of the screen, past the margins of the list.
+  const bleed = offered.periods ? spacing['space-4'] + spacing['space-1'] : 0
   return (
     <View style={{ marginTop: -spacing['space-2'], paddingHorizontal: spacing['space-1'] }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-2'] }}>
@@ -158,8 +160,12 @@ export function ListFilters({
           keyboardShouldPersistTaps="handled"
           accessibilityLabel="Фильтры списка"
           testID="list-filters"
-          style={{ flexGrow: 0, flexShrink: 1 }}
-          contentContainerStyle={{ alignItems: 'center', gap: spacing['space-2'] }}
+          style={{ flexGrow: 0, flexShrink: 1, marginHorizontal: -bleed }}
+          contentContainerStyle={{
+            alignItems: 'center',
+            gap: spacing['space-2'],
+            paddingHorizontal: bleed,
+          }}
         >
           {offered.periods && (
             <Segments

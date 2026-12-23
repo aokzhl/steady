@@ -82,6 +82,8 @@ export function Sheet({
   const keyboardShown = useKeyboardShown()
   const page = onBack !== undefined
   const fill = page && !fit
+  // A header that only names the sheet is drawn as the one of a page.
+  const lined = page || action === null
   return (
     <Modal
       visible
@@ -138,8 +140,8 @@ export function Sheet({
               paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
               paddingRight: page ? spacing['space-4'] : spacing['space-2'],
               paddingTop: spacing['space-2'],
-              paddingBottom: page ? spacing['space-2'] : 0,
-              borderBottomWidth: page ? 1 : 0,
+              paddingBottom: lined ? spacing['space-2'] : 0,
+              borderBottomWidth: lined ? 1 : 0,
               borderBottomColor: colors.border,
             }}
           >
@@ -149,7 +151,7 @@ export function Sheet({
               style={{
                 flex: 1,
                 color: colors.foreground,
-                fontSize: page ? 16 : 15,
+                fontSize: lined ? 16 : 15,
                 fontWeight: '700',
                 letterSpacing: -0.3,
               }}
