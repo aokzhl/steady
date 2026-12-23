@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -16,7 +17,8 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
-from sso.accounts import authenticate
+from sso.accounts import EmailNotConfirmed, authenticate
+from sso.hashing import hashing
 from sso.models import Account, DeviceSession, SpentRefreshToken
 
 router = APIRouter()
@@ -70,6 +72,15 @@ class SigningKey:
             {**json.loads(RSAAlgorithm.to_jwk(public)), "kid": self.kid}
         )
 
+    def derived_secret(self, label: bytes) -> bytes:
+        """A secret for another use that stays the same for as long as the key does."""
+        der = self.private.private_bytes(
+            serialization.Encoding.DER,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        return hmac.new(der, label, hashlib.sha256).digest()
+
 
 def signer(request: Request) -> SigningKey:
     key = request.app.state.signer
@@ -98,6 +109,13 @@ def signing_keys(request: Request) -> SigningKeys:
                 )
             )
     return SigningKeys(keys=keys)
+
+
+EMAIL_NOT_CONFIRMED = "email_not_confirmed"
+
+
+class EmailNotConfirmedDetail(BaseModel):
+    detail: Literal["email_not_confirmed"]
 
 
 class SignIn(BaseModel):
@@ -138,14 +156,28 @@ def issue_tokens(
 def start_session(form: SignIn, request: Request) -> Tokens:
     engine: Engine = request.app.state.database
     key = signer(request)
-    account = authenticate(engine, form.email, form.password.get_secret_value())
-    if account is None:
+    denied = HTTPException(
+        401, "Invalid email or password", headers={"Cache-Control": "no-store"}
+    )
+    try:
+        account = authenticate(engine, form.email, form.password.get_secret_value())
+    except EmailNotConfirmed:
         raise HTTPException(
-            401, "Invalid email or password", headers={"Cache-Control": "no-store"}
-        )
+            403, EMAIL_NOT_CONFIRMED, headers={"Cache-Control": "no-store"}
+        ) from None
+    if account is None:
+        raise denied
     now = datetime.now(UTC)
     tokens = issue_tokens(key, request.app.state.issuer, account, now)
     with Session(engine) as db, db.begin():
+        # A password reset may have closed the sessions since the password was checked.
+        current = db.scalar(
+            select(Account.password_hash)
+            .where(Account.id == account.id)
+            .with_for_update(read=True)
+        )
+        if current != account.password_hash:
+            raise denied
         db.add(
             DeviceSession(
                 id=uuid4(),
@@ -163,13 +195,17 @@ def start_session(form: SignIn, request: Request) -> Tokens:
     operation_id="signIn",
     responses={
         401: {"model": ErrorDetail},
+        403: {
+            "model": EmailNotConfirmedDetail,
+            "description": "The password is right, the email is not confirmed yet.",
+        },
         422: {"model": ErrorDetail},
         503: {"model": ErrorDetail},
     },
 )
-def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
+async def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return start_session(form, request)
+    return await hashing(request).run(start_session, form, request)
 
 
 class NativeRefresh(BaseModel):

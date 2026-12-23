@@ -1,6 +1,7 @@
 // What the checks of the guest in the packaged app share.
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
+import { expect } from '@playwright/test'
 
 // The guest works without sso and Focus; a running local backend stays out of the check.
 export async function unavailableServices() {
@@ -26,6 +27,19 @@ export async function whileLocked(path, action) {
   } finally {
     blocker.close()
   }
+}
+
+export const newTitle = (page) =>
+  page
+    .getByRole('complementary', { name: 'Новая задача' })
+    .getByRole('textbox', { name: 'Название' })
+export const unsaved = (page) => page.getByRole('dialog', { name: 'Ввод не сохранён' })
+
+/** Types a draft that the locked file does not take. */
+export async function typeUnsavedDraft(page, title) {
+  await page.keyboard.press('Meta+n')
+  await newTitle(page).fill(title)
+  await expect(page.getByRole('alert')).toHaveText('Не сохранено')
 }
 
 /** Whether the content of `locator` fits its width, as long titles must. */
