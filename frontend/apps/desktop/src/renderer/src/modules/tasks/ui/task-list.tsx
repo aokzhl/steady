@@ -329,44 +329,38 @@ function OpenList({ space }: { space: Space }) {
             details.open(task.id)
           }}
         />
-      ) : selected ? (
+      ) : selected && space.fields ? (
         <TaskDetails
           key={selected.id}
           task={selected}
           today={day}
-          deliveries={space.deliveries}
-          titleRevision={space.titleRevision}
+          fields={space.fields}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          saveTitle={(title, basedOn) => space.saveTitle(selected.taskId, title, basedOn)}
-          onTitleEdit={space.setTitleEdit}
-          notes={space.notes}
-          hold={space.hold}
-          storedNote={space.storedNote}
-          savePriority={(priority) => void space.savePriority(selected.taskId, priority)}
-          priorityFailed={space.priorityFailed === selected.taskId}
-          scheduleRevision={space.scheduleRevision}
-          saveSchedule={(schedule, basedOn) => space.saveSchedule(selected.id, schedule, basedOn)}
-          scheduleFailed={space.scheduleFailed === selected.id}
-          remove={() =>
-            space.afterTitle(async () => {
-              if (!(await space.remove.run(selected))) return
+          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          remove={{
+            run: () =>
+              space.afterTitle(async () => {
+                if (!(await space.remove.run(selected))) return
+                details.close()
+                focusList()
+              }),
+            failed: space.remove.failed === selected.id,
+          }}
+          discard={{
+            async run() {
+              if (!(await space.discard.run(selected))) return false
               details.close()
               focusList()
-            })
-          }
-          removeFailed={space.remove.failed === selected.id}
-          discard={async () => {
-            if (!(await space.discard.run(selected))) return false
-            details.close()
-            focusList()
-            return true
+              return true
+            },
+            failed: space.discard.failed === selected.id,
           }}
-          discardFailed={space.discard.failed === selected.id}
-          restore={() => void space.restore.run(selected)}
-          restoreFailed={space.restore.failed === selected.id}
-          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          restore={{
+            run: () => void space.restore.run(selected),
+            failed: space.restore.failed === selected.id,
+          }}
           onEnter={() => {
             details.enter()
             // The user's choice also while the stored place is not known, when the first task is

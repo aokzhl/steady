@@ -1,21 +1,15 @@
-import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
-import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
-import type {
-  TaskDetails,
-  TaskList,
-  TaskListItem,
-  TaskOccurrence,
-  TaskSchedule,
-  ViewState,
-} from '@/shared/api'
+import { listAfterAdding } from '@steady/task-sync/task-list'
+import type { TaskList, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
-import { useNotes, type Notes } from '../model/notes'
+import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
+import { asListItem, useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
 import { useTaskCommands, type TaskCommand } from '../model/task-commands'
-import { useSelectedDetails, useTaskSpace } from '../model/task-space'
-import { useTitleEdit, type TitleEdit } from '../model/title-edit'
+import { useTaskSpace } from '../model/task-space'
+import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
 
@@ -40,21 +34,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    */
   selected: TaskListItem | null
   select: (id: string) => void
-  /** The delivery of each field of the selected task; null until it is known. */
-  deliveries: TaskDetails['deliveries'] | null
-  /** The revision of the title `selected` shows; undefined until it is known. */
-  titleRevision: number | undefined
-  /** The revision of the schedule `selected` shows, as `titleRevision`. */
-  scheduleRevision: number | undefined
-  /** The notes being written, also of tasks that are not selected any more. */
-  notes: Notes
-  /**
-   * Keeps the selected task while the user is in the middle of changing it: another device may take
-   * it out of the list meanwhile.
-   */
-  hold: () => void
-  /** The note of the selected task with its revision; null until it is known. */
-  storedNote: { note: string | null; revision: number } | null
+  /** The fields of the selected task for its details; null without one. */
+  fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
@@ -70,8 +51,6 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   discard: TaskCommand
   /** Brings a deleted task back; its details stay open with it. */
   restore: TaskCommand
-  /** Tells about an edit of the title of the selected task, null once there is none. */
-  setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
   afterTitle: (action: () => void) => void
   /**
@@ -146,14 +125,6 @@ function NoSpace({ children }: { children: ReactNode }) {
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
 }
 
-/** A task just created as `list` will show it. */
-function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, scheduledOn = null, plannedTime = null } = task
-  const { completedAt = null, deletedAt = null } = task
-  const fields = { priority, scheduledOn, plannedTime, completedAt, deletedAt }
-  return { ...task, ...fields, group: groupOf(list, today, task) }
-}
-
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
   const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
@@ -165,14 +136,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing)
   const selectedId = selection.selected?.id ?? null
-  const details = useSelectedDetails(scope, selectedId, space.opening)
-  const storedNote = useMemo(
-    () => details && { note: details.note, revision: details.revisions.note },
-    [details],
-  )
-  // The list does not follow a task it does not show; the details do.
-  const selected =
-    selection.standsIn && details ? asListItem(list, today, details) : selection.selected
+  const { selected, fields } = useSelectedTask({
+    scope,
+    list,
+    today,
+    space,
+    selection,
+    notes,
+    onTitleEdit: setTitleEdit,
+  })
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
@@ -204,26 +176,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             selection.choose(occurrence)
             if (occurrence !== view.occurrence) move({ occurrence })
           },
-          deliveries: details?.deliveries ?? null,
-          // The list and the details arrive apart: a revision belongs to its own title only.
-          titleRevision:
-            details && details.title === selected?.title ? details.revisions.title : undefined,
-          scheduleRevision:
-            details &&
-            details.scheduledOn === selected?.scheduledOn &&
-            details.plannedTime === selected.plannedTime
-              ? details.revisions.schedule
-              : undefined,
-          saveSchedule(occurrence: string, schedule: TaskSchedule, basedOn: number | undefined) {
-            // On another day the task leaves the list, but not the details.
-            selection.hold(occurrence)
-            return space.saveSchedule(occurrence, schedule, basedOn)
-          },
-          notes,
-          storedNote,
-          hold() {
-            if (selectedId !== null) selection.hold(selectedId)
-          },
+          fields,
           newTask,
           notice,
           added(task) {
@@ -237,7 +190,6 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             showCreated(task)
           },
           ...commands,
-          setTitleEdit,
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })
