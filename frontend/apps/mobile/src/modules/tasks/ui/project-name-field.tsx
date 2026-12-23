@@ -69,6 +69,7 @@ export function ProjectNameField({
     <View
       style={{
         flex: 1,
+        alignSelf: 'stretch',
         flexDirection: stacked ? 'column' : 'row',
         alignItems: stacked ? 'stretch' : 'flex-start',
         gap: spacing['space-2'],
