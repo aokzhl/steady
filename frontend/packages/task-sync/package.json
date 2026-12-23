@@ -7,6 +7,7 @@
     "./calendar": "./model/calendar.ts",
     "./delivery-note": "./model/delivery-note.ts",
     "./draft-keeper": "./model/draft-keeper.ts",
+    "./focus-day": "./model/focus-day.ts",
     "./label": "./model/label.ts",
     "./list-filter": "./model/list-filter.ts",
     "./name-keeper": "./model/name-keeper.ts",

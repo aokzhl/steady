@@ -168,7 +168,8 @@ export function ScreenContent({
 /**
  * The heading of a screen: a caption such as the date above the large title. `mark` stands before
  * the caption, `narrowed` after the title in smaller letters, `field` in place of both while the
- * title is edited, `action` at the end, and the children under it all.
+ * title is edited, `action` at the end, and the children under it all. `centred` puts the text in the
+ * middle.
  */
 export function ScreenHeading({
   caption,
@@ -177,9 +178,11 @@ export function ScreenHeading({
   narrowed = [],
   field,
   action,
+  centred = false,
   children,
 }: PropsWithChildren<{
   caption?: string
+  centred?: boolean
   mark?: ReactNode
   title: string
   /** What narrows the list the title names. */
@@ -215,6 +218,7 @@ export function ScreenHeading({
           maxFontSizeMultiplier={1.5}
           style={{
             marginTop: spacing['space-1'],
+            textAlign: centred ? 'center' : 'auto',
             color: colors.foreground,
             fontSize: screenTitle.size,
             lineHeight: screenTitle.lineHeight,

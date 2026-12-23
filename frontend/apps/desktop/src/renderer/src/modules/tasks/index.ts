@@ -1,7 +1,8 @@
 export { SidebarToggle, TaskSidebar, TasksWindow } from './ui/task-sidebar'
 export { ReadError, TaskWorkspace } from './ui/task-list'
 export { TasksProvider, useRestoredTasks, useSearchPlace, useTasks } from './ui/tasks-provider'
-// For the other places with tasks, as the calendar.
+// For the other places with tasks, as the calendar and the focus.
+export { useOpenTasks } from './model/open-tasks'
 export { usePeriodTasks } from './model/period-tasks'
 export { NoticeStatus } from './ui/app-notice'
 export { ListedTask } from './ui/listed-task'

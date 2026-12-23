@@ -29,6 +29,28 @@ export async function whileLocked(path, action) {
   }
 }
 
+/**
+ * Leaves `ms` of the stage of the pomodoro in the SQLite file at `path`, which no app has open: a check
+ * does not wait for 25 minutes.
+ */
+export function leaveOfStage(path, ms) {
+  const file = new DatabaseSync(path)
+  try {
+    const { id, data } = file.prepare('SELECT id, data FROM ps_data_local__time_session').get()
+    const row = JSON.parse(data)
+    const session = JSON.parse(row.state)
+    const [work] = session.parts
+    // What was worked and what is left stay together.
+    work.startedAt -= session.pomodoro.leftMs - ms
+    session.startedAt = work.startedAt
+    session.pomodoro.leftMs = ms
+    const changed = JSON.stringify({ ...row, state: JSON.stringify(session) })
+    file.prepare('UPDATE ps_data_local__time_session SET data = ? WHERE id = ?').run(changed, id)
+  } finally {
+    file.close()
+  }
+}
+
 export const newTitle = (page) =>
   page
     .getByRole('complementary', { name: 'Новая задача' })

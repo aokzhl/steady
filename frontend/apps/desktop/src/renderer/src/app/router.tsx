@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-router'
 
 import { CalendarPage } from '@/pages/calendar-page'
+import { FocusPage } from '@/pages/focus-page'
 import { TasksPage } from '@/pages/tasks-page'
 import { SteadyWindow } from './steady-window'
 
@@ -20,9 +21,14 @@ const calendarRoute = createRoute({
   path: '/calendar',
   component: CalendarPage,
 })
+const focusRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/focus',
+  component: FocusPage,
+})
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([tasksRoute, calendarRoute]),
+  routeTree: rootRoute.addChildren([tasksRoute, calendarRoute, focusRoute]),
   history: createMemoryHistory({ initialEntries: ['/'] }),
 })
 

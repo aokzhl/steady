@@ -1,0 +1,181 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# The module «Фокус»: the stopwatch without a task, then a pomodoro of a chosen task with a pause, an early
+# break and the way back, over the whole screen and after a restart, and what is saved of them. No step
+# depends on how long the run takes. The screenshots are for comparing with the references of #223, #224
+# and #226.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn:
+    id: nav-focus
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 25:00, 4 × 25 мин · отдых 5 / 15 мин'
+- assertVisible: 'Сбросить цикл: 0 из 4'
+- takeScreenshot: focus-page-idle
+
+# The stopwatch without a task.
+- tapOn:
+    id: tool-stopwatch
+- assertVisible:
+    id: focus-dial
+    text: Секундомер, 00:00, Активное время
+- takeScreenshot: focus-page-stopwatch-idle
+- tapOn:
+    id: start-session
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+# Less than a second of work leaves no result.
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 2500
+    optional: true
+- tapOn:
+    id: toggle-session
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, на паузе'
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Без задачи, Секундомер · .*, Меньше минуты'
+- assertVisible:
+    id: day-time
+    text: Меньше минуты
+- takeScreenshot: focus-day
+- scrollUntilVisible:
+    element:
+      id: tool-pomodoro
+    direction: UP
+- swipe:
+    direction: DOWN
+
+# A pomodoro of a chosen task. The system asks about notifications the first time.
+- tapOn:
+    id: tool-pomodoro
+- tapOn:
+    id: focus-task
+- tapOn:
+    text: Подготовить первый экран лендинга
+- assertVisible: 'Задача для фокуса: Подготовить первый экран лендинга'
+- tapOn:
+    id: start-session
+- tapOn:
+    text: Allow|Разрешить
+    optional: true
+- assertVisible:
+    id: focus-owner
+    text: Подготовить первый экран лендинга
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 2\d:\d\d, Интервал 1 из 4'
+- takeScreenshot: focus-page-pomodoro-running
+- tapOn:
+    id: toggle-session
+- assertVisible:
+    id: focus-dial
+    text: 'Пауза, 2\d:\d\d, Интервал 1 из 4'
+- assertVisible: Продолжить
+- takeScreenshot: focus-paused
+- tapOn:
+    id: toggle-session
+- assertVisible: Пауза
+- tapOn: Отдых
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 0[45]:\d\d, Короткий отдых'
+- takeScreenshot: focus-page-break
+- tapOn: К работе
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 2\d:\d\d, Интервал 1 из 4'
+
+# In another module it is in the top bar, and from there over the whole screen.
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: session-indicator
+- assertVisible: Идёт фокус
+- takeScreenshot: session-chip-open
+- tapOn:
+    id: open-focus
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, .*, Интервал 1 из 4'
+- waitForAnimationToEnd
+- takeScreenshot: focus-fullscreen
+- tapOn:
+    id: close-focus
+- assertVisible:
+    id: task-checkbox
+
+# A restart opens «Фокус» again with the session, which goes on.
+- tapOn:
+    id: nav-focus
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+      text: 'Помодоро, 2\d:\d\d, Интервал 1 из 4'
+    timeout: 30000
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- assertVisible:
+    id: start-session
+
+# ▶ of a task opens its pomodoro over the whole screen, and it goes with the session.
+- tapOn:
+    id: nav-tasks
+- tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
+- takeScreenshot: tools-menu
+- tapOn:
+    id: start-pomodoro
+- assertVisible:
+    id: close-focus
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 1500
+    optional: true
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: close-focus
+- assertNotVisible:
+    id: session-indicator
+
+# «Фокус ▾» of the details opens it over them.
+- tapOn: Подготовить первый экран лендинга, Сегодня
+- assertVisible: Детали задачи
+- tapOn:
+    id: details-focus
+- tapOn:
+    id: start-pomodoro
+- assertVisible:
+    id: close-focus
+- waitForAnimationToEnd
+- tapOn:
+    id: close-focus
+- assertVisible: Детали задачи
+- tapOn:
+    id: complete-task
+- assertVisible: Выполнено

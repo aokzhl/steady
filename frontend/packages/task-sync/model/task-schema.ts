@@ -65,6 +65,8 @@ const viewStateTable = new Table(
     calendar_completed: column.integer,
     // The groups beside the month that are folded, as a JSON array.
     calendar_folded: column.text,
+    // The tool chosen in «Фокус».
+    focus_tool: column.text,
   },
   { localOnly: true },
 )
@@ -97,8 +99,28 @@ const timeSessionTable = new Table(
   {
     /** The `TimeSession` as JSON. */
     state: column.text,
-    /** The ISO 8601 UTC moment of the last write, up to which the time is known. */
+    /** The ISO 8601 UTC moment up to which the time is known: written each second while it runs. */
     checkpoint_at: column.text,
+    /** What the clocks of the device said then, a `ClockReading` as JSON; null from an earlier version. */
+    clock: column.text,
+  },
+  { localOnly: true },
+)
+
+/**
+ * The settings of the pomodoros of a space with the count of full ones towards the long break, one local
+ * row, never sent; see `service/pomodoro-settings.ts`. The lengths are in minutes.
+ */
+const pomodoroSettingsTable = new Table(
+  {
+    work: column.integer,
+    short_break: column.integer,
+    long_break: column.integer,
+    intervals: column.integer,
+    long_break_after: column.integer,
+    auto_break: column.integer,
+    auto_next: column.integer,
+    cycle: column.integer,
   },
   { localOnly: true },
 )
@@ -140,6 +162,7 @@ export const taskSchema = new Schema({
   view_state: viewStateTable,
   task_draft: taskDraftTable,
   time_session: timeSessionTable,
+  pomodoro_settings: pomodoroSettingsTable,
 })
 
 /**
@@ -154,6 +177,7 @@ export const guestTaskSchema = new Schema({
   view_state: viewStateTable,
   task_draft: taskDraftTable,
   time_session: timeSessionTable,
+  pomodoro_settings: pomodoroSettingsTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */

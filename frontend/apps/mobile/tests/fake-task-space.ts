@@ -67,12 +67,16 @@ import {
 } from '@steady/task-sync/task-refusal'
 import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
 import {
-  activeMs,
   applyCommand,
   sessionBusyProblem,
   sessionOwnerProblem,
   type SessionCommand,
   type TimeSession,
+  defaultPlan,
+  shownSession,
+  stageEnds,
+  type SessionAction,
+  type SessionTool,
 } from '@steady/task-sync/time-session'
 import { activeSecondsOf } from '@steady/task-sync/time-results'
 import { firstView } from '@steady/task-sync/view-state'
@@ -111,7 +115,13 @@ export const device = {
   /** The names of projects written, each with the revisions it was based on. */
   projectRenames: [] as { name: string; basedOn: number | undefined }[],
   /** The spaces opened on the files. */
-  spaces: [] as { file: string; closed: boolean; publish: () => void; fail: () => void }[],
+  spaces: [] as {
+    file: string
+    closed: boolean
+    publish: () => void
+    fail: () => void
+    settle: () => void
+  }[],
   /** How far the first synchronization of an account got on this device. */
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
@@ -119,12 +129,20 @@ export const device = {
   /** The module the user left each file at, and the place in its calendar. */
   modules: new Map<string, ViewModule>(),
   calendars: new Map<string, CalendarView>(),
+  /** The tool «Фокус» was left at. */
+  focusTools: new Map<string, SessionTool>(),
   /** What narrowed it. */
   filters: new Map<string, ListFilter>(),
   /** The tasks whose subtasks show in the lists of each file. */
   expanded: new Map<string, readonly string[]>(),
   /** The session of each file. */
   sessions: new Map<string, TimeSession>(),
+  /** The session of each file that could not be written, on a pause in memory. */
+  unsaved: new Map<string, TimeSession>(),
+  /** What the pomodoros go by. */
+  plan: defaultPlan,
+  /** The full pomodoros towards the long break. */
+  cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
   results: new Map<string, TimeResult[]>(),
   /** The draft of «Новая задача» of each file. */
@@ -151,6 +169,8 @@ export const device = {
   holdLists: false,
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
+  /** The results of a day cannot be read, while the last ones can. */
+  failDay: false,
   /** The place cannot be kept. */
   failPlaces: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
@@ -177,6 +197,10 @@ export const device = {
     device.filters = new Map()
     device.expanded = new Map()
     device.sessions = new Map()
+    device.unsaved = new Map()
+    device.focusTools = new Map()
+    device.plan = defaultPlan
+    device.cycles = new Map()
     device.results = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
@@ -190,6 +214,7 @@ export const device = {
     device.holdDetails = false
     device.holdLists = false
     device.failOpening = false
+    device.failDay = false
     device.failPlaces = false
     device.failWrites = false
     device.searches = []
@@ -311,8 +336,16 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     fail() {
       for (const onError of watches.values()) onError?.(new Error('disk I/O error'))
     },
+    /** Ends the stages of the session that are over, as the package does at their ends and as it opens. */
+    settle() {
+      const session = device.sessions.get(file)
+      if (!session || space.closed) return
+      carryOut({ name: 'settle' }, Date.now())
+      if (device.sessions.get(file) !== session) space.publish()
+    },
   }
   device.spaces.push(space)
+  space.settle()
   // As in the package, a space whose file did not open never recovers by itself: its watches
   // report the failure and its commands are refused.
   const unopened = device.failOpening
@@ -488,7 +521,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   /** As in the package: a command changes the session and saves what it leaves at once. */
   function carryOut(command: SessionCommand, at: number) {
     const before = device.sessions.get(file) ?? null
-    const { session, result } = applyCommand(before, command, at)
+    const cycle = device.cycles.get(file) ?? 0
+    const { session, result, ...left } = applyCommand(before, command, at, { cycle })
+    device.cycles.set(file, left.cycle)
     if (session) device.sessions.set(file, session)
     else device.sessions.delete(file)
     if (result)
@@ -506,10 +541,22 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
   /** Changes the session with this id; the time counts until the command, however long it is written. */
-  async function changeSession(id: string, name: 'pause' | 'resume' | 'stop') {
+  async function changeSession(id: string, name: SessionAction | 'settle') {
     const at = Date.now()
-    await write((all) => all)
-    if (device.sessions.get(file)?.id !== id) return
+    const before = device.unsaved.get(file) ?? device.sessions.get(file)
+    try {
+      await write((all) => all)
+    } catch (error) {
+      if (before?.id === id) {
+        const paused = applyCommand(before, { name: 'pause' }, at).session
+        if (paused) device.unsaved.set(file, paused)
+        space.publish()
+      }
+      throw error
+    }
+    if (before?.id !== id) return
+    device.sessions.set(file, before)
+    device.unsaved.delete(file)
     carryOut({ name }, at)
     space.publish()
   }
@@ -831,34 +878,30 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchSession(listener, onError) {
       let told: string | undefined
       return watch(() => {
-        const session = device.sessions.get(file) ?? null
+        const unsaved = device.unsaved.has(file)
+        const session = device.unsaved.get(file) ?? device.sessions.get(file) ?? null
         const shown = session && { ...session, title: titleOf(session) }
         // A change of something else tells nothing new of it.
-        if (JSON.stringify(shown) === told) return
-        told = JSON.stringify(shown)
-        listener(
-          shown && {
-            id: shown.id,
-            tool: shown.tool,
-            owner: shown.owner,
-            title: shown.title,
-            running: shown.running !== null,
-            activeMs: activeMs(shown, Date.now()),
-          },
-        )
+        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0])
+        if (next === told) return
+        told = next
+        listener(shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved }))
       }, onError)
     },
-    watchTimeResults: ({ task, limit }, listener, onError) =>
-      watch(
-        () =>
-          listener(
-            (device.results.get(file) ?? [])
-              .filter(({ owner }) => task === undefined || owner?.task === task)
-              .reverse()
-              .slice(0, limit),
-          ),
-        onError,
-      ),
+    watchTimeResults: ({ task, from, until, limit }, listener, onError) =>
+      watch(() => {
+        if (device.failDay && from !== undefined)
+          return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
+        listener(
+          (device.results.get(file) ?? [])
+            .filter(({ owner }) => task === undefined || owner?.task === task)
+            .filter(
+              ({ startedAt, endedAt }) => endedAt > (from ?? '') && startedAt < (until ?? '9'),
+            )
+            .reverse()
+            .slice(0, limit),
+        )
+      }, onError),
     async startSession({ tool, occurrence }) {
       const at = Date.now()
       await write((all) => all)
@@ -868,9 +911,32 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const owner = task && { task: task.taskId, occurrence: task.id, parent: null, source: null }
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
-      carryOut({ name: 'start', id, tool, owner, title, timeZone: 'Asia/Almaty' }, at)
+      const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
+      carryOut(tool === 'pomodoro' ? { ...start, tool, plan: device.plan } : { ...start, tool }, at)
       space.publish()
     },
+    changeSession,
+    async saveSession() {
+      const unsaved = device.unsaved.get(file)
+      if (unsaved) await changeSession(unsaved.id, 'settle')
+    },
+    async suspendSession() {
+      const session = device.sessions.get(file)
+      if (session?.running) await changeSession(session.id, 'pause')
+    },
+    async checkpointSession() {
+      space.settle()
+    },
+    stageEnds(most) {
+      const session = device.sessions.get(file)
+      return session ? stageEnds(session, { cycle: device.cycles.get(file) ?? 0 }, most) : []
+    },
+    async resetCycle() {
+      device.cycles.set(file, 0)
+      space.publish()
+    },
+    watchPomodoroSettings: (listener, onError) =>
+      watch(() => listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 }), onError),
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),
@@ -880,16 +946,18 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         ...firstView,
         module: device.modules.get(file) ?? firstView.module,
         calendar: device.calendars.get(file) ?? firstView.calendar,
+        focusTool: device.focusTools.get(file) ?? firstView.focusTool,
         list: device.places.get(file) ?? firstView.list,
         filter: device.filters.get(file) ?? firstView.filter,
         expanded: device.expanded.get(file) ?? firstView.expanded,
       }
     },
-    async saveViewState({ module, list, filter, expanded, calendar }) {
+    async saveViewState({ module, list, filter, expanded, calendar, focusTool }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (module !== undefined) device.modules.set(file, module)
       if (calendar !== undefined) device.calendars.set(file, calendar)
+      if (focusTool !== undefined) device.focusTools.set(file, focusTool)
       if (list !== undefined) device.places.set(file, list)
       if (filter !== undefined) device.filters.set(file, filter)
       if (expanded !== undefined) device.expanded.set(file, expanded)

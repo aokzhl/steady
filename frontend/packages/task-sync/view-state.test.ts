@@ -25,6 +25,7 @@ const firstView: ViewState = {
   sidebarHidden: false,
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
+  focusTool: 'pomodoro',
 }
 let dir: string
 const opened: TaskSpace[] = []

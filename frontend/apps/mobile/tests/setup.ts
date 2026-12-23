@@ -10,3 +10,10 @@ jest.mock('react-native-enriched-html', () => jest.requireActual('./fake-note-ed
 jest.mock('expo-crypto', () => ({
   randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID(),
 }))
+// The native clock: here it goes along with the fake timers. `phone.clockMoved` is by how much the user
+// moved the other one, `Date.now()`.
+jest.mock('@/shared/lib/steady-clock', () => ({
+  steadyNow: () =>
+    Date.now() - jest.requireActual<typeof import('./fake-phone')>('./fake-phone').phone.clockMoved,
+}))
+jest.mock('expo-notifications', () => jest.requireActual('./fake-phone').notifications)

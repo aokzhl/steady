@@ -32,7 +32,7 @@ tags:
 
 # ▶ starts the stopwatch, and the top bar shows it.
 - tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
-- assertVisible: Помодоро, появится позже
+- assertVisible: Настроить помодоро…, появится позже
 - takeScreenshot: tools-menu
 - tapOn:
     id: start-stopwatch

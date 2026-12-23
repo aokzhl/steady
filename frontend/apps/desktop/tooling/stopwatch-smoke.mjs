@@ -155,17 +155,19 @@ try {
   expect(await fitsWidth(page.locator('.today-window'))).toBe(true)
   await page.setViewportSize({ width: 1280, height: 820 })
 
-  // A stop that cannot be written keeps the session, and the next one saves its time once.
+  // A session that cannot be written stands on a pause with its time, and «Повторить» writes it.
   await whileLocked(join(scratch, 'profile', 'guest', 'tasks.sqlite'), async () => {
-    await inShelf('Стоп').click()
-    await expect(shelf().getByRole('alert')).toHaveText(
-      'Не удалось сохранить сессию. Повторите попытку.',
-      { timeout: 60_000 },
-    )
+    await expect(shelf().getByRole('alert')).toContainText('Не удалось сохранить сессию', {
+      timeout: 60_000,
+    })
   })
   await expect(shelf()).toContainText(layout)
   expect(await results()).toEqual([])
   const before = await seconds()
+  await inShelf('Повторить').click()
+  await expect(shelf().getByRole('alert')).toHaveCount(0)
+  await expect(inShelf('Продолжить')).toBeVisible()
+  expect(await seconds()).toBe(before)
   await inShelf('Стоп').dblclick()
   await expect(shelf()).toHaveCount(0)
   await expect(check(layout)).not.toBeChecked()

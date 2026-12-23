@@ -19,6 +19,8 @@ const scenarios = [
   'series',
   'calendar',
   'stopwatch',
+  'focus',
+  'pomodoro',
   'auth',
 ]
 const except = process.argv[2] === '--except'

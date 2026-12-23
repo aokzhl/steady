@@ -127,11 +127,17 @@ import {
 import {
   sessionOwnerProblem,
   type ActiveSession,
+  type OverRestart,
   type SessionOwner,
 } from '../model/time-session.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 import { insertResult, resultsQuery } from './time-results.ts'
-import { openTimeTools, readSession, type SessionCommands } from './time-tools.ts'
+import {
+  pomodoroSettingsQuery,
+  readPomodoroSettings,
+  type PomodoroSettings,
+} from './pomodoro-settings.ts'
+import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
 
@@ -617,7 +623,9 @@ export type TaskSpace = SessionCommands & {
   createTaskFromDraft(): Promise<TaskOccurrence>
   /**
    * Calls `listener` with the active session of the space, null without one, now and after each change of
-   * it, not as its time goes on.
+   * it, not as its time goes on: `sessionTime` tells that. The end of a stage of a pomodoro is a change,
+   * and so is whatever changes `stageEnds`: a reset of the cycle, or a mark or a deletion of its task, also
+   * on another device.
    */
   watchSession(
     listener: (session: ActiveSession | null) => void,
@@ -631,6 +639,11 @@ export type TaskSpace = SessionCommands & {
   watchTimeResults(
     filter: TimeResultsFilter,
     listener: (results: TimeResult[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /** Calls `listener` with the settings of the next pomodoros and the count towards the long break. */
+  watchPomodoroSettings(
+    listener: (settings: PomodoroSettings) => void,
     onError?: (error: Error) => void,
   ): () => void
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
@@ -770,6 +783,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   newId,
   now,
   monotonic,
+  overRestart = 'pause',
+  after,
   writer,
   listing,
   hasActiveSession = async () => false,
@@ -783,6 +798,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   now: () => Date
   /** See `TaskSyncPorts.monotonic`. */
   monotonic?: (() => number) | undefined
+  /** See `TaskSyncPorts.overRestart` and `after`. */
+  overRestart?: OverRestart | undefined
+  after?: After | undefined
   writer: ChangeWriter
   listing: Listing<Row, EntityRow>
   hasActiveSession?: HasActiveSession | undefined
@@ -795,7 +813,10 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   let closed = false
   // PowerSync leaves the watches of a file it cannot open without an answer, so every command
   // and watch waits for the opening and reports its failure itself.
-  const opening = database.waitForReady().then(() => ready)
+  const opening = database
+    .waitForReady()
+    .then(() => ready)
+    .then(() => timeTools.open())
   opening.catch(() => {})
   function assertOpen() {
     if (closed) throw new Error('Пространство задач закрыто.')
@@ -803,10 +824,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
 
   /** Runs the writing transaction of a command. */
   async function write<T>(command: (tx: Transaction) => Promise<T>): Promise<T> {
+    let done = false
     try {
-      return await database.writeTransaction(command)
+      const result = await database.writeTransaction(command)
+      done = true
+      return result
     } finally {
       searched = null
+      timeTools.written(done)
     }
   }
 
@@ -815,18 +840,27 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     monotonic,
     newId,
     timeZone,
+    overRestart,
+    after,
+    ready: () => opening,
     async write(command) {
       assertOpen()
-      await opening
       return write(command)
     },
+    execute: (sql, params) => database.execute(sql, params),
     async ownerOf(tx, occurrence) {
       const [shown] = await shownOccurrence(tx, occurrence)
       if (!shown) throw new Error(notFound('tasks'))
       assertTakesChanges(shown)
       return { owner: sessionOwner(shown), title: shown.title }
     },
-    titleOf: async (tx, session) => (await shownOwner(tx, session))[0]?.title ?? null,
+    async ownerNow(tx, session) {
+      const [shown] = await shownOwner(tx, session)
+      return {
+        title: shown?.title ?? null,
+        open: shown !== undefined && !shown.completed && !shown.skipped && !isDeleted(shown),
+      }
+    },
     async resultOf(tx, session) {
       const { task, occurrence, parent } = session
       const [shown] = await shownOwner(tx, session)
@@ -924,7 +958,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       const reading = timeTools.read()
       await opening
-      await write(async (tx) => {
+      const mark = async (tx: Transaction) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         // A day of a series whose task is gone would be written without it.
         if (!shown) throw new Error(notFound('tasks'))
@@ -941,7 +975,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
         })
         if (ends) await timeTools.completeOwner(tx, reading)
-      })
+      }
+      if (!completed) return write(mark)
+      // Only a mark may end the session, and the one of another task leaves its time alone.
+      const working = timeTools.task()
+      const [shown] = working === null ? [] : await shownOccurrence(database, occurrence)
+      const isOwn = shown !== undefined && shown.taskId === working
+      await timeTools.inTurn(() => write(mark), isOwn ? reading : undefined)
     },
     async setSkipped(occurrence, skipped) {
       assertOpen()
@@ -1406,17 +1446,21 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     watchSession(listener, onError) {
       let told: string | null = null
       return watchTables(
-        [['SELECT state FROM time_session'], [listing.query('1', byDay)]],
-        timeTools.readShown,
-        (read) => read,
-        (read) => {
-          // A change of the tasks alone, or a checkpoint, tells nothing new of it.
-          const next = JSON.stringify(read)
+        [[listing.query('1', byDay)]],
+        timeTools.readTitle,
+        (title) => title,
+        (title) => {
+          const shown = timeTools.shown(title)
+          // Its title is being read.
+          if (shown === undefined) return
+          // A change of the tasks alone tells nothing new of it.
+          const next = JSON.stringify([title, timeTools.state()])
           if (next === told) return
           told = next
-          listener(read && timeTools.shown(read))
+          listener(shown)
         },
         onError,
+        timeTools.onChange,
       )
     },
     watchTimeResults(filter, listener, onError) {
@@ -1425,6 +1469,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         [source],
         (tx) => tx.getAll<TimeResultRow>(...source),
         (rows) => rows.map(readResult),
+        listener,
+        onError,
+      )
+    },
+    watchPomodoroSettings(listener, onError) {
+      return watchTables(
+        [[pomodoroSettingsQuery]],
+        readPomodoroSettings,
+        (settings) => settings,
         listener,
         onError,
       )
@@ -2431,13 +2484,17 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     )
   }
 
-  /** Watches what `readAll` reads in one transaction from the tables of `sources`, as `watchRead`. */
+  /**
+   * Watches what `readAll` reads in one transaction from the tables of `sources`, as `watchRead`, and
+   * reads it anew too when what `also` subscribes to changes.
+   */
   function watchTables<T, R>(
     sources: readonly [query: string, params?: unknown[]][],
     readAll: (tx: Pick<Transaction, 'getAll' | 'getOptional'>) => Promise<R>,
     present: (read: R) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
+    also?: (changed: () => void) => () => void,
   ) {
     assertOpen()
     const watch = new AbortController()
@@ -2464,6 +2521,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       .then(async () => {
         if (watch.signal.aborted) return
         const tables = await Promise.all(sources.map((each) => database.resolveTables(...each)))
+        if (also)
+          watch.signal.addEventListener(
+            'abort',
+            also(() => void onChange()),
+          )
         database.onChange(
           { onChange },
           { tables: tables.flat(), signal: watch.signal, triggerImmediate: true },
@@ -2490,6 +2552,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     /** Ends the commands and watches. */
     end() {
       closed = true
+      timeTools.end()
       searchListeners.clear()
       searched = null
       texts = new Map()

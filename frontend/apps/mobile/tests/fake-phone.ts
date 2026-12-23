@@ -1,0 +1,91 @@
+import { AppState, type AppStateStatus } from 'react-native'
+
+type Scheduled = {
+  id: string
+  title: string
+  body: string
+  /** The moment it shows at, by the clock of the phone. */
+  at: number
+}
+
+/** What the phone itself keeps for the app. */
+export const phone = {
+  /** By how much the user moved the clock, in ms. */
+  clockMoved: 0,
+  /** What the user answers, or answered, to the question about notifications. */
+  answer: 'granted' as 'granted' | 'denied',
+  permission: 'undetermined' as 'undetermined' | 'granted' | 'denied',
+  /** How many times the user was asked. */
+  asked: 0,
+  /** The notifications the system has to show, also without the app. */
+  scheduled: [] as Scheduled[],
+  /** Whether the ones shown were taken away. */
+  dismissed: 0,
+  reset() {
+    phone.clockMoved = 0
+    phone.answer = 'granted'
+    phone.permission = 'undetermined'
+    phone.asked = 0
+    phone.scheduled = []
+    phone.dismissed = 0
+  },
+}
+
+/** The user sets the clock of the phone forward, or back with a negative `ms`. */
+export function moveClock(ms: number) {
+  jest.setSystemTime(Date.now() + ms)
+  phone.clockMoved += ms
+}
+
+/**
+ * Stands in for the states of the app. The result tells the app that the phone takes it to the background
+ * or back.
+ */
+export function fakeAppState() {
+  const listeners = new Set<(state: AppStateStatus) => void>()
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    listeners.add(listener as never)
+    return { remove: () => listeners.delete(listener as never) } as never
+  })
+  AppState.currentState = 'active'
+  return (state: 'active' | 'background') => {
+    AppState.currentState = state
+    listeners.forEach((listener) => listener(state))
+  }
+}
+
+let ids = 0
+const permission = () => ({ status: phone.permission, granted: phone.permission === 'granted' })
+
+/** `expo-notifications` as far as the app uses it. */
+export const notifications = {
+  AndroidImportance: { HIGH: 4 },
+  SchedulableTriggerInputTypes: { DATE: 'date' },
+  setNotificationChannelAsync: async () => null,
+  getPermissionsAsync: async () => permission(),
+  async requestPermissionsAsync() {
+    phone.asked++
+    phone.permission = phone.answer
+    return permission()
+  },
+  async scheduleNotificationAsync({
+    content,
+    trigger,
+  }: {
+    content: { title: string; body: string }
+    trigger: { date: number }
+  }) {
+    const id = 'notification-' + ++ids
+    phone.scheduled.push({ id, title: content.title, body: content.body, at: trigger.date })
+    return id
+  },
+  async cancelScheduledNotificationAsync(id: string) {
+    phone.scheduled = phone.scheduled.filter((each) => each.id !== id)
+  },
+  async cancelAllScheduledNotificationsAsync() {
+    phone.scheduled = []
+  },
+  async dismissAllNotificationsAsync() {
+    phone.dismissed++
+  },
+}

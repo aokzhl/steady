@@ -158,9 +158,11 @@ export async function openPackagedApp(scratch, env) {
      * for each run: the next signal ends the process at once.
      */
     const quit = () => electronApp.kill()
+    /** Ends the app at once, as a crash does: it saves nothing more. */
+    const crash = () => electronApp.kill('SIGKILL')
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, close, quit, quitted, log }
+    return { window, close, quit, crash, quitted, log }
   } catch (error) {
     await close()
     throw error

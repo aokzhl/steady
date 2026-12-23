@@ -31,7 +31,16 @@ export type {
   TaskSchedule,
 } from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
-export type { ActiveSession, SessionOwner } from './model/time-session.ts'
+export type {
+  ActiveSession,
+  PomodoroPlan,
+  PomodoroStage,
+  SessionAction,
+  SessionOwner,
+  SessionTool,
+  StageEnd,
+} from './model/time-session.ts'
+export type { PomodoroSettings } from './service/pomodoro-settings.ts'
 export type {
   FinishedSession,
   TimeResult,

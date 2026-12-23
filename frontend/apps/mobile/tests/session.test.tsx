@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
-import { AppState } from 'react-native'
 import { accountStore } from '@/modules/account'
+import { fakeAppState, phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
 import { openLists, press, restartApp, stopApp } from './task-page'
 
@@ -34,16 +34,12 @@ const today = '2026-12-22'
 const minute = 60_000
 
 /** What the app hears when the phone takes it to the background and back. */
-let appState: (state: 'active' | 'background') => void = () => {}
+let appState: ReturnType<typeof fakeAppState>
 
 beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 22, 10, 0) })
-  const listeners = new Set<(state: 'active' | 'background') => void>()
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
-    listeners.add(listener as never)
-    return { remove: () => listeners.delete(listener as never) } as never
-  })
-  appState = (state) => listeners.forEach((listener) => listener(state))
+  appState = fakeAppState()
+  phone.reset()
   device.reset()
   await accountStore.restore()
 })
@@ -299,14 +295,13 @@ test('a stopwatch that could not be started or stopped tells so and loses nothin
   device.failWrites = true
   await openPanel()
   await press('Стоп')
-  expect(
-    await screen.findByText('Не удалось изменить сессию. Повторите попытку.'),
-  ).toBeOnTheScreen()
+  expect(told()).toBe('Не удалось сохранить сессию, 01:00. Повторить')
   await pass(minute)
-  expect(told()).toBe('Секундомер, 02:00, идёт')
   device.failWrites = false
+  await press('Повторить')
+  expect(told()).toBe('Секундомер, 01:00, на паузе')
   await press('Стоп')
-  expect(results()).toEqual([120])
+  expect(results()).toEqual([60])
 })
 
 test('a task with a session cannot be undone', async () => {

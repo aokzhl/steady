@@ -35,6 +35,7 @@ import type {
   ListFilter,
   ProjectListItem,
   SearchResult,
+  SessionTool,
   TaskListItem,
   TaskOccurrence,
   ViewModule,
@@ -62,6 +63,9 @@ type Navigation = {
   /** Where the user is in the calendar. */
   calendar: CalendarView
   moveCalendar: (change: Partial<CalendarView>) => void
+  /** The tool «Фокус» starts. */
+  focusTool: SessionTool
+  chooseFocusTool: (tool: SessionTool) => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
@@ -83,8 +87,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   labels: Labels
   /** The session of a time tool, whatever is open. */
   focus: FocusSession
-  /** Starts the stopwatch for an occurrence and tells it, or why it did not start. */
-  startStopwatch: (occurrence: string) => Promise<void>
+  /** Starts a tool for an occurrence, or without a task, and tells it, or why it did not start. */
+  startTool: (tool: SessionTool, occurrence: string | null) => Promise<void>
   /** Opens the task of the session where the user is, else in its own list. */
   openSession: () => Promise<void>
   /** Narrows the open list. */
@@ -235,6 +239,8 @@ function useNavigation(
     },
     calendar: view.calendar,
     moveCalendar: (change) => move({ calendar: { ...view.calendar, ...change } }),
+    focusTool: view.focusTool,
+    chooseFocusTool: (focusTool) => move({ focusTool }),
     list: view.list,
     filter: view.filter,
     showList(list, occurrence) {
@@ -269,8 +275,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today, calendar, visit } = navigation
   const inCalendar = navigation.module === 'calendar'
+  /** Whether a module without the open list is open: details open there beside it. */
+  const aside = navigation.module !== 'tasks'
   const kept = navigation.filter
-  const space = useTaskSpace(scope, view && !inCalendar ? list : null, kept, today)
+  const space = useTaskSpace(scope, view && !aside ? list : null, kept, today)
   const projects = useProjects(scope, space.opening)
   const labels = useLabels(scope, space.opening)
   const focus = useFocusSession(scope, space.opening)
@@ -291,7 +299,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   // The form opened over a project that takes no tasks cannot give it one.
   const newTask = useNewTask(
     scope,
-    inCalendar || (project && !takesTasks(project)) ? 'inbox' : list,
+    aside || (project && !takesTasks(project)) ? 'inbox' : list,
     today,
     inCalendar ? calendar.day : null,
   )
@@ -352,10 +360,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const openFound = ({ item, opens }: SearchResult) =>
     afterTitle(() => {
       newTask.close()
-      // The calendar opens the details beside it, as of any task it does not show.
-      selection.choose(item, inCalendar)
+      // Another module opens the details beside it, as of any task it does not show.
+      selection.choose(item, aside)
       if (item.parent && item.deletedAt === null) navigation.expand(item.parent.taskId, true)
-      if (opens && !inCalendar) navigation.showList(opens, item.id)
+      if (opens && !aside) navigation.showList(opens, item.id)
       else move({ occurrence: item.id })
       setFound(item.id)
     })
@@ -368,8 +376,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
 
   function showCreated(task: TaskOccurrence) {
     if (place.current.visit !== visit || place.current.kept !== kept) return
-    // The calendar stays at its month, whatever day the task is planned for.
-    if (inCalendar) {
+    // The calendar stays at its month, whatever day the task is planned for, and the focus at its session.
+    if (aside) {
       selection.create(asListItem('all', today, task))
       return move({ occurrence: task.id })
     }
@@ -410,9 +418,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           project,
           labels,
           focus,
-          async startStopwatch(occurrence) {
-            const failure = await focus.startStopwatch(occurrence)
-            notice.show({ label: failure ?? 'Секундомер запущен', undo: null })
+          async startTool(tool, occurrence) {
+            const started = tool === 'pomodoro' ? 'Помодоро началось' : 'Секундомер запущен'
+            notice.show({ label: (await focus.start(tool, occurrence)) ?? started, undo: null })
           },
           async openSession() {
             const owner = focus.shown?.session.owner
@@ -421,7 +429,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
               notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
               return focusList()
             }
-            const item = asListItem(inCalendar ? 'all' : list, today, task)
+            const item = asListItem(aside ? 'all' : list, today, task)
             const listed = space.items?.some(
               ({ id, children }) =>
                 id === item.id || children.some((child) => child.id === item.id),

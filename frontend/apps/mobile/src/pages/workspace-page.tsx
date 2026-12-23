@@ -1,13 +1,21 @@
 import type { ViewModule } from '@steady/task-sync'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
+import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { Activity, useEffect, useState, type ReactNode } from 'react'
 import { BackHandler } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
-import { FocusProvider, SessionIndicator, useFocus } from '@/modules/focus'
+import {
+  FocusProvider,
+  FocusScreen,
+  FullFocus,
+  overModules,
+  SessionIndicator,
+  useFocus,
+} from '@/modules/focus'
 import {
   ListHeading,
   ListsButton,
@@ -27,6 +35,7 @@ import { TopBar } from '@/shared/ui/top-bar'
 const modules: readonly BottomNavItem<ViewModule>[] = [
   { key: 'tasks', label: 'Задачи', icon: ListChecks },
   { key: 'calendar', label: 'Календарь', icon: CalendarDays },
+  { key: 'focus', label: 'Фокус', icon: Timer },
 ]
 
 /**
@@ -79,17 +88,27 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
       <Module open={module === 'calendar'}>
         <CalendarScreen covered={covered}>{problem}</CalendarScreen>
       </Module>
+      <Module open={module === 'focus'}>
+        {tasks && (
+          <FocusScreen space={tasks.space} today={tasks.today} covered={covered}>
+            {problem}
+          </FocusScreen>
+        )}
+      </Module>
+      <FullFocus place={overModules} />
     </ScreenFrame>
   )
 }
 
 /** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
 function FocusOfTasks({ children }: { children: ReactNode }) {
-  const space = useRestoredTasks()?.space ?? null
+  const tasks = useRestoredTasks()
+  const space = tasks?.space ?? null
   return (
     <FocusProvider
       owner={space?.owner ?? null}
       opening={space?.opening ?? 0}
+      onOpenModule={() => tasks?.showModule('focus')}
       onOpenTask={(occurrence) =>
         void space
           ?.showOccurrence(occurrence)

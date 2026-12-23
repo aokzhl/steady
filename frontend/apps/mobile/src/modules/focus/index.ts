@@ -1,4 +1,6 @@
 export { FocusHistory } from './ui/focus-history'
-export { FocusProvider, useFocus } from './ui/focus-provider'
+export { FocusProvider, overModules, useFocus } from './ui/focus-provider'
+export { FocusScreen } from './ui/focus-screen'
+export { FullFocus } from './ui/full-focus'
 export { SessionIndicator } from './ui/session-indicator'
 export { ToolMenu } from './ui/tool-menu'

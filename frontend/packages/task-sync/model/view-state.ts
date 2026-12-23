@@ -4,9 +4,10 @@ import { labelMatches, mainPeriods, morePeriods, noFilter, type ListFilter } fro
 import { readIds } from './stored-ids.ts'
 import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
+import type { SessionTool } from './time-session.ts'
 
-/** A module of Steady with a place to return to; focus and report come later. */
-export type ViewModule = 'tasks' | 'calendar'
+/** A module of Steady with a place to return to; the report comes later. */
+export type ViewModule = 'tasks' | 'calendar' | 'focus'
 
 /** A group of tasks without a day beside the month: `PeriodTasks` has their tasks. */
 export type CalendarGroup = 'undated' | 'week'
@@ -23,7 +24,8 @@ export type CalendarView = {
 }
 
 const periods = [...mainPeriods, ...morePeriods]
-const viewModules: readonly ViewModule[] = ['tasks', 'calendar']
+const viewModules: readonly ViewModule[] = ['tasks', 'calendar', 'focus']
+const sessionTools: readonly SessionTool[] = ['pomodoro', 'stopwatch']
 const calendarGroups: readonly CalendarGroup[] = ['undated', 'week']
 
 /**
@@ -47,6 +49,8 @@ export type ViewState = {
   /** The tasks whose subtasks show under them, by the ids of the tasks; see `childrenShown`. */
   expanded: readonly string[]
   calendar: CalendarView
+  /** The tool «Фокус» starts without a session. */
+  focusTool: SessionTool
 }
 
 /** The place of the first run: Today with nothing selected. */
@@ -58,6 +62,7 @@ export const firstView: ViewState & { list: TaskList } = {
   sidebarHidden: false,
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
+  focusTool: 'pomodoro',
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -76,6 +81,7 @@ export type StoredView = {
   calendar_day: string | null
   calendar_completed: number | null
   calendar_folded: string | null
+  focus_tool: string | null
 }
 
 /**
@@ -97,6 +103,7 @@ export function readView(row: StoredView | null): ViewState {
     sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
     expanded: readIds(row.expanded),
     calendar: readCalendar(row),
+    focusTool: sessionTools.find((known) => known === row.focus_tool) ?? firstView.focusTool,
   }
 }
 
@@ -119,9 +126,11 @@ function readList({ list, project, label }: StoredView): ListContext {
 
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
-  const { module, list, filter, occurrence, sidebarHidden, expanded, calendar } = change
+  const { module, list, filter, occurrence, sidebarHidden, expanded, calendar, focusTool } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
+  if (focusTool !== undefined && !sessionTools.includes(focusTool))
+    throw new Error('Неизвестный инструмент времени.')
   if (list !== undefined && !isListContext(list)) throw new Error('Неизвестный список задач.')
   if (calendar && calendar.month !== null && !isMonth(calendar.month))
     throw new Error('Месяц должен быть в формате ГГГГ-ММ.')
@@ -153,5 +162,6 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
           calendar_folded: JSON.stringify(calendar.folded),
         }
       : {}),
+    ...(focusTool !== undefined ? { focus_tool: focusTool } : {}),
   }
 }

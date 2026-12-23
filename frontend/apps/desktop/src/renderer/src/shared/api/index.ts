@@ -25,10 +25,14 @@ export const saveViewState: DesktopApi['saveViewState'] = (scope, change) =>
   window.steady.saveViewState(scope, change)
 export const watchSession: DesktopApi['watchSession'] = (scope, listener) =>
   window.steady.watchSession(scope, listener)
-export const startStopwatch: DesktopApi['startStopwatch'] = (scope, occurrence) =>
-  window.steady.startStopwatch(scope, occurrence)
-export const changeSession: DesktopApi['changeSession'] = (scope, session, change) =>
-  window.steady.changeSession(scope, session, change)
+export const startSession: DesktopApi['startSession'] = (scope, tool, occurrence) =>
+  window.steady.startSession(scope, tool, occurrence)
+export const changeSession: DesktopApi['changeSession'] = (scope, session, action) =>
+  window.steady.changeSession(scope, session, action)
+export const saveSession: DesktopApi['saveSession'] = (scope) => window.steady.saveSession(scope)
+export const watchPomodoroSettings: DesktopApi['watchPomodoroSettings'] = (scope, listener) =>
+  window.steady.watchPomodoroSettings(scope, listener)
+export const resetCycle: DesktopApi['resetCycle'] = (scope) => window.steady.resetCycle(scope)
 export const watchTimeResults: DesktopApi['watchTimeResults'] = (scope, filter, listener) =>
   window.steady.watchTimeResults(scope, filter, listener)
 export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
@@ -125,7 +129,9 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export { newPasswordProblem } from '../../../../ipc'
 export type {
   ActiveSession,
-  SessionChange,
+  PomodoroSettings,
+  SessionAction,
+  SessionTool,
   AccountContext,
   BasedOn,
   CalendarGroup,

@@ -60,8 +60,11 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   watchSessionChannel,
-  startStopwatchChannel,
+  startSessionChannel,
   changeSessionChannel,
+  saveSessionChannel,
+  watchPomodoroSettingsChannel,
+  resetCycleChannel,
   watchTimeResultsChannel,
   unsentTaskChangesChannel,
   type DesktopApi,
@@ -157,10 +160,14 @@ const api: DesktopApi = {
   readViewState: (scope) => ipcRenderer.invoke(readViewStateChannel, scope),
   saveViewState: (scope, change) => ipcRenderer.invoke(saveViewStateChannel, scope, change),
   watchSession: (scope, listener) => watch(watchSessionChannel, [scope], listener),
-  startStopwatch: (scope, occurrence) =>
-    ipcRenderer.invoke(startStopwatchChannel, scope, occurrence),
-  changeSession: (scope, session, change) =>
-    ipcRenderer.invoke(changeSessionChannel, scope, session, change),
+  startSession: (scope, tool, occurrence) =>
+    ipcRenderer.invoke(startSessionChannel, scope, tool, occurrence),
+  changeSession: (scope, session, action) =>
+    ipcRenderer.invoke(changeSessionChannel, scope, session, action),
+  saveSession: (scope) => ipcRenderer.invoke(saveSessionChannel, scope),
+  watchPomodoroSettings: (scope, listener) =>
+    watch(watchPomodoroSettingsChannel, [scope], listener),
+  resetCycle: (scope) => ipcRenderer.invoke(resetCycleChannel, scope),
   watchTimeResults: (scope, filter, listener) =>
     watch(watchTimeResultsChannel, [scope, filter], listener),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),

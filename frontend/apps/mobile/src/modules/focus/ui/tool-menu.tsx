@@ -1,3 +1,4 @@
+import type { SessionTool } from '@steady/task-sync'
 import type { LucideProps } from 'lucide-react-native'
 import ArrowRight from 'lucide-react-native/icons/arrow-right'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
@@ -6,9 +7,8 @@ import Play from 'lucide-react-native/icons/play'
 import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
-import { refusalOf } from '@steady/task-sync/task-refusal'
 import { busyLabel, sessionTitle } from '@steady/task-sync/time-session'
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -22,15 +22,16 @@ import {
   MenuSeparator,
   useMenuAnchor,
 } from '@/shared/ui/menu'
-import { useStartStopwatch } from '../model/session'
-import { useFocus } from './focus-provider'
+import { startProblem, useStartSession } from '../model/session'
+import { FullFocus } from './full-focus'
+import { overModules, useFocus } from './focus-provider'
 
 /** ▶ as the mockup draws it: filled with its colour. */
 function FilledPlay(props: LucideProps) {
   return <Play {...props} fill={props.color ?? 'currentColor'} />
 }
 
-// Pomodoro comes with #224 and #227.
+// The settings come with #227.
 const later = 'Появится позже'
 
 type ToolMenuProps = {
@@ -56,6 +57,8 @@ export function ToolMenu({
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
   const label = timeToolsLabel(task.title)
+  // The details are over the modules, and their pomodoro opens over them.
+  const own = useId()
   return (
     <>
       {variant === 'row' ? (
@@ -83,7 +86,15 @@ export function ToolMenu({
           onPress={menu.show}
         />
       )}
-      {menu.open && <Tools {...task} anchor={menu.anchor} onClose={menu.close} />}
+      {menu.open && (
+        <Tools
+          {...task}
+          place={variant === 'row' ? overModules : own}
+          anchor={menu.anchor}
+          onClose={menu.close}
+        />
+      )}
+      {variant !== 'row' && <FullFocus place={own} />}
     </>
   )
 }
@@ -95,18 +106,33 @@ export function ToolMenu({
 function Tools({
   occurrence,
   onLeave,
+  place,
   anchor,
   onClose,
 }: ToolMenuProps & {
+  /** Where «Фокус» of a pomodoro opens, see `FullFocus`. */
+  place: string
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
   onClose: () => void
 }) {
-  const { owner, session, openTask } = useFocus()
-  const start = useStartStopwatch(owner)
+  const { owner, session, openTask, openFull } = useFocus()
+  const start = useStartSession(owner)
   // The session that is being started here does not make its own menu busy.
   const busy = start.isPending ? null : session
   const working = busy?.owner?.occurrence ?? null
   const title = busy && sessionTitle(busy)
+  function run(tool: SessionTool) {
+    if (start.isPending) return
+    start.mutate(
+      { tool, occurrence },
+      {
+        onSuccess() {
+          onClose()
+          if (tool === 'pomodoro') openFull(place)
+        },
+      },
+    )
+  }
   return (
     <Menu anchor={anchor} label="Инструменты времени" width={busy ? 256 : 224} onClose={onClose}>
       {busy && title !== null && (
@@ -115,7 +141,16 @@ function Tools({
           <MenuSeparator />
         </>
       )}
-      <MenuItem label="Помодоро" caption={later} icon={Timer} />
+      {busy ? (
+        <MenuItem label="Помодоро" icon={Timer} />
+      ) : (
+        <MenuAction
+          label="Помодоро"
+          icon={Timer}
+          testID="start-pomodoro"
+          onPress={() => run('pomodoro')}
+        />
+      )}
       <MenuItem label="Настроить помодоро…" caption={later} icon={Settings2} />
       <MenuSeparator />
       {busy ? (
@@ -125,16 +160,12 @@ function Tools({
           label="Секундомер"
           icon={Clock3}
           testID="start-stopwatch"
-          onPress={() => {
-            if (!start.isPending) start.mutate(occurrence, { onSuccess: onClose })
-          }}
+          onPress={() => run('stopwatch')}
         />
       )}
       {!busy && start.isError && (
         <View style={{ padding: spacing['space-2'] }}>
-          <Alert>
-            {refusalOf(start.error) ?? 'Не удалось запустить секундомер. Повторите попытку.'}
-          </Alert>
+          <Alert>{startProblem(start)}</Alert>
         </View>
       )}
       {working !== null && !(onLeave && working === occurrence) && (

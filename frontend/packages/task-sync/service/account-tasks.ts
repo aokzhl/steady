@@ -265,6 +265,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     newId,
     now,
     monotonic: ports.monotonic,
+    overRestart: ports.overRestart,
+    after: ports.after,
     writer: accountWriter(newId),
     hasActiveSession: ports.hasActiveSession,
     timeZone: ports.timeZone,

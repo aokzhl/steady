@@ -10,10 +10,15 @@
       "bundleIdentifier": "app.steady.mobile"
     },
     "android": {
-      "package": "app.steady.mobile"
+      "package": "app.steady.mobile",
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM"
+      ]
     },
     "plugins": [
       "expo-router",
+      ["expo-notifications", { "enableRemoteNotifications": false }],
       [
         "expo-dev-client",
         { "launchMode": "most-recent", "skipOnboarding": true, "showMenuAtLaunch": false }
