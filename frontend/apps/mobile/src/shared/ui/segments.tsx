@@ -16,6 +16,7 @@ export function Segment({
   expanded,
   icon,
   minWidth = touchTarget,
+  maxTextScale,
   disabled = false,
   testID,
   onPress,
@@ -28,6 +29,8 @@ export function Segment({
   expanded?: boolean
   icon?: ReactNode
   minWidth?: number
+  /** How large the text grows at most, where the choices would leave the screen. */
+  maxTextScale?: number | undefined
   disabled?: boolean
   testID?: string
   onPress: () => void
@@ -64,6 +67,7 @@ export function Segment({
           }}
         >
           <Text
+            maxFontSizeMultiplier={maxTextScale}
             style={{
               color: chosen ? colors.foreground : colors['muted-foreground'],
               fontSize: typography.label.size - 0.5,
@@ -85,6 +89,7 @@ export function Segments<Value extends string>({
   options,
   value,
   minWidth,
+  maxTextScale,
   disabled = false,
   testID,
   onChange,
@@ -94,6 +99,8 @@ export function Segments<Value extends string>({
   options: readonly { value: Value; name: string }[]
   value: Value
   minWidth?: number
+  /** See `Segment`. */
+  maxTextScale?: number
   disabled?: boolean
   /** Each choice has it with its value: `period-today`. */
   testID: string
@@ -132,6 +139,7 @@ export function Segments<Value extends string>({
           chosen={option.value === value}
           testID={testID + '-' + option.value}
           disabled={disabled}
+          maxTextScale={maxTextScale}
           {...(minWidth === undefined ? {} : { minWidth })}
           onPress={() => {
             if (option.value !== value) onChange(option.value)

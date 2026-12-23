@@ -3,6 +3,7 @@ import { activeTimeLabel, timeToolName } from '@steady/task-sync/time-results'
 import { Text, View } from 'react-native'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
 import { useTaskResults } from '../model/time-results'
+import { ResultNote } from './result-note'
 
 /**
  * «История фокуса» of a task (`taskId`): what the time tools counted for it, the latest first; nothing
@@ -43,13 +44,12 @@ export function FocusHistory({
       {results.map((result) => {
         const tool = timeToolName(result.tool)
         const time = activeTimeLabel(result)
-        const refused =
-          result.refused && deliveryNote({ state: 'rejected', reason: result.refused })
+        const note = deliveryNote(result.delivery)
         return (
           <View
             key={result.id}
             accessible
-            accessibilityLabel={[tool, refused, time].filter(Boolean).join(', ')}
+            accessibilityLabel={[tool, note, time].filter(Boolean).join(', ')}
             testID="focus-result"
             style={{
               flexDirection: 'row',
@@ -60,7 +60,7 @@ export function FocusHistory({
           >
             <Text style={[line, { flexShrink: 1 }]}>
               {tool}
-              {refused && <Text style={{ color: colors.destructive }}>{' · ' + refused}</Text>}
+              <ResultNote delivery={result.delivery} />
             </Text>
             <Text style={[line, { fontVariant: ['tabular-nums'] }]}>{time}</Text>
           </View>
