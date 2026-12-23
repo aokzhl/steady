@@ -1,8 +1,7 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { sessionTitle } from '@steady/task-sync/time-session'
-import { PomodoroLauncher } from '@/modules/focus'
 import type { SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -38,7 +37,6 @@ export function TimeToolsMenu({
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
   const button = useRef<HTMLButtonElement>(null)
-  const [configuring, setConfiguring] = useState(false)
   const { space } = useTasks()
   const row = variant === 'row'
   const trigger = (
@@ -62,56 +60,43 @@ export function TimeToolsMenu({
     </DropdownMenuTrigger>
   )
   return (
-    <>
-      <DropdownMenu>
-        {row ? (
-          <Tooltip>
-            <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-            <TooltipContent>Инструменты времени</TooltipContent>
-          </Tooltip>
-        ) : (
-          trigger
-        )}
-        <DropdownMenuContent
-          align={row ? 'end' : 'start'}
-          className="max-w-64 min-w-52"
-          onCloseAutoFocus={(event) => {
-            if (leaving.current) event.preventDefault()
-            else skip?.onClosed(event)
-            leaving.current = false
-          }}
-        >
-          <TimeTools
-            occurrence={occurrence}
-            onLeave={() => (leaving.current = true)}
-            onConfigure={() => {
-              // The dialog has the focus from here on.
-              leaving.current = true
-              setConfiguring(true)
-            }}
-          />
-          {skip && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={skip.run}>
-                <SkipForward /> Пропустить неделю
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {configuring && space && (
-        <PomodoroLauncher
-          scope={space.scope}
-          opening={space.opening}
-          occurrence={occurrence}
-          title={title}
-          onStart={(launch) => space.launchPomodoro(occurrence, launch)}
-          onClose={() => setConfiguring(false)}
-          returnFocus={() => button.current}
-        />
+    <DropdownMenu>
+      {row ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          <TooltipContent>Инструменты времени</TooltipContent>
+        </Tooltip>
+      ) : (
+        trigger
       )}
-    </>
+      <DropdownMenuContent
+        align={row ? 'end' : 'start'}
+        className="max-w-64 min-w-52"
+        onCloseAutoFocus={(event) => {
+          if (leaving.current) event.preventDefault()
+          else skip?.onClosed(event)
+          leaving.current = false
+        }}
+      >
+        <TimeTools
+          occurrence={occurrence}
+          onLeave={() => (leaving.current = true)}
+          onConfigure={() => {
+            // The dialog has the focus from here on.
+            leaving.current = true
+            space?.configurePomodoro({ occurrence, title, from: button.current })
+          }}
+        />
+        {skip && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={skip.run}>
+              <SkipForward /> Пропустить неделю
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

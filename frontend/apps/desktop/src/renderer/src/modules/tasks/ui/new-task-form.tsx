@@ -232,7 +232,7 @@ function DraftFields({
             onChange={async (plan) => {
               setValue('pomodoroPlan', plan)
               changed()
-              return true
+              return null
             }}
           />
         )}

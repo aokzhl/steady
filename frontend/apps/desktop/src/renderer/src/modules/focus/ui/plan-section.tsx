@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { planLabel } from '@steady/task-sync/time-session'
 import { setPomodoroPlan, type PomodoroLaunch, type PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -24,10 +25,10 @@ type PlanSectionProps = {
   /** What a change of them begins on; none for a task that is not created yet. */
   revision?: number | undefined
   /**
-   * Gives it settings of its own, or the inherited ones again with null, over the ones of `basedOn`; true
-   * once they are saved.
+   * Gives it settings of its own, or the inherited ones again with null, over the ones of `basedOn`; the
+   * result is why they were not saved, null once they are.
    */
-  onChange: (plan: PomodoroPlan | null, basedOn: number | undefined) => Promise<boolean>
+  onChange: (plan: PomodoroPlan | null, basedOn: number | undefined) => Promise<string | null>
 }
 
 /**
@@ -50,8 +51,8 @@ export function PlanSection({
     plan: PomodoroPlan
     basedOn: number | undefined
   } | null>(null)
-  const [failed, setFailed] = useState(false)
-  const change = async (next: PomodoroPlan | null) => setFailed(!(await onChange(next, revision)))
+  const [failure, setFailure] = useState<string | null>(null)
+  const change = async (next: PomodoroPlan | null) => setFailure(await onChange(next, revision))
   return (
     <section aria-labelledby={id} className="detail-section tools-section">
       <h3 id={id}>{heading}</h3>
@@ -87,16 +88,16 @@ export function PlanSection({
           </Button>
         )}
       </div>
-      {failed && (
+      {failure && (
         <p role="alert" className="text-sm text-destructive">
-          {notSaved}
+          {failure}
         </p>
       )}
       {editing && (
         <PlanDialog
           plan={editing.plan}
           title={title}
-          onSave={async (next) => ((await onChange(next, editing.basedOn)) ? null : notSaved)}
+          onSave={(next) => onChange(next, editing.basedOn)}
           onClose={() => setEditing(null)}
         />
       )}
@@ -116,7 +117,7 @@ export const savePlan = (
 ): Promise<string | null> =>
   setPomodoroPlan(scope, task, plan, basedOn).then(
     () => null,
-    () => notSaved,
+    (error) => refusalOf(error) ?? notSaved,
   )
 
 type OfTask = {
@@ -149,9 +150,9 @@ export function TaskPlanSection({
       title={title}
       disabled={task.locked}
       revision={task.revision}
-      onChange={async (plan, basedOn) => {
+      onChange={(plan, basedOn) => {
         onEdit()
-        return (await savePlan(scope, task.task, plan, basedOn)) === null
+        return savePlan(scope, task.task, plan, basedOn)
       }}
     />
   )

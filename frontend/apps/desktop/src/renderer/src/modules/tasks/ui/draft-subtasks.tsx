@@ -138,7 +138,7 @@ export function DraftSubtasks({
                         disabled={readOnly}
                         onChange={async (pomodoroPlan) => {
                           change(key, () => ({ pomodoroPlan }))
-                          return true
+                          return null
                         }}
                       />
                     )}
