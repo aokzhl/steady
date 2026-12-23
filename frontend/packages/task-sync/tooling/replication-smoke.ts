@@ -2267,7 +2267,12 @@ try {
     await delivered(macA)
     await listed(phoneA, 'all', (items) => items.every(({ taskId }) => taskId !== undone.taskId))
     const [ofMac, ofPhone] = await Promise.all([macA, phoneA].map(monthReport))
-    assert.deepEqual(ofPhone, ofMac)
+    // The marks may differ: above, a week was skipped on one device and done on the other, and each keeps its own.
+    const counts = ({ timeline, ...report }: TimeReport) => ({
+      ...report,
+      sessions: timeline.filter((entry) => entry.kind === 'session'),
+    })
+    assert.deepEqual(counts(ofPhone!), counts(ofMac!))
     assert.deepEqual(
       ofMac!.rows.filter(({ task }) => task === undone.taskId).map(({ title }) => title),
       ['Отменённое дело'],
