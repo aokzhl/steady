@@ -7,7 +7,7 @@ import { useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
 import { DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
 import { useMenuAnchor } from '@/shared/ui/menu'
-import { NameField } from '@/shared/ui/name-field'
+import { LostName, NameField } from '@/shared/ui/name-field'
 import { spacing, useColors } from '@/shared/ui/theme'
 import type { Labels } from '../model/labels'
 import { LabelMenu, labelMenuLabel } from './label-menu'
@@ -88,10 +88,12 @@ export function LabelsSection({
 }) {
   const { problem } = labels
   const failed = labels.find(problem?.label ?? null)
-  if (!labels.all?.length) return null
+  const lost = <LostName names={labels.names} place="drawer" />
+  if (!labels.all?.length) return lost
   return (
     <>
       <DrawerHeading title="Метки" />
+      {lost}
       {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
       {labels.all.map((label) => (
         <LabelItem

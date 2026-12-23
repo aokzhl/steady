@@ -31,12 +31,12 @@ const logged =
 export function useTypedName({
   loss,
   ...ports
-}: Pick<NameKeeperPorts, 'create' | 'rename' | 'problem'> & { loss: string }) {
+}: Pick<NameKeeperPorts, 'create' | 'rename' | 'problem' | 'gone'> & { loss: string }) {
   const [names] = useState(() => {
     const keeper = createNameKeeper<NamePlace>({
+      ...ports,
       create: logged(ports.create),
       rename: logged(ports.rename),
-      problem: ports.problem,
       hold: (save) => holdUnsavedInput({ save, loss }),
     })
     const isAt = (id: string | null, place: NamePlace) => {

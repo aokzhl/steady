@@ -18,20 +18,6 @@ export function useLabels(
   const [all, setAll] = useState<LabelListItem[] | null>(null)
   /** The same for a name that is checked later. */
   const latest = useRef<readonly LabelListItem[]>([])
-  useEffect(
-    // The list on screen tells that the file cannot be read.
-    () =>
-      watchSpace(
-        owner,
-        (space, onError) =>
-          space.watchLabels((labels) => {
-            latest.current = labels
-            setAll(labels)
-          }, onError),
-        () => {},
-      ),
-    [owner, opening],
-  )
   const names = useTypedName({
     create: async (name) => tasksFor(owner).createLabel({ name }),
     rename: async (id, name, basedOn) => tasksFor(owner).renameLabel(id, name, basedOn),
@@ -42,8 +28,24 @@ export function useLabels(
         latest.current.filter((label) => label.id === id || takesLinks(label)),
         id,
       ),
+    gone: 'Метка удалена на другом устройстве.',
     loss: 'Название метки не сохранено. Если сменить аккаунт, оно пропадёт.',
   })
+  useEffect(
+    // The list on screen tells that the file cannot be read.
+    () =>
+      watchSpace(
+        owner,
+        (space, onError) =>
+          space.watchLabels((labels) => {
+            latest.current = labels
+            setAll(labels)
+            names.know(labels.map(({ id }) => id))
+          }, onError),
+        () => {},
+      ),
+    [owner, opening, names],
+  )
   const remove = useMutation({
     mutationFn: async (label: string) => tasksFor(owner).deleteLabel(label),
     onSuccess: onDeleted,

@@ -8,5 +8,6 @@ export const useProjectNames = (owner: string) =>
     create: async (name) => tasksFor(owner).createProject({ name }),
     rename: async (id, name, basedOn) => tasksFor(owner).renameProject(id, name, basedOn),
     problem: projectNameProblem,
+    gone: 'Проект удалён на другом устройстве.',
     loss: 'Название проекта не сохранено. Если сменить аккаунт, оно пропадёт.',
   })

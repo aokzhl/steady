@@ -4,14 +4,16 @@ import {
   BackHandler,
   Keyboard,
   Pressable,
+  Text,
   useWindowDimensions,
   View,
   type TextInputInstance,
 } from 'react-native'
 import type { NamePlace, TypedName } from '@/shared/lib/typed-name'
 import { Action } from './action'
+import { Alert } from './alert'
 import { TextField } from './text-field'
-import { spacing, touchTarget } from './theme'
+import { spacing, touchTarget, useColors } from './theme'
 
 type NameFieldProps = {
   names: TypedName
@@ -139,6 +141,28 @@ function OpenField({
           onPress={names.cancel}
         />
       </View>
+    </View>
+  )
+}
+
+/** A name typed at `place` whose thing another device deleted meanwhile, until the user has read it. */
+export function LostName({ names, place }: { names: TypedName; place: NamePlace }) {
+  const colors = useColors()
+  const lost = useSyncExternalStore(names.subscribe, names.lost)
+  if (lost?.place !== place) return null
+  return (
+    <View style={{ gap: spacing['space-1'], paddingHorizontal: spacing['space-1'] }}>
+      {lost.problem !== null && <Alert>{lost.problem}</Alert>}
+      <Text selectable style={{ color: colors.foreground }}>
+        {'Не сохранено: ' + lost.name.trim()}
+      </Text>
+      <Action
+        label="Скрыть"
+        variant="quiet"
+        accessibilityLabel="Скрыть несохранённое название"
+        testID="dismiss-lost-name"
+        onPress={names.dismissLost}
+      />
     </View>
   )
 }

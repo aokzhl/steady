@@ -10,7 +10,7 @@ import { Alert } from '@/shared/ui/alert'
 import { DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
 import { IconButton } from '@/shared/ui/icon-button'
 import { useMenuAnchor } from '@/shared/ui/menu'
-import { NameField } from '@/shared/ui/name-field'
+import { LostName, NameField } from '@/shared/ui/name-field'
 import { spacing, touchTarget } from '@/shared/ui/theme'
 import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
@@ -157,6 +157,7 @@ export function ProjectsSection({
       </DrawerHeading>
       {stacked && newName}
       {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
+      <LostName names={names} place="drawer" />
       {active.map(item)}
       {archived.length > 0 && (
         <DrawerItem

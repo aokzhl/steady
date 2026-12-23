@@ -23,17 +23,25 @@ const failures: Record<Change['kind'], string> = {
  */
 export function useProjects(owner: string, opening: number, onRestored: () => void) {
   const [all, setAll] = useState<ProjectListItem[] | null>(null)
+  const names = useProjectNames(owner)
   useEffect(
     // The list on screen tells that the file cannot be read.
     () =>
       watchSpace(
         owner,
-        (space, onError) => space.watchProjects({}, setAll, onError),
+        (space, onError) =>
+          space.watchProjects(
+            {},
+            (projects) => {
+              setAll(projects)
+              names.know(projects.map(({ id }) => id))
+            },
+            onError,
+          ),
         () => {},
       ),
-    [owner, opening],
+    [owner, opening, names],
   )
-  const names = useProjectNames(owner)
   const { mutate, mutateAsync, variables, isError, isPending, error } = useMutation({
     async mutationFn(change: Change) {
       const space = tasksFor(owner)
