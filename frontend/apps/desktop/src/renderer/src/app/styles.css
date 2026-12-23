@@ -2790,6 +2790,10 @@
   justify-content: flex-start;
   gap: 4px;
 }
+/* «Продолжить», «Отдых» and «Стоп» stay in one row. */
+.session-panel-actions .focus-actions button {
+  padding-inline: 10px;
+}
 .session-panel-tools button {
   flex: 1;
 }

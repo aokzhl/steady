@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUpRight,
@@ -37,8 +37,14 @@ export function SessionPanel() {
       if (document.activeElement === document.body) element.focus()
     }
     window.addEventListener('focus', focused)
+    // Wherever the focus is: a press beside the buttons leaves it nowhere.
+    const pressed = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) void panelApi.close()
+    }
+    window.addEventListener('keydown', pressed)
     return () => {
       observer.disconnect()
+      window.removeEventListener('keydown', pressed)
       window.removeEventListener('focus', focused)
     }
   }, [])
@@ -50,9 +56,6 @@ export function SessionPanel() {
       role="region"
       aria-label="Сессия фокуса"
       className="session-panel"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented) void panelApi.close()
-      }}
     >
       {shown ? (
         // Another session has nothing of this one.
@@ -83,21 +86,28 @@ function Session({ session, shown, onStopped }: SessionProps) {
   const field = useRef<HTMLInputElement>(null)
   const StageIcon = stageIcons[stage.icon]
   const isOpen = adjusting && adjusts
+  function closeForm() {
+    setAdjusting(false)
+    adjust.current?.focus()
+  }
+  useEffect(() => {
+    if (!isOpen) return
+    // The first Escape is of the form, the next one of the panel.
+    const pressed = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setAdjusting(false)
+      adjust.current?.focus()
+    }
+    window.addEventListener('keydown', pressed, true)
+    return () => window.removeEventListener('keydown', pressed, true)
+  }, [isOpen])
   function openForm(takesFocus: boolean) {
     setAdjusting(true)
     if (takesFocus) setTimeout(() => field.current?.select())
   }
   return (
-    <div
-      className="contents"
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !isOpen) return
-        // The first one is of the form, the next one of the panel.
-        event.preventDefault()
-        setAdjusting(false)
-        setTimeout(() => adjust.current?.focus())
-      }}
-    >
+    <>
       <div className="session-panel-owner">
         {parent !== null && (
           <small>
@@ -125,10 +135,7 @@ function Session({ session, shown, onStopped }: SessionProps) {
           focus={session}
           shown={shown}
           field={field}
-          onApply={() => {
-            setAdjusting(false)
-            setTimeout(() => adjust.current?.focus())
-          }}
+          onApply={closeForm}
         />
       )}
       {unsaved && (
@@ -144,7 +151,7 @@ function Session({ session, shown, onStopped }: SessionProps) {
           </Button>
         )}
         <SessionActions focus={session} shown={shown} only={actions} onStopped={onStopped} />
-        {adjusts && !isOpen && (
+        {adjusts && (
           <Button
             ref={adjust}
             type="button"
@@ -152,13 +159,14 @@ function Session({ session, shown, onStopped }: SessionProps) {
             size="icon-sm"
             className="ml-auto text-muted-foreground"
             aria-label="Изменить оставшееся время"
-            onClick={() => openForm(true)}
+            aria-expanded={isOpen}
+            onClick={() => (isOpen ? closeForm() : openForm(true))}
           >
             <Settings2 />
           </Button>
         )}
       </div>
-    </div>
+    </>
   )
 }
 
