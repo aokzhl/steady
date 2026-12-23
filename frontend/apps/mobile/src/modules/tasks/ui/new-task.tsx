@@ -33,6 +33,7 @@ import { useCreateTask } from '../model/task-list'
 import { DraftSubtaskSheet, draftSubtaskProblem } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
+import { NotSaved } from './not-saved'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { SubtasksField } from './subtasks-field'
@@ -340,24 +341,7 @@ function NewTaskSheet({
           onOpen={leaveFields}
         />
       )}
-      {draft && form.failed && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Не сохранено. Повторить"
-          testID="retry-draft"
-          onPress={() => void form.save()}
-          hitSlop={spacing['space-3']}
-          style={{ alignSelf: 'flex-start' }}
-        >
-          <Text
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            style={{ color: colors.destructive, fontSize: typography.label.size }}
-          >
-            Не сохранено · Повторить
-          </Text>
-        </Pressable>
-      )}
+      {draft && form.failed && <NotSaved testID="retry-draft" onRetry={() => void form.save()} />}
       {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
       {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
       {!draft && projectProblem !== null && <Alert>{projectProblem}</Alert>}
@@ -416,6 +400,7 @@ function NewTaskSheet({
           child={child}
           labels={space.labels}
           save={form.save}
+          failed={form.failed}
           onChange={(change) => form.changeChild(child.id, change)}
           onSetLabel={(label, given) => form.setChildLabel(child.id, label, given)}
           onRemove={() => askToRemoveChild(child)}

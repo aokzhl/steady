@@ -215,6 +215,7 @@ export function SubtasksField({
   blocked = null,
   onOpen,
   onMark = null,
+  failure = null,
   onChange,
   onAdd,
 }: {
@@ -229,6 +230,8 @@ export function SubtasksField({
   blocked?: string | null
   onOpen: (id: string) => void
   onMark?: ((id: string, completed: boolean) => void) | null
+  /** Why the last mark of a subtask was not changed. */
+  failure?: string | null
   onChange: (text: string) => void
   onAdd: () => void
 }): ReactNode {
@@ -295,6 +298,7 @@ export function SubtasksField({
             }
           />
         ))}
+        {failure !== null && <Alert>{failure}</Alert>}
         {blocked === null ? (
           <NewSubtask
             ref={field}
