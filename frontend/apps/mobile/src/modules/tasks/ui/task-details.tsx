@@ -7,12 +7,8 @@ import type {
 } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { repeatLabel } from '@steady/task-sync/recurrence'
-import { isOfWeek, repeatOf } from '@steady/task-sync/series'
-import {
-  refusalOf,
-  repeatedParentProblem,
-  seriesChildrenProblem,
-} from '@steady/task-sync/task-refusal'
+import { isOfWeek, newSubtaskNote, repeatOf } from '@steady/task-sync/series'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
 import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
@@ -906,7 +902,7 @@ function OpenDetails({
           problem={subtask.problem}
           disabled={refused || remove.isPending}
           blocked={blocked}
-          full={series ? seriesChildrenProblem : null}
+          note={newSubtaskNote(task, today)}
           onOpen={(id) => {
             leaveFields()
             // Only something not kept yet holds such details, and they would close with the subtask.
@@ -945,12 +941,6 @@ function OpenDetails({
           revisions={details?.revisions}
           series={series}
           ended={task.ended ?? null}
-          repeatProblem={
-            // What repeats already may go on another way.
-            series === null && (children.length > 0 || subtask.unsaved)
-              ? repeatedParentProblem
-              : null
-          }
           today={today}
           save={async (schedule, basedOn) => {
             setKept(true)

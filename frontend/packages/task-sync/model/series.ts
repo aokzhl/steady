@@ -31,7 +31,7 @@ import type { TaskSchedule } from './task-schedule.ts'
  */
 export type SeriesPlace = SeriesSource & { rule: Recurrence }
 
-export { occurrencePlace } from './derived-id.ts'
+export { childPlace, occurrencePlace } from './derived-id.ts'
 
 /** The most days `TaskSpace.watchPeriod` takes: the six weeks of the grid of a month. */
 export const longestPeriod = 42
@@ -172,8 +172,8 @@ export function computedOccurrence<Occurrence extends TaskOccurrence>(
 
 /**
  * The occurrence a series ended with, which the lists take as a one-off task, and the series without it.
- * There are two if two devices did something with it before they knew the same rule. None while the
- * series goes on, and in «Удалённые», where one row stands for the task.
+ * There are two if two devices did something with it before they knew the same rule. It has its
+ * subtasks. None while the series goes on, and in «Удалённые», where one row stands for the task.
  */
 export function withoutLast<Occurrence extends TaskOccurrence>(
   series: Series<Occurrence>,
@@ -182,7 +182,9 @@ export function withoutLast<Occurrence extends TaskOccurrence>(
   if (!source || (series.task.deletedAt ?? null) !== null) return { last: [], series }
   const own = standing(series).filter((each) => sameSource(sourceOf(each), source))
   return {
-    last: own.length > 0 ? own : [computedOccurrence(series, source)],
+    last: (own.length > 0 ? own : [computedOccurrence(series, source)]).map((each) =>
+      withSubtasks(series, each),
+    ),
     series: { ...series, kept: series.kept.filter((each) => each.series), ended: true },
   }
 }

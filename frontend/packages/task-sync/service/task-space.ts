@@ -2109,7 +2109,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       tasks: [
         ...tasks,
         ...parted.flatMap(({ last, series: ended }) => [
-          ...last.map((occurrence) => withSubtasks(ended, occurrence)),
+          ...last,
           ...last.slice(0, 1).flatMap((occurrence) => deletedSubtasks(ended, occurrence)),
         ]),
       ],
