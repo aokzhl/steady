@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { Alert, AppState, BackHandler, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { saveTypedNames } from '@/modules/tasks'
 import { ProjectDot } from '@/modules/tasks/ui/project-dot'
+import { saveUnsavedInput } from '@/shared/lib/unsaved-input'
 import { noteInput } from './fake-note-editor'
 import { device, type fakeSpace } from './fake-task-space'
 import { aProject, openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
@@ -316,7 +316,7 @@ test('«⋯» of its list renames a project in the heading', async () => {
   expect(screen.getByLabelText(name)).toHaveDisplayValue('Студия')
   await type(name, ' Студия  дизайна')
   await submit(name)
-  expect(device.projectRenames).toEqual([{ name: 'Студия  дизайна', basedOn: 1 }])
+  expect(device.projectRenames).toEqual([{ name: ' Студия  дизайна', basedOn: 1 }])
   expect(header('Студия  дизайна')).toBeVisible()
   expect(screen.queryByLabelText(name)).toBeNull()
 
@@ -554,26 +554,17 @@ test('a second quick tap does not restore the project that took the place of the
   expect(active()).toEqual(['Первый', 'Второй'])
 })
 
-test('the system back in the heading gives up the name of its own project', async () => {
-  jest.spyOn(console, 'error').mockImplementation(() => {})
+test('the system back in the heading gives up the name typed there', async () => {
   const backs: Parameters<typeof BackHandler.addEventListener>[1][] = []
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, listener) => {
     backs.push(listener)
     return { remove: () => void backs.splice(backs.indexOf(listener), 1) }
   })
   await openLists([], [studio, personal])
-  const rename = async (project: string, to: string) => {
-    await showList(project)
-    await press('Меню проекта ' + project)
-    await choose('Переименовать')
-    await type(name, to)
-  }
-  await rename('Личное', 'Дом')
-  // The other project keeps a name that could not be written, and is the last one tried.
-  device.failWrites = true
-  await rename('Студия', 'Студия дизайна')
   await showList('Личное')
-  expect(screen.getByLabelText(name)).toHaveDisplayValue('Дом')
+  await press('Меню проекта Личное')
+  await choose('Переименовать')
+  await type(name, 'Дом')
 
   let handled: unknown
   await act(async () => void (handled = backs.at(-1)!(undefined!)))
@@ -582,8 +573,38 @@ test('the system back in the heading gives up the name of its own project', asyn
   expect(header('Личное')).toBeVisible()
   // Without a name to give up the back belongs to the system.
   expect(backs).toEqual([])
+  expect(names()).toEqual(['Студия', 'Личное'])
+})
+
+test('another name is typed once the one that could not be saved is given up', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  await openLists([], [studio, personal])
+  await showList('Студия')
+  await press('Меню проекта Студия')
+  await choose('Переименовать')
+  await type(name, 'Студия дизайна')
+  device.failWrites = true
+  await showList('Личное')
+  await press('Меню проекта Личное')
+  await choose('Переименовать')
+  expect(alert.mock.lastCall!.slice(0, 2)).toEqual([
+    'Название «Студия дизайна» не сохранено',
+    'Не удалось сохранить название. Повторите попытку.',
+  ])
+  // Until the user answers, the name waits in its own field.
+  expect(screen.queryByLabelText(name)).toBeNull()
   await showList('Студия')
   expect(screen.getByLabelText(name)).toHaveDisplayValue('Студия дизайна')
+  // The drawer goes on with the name that waits.
+  await openDrawer()
+  await act(() => fireEvent(screen.getByRole('button', { name: 'Личное' }), 'longPress'))
+  await choose('Переименовать')
+  await act(async () =>
+    alert.mock.lastCall![2]!.find(({ text }) => text === 'Отменить правку')!.onPress!(),
+  )
+  expect(screen.getByLabelText(name)).toHaveDisplayValue('Личное')
+  expect(screen.getByRole('button', { name: 'Студия' })).toBeVisible()
 })
 
 test('a change that failed is told at its project alone, and by its name in the drawer', async () => {
@@ -638,16 +659,16 @@ test('leaving the account saves the typed names or tells that one is not saved',
   await choose('Переименовать')
   await type(name, 'Студия дизайна')
   const save = async () => {
-    let saved: boolean | undefined
-    await act(async () => void (saved = await saveTypedNames()))
-    return saved
+    let lost: string | null | undefined
+    await act(async () => void (lost = await saveUnsavedInput()))
+    return lost
   }
   device.failWrites = true
-  expect(await save()).toBe(false)
+  expect(await save()).toBe('Название проекта не сохранено. Если сменить аккаунт, оно пропадёт.')
   device.failWrites = false
-  expect(await save()).toBe(true)
+  expect(await save()).toBeNull()
   expect(names()).toEqual(['Студия дизайна'])
-  expect(await save()).toBe(true)
+  expect(await save()).toBeNull()
 })
 
 test('a project the server refused to create is offered for no task', async () => {

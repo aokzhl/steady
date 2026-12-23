@@ -5,8 +5,10 @@ import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import { useEffect, useRef } from 'react'
 import { BackHandler, Pressable, Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
+import { useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
 import { useMenuAnchor } from '@/shared/ui/menu'
+import { NameField } from '@/shared/ui/name-field'
 import { ScreenHeading } from '@/shared/ui/screen'
 import {
   controlHeight,
@@ -18,7 +20,6 @@ import {
 } from '@/shared/ui/theme'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu, projectMenuLabel } from './project-menu'
-import { ProjectNameField } from './project-name-field'
 import type { Space } from './tasks-provider'
 
 /** «⋯» at the end of the heading. */
@@ -61,16 +62,16 @@ export function ProjectHeading({ space }: { space: Space }) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
   const { project, names, projectChanges, projects, unreadable } = space
-  const editing = project !== null && names.edits[project.id]?.place === 'heading'
+  const editing = useNamedAt(names, 'heading') === project?.id && project !== null
   useEffect(() => {
     if (!editing) return
     // The system back gives up the name instead of leaving the app.
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      names.cancel(project.id)
+      names.cancel()
       return true
     })
     return () => back.remove()
-  })
+  }, [editing, names])
   // The name is read a moment after the list is known.
   if (project === null) return projects || unreadable ? <ScreenHeading title="Проект" /> : null
   const refusal = projectDeliveryNote(project.delivery)
@@ -82,7 +83,7 @@ export function ProjectHeading({ space }: { space: Space }) {
         title={project.name}
         field={
           editing ? (
-            <ProjectNameField
+            <NameField
               names={names}
               id={project.id}
               place="heading"
@@ -109,7 +110,7 @@ export function ProjectHeading({ space }: { space: Space }) {
           project={project}
           anchor={menu.anchor}
           changes={projectChanges}
-          onRename={() => names.begin(project.id, 'heading')}
+          onRename={() => void names.begin(project, 'heading')}
           onClose={menu.close}
         />
       )}

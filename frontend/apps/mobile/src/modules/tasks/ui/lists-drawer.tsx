@@ -15,17 +15,17 @@ import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import Trash from 'lucide-react-native/icons/trash-2'
 import { useRef, useState } from 'react'
 import { useWindowDimensions, View, type HostInstance } from 'react-native'
+import { useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
 import { Drawer, DrawerDivider, DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
 import { IconButton } from '@/shared/ui/icon-button'
 import { useMenuAnchor } from '@/shared/ui/menu'
+import { NameField } from '@/shared/ui/name-field'
 import { spacing, touchTarget } from '@/shared/ui/theme'
 import { BarIcon } from '@/shared/ui/top-bar'
-import { newProject } from '../model/project-names'
 import { useTaskCounts } from '../model/task-list'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu, projectMenuLabel } from './project-menu'
-import { ProjectNameField } from './project-name-field'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
@@ -59,7 +59,7 @@ function ProjectItem({
   const row = useRef<HostInstance>(null)
   const menu = useMenuAnchor(row)
   const { names, projectChanges } = space
-  if (names.edits[project.id]?.place === 'drawer')
+  if (useNamedAt(names, 'drawer') === project.id)
     return (
       <View
         style={{
@@ -71,7 +71,7 @@ function ProjectItem({
         }}
       >
         <ProjectDot color={project.color} />
-        <ProjectNameField
+        <NameField
           names={names}
           id={project.id}
           place="drawer"
@@ -113,7 +113,7 @@ function ProjectItem({
           project={project}
           anchor={menu.anchor}
           changes={projectChanges}
-          onRename={() => names.begin(project.id, 'drawer')}
+          onRename={() => void names.begin(project, 'drawer')}
           onClose={menu.close}
         />
       )}
@@ -137,16 +137,15 @@ function Projects({
   const { problem } = projectChanges
   const failed = projects.find(({ id }) => id === problem?.project)
   // A name typed while another device archived the project stays where the user types it.
-  const active = projects.filter(
-    ({ id, archived }) => !archived || names.edits[id]?.place === 'drawer',
-  )
+  const named = useNamedAt(names, 'drawer')
+  const active = projects.filter(({ id, archived }) => !archived || id === named)
   const archived = projects.filter((project) => !active.includes(project))
   // Beside the heading the largest text would have room for a few letters.
   const stacked = useWindowDimensions().fontScale > 1.6
-  const newName = names.edits[newProject] && (
-    <ProjectNameField
+  const newName = named === null && (
+    <NameField
       names={names}
-      id={newProject}
+      id={null}
       place="drawer"
       label="Название нового проекта"
       placeholder="Название"
@@ -176,7 +175,7 @@ function Projects({
               iconSize={17}
               testID="new-project"
               disabled={space.unreadable}
-              onPress={() => names.begin(newProject, 'drawer')}
+              onPress={() => void names.begin(null, 'drawer')}
             />
           </View>
         )}
