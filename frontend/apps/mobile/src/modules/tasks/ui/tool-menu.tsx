@@ -9,6 +9,7 @@ import { useRef } from 'react'
 import type { HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
+import { dimensions } from '@/shared/ui/theme'
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from '@/shared/ui/menu'
 
 /** ▶ as the mockup draws it: filled with its colour. */
@@ -23,7 +24,14 @@ const later = 'Появится позже'
  * The time tools of a task: ▶ in its row or «Фокус ▾» in its details. Both open the mockup's
  * menu beside the button, whose tools are not available yet.
  */
-export function ToolMenu({ title, variant }: { title: string; variant: 'row' | 'details' }) {
+export function ToolMenu({
+  title,
+  variant,
+}: {
+  title: string
+  /** `compact` is ▶ alone, where the details have more buttons. */
+  variant: 'row' | 'details' | 'compact'
+}) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
   const label = timeToolsLabel(title)
@@ -31,6 +39,16 @@ export function ToolMenu({ title, variant }: { title: string; variant: 'row' | '
     <>
       {variant === 'row' ? (
         <IconButton ref={trigger} label={label} icon={FilledPlay} subtle onPress={menu.show} />
+      ) : variant === 'compact' ? (
+        <IconButton
+          ref={trigger}
+          label={label}
+          icon={FilledPlay}
+          iconSize={dimensions['icon-small']}
+          filled
+          testID="details-focus"
+          onPress={menu.show}
+        />
       ) : (
         <Action
           ref={trigger}

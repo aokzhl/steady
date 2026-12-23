@@ -96,23 +96,31 @@ export async function checkRepeats({ openToday, send }) {
   await expect(check(page, 'Разминка у окна')).not.toBeChecked()
 
   // Without a network this Mac marks a day too, which waits for the network through a restart. The
-  // same day marked on another device meanwhile is the same occurrence, without a conflict.
+  // same day marked on another device meanwhile is the same occurrence, without a conflict. The series
+  // starts as one: a task made repeating keeps the row it had for its first day, and another device
+  // would mark that row.
+  await createDaily(page, 'Проветрить комнату')
+  await eventually(() => idOf('Проветрить комнату')).not.toBe('')
   page = await openToday('offline')
   await link(page, 'Следующие 7 дней').click()
-  await check(page, 'Разминка у окна').first().click()
-  await expect(check(page, 'Разминка у окна').first()).toBeChecked()
-  await send(changeOfDay('Разминка у окна', today, mark))
+  await check(page, 'Проветрить комнату').first().click()
+  await expect(check(page, 'Проветрить комнату').first()).toBeChecked()
+  await send(changeOfDay('Проветрить комнату', today, mark))
   page = await openToday('offline')
   await link(page, 'Сегодня').click()
-  await expect(check(page, 'Разминка у окна')).toBeChecked()
-  await expect(deliveryNote(page, 'Разминка у окна')).toHaveText('Ожидает отправки')
+  await expect(check(page, 'Проветрить комнату')).toBeChecked()
+  await expect(deliveryNote(page, 'Проветрить комнату')).toHaveText('Ожидает отправки')
   page = await openToday('online')
   await link(page, 'Сегодня').click()
-  await expect(deliveryNote(page, 'Разминка у окна')).toHaveCount(0, arrives)
-  await expect(check(page, 'Разминка у окна')).toBeChecked()
-  await eventually(() => daysOf('Разминка у окна')).toBe(
-    `${today} ${today} 1, ${tomorrow} ${tomorrow} 1`,
-  )
+  await expect(deliveryNote(page, 'Проветрить комнату')).toHaveCount(0, arrives)
+  await eventually(() => daysOf('Проветрить комнату')).toBe(`${today} ${today} 1`)
+  // What comes after both marks shows that nothing else of the day is on its way.
+  await send(changeOfDay('Проветрить комнату', tomorrow, mark))
+  await link(page, 'Завтра').click()
+  await expect(check(page, 'Проветрить комнату')).toBeChecked(arrives)
+  await link(page, 'Сегодня').click()
+  await expect(rows(page, 'Проветрить комнату')).toHaveCount(1)
+  await expect(check(page, 'Проветрить комнату')).toBeChecked()
 
   // A day moved here without a network and marked on another device keeps both, in its new place.
   page = await openToday('offline')

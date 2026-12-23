@@ -7,6 +7,7 @@ import {
   quickAddLabels,
   quickAddProject,
 } from '@steady/task-sync/task-list'
+import { firstSource, newRule } from '@steady/task-sync/recurrence'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
@@ -43,6 +44,13 @@ import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
+/** What the chip tells of a draft: «Раз в неделю» takes only the week of its day (Q10 (#136)). */
+function plannedFor({ day, plannedTime, repeat }: TaskDraft) {
+  if (day === null || repeat?.kind !== 'weekly') return { day }
+  const rule = newRule(day, repeat, plannedTime)
+  return { day: null, series: { ...firstSource(rule)!, rule } }
+}
+
 /** The schedule, the priority and the project of the form, first those of the list. */
 function DraftFields({
   draft,
@@ -66,7 +74,7 @@ function DraftFields({
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
         <ScheduleChip
-          label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
+          label={scheduleChipLabel(draft.plannedTime, { ...plannedFor(draft), today })}
           repeat={draft.repeat}
           disabled={disabled}
           onPress={() => {

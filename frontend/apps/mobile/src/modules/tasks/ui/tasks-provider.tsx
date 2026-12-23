@@ -15,6 +15,7 @@ import {
   listProject,
 } from '@steady/task-sync/task-list'
 import { refusalOf } from '@steady/task-sync/task-refusal'
+import { movedLabel } from '@steady/task-sync/task-schedule'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { tasksFor } from '@/modules/task-space'
@@ -66,7 +67,7 @@ export type Space = {
   clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
-  /** Tells that the user moved one day of a repeating task and offers to move it back. */
+  /** Tells that the user moved one occurrence of a repeating task and offers to move it back. */
   tellMoved: (moved: MovedOccurrence) => void
   /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
   forget: (taskId: string) => void
@@ -258,8 +259,8 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       }),
     tellMoved: (moved) =>
       notice.show({
-        label: 'Перенесено',
-        failure: 'Не удалось отменить перенос.',
+        label: movedLabel(moved),
+        failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
         refusal: refusalOf,
         undo: async () => tasksFor(owner).undoMove(moved),
       }),

@@ -27,6 +27,8 @@ const dayHeight = 36
 
 /** Seven columns have no room for the largest text. */
 const largestScale = 1.6
+/** How faint a day is that a week cannot be moved to; a tap still tells why. */
+export const outsideOpacity = 0.35
 
 /** «четверг, 24 декабря 2026 г.» */
 function spokenDay(day: string) {
@@ -48,13 +50,15 @@ function monthFrom(day: string, step: number) {
 
 /**
  * A month to choose one day from, six weeks from Monday. Today is bold and underlined and the
- * chosen day filled, so neither is told by its colour alone. A dot marks the days a repeat gives.
+ * chosen day filled, so neither is told by its colour alone. A dot marks the days a repeat gives, and
+ * the days `isWithin` a week stand out for an occurrence of it.
  */
 export function MonthGrid({
   month,
   selected,
   today,
   isGiven,
+  isWithin = null,
   onSelect,
   onMonthChange,
 }: {
@@ -64,6 +68,8 @@ export function MonthGrid({
   today: string
   /** Whether the task repeats on a day. */
   isGiven: (day: string) => boolean
+  /** Whether a day is of the week the only days to choose are of; null when every day is. */
+  isWithin?: ((day: string) => boolean) | null
   onSelect: (day: string) => void
   onMonthChange: (month: string) => void
 }) {
@@ -133,6 +139,7 @@ export function MonthGrid({
             const chosen = day === selected
             const current = day === today
             const given = isGiven(day)
+            const within = isWithin?.(day) ?? null
             return (
               <Pressable
                 key={day}
@@ -140,7 +147,8 @@ export function MonthGrid({
                 accessibilityLabel={
                   spokenDay(day) +
                   (current ? ', сегодня' : '') +
-                  (given ? ', ' + givenDayLabel : '')
+                  (given ? ', ' + givenDayLabel : '') +
+                  (within === false ? ', вне недели дела' : '')
                 }
                 accessibilityState={{ selected: chosen }}
                 testID={'day-' + day}
@@ -160,7 +168,10 @@ export function MonthGrid({
                         ? colors.primary
                         : pressed
                           ? colors.accent
-                          : 'transparent',
+                          : within
+                            ? colors.accent + 'B3'
+                            : 'transparent',
+                      opacity: within === false ? outsideOpacity : 1,
                     }}
                   >
                     <Text
