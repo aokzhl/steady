@@ -6,7 +6,6 @@ import {
   Animated,
   Easing,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, motion, spacing, touchTarget, typography, useColors } from './theme'
+import { Window } from './window'
 
 /** How high the phone mockups draw an item; the touch target reaches past it on Android. */
 const itemHeight = 44
@@ -59,7 +59,7 @@ export function Drawer({
     )
   }, [hidden])
   return (
-    <Modal
+    <Window
       visible
       transparent
       animationType="fade"
@@ -163,7 +163,7 @@ export function Drawer({
           )}
         </KeyboardAvoidingView>
       </Animated.View>
-    </Modal>
+    </Window>
   )
 }
 
