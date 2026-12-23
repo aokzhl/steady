@@ -24,6 +24,29 @@
 
 При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
+### Письма sso
+
+Регистрация и восстановление пароля отправляют код письмом. Без настроек ниже sso работает, а эти операции отвечают `503`. О неполных настройках sso пишет в журнал при запуске: `Mail is off: …`.
+
+| Переменная | Значение |
+| --- | --- |
+| `SSO_MAIL_TRANSPORT` | `resend` — HTTP API Resend, `smtp` — SMTP без входа, для Mailpit |
+| `SSO_MAIL_FROM` | Отправитель, например `Steady <no-reply@steady.example>`. Домен подтверждается в Resend |
+| `SSO_RESEND_API_KEY` | Ключ Resend с правом отправки, только для `resend` |
+| `SSO_SMTP_URL` | Адрес вида `smtp://mailpit:1025`, только для `smtp` |
+
+Compose и стенд отправляют письма в Mailpit. В Compose они видны на `http://127.0.0.1:8025`, порт меняет `STEADY_MAIL_PORT`. Команде, запущенной на стенде, адрес Mailpit передаёт `STEADY_MAIL_ORIGIN`, письма читаются через `/api/v1/search` и `/api/v1/message/<ID>`.
+
+В production почту включает #191. `.railway/railway.ts` владеет переменными сервисов, поэтому порядок такой: сначала человек задаёт `SSO_RESEND_API_KEY` и `SSO_MAIL_FROM` в панели Railway, затем PR добавляет в `env` сервиса sso три строки и включает отправку:
+
+```ts
+SSO_MAIL_TRANSPORT: "resend",
+SSO_MAIL_FROM: preserve(),
+SSO_RESEND_API_KEY: preserve(),
+```
+
+### Аккаунт без письма
+
 Подтверждённый аккаунт создаёт команда в `backend/services/sso` с настроенным `SSO_DATABASE_URL` после миграций sso. Она запросит пароль и выведет идентификатор аккаунта.
 
 ```sh
