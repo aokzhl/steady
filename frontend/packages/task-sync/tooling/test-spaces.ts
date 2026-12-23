@@ -24,6 +24,9 @@ export const accountB = '0b5e7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11'
  */
 export function testSpaces() {
   let dir: string
+  let last = 0
+  // The order of tasks, projects and labels is by the moment: a fast test makes two in one millisecond.
+  const now = () => new Date((last = Math.max(Date.now(), last + 1)))
   const opened: TaskSpace[] = []
   const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 
@@ -53,7 +56,7 @@ export function testSpaces() {
       })
       const tasks =
         owner === 'guest'
-          ? openGuestTasks({ database, newId: randomUUID, ...ports })
+          ? openGuestTasks({ database, newId: randomUUID, now, ...ports })
           : openAccountTasks({
               database,
               owner,
@@ -62,6 +65,7 @@ export function testSpaces() {
               authorized: async () => null,
               applyTaskChanges: async () => null,
               newId: randomUUID,
+              now,
               ...ports,
             })
       opened.push(tasks)
