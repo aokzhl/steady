@@ -542,6 +542,54 @@ test('a slow deletion of a subtask does not close another one opened meanwhile',
   expect(childTitle()).toHaveDisplayValue('Эскиз')
 })
 
+test('a second quick tap on «Удалить подзадачу» does not delete the task under it', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await openChild('Черновик')
+  timeIs(10_000)
+  await press('Удалить подзадачу')
+  timeIs(10_300)
+  await press('Удалить задачу')
+  expect(task('Черновик')!.deletedAt).toBeTruthy()
+  expect(task('Макет')!.deletedAt).toBeFalsy()
+  timeIs(10_600)
+  await press('Удалить задачу')
+  expect(task('Макет')!.deletedAt).toBeTruthy()
+})
+
+test('a task the filter keeps only for a subtask opens any other one of its own', async () => {
+  await openLists(
+    [
+      { title: 'Макет', scheduledOn: today() },
+      { title: 'Черновик', parentId: 'task-0', labels: [urgent] },
+      { title: 'Ревью', parentId: 'task-0' },
+    ],
+    [],
+    [urgent],
+  )
+  await showList('важное')
+  await press(/^Макет, /)
+  await openChild('Ревью')
+  expect(childTitle()).toHaveDisplayValue('Ревью')
+  await back('child-details')
+  await openChild('Черновик')
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+})
+
+test('a task that left the list with a subtask still typed opens the subtask of the tap', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await type('Отправить')
+  await otherDevice(() => {
+    task('Макет')!.scheduledOn = '2099-01-01'
+  })
+  expect(rows()).toEqual(['Банк'])
+  await openChild('Черновик')
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+  await back('child-details')
+  expect(screen.getByLabelText('Название задачи')).toHaveDisplayValue('Макет')
+})
+
 test('a failed restoration of the task is told in the details of its subtask', async () => {
   await openLists(layout())
   await press(/^Макет, /)
