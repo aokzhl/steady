@@ -12,9 +12,10 @@ import {
   openTaskSpace,
   updateRow,
   type ChangeWriter,
+  type Catalog,
   type ItemFields,
+  type ListedLabel,
   type ListedProject,
-  type Projects,
   type TaskSpace,
   type Values,
 } from './task-space.ts'
@@ -72,12 +73,13 @@ const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELEC
 /** A guest task stays on this device, and so does every field of it. */
 const local: TaskDelivery = { state: 'local' }
 
-const toItem = (row: GuestRow, projects: Projects) => ({
+const toItem = (row: GuestRow, catalog: Catalog) => ({
   id: row.id,
   taskId: row.task_id,
   title: row.title,
   priority: readPriority(row.priority),
-  project: projects.get(row.project_id ?? '')?.project ?? null,
+  project: catalog.projects.get(row.project_id ?? '')?.project ?? null,
+  labels: catalog.labelsOf(row.task_id),
   completed: row.completed === 1,
   delivery: local,
   scheduledOn: row.scheduled_on,
@@ -86,15 +88,19 @@ const toItem = (row: GuestRow, projects: Projects) => ({
   deletedAt: row.deleted_at,
 })
 
-type ProjectRow = {
+/** A project or a label. */
+type EntityRow = {
   id: string
   name: string | null
   color: string | null
-  archived: number | null
+  /** Of a project. */
+  archived?: number | null
   created_at: string | null
+  /** Of a label. */
+  deleted_at?: string | null
 }
 
-const toProject = (row: ProjectRow): ListedProject => ({
+const toProject = (row: EntityRow): ListedProject => ({
   project: {
     id: row.id,
     name: row.name ?? '',
@@ -104,6 +110,18 @@ const toProject = (row: ProjectRow): ListedProject => ({
   },
   delivery: { state: 'local' },
   // Nobody else changes the projects of the guest.
+  revisions: { name: 1 },
+})
+
+const toLabel = (row: EntityRow): ListedLabel => ({
+  label: {
+    id: row.id,
+    name: row.name ?? '',
+    color: readProjectColor(row.color),
+    createdAt: row.created_at,
+  },
+  deleted: (row.deleted_at ?? null) !== null,
+  delivery: { state: 'local' },
   revisions: { name: 1 },
 })
 
@@ -118,7 +136,7 @@ export function openGuestTasks({
   now,
   hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
-  const core = openTaskSpace<GuestRow, ProjectRow>({
+  const core = openTaskSpace<GuestRow, EntityRow>({
     database,
     owner: null,
     newId,
@@ -130,16 +148,22 @@ export function openGuestTasks({
       // The guest keeps no changes apart from its rows.
       mayDiffer: '0',
       toOccurrence: toItem,
-      projects: 'SELECT id, name, color, archived, created_at FROM projects',
+      catalog: {
+        projects: 'SELECT id, name, color, archived, created_at FROM projects',
+        labels: 'SELECT id, name, color, created_at, deleted_at FROM labels',
+        links: 'SELECT task_id, label_id FROM task_labels',
+      },
       toProject,
-      toDetails: (row, projects) => ({
-        ...toItem(row, projects),
+      toLabel,
+      toDetails: (row, catalog) => ({
+        ...toItem(row, catalog),
         note: row.note ?? null,
         deliveries: {
           title: local,
           priority: local,
           note: local,
           project: local,
+          labels: local,
           schedule: local,
           deleted: local,
           completed: local,

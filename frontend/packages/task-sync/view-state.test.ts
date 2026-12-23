@@ -20,6 +20,7 @@ const accountB = '0b5e7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11'
 const firstView: ViewState = {
   module: 'tasks',
   list: 'today',
+  filter: { period: 'all', labels: [], match: 'any' },
   occurrence: null,
   sidebarHidden: false,
 }
@@ -91,7 +92,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     await closeAll()
     const reopened = open(owner)
     expect(await reopened.readViewState()).toEqual({
-      module: 'tasks',
+      ...firstView,
       list: 'next7',
       occurrence,
       sidebarHidden: true,
@@ -102,11 +103,29 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     await reopened.saveViewState({ occurrence: null })
     await closeAll()
     expect(await open(owner).readViewState()).toEqual({
-      module: 'tasks',
+      ...firstView,
       list: 'completed',
       occurrence: null,
       sidebarHidden: true,
     })
+  })
+
+  test('keeps the list of a label and its filter, and a shared list takes the place of both', async () => {
+    const tasks = open(owner)
+    const [label, other] = [randomUUID(), randomUUID()]
+    const filter = { period: 'tomorrow', labels: [other], match: 'all' } as const
+    await tasks.saveViewState({ list: { project: randomUUID() } })
+    await tasks.saveViewState({ list: { label }, filter })
+    await closeAll()
+    const reopened = open(owner)
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: { label }, filter })
+    await reopened.saveViewState({ list: 'all' })
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'all', filter })
+    // What only a later version knows narrows nothing.
+    await databases
+      .get(reopened)!
+      .execute("UPDATE view_state SET period = 'month', filter_labels = '{', filter_match = 'none'")
+    expect((await reopened.readViewState()).filter).toEqual(firstView.filter)
   })
 
   test('refuses an unknown list and reads one of a later version as Today', async () => {

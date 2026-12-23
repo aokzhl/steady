@@ -3,12 +3,14 @@ import type {
   ListContext,
   ProjectDelivery,
   TaskDraft,
+  TaskLabel,
   TaskOccurrence,
   TaskProject,
   TaskSchedule,
   TaskSpace,
 } from '@steady/task-sync'
 import { isArchived, isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
+import { labelNamed } from '@steady/task-sync/label'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
@@ -28,6 +30,8 @@ export const device = {
   files: new Map<string, StoredTask[]>(),
   /** The projects of each file, in the order they were created. */
   projects: new Map<string, TaskProject[]>(),
+  /** The labels of each file, in the order they were created. */
+  labels: new Map<string, TaskLabel[]>(),
   /** How far the changes of projects got; null as far as the tasks of their space. */
   projectDelivery: null as ProjectDelivery | null,
   /** The names of projects written, each with the revision it was based on. */
@@ -65,6 +69,7 @@ export const device = {
   reset() {
     device.files = new Map()
     device.projects = new Map()
+    device.labels = new Map()
     device.projectDelivery = null
     device.projectRenames = []
     device.spaces = []
@@ -91,11 +96,16 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const projects = () => device.projects.get(file) ?? []
   const projectOf = (id: string | null | undefined) =>
     projects().find((project) => project.id === id) ?? null
-  /** The tasks with their projects as those are now. */
+  const deletedLabels: TaskLabel[] = []
+  const labels = () => device.labels.get(file) ?? []
+  const labelsOf = (ids: readonly string[]) => labels().filter(({ id }) => ids.includes(id))
+  /** The tasks with their projects and labels as those are now. */
   const tasks = () =>
-    (device.files.get(file) ?? []).map((task) =>
-      task.project ? { ...task, project: projectOf(task.project.id) } : task,
-    )
+    (device.files.get(file) ?? []).map((task) => ({
+      ...task,
+      ...(task.project ? { project: projectOf(task.project.id) } : {}),
+      ...(task.labels ? { labels: labelsOf(task.labels.map(({ id }) => id)) } : {}),
+    }))
   const stored = () =>
     tasks().map((task, index) => ({ ...task, createdAt: String(index).padStart(6, '0') }))
   const space = {
@@ -153,16 +163,28 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     )
     space.publish()
   }
+  async function updateLabels(changed: TaskLabel[]) {
+    await write((all) => all)
+    device.labels.set(file, changed)
+    space.publish()
+  }
   const newTask = (
     title: string,
     day: string | null,
-    { priority = null, note = null, project = null, plannedTime = null }: Partial<TaskDraft> = {},
+    {
+      priority = null,
+      note = null,
+      project = null,
+      labels = [],
+      plannedTime = null,
+    }: Partial<TaskDraft> = {},
   ): StoredTask => ({
     id: `${file}#${tasks().length + 1}`,
     taskId: `${file}#task-${tasks().length + 1}`,
     title: title.trim(),
     priority,
     project: takingTasks(project),
+    labels: labelsOf(labels),
     completed: false,
     delivery: created,
     scheduledOn: day,
@@ -173,8 +195,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   return {
-    async createTask({ title, day, project = null }) {
-      const task = newTask(title, day, { project })
+    async createTask({ title, day, project = null, labels = [] }) {
+      const task = newTask(title, day, { project, labels })
       await write((all) => [...all, task])
       return task
     },
@@ -199,6 +221,50 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
     setTaskProject: async (taskId, project) =>
       updateTask(taskId, { project: takingTasks(project) }),
+    setTaskLabels: async (taskId, ids) => updateTask(taskId, { labels: labelsOf(ids) }),
+    async createLabel({ name, color = null }) {
+      const known = labelNamed(labels(), name)
+      if (known) return known
+      const label = {
+        id: `${file}#label-${labels().length + 1}`,
+        name: name.trim(),
+        color,
+        createdAt: String(labels().length).padStart(6, '0'),
+      }
+      await updateLabels([...labels(), label])
+      return label
+    },
+    renameLabel: (id, name) =>
+      updateLabels(labels().map((label) => (label.id === id ? { ...label, name } : label))),
+    async deleteLabel(id) {
+      const labelled = tasks().filter((task) => task.labels?.some((label) => label.id === id))
+      deletedLabels.push(...labelsOf([id]))
+      await updateLabels(labels().filter((label) => label.id !== id))
+      return { label: id, tasks: labelled.map(({ taskId }) => taskId) }
+    },
+    async undoDeleteLabel({ label: id, tasks: labelled }) {
+      const restored = deletedLabels.filter((label) => label.id === id)
+      await updateLabels([...labels(), ...restored])
+      await write((all) =>
+        all.map((task) =>
+          labelled.includes(task.taskId)
+            ? { ...task, labels: [...(task.labels ?? []), ...restored] }
+            : task,
+        ),
+      )
+    },
+    watchLabels: (listener, onError) =>
+      watch(
+        () =>
+          listener(
+            labels().map((label) => ({
+              ...label,
+              delivery: created as ProjectDelivery & { state: 'local' },
+              revisions: { name: 1 },
+            })),
+          ),
+        onError,
+      ),
     async createProject({ name, color = null }) {
       await write((all) => all)
       const project = {
@@ -246,6 +312,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             ? {
                 priority: null,
                 project: null,
+                labels: [],
                 scheduledOn: null,
                 plannedTime: null,
                 completedAt: null,
@@ -257,6 +324,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   priority: delivery,
                   note: delivery,
                   project: delivery,
+                  labels: delivery,
                   schedule: delivery,
                   deleted: delivery,
                   completed: delivery,
@@ -280,8 +348,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         onError,
       ),
-    watchList: (list, today, listener, onError) =>
-      watch(() => listener(listItems(list, today, stored())), onError),
+    watchList: (list, today, listener, onError, filter) =>
+      watch(() => listener(listItems(list, today, stored(), filter)), onError),
     watchCounts: (today, listener, onError) =>
       watch(() => listener(listCounts(today, stored())), onError),
     watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),

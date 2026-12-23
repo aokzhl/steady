@@ -1,11 +1,12 @@
-import { quickAddDay, quickAddProject, type ListContext } from './task-lists.ts'
+import { readIds } from './stored-ids.ts'
+import { quickAddDay, quickAddLabels, quickAddProject, type ListContext } from './task-lists.ts'
 import { readPriority, type TaskPriority } from './task-priority.ts'
 import type { StoredValue } from './task-tables.ts'
 
 /**
  * The unfinished «Новая задача» of a space: one draft, on this device only (spec #3, decision 1).
- * It holds what the user entered as entered, so it may have no valid title yet. The labels,
- * the repeat and the pomodoro settings of later slices are new columns of `task_draft`,
+ * It holds what the user entered as entered, so it may have no valid title yet. The
+ * repeat and the pomodoro settings of later slices are new columns of `task_draft`,
  * which read as null in earlier files. Pure: no database, no platform.
  * `@steady/task-sync/task-draft` exports it for every client.
  */
@@ -16,6 +17,8 @@ export type TaskDraft = {
   note: string | null
   /** The id of the project; null is «Без проекта». See `chosenProjectProblem` for an archived one. */
   project: string | null
+  /** The ids of the labels; the task gets the ones that are still there. */
+  labels: readonly string[]
   /** The planned day, `YYYY-MM-DD`; null is «Без даты». */
   day: string | null
   /** Minutes since midnight; null is no time, the only value without a day. */
@@ -23,8 +26,8 @@ export type TaskDraft = {
 }
 
 /**
- * The untouched form opened in `list`: Today and Tomorrow give their day, a project itself, the
- * others neither (#7).
+ * The untouched form opened in `list`: Today and Tomorrow give their day, a project and a label
+ * themselves, the others nothing (#7).
  */
 export function newDraft(list: ListContext, today: string): TaskDraft {
   return {
@@ -32,13 +35,14 @@ export function newDraft(list: ListContext, today: string): TaskDraft {
     priority: null,
     note: null,
     project: quickAddProject(list),
+    labels: quickAddLabels(list),
     day: quickAddDay(list, today),
     plannedTime: null,
   }
 }
 
 /**
- * Whether the form holds nothing worth keeping. Its day and project come from the list by
+ * Whether the form holds nothing worth keeping. Its day, project and label come from the list by
  * themselves, so they alone are not input: such a form keeps no draft, and a draft that became empty is deleted.
  */
 export function isEmptyDraft(draft: TaskDraft): boolean {
@@ -57,6 +61,7 @@ export function sameDraft(a: TaskDraft, b: TaskDraft): boolean {
     a.priority === b.priority &&
     a.note === b.note &&
     a.project === b.project &&
+    a.labels.join() === b.labels.join() &&
     a.day === b.day &&
     a.plannedTime === b.plannedTime
   )
@@ -68,6 +73,7 @@ export type StoredDraft = {
   priority: string | null
   note: string | null
   project_id: string | null
+  labels: string | null
   scheduled_on: string | null
   planned_time: number | null
 }
@@ -78,6 +84,7 @@ export function readDraft(row: StoredDraft): TaskDraft {
     priority: readPriority(row.priority),
     note: row.note,
     project: row.project_id,
+    labels: readIds(row.labels),
     day: row.scheduled_on,
     plannedTime: row.planned_time,
   }
@@ -89,6 +96,7 @@ export function storedDraft(draft: TaskDraft): Record<keyof StoredDraft, StoredV
     priority: draft.priority,
     note: draft.note,
     project_id: draft.project,
+    labels: JSON.stringify(draft.labels),
     scheduled_on: draft.day,
     planned_time: draft.plannedTime,
   }

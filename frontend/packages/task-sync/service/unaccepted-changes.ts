@@ -114,6 +114,10 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
   const local = { ...storedValues(spec, row), ...sent }
   if (entry.op === UpdateType.PUT) {
     if (answer.status !== 'rejected') return
+    // A link has nothing the user typed: refused, as with a label deleted on another device, it
+    // goes away. Only a task that stays on this device keeps its labels.
+    const task = String(local.task_id)
+    if (entry.table === 'task_labels' && !(await find(tx, recordId('tasks', task, null)))) return
     await tx.execute(
       `INSERT INTO unaccepted_changes (id, row_table, row_id, reason, local_values)
        VALUES (?, ?, ?, ?, ?)`,
@@ -128,6 +132,7 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
     return
   }
   for (const group of groupsOf(spec, Object.keys(sent))) {
+    if (spec.groups[group]!.yields) continue
     const id = recordId(entry.table, entry.id, group)
     const columns = spec.groups[group]!.columns
     const kept = await find(tx, id)

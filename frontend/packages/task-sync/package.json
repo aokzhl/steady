@@ -6,6 +6,8 @@
     ".": "./index.ts",
     "./delivery-note": "./model/delivery-note.ts",
     "./draft-keeper": "./model/draft-keeper.ts",
+    "./label": "./model/label.ts",
+    "./list-filter": "./model/list-filter.ts",
     "./name-keeper": "./model/name-keeper.ts",
     "./note-keeper": "./model/note-keeper.ts",
     "./project": "./model/project.ts",

@@ -1,5 +1,6 @@
 import { column, Schema, Table } from '@powersync/common'
 
+import type { TaskLabel } from './label.ts'
 import type { TaskProject } from './project.ts'
 import type { TaskPriority } from './task-priority.ts'
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
@@ -38,6 +39,12 @@ const viewStateTable = new Table(
     list: column.text,
     // The project whose list is open instead of `list`.
     project: column.text,
+    // The label whose list is open instead of `list`.
+    label: column.text,
+    // The filter: its period, the ids of its labels as a JSON array and their condition.
+    period: column.text,
+    filter_labels: column.text,
+    filter_match: column.text,
     occurrence: column.text,
     sidebar_hidden: column.integer,
   },
@@ -51,6 +58,8 @@ const taskDraftTable = new Table(
     priority: column.text,
     note: column.text,
     project_id: column.text,
+    // The ids of the labels as a JSON array.
+    labels: column.text,
     scheduled_on: column.text,
     planned_time: column.integer,
   },
@@ -153,6 +162,8 @@ export type TaskOccurrence = {
   priority?: TaskPriority | null
   /** The project of the task; null is «Без проекта». */
   project?: TaskProject | null
+  /** The labels of the task in the order of the sidebar. */
+  labels?: readonly TaskLabel[]
   /** The completion this device shows: its own change while Focus has not accepted it. */
   completed: boolean
   delivery: TaskDelivery
@@ -173,7 +184,7 @@ export type TaskOccurrence = {
 export type TaskDetails = Required<TaskOccurrence> & {
   /** The note of the task, one for all its occurrences, see `task-note.ts`; null without one. */
   note: string | null
-  deliveries: Record<EditedField | 'completed', TaskDelivery>
+  deliveries: Record<EditedField | 'completed' | 'labels', TaskDelivery>
   /**
    * The revisions of the fields the user changes for a while. The client keeps the one from when
    * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.

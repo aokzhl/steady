@@ -10,6 +10,7 @@ import {
   listCounts,
   listDays,
   listItems,
+  listProject,
   openDays,
   type ListContext,
   type ListDays,
@@ -24,7 +25,21 @@ import {
   type ProjectListItem,
   type TaskProject,
 } from '../model/project.ts'
-import { assertProjectColor, compareProjects, validProjectName } from '../model/project-values.ts'
+import { assertProjectColor, compareCreated, validProjectName } from '../model/project-values.ts'
+import { awaitsChoice } from '../model/delivery-note.ts'
+import { labelLinkId } from '../model/label-link.ts'
+import {
+  hasLabel,
+  labelGone,
+  labelNamed,
+  labelNameProblem,
+  takesLinks,
+  type DeletedLabel,
+  type LabelListItem,
+  type TaskLabel,
+} from '../model/label.ts'
+import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
+import { validLine } from '../model/text-line.ts'
 import { readDraft, storedDraft, type StoredDraft, type TaskDraft } from '../model/task-draft.ts'
 import { validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
@@ -105,25 +120,49 @@ export type ItemFields = { note: boolean }
 export type ListedProject = Pick<ProjectListItem, 'delivery' | 'revisions'> & {
   project: TaskProject
 }
-/** Every project of the space by its id. */
-export type Projects = ReadonlyMap<string, ListedProject>
+/** A label as this device shows it, also a deleted one, which no task and no client shows. */
+export type ListedLabel = Pick<LabelListItem, 'delivery' | 'revisions'> & {
+  label: TaskLabel
+  deleted: boolean
+}
+
+/** The projects and the labels of the space, with the tasks that have the labels. */
+export type Catalog = {
+  /** Every project by its id. */
+  projects: ReadonlyMap<string, ListedProject>
+  /** The labels that are not deleted, in order. */
+  labels: readonly ListedLabel[]
+  /** The labels of a task by its id, in the same order. */
+  labelsOf: (task: string) => readonly TaskLabel[]
+}
+
+/** The rows a `Catalog` is made of. */
+type CatalogRows<EntityRow> = {
+  projects: EntityRow[]
+  labels: EntityRow[]
+  links: { task_id: string; label_id: string }[]
+}
 
 /**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
  * `id`, `task_id`, `scheduled_on`, `completed` and `deleted_at` for `where` and `order`.
  */
-export type Listing<Row extends ListedRow, ProjectRow> = {
+export type Listing<Row extends ListedRow, EntityRow> = {
   query: (where: string, order: string, fields?: ItemFields) => string
   /**
    * A condition on an item whose shown values may differ from its stored ones, so a list keeps
    * it whatever its stored day, completion or deletion; false for the guest.
    */
   mayDiffer: string
-  toOccurrence: (row: Row, projects: Projects) => TaskOccurrence
-  toDetails: (row: Row, projects: Projects) => TaskDetails
-  /** Selects every project of the space. */
-  projects: string
-  toProject: (row: ProjectRow) => ListedProject
+  toOccurrence: (row: Row, catalog: Catalog) => TaskOccurrence
+  toDetails: (row: Row, catalog: Catalog) => TaskDetails
+  /**
+   * Select every project and label of the space, and which task has which label: `task_id` with
+   * `label_id`.
+   */
+  catalog: Record<keyof CatalogRows<EntityRow>, string>
+  toProject: (row: EntityRow) => ListedProject
+  toLabel: (row: EntityRow) => ListedLabel
   /** Selects `present`: 1 if the space has any task that is not deleted, else 0. */
   anyTask: string
   /** The delivery of a task just created. */
@@ -134,12 +173,13 @@ export type TaskSpace = {
   /**
    * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
    * null, in one local transaction. `project` is the id of its project, none by default; an archived
-   * one takes no tasks.
+   * one takes no tasks. `labels` are the ids of its labels, see `setTaskLabels`.
    */
   createTask(input: {
     title: string
     day: string | null
     project?: string | null
+    labels?: readonly string[]
   }): Promise<TaskOccurrence>
   /**
    * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
@@ -213,6 +253,37 @@ export type TaskSpace = {
    * schedule and completion stay. An archived project takes no tasks.
    */
   setTaskProject(task: string, project: string | null): Promise<void>
+  /**
+   * Gives a task (`taskId`) exactly the labels `labels` by their ids: the others it had are taken
+   * away. A label that is not there any more is left out: it was deleted meanwhile. An account sends
+   * each link that changes apart, so labels given on two devices are all kept.
+   */
+  setTaskLabels(task: string, labels: readonly string[]): Promise<void>
+  /**
+   * Creates a label with a valid name, see `labelNameProblem`, or gives the one that has this name
+   * already, whatever its case.
+   */
+  createLabel(input: { name: string; color?: ProjectColor | null }): Promise<TaskLabel>
+  /**
+   * Changes the name of a label by its id, as `renameProject` the one of a project; the name of
+   * another label is refused whatever its case.
+   */
+  renameLabel(label: string, name: string, basedOn?: number): Promise<void>
+  /**
+   * Deletes a label by its id and takes it away from every task, in one transaction; the tasks stay
+   * with their completions and notes. Returns what `undoDeleteLabel` takes.
+   */
+  deleteLabel(label: string): Promise<DeletedLabel>
+  /**
+   * Brings a deleted label back to the same tasks, also to the ones changed or moved to «Удалённые»
+   * since; one that is gone for good stays without it.
+   */
+  undoDeleteLabel(deleted: DeletedLabel): Promise<void>
+  /** Calls `listener` with the labels in the order they were created, live. */
+  watchLabels(
+    listener: (labels: LabelListItem[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
   /** Creates a project with a valid name, see `projectNameProblem`. Names may repeat. */
   createProject(input: { name: string; color?: ProjectColor | null }): Promise<TaskProject>
   /**
@@ -260,15 +331,17 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with the items of `list`, a shared one or the one of a project, for the local
-   * day `today` (`YYYY-MM-DD`), grouped and in order, now and after every local or synced change. A
-   * new day takes a new watch.
+   * Calls `listener` with the items of `list`, a shared one or the one of a project or a label, for
+   * the local day `today` (`YYYY-MM-DD`), grouped and in order, now and after every local or synced
+   * change. `filter` narrows it as far as it works there, see `workingFilter`. A new day or filter
+   * takes a new watch.
    */
   watchList(
     list: ListContext,
     today: string,
     listener: (items: TaskListItem[]) => void,
     onError?: (error: Error) => void,
+    filter?: ListFilter,
   ): () => void
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
   watchCounts(
@@ -346,8 +419,14 @@ function assertPlannedTime(minutes: number | null) {
     throw new Error('Время задачи должно быть от 00:00 до 23:59.')
 }
 
-export const notFound = (table: SyncedTableName) =>
-  table === 'projects' ? 'Проект не найден.' : 'Задача не найдена.'
+export function notFound(table: SyncedTableName) {
+  if (table === 'projects') return 'Проект не найден.'
+  return table === 'labels' ? 'Метка не найдена.' : 'Задача не найдена.'
+}
+export function notAccepted(table: SyncedTableName) {
+  const changed = { projects: 'этого проекта', labels: 'этой метки' }
+  return `Сервер не принял изменение ${table in changed ? changed[table as 'labels'] : 'этой задачи'}.`
+}
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
 
 /** A time of day means nothing without a day. */
@@ -366,7 +445,7 @@ const timeWithoutDay = 'Время можно задать только зада
  * The difference between them is in `writer` and `listing`. Commands wait for `ready`, such as
  * an upgrade of the file, before they touch it.
  */
-export function openTaskSpace<Row extends ListedRow, ProjectRow>({
+export function openTaskSpace<Row extends ListedRow, EntityRow>({
   database,
   owner,
   newId,
@@ -382,7 +461,7 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   newId: () => string
   now: () => Date
   writer: ChangeWriter
-  listing: Listing<Row, ProjectRow>
+  listing: Listing<Row, EntityRow>
   hasActiveSession?: HasActiveSession | undefined
   ready?: Promise<unknown>
 }) {
@@ -398,13 +477,21 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   }
 
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
-    async createTask({ title, day, project = null }) {
+    async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
       const name = validTitle(title)
       if (day !== null) assertDay(day)
       await opening
       return database.writeTransaction((tx) =>
-        addTask(tx, { title: name, day, project, priority: null, note: null, plannedTime: null }),
+        addTask(tx, {
+          title: name,
+          day,
+          project,
+          labels,
+          priority: null,
+          note: null,
+          plannedTime: null,
+        }),
       )
     },
     async undoCreation(task) {
@@ -416,6 +503,8 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
           `SELECT id FROM (${listing.query('i.task_id = ?', byDay)})`,
           [task],
         )
+        const links = await linksOf(tx, 'task_id', task)
+        for (const { id } of links) await writer.remove(tx, 'task_labels', id)
         for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
         await writer.remove(tx, 'tasks', task)
       })
@@ -500,8 +589,99 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
     },
     async setTaskProject(task, project) {
       assertOpen()
-      await changeTask(task, 'project', { project_id: project }, undefined, (tx) =>
-        assertTakesTasks(tx, project),
+      await changeTask(task, 'project', { project_id: project }, undefined, async (tx) =>
+        assertTakesTasks(await readCatalog(tx), project),
+      )
+    },
+    async setTaskLabels(task, labels) {
+      assertOpen()
+      await opening
+      await database.writeTransaction(async (tx) => {
+        const catalog = await readCatalog(tx)
+        const [row] = await tx.getAll<Row>(listing.query('i.task_id = ?', byDay), [task])
+        if (!row) throw new Error(notFound('tasks'))
+        const shown = listing.toDetails(row, catalog)
+        assertTakesChanges(shown)
+        if (awaitsChoice(shown.deliveries.labels)) throw new Error(notAccepted('tasks'))
+        for (const { id } of shown.labels)
+          if (!labels.includes(id)) await writer.remove(tx, 'task_labels', labelLinkId(task, id))
+        for (const { id } of assignable(catalog, labels))
+          if (!hasLabel(shown.labels, id)) await addLink(tx, task, id)
+      })
+    },
+    async createLabel({ name, color = null }) {
+      assertOpen()
+      const valid = validLine(name, labelNameProblem(name, []))
+      assertProjectColor(color)
+      await opening
+      return database.writeTransaction(async (tx) => {
+        const known = labelNamed(assignable(await readCatalog(tx)), valid)
+        if (known) return known
+        const label = { id: newId(), name: valid, color, createdAt: now().toISOString() }
+        await writer.insert(tx, 'labels', {
+          id: label.id,
+          owner_id: owner,
+          name: valid,
+          ...(color !== null ? { color } : {}),
+          created_at: label.createdAt,
+        })
+        return label
+      })
+    },
+    async renameLabel(label, name, basedOn) {
+      assertOpen()
+      await opening
+      await database.writeTransaction(async (tx) => {
+        const { labels } = await readCatalog(tx)
+        // One that Focus refused to create takes no tasks, so its name is free.
+        const named = labels.filter((each) => each.label.id === label || takesLinks(each))
+        const problem = labelNameProblem(
+          name,
+          named.map((each) => each.label),
+          label,
+        )
+        await writer.change(tx, {
+          table: 'labels',
+          rowId: label,
+          group: 'name',
+          values: { name: validLine(name, problem) },
+          joinUnaccepted: true,
+          basedOn,
+        })
+      })
+    },
+    async deleteLabel(label) {
+      assertOpen()
+      await opening
+      return database.writeTransaction(async (tx) => {
+        const { labels } = await readCatalog(tx)
+        if (!labels.some((known) => known.label.id === label)) throw new Error(labelGone)
+        await changeDeletion(tx, label, now().toISOString())
+        const links = await linksOf(tx, 'label_id', label)
+        for (const { id } of links) await writer.remove(tx, 'task_labels', id)
+        return { label, tasks: links.map((link) => link.task_id) }
+      })
+    },
+    async undoDeleteLabel({ label, tasks }) {
+      assertOpen()
+      await opening
+      await database.writeTransaction(async (tx) => {
+        await changeDeletion(tx, label, null)
+        const kept = new Set((await linksOf(tx, 'label_id', label)).map((link) => link.task_id))
+        for (const task of tasks) {
+          const there = await tx.getOptional('SELECT id FROM tasks WHERE id = ?', [task])
+          if (there && !kept.has(task)) await addLink(tx, task, label)
+        }
+      })
+    },
+    watchLabels(listener, onError) {
+      return watchRows(
+        null,
+        [],
+        (_rows, { labels }) =>
+          labels.map(({ label, delivery, revisions }) => ({ ...label, delivery, revisions })),
+        listener,
+        onError,
       )
     },
     async createProject({ name, color = null }) {
@@ -551,11 +731,11 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
         listParams(openDays),
-        (rows, projects) => {
-          const tasks = listed(rows, projects)
-          return [...projects.values()]
+        (rows, catalog) => {
+          const tasks = listed(rows, catalog)
+          return [...catalog.projects.values()]
             .filter(({ project }) => archived === undefined || project.archived === archived)
-            .sort((a, b) => compareProjects(a.project, b.project))
+            .sort((a, b) => compareCreated(a.project, b.project))
             .map(({ project, ...sent }) => ({
               ...project,
               ...sent,
@@ -570,7 +750,7 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       return watchRows(
         listing.query('i.id = ?', byDay, { note: true }),
         [occurrence],
-        ([row], projects) => (row ? listing.toDetails(row, projects) : null),
+        ([row], catalog) => (row ? listing.toDetails(row, catalog) : null),
         listener,
         onError,
       )
@@ -579,21 +759,26 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       return watchRows(
         listing.query('i.scheduled_on = ?', 'i.title, i.id'),
         [day],
-        (rows, projects) =>
+        (rows, catalog) =>
           rows
-            .map((row) => listing.toOccurrence(row, projects))
+            .map((row) => listing.toOccurrence(row, catalog))
             .filter((shown) => !isDeleted(shown) && !isArchived(shown)),
         listener,
         onError,
       )
     },
-    watchList(list, today, listener, onError) {
+    watchList(list, today, listener, onError, filter = noFilter) {
       if (!isListContext(list)) throw new Error('Неизвестный список задач.')
       assertDay(today)
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
-        listParams(listDays(list, today)),
-        (rows, projects) => listItems(list, today, listed(rows, projects)),
+        listParams(listDays(list, today, filter)),
+        (rows, catalog) => {
+          const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
+          const labels = catalog.labels.map(({ label }) => label)
+          const working = workingFilter(filter, list, labels, project)
+          return listItems(list, today, listed(rows, catalog), working)
+        },
         listener,
         onError,
       )
@@ -603,7 +788,7 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       return watchRows(
         listing.query(listCondition(listing.mayDiffer), byDay),
         listParams(countedDays(today)),
-        (rows, projects) => listCounts(today, listed(rows, projects)),
+        (rows, catalog) => listCounts(today, listed(rows, catalog)),
         listener,
         onError,
       )
@@ -709,9 +894,11 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   /** Writes a new task with its occurrence in the transaction of a command. */
   async function addTask(
     tx: Transaction,
-    { title, day, project, priority, note, plannedTime }: TaskDraft,
+    { title, day, project, labels, priority, note, plannedTime }: TaskDraft,
   ): Promise<TaskOccurrence> {
-    const shownProject = await assertTakesTasks(tx, project)
+    const catalog = await readCatalog(tx)
+    const shownProject = assertTakesTasks(catalog, project)
+    const given = assignable(catalog, labels)
     const task = { id: newId(), taskId: newId(), title }
     await writer.insert(tx, 'tasks', {
       id: task.taskId,
@@ -730,12 +917,14 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       ...(plannedTime !== null ? { planned_time: plannedTime } : {}),
       completed: 0,
     })
+    for (const { id } of given) await addLink(tx, task.taskId, id)
     return {
       ...task,
       completed: false,
       delivery: listing.created,
       priority,
       project: shownProject,
+      labels: given,
       scheduledOn: day,
       plannedTime,
       completedAt: null,
@@ -753,15 +942,70 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
     else await insertRow(tx, table, { id, ...values })
   }
 
-  async function readProjects(tx: Pick<Transaction, 'getAll'>): Promise<Projects> {
-    const rows = await tx.getAll<ProjectRow>(listing.projects)
-    return new Map(rows.map(listing.toProject).map((listed) => [listed.project.id, listed]))
+  /** Writes the link that gives the task `task` the label `label`, which it does not have. */
+  const addLink = (tx: Transaction, task: string, label: string) =>
+    writer.insert(tx, 'task_labels', {
+      id: labelLinkId(task, label),
+      owner_id: owner,
+      task_id: task,
+      label_id: label,
+    })
+
+  /** The stored links of a task or of a label. */
+  const linksOf = (tx: Transaction, side: 'task_id' | 'label_id', id: string) =>
+    tx.getAll<{ id: string; task_id: string }>(
+      `SELECT id, task_id FROM task_labels WHERE ${side} = ? ORDER BY id`,
+      [id],
+    )
+
+  /** Deletes a label at the moment `at`, or brings it back with null. */
+  const changeDeletion = (tx: Transaction, label: string, at: string | null) =>
+    writer.change(tx, {
+      table: 'labels',
+      rowId: label,
+      group: 'deleted',
+      values: { deleted_at: at },
+      joinUnaccepted: true,
+    })
+
+  async function readCatalogRows(tx: Pick<Transaction, 'getAll'>): Promise<CatalogRows<EntityRow>> {
+    return {
+      projects: await tx.getAll(listing.catalog.projects),
+      labels: await tx.getAll(listing.catalog.labels),
+      links: await tx.getAll(listing.catalog.links),
+    }
   }
+  function toCatalog(rows: CatalogRows<EntityRow>): Catalog {
+    const projects = rows.projects.map(listing.toProject)
+    const labels = rows.labels
+      .map(listing.toLabel)
+      .filter(({ deleted }) => !deleted)
+      .sort((a, b) => compareCreated(a.label, b.label))
+    const labelled = new Map<string, Set<string>>()
+    for (const { task_id: task, label_id: label } of rows.links)
+      labelled.set(task, (labelled.get(task) ?? new Set()).add(label))
+    return {
+      projects: new Map(projects.map((listed) => [listed.project.id, listed])),
+      labels,
+      labelsOf(task) {
+        const ids = labelled.get(task)
+        return ids ? labels.map(({ label }) => label).filter(({ id }) => ids.has(id)) : []
+      },
+    }
+  }
+  const readCatalog = async (tx: Transaction) => toCatalog(await readCatalogRows(tx))
+
+  /** The labels tasks can get, see `takesLinks`; with `ids` only these. */
+  const assignable = ({ labels }: Catalog, ids?: readonly string[]) =>
+    labels
+      .filter(takesLinks)
+      .map(({ label }) => label)
+      .filter(({ id }) => ids === undefined || ids.includes(id))
 
   /** The project a task goes to, refused if it takes none; null is «Без проекта». */
-  async function assertTakesTasks(tx: Transaction, project: string | null) {
+  function assertTakesTasks({ projects }: Catalog, project: string | null) {
     if (project === null) return null
-    const known = (await readProjects(tx)).get(project)
+    const known = projects.get(project)
     const problem = chosenProjectProblem(
       project,
       known ? [{ ...known.project, delivery: known.delivery }] : [],
@@ -776,8 +1020,9 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
    */
   async function assertEditable(tx: Transaction, where: string, id: string, group?: string) {
     const [row] = await tx.getAll<Row>(listing.query(where, byDay), [id])
-    if (!row) return
-    const shown = listing.toOccurrence(row, await readProjects(tx))
+    if (row) assertTakesChanges(listing.toOccurrence(row, await readCatalog(tx)), group)
+  }
+  function assertTakesChanges(shown: TaskOccurrence, group?: string) {
     if (isDeleted(shown) && group !== 'deleted') throw new Error(changeOfDeleted)
     if (isArchived(shown)) throw new Error(changeOfArchived)
   }
@@ -824,33 +1069,32 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
   }
 
   /** The occurrences of rows with the moments their tasks were created, for the order. */
-  function listed(rows: Row[], projects: Projects) {
+  function listed(rows: Row[], catalog: Catalog) {
     return rows.map((row) => ({
-      ...listing.toOccurrence(row, projects),
+      ...listing.toOccurrence(row, catalog),
       createdAt: row.created_at,
     }))
   }
 
   /**
-   * Watches the rows of `query` with the projects of the space and calls `listener` with what
-   * `present` makes of them, now, after every change of the tables and when `relist` asks. Both are
-   * read in one transaction: a task and its project never come from different moments.
+   * Watches the rows of `query`, none with null, and the projects and labels of the space, and calls
+   * `listener` with what `present` makes of them, now, after every change of the tables and when
+   * `relist` asks. All are read in one transaction: a task never comes from another moment than its
+   * project and its labels.
    */
   function watchRows<T, R = Row>(
-    query: string,
+    query: string | null,
     params: unknown[],
-    present: (rows: R[], projects: Projects) => T,
+    present: (rows: R[], catalog: Catalog) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let read: { rows: R[]; projects: ProjectRow[] } | null = null
+    let read: { rows: R[]; catalog: CatalogRows<EntityRow> } | null = null
     const list = () => {
-      if (!read || watch.signal.aborted) return
-      const projects = read.projects.map(listing.toProject)
-      listener(present(read.rows, new Map(projects.map((listed) => [listed.project.id, listed]))))
+      if (read && !watch.signal.aborted) listener(present(read.rows, toCatalog(read.catalog)))
     }
     listings.add(list)
     watch.signal.addEventListener('abort', () => listings.delete(list))
@@ -861,8 +1105,8 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       if (watch.signal.aborted) return
       try {
         read = await database.readTransaction(async (tx) => ({
-          rows: await tx.getAll<R>(query, params),
-          projects: await tx.getAll<ProjectRow>(listing.projects),
+          rows: query === null ? [] : await tx.getAll<R>(query, params),
+          catalog: await readCatalogRows(tx),
         }))
       } catch (error) {
         return failed(error)
@@ -873,8 +1117,8 @@ export function openTaskSpace<Row extends ListedRow, ProjectRow>({
       .then(async () => {
         if (watch.signal.aborted) return
         const tables = await Promise.all([
-          database.resolveTables(query, params),
-          database.resolveTables(listing.projects),
+          query === null ? [] : database.resolveTables(query, params),
+          ...Object.values(listing.catalog).map((each) => database.resolveTables(each)),
         ])
         database.onChange(
           { onChange },

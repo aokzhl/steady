@@ -1,6 +1,18 @@
 import { addDays } from './calendar-day.ts'
 import { takesTasks, type ProjectListItem, type TaskProject } from './project.ts'
-import { compareProjects } from './project-values.ts'
+import { compareCreated } from './project-values.ts'
+import { labelTag, type TaskLabel } from './label.ts'
+import {
+  chosenLabels,
+  listLabel,
+  listProject,
+  matchesLabels,
+  noFilter,
+  openedFilter,
+  periodLabel,
+  periodList,
+  type ListFilter,
+} from './list-filter.ts'
 import type { TaskPriority } from './task-priority.ts'
 import type { TaskOccurrence } from './task-schema.ts'
 import { dayLabel, isOverdue } from './task-row.ts'
@@ -12,6 +24,7 @@ import { dayLabel, isOverdue } from './task-row.ts'
 export { addDays, localDay } from './calendar-day.ts'
 export { firstLoadTitle } from './first-load.ts'
 export { followToday } from './today.ts'
+export { listLabel, listProject } from './list-filter.ts'
 
 /**
  * A list of tasks: «Все задачи» with every open task, the lists by days, «Входящие» with the
@@ -36,17 +49,22 @@ export function isTaskList(value: unknown): value is TaskList {
   return taskLists.includes(value as TaskList)
 }
 
-/** An open list: a shared one, or the list of a project by its id. */
-export type ListContext = TaskList | { project: string }
+/**
+ * An open list: a shared one, or the list of a project or of a label by its id. What narrows it is
+ * apart, in a `ListFilter`.
+ */
+export type ListContext = TaskList | { project: string } | { label: string }
 
 export function isListContext(value: unknown): value is ListContext {
   if (typeof value !== 'object' || value === null) return isTaskList(value)
-  return typeof (value as { project?: unknown }).project === 'string'
+  const { project, label } = value as { project?: unknown; label?: unknown }
+  return typeof (project ?? label) === 'string'
 }
 
 /** A stable key of an open list: two contexts of one list are different objects. */
 export function listKey(list: ListContext): string {
-  return typeof list === 'string' ? list : 'project:' + list.project
+  if (typeof list === 'string') return list
+  return 'project' in list ? 'project:' + list.project : 'label:' + list.label
 }
 
 /**
@@ -59,11 +77,17 @@ export type TaskGroup = { kind: 'overdue' } | { kind: 'project'; project: string
 export type TaskListItem = TaskOccurrence & {
   priority: TaskPriority | null
   project: TaskProject | null
+  labels: readonly TaskLabel[]
   scheduledOn: string | null
   plannedTime: number | null
   completedAt: string | null
   deletedAt: string | null
   group: TaskGroup
+  /**
+   * The filter keeps not this task but a subtask of it: it only tells where that one belongs, and
+   * is no result, see `foundCount`. Subtasks come with #161.
+   */
+  contextOnly: boolean
 }
 
 /**
@@ -97,7 +121,14 @@ export type ListDays = {
   deleted: boolean
 }
 
-export function listDays(list: ListContext, today: string): ListDays {
+export function listDays(
+  list: ListContext,
+  today: string,
+  { period }: Pick<ListFilter, 'period'> = noFilter,
+): ListDays {
+  // A project and a label store what their period does, and their open tasks: an archived project
+  // shows these whatever the period.
+  if (typeof list !== 'string') return { ...listDays(periodList(period), today), open: true }
   const day = {
     from: today,
     to: today,
@@ -130,15 +161,40 @@ export function countedDays(today: string): ListDays {
 }
 
 /**
- * Whether `list` of `today` shows `occurrence`, by what this device shows of it. The open tasks of
- * an archived project show in its own list alone (Q6 (#136)).
+ * Whether `list` of `today` shows `occurrence` under `filter`, by what this device shows of it. The
+ * open tasks of an archived project show in its own list alone (Q6 (#136)).
  */
-export function inList(list: ListContext, today: string, occurrence: TaskOccurrence) {
+export function inList(
+  list: ListContext,
+  today: string,
+  occurrence: TaskOccurrence,
+  filter: ListFilter = noFilter,
+) {
+  return (
+    inPlace(list, today, occurrence, filter) &&
+    matchesLabels(occurrence.labels ?? [], chosenLabels(list, filter), filter.match)
+  )
+}
+
+/** `inList` without the labels: the ones chosen, and the one whose list it is. */
+function inPlace(
+  list: ListContext,
+  today: string,
+  occurrence: TaskOccurrence,
+  { period }: Pick<ListFilter, 'period'>,
+): boolean {
   if (isDeleted(occurrence)) return list === 'deleted'
+  const project = occurrence.project ?? null
+  if (typeof list !== 'string') {
+    const own = listProject(list)
+    if (own !== null && project?.id !== own) return false
+    // An archived project shows its open tasks, which no shared list does.
+    if (period === 'all' && own !== null) return !occurrence.completed
+    if (period === 'undated' && (occurrence.scheduledOn ?? null) !== null) return false
+    return inPlace(periodList(period), today, occurrence, noFilter)
+  }
   if (list === 'deleted') return false
   if (list === 'completed') return occurrence.completed
-  const project = occurrence.project ?? null
-  if (typeof list !== 'string') return !occurrence.completed && project?.id === list.project
   if (project?.archived) return false
   if (list === 'all') return !occurrence.completed
   if (list === 'inbox') return !occurrence.completed && project === null
@@ -154,7 +210,11 @@ export function groupOf(list: ListContext, today: string, occurrence: TaskOccurr
   return { kind: 'project', project: occurrence.project?.id ?? null }
 }
 
-type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
+type ListedOccurrence = TaskOccurrence & {
+  createdAt: string | null
+  /** The subtasks with their own labels; none until #161. */
+  children?: readonly { labels: readonly TaskLabel[] }[]
+}
 
 /**
  * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
@@ -184,30 +244,68 @@ export function compareDeleted(a: ListedOccurrence, b: ListedOccurrence) {
   return (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '') || compareListed(a, b)
 }
 
-function orderOf(list: ListContext) {
+function orderOf(context: ListContext, { period }: ListFilter) {
+  const list = typeof context === 'string' ? context : periodList(period)
   if (list === 'completed') return compareCompleted
   return list === 'deleted' ? compareDeleted : compareListed
 }
 
-/** The items of `list` of `today` out of the listed occurrences, grouped and in order. */
+/** A listed task, or one just created, with all of its fields as `list` of `today` shows it. */
+export function asListItem(
+  list: ListContext,
+  today: string,
+  occurrence: TaskOccurrence,
+): TaskListItem {
+  return {
+    ...occurrence,
+    contextOnly: false,
+    priority: occurrence.priority ?? null,
+    project: occurrence.project ?? null,
+    labels: occurrence.labels ?? [],
+    scheduledOn: occurrence.scheduledOn ?? null,
+    plannedTime: occurrence.plannedTime ?? null,
+    completedAt: occurrence.completedAt ?? null,
+    deletedAt: occurrence.deletedAt ?? null,
+    group: groupOf(list, today, occurrence),
+  }
+}
+
+/**
+ * The items of `list` of `today` under `filter` out of the listed occurrences, grouped and in order.
+ * A task the chosen labels leave out comes as context if they keep a subtask of it.
+ */
 export function listItems(
   list: ListContext,
   today: string,
   listed: ListedOccurrence[],
+  filter: ListFilter = noFilter,
 ): TaskListItem[] {
+  const chosen = chosenLabels(list, filter)
+  const matches = (labels: readonly TaskLabel[] = []) => matchesLabels(labels, chosen, filter.match)
   return listed
-    .filter((occurrence) => inList(list, today, occurrence))
-    .sort(orderOf(list))
-    .map(({ createdAt: _createdAt, ...occurrence }) => ({
-      ...occurrence,
-      priority: occurrence.priority ?? null,
-      project: occurrence.project ?? null,
-      scheduledOn: occurrence.scheduledOn ?? null,
-      plannedTime: occurrence.plannedTime ?? null,
-      completedAt: occurrence.completedAt ?? null,
-      deletedAt: occurrence.deletedAt ?? null,
-      group: groupOf(list, today, occurrence),
+    .filter((occurrence) => inPlace(list, today, occurrence, filter))
+    .filter(
+      ({ labels, children = [] }) =>
+        matches(labels) || children.some((child) => matches(child.labels)),
+    )
+    .sort(orderOf(list, filter))
+    .map(({ createdAt: _createdAt, children: _children, ...occurrence }) => ({
+      ...asListItem(list, today, occurrence),
+      contextOnly: !matches(occurrence.labels),
     }))
+}
+
+/** How many of the items the list found: a task that is only context is not one of them. */
+export function foundCount(items: readonly Pick<TaskListItem, 'contextOnly'>[]): number {
+  return items.filter(({ contextOnly }) => !contextOnly).length
+}
+
+/** «1 задача», «3 задачи», «15 задач». */
+export function taskCountLabel(count: number): string {
+  const tens = count % 100
+  const ones = count % 10
+  if (ones === 1 && tens !== 11) return count + ' задача'
+  return count + (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? ' задачи' : ' задач')
 }
 
 /** The open occurrences of each list of `today` out of the listed ones. */
@@ -240,8 +338,8 @@ const groupsByProject = (list: ListContext) => list === 'today' || list === 'all
 
 /**
  * The sections of a list as in the design: Today shows «Просроченные», then its day by project;
- * «Все задачи» its tasks by project, «Входящие» last (M14 (#136)); the other lists, also the one of
- * a project, are flat.
+ * «Все задачи» its tasks by project, «Входящие» last (M14 (#136)); the other lists, also the ones of
+ * a project and of a label, are flat.
  */
 export function listSections(list: ListContext, items: TaskListItem[]): TaskListSection[] {
   const section = (
@@ -249,7 +347,13 @@ export function listSections(list: ListContext, items: TaskListItem[]): TaskList
     title: string | null,
     items: TaskListItem[],
     project: TaskProject | null = null,
-  ) => ({ key, title, project, open: items.filter((item) => !item.completed).length, items })
+  ) => ({
+    key,
+    title,
+    project,
+    open: items.filter((item) => !item.completed && !item.contextOnly).length,
+    items,
+  })
   if (!groupsByProject(list)) return items.length > 0 ? [section('flat', null, items)] : []
   const overdue = items.filter((item) => item.group.kind === 'overdue')
   const planned = items.filter((item) => item.group.kind !== 'overdue')
@@ -258,7 +362,7 @@ export function listSections(list: ListContext, items: TaskListItem[]): TaskList
   )
   return [
     section('overdue', 'Просроченные', overdue),
-    ...[...projects.values()].sort(compareProjects).map((project) =>
+    ...[...projects.values()].sort(compareCreated).map((project) =>
       section(
         project.id,
         project.name,
@@ -282,11 +386,11 @@ export function rowProject(
   list: ListContext,
   { project, group }: Pick<TaskListItem, 'project' | 'group'>,
 ): TaskProject | null {
-  const headed = typeof list !== 'string' || (groupsByProject(list) && group.kind === 'project')
+  const headed = listProject(list) !== null || (groupsByProject(list) && group.kind === 'project')
   return headed ? null : project
 }
 
-/** The heading of a shared list; the one of a project is its name. */
+/** The heading of a shared list; for any open list with its filter see `listHeading`. */
 export function listTitle(list: TaskList): string {
   return {
     all: 'Все задачи',
@@ -297,6 +401,65 @@ export function listTitle(list: TaskList): string {
     completed: 'Выполненные',
     deleted: 'Удалённые',
   }[list]
+}
+
+/** What an open list is of, as this device knows it: the project or the label may not be read yet. */
+export type ListSubject = {
+  project?: Pick<TaskProject, 'name'> | null
+  /** Every label of the space, which the filter names its own from. */
+  labels: readonly TaskLabel[]
+}
+
+/** The chosen labels in words: «#дизайн и #важное» when a task needs all of them, else «или». */
+function labelsInWords(ids: readonly string[], { labels }: ListSubject, { match }: ListFilter) {
+  return ids
+    .flatMap((id) => labels.filter((label) => label.id === id).map(labelTag))
+    .join(match === 'all' ? ' и ' : ' или ')
+}
+
+/**
+ * The heading of an open list with what narrows it: «Студия» with «Завтра» and «#дизайн и #важное»,
+ * or «#дизайн» alone. A client joins the parts by « · ».
+ */
+export function listHeading(
+  list: ListContext,
+  filter: ListFilter,
+  subject: ListSubject,
+): { title: string; narrowed: string[] } {
+  const labels = labelsInWords(chosenLabels(list, filter), subject, filter)
+  const period =
+    typeof list === 'string' || filter.period === 'all' ? '' : periodLabel(filter.period)
+  if (listLabel(list) !== null)
+    return { title: labels || 'Метка', narrowed: [period].filter(Boolean) }
+  const title = typeof list === 'string' ? listTitle(list) : (subject.project?.name ?? 'Проект')
+  return { title, narrowed: [period, labels].filter(Boolean) }
+}
+
+/** What an empty list says, and whether it offers «Сбросить фильтры». */
+export type EmptyListText = { title: string; hint: string | null; reset: boolean }
+
+/**
+ * The text of an empty list under `filter`. An empty storage, labels no task has and an empty period
+ * read differently; see `emptyListTitle` for the first and for a list nothing narrows.
+ */
+export function emptyListText(
+  list: ListContext,
+  filter: ListFilter,
+  storageEmpty = false,
+): EmptyListText {
+  if (!storageEmpty && filter.labels.length > 0)
+    return {
+      title: 'Нет задач по выбранным фильтрам',
+      hint: typeof list === 'string' ? 'Измените метки' : 'Измените метки или период',
+      reset: true,
+    }
+  if (!storageEmpty && typeof list !== 'string' && filter.period !== 'all')
+    return {
+      title: periodLabel(filter.period) + ': задач нет',
+      hint: 'Выберите другой период',
+      reset: false,
+    }
+  return { title: emptyListTitle(list, storageEmpty), hint: null, reset: false }
 }
 
 /**
@@ -322,7 +485,7 @@ export function hasQuickAdd(
   list: ListContext,
   project: Pick<ProjectListItem, 'archived' | 'delivery'> | null = null,
 ): boolean {
-  if (typeof list !== 'string') return project !== null && takesTasks(project)
+  if (listProject(list) !== null) return project !== null && takesTasks(project)
   return list !== 'completed' && list !== 'deleted'
 }
 
@@ -339,7 +502,13 @@ export function quickAddDay(list: ListContext, today: string): string | null {
 
 /** The project a task added in `list` gets, by its id: the one of the list, or none. */
 export function quickAddProject(list: ListContext): string | null {
-  return typeof list === 'string' ? null : list.project
+  return listProject(list)
+}
+
+/** The labels a task added in `list` gets, by their ids: the one of the list, or none. */
+export function quickAddLabels(list: ListContext): string[] {
+  const label = listLabel(list)
+  return label === null ? [] : [label]
 }
 
 /**
@@ -356,6 +525,28 @@ export function listAfterAdding(
 }
 
 /**
+ * The filter to show `listAfterAdding` with: `filter` without the period or the labels that hide the
+ * new task.
+ */
+export function filterAfterAdding(
+  list: ListContext,
+  today: string,
+  task: TaskOccurrence,
+  filter: ListFilter,
+): ListFilter {
+  const next = listAfterAdding(list, today, task)
+  const kept = next === list ? filter : openedFilter(next, filter)
+  const shown = (narrowed: ListFilter) => inList(next, today, task, narrowed)
+  if (shown(kept)) return kept
+  return (
+    [
+      { ...kept, period: noFilter.period },
+      { ...kept, labels: [], match: noFilter.match },
+    ].find(shown) ?? noFilter
+  )
+}
+
+/**
  * Where the quick add of `list` puts a task: its project and day, «Входящие · Завтра», «Студия ·
  * Без даты». `project` is the project of the list.
  */
@@ -364,6 +555,6 @@ export function quickAddContext(
   today: string,
   project: Pick<TaskProject, 'name'> | null = null,
 ): string {
-  const place = typeof list === 'string' ? listTitle('inbox') : (project?.name ?? 'Проект')
+  const place = listProject(list) === null ? listTitle('inbox') : (project?.name ?? 'Проект')
   return place + ' · ' + dayLabel(quickAddDay(list, today), today)
 }

@@ -7,17 +7,19 @@ import {
   anyTask,
   keptChange,
   listQuery,
-  projectsQuery,
+  catalogQueries,
   revisionOf,
   toDetails,
+  toListedLabel,
   toListedProject,
   type DayRow,
-  type ProjectRow,
+  type EntityRow,
 } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
+  notAccepted,
   notFound,
   notRefused,
   openTaskSpace,
@@ -37,8 +39,11 @@ import {
 } from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
-const notAccepted = (table: SyncedTableName) =>
-  `Сервер не принял изменение ${table === 'projects' ? 'этого проекта' : 'этой задачи'}.`
+/** What an operation that creates or removes the row `values` carries. */
+const metadataOf = (operation: string, { task_id: task }: Values): ChangeMetadata => ({
+  operation,
+  ...(task ? { task: String(task) } : {}),
+})
 
 /**
  * Changes one group of a synced row in the writing transaction: the local row at once, and an
@@ -98,7 +103,8 @@ async function removeRow(
     rowId,
   ])
   await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [rowId])
-  const metadata: ChangeMetadata = { operation }
+  const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
+  const metadata = metadataOf(operation, row ?? {})
   // PowerSync deletes a row so when the deletion carries metadata.
   await tx.execute(`UPDATE ${table} SET _deleted = TRUE, _metadata = ? WHERE id = ?`, [
     JSON.stringify(metadata),
@@ -107,7 +113,7 @@ async function removeRow(
 }
 
 /**
- * Forgets a task whose creation Focus refused, with its occurrences. Until the next checkpoint the
+ * Forgets a task whose creation Focus refused, with its occurrences and labels. Until the next checkpoint the
  * rows are still in the synced tables: they go from under the views, so nothing is queued.
  */
 async function discardRefused(tx: Transaction, task: string) {
@@ -117,17 +123,19 @@ async function discardRefused(tx: Transaction, task: string) {
     [task],
   )
   if (!refused) throw new Error(notRefused)
-  const occurrences = await tx.getAll<{ id: string }>(
+  const parts = await tx.getAll<{ id: string }>(
     `SELECT id FROM task_occurrences WHERE task_id = ?
-     UNION SELECT row_id FROM unaccepted_changes WHERE row_table = 'task_occurrences'
+     UNION SELECT id FROM task_labels WHERE task_id = ?
+     UNION SELECT row_id FROM unaccepted_changes
+       WHERE row_table IN ('task_occurrences', 'task_labels')
        AND field_group IS NULL AND json_extract(local_values, '$.task_id') = ?`,
-    [task, task],
+    [task, task, task],
   )
-  for (const id of [task, ...occurrences.map((occurrence) => occurrence.id)]) {
+  for (const id of [task, ...parts.map((part) => part.id)]) {
     await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
     await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
-    await tx.execute('DELETE FROM ps_data__task_occurrences WHERE id = ?', [id])
-    await tx.execute('DELETE FROM ps_data__tasks WHERE id = ?', [id])
+    for (const table of ['task_labels', 'task_occurrences', 'tasks'])
+      await tx.execute(`DELETE FROM ps_data__${table} WHERE id = ?`, [id])
   }
 }
 
@@ -177,7 +185,7 @@ export type { TaskSpace }
 function accountWriter(newId: () => string): ChangeWriter {
   return {
     insert: (tx, table, values) =>
-      insertRow(tx, table, { ...values, _metadata: JSON.stringify({ operation: newId() }) }),
+      insertRow(tx, table, { ...values, _metadata: JSON.stringify(metadataOf(newId(), values)) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
     remove: (tx, table, rowId) => removeRow(tx, { table, rowId, operation: newId() }),
   }
@@ -195,7 +203,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     .catch((error: unknown) => console.error('Steady task file upgrade', error))
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
-  const core = openTaskSpace<DayRow, ProjectRow>({
+  const core = openTaskSpace<DayRow, EntityRow>({
     database,
     owner,
     newId,
@@ -205,18 +213,19 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
-      toOccurrence(row, projects) {
+      toOccurrence(row, catalog) {
         const {
           deliveries: _deliveries,
           revisions: _revisions,
           note: _note,
           ...occurrence
-        } = toDetails(row, projects, signInRequired)
+        } = toDetails(row, catalog, signInRequired)
         return occurrence
       },
-      toDetails: (row, projects) => toDetails(row, projects, signInRequired),
-      projects: projectsQuery,
+      toDetails: (row, catalog) => toDetails(row, catalog, signInRequired),
+      catalog: catalogQueries,
       toProject: (row) => toListedProject(row, signInRequired),
+      toLabel: (row) => toListedLabel(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
     },

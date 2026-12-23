@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { noFilter } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
@@ -146,7 +147,7 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
   const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
-    return watchTaskList(scope, list, today, (next) => {
+    return watchTaskList(scope, list, noFilter, today, (next) => {
       setFailed(next === null)
       if (!next) return
       setListed({ list, day: today, items: next })

@@ -56,6 +56,33 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   return { metadata, operation: operation as TaskChangeOperation }
 }
 
+/** The most operations Focus takes in one request. */
+const requestSize = 100
+
+/**
+ * Sends the operations of one queue transaction in order: a larger one, as the deletion of a label
+ * of many tasks, in several requests. A request that fails is repeated with the whole transaction,
+ * and Focus answers the operations it has already seen with their stored outcomes. Null and
+ * `invalid` are as in `TaskSyncPorts.applyTaskChanges`; `invalid` is of its own request alone.
+ */
+async function send(
+  operations: TaskChangeOperation[],
+  request: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid' | null>,
+): Promise<TaskChangeOutcome[] | null> {
+  const outcomes: TaskChangeOutcome[] = []
+  for (let start = 0; start < operations.length; start += requestSize) {
+    const part = operations.slice(start, start + requestSize)
+    const answer = await request(part)
+    if (answer === null) return null
+    if (answer === 'invalid')
+      outcomes.push(
+        ...part.map(({ id }) => ({ id, status: 'rejected', reason: 'invalid' }) as const),
+      )
+    else outcomes.push(...answer)
+  }
+  return outcomes
+}
+
 /** Settles with `request`, or with `closed` as soon as the space closes; starts none after it. */
 function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
   return new Promise<T | 'closed'>((resolve, reject) => {
@@ -90,24 +117,19 @@ export async function uploadTaskChanges(
       ? []
       : await unlessClosed(
           () =>
-            authorized(async (access) => {
-              // Focus takes the owner from the token: the queue of A must never go out as B.
-              if (jwtSubject(access) !== owner)
-                throw new Error('Сессия принадлежит другому аккаунту.')
-              return applyTaskChanges(access, operations)
-            }),
+            send(operations, (part) =>
+              authorized(async (access) => {
+                // Focus takes the owner from the token: the queue of A must never go out as B.
+                if (jwtSubject(access) !== owner)
+                  throw new Error('Сессия принадлежит другому аккаунту.')
+                return applyTaskChanges(access, part)
+              }),
+            ),
           closing,
         )
   if (outcomes === 'closed' || closing.aborted) return 'closed'
   if (!outcomes) return 'signInRequired'
-  const answers = new Map(
-    outcomes === 'invalid'
-      ? operations.map(
-          ({ id }) =>
-            [id, { id, status: 'rejected', reason: 'invalid' } as TaskChangeOutcome] as const,
-        )
-      : outcomes.map((outcome) => [outcome.id, outcome] as const),
-  )
+  const answers = new Map(outcomes.map((outcome) => [outcome.id, outcome] as const))
   const answered = transaction.crud.map((entry, index) => {
     const { metadata, operation, ...rest } = prepared[index]!
     if (!operation) {

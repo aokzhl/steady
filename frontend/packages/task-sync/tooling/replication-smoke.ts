@@ -719,6 +719,7 @@ try {
     title: 'Из черновика Mac',
     priority: 'low',
     note: 'Взять **полис**',
+    labels: [],
     project: null,
     day,
     plannedTime: 615,

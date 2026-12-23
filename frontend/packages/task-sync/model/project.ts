@@ -5,7 +5,7 @@ import { lineProblem, normalLine } from './text-line.ts'
 // its colours, its place among the others and what the archive leaves of it. Pure: no database, no
 // platform. `@steady/task-sync/project` exports it for every client.
 
-/** The colours a project can have, in the order of the menu, with their names. */
+/** The colours a project or a label can have, in the order of the menu, with their names. */
 const palette = {
   studio: 'Синий',
   personal: 'Зелёный',

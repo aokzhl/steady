@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PowerSyncDatabase } from '@powersync/node'
+import { afterEach, beforeEach, expect } from 'vitest'
+
+import {
+  openAccountTasks,
+  taskSchema,
+  type TaskChangeOperation,
+  type TaskChangeOutcome,
+  type TaskSpace,
+} from '../index.ts'
+import { labelLinkId } from '../model/label-link.ts'
+import { taskTables } from '../model/task-tables.ts'
+import { accountA } from './test-spaces.ts'
+
+// Two devices of one account and a Focus between them, for the tests of what syncs.
+
+const access = ['', Buffer.from(JSON.stringify({ sub: accountA })).toString('base64url'), ''].join(
+  '.',
+)
+let dir: string
+let opened: TaskSpace[] = []
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'steady-devices-'))
+})
+afterEach(async () => {
+  await Promise.all(opened.map((tasks) => tasks.close()))
+  opened = []
+  await rm(dir, { recursive: true, force: true })
+})
+
+type Row = Record<string, string | number | boolean | null>
+
+/** Focus with the rows of one account: it changes a group from its revision alone (ADR-0012). */
+export function fakeFocus() {
+  const rows = new Map<string, { table: keyof typeof taskTables; values: Row }>()
+  const received: TaskChangeOperation[] = []
+  const groupsOf = (table: keyof typeof taskTables) =>
+    Object.entries(taskTables[table].groups) as [string, { revision: string; columns: string[] }][]
+  function apply(operation: TaskChangeOperation): TaskChangeOutcome {
+    const { id, row_id: rowId, table } = operation
+    received.push(operation)
+    if (operation.op === 'put') {
+      if (operation.table === 'task_labels') {
+        const { task_id: task, label_id: label } = operation.data
+        const given = rows.get(label)
+        if (rowId !== labelLinkId(task, label)) return { id, status: 'rejected', reason: 'invalid' }
+        if (!rows.has(task) || !given || given.values.deleted_at)
+          return { id, status: 'rejected', reason: 'refused' }
+      }
+      const revisions = Object.fromEntries(groupsOf(table).map(([, group]) => [group.revision, 1]))
+      rows.set(rowId, { table, values: { ...(operation.data as Row), ...revisions } })
+      return { id, status: 'applied', revisions: {} }
+    }
+    if (operation.op === 'delete') {
+      rows.delete(rowId)
+      return { id, status: 'applied', revisions: {} }
+    }
+    const row = rows.get(rowId)
+    if (!row) return { id, status: 'rejected', reason: 'refused' }
+    const data = operation.data as Row
+    const [name, group] = groupsOf(table).find(([, each]) =>
+      each.columns.some((column) => column in data),
+    )!
+    const revision = Number(row.values[group.revision])
+    if ((operation.expected as Record<string, number>)[name] !== revision)
+      return {
+        id,
+        status: 'conflict',
+        confirmed: Object.fromEntries(group.columns.map((c) => [c, row.values[c] ?? null])),
+        revisions: { [name]: revision },
+      }
+    Object.assign(row.values, data, { [group.revision]: revision + 1 })
+    return { id, status: 'applied', revisions: { [name]: revision + 1 } }
+  }
+  return {
+    rows,
+    received,
+    apply,
+    online: true,
+    respond: null as null | ((operations: TaskChangeOperation[]) => 'invalid' | null),
+  }
+}
+export type Focus = ReturnType<typeof fakeFocus>
+
+const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
+
+/** One device of the account with a file of its own. */
+export function device(name: string, focus: Focus) {
+  const database = new PowerSyncDatabase({
+    schema: taskSchema,
+    database: {
+      dbFilename: name + '.sqlite',
+      dbLocation: dir,
+      implementation: { type: 'node:sqlite' },
+    },
+  })
+  const tasks = openAccountTasks({
+    database,
+    owner: accountA,
+    endpoint: 'https://steady.test/sync',
+    issueSyncToken: async () => null,
+    newId: randomUUID,
+    authorized: (request) => request(access),
+    async applyTaskChanges(_access, operations) {
+      if (!focus.online) throw new Error('offline')
+      return focus.respond?.(operations) ?? operations.map(focus.apply)
+    },
+    syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
+    // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
+  })
+  databases.set(tasks, database)
+  opened.push(tasks)
+  return tasks
+}
+
+/** Brings what Focus holds once the queue is sent, as a PowerSync checkpoint does. */
+export async function sync(tasks: TaskSpace, focus: Focus) {
+  await expect.poll(() => tasks.unsentChanges(), { timeout: 15_000 }).toBe(0)
+  await databases.get(tasks)!.writeTransaction(async (tx) => {
+    for (const table of Object.keys(taskTables)) await tx.execute(`DELETE FROM ps_data__${table}`)
+    for (const [id, { table, values }] of focus.rows)
+      await tx.execute(`INSERT INTO ps_data__${table} (id, data) VALUES (?, ?)`, [
+        id,
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(values).map(([name, value]) => [
+              name,
+              typeof value === 'boolean' ? Number(value) : value,
+            ]),
+          ),
+        ),
+      ])
+  })
+}

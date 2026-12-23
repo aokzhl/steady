@@ -1,5 +1,5 @@
 import type { ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-sync'
-import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
+import { listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
@@ -117,14 +117,10 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const projects = useProjects(owner, opening)
   const names = useProjectNames(owner, projects)
   const projectChanges = useProjectChanges(owner)
-  const project =
-    list === null || typeof list === 'string'
-      ? null
-      : (projects?.find(({ id }) => id === list.project) ?? null)
+  const project = projects?.find(({ id }) => id === listProject(list)) ?? null
   /** The project of the list is none of this space, as one whose creation the server refused. */
   const unknownProject =
-    list !== null &&
-    typeof list !== 'string' &&
+    listProject(list) !== null &&
     projects !== null &&
     project === null &&
     storage?.firstLoad === 'loaded'

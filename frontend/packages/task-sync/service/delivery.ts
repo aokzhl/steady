@@ -1,14 +1,21 @@
 import { awaitsChoice } from '../model/delivery-note.ts'
+import type { LabelDelivery } from '../model/label.ts'
 import type { ProjectDelivery } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
-import type { ItemFields, ListedProject, Projects } from './task-space.ts'
+import type { Catalog, ItemFields, ListedLabel, ListedProject } from './task-space.ts'
 import { heldByFocus, stillUnaccepted, type Unaccepted } from './unaccepted-changes.ts'
 
 const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_table = 'tasks'
         AND n.row_id = t.id AND n.field_group = 'note'), t.note, NULL) AS note`
+
+/**
+ * The operations of the queue for rows of other tables that belong to the task `i`, as its labels:
+ * they carry its id, see `ChangeMetadata`.
+ */
+const queuedForTask = `json_extract(json_extract(c.data, '$.metadata'), '$.task') = i.task_id`
 
 /**
  * Listed occurrences with what their delivery state is made of: the queue, the changes
@@ -42,8 +49,10 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) => 
       AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.id = u.row_id)
   )
   SELECT i.*,
-    EXISTS (SELECT 1 FROM ps_crud c WHERE json_extract(c.data, '$.id') IN (i.id, i.task_id))
-      AS queued,
+    EXISTS (SELECT 1 FROM ps_crud c
+      WHERE json_extract(c.data, '$.id') IN (i.id, i.task_id) OR ${queuedForTask}) AS queued,
+    EXISTS (SELECT 1 FROM ps_crud c
+      WHERE json_extract(c.data, '$.type') = 'task_labels' AND ${queuedForTask}) AS labels_queued,
     (SELECT json_group_array(json_object('row', f.row_id, 'group', f.field,
         'status', f.status, 'revision', f.revision))
       FROM field_changes f WHERE f.row_id IN (i.id, i.task_id)
@@ -94,6 +103,7 @@ export type DayRow = {
   project_revision: number | null
   deleted_revision: number | null
   queued: number
+  labels_queued: number
   changes: string
   unaccepted: string
 }
@@ -151,9 +161,9 @@ function waits(
 
 /**
  * One listed occurrence; `signInRequired` reports that the last upload found no session. Its
- * project comes from `projects`.
+ * project and labels come from `catalog`.
  */
-export function toDetails(row: DayRow, projects: Projects, signInRequired: boolean): TaskDetails {
+export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean): TaskDetails {
   const rows: Record<string, Values> = {
     tasks: {
       title: row.title,
@@ -207,9 +217,18 @@ export function toDetails(row: DayRow, projects: Projects, signInRequired: boole
     const changed = waits(changes, { table, id, group: field }, rows[table]!)
     return !synced || changed ? waiting : { state: 'confirmed' }
   }
-  const deliveries = Object.fromEntries(
-    fields.map(([table, field]) => [field, deliveryOf(table, field)]),
-  ) as TaskDetails['deliveries']
+  // Focus refuses the labels of a task it does not have.
+  const creationRefused = kept.some(
+    ({ row_table: table, field_group: group }) => table === 'tasks' && group === null,
+  )
+  const deliveries = {
+    ...Object.fromEntries(fields.map(([table, field]) => [field, deliveryOf(table, field)])),
+    labels: creationRefused
+      ? deliveryOf('tasks', 'title')
+      : !synced || row.labels_queued === 1
+        ? waiting
+        : { state: 'confirmed' },
+  } as TaskDetails['deliveries']
   const [refusal] = [...unaccepted.values()].sort((a, b) => precedence(a) - precedence(b))
   const pending = row.queued === 1 || Object.values(deliveries).includes(waiting)
   const { tasks: task, task_occurrences: occurrence } = shown as Record<
@@ -221,7 +240,8 @@ export function toDetails(row: DayRow, projects: Projects, signInRequired: boole
     taskId: row.task_id,
     title: String(task.title ?? ''),
     priority: readPriority(task.priority),
-    project: projects.get(String(task.project_id))?.project ?? null,
+    project: catalog.projects.get(String(task.project_id))?.project ?? null,
+    labels: catalog.labelsOf(row.task_id),
     note: (task.note as string | null) ?? null,
     completed: occurrence.completed === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
@@ -253,19 +273,21 @@ function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | n
 }
 
 /**
- * The projects of the account with their changes, as `listQuery` the occurrences: also one whose
- * creation Focus refused.
+ * Every row of `table` with its changes, as `listQuery` the occurrences: also one whose creation
+ * Focus refused.
  */
-export const projectsQuery = `WITH items AS (
-    SELECT id, name, color, archived, created_at, name_revision, color_revision, archived_revision
-    FROM projects
+function entitiesQuery(table: 'projects' | 'labels') {
+  const { columns, groups } = tableSpec(table)
+  const names = Object.keys(columns)
+  const revisions = Object.values(groups).map(({ revision }) => revision)
+  return `WITH items AS (
+    SELECT id, ${[...names, ...revisions].join(', ')} FROM ${table}
     UNION ALL
-    SELECT u.row_id, json_extract(u.local_values, '$.name'), json_extract(u.local_values, '$.color'),
-      json_extract(u.local_values, '$.archived'), json_extract(u.local_values, '$.created_at'),
-      NULL, NULL, NULL
+    SELECT u.row_id, ${names.map((name) => `json_extract(u.local_values, '$.${name}')`).join(', ')},
+      ${revisions.map(() => 'NULL').join(', ')}
     FROM unaccepted_changes u
-    WHERE u.row_table = 'projects' AND u.field_group IS NULL
-      AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = u.row_id)
+    WHERE u.row_table = '${table}' AND u.field_group IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.id = u.row_id)
   )
   SELECT i.*,
     (SELECT json_group_array(json_object('row', f.row_id, 'group', f.field,
@@ -276,42 +298,52 @@ export const projectsQuery = `WITH items AS (
         'confirmed_values', u.confirmed_values, 'confirmed_revision', u.confirmed_revision))
       FROM unaccepted_changes u WHERE u.row_id = i.id) AS unaccepted
   FROM items i`
-
-export type ProjectRow = {
-  id: string
-  name: string | null
-  color: string | null
-  archived: number | null
-  created_at: string | null
-  name_revision: number | null
-  color_revision: number | null
-  archived_revision: number | null
-  changes: string
-  unaccepted: string
 }
 
-const projectFields = ['name', 'archived', 'color'] as const
+/** See `Listing.catalog`. A task that Focus refused has its links as kept copies alone. */
+export const catalogQueries = {
+  projects: entitiesQuery('projects'),
+  labels: entitiesQuery('labels'),
+  links: `SELECT task_id, label_id FROM task_labels
+    UNION SELECT json_extract(local_values, '$.task_id'), json_extract(local_values, '$.label_id')
+    FROM unaccepted_changes WHERE row_table = 'task_labels' AND field_group IS NULL`,
+}
 
-/** One project of `projectsQuery`, as this device shows it. */
-export function toListedProject(row: ProjectRow, signInRequired: boolean): ListedProject {
-  const { changes, unaccepted, ...stored } = row
-  let shown: Values = stored
-  const refusals: ProjectDelivery[] = []
-  const kept = JSON.parse(unaccepted) as Unaccepted[]
-  for (const change of kept) {
-    const local = stillUnaccepted(change, stored)
+export type EntityRow = Values & { id: string; changes: string; unaccepted: string }
+
+/**
+ * One row of `catalogQueries.projects` or `.labels`, as this device shows it. `refused` is the change
+ * Focus did not accept that is told first, with the row as the last checkpoint left it: a refused
+ * creation, then what Focus refused, then what another device changed.
+ */
+function shownEntity(table: 'projects' | 'labels', row: EntityRow, signInRequired: boolean) {
+  const { changes, unaccepted, ...synced } = row
+  let shown: Values = synced
+  const refusals: Unaccepted[] = []
+  for (const change of JSON.parse(unaccepted) as Unaccepted[]) {
+    const local = stillUnaccepted(change, synced)
     if (!local) continue
     shown = { ...shown, ...local }
-    refusals.push(unacceptedProject(change, stored))
+    refusals.push(change)
   }
+  const precedence = ({ reason, field_group: group }: Unaccepted) =>
+    reason === 'conflict' ? 2 : group === null ? 0 : 1
+  const [refused] = refusals.sort((a, b) => precedence(a) - precedence(b))
   const sent = JSON.parse(changes) as SentChange[]
-  // A created project has no revision until a checkpoint brings the one Focus gave it.
-  const pending =
-    row.name_revision === null ||
-    projectFields.some((group) => waits(sent, { table: 'projects', id: row.id, group }, stored))
-  // A refused creation goes first, then what Focus refused, then what another device changed.
-  const [refusal] = refusals.sort((a, b) => projectPrecedence(a) - projectPrecedence(b))
+  const groups = Object.entries(tableSpec(table).groups)
+  // A created row has no revision until a checkpoint brings the one Focus gave it.
+  const pending = groups.some(
+    ([group, { revision }]) =>
+      synced[revision] === null || waits(sent, { table, id: row.id, group }, synced),
+  )
   const waiting = signInRequired ? 'signInRequired' : 'pending'
+  const state: 'signInRequired' | 'pending' | 'confirmed' = pending ? waiting : 'confirmed'
+  return { shown, synced, refused, state }
+}
+
+/** One project of `catalogQueries.projects`. */
+export function toListedProject(row: EntityRow, signInRequired: boolean): ListedProject {
+  const { shown, synced, refused, state } = shownEntity('projects', row, signInRequired)
   return {
     project: {
       id: row.id,
@@ -320,13 +352,13 @@ export function toListedProject(row: ProjectRow, signInRequired: boolean): Liste
       archived: shown.archived === 1,
       createdAt: (shown.created_at as string | null) ?? null,
     },
-    delivery: refusal ?? { state: pending ? waiting : 'confirmed' },
-    revisions: { name: revisionOf(row.name_revision) },
+    delivery: refused ? unacceptedProject(refused, synced) : { state },
+    revisions: { name: revisionOf(synced.name_revision) },
   }
 }
 
 function unacceptedProject(change: Unaccepted, synced: Values): ProjectDelivery {
-  const group = change.field_group as (typeof projectFields)[number] | null
+  const group = change.field_group as 'name' | 'color' | 'archived' | null
   if (change.reason !== 'conflict')
     return { state: 'rejected', reason: change.reason, ...(group ? { group } : {}) }
   if (group !== 'archived') return { state: 'conflict', group: group ?? 'name' }
@@ -334,7 +366,25 @@ function unacceptedProject(change: Unaccepted, synced: Values): ProjectDelivery 
   return { state: 'conflict', group, archived: held.archived === 1 }
 }
 
-function projectPrecedence(delivery: ProjectDelivery) {
-  if (delivery.state !== 'rejected') return 2
-  return delivery.group === undefined ? 0 : 1
+/** One label of `catalogQueries.labels`. */
+export function toListedLabel(row: EntityRow, signInRequired: boolean): ListedLabel {
+  const { shown, synced, refused, state } = shownEntity('labels', row, signInRequired)
+  return {
+    label: {
+      id: row.id,
+      name: String(shown.name ?? ''),
+      color: readProjectColor(shown.color),
+      createdAt: (shown.created_at as string | null) ?? null,
+    },
+    deleted: (shown.deleted_at ?? null) !== null,
+    delivery: refused ? unacceptedLabel(refused) : { state },
+    revisions: { name: revisionOf(synced.name_revision) },
+  }
+}
+
+function unacceptedLabel({ reason, field_group: field }: Unaccepted): LabelDelivery {
+  // A deletion Focus did not accept is not kept, see `yields` in the registry.
+  const group = field as 'name' | 'color' | null
+  if (reason === 'conflict') return { state: 'conflict', group: group ?? 'name' }
+  return { state: 'rejected', reason, ...(group ? { group } : {}) }
 }

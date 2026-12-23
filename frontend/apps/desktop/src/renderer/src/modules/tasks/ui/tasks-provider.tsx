@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { firstView } from '@steady/task-sync/view-state'
-import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
+import { asListItem, listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
 import { useProjects, type Projects } from '@/modules/projects'
 import type {
   ListContext,
@@ -13,7 +13,7 @@ import type {
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
-import { asListItem, useSelectedTask, type TaskFields } from '../model/selected-task'
+import { useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
 import { useTaskCommands, type TaskCommand } from '../model/task-commands'
 import { useTaskSpace } from '../model/task-space'
@@ -144,9 +144,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const { list, today } = navigation
   const space = useTaskSpace(scope, view && list, today)
   const projects = useProjects(scope, space.opening)
-  const project = typeof list === 'string' ? null : projects.find(list.project)
+  const project = projects.find(listProject(list))
   // A kept place may name a project this file does not have: Today opens instead.
-  const missing = typeof list !== 'string' && projects.all !== null && project === null
+  const missing = listProject(list) !== null && projects.all !== null && project === null
   useEffect(() => {
     if (missing) move({ list: firstView.list })
   }, [missing, move])

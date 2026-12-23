@@ -15,6 +15,8 @@ export type ChangeMetadata = {
   operation: string
   expected?: Record<string, number>
   after?: Record<string, string>
+  /** The task whose row of another table was created or removed, to tell that it still waits. */
+  task?: string
 }
 
 /** How Focus answered a change; `pending` until it has. */

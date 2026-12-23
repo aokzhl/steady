@@ -13,7 +13,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
-import { listTitle } from '@steady/task-sync/task-list'
+import { listProject, listTitle } from '@steady/task-sync/task-list'
 import { ProjectDot, ProjectsSection } from '@/modules/projects'
 import type { TaskList } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -118,7 +118,7 @@ export function TaskSidebar() {
       {space && (
         <ProjectsSection
           projects={space.projects}
-          current={typeof list === 'string' ? null : list.project}
+          current={listProject(list)}
           onOpen={(project) => showList({ project })}
         />
       )}
