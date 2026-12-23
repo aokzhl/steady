@@ -61,6 +61,12 @@ class SyncedTable:
     deletion."""
     row_id: Callable[[Row], UUID] | None = None
     """The only id a row can have, when it comes from its data; another one is `invalid`."""
+    valid: Callable[[Row], bool] = lambda _row: True
+    """Whether the values of different groups and fixed columns make sense together; otherwise
+    `invalid`."""
+    agrees: str | None = None
+    """An SQL condition between a new row, whose values are its parameters, and the rows it
+    refers to; otherwise `invalid`. It is about columns that never change."""
     delete: bool = False
     """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     merge: bool = False
@@ -132,6 +138,8 @@ TASK_TABLES = (
             Column("note", Note | None, default=None),
             # NULL is «Без проекта», the group «Входящие».
             Column("project_id", UUID | None, default=None),
+            # The task a subtask belongs to, for good; NULL is a task of its own.
+            Column("parent_id", UUID | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -149,13 +157,20 @@ TASK_TABLES = (
             # «Удалённые» and its restoration: a change like any other, not a `delete`.
             Group("deleted", "deleted_revision", ("deleted_at",)),
         ),
-        references={"project_id": "projects"},
+        references={"project_id": "projects", "parent_id": "tasks"},
+        # A subtask is in the project of its parent.
+        valid=lambda row: row["parent_id"] is None or row["project_id"] is None,
+        # There is one level of them.
+        agrees="NOT EXISTS (SELECT 1 FROM tasks"
+        " WHERE id = :parent_id AND parent_id IS NOT NULL)",
         delete=True,
     ),
     SyncedTable(
         "task_occurrences",
         columns=(
             Column("task_id", UUID),
+            # The occurrence of the parent an occurrence of a subtask belongs to.
+            Column("parent_occurrence_id", UUID | None, default=None),
             # «Без даты» and «без времени».
             Column("scheduled_on", date | None, default=None),
             Column("planned_time", MinuteOfDay | None, default=None),
@@ -185,7 +200,15 @@ TASK_TABLES = (
                 valid=lambda row: row["completed"] == (row["completed_at"] is not None),
             ),
         ),
-        references={"task_id": "tasks"},
+        references={"task_id": "tasks", "parent_occurrence_id": "task_occurrences"},
+        # A subtask is planned with its parent.
+        valid=lambda row: (
+            row["parent_occurrence_id"] is None
+            or (row["scheduled_on"] is None and row["planned_time"] is None)
+        ),
+        # The parent of the occurrence is one of the parent of the task; both or none have it.
+        agrees="(SELECT parent_id FROM tasks WHERE id = :task_id) IS NOT DISTINCT FROM"
+        " (SELECT task_id FROM task_occurrences WHERE id = :parent_occurrence_id)",
         delete=True,
     ),
     SyncedTable(

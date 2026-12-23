@@ -212,12 +212,14 @@ class AccountChanges:
             if table.known_to(column.name, sent)
         }
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
-        if not all(group.valid(row) for group in table.groups):
+        if not all(check.valid(row) for check in (table, *table.groups)):
             return target.rejected("invalid")
         if table.row_id is not None and target.row_id != table.row_id(row):
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
+        if table.agrees and not self.run(f"SELECT {table.agrees}", **row).scalar_one():
+            return target.rejected("invalid")
         try:
             with self.connection.begin_nested():
                 created = self.run(
@@ -300,7 +302,8 @@ class AccountChanges:
         row = {name: current[name] for group in groups for name in group.columns}
         row.update(changed)
         self.fill_server_values(table, row, list(row), changed)
-        if not all(group.valid(row) for group in groups):
+        whole = {**current, **row}
+        if not all(check.valid(whole) for check in (table, *groups)):
             return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]

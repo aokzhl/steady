@@ -817,17 +817,26 @@ def test_the_sync_stream_selects_the_published_columns(rows):
         )
     for columns, table, _ in queries:
         assert set(columns.split(", ")) == published[table]
-    # A deleted task goes only to the clients that say they know about deletion.
+    # A deleted task and a subtask go only to the clients that say they know about them.
     assert sorted((table, where) for _, table, where in queries) == [
         ("labels", ""),
         ("projects", ""),
         ("task_labels", ""),
-        ("task_occurrences", ""),
+        (
+            "task_occurrences",
+            " AND parent_occurrence_id IS NOT NULL AND connection.parameter('subtasks') = '1'",
+        ),
+        ("task_occurrences", " AND parent_occurrence_id IS NULL"),
         (
             "tasks",
-            " AND deleted_at IS NOT NULL AND connection.parameter('deleted_tasks') = '1'",
+            " AND parent_id IS NOT NULL AND connection.parameter('subtasks') = '1'",
         ),
-        ("tasks", " AND deleted_at IS NULL"),
+        (
+            "tasks",
+            " AND parent_id IS NULL AND deleted_at IS NOT NULL"
+            " AND connection.parameter('deleted_tasks') = '1'",
+        ),
+        ("tasks", " AND parent_id IS NULL AND deleted_at IS NULL"),
     ]
 
 
