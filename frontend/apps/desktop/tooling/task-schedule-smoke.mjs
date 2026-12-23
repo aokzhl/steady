@@ -133,7 +133,7 @@ try {
     await expect(stop).toBeFocused()
   }
   // Nothing is applied before «Готово»; then the task goes to Tomorrow, still open in the details.
-  await chipReads('Сегодня')
+  await expect(chip()).toHaveAccessibleName('Расписание: Сегодня')
   await done().press('Enter')
   await expect(schedule()).toBeHidden()
   await expect(chip()).toBeFocused()
