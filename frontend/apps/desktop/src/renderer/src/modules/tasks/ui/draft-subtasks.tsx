@@ -11,7 +11,10 @@ import { NewSubtask, SubtasksHeading } from './subtasks'
 
 type DraftSubtasksProps = {
   subtasks: readonly DraftChild[]
-  onChange: (subtasks: DraftChild[]) => void
+  /**
+   * Changes them as they are by then: a label that is being created arrives while the user types on.
+   */
+  onChange: (change: (subtasks: readonly DraftChild[]) => DraftChild[]) => void
   /** The title being typed for the next one. */
   typed: string
   onType: (text: string) => void
@@ -38,8 +41,8 @@ export function DraftSubtasks({
   const id = useId()
   const [opened, setOpened] = useState<string | null>(null)
   const problem = typed.trim() === '' ? null : titleProblem(typed)
-  const change = (changed: DraftChild) =>
-    onChange(subtasks.map((subtask) => (subtask.id === changed.id ? changed : subtask)))
+  const change = (key: string, changed: (subtask: DraftChild) => Partial<DraftChild>) =>
+    onChange((all) => all.map((one) => (one.id === key ? { ...one, ...changed(one) } : one)))
   return (
     <section aria-labelledby={id} className="detail-section">
       <SubtasksHeading
@@ -70,7 +73,7 @@ export function DraftSubtasks({
                   className="text-muted-foreground"
                   aria-label={'Убрать подзадачу ' + title}
                   disabled={readOnly}
-                  onClick={() => onChange(subtasks.filter((other) => other.id !== key))}
+                  onClick={() => onChange((all) => all.filter((other) => other.id !== key))}
                 >
                   <X />
                 </Button>
@@ -88,7 +91,7 @@ export function DraftSubtasks({
                       aria-invalid={wrong ? true : undefined}
                       aria-describedby={wrong ? id + key : undefined}
                       value={title}
-                      onChange={(event) => change({ ...subtask, title: event.target.value })}
+                      onChange={({ target }) => change(key, () => ({ title: target.value }))}
                       // Enter must not send the form of the task.
                       onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
                     />
@@ -104,10 +107,12 @@ export function DraftSubtasks({
                       )}
                       labels={labels}
                       disabled={readOnly}
-                      onChange={(label, given) => {
-                        const others = subtask.labels.filter((other) => other !== label.id)
-                        change({ ...subtask, labels: given ? [...others, label.id] : others })
-                      }}
+                      onChange={(label, given) =>
+                        change(key, (one) => {
+                          const others = one.labels.filter((other) => other !== label.id)
+                          return { labels: given ? [...others, label.id] : others }
+                        })
+                      }
                     />
                     <NoteField
                       heading="Заметка подзадачи"
@@ -116,7 +121,7 @@ export function DraftSubtasks({
                       status={null}
                       problem={noteProblem(subtask.note)}
                       readOnly={readOnly}
-                      onChange={(note) => change({ ...subtask, note: normalNote(note) })}
+                      onChange={(note) => change(key, () => ({ note: normalNote(note) }))}
                     />
                   </div>
                 )}

@@ -167,8 +167,8 @@ function DraftFields({
         </div>
         <DraftSubtasks
           subtasks={draft.children}
-          onChange={(children) => {
-            setValue('children', children)
+          onChange={(change) => {
+            setValue('children', change(getValues('children')))
             changed()
           }}
           typed={draft.newChild}
