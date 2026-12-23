@@ -47,9 +47,11 @@ jobs:
           images="$(printf '%s\n' "$files" |
             grep -oE '^(backend/services/(sso|focus)|infra/(postgres|powersync))/' | sort -u |
             jq -Rnc '[inputs | rtrimstr("/")]')"
-          echo "images=$images" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          {
+            echo "images=$images"
+            echo "code=$code"
+            echo "desktop=$desktop"
+          } >> "$GITHUB_OUTPUT"
 
   code:
     needs: changes
