@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { LogBox, StatusBar } from 'react-native'
 
 import { useSessionLifecycle } from '@/modules/account'
+import { GuestImportPage, guestImports } from '@/modules/guest-import'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { useColors, useColorTheme } from '@/shared/ui/theme'
 
@@ -19,6 +20,8 @@ export function AppLayout() {
   // The tasks of the guest or the signed-in account stay open, and an account keeps syncing, on
   // every screen; signing in or out switches them.
   useEffect(() => followWorkspaceTasks(), [])
+  // After the tasks: it works with the space of the account that has just opened.
+  useEffect(() => guestImports.follow(), [])
   return (
     <QueryClientProvider client={queryClient}>
       {/* Screens draw their own top bars under a status bar that follows the system theme. */}
@@ -32,6 +35,7 @@ export function AppLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="account" />
       </Stack>
+      <GuestImportPage />
     </QueryClientProvider>
   )
 }
