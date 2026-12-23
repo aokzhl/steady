@@ -237,6 +237,14 @@ test('what waits to be sent is told with «Повторить», or «Войти
   await choose('Хронология')
   expect(screen.getByText(/ · Ожидает отправки$/)).toBeOnTheScreen()
   expect(screen.getByText(/ · Не отправлено: сервер отклонил изменение$/)).toBeOnTheScreen()
+  for (const [waiting, label] of [
+    [21, '21 результат ожидает отправки'],
+    [12, '12 результатов ожидают отправки'],
+  ] as const) {
+    device.resultsQueue = { waiting, signInRequired: false, refused: 0 }
+    await act(async () => device.spaces.at(-1)!.publish())
+    expect(screen.getByText(label)).toBeOnTheScreen()
+  }
   device.resultsQueue = { waiting: 1, signInRequired: true, refused: 0 }
   await act(async () => device.spaces.at(-1)!.publish())
   expect(screen.queryByTestId('send-results')).toBeNull()
