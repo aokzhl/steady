@@ -1,10 +1,11 @@
-import { useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { AccountMenu, currentAccount, GuestImportDialog } from '@/modules/account'
 import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
+import { settings, SettingsDialog } from '@/modules/settings'
 import {
   NewTaskButton,
   SidebarToggle,
@@ -14,7 +15,8 @@ import {
   useRestoredTasks,
   useSearchPlace,
 } from '@/modules/tasks'
-import type { ViewModule } from '@/shared/api'
+import { onSettingsAsked, type ViewModule } from '@/shared/api'
+import { hasOpenLayer } from '@/shared/lib/shortcut'
 import { mayLeave } from '@/shared/lib/unsaved-input'
 
 /** The modules with a page, in the order of the rail. */
@@ -50,7 +52,11 @@ export const SteadyWindow = observer(function SteadyWindow() {
           </div>
           <div className="top-actions">
             <SidebarToggle />
-            <AccountMenu mayLeave={() => mayLeave('space')} waiting={<PlacedResults />} />
+            <AccountMenu
+              mayLeave={() => mayLeave('space')}
+              waiting={<PlacedResults />}
+              onSettings={() => settings.show(true)}
+            />
             <PlacedSearch />
             <NewTaskButton />
           </div>
@@ -60,6 +66,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
         <ModulePage />
         <PlacedShelf />
         <PlacedImport />
+        <PlacedSettings />
       </TasksWindow>
     </TasksProvider>
   )
@@ -94,6 +101,19 @@ const PlacedResults = observer(function PlacedResults() {
 function PlacedImport() {
   const space = useRestoredTasks()?.space
   return <GuestImportDialog onClosed={() => space?.focusList()} />
+}
+
+/** «Настройки» of the open space, which ⌘, opens over anything but another dialog or menu. */
+function PlacedSettings() {
+  const space = useRestoredTasks()?.space
+  useEffect(
+    () =>
+      onSettingsAsked(() => {
+        if (!hasOpenLayer()) settings.show(true)
+      }),
+    [],
+  )
+  return <SettingsDialog space={space ?? null} />
 }
 
 /** The session of the open space, under every module. */

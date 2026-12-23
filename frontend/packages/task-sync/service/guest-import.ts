@@ -45,7 +45,8 @@ const order = [
 ] as const satisfies readonly SyncedTableName[]
 
 /** The ids of what the account took, by the tables. */
-type Taken = Record<SyncedTableName, string[]>
+type MovedTable = (typeof order)[number]
+type Taken = Record<MovedTable, string[]>
 
 const otherAccount = 'Перенос уже начат в другой аккаунт.'
 const notTaken = 'Аккаунт получил не все данные гостя. Они остались в гостевом режиме.'
@@ -163,7 +164,7 @@ async function rowsToMove(
   owner: string | null,
   /** All the columns, or only what tells which rows go: many rows take much memory. */
   whole: boolean,
-): Promise<Record<SyncedTableName, Row[]>> {
+): Promise<Record<MovedTable, Row[]>> {
   const read = (table: SyncedTableName) => rowsOf(tx, table, owner, whole)
   const projects = await read('projects')
   const labels = await read('labels')
@@ -415,8 +416,11 @@ async function finish({ guest, account }: Interrupted): Promise<void> {
   })
 }
 
-/** Every synced table has its place in `order`: a new one does not compile without it. */
-type Missing = Exclude<keyof typeof taskTables, (typeof order)[number]>
+/**
+ * Every synced table has its place in `order`: a new one does not compile without it. The profile stays: after
+ * the sign-in the name is the one of the account, and the guest has theirs again after it.
+ */
+type Missing = Exclude<keyof typeof taskTables, (typeof order)[number] | 'profiles'>
 const complete: Missing extends never ? true : Missing = true
 void complete
 

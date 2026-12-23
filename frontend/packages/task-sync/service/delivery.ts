@@ -1,6 +1,7 @@
 import { awaitsChoice } from '../model/delivery-note.ts'
 import type { LabelDelivery } from '../model/label.ts'
 import { readPlan } from '../model/pomodoro.ts'
+import type { Profile } from '../model/profile.ts'
 import type { ProjectDelivery } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { placeOf } from '../model/series.ts'
@@ -420,7 +421,7 @@ function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | n
  * Every row of `table` with its changes, as `listQuery` the occurrences: also one whose creation
  * Focus refused.
  */
-function entitiesQuery(table: 'projects' | 'labels') {
+function entitiesQuery(table: 'projects' | 'labels' | 'profiles') {
   const { columns, groups } = tableSpec(table)
   const names = Object.keys(columns)
   const revisions = Object.values(groups).map(({ revision }) => revision)
@@ -453,6 +454,9 @@ export const catalogQueries = {
     FROM unaccepted_changes WHERE row_table = 'task_labels' AND field_group IS NULL`,
 }
 
+/** The profile of the account as this device shows it; no row while nobody has given a name. */
+export const profileQuery = entitiesQuery('profiles')
+
 export type EntityRow = Values & { id: string; changes: string; unaccepted: string }
 
 /**
@@ -460,7 +464,11 @@ export type EntityRow = Values & { id: string; changes: string; unaccepted: stri
  * Focus did not accept that is told first, with the row as the last checkpoint left it: a refused
  * creation, then what Focus refused, then what another device changed.
  */
-function shownEntity(table: 'projects' | 'labels', row: EntityRow, signInRequired: boolean) {
+function shownEntity(
+  table: 'projects' | 'labels' | 'profiles',
+  row: EntityRow,
+  signInRequired: boolean,
+) {
   const { changes, unaccepted, ...synced } = row
   let shown: Values = synced
   const refusals: Unaccepted[] = []
@@ -483,6 +491,19 @@ function shownEntity(table: 'projects' | 'labels', row: EntityRow, signInRequire
   const waiting = signInRequired ? 'signInRequired' : 'pending'
   const state: 'signInRequired' | 'pending' | 'confirmed' = pending ? waiting : 'confirmed'
   return { shown, synced, refused, state }
+}
+
+export function toProfile(row: EntityRow, signInRequired: boolean): Profile {
+  const { shown, synced, refused, state } = shownEntity('profiles', row, signInRequired)
+  return {
+    name: (shown.display_name as string | null) ?? null,
+    delivery: !refused
+      ? { state }
+      : refused.reason === 'conflict'
+        ? { state: 'conflict' }
+        : { state: 'rejected', reason: refused.reason },
+    revision: revisionOf(synced.display_name_revision),
+  }
 }
 
 /** One project of `catalogQueries.projects`. */

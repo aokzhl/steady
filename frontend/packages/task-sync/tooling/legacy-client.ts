@@ -279,6 +279,26 @@ export const schemaBeforeSeriesSubtasks = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
+const resultsBeforePlans = new Table(
+  {
+    owner_id: column.text,
+    session_id: column.text,
+    tool: column.text,
+    task_id: column.text,
+    occurrence_id: column.text,
+    task_title: column.text,
+    started_at: column.text,
+    ended_at: column.text,
+    time_zone: column.text,
+    active_seconds: column.integer,
+    full_pomodoros: column.integer,
+    end_reason: column.text,
+    plan: column.text,
+    segments: column.text,
+  },
+  { indexes: { task: ['task_id'], ended: ['ended_at'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of 5011704, verbatim for the synced tables: the clients from before a task had pomodoro
  * settings (#176), which have the results of the time tools.
@@ -289,25 +309,41 @@ export const schemaBeforePomodoroPlans = new Schema({
   task_occurrences: occurrencesOfWeeks,
   labels: labelsBeforeRepeats,
   task_labels: linksBeforeRepeats,
-  time_tool_results: new Table(
+  time_tool_results: resultsBeforePlans,
+})
+
+/**
+ * The task schema of 8928a76, verbatim for the synced tables: the clients from before an account had a name
+ * (#238), which know the pomodoro settings of a task.
+ */
+export const schemaBeforeProfiles = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: new Table(
     {
       owner_id: column.text,
-      session_id: column.text,
-      tool: column.text,
-      task_id: column.text,
-      occurrence_id: column.text,
-      task_title: column.text,
-      started_at: column.text,
-      ended_at: column.text,
-      time_zone: column.text,
-      active_seconds: column.integer,
-      full_pomodoros: column.integer,
-      end_reason: column.text,
-      plan: column.text,
-      segments: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      parent_id: column.text,
+      recurrence: column.text,
+      pomodoro_plan: column.text,
+      created_at: column.text,
+      deleted_at: column.text,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
+      recurrence_revision: column.integer,
+      pomodoro_plan_revision: column.integer,
+      deleted_revision: column.integer,
     },
-    { indexes: { task: ['task_id'], ended: ['ended_at'] }, trackMetadata: true },
+    { indexes: { series: ['recurrence'], parent: ['parent_id'] }, trackMetadata: true },
   ),
+  task_occurrences: occurrencesOfWeeks,
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+  time_tool_results: resultsBeforePlans,
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }

@@ -66,6 +66,10 @@ sync_config:
       time_results:
         auto_subscribe: true
         query: SELECT id, owner_id, session_id, tool, task_id, occurrence_id, task_title, started_at, ended_at, time_zone, active_seconds, full_pomodoros, end_reason, plan, segments FROM time_tool_results WHERE owner_id = auth.user_id() AND connection.parameter('time_results') = '1'
+      # The name of the profile goes only to clients that have a table for it, as the results do.
+      profile:
+        auto_subscribe: true
+        query: SELECT id, owner_id, display_name, display_name_revision FROM profiles WHERE owner_id = auth.user_id() AND connection.parameter('profile') = '1'
 
 telemetry:
   disable_telemetry_sharing: true

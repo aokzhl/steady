@@ -94,7 +94,7 @@ test('signing in to another account from a closed session first warns that its c
   const accountB = { id: 'account-b', email: 'b@example.test' }
   const lapsed = { kind: 'signInRequired', account: accountA, scope: 'scope-a' } as const
   const warning =
-    'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+    'Изменения ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
     'когда вы снова войдёте в аккаунт a@example.test.'
   vi.mocked(getAccountContext).mockResolvedValue(lapsed)
   vi.mocked(readUnsentTaskChanges).mockReset().mockResolvedValue(1)

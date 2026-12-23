@@ -75,7 +75,7 @@ async function signOut(page, { warned = false } = {}) {
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
   if (warned) {
     const warning = step(page, 'Выйти из аккаунта?')
-    await expect(warning).toContainText('Изменения задач ещё не отправлены.')
+    await expect(warning).toContainText('Изменения ещё не отправлены.')
     await warning.getByRole('button', { name: 'Выйти' }).click()
   }
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeEnabled()

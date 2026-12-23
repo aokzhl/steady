@@ -4,6 +4,7 @@ A synced table or column joins by its description here, a migration and a Sync S
 the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md).
 """
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime
@@ -11,7 +12,7 @@ from types import EllipsisType
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
-from pydantic import AwareDatetime, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, StringConstraints
 
 from focus.pomodoro_plan import PomodoroPlan
 from focus.recurrence import MinuteOfDay, Recurrence
@@ -92,8 +93,8 @@ class SyncedTable:
     """The ones of `references` that take only a row with the same value of a column both tables have,
     as an occurrence of the task the row is of."""
     row_id: Callable[[Row], UUID | None] | None = None
-    """The only id a row can have, when it comes from its data; another one is `invalid`. None
-    lets a row have any."""
+    """The only id a row can have, when it comes from its data and its `owner_id`; another one is
+    `invalid`. None lets a row have any."""
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of different groups and fixed columns make sense together; otherwise
     `invalid`."""
@@ -137,6 +138,28 @@ LabelName = Annotated[
     StringConstraints(
         strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]*$"
     ),
+]
+# A character that shows: none of `unseen` in task-sync/model/profile.ts.
+VISIBLE = re.compile(
+    "[^\u0000-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5"
+    "\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164"
+    "\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]"
+)
+
+
+def shown_name(name: str) -> str:
+    if not VISIBLE.search(name):
+        raise ValueError("The name has nothing to see.")
+    return name
+
+
+# What the user calls themselves; a name with nothing to see is NULL.
+DisplayName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=48, pattern=r"^[^\x00]*$"
+    ),
+    AfterValidator(shown_name),
 ]
 # The colours of the design tokens `project-*`, without the prefix.
 Color = Literal["studio", "personal", "learning", "violet", "rose", "teal", "amber"]
@@ -382,5 +405,14 @@ TASK_TABLES = (
         references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
         of_same={"occurrence_id": "task_id"},
         valid=valid_result,
+    ),
+    # What an account is called on its devices, one row for each of them. Every device computes it without
+    # a name, so the first names of two devices are two changes of one row.
+    SyncedTable(
+        "profiles",
+        columns=(Column("display_name", DisplayName | None, default=None),),
+        groups=(Group("display_name", "display_name_revision", ("display_name",)),),
+        row_id=lambda row: uuid5(row["owner_id"], "profile"),
+        computed=lambda _row: {"display_name": None},
     ),
 )

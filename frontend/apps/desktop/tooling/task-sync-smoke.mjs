@@ -31,7 +31,7 @@ import { checkTaskPlanning } from './task-planning-sync.mjs'
 import { checkTaskRemoval } from './task-removal-sync.mjs'
 const accountA = { id: env('STEADY_TEST_ACCOUNT_ID'), email: env('STEADY_TEST_EMAIL') }
 const accountB = { id: env('STEADY_TEST_ACCOUNT_ID_B') }
-const unsentWarning = 'Изменения задач ещё не отправлены. Они сохранены на этом устройстве'
+const unsentWarning = 'Изменения ещё не отправлены. Они сохранены на этом устройстве'
 
 // The features of an account, in the order of the whole run. Names in the arguments run only them.
 const scenarios = {

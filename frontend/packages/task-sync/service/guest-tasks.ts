@@ -149,6 +149,8 @@ type EntityRow = {
   created_at: string | null
   /** Of a label. */
   deleted_at?: string | null
+  /** Of the profile. */
+  display_name?: string | null
 }
 
 const toProject = (row: EntityRow): ListedProject => ({
@@ -245,6 +247,13 @@ export function openGuestTasks({
         WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)
         OR EXISTS (SELECT 1 FROM tasks WHERE recurrence > '' AND deleted_at IS NULL) AS present`,
       created: local,
+      profile: 'SELECT id, display_name FROM profiles',
+      toProfile: (row) => ({
+        name: row.display_name ?? null,
+        delivery: { state: 'local' },
+        // Nobody else changes the name of the guest.
+        revision: 1,
+      }),
       results: guestResults,
       toResult: (row) => readResult(row),
       titles: 'SELECT id, title, parent_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',

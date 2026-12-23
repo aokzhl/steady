@@ -35,6 +35,7 @@ import {
   labelLinkId,
   occurrenceId,
   occurrencePlace,
+  profileId,
 } from '../model/derived-id.ts'
 import {
   hasLabel,
@@ -76,6 +77,7 @@ import {
   type SeriesSubtask,
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
+import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
 import {
   readDraft,
@@ -197,6 +199,11 @@ export type GroupChange = {
    * refused. Only the account keeps changes Focus did not accept.
    */
   joinUnaccepted: boolean
+  /**
+   * Whether it goes to Focus in the place of one that was not accepted, made on what Focus holds: for a value
+   * the user settles by giving another one, without a choice between the two.
+   */
+  replacesUnaccepted?: boolean
   /**
    * The revision of the group the user began the change on; without it, the one this device holds
    * now. The guest has no revisions.
@@ -330,6 +337,9 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
+  /** Selects the profile of the space; no row while it has no name. */
+  profile: string
+  toProfile: (row: EntityRow) => Profile
   /** Selects the results of the time tools as `TimeResultRow`. */
   results: string
   toResult: (row: TimeResultRow) => TimeResult
@@ -701,6 +711,14 @@ export type TaskSpace = SessionCommands & {
     listener: (settings: PomodoroSettings) => void,
     onError?: (error: Error) => void,
   ): () => void
+  /** Calls `listener` with the profile of the space, see `profileLabel` for what to show without a name. */
+  watchProfile(listener: (profile: Profile) => void, onError?: (error: Error) => void): () => void
+  /**
+   * Names the profile, or takes the name away with an empty one. The name of an account goes to its other
+   * devices, and the one of a guest stays on this one, also when their tasks move into an account.
+   * `basedOn` is `Profile.revision` from when the user began.
+   */
+  setProfileName(name: string, basedOn?: number): Promise<void>
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
   unsentChanges(): Promise<number>
   /** Ends the commands and watches and closes the file, which keeps everything written. */
@@ -801,10 +819,11 @@ function assertPlannedTime(minutes: number | null) {
 
 export function notFound(table: SyncedTableName) {
   if (table === 'projects') return 'Проект не найден.'
+  if (table === 'profiles') return 'Профиль не найден.'
   return table === 'labels' ? 'Метка не найдена.' : 'Задача не найдена.'
 }
 export function notAccepted(table: SyncedTableName) {
-  const changed = { projects: 'этого проекта', labels: 'этой метки' }
+  const changed = { projects: 'этого проекта', labels: 'этой метки', profiles: 'имени профиля' }
   return `Сервер не принял изменение ${table in changed ? changed[table as 'labels'] : 'этой задачи'}.`
 }
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
@@ -1585,6 +1604,39 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         (rows) => rows.map(listing.toResult),
         listener,
         onError,
+      )
+    },
+    watchProfile(listener, onError) {
+      const unnamed: Profile = {
+        name: null,
+        delivery: { state: owner === null ? 'local' : 'confirmed' },
+        revision: 1,
+      }
+      return watchTables(
+        [[listing.profile]],
+        (tx) => tx.getOptional<EntityRow>(listing.profile),
+        (row) => (row ? listing.toProfile(row) : unnamed),
+        listener,
+        onError,
+      )
+    },
+    async setProfileName(name, basedOn) {
+      assertOpen()
+      const problem = profileNameProblem(name)
+      if (problem !== null) throw new Error(problem)
+      await opening
+      await write((tx) =>
+        writer.change(tx, {
+          table: 'profiles',
+          rowId: profileId(owner),
+          group: 'display_name',
+          values: { display_name: normalProfileName(name) },
+          joinUnaccepted: true,
+          replacesUnaccepted: true,
+          basedOn,
+          // Two devices that give the first name offline make one row.
+          computed: { owner_id: owner, display_name: null },
+        }),
       )
     },
     watchReport(request, listener, onError) {

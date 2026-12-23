@@ -19,7 +19,7 @@ jest.mock('expo-secure-store', () => ({
 
 const accountA = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
 const warning =
-  'Изменения задач ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
+  'Изменения ещё не отправлены. Они сохранены на этом устройстве и будут отправлены, ' +
   'когда вы снова войдёте в аккаунт a@example.test.'
 const checkError = 'Не удалось проверить аккаунт. Повторите попытку.'
 
@@ -154,6 +154,20 @@ test('the account shows what of it waits to be sent', async () => {
   )
   expect(await screen.findByText('Ожидает: ' + accountA.id)).toBeVisible()
   await accountStore.signOut()
+})
+
+test('«Выйти» of the settings asks the same and signs out only then', async () => {
+  accountStore.askSignOut()
+  const close = await openMenu(async () => 1)
+  expect(await screen.findByText(warning)).toBeVisible()
+  expect(accountStore.workspaceOwner).toBe(accountA.id)
+  await act(() => fireEvent.press(screen.getByTestId('cancel-sign-out')))
+  // It is asked once.
+  expect(screen.queryByText(warning)).toBeNull()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
 })
 
 test('an account check that Focus cannot answer still shows on the account screen', async () => {

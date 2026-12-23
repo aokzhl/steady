@@ -1,6 +1,7 @@
 export { useFocusSession, type FocusSession } from './model/session'
 export { FocusHistory } from './ui/focus-history'
 export { FocusWorkspace, type FocusTask } from './ui/focus-workspace'
+export { GeneralPlanDialog } from './ui/general-plan'
 export { PlanSection, PomodoroLauncher, TaskPlanSection } from './ui/plan-section'
 export { ResultDeliveryNote, ResultsWaiting } from './ui/result-delivery'
 export { SessionShelf } from './ui/session-shelf'

@@ -114,7 +114,10 @@ export async function checkStopwatch({ openToday, send }) {
   await eventually(() => resultsOf(reading)).toBe(`owner_completed ${read} done`)
   await openReport(page)
   await expect(waiting(main(page))).toHaveCount(0, { timeout: 30_000 })
-  await expect(entries(page).filter({ hasText: 'Секундомер' })).toHaveCount(2)
+  for (const title of [report, reading])
+    await expect(
+      entries(page).filter({ hasText: title }).filter({ hasText: 'Секундомер' }),
+    ).toHaveCount(1)
   await expect(main(page)).not.toContainText('Ожидает отправки')
 
   // The time of another device joins the history of the open task.

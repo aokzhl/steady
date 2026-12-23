@@ -887,6 +887,7 @@ def test_the_sync_stream_selects_the_published_columns(rows):
     # A deleted task, a subtask and a series go only to the clients that say they know about them.
     assert sorted((table, where) for _, table, where in queries) == [
         ("labels", ""),
+        ("profiles", " AND connection.parameter('profile') = '1'"),
         ("projects", ""),
         ("task_labels", ""),
         (

@@ -51,6 +51,8 @@ class CurrentAccount {
   earlierPassword = false
   /** The user asked for the sign-in elsewhere in the window, as next to what waits for it. */
   signInAsked = false
+  /** «Выйти» was pressed elsewhere in the window, as in «Настройки». */
+  signOutAsked = false
   /**
    * What the guest who has signed in could bring into the account, or a move that goes on; null for neither. A
    * refusal is not remembered: the next sign-in of the guest offers it again (Q20 (#136)).
@@ -68,6 +70,7 @@ class CurrentAccount {
       state: observableRef,
       earlierPassword: observable,
       signInAsked: observable,
+      signOutAsked: observable,
       guestImport: observableRef,
     })
   }
@@ -83,6 +86,12 @@ class CurrentAccount {
     if (ask) void this.refresh()
     runInAction(() => {
       this.signInAsked = ask
+    })
+  }
+
+  askSignOut(ask: boolean) {
+    runInAction(() => {
+      this.signOutAsked = ask
     })
   }
 

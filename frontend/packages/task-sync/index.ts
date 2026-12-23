@@ -75,6 +75,7 @@ export type {
 } from './model/time-report.ts'
 export type { PlanInput, PlanNumber } from './model/pomodoro.ts'
 export type { TaskPriority } from './model/task-priority.ts'
+export type { Profile, ProfileDelivery } from './model/profile.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { DeletedLabel, LabelDelivery, LabelListItem, TaskLabel } from './model/label.ts'
 export type { LabelMatch, ListFilter, Period } from './model/list-filter.ts'

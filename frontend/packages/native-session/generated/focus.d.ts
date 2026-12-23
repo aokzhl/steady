@@ -241,6 +241,97 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProfilesDelete */
+        ProfilesDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "profiles";
+        };
+        /** ProfilesExpected */
+        ProfilesExpected: {
+            /** Display Name */
+            display_name?: number;
+        };
+        /** ProfilesPatch */
+        ProfilesPatch: {
+            data: components["schemas"]["ProfilesPatchData"];
+            /** @description Revision of each changed group the change was made on. */
+            expected: components["schemas"]["ProfilesExpected"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "profiles";
+        };
+        /** ProfilesPatchData */
+        ProfilesPatchData: {
+            /** Display Name */
+            display_name?: string | null;
+        };
+        /** ProfilesPut */
+        ProfilesPut: {
+            data: components["schemas"]["ProfilesPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "profiles";
+        };
+        /** ProfilesPutData */
+        ProfilesPutData: {
+            /** Display Name */
+            display_name?: string | null;
+        };
         /** ProjectsDelete */
         ProjectsDelete: {
             /**
@@ -388,7 +479,7 @@ export interface components {
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"] | components["schemas"]["LabelsPut"] | components["schemas"]["LabelsPatch"] | components["schemas"]["LabelsDelete"] | components["schemas"]["TaskLabelsPut"] | components["schemas"]["TaskLabelsPatch"] | components["schemas"]["TaskLabelsDelete"] | components["schemas"]["TimeToolResultsPut"] | components["schemas"]["TimeToolResultsPatch"] | components["schemas"]["TimeToolResultsDelete"])[];
+            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"] | components["schemas"]["LabelsPut"] | components["schemas"]["LabelsPatch"] | components["schemas"]["LabelsDelete"] | components["schemas"]["TaskLabelsPut"] | components["schemas"]["TaskLabelsPatch"] | components["schemas"]["TaskLabelsDelete"] | components["schemas"]["TimeToolResultsPut"] | components["schemas"]["TimeToolResultsPatch"] | components["schemas"]["TimeToolResultsDelete"] | components["schemas"]["ProfilesPut"] | components["schemas"]["ProfilesPatch"] | components["schemas"]["ProfilesDelete"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
