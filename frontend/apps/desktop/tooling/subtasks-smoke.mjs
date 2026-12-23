@@ -293,6 +293,7 @@ try {
   await page.keyboard.type('Не сохранять')
   await undo().click()
   await expect(rowOf('Релиз')).toHaveCount(0)
+  await expect(childDetails()).toHaveCount(0)
   await expect(page.getByText('Не сохранено')).toHaveCount(0)
   await link('Удалённые').click()
   await expect(main().getByText('Релиз')).toHaveCount(0)

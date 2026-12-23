@@ -1,5 +1,6 @@
 import { readIds } from './stored-ids.ts'
 import { quickAddDay, quickAddLabels, quickAddProject, type ListContext } from './task-lists.ts'
+import { noteProblem } from './task-note.ts'
 import { readPriority, type TaskPriority } from './task-priority.ts'
 import type { StoredValue } from './task-tables.ts'
 import { normalTitle, titleProblem } from './task-title.ts'
@@ -37,6 +38,16 @@ export type DraftChild = {
   title: string
   note: string | null
   labels: readonly string[]
+}
+
+/** What to correct in a subtask of the draft before the task can be created; null for a valid one. */
+export function draftChildProblem({ title, note }: Pick<DraftChild, 'title' | 'note'>) {
+  return titleProblem(title) ?? noteProblem(note)
+}
+
+/** The same for the title being typed for the next one (`TaskDraft.newChild`), which may be empty. */
+export function newChildProblem(typed: string): string | null {
+  return typed.trim() === '' ? null : titleProblem(typed)
 }
 
 /**

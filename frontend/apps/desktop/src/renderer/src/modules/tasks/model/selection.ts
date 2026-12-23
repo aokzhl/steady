@@ -4,7 +4,8 @@ import type { TaskListItem } from '@/shared/api'
 const none: ReadonlySet<string> = new Set()
 
 /**
- * Which task or subtask the details show, given the last selected `occurrence` and the `items` of the list.
+ * Which task or subtask the details show, given the last selected `occurrence` and the `items` of the
+ * list.
  * The list decides: without the selected task the first one takes its place. A task the user still
  * works with stands in for its row while the list does not show it: one whose title is being
  * edited (`editing`), one just created, and one that is held. So does the selected one while the
@@ -31,7 +32,10 @@ export function useSelection(
   const stands =
     occurrence !== null && (editing || narrowing || created === occurrence || held.has(occurrence))
   const standIn = !listed && stands && last?.id === occurrence ? last : null
-  const cleared = occurrence !== null && removed === occurrence
+  // A subtask goes with its task.
+  const parent = last?.id === occurrence ? last?.parent?.id : undefined
+  const cleared =
+    occurrence !== null && removed !== null && (removed === occurrence || removed === parent)
   return {
     selected: cleared ? null : (listed ?? standIn ?? items?.[0] ?? null),
     /** Whether the selected task is not of the list, so the list does not follow its changes. */
@@ -52,7 +56,7 @@ export function useSelection(
     },
     /** Keeps `id` selected, if it is, also once the list no longer shows it. */
     hold: (id: string) => setHeld((ids) => (ids.has(id) ? ids : new Set([...ids, id]))),
-    /** Leaves nothing selected if `id`, which is gone, was. */
+    /** Leaves nothing selected if `id`, which is gone, was, or a subtask of it. */
     remove(id: string) {
       setRemoved(id)
       setHeld((ids) => new Set([...ids].filter((other) => other !== id)))
