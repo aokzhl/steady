@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Archive, Ellipsis, RotateCcw } from 'lucide-react'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -13,8 +13,11 @@ type OpenedProjectProps = { project: ProjectListItem; projects: Projects }
 export function ProjectHeading({
   project,
   projects,
+  narrowed,
   menu,
 }: OpenedProjectProps & {
+  /** What narrows its list, after its name. */
+  narrowed: ReactNode
   /** The button of its menu, which takes the focus after a rename. */
   menu: RefObject<HTMLButtonElement | null>
 }) {
@@ -35,7 +38,10 @@ export function ProjectHeading({
           onClosed={() => menu.current?.focus()}
         />
       ) : (
-        <h1>{project.name}</h1>
+        <h1>
+          {project.name}
+          {narrowed}
+        </h1>
       )}
     </>
   )

@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { noFilter } from '@steady/task-sync/list-filter'
+import { withTaskLabel } from '@steady/task-sync/label'
+import { filterKey } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
@@ -9,6 +10,7 @@ import {
   reopenTasks,
   setTaskCompleted,
   setTaskSchedule,
+  setTaskLabel,
   setTaskPriority,
   setTaskProject,
   watchTask,
@@ -19,6 +21,8 @@ import {
   type FirstLoad,
   type TaskDetails,
   type ListContext,
+  type ListFilter,
+  type TaskLabel,
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
@@ -27,20 +31,22 @@ import {
 } from '@/shared/api'
 
 /** What the user changes of a task in place, each by a command of its own. */
-type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project'
+type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project' | 'labels'
 
 type FieldChange = {
   field: ChangedField
   /** The occurrence or the task it changes, by its id. */
   id: string
+  /** The part of the field that changes on its own, as one of the labels. */
+  part?: string
   /** What a listed task shows of it. */
-  shown: Partial<TaskListItem>
+  shown: Partial<TaskListItem> | ((item: TaskListItem) => Partial<TaskListItem>)
   send: () => Promise<void>
   /** Shows only once it is saved, as text the user still has in its field. */
   onceSaved?: boolean
 }
 
-const changeKey = ({ field, id }: FieldChange) => `${field}/${id}`
+const changeKey = ({ field, id, part = '' }: FieldChange) => `${field}/${id}/${part}`
 
 /**
  * The changes of tasks whose result arrives through the live list, all in one collection. Until
@@ -92,7 +98,10 @@ function useListedChanges() {
     (item: TaskListItem) =>
       [...requested.values()]
         .filter(({ change }) => change.id === item.id || change.id === item.taskId)
-        .reduce((shown, { change }) => ({ ...shown, ...change.shown }), item),
+        .reduce((shown, { change }) => {
+          const requested = typeof change.shown === 'function' ? change.shown(shown) : change.shown
+          return { ...shown, ...requested }
+        }, item),
     [requested],
   )
   return {
@@ -124,15 +133,21 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
 }
 
 /**
- * The list `list` for the local day `today` in the space of `scope`, the guest's or the
+ * The list `list` under `filter` for the local day `today` in the space of `scope`, the guest's or the
  * account's, with the counts of the sidebar, live from its local file. A new day or list is
  * watched anew: after midnight the items stay those of the `day` they were read for until the
  * new ones arrive, and nothing is without a list. Commands keep what the user typed when they fail, so
  * the user can repeat them.
  */
-export function useTaskSpace(scope: string, list: ListContext | null, today: string) {
+export function useTaskSpace(
+  scope: string,
+  list: ListContext | null,
+  filter: ListFilter,
+  today: string,
+) {
+  const key = list && `${listKey(list)}?${filterKey(filter)}`
   const [listed, setListed] = useState<{
-    list: ListContext
+    key: string | null
     day: string
     items: TaskListItem[]
   } | null>(null)
@@ -147,21 +162,31 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
   const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
-    return watchTaskList(scope, list, noFilter, today, (next) => {
-      setFailed(next === null)
-      if (!next) return
-      setListed({ list, day: today, items: next })
-      changesListed()
-    })
-  }, [scope, list, today, opening, changesListed])
+    return watchTaskList(
+      scope,
+      list,
+      today,
+      (next) => {
+        setFailed(next === null)
+        if (!next) return
+        setListed({ key, day: today, items: next })
+        changesListed()
+      },
+      filter,
+    )
+  }, [scope, list, filter, key, today, opening, changesListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
   useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
-    mutationFn: (input: { title: string; day: string | null; project: string | null }) =>
-      createTask(scope, input),
+    mutationFn: (input: {
+      title: string
+      day: string | null
+      project: string | null
+      labels: readonly string[]
+    }) => createTask(scope, input),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -179,7 +204,7 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
     networkMode: 'always',
   })
   // The items of another list are not shown while the new ones are read.
-  const items = listed && list && listKey(listed.list) === listKey(list) ? listed.items : null
+  const items = listed && key !== null && listed.key === key ? listed.items : null
   const shown = useMemo(() => items && items.map(show), [items, show])
   return {
     items: shown,
@@ -208,7 +233,7 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
         shown: { scheduledOn: schedule.day, plannedTime: schedule.plannedTime },
         send: () => setTaskSchedule(scope, id, schedule, basedOn),
       }),
-    // The title, the priority and the project are the task's, so their changes go by its id.
+    // The title, the priority, the project and the labels are the task's, so their changes go by its id.
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>
       change({
         field: 'title',
@@ -230,6 +255,15 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
         id: task,
         shown: { project },
         send: () => setTaskProject(scope, task, project?.id ?? null),
+      }),
+    /** Gives the task a label or takes it away; several may change at once. */
+    saveLabel: (task: string, label: TaskLabel, given: boolean) =>
+      change({
+        field: 'labels',
+        id: task,
+        part: label.id,
+        shown: ({ labels }) => ({ labels: withTaskLabel(labels, label, given) }),
+        send: () => setTaskLabel(scope, task, label.id, given),
       }),
   }
 }

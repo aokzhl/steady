@@ -88,8 +88,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
-  watchTaskList: (scope, list, filter, today, listener) =>
-    watch(watchTaskListChannel, [scope, list, filter, today], listener),
+  watchTaskList: (scope, list, today, listener, filter) =>
+    watch(watchTaskListChannel, [scope, list, today, filter], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),

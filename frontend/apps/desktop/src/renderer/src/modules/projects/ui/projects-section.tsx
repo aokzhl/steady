@@ -3,7 +3,7 @@ import { ChevronRight, CircleAlert, Ellipsis, Plus, RotateCcw } from 'lucide-rea
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import { NameField } from '@/shared/ui/name-field'
+import { LostName, NameField } from '@/shared/ui/name-field'
 import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
@@ -91,6 +91,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
           </Button>
         )}
       </div>
+      {projects.lost && <LostName lost={projects.lost} onDismiss={names.dismissLost} />}
       {active.map(row)}
       {archived.length > 0 && (
         <>

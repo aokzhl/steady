@@ -4,6 +4,7 @@ import { chosenProjectProblem } from '@steady/task-sync/project'
 import { isEmptyDraft } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectPicker, type Projects } from '@/modules/projects'
 import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -27,6 +28,7 @@ type NewTask = ReturnType<typeof useNewTask>
 type NewTaskFormProps = {
   newTask: NewTask
   projects: Projects
+  labels: Labels
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** Whether it shows below 1080 px, in place of the list. */
@@ -42,6 +44,7 @@ type NewTaskFormProps = {
 export function NewTaskForm({
   newTask,
   projects,
+  labels,
   today,
   open,
   onClose,
@@ -61,6 +64,7 @@ export function NewTaskForm({
         <DraftFields
           newTask={newTask}
           projects={projects}
+          labels={labels}
           today={today}
           onClose={onClose}
           onCreated={onCreated}
@@ -73,12 +77,13 @@ export function NewTaskForm({
 function DraftFields({
   newTask,
   projects,
+  labels,
   today,
   onClose,
   onCreated,
 }: Omit<NewTaskFormProps, 'open'>) {
   const { form, changed, create, unsaved, failed, focusRequest } = newTask
-  const { control, formState, handleSubmit, register, setFocus, setValue } = form
+  const { control, formState, getValues, handleSubmit, register, setFocus, setValue } = form
   const id = useId()
   const [scheduling, setScheduling] = useState(false)
   const draft = useWatch({ control, compute: (values) => values })
@@ -167,6 +172,17 @@ function DraftFields({
             changed()
           }}
         />
+        <LabelPicker
+          // A label deleted since it was chosen is no more given.
+          value={(labels.all ?? []).filter(({ id }) => draft.labels.includes(id))}
+          labels={labels}
+          disabled={create.isPending}
+          onChange={(label, given) => {
+            const others = getValues('labels').filter((id) => id !== label.id)
+            setValue('labels', given ? [...others, label.id] : others)
+            changed()
+          }}
+        />
         {failed ? (
           <div className="draft-unsaved">
             <p role="alert" className="text-sm text-destructive">
@@ -242,7 +258,7 @@ function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () =>
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
         <DialogDescription>
-          Название, расписание, приоритет, проект и заметка новой задачи будут удалены.
+          Название, расписание, приоритет, проект, метки и заметка новой задачи будут удалены.
         </DialogDescription>
         <div className="mt-2 flex justify-end gap-2">
           <DialogClose asChild>
