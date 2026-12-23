@@ -151,18 +151,27 @@ export async function openPackagedApp(scratch, env) {
       console.error(error)
     })
     if (traced) await context.tracing.start({ snapshots: true })
-    const window = context.pages()[0] ?? (await context.waitForEvent('page'))
-    await expect(window).toHaveURL(/\/app\.asar\/out\/renderer\/index\.html$/)
+    /** The window and the panel of the session are pages of one app, in whatever order they came. */
+    const pageAt = async (name) => {
+      const url = new RegExp(`/app\\.asar/out/renderer/${name}\\.html$`)
+      const found = () => context.pages().find((page) => url.test(page.url()))
+      await expect.poll(() => found() !== undefined, { timeout: 15_000 }).toBe(true)
+      return found()
+    }
+    const window = await pageAt('index')
+    const panel = await pageAt('panel')
     /**
      * Asks the app to quit as ⌘Q does, without waiting: the app may ask about unsaved input. Once
      * for each run: the next signal ends the process at once.
      */
     const quit = () => electronApp.kill()
+    /** Closes the window as ⌘W or its red button do. */
+    const closeWindow = () => electronApp.kill('SIGUSR2')
     /** Ends the app at once, as a crash does: it saves nothing more. */
     const crash = () => electronApp.kill('SIGKILL')
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, close, quit, crash, quitted, log }
+    return { window, panel, close, closeWindow, quit, crash, quitted, log }
   } catch (error) {
     await close()
     throw error

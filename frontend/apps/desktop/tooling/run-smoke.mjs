@@ -23,6 +23,7 @@ const scenarios = [
   'pomodoro',
   'pomodoro-plan',
   'session-owner',
+  'session-panel',
   'report',
   'settings',
   'auth',

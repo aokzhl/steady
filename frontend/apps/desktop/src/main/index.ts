@@ -13,11 +13,18 @@ import {
   powerMonitor,
   shell,
   type IpcMainInvokeEvent,
+  type WebContents,
 } from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
+import {
+  createSessionSurfaces,
+  createWindowLife,
+  handlePanelChannels,
+} from './modules/session-surfaces'
+import { createTrustedSenders } from './trusted-senders'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
@@ -121,6 +128,7 @@ import {
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
+  leaveAskedChannel,
   openLinkChannel,
   reopenTasksChannel,
   readViewStateChannel,
@@ -160,6 +168,9 @@ const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
   ? new URL(devUrl).href
   : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+const panelUrl = devUrl
+  ? new URL('panel.html', devUrl).href
+  : pathToFileURL(join(__dirname, '../renderer/panel.html')).href
 const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 
 let mainWindow: BrowserWindow | null = null
@@ -167,10 +178,14 @@ let mainWindow: BrowserWindow | null = null
 let endPageWatches = () => {}
 /** Whether the page holds input that is not saved, such as a draft after a failed write. */
 let unsavedInput = false
-/** Whether the window closes for the app to quit. */
-let quitting = false
-/** Whether the user chose to leave the unsaved input behind. */
-let leaving = false
+const life = createWindowLife({
+  window: () => mainWindow,
+  start: startWindow,
+  askPage: () => mainWindow?.webContents.send(leaveRequestedChannel),
+  isUnsaved: () => unsavedInput && mainWindow !== null,
+  quit: () => app.quit(),
+  background,
+})
 
 // --background of the design tokens in the system appearance, shown before the page paints.
 // Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
@@ -205,18 +220,14 @@ async function openWindow() {
     window.setOpacity(0)
     window.setIgnoreMouseEvents(true)
     window.showInactive()
+    // A page without throttling is `visible` to itself also in a hidden window.
+    window.on('hide', () => console.error('Steady window is hidden'))
+    window.on('show', () => console.error('Steady window is shown'))
   }
-  // Quitting closes the window first, so both ask the page here and wait for its answer.
-  window.on('close', (event) => {
-    if (!unsavedInput || leaving) return
-    event.preventDefault()
-    if (window.isMinimized()) window.restore()
-    window.webContents.send(leaveRequestedChannel)
-  })
+  window.on('close', life.close)
   window.on('closed', () => {
     mainWindow = null
     unsavedInput = false
-    leaving = false
     endPageWatches()
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -243,18 +254,18 @@ function startWindow() {
   })
 }
 
-function assertTrustedSender(event: IpcMainInvokeEvent) {
-  const frame = event.senderFrame
-  if (
-    !frame ||
-    event.sender !== mainWindow?.webContents ||
-    frame !== mainWindow.webContents.mainFrame ||
-    frame.origin !== rendererOrigin ||
-    frame.url !== rendererUrl
-  ) {
-    throw new Error('Unrecognized request sender')
-  }
-}
+/** The page of the panel of the session, once it is made. */
+let panelContents: () => WebContents | null = () => null
+const assertSender = createTrustedSenders({
+  window: {
+    contents: () => mainWindow?.webContents ?? null,
+    url: rendererUrl,
+    origin: rendererOrigin,
+  },
+  panel: { contents: () => panelContents(), url: panelUrl, origin: rendererOrigin },
+})
+/** Lets only the window to the tasks and the account. */
+const assertTrustedSender = (event: IpcMainInvokeEvent) => assertSender(event, 'window')
 
 function startApplication() {
   const caFile = process.env.STEADY_API_CA_FILE
@@ -266,6 +277,21 @@ function startApplication() {
   const theme = createThemeSetting(profile, nativeTheme)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   endPageWatches = spaces.unwatchAll
+  const surfaces = createSessionSurfaces({
+    session: spaces.session,
+    url: panelUrl,
+    preload: join(__dirname, '../preload/panel.js'),
+    background,
+    screens: process.env.STEADY_SCREENS_FILE,
+    isQuitting: life.isQuitting,
+  })
+  panelContents = surfaces.contents
+  handlePanelChannels(ipcMain, {
+    session: spaces.session,
+    surfaces,
+    openSteady: life.show,
+    assertPanel: (event) => assertSender(event, 'panel'),
+  })
   closeBeforeQuit(app, spaces.close)
   pauseWhenAway(powerMonitor, spaces.suspendSession)
   let retry: NodeJS.Timeout | undefined
@@ -494,7 +520,7 @@ function startApplication() {
           settingsAsked = true
           return startWindow()
         }
-        if (mainWindow.isMinimized()) mainWindow.restore()
+        life.show()
         // The page asks for it once it is there.
         if (mainWindow.webContents.isLoading()) settingsAsked = true
         else mainWindow.webContents.send(settingsAskedChannel)
@@ -870,12 +896,14 @@ function startApplication() {
     assertTrustedSender(event)
     unsavedInput = z.boolean().parse(unsaved)
   })
+  // Something could not be saved: the window has to be there to ask, and nothing shows it before.
+  ipcMain.handle(leaveAskedChannel, (event) => {
+    assertTrustedSender(event)
+    life.show()
+  })
   ipcMain.handle(answerLeaveChannel, (event, leave: unknown) => {
     assertTrustedSender(event)
-    leaving = z.boolean().parse(leave)
-    if (!leaving) quitting = false
-    else if (quitting) app.quit()
-    else mainWindow?.close()
+    life.answer(z.boolean().parse(leave))
   })
   ipcMain.handle(openLinkChannel, async (event, address: unknown) => {
     assertTrustedSender(event)
@@ -958,29 +986,24 @@ function startApplication() {
   // Timers stop while the Mac sleeps: the window looks at the current day again on waking.
   powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
+  // The checks close the window as ⌘W does: a page that closes itself is gone without the window being asked.
+  if (background) process.on('SIGUSR2', () => mainWindow?.close())
   app.on('activate', () => {
-    if (!mainWindow) startWindow()
+    if (!mainWindow?.isVisible()) life.show()
   })
 }
 
 // Two processes sharing a profile must never exchange the same one-use refresh token.
 if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      if (!background) mainWindow.focus()
-    } else if (app.isReady()) {
-      startWindow()
-    }
+    if (app.isReady()) life.show()
   })
   void app.whenReady().then(startApplication)
 } else {
   app.quit()
 }
 
-app.on('before-quit', () => {
-  quitting = true
-})
+app.on('before-quit', life.beforeQuit)
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

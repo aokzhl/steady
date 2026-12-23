@@ -2307,7 +2307,9 @@ try {
     })
     assert.deepEqual(counts(ofPhone!), counts(ofMac!))
     assert.deepEqual(
-      ofMac!.rows.filter(({ task }) => task === undone.taskId).map(({ title }) => title),
+      ofMac!.groups.tasks
+        .filter(({ key }) => key === 'task ' + undone.taskId)
+        .map(({ title }) => title),
       ['Отменённое дело'],
     )
     assert.equal(

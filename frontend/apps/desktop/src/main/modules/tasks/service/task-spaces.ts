@@ -182,6 +182,7 @@ export function createTaskSpaces({
             ...session,
           })
     current = { owner, tasks, database: opened, workers }
+    followOpen()
     return tasks
   }
 
@@ -199,6 +200,29 @@ export function createTaskSpaces({
     watches.set(id, stop)
   }
 
+  /** Who shows the session of whatever space is open, see `session.follow`. */
+  let follower: ((read: { session: ActiveSession | null } | null) => void) | null = null
+  let unfollow = () => {}
+  /** Follows the space that has just opened, or none. */
+  function followOpen() {
+    unfollow()
+    unfollow = () => {}
+    const listener = follower
+    if (!listener) return
+    if (!current) return listener(null)
+    unfollow = current.tasks.watchSession(
+      (session) => listener({ session }),
+      (error) => {
+        console.error('Steady session', error)
+        listener(null)
+      },
+    )
+  }
+  function openTasks() {
+    if (!current) throw new Error('Задачи сейчас не открыты.')
+    return current.tasks
+  }
+
   function unwatchAll() {
     for (const stop of watches.values()) stop()
     watches.clear()
@@ -209,6 +233,7 @@ export function createTaskSpaces({
     unwatchAll()
     const closing = current
     current = null
+    followOpen()
     await inTurn(async () => closing && closeSpace(closing))
   }
   async function closeSpace(closing: Space) {
@@ -326,6 +351,21 @@ export function createTaskSpaces({
     },
     saveSession(owner: TaskOwner) {
       return open(owner).saveSession()
+    },
+    /** The session of whatever space is open, for what shows it outside the window. */
+    session: {
+      /** Calls `listener`, the only one, with it now, after each change and as another space opens. */
+      follow(listener: (read: { session: ActiveSession | null } | null) => void) {
+        follower = listener
+        followOpen()
+      },
+      /** Starts a tool without a task, a pomodoro by the general settings. */
+      start: async (tool: SessionTool) => openTasks().startSession({ tool, occurrence: null }),
+      change: async (session: string, action: SessionAction) =>
+        openTasks().changeSession(session, action),
+      adjust: async (session: string, minutes: number) =>
+        openTasks().adjustSession(session, minutes),
+      save: async () => openTasks().saveSession(),
     },
     /** Puts the session of the open space on a pause, as the user goes away. */
     async suspendSession() {

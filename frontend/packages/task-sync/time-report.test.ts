@@ -118,16 +118,16 @@ test('two runs of a task make one row, and the pauses and breaks are apart', () 
   const second = result([['work', '2026-12-24T06:00:00Z', 15]], of('a'))
   const report = reportOf([second, first], {}, { tasks: new Map([['a', task('Макет')]]) })
   expect(report).toMatchObject({ seconds: 1500, fullPomodoros: 1 })
-  expect(report.rows).toEqual([
+  expect(report.groups.tasks).toEqual([
     {
-      ...{ task: 'a', title: 'Макет', parent: null, seconds: 1500, share: 1 },
+      ...{ key: 'task a', title: 'Макет', project: null, seconds: 1500, share: 1, children: [] },
       byTool: [
         { tool: 'pomodoro', seconds: 600 },
         { tool: 'stopwatch', seconds: 900 },
       ],
     },
   ])
-  expect(byToolLabel(report.rows[0]!.byTool)).toBe('Помодоро 10 мин · Секундомер 15 мин')
+  expect(byToolLabel(report.groups.tasks[0]!.byTool)).toBe('Помодоро 10 мин · Секундомер 15 мин')
   const [entry] = sessions(report)
   expect(entry).toMatchObject({ breakSeconds: 300, pauseSeconds: 120, activeSeconds: 600 })
   expect(sessionRestLabel(entry!)).toBe('Отдых 5 мин · пауза 2 мин')
@@ -147,20 +147,20 @@ test('a run without a task, one of a task gone and the earlier timer are in the 
     { tasks },
   )
   expect(report.seconds).toBe(6000)
-  expect(report.rows.map(({ task, title, parent }) => [task, title, parent])).toEqual([
-    ['gone', 'Последнее имя', null],
-    ['b', 'Черновик', 'Макет'],
-    [null, null, null],
+  expect(rowsOf(report, 'tasks')).toEqual([
+    ['Последнее имя', 50],
+    ['Макет', 40, ['Черновик', 40]],
+    ['Без задачи', 10],
   ])
-  expect(byToolLabel(report.rows[1]!.byTool)).toBe('Таймер 40 мин')
+  expect(byToolLabel(report.groups.tasks[1]!.byTool)).toBe('Таймер 40 мин')
   // A task undone on another device leaves its result with the title alone.
   const undone = result([['work', '2026-12-24T09:00:00Z', 5]], { title: 'Отменённое дело' })
   const withUndone = reportOf([result([['work', '2026-12-24T05:00:00Z', 10]]), undone])
-  expect(withUndone.rows.map(({ task, title, seconds }) => [task, title, seconds])).toEqual([
-    [null, null, 600],
-    [null, 'Отменённое дело', 300],
+  expect(rowsOf(withUndone, 'tasks')).toEqual([
+    ['Без задачи', 10],
+    ['Отменённое дело', 5],
   ])
-  expect(report.rows.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
+  expect(report.groups.tasks.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
 })
 
 test('a mark has its moment and no time, and shows only without a tool chosen', () => {
@@ -229,8 +229,8 @@ test('the days make the week and the month after a move, a change of the clock a
     at += 455 * 60_000
   }
   const total = (period: ReportRequest['period'], day: string) => {
-    const { seconds, fullPomodoros, rows } = reportOf(results, { period, day })
-    expect(rows.reduce((sum, row) => sum + row.seconds, 0)).toBe(seconds)
+    const { seconds, fullPomodoros, groups } = reportOf(results, { period, day })
+    expect(groups.tasks.reduce((sum, row) => sum + row.seconds, 0)).toBe(seconds)
     return [seconds, fullPomodoros]
   }
   const add = (all: number[][]) =>
@@ -476,9 +476,9 @@ test('a space gives the report with the marks and the titles there are now', asy
   await guest.setCompleted(draft.id, true)
   await guest.deleteTask(layout.taskId)
   const report = await watched(guest)
-  expect(report.rows.map(({ title, parent, seconds }) => [title, parent, seconds])).toEqual([
-    ['Черновик', 'Макет', 600],
-    [null, null, 300],
+  expect(rowsOf(report, 'tasks')).toEqual([
+    ['Макет', 10, ['Черновик', 10]],
+    ['Без задачи', 5],
   ])
   expect(report.timeline.map((entry) => [entry.kind, entry.parent, entry.title])).toEqual([
     ['mark', null, 'Чтение'],
@@ -607,7 +607,7 @@ test('a result of another device whose task is not here keeps its last title', a
   await sync(mac, focus)
   await sync(phone, focus)
   for (const tasks of [mac, phone]) {
-    const { rows } = await watched(tasks)
-    expect(rows).toMatchObject([{ task: task.taskId, title: 'Макет', seconds: 600 }])
+    const { groups } = await watched(tasks)
+    expect(groups.tasks).toMatchObject([{ title: 'Макет', seconds: 600 }])
   }
 })

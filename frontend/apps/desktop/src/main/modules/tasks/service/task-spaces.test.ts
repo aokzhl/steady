@@ -306,3 +306,29 @@ test('the session of a guest stays with them when their tasks move', async () =>
   expect(await resultsOf(spaces, 'guest')).toMatchObject([{ owner: null, title: 'Гостевая' }])
   expect(await resultsOf(spaces, accountA)).toEqual([])
 }, 30_000)
+
+test('what shows the session outside the window follows the space that is open', async () => {
+  const spaces = launch()
+  const told: (string | null | undefined)[] = []
+  let session: ActiveSession | null = null
+  spaces.session.follow((read) => {
+    session = read?.session ?? null
+    told.push(read === null ? undefined : (read.session?.tool ?? null))
+  })
+  // No space is open yet, and a tool has nowhere to start.
+  expect(told).toEqual([undefined])
+  await expect(spaces.session.start('stopwatch')).rejects.toThrow('Задачи сейчас не открыты.')
+  await titlesOf(spaces, 'guest')
+  await vi.waitFor(() => expect(told.at(-1)).toBeNull())
+  await spaces.session.start('pomodoro')
+  await vi.waitFor(() => expect(told.at(-1)).toBe('pomodoro'))
+  await spaces.session.adjust(session!.id, 5)
+  await vi.waitFor(() => expect(session!.pomodoro!.leftMs).toBeGreaterThan(25 * 60_000))
+  await spaces.session.change(session!.id, 'pause')
+  await vi.waitFor(() => expect(session!.running).toBe(false))
+  // Another space has a session of its own, and none is left as the last one closes.
+  await titlesOf(spaces, accountA)
+  await vi.waitFor(() => expect(told.at(-1)).toBeNull())
+  await spaces.close()
+  expect(told.at(-1)).toBeUndefined()
+})

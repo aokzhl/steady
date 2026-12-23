@@ -1,8 +1,12 @@
-export { useFocusSession, type FocusSession } from './model/session'
+export { notStarted, useFocusSession, type FocusSession, type ShownSession } from './model/session'
 export { FocusHistory } from './ui/focus-history'
 export { FocusWorkspace, type FocusTask } from './ui/focus-workspace'
 export { GeneralPlanDialog } from './ui/general-plan'
 export { PlanSection, PomodoroLauncher, TaskPlanSection } from './ui/plan-section'
 export { ResultDeliveryNote, ResultsWaiting } from './ui/result-delivery'
+// For the panel of the session outside the window.
+export { AdjustmentForm } from './ui/adjustment-form'
+export { SessionActions } from './ui/session-actions'
+export { SessionTime } from './ui/session-time'
 export { SessionShelf } from './ui/session-shelf'
 export { usePomodoroSettings } from './model/focus-day'
