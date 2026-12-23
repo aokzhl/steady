@@ -241,8 +241,8 @@ export function createTaskSpaces({
     restoreProject(owner: TaskOwner, project: string) {
       return open(owner).restoreProject(project)
     },
-    setTaskLabels(owner: TaskOwner, task: string, labels: readonly string[]) {
-      return open(owner).setTaskLabels(task, labels)
+    setTaskLabel(owner: TaskOwner, task: string, label: string, given: boolean) {
+      return open(owner).setTaskLabel(task, label, given)
     },
     createLabel(owner: TaskOwner, name: string) {
       return open(owner).createLabel({ name })

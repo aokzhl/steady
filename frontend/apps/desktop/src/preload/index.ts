@@ -31,7 +31,7 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
-  setTaskLabelsChannel,
+  setTaskLabelChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -113,8 +113,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setProjectColorChannel, scope, project, color),
   archiveProject: (scope, project) => ipcRenderer.invoke(archiveProjectChannel, scope, project),
   restoreProject: (scope, project) => ipcRenderer.invoke(restoreProjectChannel, scope, project),
-  setTaskLabels: (scope, task, labels) =>
-    ipcRenderer.invoke(setTaskLabelsChannel, scope, task, labels),
+  setTaskLabel: (scope, task, label, given) =>
+    ipcRenderer.invoke(setTaskLabelChannel, scope, task, label, given),
   createLabel: (scope, name) => ipcRenderer.invoke(createLabelChannel, scope, name),
   renameLabel: (scope, label, name, basedOn) =>
     ipcRenderer.invoke(renameLabelChannel, scope, label, name, basedOn),

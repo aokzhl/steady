@@ -10,7 +10,7 @@ import type {
   TaskSpace,
 } from '@steady/task-sync'
 import { isArchived, isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
-import { labelNamed } from '@steady/task-sync/label'
+import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
@@ -221,7 +221,16 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
     setTaskProject: async (taskId, project) =>
       updateTask(taskId, { project: takingTasks(project) }),
-    setTaskLabels: async (taskId, ids) => updateTask(taskId, { labels: labelsOf(ids) }),
+    async setTaskLabel(taskId, id, given) {
+      const [label] = labelsOf([id])
+      await write((all) =>
+        all.map((task) =>
+          task.taskId === taskId && label
+            ? changed(task, { labels: withTaskLabel(task.labels ?? [], label, given) })
+            : task,
+        ),
+      )
+    },
     async createLabel({ name, color = null }) {
       const known = labelNamed(labels(), name)
       if (known) return known

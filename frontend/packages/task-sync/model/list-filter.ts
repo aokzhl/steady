@@ -1,5 +1,5 @@
 import { hasLabel, type TaskLabel } from './label.ts'
-import type { ListContext, TaskList } from './task-lists.ts'
+import type { ListContext } from './task-lists.ts'
 
 // The filters of the workspace (#160; Q7 (#136)): a project or a label is narrowed by a period, and
 // every list but «Удалённые» by labels. All of them work together. Which tasks they keep is in
@@ -24,16 +24,10 @@ export function periodLabel(period: Period): string {
   }[period]
 }
 
-export const isPeriod = (value: unknown): value is Period =>
-  [...mainPeriods, ...morePeriods].includes(value as Period)
-
 /** Whether a task needs any of the chosen labels or all of them. */
 export type LabelMatch = 'any' | 'all'
 
 export const labelMatches: readonly LabelMatch[] = ['any', 'all']
-
-export const isLabelMatch = (value: unknown): value is LabelMatch =>
-  labelMatches.includes(value as LabelMatch)
 
 export function labelMatchName(match: LabelMatch): string {
   return match === 'any' ? 'Любая' : 'Все'
@@ -116,26 +110,6 @@ export function withLabel(filter: ListFilter, label: string): ListFilter {
  */
 export function openedFilter(list: ListContext, filter: ListFilter): ListFilter {
   return typeof list === 'string' ? noFilter : { ...noFilter, period: filter.period }
-}
-
-/** Whether a task with `labels` has the `chosen` ones as `match` asks; without any, every task. */
-export function matchesLabels(
-  labels: readonly Pick<TaskLabel, 'id'>[],
-  chosen: readonly string[],
-  match: LabelMatch,
-): boolean {
-  if (chosen.length === 0) return true
-  return match === 'all'
-    ? chosen.every((label) => hasLabel(labels, label))
-    : chosen.some((label) => hasLabel(labels, label))
-}
-
-/**
- * The shared list whose days or completions a period takes; `undated` and `all` have none of their
- * own, they are every open task with and without a day.
- */
-export function periodList(period: Period): TaskList {
-  return period === 'undated' ? 'all' : period
 }
 
 /** A stable key of a filter, for lists that differ only in it; the same for equal ones. */

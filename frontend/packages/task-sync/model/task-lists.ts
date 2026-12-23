@@ -1,17 +1,18 @@
 import { addDays } from './calendar-day.ts'
 import { takesTasks, type ProjectListItem, type TaskProject } from './project.ts'
 import { compareCreated } from './project-values.ts'
-import { labelTag, type TaskLabel } from './label.ts'
+import { hasLabel, labelTag, type TaskLabel } from './label.ts'
 import {
   chosenLabels,
   listLabel,
   listProject,
-  matchesLabels,
   noFilter,
   openedFilter,
   periodLabel,
-  periodList,
+  workingFilter,
+  type LabelMatch,
   type ListFilter,
+  type Period,
 } from './list-filter.ts'
 import type { TaskPriority } from './task-priority.ts'
 import type { TaskOccurrence } from './task-schema.ts'
@@ -104,6 +105,26 @@ export function isDeleted({ deletedAt }: Pick<TaskOccurrence, 'deletedAt'>) {
 /** Whether the task of an occurrence is of an archived project, so it can only be read. */
 export function isArchived({ project }: Pick<TaskOccurrence, 'project'>) {
   return project?.archived ?? false
+}
+
+/**
+ * The shared list whose days or completions a period takes; `undated` and `all` have none of their
+ * own, they are every open task with and without a day.
+ */
+function periodList(period: Period): TaskList {
+  return period === 'undated' ? 'all' : period
+}
+
+/** Whether a task with `labels` has the `chosen` ones as `match` asks; without any, every task. */
+function matchesLabels(
+  labels: readonly Pick<TaskLabel, 'id'>[],
+  chosen: readonly string[],
+  match: LabelMatch,
+): boolean {
+  if (chosen.length === 0) return true
+  return match === 'all'
+    ? chosen.every((label) => hasLabel(labels, label))
+    : chosen.some((label) => hasLabel(labels, label))
 }
 
 /**
@@ -403,12 +424,19 @@ export function listTitle(list: TaskList): string {
   }[list]
 }
 
-/** What an open list is of, as this device knows it: the project or the label may not be read yet. */
+/**
+ * What an open list is of, as this device knows it: the project or the label may not be read yet. The
+ * functions that take it with a filter apply the part of the filter that works, see `workingFilter`.
+ */
 export type ListSubject = {
-  project?: Pick<TaskProject, 'name'> | null
-  /** Every label of the space, which the filter names its own from. */
+  /** The project whose list is open; none for another list. */
+  project?: Pick<TaskProject, 'name' | 'archived'> | null
+  /** Every label of the space; a chosen one that is not among them was deleted. */
   labels: readonly TaskLabel[]
 }
+
+const working = (filter: ListFilter, list: ListContext, { labels, project = null }: ListSubject) =>
+  workingFilter(filter, list, labels, project)
 
 /** The chosen labels in words: «#дизайн и #важное» when a task needs all of them, else «или». */
 function labelsInWords(ids: readonly string[], { labels }: ListSubject, { match }: ListFilter) {
@@ -423,12 +451,12 @@ function labelsInWords(ids: readonly string[], { labels }: ListSubject, { match 
  */
 export function listHeading(
   list: ListContext,
-  filter: ListFilter,
+  kept: ListFilter,
   subject: ListSubject,
 ): { title: string; narrowed: string[] } {
+  const filter = working(kept, list, subject)
   const labels = labelsInWords(chosenLabels(list, filter), subject, filter)
-  const period =
-    typeof list === 'string' || filter.period === 'all' ? '' : periodLabel(filter.period)
+  const period = filter.period === 'all' ? '' : periodLabel(filter.period)
   if (listLabel(list) !== null)
     return { title: labels || 'Метка', narrowed: [period].filter(Boolean) }
   const title = typeof list === 'string' ? listTitle(list) : (subject.project?.name ?? 'Проект')
@@ -444,16 +472,18 @@ export type EmptyListText = { title: string; hint: string | null; reset: boolean
  */
 export function emptyListText(
   list: ListContext,
-  filter: ListFilter,
+  kept: ListFilter,
+  subject: ListSubject,
   storageEmpty = false,
 ): EmptyListText {
+  const filter = working(kept, list, subject)
   if (!storageEmpty && filter.labels.length > 0)
     return {
       title: 'Нет задач по выбранным фильтрам',
       hint: typeof list === 'string' ? 'Измените метки' : 'Измените метки или период',
       reset: true,
     }
-  if (!storageEmpty && typeof list !== 'string' && filter.period !== 'all')
+  if (!storageEmpty && filter.period !== 'all')
     return {
       title: periodLabel(filter.period) + ': задач нет',
       hint: 'Выберите другой период',
@@ -511,16 +541,22 @@ export function quickAddLabels(list: ListContext): string[] {
   return label === null ? [] : [label]
 }
 
+const noSubject: ListSubject = { labels: [] }
+
 /**
- * The list to show after a task was added in `list`: the same one if it shows the task, else the
- * list of its project, «Входящие» without one (prototype `saveTask`).
+ * The list to show after a task was added in `list` under `filter`: the same one if it shows the task,
+ * with the filter or without it, else the list of its project, «Входящие» without one (prototype
+ * `saveTask`). `filterAfterAdding` with the same arguments tells what narrows it then.
  */
 export function listAfterAdding(
   list: ListContext,
   today: string,
   task: TaskOccurrence,
+  filter: ListFilter = noFilter,
+  subject: ListSubject = noSubject,
 ): ListContext {
-  if (inList(list, today, task)) return list
+  const shown = inList(list, today, task, working(filter, list, subject))
+  if (shown || inList(list, today, task)) return list
   return task.project ? { project: task.project.id } : 'inbox'
 }
 
@@ -533,10 +569,12 @@ export function filterAfterAdding(
   today: string,
   task: TaskOccurrence,
   filter: ListFilter,
+  subject: ListSubject,
 ): ListFilter {
-  const next = listAfterAdding(list, today, task)
+  const next = listAfterAdding(list, today, task, filter, subject)
   const kept = next === list ? filter : openedFilter(next, filter)
-  const shown = (narrowed: ListFilter) => inList(next, today, task, narrowed)
+  const shown = (narrowed: ListFilter) =>
+    inList(next, today, task, working(narrowed, next, subject))
   if (shown(kept)) return kept
   return (
     [
