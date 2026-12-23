@@ -32,7 +32,18 @@ export const guestImportGoing = 'Перенос гостевых данных в
 /** After a failure with everything in the account already: there is nothing to leave with the guest. */
 export const guestImportAlmost =
   'Перенос почти закончен: данные уже в аккаунте, осталось убрать их из гостевого режима. Повторите попытку.'
-export const guestImportUnread = 'Не удалось прочитать гостевые данные. Повторите попытку.'
+/**
+ * Nothing can be told of the data of the guest: they are where they were, and closing this refuses nothing. It is
+ * shown only to a guest who has just signed in or after a move has begun.
+ */
+export const guestImportUnread =
+  'Не удалось прочитать гостевые данные. Они на месте. Если перенос уже начат, он продолжится, когда их удастся прочитать.'
+/** «Оставить в гостевом режиме» after a failure did not work either: the consent still stands. */
+export const guestImportNotLeft =
+  'Не удалось отменить перенос: он продолжится, когда вы снова откроете аккаунт. Повторите попытку.'
+/** Why «Перенести» waits. */
+export const guestImportWaits =
+  'Аккаунт сейчас недоступен. Перенести данные можно будет, когда он откроется.'
 
 const counted = (one: string, few: string, many: string) => (count: number) => {
   const form = new Intl.PluralRules('ru').select(count)

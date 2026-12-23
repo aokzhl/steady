@@ -215,7 +215,7 @@ test('a failure says what is left to choose, and leaving takes the consent back'
   expect(currentAccount.guestImport).toMatchObject({ step: 'failed', begun: 'agreed' })
   vi.mocked(leaveGuest).mockReset().mockRejectedValueOnce(new Error('database is locked'))
   await currentAccount.leaveGuestData()
-  expect(step()).toBe('failed')
+  expect(currentAccount.guestImport).toMatchObject({ step: 'failed', notLeft: true })
   // Once it has, only the end of it is left.
   vi.mocked(readGuestImport).mockResolvedValueOnce({ begun: 'taken', offer })
   await currentAccount.importGuestData()
@@ -233,5 +233,84 @@ test('a failure says what is left to choose, and leaving takes the consent back'
   await currentAccount.importGuestData()
   expect(step()).toBe('asks')
   await currentAccount.leaveGuestData()
+  logged.mockRestore()
+})
+
+test('the dialog can always be closed, and closing it takes no consent back', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(readGuestImport).mockReset().mockResolvedValueOnce({ begun: null, offer })
+  await enter()
+  vi.mocked(importGuest).mockReset().mockRejectedValueOnce(new Error('disk I/O error'))
+  vi.mocked(readGuestImport).mockResolvedValueOnce({ begun: 'agreed', offer })
+  await currentAccount.importGuestData()
+  vi.mocked(leaveGuest).mockReset().mockRejectedValue(new Error('disk I/O error'))
+  await currentAccount.leaveGuestData()
+  currentAccount.closeGuestImport()
+  expect(step()).toBeNull()
+  // A failure that comes after says nothing to nobody.
+  await currentAccount.leaveGuestData()
+  expect(step()).toBeNull()
+  logged.mockRestore()
+})
+
+test('a file of a guest that cannot be read is told only to whom it concerns', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const kept = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  })
+  const launch = async () => {
+    await see(guest)
+    vi.mocked(readGuestImport).mockReset().mockRejectedValue(new Error('file is not a database'))
+    await see(contextOf('signedIn'))
+    await vi.waitFor(() => expect(readGuestImport).toHaveBeenCalled())
+    await currentAccount.refresh()
+  }
+  // Nobody asked for anything.
+  await launch()
+  expect(step()).toBeNull()
+  // A move was begun and has not ended.
+  vi.mocked(readGuestImport).mockReset().mockResolvedValueOnce({ begun: null, offer })
+  await enter()
+  vi.mocked(importGuest).mockReset().mockRejectedValueOnce(new Error('disk I/O error'))
+  vi.mocked(readGuestImport).mockResolvedValueOnce({ begun: 'agreed', offer })
+  await currentAccount.importGuestData()
+  await launch()
+  await vi.waitFor(() => expect(step()).toBe('unread'))
+  currentAccount.closeGuestImport()
+  // Once it has ended there is nothing to tell again.
+  vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: 'agreed', offer })
+  vi.mocked(importGuest).mockResolvedValue()
+  await see(guest)
+  await see(contextOf('signedIn'))
+  await vi.waitFor(() => expect(kept.size).toBe(0))
+  await launch()
+  expect(step()).toBeNull()
+  vi.unstubAllGlobals()
+  logged.mockRestore()
+})
+
+test('a move that ends after the guest is back shows them nothing, and none begins without an account', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: null, offer })
+  await enter()
+  let fail!: (error: Error) => void
+  vi.mocked(importGuest)
+    .mockReset()
+    .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+  const moving = currentAccount.importGuestData()
+  await see(guest)
+  fail(new Error('closed'))
+  await moving
+  expect(step()).toBeNull()
+
+  await enter()
+  expect(currentAccount.canMove).toBe(true)
+  await see({ kind: 'unavailable', account: null, scope: null })
+  expect(currentAccount.canMove).toBe(false)
+  expect(step()).toBe('asks')
+  currentAccount.closeGuestImport()
   logged.mockRestore()
 })
