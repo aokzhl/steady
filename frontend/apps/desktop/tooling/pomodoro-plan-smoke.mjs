@@ -197,6 +197,8 @@ try {
   await app.quit()
   await app.quitted
   await open()
+  // The window knows where the user was.
+  await expect(rail('Задачи')).toHaveAttribute('aria-current', 'page')
   await rail('Фокус').click()
   await expect(main()).toContainText('3 × 50 мин · отдых 10 / 15 мин')
   await main()
