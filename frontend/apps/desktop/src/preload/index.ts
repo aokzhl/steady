@@ -161,8 +161,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(startStopwatchChannel, scope, occurrence),
   changeSession: (scope, session, change) =>
     ipcRenderer.invoke(changeSessionChannel, scope, session, change),
-  watchTimeResults: (scope, task, listener) =>
-    watch(watchTimeResultsChannel, [scope, task], listener),
+  watchTimeResults: (scope, filter, listener) =>
+    watch(watchTimeResultsChannel, [scope, filter], listener),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),

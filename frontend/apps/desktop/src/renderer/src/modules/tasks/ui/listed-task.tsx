@@ -28,6 +28,7 @@ export function ListedTask({ item, desk, today, project, completedAt = null }: L
     <>
       <TaskRow
         data-task-id={item.id}
+        occurrence={item.id}
         // A deleted subtask is a row of its own, with its path.
         title={pathLabel(item)}
         progress={item.progress}

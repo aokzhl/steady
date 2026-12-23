@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
   CalendarDays,
   Check,
@@ -78,6 +78,8 @@ type TaskDetailsProps = {
   discard: DetailsCommand<Promise<boolean>>
   /** Brings the deleted task back; its details stay with it. */
   restore: DetailsCommand<void>
+  /** What the time tools counted for the task. */
+  history: ReactNode
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
   /** The focus went elsewhere without leaving the details. */
@@ -141,6 +143,7 @@ export function TaskDetails({
   remove,
   discard,
   restore,
+  history,
   onEnter,
   onExit,
   onLeave,
@@ -343,6 +346,7 @@ export function TaskDetails({
         )}
         {/* A subtask has its labels first, as in the design. */}
         {parent ? [labelsField, noteField] : [noteField, labelsField]}
+        {history}
       </div>
       {notAlone !== null ? (
         <div className="detail-actions">
@@ -367,7 +371,7 @@ export function TaskDetails({
       ) : (
         <div className="detail-actions">
           {/* The three actions of a week fit the inspector only so. */}
-          <TimeToolsMenu title={title} variant="details" compact={ofWeek} />
+          <TimeToolsMenu occurrence={task.id} title={title} variant="details" compact={ofWeek} />
           {skipped ? (
             <span className="skip-status">
               <SkipForward aria-hidden /> Пропущено

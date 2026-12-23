@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { childrenShown } from '@steady/task-sync/subtask'
 import type { TaskListItem } from '@/shared/api'
+import { FocusHistory } from '@/modules/focus'
 import { useCommandKey } from '@/shared/lib/shortcut'
 import { parentOf } from '../model/selection'
 import { AppNotice } from './app-notice'
@@ -199,6 +200,9 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
             run: () => void space.restore.run(selected),
             failed: space.restore.failed === selected.id,
           }}
+          history={
+            <FocusHistory scope={space.scope} task={selected.taskId} opening={space.opening} />
+          }
           onEnter={() => {
             details.enter()
             // The user's choice also while the stored place is not known, when the first task is

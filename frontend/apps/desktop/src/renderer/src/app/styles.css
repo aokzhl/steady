@@ -16,9 +16,11 @@
   display: grid;
   grid-template-areas:
     'title title title'
-    'rail sidebar workspace';
+    'rail sidebar workspace'
+    'rail sidebar shelf';
   grid-template-columns: 56px 192px minmax(0, 1fr);
-  grid-template-rows: var(--titlebar-height) minmax(0, 1fr);
+  /* The shelf has a height only with a session. */
+  grid-template-rows: var(--titlebar-height) minmax(0, 1fr) auto;
   height: 100vh;
   overflow: hidden;
   background: var(--background);
@@ -26,7 +28,8 @@
 .today-window:has([data-inspector]) {
   grid-template-areas:
     'title title title title'
-    'rail sidebar workspace inspector';
+    'rail sidebar workspace inspector'
+    'rail sidebar shelf shelf';
   grid-template-columns: 56px 192px minmax(0, 1fr) minmax(310px, 27%);
 }
 /* A hidden sidebar gives its column to the list. */
@@ -1278,6 +1281,82 @@
   box-shadow: 0 8px 26px #07081055;
   font-size: 12px;
 }
+/* It leaves the session and its buttons in sight. */
+.today-window:has(.focus-shelf) .app-notice {
+  bottom: 62px;
+}
+.focus-shelf {
+  grid-area: shelf;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--side);
+}
+.focus-owner {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-inline: 7px;
+}
+.focus-owner > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.focus-owner > span {
+  display: grid;
+  min-width: 0;
+}
+.focus-owner strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.focus-owner small {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.focus-shelf-time {
+  flex: none;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 610;
+}
+.focus-shelf-failure {
+  min-width: 0;
+  color: var(--destructive);
+  font-size: 12px;
+}
+.focus-history h3 {
+  font-size: 12px;
+  font-weight: 640;
+}
+.focus-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.busy-note {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.busy-note strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
 .read-error > svg,
 .read-error > h2 {
   color: var(--destructive);
@@ -1865,7 +1944,8 @@
   .today-window:has([data-inspector]) {
     grid-template-areas:
       'title title title'
-      'rail sidebar workspace';
+      'rail sidebar workspace'
+      'rail sidebar shelf';
     grid-template-columns: 56px 192px minmax(0, 1fr);
   }
   .today-window[data-sidebar-hidden],
@@ -1900,7 +1980,8 @@
   .today-window[data-sidebar-hidden]:has([data-inspector]) {
     grid-template-areas:
       'title'
-      'workspace';
+      'workspace'
+      'shelf';
     grid-template-columns: minmax(0, 1fr);
   }
   .sidebar,
@@ -1923,6 +2004,14 @@
     width: 32px;
     height: 32px;
     -webkit-app-region: no-drag;
+  }
+  .focus-shelf {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  /* The names of the buttons stay for assistive technologies. */
+  .focus-shelf button > span {
+    display: none;
   }
   .calendar-page {
     padding: 18px 16px 24px;

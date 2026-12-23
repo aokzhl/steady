@@ -32,6 +32,7 @@ import {
   type TaskSyncPorts,
   type FirstLoad,
   type TimeResult,
+  type TimeResultsFilter,
   type ViewState,
 } from '@steady/task-sync'
 
@@ -230,15 +231,15 @@ export function createTaskSpaces({
       if (change === 'pause') return tasks.pauseSession(session)
       return change === 'resume' ? tasks.resumeSession(session) : tasks.stopSession(session)
     },
-    /** Watches the results of the time tools of a task under the renderer's watch `id`. */
+    /** Watches the results of the time tools of `filter` under the renderer's watch `id`. */
     watchTimeResults(
       owner: TaskOwner,
-      task: string,
+      filter: TimeResultsFilter,
       id: string,
       send: (results: TimeResult[] | null) => void,
     ) {
       watch(id, send, (listener, onError) =>
-        open(owner).watchTimeResults({ task }, listener, onError),
+        open(owner).watchTimeResults(filter, listener, onError),
       )
     },
     readViewState(owner: TaskOwner) {

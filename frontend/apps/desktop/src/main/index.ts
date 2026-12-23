@@ -398,10 +398,16 @@ function startApplication() {
       return spaces.changeSession(owner, ...sessionChange.parse([session, change]))
     },
   )
-  ipcMain.handle(watchTimeResultsChannel, (event, scope: unknown, task: unknown, id: unknown) => {
+  const resultsFilter = z.strictObject({
+    task: z.uuid().optional(),
+    from: z.iso.datetime().optional(),
+    until: z.iso.datetime().optional(),
+    limit: z.int().min(1).max(1000).optional(),
+  })
+  ipcMain.handle(watchTimeResultsChannel, (event, scope: unknown, filter: unknown, id: unknown) => {
     assertTrustedSender(event)
     const owner = account.taskOwner(scope)
-    const [shown, watch] = z.tuple([z.uuid(), z.uuid()]).parse([task, id])
+    const [shown, watch] = z.tuple([resultsFilter, z.uuid()]).parse([filter, id])
     const sender = event.sender
     spaces.watchTimeResults(owner, shown, watch, (results) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, results)

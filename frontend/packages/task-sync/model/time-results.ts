@@ -51,12 +51,12 @@ export type TimeResult = FinishedSession & {
 /** Which results `TaskSpace.watchTimeResults` gives; without a part, whatever it is. */
 export type TimeResultsFilter = {
   /** The id of the task, for all its occurrences and without its subtasks. */
-  task?: string
+  task?: string | undefined
   /** The ISO 8601 moments a result has some time between. */
-  from?: string
-  until?: string
+  from?: string | undefined
+  until?: string | undefined
   /** The most results to give, the last ones. */
-  limit?: number
+  limit?: number | undefined
 }
 
 /** A row of `time_tool_results` with why Focus refused it. */

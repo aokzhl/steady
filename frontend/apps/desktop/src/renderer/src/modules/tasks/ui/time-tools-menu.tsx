@@ -1,6 +1,7 @@
-import { Fragment, useId } from 'react'
-import { ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
+import { useId, useRef } from 'react'
+import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
+import { sessionTitle } from '@steady/task-sync/time-session'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -11,31 +12,35 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { useTasks } from './tasks-provider'
 
-const tools = [
+/** The later items of the menu: they stay focusable, so that why they are unavailable can be read. */
+const pomodoro = [
   { name: 'Помодоро', Icon: Timer },
   { name: 'Настроить помодоро…', Icon: Settings2 },
-  { name: 'Секундомер', Icon: Clock3 },
 ]
 
 /**
- * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. Focus sessions come in a
- * later stage, so the menu shows its items as unavailable. They stay focusable for a screen
- * reader, which reads why they are unavailable. `compact` leaves its icon alone in the details.
+ * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. The stopwatch
+ * starts for `occurrence`; the pomodoro comes in a later stage. While the space has a session, nothing
+ * starts, and the menu leads to its task. `compact` leaves its icon alone in the details.
  */
 export function TimeToolsMenu({
+  occurrence,
   title,
   variant,
   compact = false,
   skip = null,
 }: {
+  occurrence: string
   title: string
   variant: 'row' | 'details'
   compact?: boolean
   /** «Пропустить неделю», which only an occurrence of a week has; `onClosed` tells where the focus goes. */
   skip?: { run: () => void; onClosed: (event: Event) => void } | null
 }) {
-  const later = useId()
+  /** The task of the session takes the focus, not the button of the menu. */
+  const leaving = useRef(false)
   const row = variant === 'row'
   const trigger = (
     <DropdownMenuTrigger asChild>
@@ -68,25 +73,14 @@ export function TimeToolsMenu({
       )}
       <DropdownMenuContent
         align={row ? 'end' : 'start'}
-        className="min-w-52"
-        onCloseAutoFocus={skip?.onClosed}
+        className="max-w-64 min-w-52"
+        onCloseAutoFocus={(event) => {
+          if (leaving.current) event.preventDefault()
+          else skip?.onClosed(event)
+          leaving.current = false
+        }}
       >
-        {tools.map(({ name, Icon }, index) => (
-          <Fragment key={name}>
-            {index === 2 && <DropdownMenuSeparator />}
-            <DropdownMenuItem
-              aria-disabled="true"
-              aria-describedby={later}
-              onSelect={(event) => event.preventDefault()}
-            >
-              <Icon /> {name}
-            </DropdownMenuItem>
-          </Fragment>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel id={later} className="text-xs font-normal text-muted-foreground">
-          Появится позже
-        </DropdownMenuLabel>
+        <TimeTools occurrence={occurrence} onLeave={() => (leaving.current = true)} />
         {skip && (
           <>
             <DropdownMenuSeparator />
@@ -97,5 +91,59 @@ export function TimeToolsMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** The items of the open menu; a closed one does not follow the session. */
+function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () => void }) {
+  const note = useId()
+  const { space } = useTasks()
+  if (!space) return null
+  const session = space.focus.shown?.session ?? null
+  const unavailable = {
+    'aria-disabled': true,
+    'aria-describedby': note,
+    onSelect: (event: Event) => event.preventDefault(),
+  }
+  return (
+    <>
+      {session && (
+        <>
+          <DropdownMenuLabel id={note} className="busy-note">
+            Уже идёт сессия: <strong>{sessionTitle(session)}</strong>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {pomodoro.map(({ name, Icon }) => (
+        <DropdownMenuItem key={name} {...unavailable}>
+          <Icon /> {name}
+        </DropdownMenuItem>
+      ))}
+      {!session && (
+        <DropdownMenuLabel id={note} className="text-xs font-normal text-muted-foreground">
+          Появится позже
+        </DropdownMenuLabel>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        {...(session ? unavailable : { onSelect: () => void space.startStopwatch(occurrence) })}
+      >
+        <Clock3 /> Секундомер
+      </DropdownMenuItem>
+      {session?.owner && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              onLeave()
+              space.openSession()
+            }}
+          >
+            <ArrowRight /> К текущей задаче
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
   )
 }

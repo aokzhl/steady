@@ -14,7 +14,9 @@ import {
   listProject,
 } from '@steady/task-sync/task-list'
 import { moveOf } from '@steady/task-sync/task-schedule'
+import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
+import { useFocusSession, type FocusSession } from '@/modules/focus'
 import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
 import type {
@@ -36,7 +38,7 @@ import { useSubtasks } from '../model/subtasks'
 import { useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
 import { useTaskCommands, type TaskCommand } from '../model/task-commands'
-import { useTaskSpace } from '../model/task-space'
+import { readTask, useTaskSpace } from '../model/task-space'
 import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
@@ -70,6 +72,12 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** The project whose list is open; null for a shared list, or until it is known. */
   project: ProjectListItem | null
   labels: Labels
+  /** The session of a time tool, whatever is open. */
+  focus: FocusSession
+  /** Starts the stopwatch for an occurrence and tells it, or why it did not start. */
+  startStopwatch: (occurrence: string) => Promise<void>
+  /** Opens the task of the session where the user is, else in its own list. */
+  openSession: () => Promise<void>
   /** Narrows the open list. */
   narrow: (filter: ListFilter) => void
   /** Deletes a label and tells it with «Отменить»; true once it is gone. */
@@ -256,6 +264,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const space = useTaskSpace(scope, view && !inCalendar ? list : null, kept, today)
   const projects = useProjects(scope, space.opening)
   const labels = useLabels(scope, space.opening)
+  const focus = useFocusSession(scope, space.opening)
   const project = projects.find(listProject(list))
   // A kept place may name a project this file does not have: Today opens instead.
   const missing = listProject(list) !== null && projects.all !== null && project === null
@@ -330,6 +339,17 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
+  /** Opens a task or a subtask in the list `opens`, null for the open one. */
+  const openFound = ({ item, opens }: SearchResult) =>
+    afterTitle(() => {
+      newTask.close()
+      // The calendar opens the details beside it, as of any task it does not show.
+      selection.choose(item, inCalendar)
+      if (item.parent && item.deletedAt === null) navigation.expand(item.parent.taskId, true)
+      if (opens && !inCalendar) navigation.showList(opens, item.id)
+      else move({ occurrence: item.id })
+      setFound(item.id)
+    })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
@@ -370,20 +390,29 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           foundOpened,
           focusList,
           listFocus,
-          openFound: ({ item, opens }) =>
-            afterTitle(() => {
-              newTask.close()
-              // The calendar opens the details beside it, as of any task it does not show.
-              selection.choose(item, inCalendar)
-              if (item.parent && item.deletedAt === null)
-                navigation.expand(item.parent.taskId, true)
-              if (opens && !inCalendar) navigation.showList(opens, item.id)
-              else move({ occurrence: item.id })
-              setFound(item.id)
-            }),
+          openFound,
           projects,
           project,
           labels,
+          focus,
+          async startStopwatch(occurrence) {
+            const failure = await focus.startStopwatch(occurrence)
+            notice.show({ label: failure ?? 'Секундомер запущен', undo: null })
+          },
+          async openSession() {
+            const owner = focus.shown?.session.owner
+            const task = owner && (await readTask(scope, owner.occurrence))
+            if (!task) {
+              notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+              return focusList()
+            }
+            const item = asListItem(inCalendar ? 'all' : list, today, task)
+            const listed = space.items?.some(
+              ({ id, children }) =>
+                id === item.id || children.some((child) => child.id === item.id),
+            )
+            openFound({ item, opens: listed ? null : homeOf(item) })
+          },
           narrow: (next) =>
             afterTitle(() => {
               selection.choose(null)

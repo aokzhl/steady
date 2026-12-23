@@ -23,6 +23,7 @@ import type {
   TaskProject,
   TaskSchedule,
   TimeResult,
+  TimeResultsFilter,
   ViewState,
 } from '@steady/task-sync'
 
@@ -61,6 +62,7 @@ export type {
   TaskProject,
   TaskSchedule,
   TimeResult,
+  TimeResultsFilter,
   ViewModule,
   ViewState,
 } from '@steady/task-sync'
@@ -326,10 +328,10 @@ export interface DesktopApi {
   startStopwatch(scope: string, occurrence: string): Promise<void>
   /** Changes the session with the id `session`; one that has ended stays as it is. */
   changeSession(scope: string, session: string, change: SessionChange): Promise<void>
-  /** Watches the results of the time tools of a task, by its id, the last ones first. */
+  /** Watches the results of the time tools of `filter`, the last ones first; null reports a failure. */
   watchTimeResults(
     scope: string,
-    task: string,
+    filter: TimeResultsFilter,
     listener: (results: TimeResult[] | null) => void,
   ): () => void
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */

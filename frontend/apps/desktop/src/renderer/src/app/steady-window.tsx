@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, CalendarDays, ListChecks, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { AccountMenu, currentAccount } from '@/modules/account'
+import { SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import {
   NewTaskButton,
@@ -55,6 +56,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
         <ModuleRail />
         <TaskSidebar />
         <ModulePage />
+        <PlacedShelf />
       </TasksWindow>
     </TasksProvider>
   )
@@ -67,6 +69,12 @@ export const SteadyWindow = observer(function SteadyWindow() {
 function PlacedSearch() {
   const place = useSearchPlace()
   return <TaskSearch key={place?.scope ?? 'none'} place={place} />
+}
+
+/** The session of the open space, under every module. */
+function PlacedShelf() {
+  const space = useRestoredTasks()?.space
+  return space ? <SessionShelf focus={space.focus} onStopped={space.focusList} /> : null
 }
 
 function ModuleRail() {
