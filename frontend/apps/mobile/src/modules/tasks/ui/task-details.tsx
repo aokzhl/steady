@@ -6,11 +6,14 @@ import type {
   TaskProject,
 } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatOf } from '@steady/task-sync/series'
+import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
 import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
@@ -75,6 +78,8 @@ type DetailsProps = {
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   held?: boolean
   onClose: () => void
+  /** Goes on with another day of the series the task just became, by its id. */
+  onGoOn?: (id: string) => void
   /** Goes to the task of a subtask once its own details are closed. */
   onOpenParent: (parent: TaskParent) => void
 }
@@ -114,8 +119,11 @@ const titleFont = {
   letterSpacing: -0.8,
 } as const
 
-/** The project of the task above its title; «Входящие» without one. */
-function ProjectLine({ project }: { project: TaskProject | null }) {
+/**
+ * The project of the task above its title, «Входящие» without one, and which day of a repeating task
+ * this is, whatever day it was moved to.
+ */
+function ProjectLine({ project, day }: { project: TaskProject | null; day: string | null }) {
   const colors = useColors()
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-2'] }}>
@@ -131,6 +139,18 @@ function ProjectLine({ project }: { project: TaskProject | null }) {
       >
         {project ? projectLabel(project) : listTitle('inbox')}
       </Text>
+      {day !== null && (
+        <Text
+          testID="series-day"
+          style={{
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            fontWeight: '500',
+          }}
+        >
+          {'· ' + day}
+        </Text>
+      )}
     </View>
   )
 }
@@ -338,12 +358,12 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, labels, schedule, completed, deleted } = deliveries
+  const { title, priority, note, project, labels, schedule, recurrence, completed, deleted } =
+    deliveries
   const notes = new Map(
-    [title, priority, note, project, labels, schedule, completed, deleted].map((delivery) => [
-      deliveryNote(delivery),
-      delivery,
-    ]),
+    [title, priority, note, project, labels, schedule, recurrence, completed, deleted].map(
+      (delivery) => [deliveryNote(delivery), delivery],
+    ),
   )
   return [...notes].map(
     ([note, { state }]) =>
@@ -374,6 +394,7 @@ function OpenDetails({
   restore,
   held = false,
   onClose,
+  onGoOn,
   onOpenParent,
 }: DetailsProps & { task: TaskOccurrence | Details; listed: boolean }) {
   const colors = useColors()
@@ -429,6 +450,8 @@ function OpenDetails({
   const failedChange = space.projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
+  const series = task.series ?? null
+  const repeat = repeatOf(task)
 
   useEffect(() => {
     const unsaved =
@@ -687,7 +710,7 @@ function OpenDetails({
           onOpen={() => void close(() => onOpenParent(parent))}
         />
       ) : (
-        <ProjectLine project={task.project ?? null} />
+        <ProjectLine project={task.project ?? null} day={series && dayLabel(series.on, today)} />
       )}
       {blocked !== null ? (
         <FixedTitle
@@ -712,7 +735,10 @@ function OpenDetails({
       )}
       {(archived || parent) && !deleted && (
         <ReadOnlyFields
-          schedule={scheduleChipLabel(minutes, { day, today })}
+          schedule={
+            scheduleChipLabel(minutes, { day, today }) +
+            (repeat ? ' · ' + repeatLabel(repeat.kind) : '')
+          }
           project={task.project ?? null}
           reason={
             archived
@@ -725,6 +751,7 @@ function OpenDetails({
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
           <ScheduleChip
             label={scheduleChipLabel(minutes, { day, today })}
+            repeat={repeat}
             onPress={() => {
               leaveFields()
               setScheduling(true)
@@ -760,6 +787,7 @@ function OpenDetails({
           problem={subtask.problem}
           disabled={refused || remove.isPending}
           blocked={blocked}
+          full={series ? seriesChildrenProblem : null}
           onOpen={(id) => {
             leaveFields()
             // Only something not kept yet holds such details, and they would close with the subtask.
@@ -791,14 +819,24 @@ function OpenDetails({
       )}
       {scheduling && blocked === null && (
         <ScheduleSheet
-          schedule={{ day, plannedTime: minutes }}
+          schedule={{ day, plannedTime: minutes, repeat }}
           revision={details?.revisions.schedule}
+          series={series}
+          repeatProblem={children.length > 0 || subtask.unsaved ? repeatedParentProblem : null}
           today={today}
-          save={(schedule, basedOn) => {
+          save={async (schedule, basedOn) => {
             setKept(true)
-            return saveSchedule(schedule, basedOn)
+            const { problem, next } = await saveSchedule(schedule, basedOn)
+            if (next) onGoOn?.(next.id)
+            if (problem === null && series && day !== null && schedule.day !== null)
+              space.tellMoved({ occurrence: task.id, from: day, to: schedule.day })
+            return problem
           }}
-          onClose={() => setScheduling(false)}
+          onClose={() => {
+            // «Удалить задачу» is under «Готово».
+            buttons.moved()
+            setScheduling(false)
+          }}
         />
       )}
       {childId !== null && (

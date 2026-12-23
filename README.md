@@ -47,9 +47,12 @@ mise run verify              # то же, что CI: check, JS-бандл iOS и
 mise run stand:smoke         # auth:smoke и sync:smoke на одном стенде в Docker
 mise run desktop:smoke       # упакованный Steady.app с HTTP-заглушками, как в CI
 mise run desktop:sync-smoke  # упакованный Steady.app на стенде с PowerSync, в CI идёт ночью
+mise run desktop:sync-scenario subtasks  # только названные сценарии из desktop:sync-smoke
 ```
 
 `mise run desktop:smoke task-note auth` прогоняет только названные сценарии, `--except` – все, кроме названных, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
+
+`desktop:sync-smoke` целиком идёт на GitHub каждую ночь на `main`, а для ветки его запускает `gh workflow run night-sync.yml --ref <ветка>`: около 35 минут, зато Mac свободен. Новый сценарий сначала доводят отдельно командой `desktop:sync-scenario`.
 
 Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso и Focus не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
 

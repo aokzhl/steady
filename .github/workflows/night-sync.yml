@@ -2,7 +2,8 @@ name: Night sync
 
 # The tasks of an account in the packaged Mac app on the real stand: sign-in, conflicts, unsent
 # changes. Pull requests check the exchange itself on Linux; this needs macOS and Docker together,
-# so it runs at night and nothing waits for it. A failure opens an issue.
+# so it runs at night on main, where a failure opens an issue. A feature that changes synchronisation
+# runs it on its branch by hand before the merge.
 on:
   schedule:
     - cron: '7 23 * * *'
