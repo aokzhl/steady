@@ -378,9 +378,13 @@ function OpenDetails({
   const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
     space.owner,
     task,
-    () => {
-      onClose()
-      space.tellDeleted(task)
+    {
+      onDeleted() {
+        onClose()
+        space.tellDeleted(task)
+      },
+      // What was typed for a subtask of it has no task any more.
+      onDiscarded: () => space.subtaskTitles.drop([task.taskId]),
     },
   )
   const parent = task.parent ?? null

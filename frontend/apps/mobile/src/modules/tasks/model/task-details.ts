@@ -24,12 +24,12 @@ export function useTaskDetails(owner: string, id: string, opening: number) {
 
 /**
  * The changes of a task in its details; each shows through the live details and lists.
- * `onDeleted` hears of the deletion even if the details closed with the task.
+ * `onDeleted` and `onDiscarded` hear of it even if the details closed with the task.
  */
 export function useTaskChanges(
   owner: string,
   { id, taskId }: { id: string; taskId: string },
-  onDeleted: () => void,
+  { onDeleted, onDiscarded }: { onDeleted: () => void; onDiscarded: () => void },
 ) {
   const title = useMutation({
     mutationFn: ({ value, basedOn }: { value: string; basedOn: number | undefined }) =>
@@ -56,6 +56,7 @@ export function useTaskChanges(
   })
   const discard = useMutation({
     mutationFn: () => tasksFor(owner).discardRefused(taskId),
+    onSuccess: onDiscarded,
     ...command,
   })
   return {
