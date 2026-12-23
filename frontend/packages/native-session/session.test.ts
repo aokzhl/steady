@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createNativeSession, type SessionState } from '@steady/native-session'
+import { createNativeSession, EmailNotConfirmed, type SessionState } from '@steady/native-session'
 
 const alice = { id: 'alice', email: 'alice@example.test' }
 const password = 'only used at sign-in'
@@ -41,6 +41,21 @@ test('a guest can retry sign-in and reopen the same account with the saved token
   assert.deepEqual(await session.signIn({ email: alice.email, password }), alice)
   assert.deepEqual(await vault.read(), { tokens: original, pendingRevocations: [] })
   assert.deepEqual(await createNativeSession({ api, vault }).getAccount(), alice)
+})
+
+test('an email without its code is told from a wrong password and keeps the current session', async () => {
+  const vault = memoryVault(bobTokens)
+  const session = createNativeSession({
+    vault,
+    api: {
+      ...api,
+      async signIn() {
+        throw new EmailNotConfirmed()
+      },
+    },
+  })
+  await assert.rejects(session.signIn({ email: alice.email, password }), EmailNotConfirmed)
+  assert.deepEqual(await vault.read(), { tokens: bobTokens, pendingRevocations: [] })
 })
 
 test('a Focus 401 after sign-in reports a retryable error and retires only the unconfirmed session', async () => {

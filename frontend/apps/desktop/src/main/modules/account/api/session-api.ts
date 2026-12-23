@@ -1,10 +1,11 @@
 import createClient from 'openapi-fetch'
 
 import { identity, syncToken, taskChangeOutcomes, tokenPair } from './session-schemas'
-import type { SessionApi } from '@steady/native-session'
+import { EmailNotConfirmed, type Credentials, type SessionApi } from '@steady/native-session'
 import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
+import type { CodeEntry, CodeOutcome, CodeRequestOutcome } from '../../../../ipc'
 
 export class ServiceUnavailable extends Error {}
 
@@ -20,6 +21,22 @@ function checkService(response: Response) {
   if (response.status >= 500 || response.status === 408 || response.status === 429)
     throw new ServiceUnavailable('Сервис временно недоступен.')
   if (!response.ok) throw new Error('Сервис отклонил запрос.')
+}
+
+function codeRequestOutcome(response: Response): CodeRequestOutcome {
+  if (response.status === 202) return { status: 'sent' }
+  // The password was checked before the request, so sso can only refuse the address.
+  if (response.status === 422) return { status: 'invalidEmail' }
+  if (response.status === 429)
+    return { status: 'wait', seconds: Number(response.headers.get('Retry-After')) || 60 }
+  throw new Error('Не удалось отправить письмо с кодом.')
+}
+
+function codeOutcome(response: Response): CodeOutcome {
+  if (response.status === 204) return 'accepted'
+  if (response.status === 400) return 'wrongCode'
+  if (response.status === 429) return 'tooManyAttempts'
+  throw new Error('Не удалось проверить код.')
 }
 
 function httpsBase(value: string) {
@@ -60,6 +77,7 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
         signal: AbortSignal.timeout(10000),
       })
       if (response.status === 401) return null
+      if (response.status === 403) throw new EmailNotConfirmed('Email не подтверждён.')
       if (!response.ok) throw new Error('Не удалось войти. Попробуйте ещё раз.')
       return tokenPair.parse(data)
     },
@@ -82,6 +100,42 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
   }
   return {
     ...session,
+    async register(credentials: Credentials) {
+      const { response } = await sso().POST('/accounts', {
+        body: credentials,
+        // sso answers once the mail service has taken the letter, which it repeats for up to 20 s.
+        signal: AbortSignal.timeout(25000),
+      })
+      return codeRequestOutcome(response)
+    },
+    async resendConfirmationCode(email: string) {
+      const { response } = await sso().POST('/accounts/confirmation/code', {
+        body: { email },
+        signal: AbortSignal.timeout(10000),
+      })
+      return codeRequestOutcome(response)
+    },
+    async confirmEmail(entry: CodeEntry) {
+      const { response } = await sso().POST('/accounts/confirmation', {
+        body: entry,
+        signal: AbortSignal.timeout(10000),
+      })
+      return codeOutcome(response)
+    },
+    async requestPasswordReset(email: string) {
+      const { response } = await sso().POST('/password-resets', {
+        body: { email },
+        signal: AbortSignal.timeout(10000),
+      })
+      return codeRequestOutcome(response)
+    },
+    async resetPassword(entry: CodeEntry) {
+      const { response } = await sso().POST('/password-resets/confirmation', {
+        body: entry,
+        signal: AbortSignal.timeout(10000),
+      })
+      return codeOutcome(response)
+    },
     async syncToken(accessToken: string) {
       const { data, response } = await sso().POST('/sync-tokens', {
         headers: { Authorization: 'Bearer ' + accessToken },

@@ -34,8 +34,14 @@ import { z } from 'zod'
 import {
   accountContextChannel,
   signInChannel,
+  registerChannel,
+  resendConfirmationCodeChannel,
+  confirmEmailChannel,
+  requestPasswordResetChannel,
+  resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
+  newPasswordProblem,
   watchTaskListChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
@@ -226,10 +232,13 @@ function startApplication() {
     return flushed
   }
   void flushRevocations()
-  const credentials = z.object({
-    email: z.string().min(1).max(320),
-    password: z.string().min(1).max(1024),
+  const email = z.string().min(1).max(320)
+  const credentials = z.object({ email, password: z.string().min(1).max(1024) })
+  const newCredentials = z.object({
+    email,
+    password: z.string().refine((password) => newPasswordProblem(password) === null),
   })
+  const codeEntry = newCredentials.extend({ code: z.string().regex(/^\d{6}$/) })
   ipcMain.handle(accountContextChannel, (event) => {
     assertTrustedSender(event)
     return account.getAccountContext()
@@ -586,9 +595,28 @@ function startApplication() {
     const signedIn = await account.signIn(parsed.data)
     // Signing in closes the guest's space, and signing in to B over the lapsed session of A
     // closes the space of A with its queue.
-    if (signedIn) await spaces.keepOnly(signedIn.id)
+    if (signedIn && signedIn !== 'emailNotConfirmed') await spaces.keepOnly(signedIn.id)
     return signedIn
   })
+  /** Handles one step of a registration or a password reset, which leaves the session as it is. */
+  function handleAccountStep<T>(
+    channel: string,
+    schema: z.ZodType<T>,
+    step: (input: T) => Promise<unknown>,
+  ) {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      assertTrustedSender(event)
+      const parsed = schema.safeParse(input)
+      // The error goes to the log, so it does not name the input.
+      if (!parsed.success) throw new Error('Проверьте введённые данные.')
+      return step(parsed.data)
+    })
+  }
+  handleAccountStep(registerChannel, newCredentials, account.register)
+  handleAccountStep(resendConfirmationCodeChannel, email, account.resendConfirmationCode)
+  handleAccountStep(confirmEmailChannel, codeEntry, account.confirmEmail)
+  handleAccountStep(requestPasswordResetChannel, email, account.requestPasswordReset)
+  handleAccountStep(resetPasswordChannel, codeEntry, account.resetPassword)
   ipcMain.handle(signOutChannel, async (event) => {
     assertTrustedSender(event)
     // The account's space closes without clearing: its queue waits for the next sign-in to the
