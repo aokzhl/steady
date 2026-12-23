@@ -132,7 +132,7 @@ export function TaskListView() {
 function OpenList({ space }: { space: Space }) {
   const { list, filter, narrow, expanded, expand, today } = useTasks()
   const working = useWorkingFilter()
-  const { added, clearAdded, project } = space
+  const { added, clearAdded, found, clearFound, project } = space
   const scroll = useScreenScroll()
   const {
     items,
@@ -179,6 +179,11 @@ function OpenList({ space }: { space: Space }) {
   if (addedTo !== undefined && folded.includes(addedTo))
     setFolded(folded.filter((key) => key !== addedTo))
   if (addedTo !== undefined && added?.details && openId !== added.id) open(added.id)
+  // A result of the search opens at once, also while its list is still read.
+  if (found !== null && openId !== found) open(found, true)
+  useEffect(() => {
+    if (found !== null) clearFound()
+  }, [found, clearFound])
   useEffect(() => {
     if (addedTo === undefined || added === null) return
     // A task added with its title only has no time and is the latest, so it ends its list.

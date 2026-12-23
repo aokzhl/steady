@@ -1,16 +1,7 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
+import { useCallback, useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PropsWithChildren,
-  type ReactNode,
-  type RefObject,
-} from 'react'
-import {
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -24,28 +15,11 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
 import { RevealContext, type Reveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
-
-/** Whether the keyboard covers the bottom of the screen, so nothing has to stay clear of it. */
-function useKeyboardShown() {
-  const [shown, setShown] = useState(() => Keyboard.isVisible())
-  useEffect(() => {
-    // Android has no events before the keyboard moves.
-    const [show, hide] =
-      Platform.OS === 'ios'
-        ? (['keyboardWillShow', 'keyboardWillHide'] as const)
-        : (['keyboardDidShow', 'keyboardDidHide'] as const)
-    const listeners = [
-      Keyboard.addListener(show, () => setShown(true)),
-      Keyboard.addListener(hide, () => setShown(false)),
-    ]
-    return () => listeners.forEach((listener) => listener.remove())
-  }, [])
-  return shown
-}
 
 /** Scrolls the content so that a part of it stands clear of the edges; see `useReveal`. */
 function useContentReveal(content: RefObject<ScrollViewInstance | null>) {

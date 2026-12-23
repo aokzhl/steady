@@ -95,8 +95,9 @@ export function TaskDetails({
 }) {
   const details = useTaskDetails(props.space.owner, id, props.space.opening)
   const task = details === undefined ? listed : details
-  const { onClose } = props
-  const gone = task === null
+  const { onClose, held } = props
+  // Held details wait until they are read: the list may not have come yet.
+  const gone = task === null && !(held && details === undefined)
   useEffect(() => {
     if (gone) onClose()
   })

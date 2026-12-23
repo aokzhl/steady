@@ -67,13 +67,17 @@ export function useLastList(owner: string) {
   return {
     place,
     restore,
-    /** Opens a list with `filter`, else with what stays of the one on screen, see `openedFilter`. */
-    show(list: ListContext, filter?: ListFilter) {
+    /**
+     * Opens a list with `filter`, else with what stays of the one on screen, see `openedFilter`, and
+     * the subtasks of `parent` (`taskId`) shown.
+     */
+    show(list: ListContext, filter?: ListFilter, parent?: string) {
+      const expanded = place?.expanded ?? []
       keep({
         // The context of a project may be a new object of the list on screen, which is watched already.
         list: place !== null && listKey(place.list) === listKey(list) ? place.list : list,
         filter: filter ?? openedFilter(list, place?.filter ?? noFilter),
-        expanded: place?.expanded ?? [],
+        expanded: parent === undefined ? expanded : withExpanded(expanded, parent, true),
       })
     },
     /** Narrows the list on screen. */

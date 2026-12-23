@@ -3,6 +3,7 @@ import type {
   ListContext,
   ListFilter,
   ProjectListItem,
+  SearchResult,
   TaskOccurrence,
 } from '@steady/task-sync'
 import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
@@ -56,6 +57,11 @@ export type Space = {
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
+  /** A result of the search whose details are to open, by its id, until they are. */
+  found: string | null
+  /** Shows a result of the search in the list that has it, with its details open. */
+  showFound: (result: SearchResult) => void
+  clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
   /** What the user types for new subtasks of the saved tasks. */
@@ -157,6 +163,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const list = place?.list ?? null
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
+  const [found, setFound] = useState<string | null>(null)
   const notice = useNotice()
   const subtaskTitles = useSubtaskTitles(owner)
   const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
@@ -223,6 +230,14 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       })
     },
     clearAdded: () => setAdded(null),
+    found,
+    showFound({ item, opens }) {
+      const shown = current.current ?? place
+      // The row of a subtask is there once its task shows it.
+      show(opens ?? shown.list, opens === null ? shown.filter : undefined, item.parent?.taskId)
+      setFound(item.id)
+    },
+    clearFound: () => setFound(null),
     tellDeleted: ({ taskId, parent }) =>
       notice.show({
         label: `${parent ? 'Подзадача' : 'Задача'} перемещена в «Удалённые»`,
