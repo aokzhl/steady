@@ -110,6 +110,9 @@ type StoredTask = TaskOccurrence & {
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
 
+/** The zone the tests run in: UTC in CI. */
+const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
 /**
  * Stand-ins for the task spaces of the package, whose native SQLite files Jest cannot open. A
  * fake space keeps its tasks across reopening, as its file does, and lists them by the same rules
@@ -1002,7 +1005,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
               all.map(({ taskId, title, parentTitle }) => [taskId, { title, parent: parentTitle }]),
             ),
             hasHistory: results.length > 0,
-            timeZone: 'Asia/Almaty',
+            timeZone: deviceZone(),
           }),
         )
       }, onError),
@@ -1025,7 +1028,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       }
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
-      const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
+      const start = { name: 'start', id, owner, title, timeZone: deviceZone() } as const
       if (plan && remember && task) {
         await updateTask(task.taskId, { plan })
         device.plans.push({ plan, basedOn })
