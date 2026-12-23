@@ -5,6 +5,7 @@ import type {
   TaskChangeOutcome,
   TaskSyncPorts,
 } from '../api/task-sync-ports.ts'
+import { soundRule } from '../model/recurrence.ts'
 import { groupsOf, tableSpec, toWire } from '../model/task-tables.ts'
 import {
   revisionsToSend,
@@ -33,7 +34,14 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   const base = { id, table: entry.table, row_id: entry.id }
   const data = Object.entries(entry.opData ?? {}).filter(([name]) => name in spec.columns)
   const wire = (values: [string, unknown][]) =>
-    Object.fromEntries(values.map(([name, value]) => [name, toWire(spec.columns[name], value)]))
+    Object.fromEntries(
+      values.map(([name, value]) => [
+        name,
+        name === 'recurrence' && typeof value === 'string'
+          ? soundRule(value)
+          : toWire(spec.columns[name], value),
+      ]),
+    )
   if (entry.op === UpdateType.PUT) {
     // A column the row was written without takes its default in Focus.
     const operation = { ...base, op: 'put', data: wire(data.filter(([, value]) => value != null)) }
