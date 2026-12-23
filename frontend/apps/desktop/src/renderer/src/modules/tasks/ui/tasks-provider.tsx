@@ -1,23 +1,19 @@
-import { useMutation } from '@tanstack/react-query'
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
-import {
-  deleteTask,
-  discardRefusedTask,
-  restoreTask,
-  undoTaskCreation,
-  type TaskDetails,
-  type TaskList,
-  type TaskListItem,
-  type TaskOccurrence,
-  type TaskSchedule,
-  type ViewState,
+import type {
+  TaskDetails,
+  TaskList,
+  TaskListItem,
+  TaskOccurrence,
+  TaskSchedule,
+  ViewState,
 } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
 import { useNotes, type Notes } from '../model/notes'
 import { useNotice } from '../model/notice'
 import { useSelection } from '../model/selection'
+import { useTaskCommands, type TaskCommand } from '../model/task-commands'
 import { useSelectedDetails, useTaskSpace } from '../model/task-space'
 import { useTitleEdit, type TitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
@@ -69,11 +65,11 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   added: (task: TaskOccurrence) => void
   created: (task: TaskOccurrence) => void
   /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
-  remove: Command
+  remove: TaskCommand
   /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
-  discard: Command
+  discard: TaskCommand
   /** Brings a deleted task back; its details stay open with it. */
-  restore: Command
+  restore: TaskCommand
   /** Tells about an edit of the title of the selected task, null once there is none. */
   setTitleEdit: (edit: TitleEdit | null) => void
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -83,14 +79,6 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * title typed for the day of the list, the list stays.
    */
   retry: (keepList: boolean) => void
-}
-
-/** A command on a task as a whole. */
-type Command = {
-  /** Runs it; true once it is done. */
-  run: (task: TaskOccurrence) => Promise<boolean>
-  /** The occurrence it failed for the last time; null after it was done. */
-  failed: string | null
 }
 
 type Tasks = Navigation & { space: OpenSpace | null }
@@ -166,28 +154,6 @@ function asListItem(list: TaskList, today: string, task: TaskOccurrence): TaskLi
   return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
-function useCommand(command: (task: TaskOccurrence) => Promise<void>): Command {
-  const mutation = useMutation({
-    mutationFn: command,
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  return {
-    async run(task) {
-      // A second press while it runs is the same command.
-      if (mutation.isPending) return false
-      try {
-        await mutation.mutateAsync(task)
-        return true
-      } catch {
-        return false
-      }
-    },
-    failed: mutation.isError ? mutation.variables.id : null,
-  }
-}
-
 function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
   const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
@@ -214,52 +180,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  /** Runs a command that takes a task away; its details stay until the task is gone. */
-  async function takeAway({ id, taskId }: TaskOccurrence, command: typeof deleteTask) {
-    selection.hold(id)
-    await command(scope, taskId)
-    selection.remove(id)
-  }
-  /** A command that leaves nothing of a task, with what is typed in its note. */
-  const withNote =
-    (command: typeof deleteTask): typeof deleteTask =>
-    async (scope, taskId) => {
-      await command(scope, taskId)
-      notes.drop(taskId)
-    }
-  /** Restores a task and saves what a deletion on another device met in its note. */
-  async function bringBack({ taskId }: TaskOccurrence) {
-    await restoreTask(scope, taskId)
-    await notes.save(taskId)
-  }
-  const remove = useCommand(async (task) => {
-    // A deleted task takes no changes: what is typed in its note goes first.
-    await notes.save(task.taskId)
-    await takeAway(task, deleteTask)
-    notice.show({
-      label: 'Задача перемещена в «Удалённые»',
-      failure: 'Не удалось восстановить задачу.',
-      undo: () => bringBack(task),
-    })
-  })
-  const discard = useCommand((task) => takeAway(task, withNote(discardRefusedTask)))
-  const restore = useCommand(async (task) => {
-    selection.hold(task.id)
-    await bringBack(task)
-  })
+  const { tellCreated, ...commands } = useTaskCommands({ scope, selection, notes, notice })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
     const next = listAfterAdding(list, today, task)
     selection.create(asListItem(next, today, task))
     move({ list: next, occurrence: task.id })
-  }
-  function tellCreated(task: TaskOccurrence) {
-    notice.show({
-      label: 'Задача создана',
-      failure: 'Не удалось отменить добавление.',
-      undo: () => takeAway(task, withNote(undoTaskCreation)),
-    })
   }
   return (
     <TasksContext
@@ -309,9 +236,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             tellCreated(task)
             showCreated(task)
           },
-          remove,
-          discard,
-          restore,
+          ...commands,
           setTitleEdit,
           afterTitle,
           retry(keepList) {
