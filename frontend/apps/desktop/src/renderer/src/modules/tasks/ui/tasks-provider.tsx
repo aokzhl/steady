@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
+import { withExpanded } from '@steady/task-sync/subtask'
 import {
   asListItem,
   filterAfterAdding,
@@ -24,6 +25,7 @@ import type {
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
+import { useSubtasks } from '../model/subtasks'
 import { useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
 import { useTaskCommands, type TaskCommand } from '../model/task-commands'
@@ -45,6 +47,9 @@ type Navigation = {
   visit: number
   sidebarHidden: boolean
   toggleSidebar: () => void
+  /** The tasks whose subtasks show under them, by the ids of the tasks. */
+  expanded: readonly string[]
+  expand: (task: string, shown: boolean) => void
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
@@ -62,7 +67,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * also while the list does not show it, and one they removed leaves none; see `useSelection`.
    */
   selected: TaskListItem | null
-  select: (id: string) => void
+  /** Selects a task, or a subtask of `parent`, a task by its id, whose subtasks show from then on. */
+  select: (id: string, parent?: string) => void
   /** The fields of the selected task for its details; null without one. */
   fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
@@ -148,6 +154,8 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
     visit,
     sidebarHidden: view.sidebarHidden,
     toggleSidebar: () => move({ sidebarHidden: !view.sidebarHidden }),
+    expanded: view.expanded,
+    expand: (task, shown) => move({ expanded: withExpanded(view.expanded, task, shown) }),
   }
 }
 
@@ -184,6 +192,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
+  const subtasks = useSubtasks(scope)
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing, space.narrowing)
   const selectedId = selection.selected?.id ?? null
@@ -194,6 +203,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     space,
     selection,
     notes,
+    subtasks,
     onTitleEdit: setTitleEdit,
   })
   // The first task shown in place of one the list does not have is selected: neither a task that
@@ -204,7 +214,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  const { tellCreated, ...commands } = useTaskCommands({ scope, selection, notes, notice })
+  const { tellCreated, ...commands } = useTaskCommands({
+    scope,
+    selection,
+    notes,
+    subtasks,
+    notice,
+  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
@@ -248,9 +264,12 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             return undo !== null
           },
           selected,
-          select(occurrence) {
+          select(occurrence, parent) {
             selection.choose(occurrence)
-            if (occurrence !== view.occurrence) move({ occurrence })
+            const { expanded } = view
+            const shown = parent === undefined ? expanded : withExpanded(expanded, parent, true)
+            if (occurrence !== view.occurrence || shown !== expanded)
+              move({ occurrence, expanded: shown })
           },
           fields,
           newTask,

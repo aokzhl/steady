@@ -6,6 +6,7 @@ import type { Notes } from '../model/notes'
 import { NoteEditor } from './note-editor'
 
 type NoteFieldProps = {
+  heading?: string
   note: string
   /** Whether it is saved; null while something else tells it. */
   status: NoteState['status'] | null
@@ -19,6 +20,7 @@ type NoteFieldProps = {
 
 /** «Заметка» with its text and whether it is saved. */
 export function NoteField({
+  heading = 'Заметка',
   note,
   status,
   problem,
@@ -34,7 +36,7 @@ export function NoteField({
   return (
     <section className="detail-section" aria-labelledby={id}>
       <div className="note-heading">
-        <h3 id={id}>Заметка</h3>
+        <h3 id={id}>{heading}</h3>
         {status && told && (
           <span className="note-status" data-status={status}>
             {status === 'saving' && 'Сохраняется…'}

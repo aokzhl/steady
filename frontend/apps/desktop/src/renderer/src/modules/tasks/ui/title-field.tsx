@@ -6,6 +6,8 @@ import { createTitleSaver } from '../model/title-saver'
 import { useUnsavedInput } from '@/shared/lib/unsaved-input'
 
 type TitleFieldProps = {
+  /** Its accessible name. */
+  label: string
   /** The saved title. */
   title: string
   /** The revision of `title`; undefined until it is known. */
@@ -32,6 +34,7 @@ type TitleFieldProps = {
  * until it is saved or given up.
  */
 export function TitleField({
+  label,
   title,
   revision,
   blocked,
@@ -98,7 +101,7 @@ export function TitleField({
       }}
     >
       <textarea
-        aria-label="Название задачи"
+        aria-label={label}
         aria-invalid={error ? true : undefined}
         aria-describedby={
           [error && id + 'error', note && id + 'note'].filter(Boolean).join(' ') || undefined

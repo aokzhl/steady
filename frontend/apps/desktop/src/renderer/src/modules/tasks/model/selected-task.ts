@@ -11,6 +11,7 @@ import type {
 } from '@/shared/api'
 import type { Notes } from './notes'
 import type { useSelection } from './selection'
+import type { Subtasks } from './subtasks'
 import { useSelectedDetails, type useTaskSpace } from './task-space'
 import type { TitleEdit } from './title-edit'
 
@@ -39,6 +40,11 @@ export type TaskFields = {
   priority: { save: (priority: TaskPriority | null) => Promise<boolean>; failed: boolean }
   project: { save: (project: TaskProject | null) => Promise<boolean>; failed: boolean }
   labels: { save: (label: TaskLabel, given: boolean) => Promise<boolean>; failed: boolean }
+  subtasks: {
+    /** The titles typed for new ones, also of tasks that are not selected any more. */
+    typed: Subtasks['typed']
+    setCompleted: (subtask: string, completed: boolean) => void
+  }
   note: {
     /** The notes being written, also of tasks that are not selected any more. */
     notes: Notes
@@ -59,6 +65,7 @@ type SelectedTaskProps = {
   space: ReturnType<typeof useTaskSpace>
   selection: ReturnType<typeof useSelection>
   notes: Notes
+  subtasks: Subtasks
   onTitleEdit: (edit: TitleEdit | null) => void
 }
 
@@ -70,6 +77,7 @@ export function useSelectedTask({
   space,
   selection,
   notes,
+  subtasks,
   onTitleEdit,
 }: SelectedTaskProps): { selected: TaskListItem | null; fields: TaskFields | null } {
   const { selected: listed, standsIn, hold } = selection
@@ -78,9 +86,15 @@ export function useSelectedTask({
     () => details && { note: details.note, revision: details.revisions.note },
     [details],
   )
-  // The list does not follow a task it does not show; the details do.
+  const read = details && space.withRequested(asListItem(list, today, details))
+  // The list does not follow a task it does not show; the details do. Under a filter that keeps only
+  // its subtasks the list has some of them, and the details all.
   const selected =
-    standsIn && details ? space.withRequested(asListItem(list, today, details)) : listed
+    read && standsIn
+      ? read
+      : read && listed?.contextOnly
+        ? { ...listed, children: read.children, progress: read.progress }
+        : listed
   if (!selected) return { selected, fields: null }
   const { id, taskId } = selected
   // The list and the details arrive apart: a revision belongs to its own value only.
@@ -123,6 +137,10 @@ export function useSelectedTask({
           return space.saveLabel(taskId, label, given)
         },
         failed: space.notSaved.labels === taskId,
+      },
+      subtasks: {
+        typed: subtasks.typed,
+        setCompleted: (subtask, completed) => void space.setCompleted(subtask, completed),
       },
       note: { notes, stored },
       hold: () => hold(id),

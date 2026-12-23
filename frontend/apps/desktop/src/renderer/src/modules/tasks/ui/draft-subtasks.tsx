@@ -1,0 +1,136 @@
+import { useId, useState } from 'react'
+import { ChevronRight, X } from 'lucide-react'
+import { normalNote, noteProblem } from '@steady/task-sync/task-note'
+import { titleProblem } from '@steady/task-sync/task-title'
+import { LabelPicker, type Labels } from '@/modules/labels'
+import type { DraftChild } from '@/shared/api'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { NoteField } from './note-field'
+import { NewSubtask, SubtasksHeading } from './subtasks'
+
+type DraftSubtasksProps = {
+  subtasks: readonly DraftChild[]
+  onChange: (subtasks: DraftChild[]) => void
+  /** The title being typed for the next one. */
+  typed: string
+  onType: (text: string) => void
+  /** Makes what is typed one more subtask. */
+  onAdd: () => void
+  labels: Labels
+  /** While the task is being created. */
+  readOnly: boolean
+}
+
+/**
+ * «Подзадачи» of a task that is not created yet. A subtask opens its title, labels and note under
+ * it; it is marked only once it exists, so its square is not a checkbox yet.
+ */
+export function DraftSubtasks({
+  subtasks,
+  onChange,
+  typed,
+  onType,
+  onAdd,
+  labels,
+  readOnly,
+}: DraftSubtasksProps) {
+  const id = useId()
+  const [opened, setOpened] = useState<string | null>(null)
+  const problem = typed.trim() === '' ? null : titleProblem(typed)
+  const change = (changed: DraftChild) =>
+    onChange(subtasks.map((subtask) => (subtask.id === changed.id ? changed : subtask)))
+  return (
+    <section aria-labelledby={id} className="detail-section">
+      <SubtasksHeading
+        id={id}
+        progress={subtasks.length > 0 ? { done: 0, total: subtasks.length } : null}
+      />
+      {subtasks.length > 0 && (
+        <ul>
+          {subtasks.map((subtask) => {
+            const { id: key, title } = subtask
+            const wrong = titleProblem(title)
+            const open = opened === key
+            return (
+              <li key={key} className="subtask">
+                <span aria-hidden className="subtask-square" />
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpened(open ? null : key)}
+                >
+                  <span>{title || 'Без названия'}</span>
+                  <ChevronRight aria-hidden />
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground"
+                  aria-label={'Убрать подзадачу ' + title}
+                  disabled={readOnly}
+                  onClick={() => onChange(subtasks.filter((other) => other.id !== key))}
+                >
+                  <X />
+                </Button>
+                {wrong && !open && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {wrong}
+                  </p>
+                )}
+                {open && (
+                  <div role="group" aria-label={'Подзадача ' + title} className="subtask-fields">
+                    <Input
+                      aria-label="Название подзадачи"
+                      autoComplete="off"
+                      readOnly={readOnly}
+                      aria-invalid={wrong ? true : undefined}
+                      aria-describedby={wrong ? id + key : undefined}
+                      value={title}
+                      onChange={(event) => change({ ...subtask, title: event.target.value })}
+                      // Enter must not send the form of the task.
+                      onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
+                    />
+                    {wrong && (
+                      <p id={id + key} role="alert" className="text-sm text-destructive">
+                        {wrong}
+                      </p>
+                    )}
+                    <LabelPicker
+                      heading="Метки подзадачи"
+                      value={(labels.all ?? []).filter((label) =>
+                        subtask.labels.includes(label.id),
+                      )}
+                      labels={labels}
+                      disabled={readOnly}
+                      onChange={(label, given) => {
+                        const others = subtask.labels.filter((other) => other !== label.id)
+                        change({ ...subtask, labels: given ? [...others, label.id] : others })
+                      }}
+                    />
+                    <NoteField
+                      heading="Заметка подзадачи"
+                      note={subtask.note ?? ''}
+                      // The note of the task tells whether the draft is saved.
+                      status={null}
+                      problem={noteProblem(subtask.note)}
+                      readOnly={readOnly}
+                      onChange={(note) => change({ ...subtask, note: normalNote(note) })}
+                    />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <NewSubtask
+        typed={{ text: typed, problem }}
+        readOnly={readOnly}
+        onChange={onType}
+        onAdd={onAdd}
+      />
+    </section>
+  )
+}

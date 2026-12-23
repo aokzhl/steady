@@ -441,6 +441,7 @@
 }
 
 .task-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -453,6 +454,36 @@
 }
 .task-row[data-selected] {
   background: var(--active);
+}
+/* Subtasks under their task, whose arrow is in the margin of the list. */
+.row-expand {
+  position: absolute;
+  top: 50%;
+  left: -24px;
+  width: 20px;
+  height: 20px;
+  color: var(--muted-foreground);
+  transform: translateY(-50%);
+}
+.row-expand svg {
+  transition: transform var(--motion-quick);
+}
+.row-expand[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.task-row[data-context] :is(.task-title, .task-meta, [data-slot='checkbox']) {
+  opacity: 0.55;
+}
+.subtask-row {
+  min-height: 38px;
+  margin-left: 30px;
+  padding-block: 2px;
+}
+.subtask-row .task-open {
+  min-height: 30px;
+}
+.subtask-row .task-title {
+  font-weight: 480;
 }
 .task-open {
   display: flex;
@@ -946,6 +977,103 @@
 .read-only-fields p {
   color: var(--muted-foreground);
   font-size: 11px;
+}
+.subtask-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 520;
+}
+.subtask-path > :is(button, span) {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.subtask-path button:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+.subtask-path svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.subtask-path [aria-current] {
+  color: var(--foreground);
+}
+.subtask-count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.subtask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+.subtask > button[type='button']:not([data-slot]) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 7px;
+  border-radius: 4px;
+  font-size: 14px;
+  text-align: left;
+}
+.subtask > button:not([data-slot]) > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subtask > button:not([data-slot]) > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  color: var(--muted-foreground);
+}
+.subtask > button[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+.subtask > button:not([data-slot]):focus-visible,
+.subtask-path button:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: 2px;
+}
+.subtask > small {
+  flex-basis: 100%;
+  padding-left: 26px;
+}
+/* A subtask that does not exist yet has nothing to mark. */
+.subtask-square {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--control-outline);
+  border-radius: 4px;
+}
+.subtask-fields {
+  display: grid;
+  flex-basis: 100%;
+  gap: 12px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--secondary) 50%, transparent);
+}
+.subtask-fields .detail-section {
+  padding-top: 0;
+  border-top: 0;
+}
+.new-subtask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .setting-label {
   display: grid;
