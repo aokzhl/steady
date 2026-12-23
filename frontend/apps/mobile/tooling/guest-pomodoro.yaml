@@ -136,9 +136,11 @@ tags:
 # The details have them as its own, and take the general ones again.
 - tapOn: Подготовить первый экран лендинга, Сегодня
 - assertVisible: Детали задачи
-# Under the actions of the sheet it counts as visible, and a tap would reach them.
+# Under the actions of the sheet it counts as visible, and a tap would reach them. A swipe with a direction
+# begins on the actions as well.
 - swipe:
-    direction: UP
+    start: 50%, 70%
+    end: 50%, 25%
 - waitForAnimationToEnd
 - assertVisible:
     id: edit-plan
