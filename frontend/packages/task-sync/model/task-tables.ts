@@ -56,6 +56,8 @@ export const taskTables = {
       note: 'text',
       // A row of `projects`; null is «Без проекта».
       project_id: 'text',
+      // The task a subtask belongs to, for good; null is a task of its own.
+      parent_id: 'text',
       created_at: 'text',
       // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
       deleted_at: 'text',
@@ -71,6 +73,8 @@ export const taskTables = {
   task_occurrences: {
     columns: {
       task_id: 'text',
+      // The occurrence of the parent that an occurrence of a subtask belongs to, and is planned with.
+      parent_occurrence_id: 'text',
       // `YYYY-MM-DD`; null is «Без даты».
       scheduled_on: 'text',
       // Minutes since midnight; null is no time.
@@ -87,7 +91,7 @@ export const taskTables = {
         compare: ['completed'],
       },
     },
-    indexes: { day: ['scheduled_on'] },
+    indexes: { day: ['scheduled_on'], parent: ['parent_occurrence_id'] },
   },
   labels: {
     columns: {
@@ -109,7 +113,7 @@ export const taskTables = {
       },
     },
   },
-  // One row for each label of a task, with an id made of the pair: see `label-link.ts`.
+  // One row for each label of a task, with an id made of the pair: see `derived-id.ts`.
   task_labels: {
     columns: { task_id: 'text', label_id: 'text' },
     groups: {},

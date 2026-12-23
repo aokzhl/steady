@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import type { Labels } from '../model/labels'
 
 type LabelPickerProps = {
+  heading?: string
   /** The labels of the task. */
   value: readonly TaskLabel[]
   labels: Pick<Labels, 'offered' | 'create'>
@@ -23,6 +24,7 @@ type LabelPickerProps = {
  * the choice of others with a field to find or create them.
  */
 export function LabelPicker({
+  heading = 'Метки',
   value,
   labels,
   onChange,
@@ -35,7 +37,7 @@ export function LabelPicker({
   return (
     <section aria-labelledby={id} className="detail-section">
       <div className="note-heading">
-        <h3 id={id}>Метки</h3>
+        <h3 id={id}>{heading}</h3>
       </div>
       <div className="label-chips">
         {value.map((label) => (

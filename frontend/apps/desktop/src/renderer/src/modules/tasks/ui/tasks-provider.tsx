@@ -1,7 +1,8 @@
-import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
+import { withExpanded } from '@steady/task-sync/subtask'
 import {
   asListItem,
   filterAfterAdding,
@@ -17,6 +18,7 @@ import type {
   ListContext,
   ListFilter,
   ProjectListItem,
+  SearchResult,
   TaskListItem,
   TaskOccurrence,
   ViewState,
@@ -24,6 +26,7 @@ import type {
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
+import { useSubtasks } from '../model/subtasks'
 import { useSelectedTask, type TaskFields } from '../model/selected-task'
 import { useSelection } from '../model/selection'
 import { useTaskCommands, type TaskCommand } from '../model/task-commands'
@@ -39,12 +42,15 @@ type Navigation = {
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
-  /** Opens `list`, with `occurrence` selected if given. */
-  showList: (list: ListContext, occurrence?: string) => void
+  /** Opens `list`. */
+  showList: (list: ListContext) => void
   /** Counts the choices of a list; each one leaves the details for the list. */
   visit: number
   sidebarHidden: boolean
   toggleSidebar: () => void
+  /** The tasks whose subtasks show under them, by the ids of the tasks. */
+  expanded: readonly string[]
+  expand: (task: string, shown: boolean) => void
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
@@ -62,7 +68,20 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * also while the list does not show it, and one they removed leaves none; see `useSelection`.
    */
   selected: TaskListItem | null
-  select: (id: string) => void
+  /**
+   * Selects a task, or a subtask, which then shows under its task; with `keep` it stays selected also
+   * once the list no longer shows it.
+   */
+  select: (item: TaskListItem, keep?: boolean) => void
+  scope: string
+  /** Opens a task or a subtask the search found, in the list it leads to. */
+  openFound: (result: SearchResult) => void
+  /** The occurrence whose details open once it is selected; null without one. */
+  found: string | null
+  foundOpened: () => void
+  /** Moves the focus to the list, once it is there; `listFocus` counts the requests. */
+  focusList: () => void
+  listFocus: number
   /** The fields of the selected task for its details; null without one. */
   fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
@@ -100,6 +119,25 @@ export function useRestoredTasks() {
   return tasks
 }
 
+/**
+ * Where the search of the window begins and how a result opens; null without a space to search. For
+ * the page, which gives it to the search.
+ */
+export function useSearchPlace() {
+  const tasks = useRestoredTasks()
+  if (!tasks?.space) return null
+  const { list, filter, today, space } = tasks
+  return {
+    scope: space.scope,
+    list,
+    filter,
+    today,
+    storageEmpty: space.empty,
+    open: space.openFound,
+    focusList: space.focusList,
+  }
+}
+
 /** The tasks of the window, for what shows only at a known place. */
 export function useTasks() {
   const tasks = useRestoredTasks()
@@ -131,7 +169,10 @@ export function TasksProvider({ scope, checking, children }: TasksProviderProps)
   return <NoSpace>{children}</NoSpace>
 }
 
-function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => void): Navigation {
+function useNavigation(
+  view: ViewState,
+  move: (change: Partial<ViewState>) => void,
+): Omit<Navigation, 'showList'> & { showList: (list: ListContext, occurrence?: string) => void } {
   const today = useToday()
   const [visit, setVisit] = useState(0)
   return {
@@ -148,6 +189,8 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
     visit,
     sidebarHidden: view.sidebarHidden,
     toggleSidebar: () => move({ sidebarHidden: !view.sidebarHidden }),
+    expanded: view.expanded,
+    expand: (task, shown) => move({ expanded: withExpanded(view.expanded, task, shown) }),
   }
 }
 
@@ -184,9 +227,14 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
+  const subtasks = useSubtasks(scope)
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing, space.narrowing)
   const selectedId = selection.selected?.id ?? null
+  const [found, setFound] = useState<string | null>(null)
+  const foundOpened = useCallback(() => setFound(null), [])
+  const [listFocus, setListFocus] = useState(0)
+  const focusList = useCallback(() => setListFocus((request) => request + 1), [])
   const { selected, fields } = useSelectedTask({
     scope,
     list,
@@ -194,6 +242,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     space,
     selection,
     notes,
+    subtasks,
     onTitleEdit: setTitleEdit,
   })
   // The first task shown in place of one the list does not have is selected: neither a task that
@@ -204,7 +253,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  const { tellCreated, ...commands } = useTaskCommands({ scope, selection, notes, notice })
+  const { tellCreated, ...commands } = useTaskCommands({
+    scope,
+    selection,
+    notes,
+    subtasks,
+    notice,
+  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
@@ -221,13 +276,28 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       value={{
         ...navigation,
         filter,
-        showList: (list, occurrence) =>
+        showList: (list) =>
           afterTitle(() => {
-            selection.choose(occurrence ?? null)
-            navigation.showList(list, occurrence)
+            selection.choose(null)
+            navigation.showList(list)
           }),
         space: {
           ...space,
+          scope,
+          found,
+          foundOpened,
+          focusList,
+          listFocus,
+          openFound: ({ item, opens }) =>
+            afterTitle(() => {
+              newTask.close()
+              selection.choose(item)
+              if (item.parent && item.deletedAt === null)
+                navigation.expand(item.parent.taskId, true)
+              if (opens) navigation.showList(opens, item.id)
+              else move({ occurrence: item.id })
+              setFound(item.id)
+            }),
           projects,
           project,
           labels,
@@ -248,9 +318,18 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             return undo !== null
           },
           selected,
-          select(occurrence) {
-            selection.choose(occurrence)
-            if (occurrence !== view.occurrence) move({ occurrence })
+          select(item, keep) {
+            selection.choose(item, keep)
+            // Only what changes is saved: the kept place may not have been read.
+            const occurrence = item.id
+            const parent = item.parent?.taskId
+            const expanded =
+              parent === undefined ? view.expanded : withExpanded(view.expanded, parent, true)
+            const change = {
+              ...(occurrence === view.occurrence ? {} : { occurrence }),
+              ...(expanded === view.expanded ? {} : { expanded }),
+            }
+            if (Object.keys(change).length > 0) move(change)
           },
           fields,
           newTask,

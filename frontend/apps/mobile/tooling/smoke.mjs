@@ -12,19 +12,37 @@
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
 //
+// mise run mobile:look ios|android [light|dark] <flow> [screenshot]
+//
+// Brings the app to a screen with a flow, or with the part of it up to a screenshot, and leaves it
+// open there for work on its layout (smoke/look.mjs).
+//
 // The iOS simulator stays booted for ten minutes after a run, so the next one starts sooner
 // (smoke/warm.mjs).
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
-import { emptyDirectory, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
-import { mobile, prepareToolchains, root, run, say, stopCommands, until } from './smoke/host.mjs'
+import { emptyDirectory, flowUntil, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
+import {
+  cache,
+  mobile,
+  prepareToolchains,
+  root,
+  run,
+  say,
+  stopCommands,
+  until,
+} from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
+import { stayOpen } from './smoke/look.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
 
-const results = join(mobile, 'test-results/smoke')
+const looking = process.argv[2] === 'look'
+// Metro watches the code while a screen is open, and every new picture in this repository would make
+// the app show «Refreshing…».
+const results = looking ? join(cache, 'look') : join(mobile, 'test-results/smoke')
 const start = { ios: startIos, android: startAndroid }
 const themes = ['light', 'dark']
 
@@ -78,7 +96,16 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 async function main() {
-  const { platforms, themes: chosen, flows } = parse(process.argv.slice(2))
+  const args = process.argv.slice(looking ? 3 : 2)
+  const words = args.filter((arg) => !themes.includes(arg) && !(arg in start))
+  const screenshot = looking ? words[1] : undefined
+  const { platforms, themes: chosen, flows } = parse(args.filter((arg) => arg !== screenshot))
+  if (looking && (platforms.length > 1 || !words.length))
+    throw new Error('Укажите одну платформу и один сценарий: ios guest-projects [снимок].')
+  if (screenshot) {
+    flows[0] = flowUntil(flows[0], screenshot)
+    stops.push(async () => rmSync(flows[0].file, { force: true }))
+  }
   const needsStand = flows.some(({ account }) => account)
   if (needsStand && platforms.includes('android')) {
     throw new Error(
@@ -118,9 +145,21 @@ async function main() {
       platform,
       log: join(results, platform, 'metro.log'),
       env: stand?.env,
+      watch: looking,
     })
     stops.push(metro.stop)
-    await Promise.all([booted, metro.bundle()])
+    const [bundle] = await Promise.all([metro.bundle(), booted])
+    if (looking) {
+      const [flow] = flows
+      const theme = chosen[0] ?? 'light'
+      const output = join(results, platform, flow.name)
+      // A flow that fails leaves its screen open too: that may be the screen to work on.
+      await runFlow({ device, flow, theme, output, metro, stand }).catch(
+        (error) => stopping || console.error(error.message),
+      )
+      if (!stopping) await stayOpen({ device, bundle, output, theme })
+      return
+    }
     // A theme at a time: switching it restarts nothing but takes the device a moment.
     for (const theme of themes) {
       for (const flow of flows) {

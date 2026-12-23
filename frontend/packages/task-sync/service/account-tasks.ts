@@ -9,6 +9,7 @@ import {
   listQuery,
   catalogQueries,
   revisionOf,
+  withOpenChildren,
   toDetails,
   toListedLabel,
   toListedProject,
@@ -136,7 +137,7 @@ async function removeRow(
 }
 
 /**
- * Forgets a task whose creation Focus refused, with its occurrences and labels. Until the next checkpoint the
+ * Forgets a task whose creation Focus refused, with its occurrences, labels and subtasks. Until the next checkpoint the
  * rows are still in the synced tables: they go from under the views, so nothing is queued.
  */
 async function discardRefused(tx: Transaction, task: string) {
@@ -147,14 +148,20 @@ async function discardRefused(tx: Transaction, task: string) {
   )
   if (!refused) throw new Error(notRefused)
   const parts = await tx.getAll<{ id: string }>(
-    `SELECT id FROM task_occurrences WHERE task_id = ?
-     UNION SELECT id FROM task_labels WHERE task_id = ?
+    `WITH gone (id) AS (
+       SELECT ? UNION SELECT id FROM tasks WHERE parent_id = ?
+       UNION SELECT row_id FROM unaccepted_changes WHERE row_table = 'tasks'
+         AND field_group IS NULL AND json_extract(local_values, '$.parent_id') = ?)
+     SELECT id FROM gone
+     UNION SELECT id FROM task_occurrences WHERE task_id IN (SELECT id FROM gone)
+     UNION SELECT id FROM task_labels WHERE task_id IN (SELECT id FROM gone)
      UNION SELECT row_id FROM unaccepted_changes
        WHERE row_table IN ('task_occurrences', 'task_labels')
-       AND field_group IS NULL AND json_extract(local_values, '$.task_id') = ?`,
+       AND field_group IS NULL
+       AND json_extract(local_values, '$.task_id') IN (SELECT id FROM gone)`,
     [task, task, task],
   )
-  for (const id of [task, ...parts.map((part) => part.id)]) {
+  for (const { id } of parts) {
     await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
     await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
     for (const table of ['task_labels', 'task_occurrences', 'tasks'])
@@ -237,6 +244,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
+      withOpenChildren,
       toOccurrence(row, catalog) {
         const {
           deliveries: _deliveries,
@@ -328,8 +336,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       },
       {
         ...ports.syncDelays,
-        // The Sync Stream `deleted_tasks` gives the deleted tasks only to clients that ask so.
-        params: { deleted_tasks: '1' },
+        // The Sync Streams `deleted_tasks` and `subtasks` give their rows only to clients that ask so.
+        params: { deleted_tasks: '1', subtasks: '1' },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))

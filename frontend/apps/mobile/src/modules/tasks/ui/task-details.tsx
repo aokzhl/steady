@@ -1,15 +1,19 @@
 import type {
   TaskDetails as Details,
   TaskLabel,
-  TaskListItem,
+  TaskOccurrence,
+  TaskParent,
   TaskProject,
 } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
+import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
+import { titleProblem } from '@steady/task-sync/task-title'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
+import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import Folder from 'lucide-react-native/icons/folder'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import Trash from 'lucide-react-native/icons/trash-2'
@@ -19,6 +23,7 @@ import {
   Alert as SystemDialog,
   Keyboard,
   Platform,
+  Pressable,
   Text,
   TextInput,
   View,
@@ -26,13 +31,16 @@ import {
 } from 'react-native'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
+import { useLeftField } from '@/shared/lib/left-field'
+import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
 import { Sheet } from '@/shared/ui/sheet'
 import { returnKey } from '@/shared/ui/text-field'
-import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
+import { dimensions, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { useNoteEditor } from '../model/note-editor'
+import { useTypedSubtask } from '../model/subtasks'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
 import { useTaskLabels } from '../model/task-labels'
@@ -42,14 +50,20 @@ import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
+import { SubtasksField } from './subtasks-field'
 import type { Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
 
 export const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 // Why nothing the user typed can be kept, as once another device took the task away.
-const taskDeleted = 'Задача удалена на другом устройстве.'
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
+const deletedElsewhere = (parent: TaskParent | null) =>
+  parent === null
+    ? 'Задача удалена на другом устройстве.'
+    : parent.deletedAt === null
+      ? 'Подзадача удалена на другом устройстве.'
+      : `Задача «${parent.title}» удалена на другом устройстве.`
 
 const noLabels: readonly TaskLabel[] = []
 
@@ -58,14 +72,19 @@ type DetailsProps = {
   today: string
   complete: ReturnType<typeof useTaskList>['complete']
   restore: ReturnType<typeof useTaskList>['restore']
+  /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
+  held?: boolean
   onClose: () => void
+  /** Goes to the task of a subtask once its own details are closed. */
+  onOpenParent: (parent: TaskParent) => void
 }
 
 /**
  * The details of the occurrence `id`: its title, schedule, priority, note, «Фокус ▾», the mark
  * and the deletion. They close with a task that left the list, unless what is typed is not kept
  * yet or it was moved to another day or project here. A deleted task can only be read and restored;
- * restored here, it stays open. One of an archived project can only be read.
+ * restored here, it stays open. One of an archived project can only be read. A subtask, which has the
+ * project and the schedule of its task, opens over the details of that one or from the list.
  */
 export function TaskDetails({
   id,
@@ -74,12 +93,13 @@ export function TaskDetails({
 }: DetailsProps & {
   id: string
   /** The task as the list shows it, until its details are read; null once it left the list. */
-  listed: TaskListItem | null
+  listed: TaskOccurrence | null
 }) {
   const details = useTaskDetails(props.space.owner, id, props.space.opening)
   const task = details === undefined ? listed : details
-  const { onClose } = props
-  const gone = task === null
+  const { onClose, held } = props
+  // Held details wait until they are read: the list may not have come yet.
+  const gone = task === null && !(held && details === undefined)
   useEffect(() => {
     if (gone) onClose()
   })
@@ -115,8 +135,66 @@ function ProjectLine({ project }: { project: TaskProject | null }) {
   )
 }
 
-/** The schedule and the project of a task of an archived project, which can only be read. */
-function ReadOnlyFields({ schedule, project }: { schedule: string; project: TaskProject }) {
+/** Where a subtask belongs: its task, which opens with a tap, and the subtask itself. */
+function ParentPath({
+  parent,
+  project,
+  title,
+  onOpen,
+}: {
+  parent: TaskParent
+  project: TaskProject | null
+  title: string
+  onOpen: () => void
+}) {
+  const colors = useColors()
+  const text = { fontSize: 13, lineHeight: 18, fontWeight: '500' } as const
+  return (
+    <View
+      style={{
+        marginVertical: -spacing['space-2'],
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: 6,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={'Задача: ' + parent.title}
+        accessibilityHint="Открывает детали задачи"
+        testID="open-parent"
+        onPress={onOpen}
+        style={({ pressed }) => ({
+          maxWidth: '100%',
+          minHeight: touchTarget,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          opacity: pressed ? 0.6 : 1,
+        })}
+      >
+        <ProjectDot color={project?.color ?? null} inbox={project === null} />
+        <Text style={[text, { flexShrink: 1, color: colors['muted-foreground'] }]}>
+          {parent.title}
+        </Text>
+        <ChevronRight size={12} color={colors['muted-foreground']} />
+      </Pressable>
+      <Text style={[text, { flexShrink: 1, color: colors.foreground }]}>{title}</Text>
+    </View>
+  )
+}
+
+/** The schedule and the project that cannot be changed here, and why. */
+function ReadOnlyFields({
+  schedule,
+  project,
+  reason,
+}: {
+  schedule: string
+  project: TaskProject | null
+  reason: string
+}) {
   const colors = useColors()
   const text = { fontSize: typography.label.size - 1, lineHeight: typography.label.lineHeight }
   const field = (Icon: LucideIcon, label: string, value: string, dot?: ReactNode) => (
@@ -144,9 +222,14 @@ function ReadOnlyFields({ schedule, project }: { schedule: string; project: Task
       }}
     >
       {field(CalendarDays, 'Расписание', schedule)}
-      {field(Folder, 'Проект', projectLabel(project), <ProjectDot color={project.color} />)}
+      {field(
+        Folder,
+        'Проект',
+        project ? projectLabel(project) : listTitle('inbox'),
+        <ProjectDot color={project?.color ?? null} inbox={project === null} />,
+      )}
       <Text style={{ color: colors['muted-foreground'], fontSize: typography.caption.size }}>
-        Восстановите проект, чтобы изменить задачу.
+        {reason}
       </Text>
     </View>
   )
@@ -189,15 +272,18 @@ const outlineOffset = 4
 /** The title in the details: text until the user taps it, several lines high if it is long. */
 function TitleField({
   ref,
+  label,
   edit,
   disabled,
 }: {
   ref: React.Ref<TextInputInstance>
+  label: string
   edit: ReturnType<typeof useTitleEdit>
   disabled: boolean
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
+  const leaving = useLeftField(() => void edit.save())
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
@@ -211,22 +297,28 @@ function TitleField({
       >
         <TextInput
           ref={ref}
-          accessibilityLabel="Название задачи"
+          accessibilityLabel={label}
           accessibilityHint={edit.problem ?? undefined}
           testID="details-title"
           multiline
           scrollEnabled={false}
           editable={!disabled}
           value={edit.text}
-          onChangeText={edit.type}
+          onChangeText={(text) => {
+            edit.type(text)
+            leaving.typed()
+          }}
           // «Готово» instead of a new line: a title is one line, however long.
           returnKeyType={returnKey('done', focused)}
           submitBehavior="blurAndSubmit"
           onSubmitEditing={() => void edit.save()}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true)
+            leaving.entered()
+          }}
           onBlur={() => {
             setFocused(false)
-            void edit.save()
+            leaving.left()
           }}
           style={{
             ...titleFont,
@@ -280,26 +372,49 @@ function OpenDetails({
   today,
   complete,
   restore,
+  held = false,
   onClose,
-}: DetailsProps & { task: TaskListItem | Details; listed: boolean }) {
+  onOpenParent,
+}: DetailsProps & { task: TaskOccurrence | Details; listed: boolean }) {
+  const colors = useColors()
   const [scheduling, setScheduling] = useState(false)
+  /** The subtask whose details are open over these, by its id. */
+  const [childId, setChildId] = useState<string | null>(null)
+  /** «Удалить задачу» comes to the place of «Удалить подзадачу» as the details of a subtask close. */
+  const buttons = useMovingRows()
   const field = useRef<TextInputInstance>(null)
-  /** The user restored or moved the task here, so it stays open wherever it is listed now. */
-  const [kept, setKept] = useState(false)
+  const subtaskField = useRef<TextInputInstance>(null)
+  /**
+   * The user restored or moved the task here, or opened its subtask once it left the list, so it
+   * stays open wherever it is listed now.
+   */
+  const [kept, setKept] = useState(held)
   const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
     space.owner,
     task,
-    () => {
-      onClose()
-      space.tellDeleted(task)
+    {
+      onDeleted() {
+        onClose()
+        space.tellDeleted(task)
+      },
+      onDiscarded: () => space.forget(task.taskId),
     },
   )
+  const parent = task.parent ?? null
   const deleted = isDeleted(task)
   const archived = isArchived(task)
   /** Why the task takes no changes; null when it does. */
-  const blocked = deleted ? taskDeleted : archived ? projectArchived : null
+  const blocked = deleted ? deletedElsewhere(parent) : archived ? projectArchived : null
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
+  /** The same by the time what is typed was tried to be written. */
+  const blockedNow = useRef(blocked)
+  useEffect(() => {
+    blockedNow.current = blocked
+  }, [blocked])
+  const subtask = useTypedSubtask(space.subtaskTitles, task.taskId)
+  const children = details?.children ?? []
+  const opened = children.find(({ id }) => id === childId) ?? null
   const edit = useTitleEdit(task.title, details?.revisions.title, blocked, rename)
   const note = useTaskNote(space.owner, task.taskId, details)
   const editor = useNoteEditor(note)
@@ -317,8 +432,13 @@ function OpenDetails({
 
   useEffect(() => {
     const unsaved =
-      edit.unsaved || editor.editing || note.status !== 'saved' || picker.unsaved !== null
-    if (!listed && !unsaved && !kept && !scheduling && !picker.open) onClose()
+      edit.unsaved ||
+      editor.editing ||
+      note.status !== 'saved' ||
+      picker.unsaved !== null ||
+      subtask.unsaved
+    const over = scheduling || picker.open || childId !== null
+    if (!listed && !unsaved && !kept && !over) onClose()
   })
   // «Расписание» of such a task is gone for good, also once it takes changes again.
   if (blocked !== null && scheduling) setScheduling(false)
@@ -343,13 +463,15 @@ function OpenDetails({
   async function moveToDeleted() {
     if (!(await leave())) return
     if ((await edit.save()) !== null) return field.current?.focus()
+    // Its field tells why the subtask could not be added.
+    if (!(await subtask.add())) return
     if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate()
   }
 
   /** A task only this device has cannot be brought back, so the user is asked first. */
   function askToDiscard() {
     SystemDialog.alert(
-      'Удалить задачу с этого устройства?',
+      `Удалить ${parent ? 'подзадачу' : 'задачу'} с этого устройства?`,
       'Сервер её не принял, восстановить будет нельзя.',
       [
         { text: 'Отмена', style: 'cancel' },
@@ -366,6 +488,8 @@ function OpenDetails({
   async function bringBack({ project = false } = {}) {
     setKept(true)
     try {
+      if (parent !== null && parent.deletedAt !== null) await restore.mutateAsync(parent.taskId)
+      // Without a deletion of its own the subtask is back with its task, and this changes nothing.
       if (deleted) await restore.mutateAsync(task.taskId)
     } catch {
       // The sheet tells about it.
@@ -374,6 +498,7 @@ function OpenDetails({
     if (project && archived && !(await space.projects.restore(task.project!.id))) return false
     await edit.save()
     await note.save()
+    await subtask.add()
     return true
   }
 
@@ -403,10 +528,10 @@ function OpenDetails({
   }
 
   /**
-   * Closes the details once the typed title and note are kept or given up. They stay open for what
-   * the user typed while these were being written.
+   * Closes the details once the typed title, note and subtask are kept or given up, then goes on to
+   * `next`. They stay open for what the user typed while these were being written.
    */
-  async function close() {
+  async function close(next: () => void = onClose) {
     if (!(await leave()))
       return askToGiveUp(
         'Заметка не сохранена',
@@ -418,7 +543,7 @@ function OpenDetails({
         null,
       )
     const problem = await edit.save()
-    if (problem === taskDeleted || problem === projectArchived)
+    if (problem !== null && problem === blockedNow.current)
       return askAboutBlocked('Название не сохранено', problem, edit.discard)
     if (problem !== null)
       return askToGiveUp(
@@ -429,7 +554,8 @@ function OpenDetails({
         problem === titleWriteFailed ? null : () => field.current?.focus(),
       )
     if (!(await note.save())) {
-      if (blocked !== null) return askAboutBlocked('Заметка не сохранена', blocked, note.discard)
+      const reason = blockedNow.current
+      if (reason !== null) return askAboutBlocked('Заметка не сохранена', reason, note.discard)
       const wrong = note.problemNow()
       return askToGiveUp(
         'Заметка не сохранена',
@@ -438,7 +564,17 @@ function OpenDetails({
         wrong === null ? null : () => editor.begin(),
       )
     }
-    if (!edit.isUnsavedNow() && note.isSavedNow()) onClose()
+    if (!(await subtask.add())) {
+      const reason = blockedNow.current
+      if (reason !== null) return askAboutBlocked('Подзадача не добавлена', reason, subtask.discard)
+      return askToGiveUp(
+        'Подзадача не добавлена',
+        subtask.problemNow() ?? '',
+        subtask.discard,
+        titleProblem(subtask.text) === null ? null : () => subtaskField.current?.focus(),
+      )
+    }
+    if (!edit.isUnsavedNow() && note.isSavedNow()) next()
   }
 
   /** Asks about what could not be kept: to give it up and close, or to try again or `correct` it. */
@@ -466,17 +602,41 @@ function OpenDetails({
     )
   }
 
+  const noteField = details && (blocked === null || note.note !== '') && (
+    <NoteField
+      editor={editor}
+      text={note.note}
+      status={note.told && !(blocked !== null && note.status === 'saved') ? note.status : null}
+      problem={blocked !== null && note.status === 'failed' ? blocked : note.problem}
+      readOnly={blocked !== null || refused || remove.isPending}
+      onRetry={blocked !== null || note.problem !== null ? null : () => void note.save()}
+    />
+  )
+  const labelsField = (
+    <LabelsField
+      value={labels.labels}
+      picker={picker}
+      disabled={refused || remove.isPending}
+      blocked={blocked}
+      onOpen={leaveFields}
+    />
+  )
+  /** Whose mark could not be changed, by its id: this task or a subtask of it. */
+  const markFailedOn = complete.isError ? complete.variables.id : null
+  /** What to do first before a deleted subtask can come back. */
+  const notRestorable = deleted ? restoreProblem({ parent }) : null
   return (
     <Sheet
       title="Детали задачи"
       onClose={() => void close()}
       onBack={() => void close()}
-      fit={blocked !== null}
-      notice={space.notice}
-      testID="task-details"
+      fit={blocked !== null || parent !== null}
+      // The details of a subtask over these show it instead.
+      {...(childId === null ? { notice: space.notice } : {})}
+      testID={parent ? 'child-details' : 'task-details'}
       keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
-        deleted ? (
+        notRestorable !== null ? null : deleted ? (
           <Action
             label="Восстановить"
             icon={RotateCcw}
@@ -502,20 +662,33 @@ function OpenDetails({
             />
             <View style={{ marginLeft: 'auto' }}>
               <IconButton
-                label="Удалить задачу"
+                label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
                 icon={Trash}
                 subtle
                 iconSize={dimensions['icon-small']}
                 testID="delete-task"
                 disabled={remove.isPending || discard.isPending}
-                onPress={() => (refused ? askToDiscard() : void moveToDeleted())}
+                onPress={() => {
+                  if (!buttons.still()) return
+                  if (refused) askToDiscard()
+                  else void moveToDeleted()
+                }}
               />
             </View>
           </>
         )
       }
     >
-      <ProjectLine project={task.project ?? null} />
+      {parent ? (
+        <ParentPath
+          parent={parent}
+          project={task.project ?? null}
+          title={task.title}
+          onOpen={() => void close(() => onOpenParent(parent))}
+        />
+      ) : (
+        <ProjectLine project={task.project ?? null} />
+      )}
       {blocked !== null ? (
         <FixedTitle
           title={edit.unsaved ? task.title : edit.text}
@@ -525,15 +698,30 @@ function OpenDetails({
         />
       ) : (
         // What is typed while the task goes away would be lost.
-        <TitleField ref={field} edit={edit} disabled={refused || remove.isPending} />
-      )}
-      {archived && !deleted && task.project && (
-        <ReadOnlyFields
-          schedule={scheduleChipLabel(minutes, { day, today })}
-          project={task.project}
+        <TitleField
+          ref={field}
+          label={parent ? 'Название подзадачи' : 'Название задачи'}
+          edit={edit}
+          disabled={refused || remove.isPending}
         />
       )}
-      {blocked === null && (
+      {notRestorable !== null && (
+        <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
+          {notRestorable}
+        </Text>
+      )}
+      {(archived || parent) && !deleted && (
+        <ReadOnlyFields
+          schedule={scheduleChipLabel(minutes, { day, today })}
+          project={task.project ?? null}
+          reason={
+            archived
+              ? 'Восстановите проект, чтобы изменить задачу.'
+              : 'Проект и расписание задаёт родитель.'
+          }
+        />
+      )}
+      {blocked === null && !parent && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
           <ScheduleChip
             label={scheduleChipLabel(minutes, { day, today })}
@@ -550,7 +738,7 @@ function OpenDetails({
           />
         </View>
       )}
-      {blocked === null && (
+      {blocked === null && !parent && (
         <ProjectPicker
           value={task.project?.id ?? null}
           projects={space.projects.all ?? []}
@@ -563,32 +751,41 @@ function OpenDetails({
           }}
         />
       )}
-      {details && (blocked === null || note.note !== '') && (
-        <NoteField
-          editor={editor}
-          text={note.note}
-          status={note.told && !(blocked !== null && note.status === 'saved') ? note.status : null}
-          problem={blocked !== null && note.status === 'failed' ? blocked : note.problem}
-          readOnly={blocked !== null || refused || remove.isPending}
-          onRetry={blocked !== null || note.problem !== null ? null : () => void note.save()}
+      {details && !parent && (
+        <SubtasksField
+          items={children}
+          progress={progressOf(children)}
+          field={subtaskField}
+          text={subtask.text}
+          problem={subtask.problem}
+          disabled={refused || remove.isPending}
+          blocked={blocked}
+          onOpen={(id) => {
+            leaveFields()
+            // Only something not kept yet holds such details, and they would close with the subtask.
+            if (!listed) setKept(true)
+            setChildId(id)
+          }}
+          onMark={(id, completed) => complete.mutate({ id, completed })}
+          failure={children.some(({ id }) => id === markFailedOn) ? markFailed : null}
+          onChange={subtask.change}
+          onAdd={() => void subtask.add()}
         />
       )}
-      <LabelsField
-        value={labels.labels}
-        picker={picker}
-        disabled={refused || remove.isPending}
-        blocked={blocked}
-        onOpen={leaveFields}
-      />
+      {/* The mockups draw the labels of a subtask over its note. */}
+      {parent ? labelsField : noteField}
+      {parent ? noteField : labelsField}
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
       {labels.failed && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
-      {complete.isError && <Alert>{markFailed}</Alert>}
+      {markFailedOn === task.id && <Alert>{markFailed}</Alert>}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
       )}
-      {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
+      {restore.isError && [task.taskId, parent?.taskId].includes(restore.variables) && (
+        <Alert>{notRestored}</Alert>
+      )}
       {archived && failedChange?.project === task.project?.id && (
         <Alert>{failedChange!.text}</Alert>
       )}
@@ -602,6 +799,23 @@ function OpenDetails({
             return saveSchedule(schedule, basedOn)
           }}
           onClose={() => setScheduling(false)}
+        />
+      )}
+      {childId !== null && (
+        <TaskDetails
+          key={childId}
+          id={childId}
+          listed={listed || kept ? opened : null}
+          space={space}
+          today={today}
+          complete={complete}
+          restore={restore}
+          // Another subtask may be open by the time this one is deleted.
+          onClose={() => {
+            buttons.moved()
+            setChildId((shown) => (shown === childId ? null : shown))
+          }}
+          onOpenParent={() => setChildId(null)}
         />
       )}
     </Sheet>

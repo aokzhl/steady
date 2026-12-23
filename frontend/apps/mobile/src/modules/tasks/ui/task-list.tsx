@@ -15,7 +15,8 @@ import {
   type TaskListSection,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { useEffect, useState } from 'react'
+import { childrenShown } from '@steady/task-sync/subtask'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
@@ -28,7 +29,7 @@ import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
 import { ListFilters } from './list-filters'
 import { markFailed, notRestored, TaskDetails } from './task-details'
-import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
+import { ChildRow, EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, useWorkingFilter, type Space } from './tasks-provider'
 
 /** The name of the list region for assistive technologies. */
@@ -129,9 +130,9 @@ export function TaskListView() {
  * opens. Guest tasks have no delivery note.
  */
 function OpenList({ space }: { space: Space }) {
-  const { list, filter, narrow, today } = useTasks()
+  const { list, filter, narrow, expanded, expand, today } = useTasks()
   const working = useWorkingFilter()
-  const { added, clearAdded, project } = space
+  const { added, clearAdded, found, clearFound, project } = space
   const scroll = useScreenScroll()
   const {
     items,
@@ -149,19 +150,46 @@ function OpenList({ space }: { space: Space }) {
         () => false,
       ),
     )
+  /** The task or the subtask the user marked last, until the list came without it. */
+  const marked = useRef<string | null>(null)
+  function mark(id: string, completed: boolean) {
+    if (!moving.still()) return
+    marked.current = id
+    complete.mutate({ id, completed })
+  }
+  const listed = items?.flatMap((item) => [item, ...item.children])
+  useEffect(() => {
+    if (marked.current === null || !listed || listed.some(({ id }) => id === marked.current)) return
+    marked.current = null
+    moving.moved()
+  })
   const unreadable = failed || space.unreadable
-  const [openId, setOpenId] = useState<string | null>(null)
+  /** Whose details are open; `held` for a task opened from its subtask, which the list may not show. */
+  const [details, setDetails] = useState<{ id: string; held: boolean } | null>(null)
+  const openId = details?.id ?? null
+  const open = (id: string, held = false) => setDetails({ id, held })
   const [folded, setFolded] = useState<readonly string[]>([])
-  const opened = items?.find((item) => item.id === openId) ?? null
+  const opened = listed?.find((item) => item.id === openId) ?? null
   const sections = items ? listSections(list, items) : []
   const addedTo = sections.find((section) =>
     section.items.some((item) => item.id === added?.id),
   )?.key
   useEffect(() => scroll.toStart(), [scroll])
+  // A result of the search may be in a folded group, whose row must be there after its details.
+  const openedIn = sections.find((section) =>
+    section.items.some(({ id, children }) => [id, ...children.map((c) => c.id)].includes(openId!)),
+  )?.key
+  if (openedIn !== undefined && folded.includes(openedIn))
+    setFolded(folded.filter((key) => key !== openedIn))
   // A task added to a folded group unfolds it.
   if (addedTo !== undefined && folded.includes(addedTo))
     setFolded(folded.filter((key) => key !== addedTo))
-  if (addedTo !== undefined && added?.details && openId !== added.id) setOpenId(added.id)
+  if (addedTo !== undefined && added?.details && openId !== added.id) open(added.id)
+  // A result of the search opens at once, also while its list is still read.
+  if (found !== null && openId !== found) open(found, true)
+  useEffect(() => {
+    if (found !== null) clearFound()
+  }, [found, clearFound])
   useEffect(() => {
     if (addedTo === undefined || added === null) return
     // A task added with its title only has no time and is the latest, so it ends its list.
@@ -169,30 +197,48 @@ function OpenList({ space }: { space: Space }) {
     clearAdded()
   }, [scroll, addedTo, added, clearAdded])
   const rows = (section: TaskListSection) =>
-    section.items.map((item) => (
-      <TaskRow
-        key={item.id}
-        title={item.title}
-        priority={item.priority ?? null}
-        completed={item.completed}
-        day={item.scheduledOn}
-        today={day}
-        minutes={item.plannedTime}
-        completedAt={rowCompletedAt(list, working, item)}
-        deleted={
-          item.deletedAt === null
-            ? null
-            : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
-        }
-        delivery={item.delivery}
-        project={rowProject(list, item)}
-        labels={item.labels}
-        // A deleted task of an archived project can still be brought back.
-        readOnly={isArchived(item)}
-        onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
-        onOpen={() => setOpenId(item.id)}
-      />
-    ))
+    section.items.map((item) => {
+      const shown = childrenShown(item, expanded)
+      return (
+        <Fragment key={item.id}>
+          <TaskRow
+            title={item.title}
+            parent={item.parent}
+            progress={item.progress}
+            subtasks={shown && { ...shown, onToggle: () => expand(item.taskId, !shown.open) }}
+            contextOnly={item.contextOnly}
+            priority={item.priority ?? null}
+            completed={item.completed}
+            day={item.scheduledOn}
+            today={day}
+            minutes={item.plannedTime}
+            completedAt={rowCompletedAt(list, working, item)}
+            deleted={
+              item.deletedAt === null
+                ? null
+                : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
+            }
+            delivery={item.delivery}
+            project={rowProject(list, item)}
+            labels={item.labels}
+            // A deleted task of an archived project can still be brought back.
+            readOnly={isArchived(item)}
+            onCompletedChange={(completed) => mark(item.id, completed)}
+            onOpen={() => open(item.id)}
+          />
+          {shown?.open &&
+            item.children.map((child) => (
+              <ChildRow
+                key={child.id}
+                child={child}
+                readOnly={isArchived(item)}
+                onCompletedChange={(completed) => mark(child.id, completed)}
+                onOpen={() => open(child.id)}
+              />
+            ))}
+        </Fragment>
+      )
+    })
   const empty =
     !unreadable && items?.length === 0 && space.storage
       ? emptyList(list, readFilter, space, today, space.storage)
@@ -237,17 +283,19 @@ function OpenList({ space }: { space: Space }) {
           )}
         </View>
       )}
-      {openId !== null && (
+      {details !== null && (
         <TaskDetails
-          key={openId}
-          id={openId}
+          key={details.id}
+          id={details.id}
           listed={opened}
           space={space}
           today={today}
           complete={complete}
           restore={restore}
           // Another task may be open by the time this one is written.
-          onClose={() => setOpenId((shown) => (shown === openId ? null : shown))}
+          onClose={() => setDetails((shown) => (shown === details ? null : shown))}
+          held={details.held}
+          onOpenParent={({ id }) => open(id, true)}
         />
       )}
     </>

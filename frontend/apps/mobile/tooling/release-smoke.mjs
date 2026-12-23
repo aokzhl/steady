@@ -2,7 +2,8 @@
 //
 //   node release-smoke.mjs fingerprint ios|android   print the Expo Fingerprint, the cache key
 //   node release-smoke.mjs build ios|android         make the release app
-//   node release-smoke.mjs flows ios|android [flow…] run the named guest flows in it, or all of them
+//   node release-smoke.mjs flows ios|android [light] [dark] [flow…]
+//                                                    run the named guest flows in it, or all of them
 //
 // A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
 // when its cached copy is missing; otherwise the current JavaScript is put into that copy.
@@ -15,7 +16,11 @@ import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
 
-const [command, platform, ...names] = process.argv.slice(2)
+const [command, platform, ...words] = process.argv.slice(2)
+const themes = ['light', 'dark']
+const names = words.filter((word) => !themes.includes(word))
+/** The themes of every flow; without them a flow tagged `themes` runs in both, the rest in light. */
+const named = themes.filter((theme) => words.includes(theme))
 const start = { ios: startIos, android: startAndroid }[platform]
 if (!start) throw new Error('Укажите платформу: ios или android.')
 
@@ -75,7 +80,8 @@ async function flows() {
     await prepare[platform](device.id)
     recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of chosen) {
-      for (const theme of flow.themes ? ['light', 'dark'] : ['light']) {
+      const wanted = named.length ? named : flow.themes ? themes : ['light']
+      for (const theme of wanted) {
         const name = theme === 'dark' ? `${flow.name}-dark` : flow.name
         const output = join(results, 'flows', name)
         emptyDirectory(output)

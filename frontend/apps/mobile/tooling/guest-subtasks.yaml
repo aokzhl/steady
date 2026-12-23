@@ -1,0 +1,224 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# Subtasks in the full form and in the details, each with its own mark, labels and note; the arrow of
+# their task, the task that a filter keeps only for its subtask, and a done task with open ones. The
+# screenshots are for comparing with the references of #213. On Android the note is in Latin letters,
+# see guest-note.yaml.
+---
+- evalScript: "${output.note = maestro.platform === 'android' ? 'Two landings: light and dark.' : 'Две версии лендинга: светлая и тёмная.'}"
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+
+# The form takes subtasks before the task is there: «Готово» of the keyboard adds one after another.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: full-form
+- assertVisible:
+    id: create-from-draft
+- waitForAnimationToEnd
+# «Подзадачи» may be under the keyboard of the title.
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Подобрать референсы
+- pressKey: Enter
+- assertVisible:
+    id: subtask-title
+    text: Подобрать референсы
+- waitForAnimationToEnd
+- inputText: Собрать черновик
+- pressKey: Enter
+- assertVisible:
+    id: subtask-title
+    text: Собрать черновик
+- waitForAnimationToEnd
+- takeScreenshot: new-task-subtasks
+
+# A subtask of the form has a label and a note of its own.
+- tapOn:
+    id: subtask-title
+    text: Собрать черновик
+- assertVisible:
+    id: draft-subtask-title
+- waitForAnimationToEnd
+- tapOn:
+    id: add-label
+- assertVisible:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: важное
+- tapOn:
+    id: create-label
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertVisible: Убрать метку важное
+- waitForAnimationToEnd
+- tapOn: Добавить заметку
+- waitForAnimationToEnd
+- inputText: ${output.note}
+- waitForAnimationToEnd
+- tapOn:
+    id: note-done
+- waitForAnimationToEnd
+- takeScreenshot: draft-subtask
+- tapOn:
+    id: draft-subtask-done
+- assertNotVisible:
+    id: draft-subtask-title
+- tapOn:
+    id: create-from-draft
+- assertVisible: Детали задачи
+
+# The details of the created task add one more and mark the first.
+- waitForAnimationToEnd
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Отправить на ревью
+- pressKey: Enter
+- assertVisible:
+    id: subtask-title
+    text: Отправить на ревью
+- waitForAnimationToEnd
+- tapOn:
+    id: subtask-checkbox
+    text: Подобрать референсы
+- assertVisible: 'Подзадачи: выполнено 1 из 3'
+# Opening a subtask takes the keyboard away.
+- tapOn:
+    id: subtask-title
+    text: Собрать черновик
+- assertVisible:
+    id: open-parent
+- assertVisible: Проект и расписание задаёт родитель.
+- assertVisible: Убрать метку важное
+- assertNotVisible: 'Приоритет: Без приоритета'
+- waitForAnimationToEnd
+- takeScreenshot: child-details
+- tapOn:
+    id: open-parent
+- assertNotVisible:
+    id: open-parent
+- waitForAnimationToEnd
+- takeScreenshot: details-subtasks
+- tapOn: Назад
+
+# The arrow shows them under their task, also after a restart.
+- assertVisible: '.*Подзадачи: выполнено 1 из 3.*'
+- assertNotVisible:
+    id: child-title
+- tapOn:
+    id: subtasks-arrow
+- assertVisible: Подготовить первый экран лендинга › Отправить на ревью
+- assertVisible: Подобрать референсы, выполнено
+
+# «Отменить» brings a deleted subtask back.
+- tapOn: Подготовить первый экран лендинга › Отправить на ревью
+- assertVisible:
+    id: open-parent
+- waitForAnimationToEnd
+- tapOn:
+    id: delete-task
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible: Подготовить первый экран лендинга › Отправить на ревью
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Подготовить первый экран лендинга › Отправить на ревью
+    timeout: 30000
+
+# A done task stays for its open subtasks.
+- tapOn:
+    id: task-checkbox
+    text: Подготовить первый экран лендинга
+- assertVisible:
+    id: task-checkbox
+    text: Подготовить первый экран лендинга, выполнено
+- assertVisible:
+    id: child-checkbox
+    text: Собрать черновик
+
+# The filter keeps both tasks only for their subtasks: the second gets one with the label too.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Отправить прототип команде
+- tapOn:
+    id: create-task
+- assertVisible:
+    id: task-checkbox
+    text: Отправить прототип команде
+- waitForAnimationToEnd
+- tapOn: Отправить прототип команде, Сегодня
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Собрать ссылки на макеты
+- pressKey: Enter
+- assertVisible:
+    id: subtask-title
+    text: Собрать ссылки на макеты
+- tapOn:
+    id: subtask-title
+    text: Собрать ссылки на макеты
+- assertVisible:
+    id: open-parent
+- waitForAnimationToEnd
+- tapOn:
+    id: add-label
+- assertVisible:
+    id: label-choice
+    text: важное
+- waitForAnimationToEnd
+- tapOn:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertVisible: Убрать метку важное
+- waitForAnimationToEnd
+- tapOn:
+    id: open-parent
+- assertNotVisible:
+    id: open-parent
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- tapOn:
+    id: subtasks-arrow
+    index: 1
+- assertVisible: 'Отправить прототип команде › Собрать ссылки на макеты.*'
+- extendedWaitUntil:
+    notVisible:
+      id: notice
+    timeout: 15000
+- takeScreenshot: row-children-expanded
+- tapOn:
+    id: label-filter
+- assertVisible:
+    id: label-choice
+    text: важное
+- waitForAnimationToEnd
+- tapOn:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertNotVisible: 'Подготовить первый экран лендинга › Отправить на ревью'
+- assertVisible: 'Подготовить первый экран лендинга › Собрать черновик.*'
+- waitForAnimationToEnd
+- takeScreenshot: row-children-context

@@ -1,18 +1,20 @@
 import { observer } from 'mobx-react-lite'
 import { Activity, ListChecks } from 'lucide-react'
 import { AccountMenu, currentAccount } from '@/modules/account'
+import { TaskSearch } from '@/modules/search'
 import {
   SidebarToggle,
   TaskSidebar,
   TasksProvider,
   TasksWindow,
   TaskWorkspace,
+  useSearchPlace,
 } from '@/modules/tasks'
 import { mayLeave } from '@/shared/lib/unsaved-input'
 
 /**
  * The window of variant A with what works today: the title bar with the sidebar toggle and the
- * account, the module rail with «Задачи», the sidebar with the lists and the current list with
+ * account and the search, the module rail with «Задачи», the sidebar with the lists and the current list with
  * its details.
  */
 export const TasksPage = observer(function TasksPage() {
@@ -31,6 +33,7 @@ export const TasksPage = observer(function TasksPage() {
           <div className="top-actions">
             <SidebarToggle />
             <AccountMenu mayLeave={() => mayLeave('space')} />
+            <PlacedSearch />
           </div>
         </header>
         <nav aria-label="Разделы Steady" className="rail">
@@ -45,3 +48,12 @@ export const TasksPage = observer(function TasksPage() {
     </TasksProvider>
   )
 })
+
+/**
+ * The search of the tasks, which begins where the user is in them. Another account opens its own:
+ * nothing found in the previous one stays.
+ */
+function PlacedSearch() {
+  const place = useSearchPlace()
+  return <TaskSearch key={place?.scope ?? 'none'} place={place} />
+}

@@ -15,6 +15,7 @@ import {
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
+  addChildChannel,
   undoTaskCreationChannel,
   discardRefusedTaskChannel,
   deleteTaskChannel,
@@ -32,6 +33,8 @@ import {
   archiveProjectChannel,
   restoreProjectChannel,
   setTaskLabelChannel,
+  searchTasksChannel,
+  watchSearchedChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -80,6 +83,7 @@ function onSignal(channel: string, listener: () => void) {
 const api: DesktopApi = {
   getAccountContext: () => ipcRenderer.invoke(accountContextChannel),
   createTask: (scope, input) => ipcRenderer.invoke(createTaskChannel, scope, input),
+  addChild: (scope, parent, title) => ipcRenderer.invoke(addChildChannel, scope, parent, title),
   undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
   discardRefusedTask: (scope, task) => ipcRenderer.invoke(discardRefusedTaskChannel, scope, task),
   deleteTask: (scope, task) => ipcRenderer.invoke(deleteTaskChannel, scope, task),
@@ -96,6 +100,8 @@ const api: DesktopApi = {
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
   watchProjects: (scope, listener) => watch(watchProjectsChannel, [scope], listener),
   watchLabels: (scope, listener) => watch(watchLabelsChannel, [scope], listener),
+  searchTasks: (scope, search) => ipcRenderer.invoke(searchTasksChannel, scope, search),
+  watchSearched: (scope, listener) => watch(watchSearchedChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
   renameTask: (scope, task, title, basedOn) =>

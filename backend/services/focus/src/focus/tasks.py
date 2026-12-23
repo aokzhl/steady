@@ -34,6 +34,7 @@ Revisions = Annotated[
     Field(description="Revision of each changed group of fields, keyed by its name."),
 ]
 Value = bool | int | str | None
+FOREIGN_KEY_VIOLATION = "23503"
 Reason = Literal["refused", "invalid"]
 
 
@@ -212,12 +213,15 @@ class AccountChanges:
             if table.known_to(column.name, sent)
         }
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
-        if not all(group.valid(row) for group in table.groups):
+        if not all(check.valid(row) for check in (table, *table.groups)):
             return target.rejected("invalid")
-        if table.row_id is not None and target.row_id != table.row_id(row):
+        only_id = table.row_id(row) if table.row_id else None
+        if only_id is not None and target.row_id != only_id:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
+        if table.agrees and not self.run(f"SELECT {table.agrees}", **row).scalar_one():
+            return target.rejected("invalid")
         try:
             with self.connection.begin_nested():
                 created = self.run(
@@ -227,8 +231,10 @@ class AccountChanges:
                     row_id=target.row_id,
                     **row,
                 ).first()
-        except IntegrityError:
-            return target.rejected("invalid")
+        except IntegrityError as error:
+            # A row it refers to was deleted after the check above: it is a missing one.
+            missing = getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION
+            return target.rejected("refused" if missing else "invalid")
         if created:
             return target.applied({group.name: 1 for group in table.groups})
         existing = self.select(target, owned=False)
@@ -300,7 +306,8 @@ class AccountChanges:
         row = {name: current[name] for group in groups for name in group.columns}
         row.update(changed)
         self.fill_server_values(table, row, list(row), changed)
-        if not all(group.valid(row) for group in groups):
+        whole = {**current, **row}
+        if not all(check.valid(whole) for check in (table, *groups)):
             return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]

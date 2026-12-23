@@ -15,6 +15,8 @@ const draft: TaskDraft = {
   labels: [],
   day: '2026-12-23',
   plannedTime: 9 * 60 + 30,
+  children: [],
+  newChild: '',
 }
 
 function listed(tasks: TaskSpace) {
@@ -52,6 +54,8 @@ test('a new form takes its day from the list it is opened in', () => {
     project: null,
     labels: [],
     plannedTime: null,
+    children: [],
+    newChild: '',
   }
   expect(newDraft('today', today)).toEqual({ ...blank, day: '2026-12-22' })
   expect(newDraft('tomorrow', today)).toEqual({ ...blank, day: '2026-12-23' })

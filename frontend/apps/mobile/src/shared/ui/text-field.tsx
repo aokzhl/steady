@@ -23,6 +23,7 @@ export function returnKey(key: TextInputProps['returnKeyType'], focused: boolean
 export function TextField({
   label,
   labelHidden = false,
+  borderless = false,
   error,
   returnKeyType,
   style,
@@ -33,6 +34,8 @@ export function TextField({
   label: string
   /** Only a screen reader tells the label, for a field that is clear from what is around it. */
   labelHidden?: boolean
+  /** Draws no border until the field is used, for one that stands as the last line of a list. */
+  borderless?: boolean
   error?: string | undefined
   ref?: Ref<TextInputInstance>
 }) {
@@ -79,7 +82,13 @@ export function TextField({
               minHeight: touchTarget + spacing['space-1'],
               color: colors.foreground,
               backgroundColor: colors.card,
-              borderColor: error ? colors.destructive : focused ? colors.ring : colors.input,
+              borderColor: error
+                ? colors.destructive
+                : focused
+                  ? colors.ring
+                  : borderless
+                    ? 'transparent'
+                    : colors.input,
               borderWidth: 1,
               borderRadius: 12,
               paddingHorizontal: spacing['space-3'],

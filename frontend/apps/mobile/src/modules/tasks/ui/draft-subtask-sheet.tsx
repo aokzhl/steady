@@ -1,0 +1,114 @@
+import type { DraftChild } from '@steady/task-sync'
+import { noteProblem } from '@steady/task-sync/task-note'
+import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
+import { useRef, useState } from 'react'
+import { Keyboard, View, type TextInputInstance } from 'react-native'
+import { LabelsField, useLabelPicker, type Labels } from '@/modules/labels'
+import { Action } from '@/shared/ui/action'
+import { Sheet } from '@/shared/ui/sheet'
+import { TextField } from '@/shared/ui/text-field'
+import { useNoteEditor } from '../model/note-editor'
+import { NoteBar } from './note-bar'
+import { NoteField } from './note-field'
+import { NotSaved } from './not-saved'
+
+/**
+ * A subtask of the form «Новая задача» with its own title, labels and note. Everything goes into the
+ * draft as it is typed; an emptied title gives way to the one it opened with.
+ */
+export function DraftSubtaskSheet({
+  child,
+  labels,
+  save,
+  failed,
+  onChange,
+  onSetLabel,
+  onRemove,
+  onClose,
+}: {
+  child: DraftChild
+  labels: Labels
+  /** Writes the draft now; false if it could not be. */
+  save: () => Promise<boolean>
+  /** The last change could not be written. */
+  failed: boolean
+  onChange: (change: Partial<DraftChild>) => void
+  onSetLabel: (label: string, given: boolean) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const field = useRef<TextInputInstance>(null)
+  const [openedWith] = useState(child.title)
+  /** Whether the title was to be kept: only then its problem shows. */
+  const [tried, setTried] = useState(() => titleProblem(child.title) !== null)
+  const picker = useLabelPicker(labels, ({ id }, given) => onSetLabel(id, given))
+  const note = child.note ?? ''
+  const editor = useNoteEditor({
+    note,
+    change: (text) => onChange({ note: text === '' ? null : text }),
+    save,
+  })
+
+  function leaveFields() {
+    // The editor of the note does not hear `Keyboard.dismiss`.
+    void editor.leave()
+    Keyboard.dismiss()
+  }
+  async function close() {
+    if (!(await editor.leave())) return
+    const title = child.title.trim() === '' ? openedWith : child.title
+    if (titleProblem(title) !== null) {
+      setTried(true)
+      return field.current?.focus()
+    }
+    if (title !== child.title || normalTitle(title) !== title)
+      onChange({ title: normalTitle(title) })
+    onClose()
+  }
+
+  return (
+    <Sheet
+      title="Подзадача"
+      onClose={() => void close()}
+      onBack={() => void close()}
+      fit
+      testID="draft-subtask"
+      keyboardBar={editor.bar && <NoteBar editor={editor} />}
+      footer={
+        <>
+          <Action
+            label="Удалить подзадачу"
+            variant="quiet"
+            testID="remove-draft-subtask"
+            onPress={onRemove}
+          />
+          <View style={{ flex: 1 }} />
+          <Action label="Готово" testID="draft-subtask-done" onPress={() => void close()} />
+        </>
+      }
+    >
+      <TextField
+        ref={field}
+        label="Название подзадачи"
+        value={child.title}
+        error={tried ? (titleProblem(child.title) ?? undefined) : undefined}
+        returnKeyType="done"
+        submitBehavior="blurAndSubmit"
+        onChangeText={(title) => onChange({ title })}
+        testID="draft-subtask-title"
+      />
+      <LabelsField
+        value={(labels.all ?? []).filter(({ id }) => child.labels.includes(id))}
+        picker={picker}
+        onOpen={leaveFields}
+      />
+      <NoteField
+        editor={editor}
+        text={note}
+        status={note === '' || failed ? null : 'saved'}
+        problem={noteProblem(note)}
+      />
+      {failed && <NotSaved testID="retry-draft-subtask" onRetry={() => void save()} />}
+    </Sheet>
+  )
+}

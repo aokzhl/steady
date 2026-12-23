@@ -6,6 +6,7 @@ export {
   type TaskDelivery,
   type TaskDetails,
   type TaskOccurrence,
+  type TaskParent,
 } from './model/task-schema.ts'
 export type {
   SyncToken,
@@ -16,7 +17,9 @@ export type {
 export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'
 export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
 export type { TaskSpace } from './service/task-space.ts'
-export type { TaskDraft } from './model/task-draft.ts'
+export type { DraftChild, TaskDraft } from './model/task-draft.ts'
+export type { SubtaskProgress } from './model/subtask.ts'
+export type { SearchResult, SearchResults, TaskSearch } from './model/task-search.ts'
 export type { TaskSchedule } from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
 export type { TaskPriority } from './model/task-priority.ts'

@@ -17,8 +17,11 @@ function freePort() {
   })
 }
 
-/** Metro for one platform on a free port; `env` carries the stand addresses into its bundle. */
-export async function startMetro({ platform, log, env }) {
+/**
+ * Metro for one platform on a free port; `env` carries the stand addresses into its bundle. With
+ * `watch` it sends every edit of the code to the app.
+ */
+export async function startMetro({ platform, log, env, watch }) {
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const metro = background(
@@ -28,7 +31,7 @@ export async function startMetro({ platform, log, env }) {
       log,
       cwd: mobile,
       // CI: no reloads, so an edit during the run cannot restart the app in the middle of a flow.
-      env: { ...process.env, ...env, CI: '1', EXPO_PUBLIC_STEADY_SMOKE: '1' },
+      env: { ...process.env, ...env, CI: watch ? '' : '1', EXPO_PUBLIC_STEADY_SMOKE: '1' },
     },
   )
   const get = (address, headers) => fetch(address, { headers }).catch(() => null)
@@ -48,20 +51,25 @@ export async function startMetro({ platform, log, env }) {
   return {
     port,
     url,
-    /** Builds the bundle ahead of the app, so a broken import fails here with its message. */
+    /**
+     * Builds the bundle ahead of the app, so a broken import fails here with its message. Resolves
+     * with its address.
+     */
     async bundle() {
       const manifest = await get(url, {
         'expo-platform': platform,
         accept: 'application/expo+json,application/json',
       })
       if (!manifest?.ok) throw new Error(`Metro не отдал манифест. Лог: ${log}`)
-      const bundle = await get((await manifest.json()).launchAsset.url)
+      const { url: address } = (await manifest.json()).launchAsset
+      const bundle = await get(address)
       const code = await bundle?.text()
       if (!bundle?.ok) {
         const { message } = JSON.parse(code ?? '{}')
         throw new Error(`JS не собирается: ${message ?? 'Metro не ответил'}\nЛог: ${log}`)
       }
       say(`${platform}: JS собран`)
+      return address
     },
     stop: metro.stop,
   }

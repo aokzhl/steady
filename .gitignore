@@ -17,6 +17,7 @@
 /frontend/**/coverage/
 /frontend/**/playwright-report/
 /frontend/**/test-results/
+/frontend/apps/mobile/tooling/look-until-*.yaml
 
 /frontend/apps/desktop/out/
 /frontend/apps/desktop/release/

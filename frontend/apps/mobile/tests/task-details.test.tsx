@@ -49,7 +49,11 @@ afterEach(() => stopApp())
 
 const today = () => new Date().toLocaleDateString('sv-SE')
 const title = () => screen.getByLabelText('Название задачи')
-const typeTitle = (text: string) => act(() => fireEvent.changeText(title(), text))
+const typeTitle = (text: string) =>
+  act(() => {
+    fireEvent(title(), 'focus')
+    fireEvent.changeText(title(), text)
+  })
 /** The user presses «Готово» on the keyboard, which also leaves the field. */
 async function submitTitle() {
   await act(async () => {
@@ -81,6 +85,15 @@ test('a title typed in the details is kept by «Готово» and stays after a
   expect(title()).toHaveDisplayValue('Позвонить в страховую')
   // Only the title changed.
   expect(stored()).toEqual([{ ...before, title: 'Позвонить в страховую' }])
+})
+
+test('a title that the keyboard gives after the field was left is kept too', async () => {
+  await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
+  await press('Позвонить в банк, Сегодня')
+  await typeTitle('Позвонить')
+  await submitTitle()
+  await act(async () => void fireEvent.changeText(title(), 'Позвонить в страховую'))
+  expect(stored()[0]!.title).toBe('Позвонить в страховую')
 })
 
 test('closing the details keeps the typed title: with «Назад» and with the system back', async () => {

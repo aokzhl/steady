@@ -25,6 +25,8 @@ export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
   window.steady.createTask(scope, input)
+export const addChild: DesktopApi['addChild'] = (scope, parent, title) =>
+  window.steady.addChild(scope, parent, title)
 export const undoTaskCreation: DesktopApi['undoTaskCreation'] = (scope, task) =>
   window.steady.undoTaskCreation(scope, task)
 export const discardRefusedTask: DesktopApi['discardRefusedTask'] = (scope, task) =>
@@ -43,6 +45,10 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
 export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
   window.steady.watchProjects(scope, listener)
+export const searchTasks: DesktopApi['searchTasks'] = (scope, search) =>
+  window.steady.searchTasks(scope, search)
+export const watchSearched: DesktopApi['watchSearched'] = (scope, listener) =>
+  window.steady.watchSearched(scope, listener)
 export const watchTask: DesktopApi['watchTask'] = (scope, occurrence, listener) =>
   window.steady.watchTask(scope, occurrence, listener)
 export const renameTask: DesktopApi['renameTask'] = (scope, task, title, basedOn) =>
@@ -97,6 +103,7 @@ export type {
   AccountContext,
   Credentials,
   DeletedLabel,
+  DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
@@ -106,6 +113,8 @@ export type {
   ListContext,
   ProjectColor,
   ProjectListItem,
+  SearchResult,
+  TaskSearch,
   TaskLabel,
   TaskList,
   TaskListCounts,

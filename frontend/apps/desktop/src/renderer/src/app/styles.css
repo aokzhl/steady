@@ -84,6 +84,127 @@
   color: var(--muted-foreground);
 }
 
+.search-button kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+}
+/* As wide as in the design; the results scroll under the field. */
+.search-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 13px;
+  border-bottom: 1px solid var(--border);
+}
+.search-field > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  opacity: 0.5;
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  outline: none;
+}
+.search-field input::placeholder {
+  color: var(--muted-foreground);
+}
+.search-results {
+  max-height: 300px;
+  padding: 0 8px 8px;
+  overflow: hidden auto;
+  scroll-padding-block: 4px;
+}
+.search-heading {
+  padding: 10px 8px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 550;
+}
+.search-dialog [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: default;
+}
+.search-dialog [data-active] {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+/* A long title is cut, and the title of the task leaves room for the one of its subtask. */
+.search-path {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.search-path > span {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-path > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
+}
+.search-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px 16px;
+  font-size: 14px;
+  text-align: center;
+}
+.search-empty small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.search-more {
+  padding: 0 16px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.search-everywhere {
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+.search-dialog .search-everywhere [role='option'] {
+  width: fit-content;
+  min-height: 32px;
+  padding: 0 12px;
+  font-weight: 500;
+}
+
 .rail {
   grid-area: rail;
   display: flex;
@@ -441,6 +562,7 @@
 }
 
 .task-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -453,6 +575,36 @@
 }
 .task-row[data-selected] {
   background: var(--active);
+}
+/* Subtasks under their task, whose arrow is in the margin of the list. */
+.row-expand {
+  position: absolute;
+  top: 50%;
+  left: -24px;
+  width: 20px;
+  height: 20px;
+  color: var(--muted-foreground);
+  transform: translateY(-50%);
+}
+.row-expand svg {
+  transition: transform var(--motion-quick);
+}
+.row-expand[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.task-row[data-context] :is(.task-title, .task-meta, [data-slot='checkbox']) {
+  opacity: 0.55;
+}
+.subtask-row {
+  min-height: 38px;
+  margin-left: 30px;
+  padding-block: 2px;
+}
+.subtask-row .task-open {
+  min-height: 30px;
+}
+.subtask-row .task-title {
+  font-weight: 480;
 }
 .task-open {
   display: flex;
@@ -947,6 +1099,106 @@
   color: var(--muted-foreground);
   font-size: 11px;
 }
+.subtask-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 520;
+}
+.subtask-path > :is(button, span) {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.subtask-path button:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+.subtask-path svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.subtask-path [aria-current] {
+  color: var(--foreground);
+}
+.subtask-count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.subtask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+.subtask > button[type='button']:not([data-slot]) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 7px;
+  border-radius: 4px;
+  font-size: 14px;
+  text-align: left;
+}
+.subtask > button:not([data-slot]) > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subtask > button:not([data-slot]) > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  color: var(--muted-foreground);
+}
+.subtask > button[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+.subtask > button:not([data-slot]):focus-visible,
+.subtask-path button:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: 2px;
+}
+.subtask > small {
+  flex-basis: 100%;
+  padding-left: 26px;
+}
+/* A subtask that does not exist yet has nothing to mark. */
+.subtask-square {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--control-outline);
+  border-radius: 4px;
+}
+.subtask-fields {
+  display: grid;
+  flex-basis: 100%;
+  gap: 12px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--secondary) 50%, transparent);
+}
+.subtask-fields .detail-section {
+  padding-top: 0;
+  border-top: 0;
+}
+.in-place-of-list {
+  display: none;
+}
+.new-subtask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .setting-label {
   display: grid;
   gap: 5px;
@@ -1229,6 +1481,10 @@
 }
 
 @media (width < 1080px) {
+  .in-place-of-list {
+    display: block;
+    flex-basis: 100%;
+  }
   .today-window,
   .today-window:has([data-inspector]) {
     grid-template-areas:
@@ -1258,6 +1514,10 @@
 }
 
 @media (width < 780px) {
+  /* The name of the button stays for a screen reader. */
+  .search-button > :is(span, kbd) {
+    display: none;
+  }
   .today-window,
   .today-window:has([data-inspector]),
   .today-window[data-sidebar-hidden],

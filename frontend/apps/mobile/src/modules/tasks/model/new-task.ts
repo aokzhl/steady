@@ -1,7 +1,13 @@
-import type { ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
+import type { DraftChild, ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
-import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
+import {
+  isEmptyDraft,
+  newChildProblem,
+  newDraft,
+  withTypedChild,
+} from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
+import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
 
@@ -27,6 +33,8 @@ export function useNewTaskForm(
   const [hasDraft, setHasDraft] = useState<boolean | null>(null)
   /** The input of the open form. */
   const [form, setForm] = useState<TaskDraft | null>(null)
+  /** Whether the title typed for the next subtask was to be added. */
+  const [childTried, setChildTried] = useState(false)
   /** The same for a change that began before the last one, as a label that was being created. */
   const latest = useRef<TaskDraft | null>(null)
 
@@ -76,6 +84,19 @@ export function useNewTaskForm(
     if (latest.current) show({ ...latest.current, ...change })
   }
 
+  const labelled = (labels: readonly string[], label: string, given: boolean) => {
+    const others = labels.filter((other) => other !== label)
+    return given ? [...others, label] : others
+  }
+  function changeChild(id: string, change: (child: DraftChild) => Partial<DraftChild>) {
+    const children = latest.current?.children
+    if (!children?.some((child) => child.id === id)) return
+    show({
+      ...latest.current!,
+      children: children.map((child) => (child.id === id ? { ...child, ...change(child) } : child)),
+    })
+  }
+
   return {
     /** Whether the space has a draft to continue; null until it is known. */
     hasDraft,
@@ -90,8 +111,29 @@ export function useNewTaskForm(
     change,
     /** Gives the task a label by its id, or takes it away. */
     setLabel(label: string, assigned: boolean) {
-      const others = latest.current?.labels.filter((other) => other !== label)
-      if (others) change({ labels: assigned ? [...others, label] : others })
+      if (latest.current) change({ labels: labelled(latest.current.labels, label, assigned) })
+    },
+    /** What to correct in the title of the next subtask, once it was to be added. */
+    childProblem: childTried && form !== null ? newChildProblem(form.newChild) : null,
+    typeChild(newChild: string) {
+      setChildTried(false)
+      change({ newChild })
+    },
+    /** Makes the typed title a subtask of the draft; false if it is to be corrected first. */
+    addChild() {
+      const draft = latest.current
+      if (draft === null || draft.newChild.trim() === '') return true
+      const next = withTypedChild(draft, randomUUID())
+      setChildTried(next === draft)
+      if (next !== draft) show(next)
+      return next !== draft
+    },
+    changeChild: (id: string, change: Partial<DraftChild>) => changeChild(id, () => change),
+    setChildLabel: (id: string, label: string, given: boolean) =>
+      changeChild(id, ({ labels }) => ({ labels: labelled(labels, label, given) })),
+    removeChild(id: string) {
+      if (latest.current)
+        change({ children: latest.current.children.filter((child) => child.id !== id) })
     },
     /** The last input could not be saved; `save` tries again and tells whether the file holds it. */
     failed,

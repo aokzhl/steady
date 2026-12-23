@@ -23,6 +23,7 @@ const firstView: ViewState = {
   filter: { period: 'all', labels: [], match: 'any' },
   occurrence: null,
   sidebarHidden: false,
+  expanded: [],
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -88,7 +89,8 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
   test('is the same after reopening the file, a change keeps the rest of it', async () => {
     const tasks = open(owner)
     const occurrence = randomUUID()
-    await tasks.saveViewState({ list: 'next7', occurrence, sidebarHidden: true })
+    const expanded = [(await tasks.createTask({ title: 'Макет', day: null })).taskId]
+    await tasks.saveViewState({ list: 'next7', occurrence, sidebarHidden: true, expanded })
     await closeAll()
     const reopened = open(owner)
     expect(await reopened.readViewState()).toEqual({
@@ -96,6 +98,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       list: 'next7',
       occurrence,
       sidebarHidden: true,
+      expanded,
     })
 
     // The phone saves only the list.
@@ -107,7 +110,20 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       list: 'completed',
       occurrence: null,
       sidebarHidden: true,
+      expanded,
     })
+  })
+
+  test('forgets the opened tasks that are gone for good', async () => {
+    const tasks = open(owner)
+    const [kept, undone] = [
+      await tasks.createTask({ title: 'Макет', day: null }),
+      await tasks.createTask({ title: 'Ошибка', day: null }),
+    ]
+    await tasks.deleteTask(kept.taskId)
+    await tasks.undoCreation(undone.taskId)
+    await tasks.saveViewState({ expanded: [undone.taskId, kept.taskId] })
+    expect((await tasks.readViewState()).expanded).toEqual([kept.taskId])
   })
 
   test('keeps the list of a label and its filter, and a shared list takes the place of both', async () => {

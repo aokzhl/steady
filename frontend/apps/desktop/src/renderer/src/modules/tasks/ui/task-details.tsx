@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { CalendarDays, Check, Folder, Hash, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
+import {
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Folder,
+  Hash,
+  LayoutGrid,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
+import { restoreProblem } from '@steady/task-sync/subtask'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
-import type { TaskDetails as Details, TaskListItem, TaskProject } from '@/shared/api'
+import type { TaskDetails as Details, TaskLabel, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { TaskFields } from '../model/selected-task'
 import { DiscardTask } from './discard-task'
@@ -14,6 +24,7 @@ import { Inspector } from './inspector'
 import { TaskNote } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
+import { MarkFailure, SubtasksSection } from './subtasks'
 import { TimeToolsMenu } from './time-tools-menu'
 import { TitleField } from './title-field'
 
@@ -46,6 +57,12 @@ type TaskDetailsProps = {
   /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
   setCompleted: (completed: boolean) => void
+  /** Opens the details of a subtask of the task. */
+  openSubtask: (subtask: TaskListItem) => void
+  /** Opens the task a subtask belongs to; null for any other. */
+  openParent: (() => void) | null
+  /** The occurrence whose mark was not saved the last time; null after a saved one. */
+  markFailed: string | null
   /** Moves the task to «Удалённые». */
   remove: DetailsCommand<void>
   /** Removes a task whose creation Focus refused from this Mac; true once it is gone. */
@@ -104,6 +121,9 @@ export function TaskDetails({
   focusRequest,
   takeFocus,
   setCompleted,
+  openSubtask,
+  openParent,
+  markFailed,
   remove,
   discard,
   restore,
@@ -116,7 +136,10 @@ export function TaskDetails({
   const [scheduling, setScheduling] = useState(false)
   const deleted = isDeleted(task)
   const archived = !deleted && isArchived(task)
-  const blocked = deleted ? taskDeleted : archived ? projectArchived : null
+  const { parent } = task
+  /** Why a deleted subtask does not come back by itself. */
+  const notAlone = deleted ? restoreProblem(task) : null
+  const blocked = deleted ? (notAlone ?? taskDeleted) : archived ? projectArchived : null
   const chip = useRef<HTMLButtonElement>(null)
   const restoreButton = useRef<HTMLButtonElement>(null)
   const readOnlyFields = useRef<HTMLElement>(null)
@@ -143,9 +166,30 @@ export function TaskDetails({
       {notSaved}
     </p>
   )
+  const noteField = (
+    <TaskNote
+      key="note"
+      notes={fields.note.notes}
+      task={task.taskId}
+      stored={fields.note.stored}
+      onEdit={hold}
+      blocked={blocked}
+      readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
+    />
+  )
+  const labelsField = blocked === null && (
+    <LabelPicker
+      key="labels"
+      value={task.labels}
+      labels={labels}
+      onChange={(label, given) => void fields.labels.save(label, given)}
+      onOpenChange={(open) => open && hold()}
+      disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
+    />
+  )
   return (
     <Inspector
-      label="Детали задачи"
+      label={parent ? 'Детали подзадачи' : 'Детали задачи'}
       caption="Детали"
       open={open}
       onLeave={onLeave}
@@ -156,11 +200,23 @@ export function TaskDetails({
     >
       <div className="task-details">
         <h2 className="sr-only">{title}</h2>
-        <p className="meta-line project-caption">
-          <ProjectDot project={task.project} />
-          {task.project?.name ?? 'Входящие'}
-        </p>
+        {parent ? (
+          <nav aria-label="Путь подзадачи" className="subtask-path">
+            <ProjectDot project={task.project} />
+            <button type="button" onClick={() => openParent?.()}>
+              {parent.title}
+            </button>
+            <ChevronRight aria-hidden />
+            <span aria-current="page">{title}</span>
+          </nav>
+        ) : (
+          <p className="meta-line project-caption">
+            <ProjectDot project={task.project} />
+            {task.project?.name ?? 'Входящие'}
+          </p>
+        )}
         <TitleField
+          label={parent ? 'Название подзадачи' : 'Название задачи'}
           title={title}
           revision={fields.title.revision}
           blocked={blocked}
@@ -169,7 +225,7 @@ export function TaskDetails({
           save={fields.title.save}
           onEdit={fields.title.onEdit}
         />
-        {blocked === null && (
+        {blocked === null && !parent && (
           <div className="detail-chips">
             <SchedulePicker
               chipRef={chip}
@@ -191,7 +247,7 @@ export function TaskDetails({
             />
           </div>
         )}
-        {blocked === null && (
+        {blocked === null && !parent && (
           <ProjectPicker
             value={task.project}
             offered={projects}
@@ -199,8 +255,19 @@ export function TaskDetails({
             disabled={deliveries !== null && awaitsChoice(deliveries.project)}
           />
         )}
-        {archived && task.project && (
-          <ReadOnlyFields ref={readOnlyFields} task={task} project={task.project} today={today} />
+        {(parent || (archived && task.project)) && (
+          <ReadOnlyFields
+            ref={readOnlyFields}
+            task={task}
+            today={today}
+            label={parent && !archived ? 'Как у родителя' : 'Только просмотр'}
+            labels={blocked === null ? [] : task.labels}
+            hint={
+              archived
+                ? 'Восстановите проект, чтобы изменить задачу.'
+                : 'Проект и расписание задаёт родитель.'
+            }
+          />
         )}
         {notes.others.map((note) => (
           <p key={note} className="detail-note">
@@ -208,6 +275,7 @@ export function TaskDetails({
           </p>
         ))}
         {open && !scheduling && scheduleError}
+        {markFailed === task.id && <MarkFailure />}
         {priority.failed && (
           <p role="alert" className="text-sm text-destructive">
             {priorityNotSaved}
@@ -228,25 +296,29 @@ export function TaskDetails({
             {deleted ? notRestored : notDeleted}
           </p>
         )}
-        <TaskNote
-          notes={fields.note.notes}
-          task={task.taskId}
-          stored={fields.note.stored}
-          onEdit={hold}
-          blocked={blocked}
-          readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
-        />
-        {blocked === null && (
-          <LabelPicker
-            value={task.labels}
-            labels={labels}
-            onChange={(label, given) => void fields.labels.save(label, given)}
-            onOpenChange={(open) => open && hold()}
-            disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
+        {!parent && (
+          <SubtasksSection
+            task={task}
+            typed={fields.subtasks.typed}
+            setCompleted={fields.subtasks.setCompleted}
+            onOpen={openSubtask}
+            onEdit={hold}
+            blocked={blocked}
+            refused={discardable}
+            markFailed={markFailed}
+            onGiveUp={() =>
+              (restoreButton.current ?? readOnlyFields.current ?? chip.current)?.focus()
+            }
           />
         )}
+        {/* A subtask has its labels first, as in the design. */}
+        {parent ? [labelsField, noteField] : [noteField, labelsField]}
       </div>
-      {deleted ? (
+      {notAlone !== null ? (
+        <div className="detail-actions">
+          <p className="detail-note">{notAlone}</p>
+        </div>
+      ) : deleted ? (
         <div className="detail-actions">
           <Button
             ref={restoreButton}
@@ -290,9 +362,10 @@ export function TaskDetails({
               size="icon-sm"
               type="button"
               className="ml-auto text-muted-foreground hover:text-destructive"
-              aria-label="Удалить задачу"
-              title="Удалить задачу"
-              onClick={remove.run}
+              aria-label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
+              title={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
+              // A double click is one press.
+              onClick={(event) => event.detail <= 1 && remove.run()}
             >
               <Trash2 />
             </Button>
@@ -303,20 +376,31 @@ export function TaskDetails({
   )
 }
 
-/** What a task of an archived project shows in place of its fields; it takes the focus for them. */
+/**
+ * What a subtask, and a task of an archived project, shows in place of the fields it does not change;
+ * it takes the focus for them.
+ */
 function ReadOnlyFields({
   ref,
   task,
-  project,
   today,
+  label,
+  labels,
+  hint,
 }: {
   ref: Ref<HTMLElement>
   task: TaskListItem
-  project: TaskProject
   today: string
+  /** Its accessible name. */
+  label: string
+  /** The labels to read; the ones that can be changed show below. */
+  labels: readonly TaskLabel[]
+  /** Where the fields can be changed. */
+  hint: string
 }) {
+  const { project } = task
   return (
-    <section ref={ref} tabIndex={-1} aria-label="Только просмотр" className="read-only-fields">
+    <section ref={ref} tabIndex={-1} aria-label={label} className="read-only-fields">
       <div>
         <span>
           <CalendarDays aria-hidden /> Расписание
@@ -329,18 +413,18 @@ function ReadOnlyFields({
         </span>
         <strong>
           <ProjectDot project={project} />
-          {projectLabel(project)}
+          {project ? projectLabel(project) : 'Входящие'}
         </strong>
       </div>
-      {task.labels.length > 0 && (
+      {labels.length > 0 && (
         <div>
           <span>
             <Hash aria-hidden /> Метки
           </span>
-          <strong>{task.labels.map(({ name }) => name).join(', ')}</strong>
+          <strong>{labels.map(({ name }) => name).join(', ')}</strong>
         </div>
       )}
-      <p>Восстановите проект, чтобы изменить задачу.</p>
+      <p>{hint}</p>
     </section>
   )
 }

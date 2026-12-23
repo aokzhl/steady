@@ -67,6 +67,9 @@ export async function startAndroid({ build }) {
   }
   const device = (args, options) => adb(['-s', id, ...args], options)
   const shell = (command, options) => device(['shell', command], options)
+  const setTheme = (name) => shell(`cmd uimode night ${name === 'dark' ? 'yes' : 'no'}`)
+  /** A factor: 1 is the usual size, 2 the largest in the settings of Android. */
+  const setTextSize = (scale) => shell(`settings put system font_scale ${Number(scale)}`)
 
   async function start() {
     if (!(await run(sdk('emulator/emulator'), ['-list-avds'])).split('\n').includes(name)) {
@@ -123,7 +126,8 @@ export async function startAndroid({ build }) {
       // adb loses a device for a moment soon after its boot, and CI ran every flow into that gap.
       let problem
       const cleared = async () => {
-        await shell(`cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`)
+        await setTheme(theme)
+        await setTextSize(1)
         await shell(`pm clear ${appId}`)
         return true
       }
@@ -143,6 +147,13 @@ export async function startAndroid({ build }) {
         `run-as ${appId} sh -c 'mkdir -p shared_prefs && chmod 771 shared_prefs && cat > ${preferences}'`,
         { input: '<map><boolean name="showFab" value="false" /></map>\n' },
       )
+    },
+    theme: setTheme,
+    textSize: setTextSize,
+    async screenshot(file) {
+      const taken = '/data/local/tmp/shot.png'
+      await shell(`screencap -p ${taken}`)
+      await device(['pull', taken, file])
     },
     async open(url) {
       if (!url) return shell(`am start -W -n ${appId}/.MainActivity`)

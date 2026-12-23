@@ -9,40 +9,35 @@ import {
 import type { Notes } from './notes'
 import type { useNotice } from './notice'
 import type { useSelection } from './selection'
+import type { Subtasks } from './subtasks'
 
-/**
- * A command on a task as a whole. `tasks` are the ids of every task it takes, whose notes go with
- * it: the task itself by default, a parent with its subtasks later (#161).
- */
+/** A command on a task as a whole, with its subtasks. */
 export type TaskCommand = {
   /** Runs it; true once it is done. */
-  run: (task: TaskOccurrence, tasks?: readonly string[]) => Promise<boolean>
+  run: (task: TaskOccurrence) => Promise<boolean>
   /** The occurrence it failed for the last time; null after it was done. */
   failed: string | null
 }
 
-function useCommand(
-  command: (task: TaskOccurrence, tasks: readonly string[]) => Promise<void>,
-): TaskCommand {
+function useCommand(command: (task: TaskOccurrence) => Promise<void>): TaskCommand {
   const mutation = useMutation({
-    mutationFn: ({ task, tasks }: { task: TaskOccurrence; tasks: readonly string[] }) =>
-      command(task, tasks),
+    mutationFn: command,
     retry: false,
     gcTime: 0,
     networkMode: 'always',
   })
   return {
-    async run(task, tasks = [task.taskId]) {
+    async run(task) {
       // A second press while it runs is the same command.
       if (mutation.isPending) return false
       try {
-        await mutation.mutateAsync({ task, tasks })
+        await mutation.mutateAsync(task)
         return true
       } catch {
         return false
       }
     },
-    failed: mutation.isError ? mutation.variables.task.id : null,
+    failed: mutation.isError ? mutation.variables.id : null,
   }
 }
 
@@ -50,55 +45,62 @@ type TaskCommandsProps = {
   scope: string
   selection: Pick<ReturnType<typeof useSelection>, 'hold' | 'remove'>
   notes: Notes
+  subtasks: Subtasks
   notice: Pick<ReturnType<typeof useNotice>, 'show'>
 }
 
 /** The commands on a whole task in the space of `scope`, with its place in the details and notes. */
-export function useTaskCommands({ scope, selection, notes, notice }: TaskCommandsProps) {
+export function useTaskCommands({ scope, selection, notes, subtasks, notice }: TaskCommandsProps) {
   /** Runs a command that takes a task away; its details stay until the task is gone. */
   async function takeAway(id: string, command: () => Promise<void>) {
     selection.hold(id)
     await command()
     selection.remove(id)
   }
-  /** Runs a command that leaves nothing of a task; its details must not save the notes any more. */
-  const takeAwayForGood = (id: string, tasks: readonly string[], command: () => Promise<void>) =>
-    takeAway(id, async () => {
+  /**
+   * Runs a command that leaves nothing of a task and of its subtasks; nothing may save their notes any
+   * more.
+   */
+  const takeAwayForGood = (task: TaskOccurrence, command: () => Promise<void>) =>
+    takeAway(task.id, async () => {
       await command()
-      notes.drop(tasks)
+      const gone = subtasks.familyOf(task)
+      notes.drop(gone)
+      subtasks.typed.drop(gone)
     })
   /** Restores a task and saves what a deletion on another device met in the notes. */
-  async function bringBack({ taskId }: TaskOccurrence, tasks: readonly string[]) {
-    await restoreTask(scope, taskId)
-    await notes.save(tasks)
+  async function bringBack(task: TaskOccurrence) {
+    await restoreTask(scope, task.taskId)
+    await notes.save(subtasks.familyOf(task))
   }
   return {
     /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
-    remove: useCommand(async (task, tasks) => {
-      // A deleted task takes no changes: what is typed in its note goes first.
-      await notes.save(tasks)
+    remove: useCommand(async (task) => {
+      // A deleted task takes no changes: what is typed for a subtask and in the notes goes first.
+      await subtasks.typed.add(task.taskId)
+      await notes.save(subtasks.familyOf(task))
       await takeAway(task.id, () => deleteTask(scope, task.taskId))
       notice.show({
-        label: 'Задача перемещена в «Удалённые»',
+        label: (task.parent ? 'Подзадача перемещена' : 'Задача перемещена') + ' в «Удалённые»',
         failure: 'Не удалось восстановить задачу.',
-        undo: () => bringBack(task, tasks),
+        undo: () => bringBack(task),
       })
     }),
     /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
-    discard: useCommand(({ id, taskId }, tasks) =>
-      takeAwayForGood(id, tasks, () => discardRefusedTask(scope, taskId)),
+    discard: useCommand((task) =>
+      takeAwayForGood(task, () => discardRefusedTask(scope, task.taskId)),
     ),
     /** Brings a deleted task back; its details stay open with it. */
-    restore: useCommand(async (task, tasks) => {
+    restore: useCommand(async (task) => {
       selection.hold(task.id)
-      await bringBack(task, tasks)
+      await bringBack(task)
     }),
     /** Tells that a task was created, with «Отменить», which leaves nothing of it. */
-    tellCreated({ id, taskId }: TaskOccurrence, tasks: readonly string[] = [taskId]) {
+    tellCreated(task: TaskOccurrence) {
       notice.show({
         label: 'Задача создана',
         failure: 'Не удалось отменить добавление.',
-        undo: () => takeAwayForGood(id, tasks, () => undoTaskCreation(scope, taskId)),
+        undo: () => takeAwayForGood(task, () => undoTaskCreation(scope, task.taskId)),
         near: 'line',
       })
     },

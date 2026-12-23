@@ -9,6 +9,8 @@ import type {
   ListContext,
   ProjectColor,
   ProjectListItem,
+  SearchResults,
+  TaskSearch,
   TaskListCounts,
   TaskLabel,
   TaskListItem,
@@ -22,6 +24,7 @@ import type {
 export type { Account, Credentials } from '@steady/native-session'
 export type {
   DeletedLabel,
+  DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
@@ -31,6 +34,9 @@ export type {
   ListContext,
   ProjectColor,
   ProjectListItem,
+  SearchResult,
+  SearchResults,
+  TaskSearch,
   TaskList,
   TaskLabel,
   TaskListCounts,
@@ -52,12 +58,15 @@ export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchProjectsChannel = 'tasks:watchProjects'
+export const searchTasksChannel = 'tasks:search'
+export const watchSearchedChannel = 'tasks:watchSearched'
 export const watchLabelsChannel = 'tasks:watchLabels'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
+export const addChildChannel = 'tasks:addChild'
 export const undoTaskCreationChannel = 'tasks:undoCreation'
 export const discardRefusedTaskChannel = 'tasks:discardRefused'
 export const deleteTaskChannel = 'tasks:delete'
@@ -125,6 +134,10 @@ export interface DesktopApi {
   watchProjects(scope: string, listener: (projects: ProjectListItem[] | null) => void): () => void
   /** Watches every label, as `watchTaskList`. */
   watchLabels(scope: string, listener: (labels: LabelListItem[] | null) => void): () => void
+  /** Finds tasks and subtasks of the space of `scope` by their title and note. */
+  searchTasks(scope: string, search: TaskSearch): Promise<SearchResults>
+  /** Calls `listener` after each change of what the search looks through, once it finds it. */
+  watchSearched(scope: string, listener: () => void): () => void
   /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
   watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
   /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
@@ -159,6 +172,8 @@ export interface DesktopApi {
       labels?: readonly string[]
     },
   ): Promise<TaskOccurrence>
+  /** Adds a subtask to a task, by the id of the task; an invalid title is refused. */
+  addChild(scope: string, parent: string, title: string): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>
   /** Removes a task whose creation the server refused from this Mac, by the id of the task. */

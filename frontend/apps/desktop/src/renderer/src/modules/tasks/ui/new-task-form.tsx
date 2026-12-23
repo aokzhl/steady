@@ -1,7 +1,12 @@
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { chosenProjectProblem } from '@steady/task-sync/project'
-import { isEmptyDraft } from '@steady/task-sync/task-draft'
+import {
+  draftChildProblem,
+  isEmptyDraft,
+  newChildProblem,
+  withTypedChild,
+} from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
@@ -18,6 +23,7 @@ import {
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 import type { useNewTask } from '../model/new-task'
+import { DraftSubtasks } from './draft-subtasks'
 import { Inspector } from './inspector'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority-picker'
@@ -89,6 +95,9 @@ function DraftFields({
   const draft = useWatch({ control, compute: (values) => values })
   const problem = formState.errors.title
   const badNote = noteProblem(draft.note)
+  const badSubtask =
+    draft.children.some((child) => draftChildProblem(child) !== null) ||
+    newChildProblem(draft.newChild) !== null
   // The project may have gone to the archive since it was chosen, or Focus may have refused it.
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
@@ -99,7 +108,7 @@ function DraftFields({
       className="task-form"
       onSubmit={handleSubmit(() => {
         // Enter again while the task is being created must not create it twice.
-        if (create.isPending || badNote || badProject) return
+        if (create.isPending || badNote || badSubtask || badProject) return
         create.mutate(undefined, { onSuccess: onCreated })
       })}
     >
@@ -161,6 +170,26 @@ function DraftFields({
             </p>
           )}
         </div>
+        <DraftSubtasks
+          subtasks={draft.children}
+          onChange={(change) => {
+            setValue('children', change(getValues('children')))
+            changed()
+          }}
+          typed={draft.newChild}
+          onType={(text) => {
+            setValue('newChild', text)
+            changed()
+          }}
+          onAdd={() => {
+            const { children, newChild } = withTypedChild(getValues(), crypto.randomUUID())
+            setValue('children', children)
+            setValue('newChild', newChild)
+            changed()
+          }}
+          labels={labels}
+          readOnly={create.isPending}
+        />
         <NoteField
           note={draft.note ?? ''}
           // «Не сохранено» of the whole form is below.
@@ -258,7 +287,8 @@ function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () =>
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
         <DialogDescription>
-          Название, расписание, приоритет, проект, метки и заметка новой задачи будут удалены.
+          Название, расписание, приоритет, проект, подзадачи, метки и заметка новой задачи будут
+          удалены.
         </DialogDescription>
         <div className="mt-2 flex justify-end gap-2">
           <DialogClose asChild>

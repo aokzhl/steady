@@ -594,6 +594,8 @@ export interface components {
             completed: boolean;
             /** Completed At */
             completed_at?: string | null;
+            /** Parent Occurrence Id */
+            parent_occurrence_id?: string | null;
             /** Planned Time */
             planned_time?: number | null;
             /** Scheduled On */
@@ -717,6 +719,8 @@ export interface components {
             deleted_at?: string | null;
             /** Note */
             note?: string | null;
+            /** Parent Id */
+            parent_id?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */

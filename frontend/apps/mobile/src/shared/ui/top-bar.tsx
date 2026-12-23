@@ -91,7 +91,16 @@ export function TopBar({ menu, action }: { menu?: ReactNode; action?: ReactNode 
         {android && <Brand />}
       </View>
       {!android && <Brand />}
-      <View style={{ flex: 1, alignItems: 'flex-end' }}>{action}</View>
+      <View
+        style={{
+          flex: 1,
+          flexDirection: 'row',
+          justifyContent: 'flex-end',
+          gap: android ? 0 : spacing['space-2'],
+        }}
+      >
+        {action}
+      </View>
     </Bar>
   )
 }
@@ -153,44 +162,6 @@ export function BarIcon({
       })}
     >
       <Icon size={android ? 21 : 19} color={colors.foreground} />
-    </Pressable>
-  )
-}
-
-/** A labelled button of the top bar, bordered on iOS and flat on Android. */
-export function BarAction({
-  label,
-  onPress,
-  testID,
-}: {
-  label: string
-  onPress: () => void
-  testID?: string
-}) {
-  const colors = useColors()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      testID={testID}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: touchTarget,
-        minWidth: touchTarget,
-        paddingHorizontal: spacing['space-4'],
-        justifyContent: 'center',
-        borderRadius: android ? touchTarget / 2 : 15,
-        borderWidth: android ? 0 : 1,
-        borderColor: colors.border,
-        backgroundColor: pressed ? colors.accent : android ? 'transparent' : colors.card,
-      })}
-    >
-      <Text
-        maxFontSizeMultiplier={1.6}
-        style={{ color: colors.primary, fontSize: typography.body.size + 1, fontWeight: '600' }}
-      >
-        {label}
-      </Text>
     </Pressable>
   )
 }

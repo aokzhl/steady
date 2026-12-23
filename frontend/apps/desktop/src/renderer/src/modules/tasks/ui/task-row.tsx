@@ -1,9 +1,10 @@
 import { useId, type ComponentProps, type Ref } from 'react'
-import { CalendarDays, RotateCcw } from 'lucide-react'
+import { CalendarDays, ChevronRight, ListChecks, RotateCcw } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { projectLabel } from '@steady/task-sync/project'
+import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask'
 import { rowLabels } from '@steady/task-sync/label'
 import { RowLabels } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
@@ -36,7 +37,18 @@ type TaskRowProps = {
    * A deleted task: when it was deleted and how to bring it back. Its row has «Восстановить» in
    * place of the checkbox and no time tools.
    */
-  deleted?: { at: string; restore: () => void } | null
+  deleted?: {
+    at: string
+    restore: () => void
+    /** Why it cannot come back by itself, as a subtask of a deleted task; null when it can. */
+    problem: string | null
+  } | null
+  /** How many of its subtasks are done; null without subtasks. */
+  progress?: SubtaskProgress | null
+  /** The arrow that shows the subtasks under the row; null without one. See `childrenShown`. */
+  subtasks?: { open: boolean; fixed: boolean; onToggle: () => void } | null
+  /** Whether the row only tells where a subtask belongs: it is dimmed and takes no mark. */
+  contextOnly?: boolean
   /** The delivery of an account task; its note follows the day in the metadata line. */
   delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
@@ -60,6 +72,9 @@ export function TaskRow({
   minutes = null,
   completedAt = null,
   deleted = null,
+  progress = null,
+  subtasks = null,
+  contextOnly = false,
   delivery,
   details,
   ...row
@@ -75,6 +90,7 @@ export function TaskRow({
     ...(delivery ? { delivery } : {}),
   })
   const labelNames = rowLabels(labels).label
+  const done = subtaskProgress(progress)
   // Until the user can choose between the local and Focus's value, the mark stays locked.
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   const text = (
@@ -100,6 +116,13 @@ export function TaskRow({
             {projectLabel(project)}
           </span>
         )}
+        {done && (
+          <span>
+            <ListChecks aria-hidden />
+            <span aria-hidden>{done.short}</span>
+            <span className="sr-only">{done.label}</span>
+          </span>
+        )}
         <RowLabels labels={labels} />
         {meta.note && delivery && (
           <span
@@ -119,13 +142,34 @@ export function TaskRow({
     </>
   )
   return (
-    <div {...row} data-selected={details?.selected || undefined} className="task-row">
+    <div
+      {...row}
+      data-selected={details?.selected || undefined}
+      data-context={contextOnly || undefined}
+      className="task-row"
+    >
+      {subtasks && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="row-expand"
+          aria-label={'Подзадачи: ' + title}
+          aria-expanded={subtasks.open}
+          disabled={subtasks.fixed}
+          onClick={subtasks.onToggle}
+        >
+          <ChevronRight />
+        </Button>
+      )}
       {deleted ? (
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={'Восстановить: ' + title}
+          title={deleted.problem ?? undefined}
+          disabled={deleted.problem !== null}
           onClick={deleted.restore}
         >
           <RotateCcw />
@@ -134,7 +178,7 @@ export function TaskRow({
         <Checkbox
           aria-label={completionLabel(title)}
           checked={completed}
-          disabled={unaccepted || readOnly}
+          disabled={unaccepted || readOnly || contextOnly}
           aria-describedby={meta.note ? id + 'note' : undefined}
           onCheckedChange={(checked) => onCompletedChange(checked === true)}
         />
@@ -167,8 +211,12 @@ export function TaskRow({
       )}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && !deleted && !readOnly && <TimeToolsMenu title={title} variant="row" />}
-      {completed && !deleted && priority && <span aria-hidden className="task-tools-gap" />}
+      {!completed && !deleted && !readOnly && !contextOnly && (
+        <TimeToolsMenu title={title} variant="row" />
+      )}
+      {(completed || contextOnly) && !deleted && priority && (
+        <span aria-hidden className="task-tools-gap" />
+      )}
     </div>
   )
 }

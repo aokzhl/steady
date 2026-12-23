@@ -9,6 +9,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { useLeftField } from '@/shared/lib/left-field'
 import type { NamePlace, TypedName } from '@/shared/lib/typed-name'
 import { Action } from './action'
 import { Alert } from './alert'
@@ -55,6 +56,7 @@ function OpenField({
    * for a moment to ask for the keyboard again, so while it waits, a lost focus is not the user's.
    */
   const awaited = useRef(0)
+  const leaving = useLeftField(() => names.leave(id, place))
   // Beside «Отмена» the largest text would have room for a few letters.
   const stacked = useWindowDimensions().fontScale > 1.6
   /** The user has just opened it; else a name that could not be kept waits in it. */
@@ -120,13 +122,15 @@ function OpenField({
             awaited.current = 0
             setTyped(true)
             names.change(text)
+            leaving.typed()
           }}
           onSubmitEditing={() => void names.save(true)}
           onFocus={() => {
             awaited.current = Math.max(0, awaited.current - 1)
+            leaving.entered()
           }}
           onBlur={() => {
-            if (awaited.current === 0) names.leave(id, place)
+            if (awaited.current === 0) leaving.left()
           }}
           testID="typed-name"
           style={{ minHeight: height, paddingVertical: 0, borderRadius: 10, fontSize }}

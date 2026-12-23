@@ -6,6 +6,7 @@ import {
   ListHeading,
   ListsButton,
   NewTask,
+  SearchButton,
   TaskListView,
   TaskNotice,
   TasksProvider,
@@ -29,7 +30,12 @@ export const TasksPage = observer(function TasksPage() {
           <TopBar
             // The sign-in page would open under the drawer, so a closed session closes it.
             menu={<ListsButton key={String(needsSignIn)} />}
-            action={<AccountAction onOpen={() => router.push('/account')} />}
+            action={
+              <>
+                <SearchButton key={String(needsSignIn)} />
+                <AccountAction onOpen={() => router.push('/account')} />
+              </>
+            }
           />
         }
         floating={<NewTask />}

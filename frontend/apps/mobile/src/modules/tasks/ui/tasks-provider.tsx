@@ -3,6 +3,7 @@ import type {
   ListContext,
   ListFilter,
   ProjectListItem,
+  SearchResult,
   TaskOccurrence,
 } from '@steady/task-sync'
 import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
@@ -20,7 +21,8 @@ import { useProjects, type Projects } from '@/modules/projects'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
-import { restoreTask, saveWaitingNotes } from '../model/task-note'
+import { useSubtaskTitles } from '../model/subtasks'
+import { forgetNotes, restoreTask, saveWaitingNotes } from '../model/task-note'
 import { useToday } from '../model/today'
 
 type AddedTask = {
@@ -55,8 +57,17 @@ export type Space = {
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
+  /** A result of the search whose details are to open, by its id, until they are. */
+  found: string | null
+  /** Shows a result of the search in the list that has it, with its details open. */
+  showFound: (result: SearchResult) => void
+  clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
-  tellDeleted: (task: { taskId: string }) => void
+  tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
+  /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
+  forget: (taskId: string) => void
+  /** What the user types for new subtasks of the saved tasks. */
+  subtaskTitles: ReturnType<typeof useSubtaskTitles>
   /** What the last command did, with «Отменить». */
   notice: ReturnType<typeof useNotice>
 }
@@ -70,6 +81,9 @@ type Tasks = {
   filter: ListFilter
   showList: (list: ListContext) => void
   narrow: (filter: ListFilter) => void
+  /** The tasks whose subtasks show under them; see `childrenShown`. */
+  expanded: readonly string[]
+  expand: (task: string, shown: boolean) => void
   /** Null while the account cannot be read, so there are no tasks to show. */
   space: Space | null
 }
@@ -128,7 +142,18 @@ function NoSpace({ children }: { children: ReactNode }) {
   const today = useToday()
   const [list, showList] = useState<ListContext>(firstView.list)
   return (
-    <TasksContext value={{ today, list, filter: noFilter, showList, narrow() {}, space: null }}>
+    <TasksContext
+      value={{
+        today,
+        list,
+        filter: noFilter,
+        showList,
+        narrow() {},
+        expanded: [],
+        expand() {},
+        space: null,
+      }}
+    >
       {children}
     </TasksContext>
   )
@@ -136,11 +161,13 @@ function NoSpace({ children }: { children: ReactNode }) {
 
 function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) {
   const today = useToday()
-  const { place, restore, show, narrow } = useLastList(owner)
+  const { place, restore, show, narrow, expand } = useLastList(owner)
   const list = place?.list ?? null
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
+  const [found, setFound] = useState<string | null>(null)
   const notice = useNotice()
+  const subtaskTitles = useSubtaskTitles(owner)
   const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
   const project = projects.find(listProject(list))
   const labels = useLabels(owner, opening, (deleted) =>
@@ -173,7 +200,13 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     current.current = place
   }, [place])
   if (place === null || list === null) return <TasksContext value={null}>{children}</TasksContext>
+  /** Gives up what is typed for a task that is gone for good. */
+  function forget(taskId: string) {
+    subtaskTitles.drop([taskId])
+    forgetNotes(owner, taskId)
+  }
   const space: Space = {
+    forget,
     owner,
     storage,
     unreadable,
@@ -198,21 +231,42 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       notice.show({
         label: 'Задача создана',
         failure: 'Не удалось отменить добавление.',
-        undo: () => tasksFor(owner).undoCreation(task.taskId),
+        undo: async () => {
+          await tasksFor(owner).undoCreation(task.taskId)
+          forget(task.taskId)
+        },
       })
     },
     clearAdded: () => setAdded(null),
-    tellDeleted: ({ taskId }) =>
+    found,
+    showFound({ item, opens }) {
+      const shown = current.current ?? place
+      // The row of a subtask is there once its task shows it.
+      show(opens ?? shown.list, opens === null ? shown.filter : undefined, item.parent?.taskId)
+      setFound(item.id)
+    },
+    clearFound: () => setFound(null),
+    tellDeleted: ({ taskId, parent }) =>
       notice.show({
-        label: 'Задача перемещена в «Удалённые»',
-        failure: 'Не удалось восстановить задачу.',
+        label: `${parent ? 'Подзадача' : 'Задача'} перемещена в «Удалённые»`,
+        failure: `Не удалось восстановить ${parent ? 'подзадачу' : 'задачу'}.`,
         undo: () => restoreTask(owner, taskId),
       }),
+    subtaskTitles,
     notice,
   }
   return (
     <TasksContext
-      value={{ today, list, filter: place.filter, showList: (next) => show(next), narrow, space }}
+      value={{
+        today,
+        list,
+        filter: place.filter,
+        showList: (next) => show(next),
+        narrow,
+        expanded: place.expanded,
+        expand,
+        space,
+      }}
     >
       {children}
     </TasksContext>
