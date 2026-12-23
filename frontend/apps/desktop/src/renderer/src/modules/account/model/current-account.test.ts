@@ -295,6 +295,45 @@ test('a file of a guest that cannot be read is told only to whom it concerns', a
   logged.mockRestore()
 })
 
+test('an offer nobody answered is there again after a restart, for that account alone', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  })
+  vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: null, offer })
+  /** The window of the next start. */
+  const restarted = async (context: AccountContext) => {
+    vi.resetModules()
+    const { currentAccount: next } = await import('./current-account')
+    vi.mocked(getAccountContext).mockReset().mockResolvedValue(context)
+    vi.mocked(readGuestImport).mockClear()
+    await next.refresh()
+    await vi.waitFor(() => expect(readGuestImport).toHaveBeenCalled())
+    // Read again with the offer open, it does not ask twice.
+    await next.refresh()
+    return next
+  }
+  try {
+    await enter()
+    const other = { ...contextOf('signedIn'), account: { id: 'b', email: 'b@example.test' } }
+    expect((await restarted(other as AccountContext)).guestImport).toBeNull()
+    // Focus may not have confirmed the account at once.
+    const next = await restarted(contextOf('unavailable'))
+    expect(next.guestImport).toBeNull()
+    vi.mocked(getAccountContext).mockResolvedValue(contextOf('signedIn'))
+    await next.refresh()
+    await vi.waitFor(() => expect(next.guestImport?.step).toBe('asks'))
+    await next.leaveGuestData()
+    expect(kept.size).toBe(0)
+    // Answered, it is not asked again.
+    expect((await restarted(contextOf('signedIn'))).guestImport).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('a move that ends after the guest is back shows them nothing, and none begins without an account', async () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: null, offer })
