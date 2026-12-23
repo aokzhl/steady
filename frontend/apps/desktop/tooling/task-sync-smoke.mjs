@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkProjects } from './projects-sync.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 import { checkTaskPlanning } from './task-planning-sync.mjs'
 import { checkTaskRemoval } from './task-removal-sync.mjs'
@@ -309,6 +310,7 @@ try {
   })
   await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
   await checkTaskRemoval(device)
+  await checkProjects({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
   await app.close()
 
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
@@ -333,7 +335,7 @@ try {
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, and delivered tasks and marks to Focus, also after signing in to the account again.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, kept a project with its tasks through an offline rename, the archive and a conflict of two names, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()

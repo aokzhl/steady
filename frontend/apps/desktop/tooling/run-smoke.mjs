@@ -3,7 +3,15 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
-const scenarios = ['base', 'task-editing', 'task-schedule', 'task-note', 'task-removal', 'auth']
+const scenarios = [
+  'base',
+  'task-editing',
+  'task-schedule',
+  'task-note',
+  'task-removal',
+  'projects',
+  'auth',
+]
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !scenarios.includes(name))
 if (unknown.length > 0) {

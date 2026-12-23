@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form'
 import { Button } from '@/shared/ui/button'
 import type { TitleEdit } from '../model/title-edit'
 import { createTitleSaver } from '../model/title-saver'
-import { useUnsavedInput } from '../model/unsaved-input'
+import { useUnsavedInput } from '@/shared/lib/unsaved-input'
 
 type TitleFieldProps = {
   /** The saved title. */
@@ -11,10 +11,11 @@ type TitleFieldProps = {
   /** The revision of `title`; undefined until it is known. */
   revision: number | undefined
   /**
-   * Whether the task is deleted: the title is only shown. An edit that a deletion on another device
-   * met stays in the field, to be copied, given up or saved once the task is restored.
+   * Why the task takes no changes, as while it is deleted: the title is only shown. An edit that a
+   * deletion or the archive on another device met stays in the field, to be copied, given up or
+   * saved once the task can be changed again. Null while it can.
    */
-  deleted: boolean
+  blocked: string | null
   /** Whether the title cannot be changed, as after Focus refused the creation of the task. */
   locked: boolean
   /** How far the title got on its way to Focus, if there is something to tell. */
@@ -33,7 +34,7 @@ type TitleFieldProps = {
 export function TitleField({
   title,
   revision,
-  deleted,
+  blocked,
   locked,
   note,
   save,
@@ -54,16 +55,16 @@ export function TitleField({
     if (revision !== undefined && getValues('title') === title) basedOn.current = revision
   }, [title, revision, isDirty, getValues])
   // One edit has one `commit`, whatever the renders of the details around it.
-  const latest = useRef({ save, deleted })
+  const latest = useRef({ save, blocked })
   useEffect(() => {
-    latest.current = { save, deleted }
+    latest.current = { save, blocked }
   })
   const [saveField] = useState(createTitleSaver)
   const commit = useCallback(
     () =>
       saveField({
         typed: () => getValues('title'),
-        deleted: () => latest.current.deleted,
+        blocked: () => latest.current.blocked,
         write: (typed) => latest.current.save(typed, basedOn.current),
         saved: (kept) => reset({ title: kept }, { keepDirtyValues: false }),
         refused: ({ type, message }) => setError('title', { type, message }),
@@ -82,12 +83,12 @@ export function TitleField({
     return () => onEdit(null)
   }, [isDirty, commit, focus, onEdit])
   useUnsavedInput(isDirty, commit)
-  /** Whether a deletion met the edit, which the field tells at once and a restoration saves. */
+  /** Whether a block met the edit, which the field tells at once; the end of the block saves it. */
   const met = useRef(false)
   useEffect(() => {
-    if (isDirty && (deleted || met.current)) void commit()
-    met.current = isDirty && deleted
-  }, [isDirty, deleted, commit])
+    if (isDirty && (blocked !== null || met.current)) void commit()
+    met.current = isDirty && blocked !== null
+  }, [isDirty, blocked, commit])
   return (
     <div
       className="title-field"
@@ -104,8 +105,8 @@ export function TitleField({
         }
         className="detail-title"
         rows={1}
-        readOnly={locked || deleted}
-        disabled={deleted && !isDirty}
+        readOnly={locked || blocked !== null}
+        disabled={blocked !== null && !isDirty}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {

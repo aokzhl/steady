@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
 import { setTaskNote } from '@/shared/api'
-import { holdUnsavedInput } from './unsaved-input'
+import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 
 /**
  * The notes the user works with, by the id of their task. A note stays here until it is saved, also

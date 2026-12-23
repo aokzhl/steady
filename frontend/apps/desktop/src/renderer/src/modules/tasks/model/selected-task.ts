@@ -6,6 +6,7 @@ import type {
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
+  TaskProject,
   TaskSchedule,
 } from '@/shared/api'
 import type { Notes } from './notes'
@@ -36,6 +37,7 @@ export type TaskFields = {
     failed: boolean
   }
   priority: { save: (priority: TaskPriority | null) => Promise<boolean>; failed: boolean }
+  project: { save: (project: TaskProject | null) => Promise<boolean>; failed: boolean }
   note: {
     /** The notes being written, also of tasks that are not selected any more. */
     notes: Notes
@@ -111,6 +113,14 @@ export function useSelectedTask({
       priority: {
         save: (priority) => space.savePriority(taskId, priority),
         failed: space.priorityFailed === taskId,
+      },
+      project: {
+        save(project) {
+          // It may leave the open list, but not the details.
+          hold(id)
+          return space.saveProject(taskId, project)
+        },
+        failed: space.projectFailed === taskId,
       },
       note: { notes, stored },
       hold: () => hold(id),

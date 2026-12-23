@@ -1,7 +1,14 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
-import { listAfterAdding } from '@steady/task-sync/task-list'
-import type { ListContext, TaskListItem, TaskOccurrence, ViewState } from '@/shared/api'
+import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
+import { useProjects, type Projects } from '@/modules/projects'
+import type {
+  ListContext,
+  ProjectListItem,
+  TaskListItem,
+  TaskOccurrence,
+  ViewState,
+} from '@/shared/api'
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
@@ -27,6 +34,9 @@ type Navigation = {
 }
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
+  projects: Projects
+  /** The project whose list is open; null for a shared list, or until it is known. */
+  project: ProjectListItem | null
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
    * takes its place and is selected from then on. A task the user still works with stays selected
@@ -110,7 +120,9 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
     list: view.list,
     showList(list, occurrence) {
       setVisit((visits) => visits + 1)
-      move(occurrence === undefined ? { list } : { list, occurrence })
+      // The same list keeps its items.
+      const next = listKey(list) === listKey(view.list) ? view.list : list
+      move(occurrence === undefined ? { list: next } : { list: next, occurrence })
     },
     visit,
     sidebarHidden: view.sidebarHidden,
@@ -130,7 +142,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today } = navigation
   const space = useTaskSpace(scope, view && list, today)
-  const newTask = useNewTask(scope, list, today)
+  const projects = useProjects(scope, space.opening)
+  const project = typeof list === 'string' ? null : projects.find(list.project)
+  // A kept place may name a project this file does not have: Today opens instead.
+  const missing = typeof list !== 'string' && projects.all !== null && project === null
+  useEffect(() => {
+    if (missing) move({ list: firstView.list })
+  }, [missing, move])
+  // The form opened over an archived project cannot give it a task.
+  const newTask = useNewTask(scope, project?.archived ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
   const notice = useNotice()
@@ -171,6 +191,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           }),
         space: {
           ...space,
+          projects,
+          project,
           selected,
           select(occurrence) {
             selection.choose(occurrence)
@@ -182,7 +204,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           added(task) {
             tellCreated(task)
             // An edit the user has not finished keeps its task, unless the list has to change.
-            if (!editing || listAfterAdding(list, today, task) !== list)
+            if (!editing || listKey(listAfterAdding(list, today, task)) !== listKey(list))
               afterTitle(() => showCreated(task))
           },
           created(task) {

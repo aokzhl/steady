@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
+import { chosenProjectProblem } from '@steady/task-sync/project'
 import { isEmptyDraft } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { ProjectPicker, type Projects } from '@/modules/projects'
 import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -24,6 +26,7 @@ type NewTask = ReturnType<typeof useNewTask>
 
 type NewTaskFormProps = {
   newTask: NewTask
+  projects: Projects
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** Whether it shows below 1080 px, in place of the list. */
@@ -36,7 +39,14 @@ type NewTaskFormProps = {
  * «Новая задача» in place of the details. What the user enters is saved as the draft of the space
  * by itself; the task appears only by «Создать задачу» or Enter in the title.
  */
-export function NewTaskForm({ newTask, today, open, onClose, onCreated }: NewTaskFormProps) {
+export function NewTaskForm({
+  newTask,
+  projects,
+  today,
+  open,
+  onClose,
+  onCreated,
+}: NewTaskFormProps) {
   return (
     <Inspector label="Новая задача" caption="Новая задача" open={open} onLeave={onClose} closable>
       {newTask.unreadable && (
@@ -48,13 +58,25 @@ export function NewTaskForm({ newTask, today, open, onClose, onCreated }: NewTas
         </div>
       )}
       {newTask.ready && (
-        <DraftFields newTask={newTask} today={today} onClose={onClose} onCreated={onCreated} />
+        <DraftFields
+          newTask={newTask}
+          projects={projects}
+          today={today}
+          onClose={onClose}
+          onCreated={onCreated}
+        />
       )}
     </Inspector>
   )
 }
 
-function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormProps, 'open'>) {
+function DraftFields({
+  newTask,
+  projects,
+  today,
+  onClose,
+  onCreated,
+}: Omit<NewTaskFormProps, 'open'>) {
   const { form, changed, create, unsaved, failed, focusRequest } = newTask
   const { control, formState, handleSubmit, register, setFocus, setValue } = form
   const id = useId()
@@ -62,6 +84,8 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
   const draft = useWatch({ control, compute: (values) => values })
   const problem = formState.errors.title
   const badNote = noteProblem(draft.note)
+  // The project may have gone to the archive since it was chosen, here or on another device.
+  const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
@@ -70,7 +94,7 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
       className="task-form"
       onSubmit={handleSubmit(() => {
         // Enter again while the task is being created must not create it twice.
-        if (create.isPending || badNote) return
+        if (create.isPending || badNote || badProject) return
         create.mutate(undefined, { onSuccess: onCreated })
       })}
     >
@@ -116,6 +140,21 @@ function DraftFields({ newTask, today, onClose, onCreated }: Omit<NewTaskFormPro
               changed()
             }}
           />
+        </div>
+        <div className="grid gap-1.5">
+          <ProjectPicker
+            value={projects.find(draft.project)}
+            offered={projects.active}
+            onChange={(project) => {
+              setValue('project', project?.id ?? null)
+              changed()
+            }}
+          />
+          {badProject && (
+            <p role="alert" className="text-sm text-destructive">
+              {badProject}
+            </p>
+          )}
         </div>
         <NoteField
           note={draft.note ?? ''}
@@ -203,7 +242,7 @@ function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () =>
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
         <DialogDescription>
-          Название, расписание, приоритет и заметка новой задачи будут удалены.
+          Название, расписание, приоритет, проект и заметка новой задачи будут удалены.
         </DialogDescription>
         <div className="mt-2 flex justify-end gap-2">
           <DialogClose asChild>

@@ -2,13 +2,13 @@ import { observer } from 'mobx-react-lite'
 import { Activity, ListChecks } from 'lucide-react'
 import { AccountMenu, currentAccount } from '@/modules/account'
 import {
-  mayLeave,
   SidebarToggle,
   TaskSidebar,
   TasksProvider,
   TasksWindow,
   TaskWorkspace,
 } from '@/modules/tasks'
+import { mayLeave } from '@/shared/lib/unsaved-input'
 
 /**
  * The window of variant A with what works today: the title bar with the sidebar toggle and the

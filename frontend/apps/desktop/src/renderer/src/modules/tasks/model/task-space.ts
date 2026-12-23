@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { listKey } from '@steady/task-sync/task-list'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
@@ -8,6 +9,7 @@ import {
   setTaskCompleted,
   setTaskSchedule,
   setTaskPriority,
+  setTaskProject,
   watchTask,
   watchTasksEmpty,
   watchTaskCounts,
@@ -19,6 +21,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type TaskProject,
   type TaskSchedule,
 } from '@/shared/api'
 
@@ -130,10 +133,14 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
   const priorities = useListedChange((task, priority: TaskPriority | null) =>
     setTaskPriority(scope, task, priority),
   )
+  const placements = useListedChange((task, project: TaskProject | null) =>
+    setTaskProject(scope, task, project?.id ?? null),
+  )
   const { listed: markListed } = marks
   const { listed: scheduleListed } = schedules
   const { listed: titleListed } = titles
   const { listed: priorityListed } = priorities
+  const { listed: placementListed } = placements
   useEffect(() => {
     if (list === null) return
     return watchTaskList(scope, list, today, (next) => {
@@ -144,8 +151,19 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
       scheduleListed()
       titleListed()
       priorityListed()
+      placementListed()
     })
-  }, [scope, list, today, opening, markListed, scheduleListed, titleListed, priorityListed])
+  }, [
+    scope,
+    list,
+    today,
+    opening,
+    markListed,
+    scheduleListed,
+    titleListed,
+    priorityListed,
+    placementListed,
+  ])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
@@ -176,7 +194,7 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
       marks.mutation.mutate({ id, value: completed }),
   }
   // The items of another list are not shown while the new ones are read.
-  const items = listed?.list === list ? listed.items : null
+  const items = listed && list && listKey(listed.list) === listKey(list) ? listed.items : null
   const shown = useMemo(
     () =>
       items &&
@@ -185,15 +203,24 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
         const planned = schedules.requested.get(item.id)?.value.schedule
         const title = titles.requested.get(item.taskId)
         const priority = priorities.requested.get(item.taskId)
+        const placement = placements.requested.get(item.taskId)
         return {
           ...item,
           ...(mark ? { completed: mark.value } : {}),
           ...(planned ? { scheduledOn: planned.day, plannedTime: planned.plannedTime } : {}),
           ...(title ? { title: title.value.title } : {}),
           ...(priority ? { priority: priority.value } : {}),
+          ...(placement ? { project: placement.value } : {}),
         }
       }),
-    [items, marks.requested, schedules.requested, titles.requested, priorities.requested],
+    [
+      items,
+      marks.requested,
+      schedules.requested,
+      titles.requested,
+      priorities.requested,
+      placements.requested,
+    ],
   )
   return {
     items: shown,
@@ -214,5 +241,7 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
       titles.change(task, { title: normalTitle(title), basedOn }),
     savePriority: priorities.change,
     priorityFailed: priorities.failed,
+    saveProject: placements.change,
+    projectFailed: placements.failed,
   }
 }

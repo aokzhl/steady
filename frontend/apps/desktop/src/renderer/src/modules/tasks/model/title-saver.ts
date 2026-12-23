@@ -1,19 +1,18 @@
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
 
 const notSaved = 'Не удалось сохранить название. Повторите попытку.'
-const taskDeleted = 'Задача удалена на другом устройстве.'
 
 /**
- * Why a title is still only in its field: it is not valid, could not be written, or its task was
- * deleted meanwhile, which another try does not help.
+ * Why a title is still only in its field: it is not valid, could not be written, or its task takes
+ * no changes meanwhile (`blocked`), which another try does not help.
  */
-export type TitleRefusal = { type: 'validate' | 'write' | 'deleted'; message: string }
+export type TitleRefusal = { type: 'validate' | 'write' | 'blocked'; message: string }
 
 type TitleInput = {
   /** The text of the field now. */
   typed: () => string
-  /** Whether the task is deleted now, so it takes no title. */
-  deleted: () => boolean
+  /** Why the task takes no title now, as after it was deleted; null when it does. */
+  blocked: () => string | null
   /** Writes a title; false if it could not. */
   write: (title: string) => Promise<boolean>
   /** The file holds what the field does, as `title`. */
@@ -28,10 +27,11 @@ type TitleInput = {
  */
 export function createTitleSaver() {
   let saving: Promise<boolean> | null = null
-  async function save({ typed, deleted, write, saved, refused }: TitleInput) {
+  async function save({ typed, blocked, write, saved, refused }: TitleInput) {
     for (;;) {
-      if (deleted()) {
-        refused({ type: 'deleted', message: taskDeleted })
+      const reason = blocked()
+      if (reason !== null) {
+        refused({ type: 'blocked', message: reason })
         return false
       }
       const title = typed()
@@ -41,7 +41,7 @@ export function createTitleSaver() {
         return false
       }
       if (!(await write(title))) {
-        if (deleted()) continue
+        if (blocked() !== null) continue
         refused({ type: 'write', message: notSaved })
         return false
       }

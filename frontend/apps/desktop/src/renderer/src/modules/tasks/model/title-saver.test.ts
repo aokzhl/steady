@@ -10,7 +10,7 @@ function fakeField(typed: string) {
     saved: null as string | null,
     refusals: [] as string[],
     broken: false,
-    deleted: false,
+    blocked: null as string | null,
     ready: Promise.resolve() as Promise<void>,
     hold() {
       let release = () => {}
@@ -23,7 +23,7 @@ function fakeField(typed: string) {
   const saveField = createTitleSaver()
   const input = {
     typed: () => field.typed,
-    deleted: () => field.deleted,
+    blocked: () => field.blocked,
     write: async (title: string) => {
       await field.ready
       if (!field.broken) field.written.push(title)
@@ -82,11 +82,11 @@ test('what is typed during a write and cannot be saved keeps the user', async ()
 
 test('a title of a task deleted elsewhere is kept without a write until the task is back', async () => {
   const { field, save } = fakeField('Утром')
-  field.deleted = true
+  field.blocked = 'Задача удалена.'
   expect(await save()).toBe(false)
-  expect(field.refusals).toEqual(['deleted'])
+  expect(field.refusals).toEqual(['blocked'])
   expect(field.written).toEqual([])
-  field.deleted = false
+  field.blocked = null
   expect(await save()).toBe(true)
   expect(field.written).toEqual(['Утром'])
 })
@@ -95,9 +95,9 @@ test('a write that a deletion elsewhere overtakes tells the deletion', async () 
   const { field, save } = fakeField('Утром')
   const release = field.hold()
   const left = save()
-  field.deleted = true
+  field.blocked = 'Задача удалена.'
   field.broken = true
   release()
   expect(await left).toBe(false)
-  expect(field.refusals).toEqual(['deleted'])
+  expect(field.refusals).toEqual(['blocked'])
 })

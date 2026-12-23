@@ -14,12 +14,14 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { listTitle } from '@steady/task-sync/task-list'
+import { ProjectDot, ProjectsSection } from '@/modules/projects'
 import type { TaskList } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
@@ -98,13 +100,14 @@ function SidebarLink({ list }: { list: TaskList }) {
 }
 
 /**
- * The sidebar with the lists and the number of open tasks of each; «Выполненные» and
+ * The sidebar with the lists and the projects and the number of open tasks of each; «Выполненные» and
  * «Удалённые» scroll with them at the end. None while it is hidden, and blank until the place of the user is known.
  */
 export function TaskSidebar() {
   const tasks = useRestoredTasks()
   if (!tasks) return <div className="sidebar" />
   if (tasks.sidebarHidden) return null
+  const { list, showList, space } = tasks
   return (
     <aside aria-label="Списки и проекты" className="sidebar">
       <nav aria-label="Списки" className="sidebar-nav">
@@ -112,6 +115,13 @@ export function TaskSidebar() {
           <SidebarLink key={list} list={list} />
         ))}
       </nav>
+      {space && (
+        <ProjectsSection
+          projects={space.projects}
+          current={typeof list === 'string' ? null : list.project}
+          onOpen={(project) => showList({ project })}
+        />
+      )}
       <nav aria-label="Архив" className="sidebar-nav sidebar-archive">
         {archiveLists.map((list) => (
           <SidebarLink key={list} list={list} />
@@ -126,8 +136,9 @@ export function TaskSidebar() {
  * window is narrower than 780 px, where the sidebar never shows.
  */
 export function ListsMenu() {
-  const { list, showList } = useTasks()
-  const title = typeof list === 'string' ? listTitle(list) : 'Проект'
+  const { list, showList, space } = useTasks()
+  const title = typeof list === 'string' ? listTitle(list) : (space?.project?.name ?? 'Проект')
+  const projects = space?.projects.active ?? []
   const item = (offered: TaskList) => {
     const Icon = icons[offered]
     return (
@@ -152,8 +163,20 @@ export function ListsMenu() {
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-50">
+      <DropdownMenuContent align="start" className="max-w-72 min-w-50">
         {openLists.map(item)}
+        {projects.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Проекты</DropdownMenuLabel>
+            {projects.map((project) => (
+              <DropdownMenuItem key={project.id} onSelect={() => showList({ project: project.id })}>
+                <ProjectDot project={project} />
+                <span className="truncate">{project.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
         <DropdownMenuSeparator />
         {archiveLists.map(item)}
       </DropdownMenuContent>

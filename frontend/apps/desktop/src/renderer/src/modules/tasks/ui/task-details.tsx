@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, Folder, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
-import { isDeleted } from '@steady/task-sync/task-list'
-import type { TaskDetails as Details, TaskListItem } from '@/shared/api'
+import { projectLabel } from '@steady/task-sync/project'
+import { isArchived, isDeleted } from '@steady/task-sync/task-list'
+import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { ProjectDot, ProjectPicker } from '@/modules/projects'
+import type { TaskDetails as Details, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { TaskFields } from '../model/selected-task'
 import { DiscardTask } from './discard-task'
@@ -16,6 +19,9 @@ import { TitleField } from './title-field'
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
+const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
+const taskDeleted = 'Задача удалена на другом устройстве.'
+const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
 const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
 
 /** A command on the whole task, and whether it failed the last time. */
@@ -27,6 +33,8 @@ type TaskDetailsProps = {
   today: string
   /** What shows and changes each of its fields. */
   fields: TaskFields
+  /** The projects the task can go to. */
+  projects: readonly TaskProject[]
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
@@ -69,8 +77,8 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const { schedule, priority, note, completed, deleted } = deliveries
-  const others = [schedule, priority, note, completed, deleted].map(deliveryNote)
+  const { schedule, priority, project, note, completed, deleted } = deliveries
+  const others = [schedule, priority, project, note, completed, deleted].map(deliveryNote)
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -80,12 +88,13 @@ function deliveryNotes(deliveries: Details['deliveries'] | null) {
 /**
  * The inspector of the selected task, guest or account: always docked beside the list in a wide
  * window, in place of the list below 1080 px while open. Every change is saved at once. A deleted
- * task can only be read and restored.
+ * task can only be read and restored, one of an archived project only read (Q6 (#136)).
  */
 export function TaskDetails({
   task,
   today,
   fields,
+  projects,
   open,
   focusRequest,
   takeFocus,
@@ -101,6 +110,8 @@ export function TaskDetails({
   const { deliveries, schedule, priority, hold } = fields
   const [scheduling, setScheduling] = useState(false)
   const deleted = isDeleted(task)
+  const archived = !deleted && isArchived(task)
+  const blocked = deleted ? taskDeleted : archived ? projectArchived : null
   const chip = useRef<HTMLButtonElement>(null)
   const restoreButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -132,16 +143,20 @@ export function TaskDetails({
     >
       <div className="task-details">
         <h2 className="sr-only">{title}</h2>
+        <p className="meta-line project-caption">
+          <ProjectDot project={task.project} />
+          {task.project?.name ?? 'Входящие'}
+        </p>
         <TitleField
           title={title}
           revision={fields.title.revision}
-          deleted={deleted}
+          blocked={blocked}
           locked={deliveries !== null && awaitsChoice(deliveries.title)}
           note={notes.title}
           save={fields.title.save}
           onEdit={fields.title.onEdit}
         />
-        {!deleted && (
+        {blocked === null && (
           <div className="detail-chips">
             <SchedulePicker
               chipRef={chip}
@@ -163,6 +178,17 @@ export function TaskDetails({
             />
           </div>
         )}
+        {blocked === null && (
+          <ProjectPicker
+            value={task.project}
+            offered={projects}
+            onChange={(chosen) => void fields.project.save(chosen)}
+            disabled={deliveries !== null && awaitsChoice(deliveries.project)}
+          />
+        )}
+        {archived && task.project && (
+          <ReadOnlyFields task={task} project={task.project} today={today} />
+        )}
         {notes.others.map((note) => (
           <p key={note} className="detail-note">
             {note}
@@ -172,6 +198,11 @@ export function TaskDetails({
         {priority.failed && (
           <p role="alert" className="text-sm text-destructive">
             {priorityNotSaved}
+          </p>
+        )}
+        {fields.project.failed && (
+          <p role="alert" className="text-sm text-destructive">
+            {projectNotSaved}
           </p>
         )}
         {(deleted ? restore : remove).failed && (
@@ -184,8 +215,8 @@ export function TaskDetails({
           task={task.taskId}
           stored={fields.note.stored}
           onEdit={hold}
-          deleted={deleted}
-          readOnly={deleted || (deliveries !== null && awaitsChoice(deliveries.note))}
+          blocked={blocked}
+          readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
         />
       </div>
       {deleted ? (
@@ -202,7 +233,7 @@ export function TaskDetails({
             <RotateCcw /> Восстановить
           </Button>
         </div>
-      ) : (
+      ) : archived ? null : (
         <div className="detail-actions">
           <TimeToolsMenu title={title} variant="details" />
           <Button
@@ -240,5 +271,37 @@ export function TaskDetails({
         </div>
       )}
     </Inspector>
+  )
+}
+
+/** What a task of an archived project shows in place of its fields. */
+function ReadOnlyFields({
+  task,
+  project,
+  today,
+}: {
+  task: TaskListItem
+  project: TaskProject
+  today: string
+}) {
+  return (
+    <section aria-label="Только просмотр" className="read-only-fields">
+      <div>
+        <span>
+          <CalendarDays aria-hidden /> Расписание
+        </span>
+        <strong>{scheduleChipLabel(task.plannedTime, { day: task.scheduledOn, today })}</strong>
+      </div>
+      <div>
+        <span>
+          <Folder aria-hidden /> Проект
+        </span>
+        <strong>
+          <ProjectDot project={project} />
+          {projectLabel(project)}
+        </strong>
+      </div>
+      <p>Восстановите проект, чтобы изменить задачу.</p>
+    </section>
   )
 }

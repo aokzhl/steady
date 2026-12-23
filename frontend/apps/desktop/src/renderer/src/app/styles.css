@@ -172,6 +172,145 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The projects between the lists: the name field takes the place of «＋» or of the row. */
+.side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 20px;
+}
+.side-heading {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  padding: 0 9px 6px;
+  color: var(--muted-foreground);
+}
+.side-heading h2 {
+  font-size: 11px;
+  font-weight: 620;
+}
+.side-add {
+  width: 22px;
+  height: 22px;
+  margin: -4px -2px -4px 0;
+  color: var(--muted-foreground);
+}
+.side-heading-edit {
+  flex: 1;
+  min-width: 0;
+  margin: -6px -4px -6px 10px;
+}
+.side-heading-edit input,
+.side-edit input {
+  flex: 1;
+  width: auto;
+  height: 26px;
+  padding-inline: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.side-heading-edit input {
+  width: 100%;
+}
+.side-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  min-height: 33px;
+  padding-inline: 8px;
+}
+.name-problem {
+  flex-basis: 100%;
+  padding-block: 4px;
+  color: var(--destructive);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.side-row {
+  position: relative;
+}
+.side-row .side-link {
+  gap: 9px;
+  padding-right: 30px;
+}
+.side-problem {
+  flex: none;
+  margin-left: auto;
+  color: var(--destructive);
+}
+.side-link .side-problem svg {
+  margin-right: 0;
+  width: 13px;
+  height: 13px;
+}
+.side-problem + small {
+  margin-left: 0;
+}
+.side-more,
+.side-restore {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+}
+.side-more {
+  opacity: 0;
+}
+.side-row:hover .side-more,
+.side-row:focus-within .side-more,
+.side-more[data-state='open'] {
+  opacity: 1;
+}
+.side-row:has(.side-more[data-state='open']) .side-link:not([aria-current]) {
+  background: color-mix(in srgb, var(--secondary) 83%, transparent);
+}
+/* «⋯» takes the eye from the number beside it. */
+.side-row:not([data-archived]):hover .side-link > small,
+.side-row:has(.side-more[data-state='open']) .side-link > small {
+  opacity: 0;
+}
+.side-archive-toggle > svg:first-child {
+  transition: transform var(--motion-quick);
+}
+.side-archive-toggle[aria-expanded='true'] > svg:first-child {
+  transform: rotate(90deg);
+}
+.side-row[data-archived] .side-link {
+  color: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+.project-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: 3px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+.project-dot[data-uncoloured] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+}
+.project-palette .project-dot {
+  width: 10px;
+  height: 10px;
+  margin-inline: 0;
+}
+.project-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .workspace {
   grid-area: workspace;
   min-width: 0;
@@ -193,8 +332,44 @@
   font-weight: var(--weight-screen);
   letter-spacing: -0.06em;
 }
+.heading-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
 .workspace-add {
   margin-bottom: 2px;
+}
+.heading-rename {
+  max-width: 420px;
+  margin-top: 4px;
+}
+.heading-rename input {
+  height: 46px;
+  font-size: 30px;
+  font-weight: 640;
+  letter-spacing: -0.04em;
+}
+.archive-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 16px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--secondary) 44%, transparent);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.archive-banner > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.archive-banner > span {
+  flex: 1;
 }
 .meta-line {
   color: var(--muted-foreground);
@@ -287,6 +462,11 @@
 .task-meta svg {
   width: 12px;
   height: 12px;
+}
+.task-meta .project-dot {
+  width: 6px;
+  height: 6px;
+  margin-inline: 0 2px;
 }
 .task-date[data-overdue] {
   color: var(--destructive);
@@ -471,6 +651,71 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.detail-project {
+  display: grid;
+  grid-template-columns: minmax(64px, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 6px;
+}
+.detail-project > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.detail-project > span svg {
+  width: 14px;
+  height: 14px;
+}
+.project-value {
+  justify-content: flex-start;
+  min-width: 0;
+  padding-inline: 12px;
+  background: transparent;
+  font-weight: 400;
+}
+.project-value > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.read-only-fields {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--secondary) 50%, transparent);
+  font-size: 12px;
+}
+.read-only-fields > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.read-only-fields span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+}
+.read-only-fields strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 560;
+}
+.read-only-fields svg {
+  width: 14px;
+  height: 14px;
+}
+.read-only-fields p {
+  color: var(--muted-foreground);
+  font-size: 11px;
 }
 .setting-label {
   display: grid;

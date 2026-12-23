@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { answerLeave, onLeaveRequested } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
-import { mayLeave, onUnsavedQuestion, saveUnsavedInput, type Leaving } from '../model/unsaved-input'
+import {
+  mayLeave,
+  onUnsavedQuestion,
+  saveUnsavedInput,
+  type Leaving,
+} from '@/shared/lib/unsaved-input'
 
 const choices: Record<Leaving, string> = {
   window: 'Повторите запись или закройте Steady без них.',
