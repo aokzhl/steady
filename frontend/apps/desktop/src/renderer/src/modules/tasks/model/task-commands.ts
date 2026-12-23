@@ -112,6 +112,7 @@ export function useTaskCommands({ scope, selection, notes, subtasks, notice }: T
         failure: 'Не удалось отменить добавление.',
         undo: () => takeAwayForGood(task, () => undoTaskCreation(scope, task.taskId)),
         near: 'line',
+        takes: task.taskId,
       })
     },
   }

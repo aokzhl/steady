@@ -13,6 +13,8 @@ export type Notice = {
    * keyboard reaches «Отменить»: at the list by default, else in the sidebar or at the quick add.
    */
   near?: 'sidebar' | 'line'
+  /** The id of the task the undo leaves nothing of, with its subtasks. */
+  takes?: string
 }
 
 /** How long a notice stays, in ms, as in the design. */
