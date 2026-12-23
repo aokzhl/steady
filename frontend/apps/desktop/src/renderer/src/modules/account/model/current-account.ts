@@ -39,6 +39,9 @@ const begunMove = {
   },
 }
 
+/** The id of the account a guest has signed in to and was not asked for yet, or has not answered; over restarts. */
+const unansweredKey = 'steady.guest-offer'
+
 class CurrentAccount {
   state: AccountState = { kind: 'checking' }
   /**
@@ -57,6 +60,7 @@ class CurrentAccount {
   guestImport: GuestImport | null = null
   /** The guest has signed in and was not asked yet: the account may take a while to be confirmed. */
   private asksGuest = false
+  private unanswered = globalThis.localStorage?.getItem(unansweredKey) ?? null
   /** The scope that was looked at for a move that has not ended. */
   private lookedAt: string | null = null
   private read: Promise<AccountContext> | null = null
@@ -89,6 +93,12 @@ class CurrentAccount {
     runInAction(() => {
       this.signOutAsked = ask
     })
+  }
+
+  private setUnanswered(account: string | null) {
+    this.unanswered = account
+    if (account === null) globalThis.localStorage?.removeItem(unansweredKey)
+    else globalThis.localStorage?.setItem(unansweredKey, account)
   }
 
   private setGuestImport(next: GuestImport | null) {
@@ -140,12 +150,16 @@ class CurrentAccount {
       this.setGuestImport({ ...status, step: 'moving' })
       // The window goes on meanwhile.
       void this.importGuestData()
-    } else this.setGuestImport(asks && status?.offer ? { ...status, step: 'asks' } : null)
+    } else {
+      if (asks && !status?.offer) this.setUnanswered(null)
+      this.setGuestImport(asks && status?.offer ? { ...status, step: 'asks' } : null)
+    }
   }
 
   /** Closes the dialog and changes nothing: a consent that was given stands, and one that was not is refused. */
   closeGuestImport() {
     this.asksGuest = false
+    this.setUnanswered(null)
     this.setGuestImport(null)
   }
 
@@ -179,6 +193,7 @@ class CurrentAccount {
     const { begun, offer } = shown
     this.setGuestImport({ begun, offer, step: 'moving' })
     begunMove.set(true)
+    this.setUnanswered(null)
     // Another scope is another account or the guest again: the dialog is not theirs.
     const show = (next: GuestImport | null) => {
       if (this.accountScope === scope) this.setGuestImport(next)
@@ -199,8 +214,13 @@ class CurrentAccount {
     runInAction(() => {
       this.state = state
     })
+    const account = 'account' in state ? state.account?.id : undefined
+    // The app was closed over the offer: this window has not looked yet.
+    if (account !== undefined && this.lookedAt === null)
+      this.asksGuest = this.unanswered === account
     if (state.kind === 'guest') {
       this.asksGuest = false
+      this.setUnanswered(null)
       this.lookedAt = null
       this.setGuestImport(null)
     }
@@ -235,7 +255,10 @@ class CurrentAccount {
       const answer = await signIn(credentials)
       if (answer === null) return 'wrongPassword'
       if (answer === 'emailNotConfirmed') return answer
-      if (wasGuest) this.asksGuest = true
+      if (wasGuest) {
+        this.asksGuest = true
+        this.setUnanswered(answer.id)
+      }
       await this.changed()
       return 'signedIn'
     } catch (error) {
