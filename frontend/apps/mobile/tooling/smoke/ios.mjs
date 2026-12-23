@@ -1,7 +1,8 @@
 // An iOS simulator of this command's own, without a window.
 import { join } from 'node:path'
 
-import { appId, run, say, succeeds, tryLock } from './host.mjs'
+import { appId, run, say, succeeds } from './host.mjs'
+import { lockDevice, shutDown, shutDownLater } from './warm.mjs'
 
 const simctl = (...args) => run('xcrun', ['simctl', ...args], { timeout: 300_000 })
 
@@ -9,7 +10,7 @@ async function findOrCreate(name) {
   const { devices } = JSON.parse(await simctl('list', 'devices', '-j'))
   for (const device of Object.values(devices).flat()) {
     if (device.name !== name) continue
-    if (device.isAvailable) return device.udid
+    if (device.isAvailable) return { id: device.udid, booted: device.state === 'Booted' }
     // Its runtime left together with an older Xcode.
     await simctl('delete', device.udid)
   }
@@ -22,15 +23,18 @@ async function findOrCreate(name) {
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
     .at(-1)
   say(`ios: создаю симулятор «${name}», ${model.name}, ${runtime.name}`)
-  return (await simctl('create', name, model.identifier, runtime.identifier)).trim()
+  const id = (await simctl('create', name, model.identifier, runtime.identifier)).trim()
+  return { id, booted: false }
 }
 
 /** Boots the first simulator that no other run uses. */
 export async function startIos({ build }) {
   let slot = 1
   let release
-  while (!(release = tryLock(`ios-${slot}`))) slot++
+  while (!(release = await lockDevice(`ios-${slot}`))) slot++
+  const lock = `ios-${slot}`
   let id
+  let healthy = false
   let preferences
   return {
     platform: 'ios',
@@ -39,20 +43,37 @@ export async function startIos({ build }) {
     },
     async boot() {
       const name = `Steady smoke ${slot}`
-      id = await findOrCreate(name)
-      await simctl('bootstatus', id, '-b')
-      say(`ios: симулятор «${name}» запущен`)
+      const found = await findOrCreate(name)
+      id = found.id
+      await shutDownLater(lock, id)
+      const answers = ['simctl', 'ui', id, 'appearance']
+      if (found.booted && (await succeeds('xcrun', answers, { timeout: 20_000 }))) {
+        say(`ios: симулятор «${name}» ещё включён`)
+      } else {
+        if (found.booted) await succeeds('xcrun', ['simctl', 'shutdown', id])
+        await simctl('bootstatus', id, '-b')
+        // The simulator says it has booted, but this hangs until it really answers.
+        await simctl('uninstall', id, appId)
+        say(`ios: симулятор «${name}» запущен`)
+      }
+      healthy = true
     },
     /**
-     * Reinstalls the app, so neither its files nor its Keychain items are left. Without `metro` the
-     * build is a release one: it has no dev client to set up.
+     * Reinstalls the app, so neither its files nor its Keychain items are left, and brings back the
+     * settings a flow or a person may have changed. Without `metro` the build is a release one: it
+     * has no dev client to set up.
      */
     async reset({ theme, metro, ca }) {
+      healthy = false
       await simctl('ui', id, 'appearance', theme)
+      await simctl('ui', id, 'content_size', 'large')
+      await simctl('ui', id, 'increase_contrast', 'disabled')
       await succeeds('xcrun', ['simctl', 'uninstall', id, appId])
+      await simctl('privacy', id, 'reset', 'all')
       await simctl('keychain', id, 'reset')
       if (ca) await simctl('keychain', id, 'add-root-cert', ca)
       await simctl('install', id, build)
+      healthy = true
       if (!metro) return
       preferences = join(
         (await simctl('get_app_container', id, appId, 'data')).trim(),
@@ -71,7 +92,14 @@ export async function startIos({ build }) {
       return succeeds('plutil', ['-extract', key, 'xml1', '-o', '-', preferences])
     },
     async stop() {
-      if (id) await succeeds('xcrun', ['simctl', 'shutdown', id])
+      if (id) await shutDown(lock, id)
+      release()
+    },
+    /** Ends the run but leaves a simulator that works booted for the next one. */
+    async rest() {
+      if (!healthy) return this.stop()
+      await succeeds('xcrun', ['simctl', 'terminate', id, appId], { timeout: 10_000 })
+      await shutDownLater(lock, id)
       release()
     },
   }
