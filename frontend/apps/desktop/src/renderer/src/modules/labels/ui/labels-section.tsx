@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
-import { LostName, NameField } from '@/shared/ui/name-field'
+import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
 import type { Labels } from '../model/labels'
 
 type LabelsSectionProps = {
@@ -30,7 +30,8 @@ type LabelsSectionProps = {
 /** «Метки» of the sidebar: every label with its menu, and «＋» with the field for a new one. */
 export function LabelsSection({ labels, current, onOpen, onDelete, notice }: LabelsSectionProps) {
   const id = useId()
-  const { edit, names } = labels
+  const { names } = labels
+  const { edit, lost } = useTypedName(names)
   const { all } = labels
   const section = useRef<HTMLElement>(null)
   /** What takes the focus once it shows: a label by its id, or «＋». */
@@ -89,7 +90,7 @@ export function LabelsSection({ labels, current, onOpen, onDelete, notice }: Lab
         )}
       </div>
       {notice(() => setFocus('add'))}
-      {labels.lost && <LostName lost={labels.lost} onDismiss={names.dismissLost} />}
+      {lost && <LostName lost={lost} onDismiss={names.dismissLost} />}
       {(all ?? []).map(
         (label) =>
           field(label.id) || (

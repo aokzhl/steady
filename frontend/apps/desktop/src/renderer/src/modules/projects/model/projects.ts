@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createNameKeeper } from '@steady/task-sync/name-keeper'
 import { projectNameProblem, takesTasks } from '@steady/task-sync/project'
 import {
@@ -46,8 +46,6 @@ export function useProjects(scope: string, opening: number) {
     [scope, opening, names],
   )
   useEffect(() => names.end, [names])
-  const edit = useSyncExternalStore(names.subscribe, names.state)
-  const lost = useSyncExternalStore(names.subscribe, names.lost)
   const change = useMutation({
     mutationFn: ({ send }: Change) => send(),
     retry: false,
@@ -88,11 +86,8 @@ export function useProjects(scope: string, opening: number) {
     /** The ones to offer for a task. */
     offered: projects?.filter(takesTasks) ?? [],
     find: (id: string | null) => projects?.find((project) => project.id === id) ?? null,
-    /** The name being typed, and how to change it. */
-    edit,
+    /** The names typed for them, see `useTypedName`. */
     names,
-    /** A typed name whose project is there no more; null without one. */
-    lost,
     ...commands,
     /** What to tell about the last command if it failed. */
     failure: change.isError ? commandFailure(change.error, change.variables.failure) : null,

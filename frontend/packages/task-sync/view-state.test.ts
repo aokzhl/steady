@@ -128,6 +128,33 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     expect((await reopened.readViewState()).filter).toEqual(firstView.filter)
   })
 
+  test('opens a period on the day it is opened, not on the one it was kept on', async () => {
+    const tasks = open(owner)
+    const project = (await tasks.createProject({ name: 'Студия' })).id
+    for (const day of ['2026-12-24', '2026-12-25'])
+      await tasks.createTask({ title: day, day, project })
+    const kept = async (period: 'today' | 'tomorrow', today: string) => {
+      await tasks.saveViewState({ list: { project }, filter: { ...firstView.filter, period } })
+      const { list, filter } = await tasks.readViewState()
+      return new Promise<string[]>((resolve, reject) => {
+        const stop = tasks.watchList(
+          list,
+          today,
+          (items) => {
+            stop()
+            resolve(items.map(({ title }) => title))
+          },
+          reject,
+          filter,
+        )
+      })
+    }
+    expect(await kept('tomorrow', '2026-12-23')).toEqual(['2026-12-24'])
+    expect(await kept('tomorrow', '2026-12-24')).toEqual(['2026-12-25'])
+    // A day later the first task is overdue.
+    expect(await kept('today', '2026-12-25')).toEqual(['2026-12-24', '2026-12-25'])
+  })
+
   test('refuses an unknown list and reads one of a later version as Today', async () => {
     const tasks = open(owner)
     await tasks.saveViewState({ list: 'tomorrow', sidebarHidden: true })

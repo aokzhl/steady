@@ -185,7 +185,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
   const notes = useNotes(scope)
   const notice = useNotice()
-  const selection = useSelection(view?.occurrence ?? null, space.items, editing)
+  const selection = useSelection(view?.occurrence ?? null, space.items, editing, space.narrowing)
   const selectedId = selection.selected?.id ?? null
   const { selected, fields } = useSelectedTask({
     scope,
@@ -199,7 +199,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
   // was not read keeps what it holds until the user chooses.
-  const replaced = known && selectedId !== null && selectedId !== view?.occurrence
+  const replaced =
+    known && !space.narrowing && selectedId !== null && selectedId !== view?.occurrence
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])

@@ -145,9 +145,11 @@ export function useTaskSpace(
   filter: ListFilter,
   today: string,
 ) {
-  const key = list && `${listKey(list)}?${filterKey(filter)}`
+  const place = list && listKey(list)
+  const narrowed = filterKey(filter)
   const [listed, setListed] = useState<{
-    key: string | null
+    place: string | null
+    narrowed: string
     day: string
     items: TaskListItem[]
   } | null>(null)
@@ -169,12 +171,12 @@ export function useTaskSpace(
       (next) => {
         setFailed(next === null)
         if (!next) return
-        setListed({ key, day: today, items: next })
+        setListed({ place, narrowed, day: today, items: next })
         changesListed()
       },
       filter,
     )
-  }, [scope, list, filter, key, today, opening, changesListed])
+  }, [scope, list, filter, place, narrowed, today, opening, changesListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
@@ -203,11 +205,16 @@ export function useTaskSpace(
     gcTime: 0,
     networkMode: 'always',
   })
-  // The items of another list are not shown while the new ones are read.
-  const items = listed && key !== null && listed.key === key ? listed.items : null
+  // The items of another list are not shown while the new ones are read. The ones of this list under
+  // another filter are: the list stays in its place, and so does the focus.
+  const items = listed && place !== null && listed.place === place ? listed.items : null
   const shown = useMemo(() => items && items.map(show), [items, show])
   return {
     items: shown,
+    /** Whether the items are still of the previous filter, while the ones of this one are read. */
+    narrowing: items !== null && listed?.narrowed !== narrowed,
+    /** A task the list does not show, with what was requested of it. */
+    withRequested: show,
     /** The day the items were read for, which their days read relative to. */
     day: items && listed ? listed.day : today,
     failed,

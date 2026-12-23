@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { labelNameProblem, takesLinks } from '@steady/task-sync/label'
 import { createNameKeeper } from '@steady/task-sync/name-keeper'
 import {
@@ -62,8 +62,6 @@ export function useLabels(scope: string, opening: number) {
     [scope, opening, know, names],
   )
   useEffect(() => names.end, [names])
-  const edit = useSyncExternalStore(names.subscribe, names.state)
-  const lost = useSyncExternalStore(names.subscribe, names.lost)
   const removal = useMutation({
     mutationFn: (label: string) => deleteLabel(scope, label),
     retry: false,
@@ -77,11 +75,8 @@ export function useLabels(scope: string, opening: number) {
     /** The ones to offer for a task. */
     offered: labels?.filter(takesLinks) ?? [],
     find: (id: string | null) => labels?.find((label) => label.id === id) ?? null,
-    /** The name being typed in the sidebar, and how to change it. */
-    edit,
+    /** The names typed for them, see `useTypedName`. */
     names,
-    /** A typed name whose label was deleted on another device; null without one. */
-    lost,
     takeNamed,
     /** Creates a label for a task, or gives the one with this name. */
     create: useCallback((name: string) => createLabel(scope, name), [scope]),

@@ -265,8 +265,12 @@ export function compareDeleted(a: ListedOccurrence, b: ListedOccurrence) {
   return (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '') || compareListed(a, b)
 }
 
+/** The shared list whose order and moments `list` has: its own, or the one of its period. */
+const shownList = (list: ListContext, period: Period) =>
+  typeof list === 'string' ? list : periodList(period)
+
 function orderOf(context: ListContext, { period }: ListFilter) {
-  const list = typeof context === 'string' ? context : periodList(period)
+  const list = shownList(context, period)
   if (list === 'completed') return compareCompleted
   return list === 'deleted' ? compareDeleted : compareListed
 }
@@ -409,6 +413,18 @@ export function rowProject(
 ): TaskProject | null {
   const headed = listProject(list) !== null || (groupsByProject(list) && group.kind === 'project')
   return headed ? null : project
+}
+
+/**
+ * The moment a row shows instead of its planned day: the one of its mark where the marks order the
+ * list, as «Выполненные» and the period of that name do; null elsewhere. For `taskRowMeta`.
+ */
+export function rowCompletedAt(
+  list: ListContext,
+  { period }: Pick<ListFilter, 'period'>,
+  { completedAt }: Pick<TaskListItem, 'completedAt'>,
+): string | null {
+  return shownList(list, period) === 'completed' ? completedAt : null
 }
 
 /** The heading of a shared list; for any open list with its filter see `listHeading`. */

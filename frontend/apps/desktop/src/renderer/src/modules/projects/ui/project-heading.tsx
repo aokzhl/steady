@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Archive, Ellipsis, RotateCcw } from 'lucide-react'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import { NameField } from '@/shared/ui/name-field'
+import { NameField, useTypedName } from '@/shared/ui/name-field'
 import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
@@ -21,7 +21,8 @@ export function ProjectHeading({
   /** The button of its menu, which takes the focus after a rename. */
   menu: RefObject<HTMLButtonElement | null>
 }) {
-  const { edit, names } = projects
+  const { names } = projects
+  const { edit } = useTypedName(names)
   const naming = edit?.place === 'heading' && edit.id === project.id ? edit : null
   return (
     <>

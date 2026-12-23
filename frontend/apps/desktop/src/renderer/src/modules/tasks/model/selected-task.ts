@@ -79,7 +79,8 @@ export function useSelectedTask({
     [details],
   )
   // The list does not follow a task it does not show; the details do.
-  const selected = standsIn && details ? asListItem(list, today, details) : listed
+  const selected =
+    standsIn && details ? space.withRequested(asListItem(list, today, details)) : listed
   if (!selected) return { selected, fields: null }
   const { id, taskId } = selected
   // The list and the details arrive apart: a revision belongs to its own value only.

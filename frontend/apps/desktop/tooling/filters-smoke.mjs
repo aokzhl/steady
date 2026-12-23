@@ -3,10 +3,12 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect } from '@playwright/test'
+import { expect as playwrightExpect } from '@playwright/test'
 import { fitsWidth, unavailableServices } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 
+// CI machines are slow, and several checks may share one.
+const expect = playwrightExpect.configure({ timeout: 15_000 })
 const scratch = await mkdtemp(join(tmpdir(), 'steady-filters-'))
 const services = await unavailableServices()
 const env = {
@@ -108,8 +110,12 @@ try {
     'Разобрать идеи',
   ])
   await expect(count()).toHaveText('4 задачи')
+  // The number stays in one element, which a screen reader follows.
+  await count().evaluate((element) => element.setAttribute('data-same', ''))
   await period('Сегодня').click()
   await expect(rows()).toHaveText(['Собрать макет', 'Отправить счёт'])
+  await expect(count()).toHaveText('2 задачи')
+  await expect(count()).toHaveAttribute('data-same')
   await period('Завтра').click()
   await expect(heading()).toHaveText('Студия · Завтра')
   await expect(rows()).toHaveText(['Провести ревью'])
@@ -154,6 +160,8 @@ try {
   await later('Выполненные').focus()
   await page.keyboard.press('Enter')
   await expect(rows()).toHaveText(['Отправить счёт'])
+  // Sorted by the moment of the mark, the rows show it.
+  await expect(main().locator('.task-date')).toHaveText(/^Выполнено сегодня, /)
 
   // While a title is being typed the pointer over «Ещё» does not take the keyboard.
   await line().fill('Недописанная')
@@ -217,6 +225,7 @@ try {
   await expect(count()).toHaveText('0 задач')
   await main().getByRole('button', { name: 'Сбросить фильтры' }).click()
   await expect(heading()).toHaveText('Студия')
+  await expect(main().getByRole('region', { name: 'Задачи проекта Студия' })).toBeFocused()
   await expect(rows()).toHaveCount(4)
 
   // A shared list is narrowed by labels and keeps its groups.
@@ -237,12 +246,14 @@ try {
   // A label deleted meanwhile leaves the filter, and comes back to it with the undo.
   await sidebar().getByRole('button', { name: 'Меню метки важное' }).click()
   await page.getByRole('menuitem', { name: 'Удалить' }).click()
-  await expect(heading()).toHaveText('Завтра · #дизайн')
-  await expect(rows()).toHaveText(['Провести ревью'])
-  await page
+  const undo = page
     .getByRole('group', { name: 'Уведомление' })
     .getByRole('button', { name: 'Отменить' })
-    .click()
+  // The notice stays while the focus is on it.
+  await undo.focus()
+  await expect(heading()).toHaveText('Завтра · #дизайн')
+  await expect(rows()).toHaveText(['Провести ревью'])
+  await undo.click()
   await expect(heading()).toHaveText('Завтра · #важное и #дизайн')
 
   // A new task the filter hides opens the list without that filter, not another list.

@@ -13,6 +13,8 @@ type LabelPickerProps = {
   labels: Pick<Labels, 'offered' | 'create'>
   /** Gives the task a label or takes it away. */
   onChange: (label: TaskLabel, given: boolean) => void
+  /** The user opened the choice, where they may type a name, or closed it. */
+  onOpenChange?: (open: boolean) => void
   disabled?: boolean
 }
 
@@ -20,7 +22,13 @@ type LabelPickerProps = {
  * «Метки» of the details and the new task: the given ones, each with ×, and «＋ Метка», which opens
  * the choice of others with a field to find or create them.
  */
-export function LabelPicker({ value, labels, onChange, disabled = false }: LabelPickerProps) {
+export function LabelPicker({
+  value,
+  labels,
+  onChange,
+  onOpenChange,
+  disabled = false,
+}: LabelPickerProps) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const add = useRef<HTMLButtonElement>(null)
@@ -47,7 +55,13 @@ export function LabelPicker({ value, labels, onChange, disabled = false }: Label
             </button>
           </span>
         ))}
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover
+          open={open}
+          onOpenChange={(next) => {
+            onOpenChange?.(next)
+            setOpen(next)
+          }}
+        >
           <PopoverTrigger asChild>
             <Button
               ref={add}
@@ -81,16 +95,17 @@ type LabelChoiceProps = {
  */
 function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
   const id = useId()
-  const [typed, setTyped] = useState('')
-  const [active, setActive] = useState(0)
+  /** The typed text with the number of the option Enter takes. */
+  const [{ typed, active }, setField] = useState({ typed: '', active: 0 })
+  const setActive = (active: number) => setField((field) => ({ ...field, active }))
   const list = useRef<HTMLDivElement>(null)
   const { matches, create } = labelChoices(labels.offered, typed)
   const creation = useMutation({
-    mutationFn: labels.create,
-    onSuccess(label) {
+    mutationFn: ({ name }: { name: string; from: string }) => labels.create(name),
+    onSuccess(label, { from }) {
       onChange(label, true)
-      setTyped('')
-      setActive(0)
+      // The user may be typing the next name already.
+      setField((field) => (field.typed === from ? { typed: '', active: 0 } : field))
     },
     retry: false,
     gcTime: 0,
@@ -109,7 +124,10 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
             key: 'create',
             label: null,
             // Enter again while it is being created must not create it twice.
-            take: () => !creation.isPending && creation.mutate(create),
+            take: () => {
+              if (creation.isPending && creation.variables.name === create) return
+              creation.mutate({ name: create, from: typed })
+            },
           },
         ]),
   ]
@@ -143,9 +161,9 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
           autoComplete="off"
           value={typed}
           onChange={(event) => {
-            setTyped(event.target.value)
-            setActive(0)
-            creation.reset()
+            setField({ typed: event.target.value, active: 0 })
+            // A failure still has to be told, of a label that is being created too.
+            if (!creation.isPending) creation.reset()
           }}
           onKeyDown={onKeyDown}
         />
@@ -179,7 +197,7 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
       {(options.length === 0 || creation.isError) && (
         <p role="status" className="label-hint" data-failed={creation.isError || undefined}>
           {creation.isError
-            ? 'Не удалось создать метку. Повторите попытку.'
+            ? `Не удалось создать метку «${creation.variables.name}». Повторите попытку.`
             : (problem ?? 'Меток пока нет. Введите название, чтобы создать первую.')}
         </p>
       )}
