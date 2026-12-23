@@ -101,6 +101,8 @@ const timeSessionTable = new Table(
     state: column.text,
     /** The ISO 8601 UTC moment up to which the time is known: written each second while it runs. */
     checkpoint_at: column.text,
+    /** What the clocks of the device said then, a `ClockReading` as JSON; null from an earlier version. */
+    clock: column.text,
   },
   { localOnly: true },
 )

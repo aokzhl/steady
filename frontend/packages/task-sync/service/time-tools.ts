@@ -10,7 +10,9 @@ import {
   shownSession,
   stageEnds,
   type ActiveSession,
+  type ClockReading,
   type Applied,
+  type Around,
   type OverRestart,
   type SessionAction,
   type SessionCommand,
@@ -44,7 +46,10 @@ export type SessionCommands = {
   pauseSession(session: string): Promise<void>
   resumeSession(session: string): Promise<void>
   stopSession(session: string): Promise<void>
-  /** «Повторить»: writes the session that could not be written; with nothing unsaved it does nothing. */
+  /**
+   * «Повторить»: writes the session that could not be written; with nothing unsaved it does nothing.
+   * `suspendSession` and `checkpointSession` write it as well: the app may be gone after them.
+   */
   saveSession(): Promise<void>
   /**
    * Pauses whatever session runs, for a client whose user goes away: the Mac falls asleep or is locked,
@@ -56,7 +61,10 @@ export type SessionCommands = {
    * it runs: for a client whose timers stood or are about to stand, as on the phone in the background.
    */
   checkpointSession(): Promise<void>
-  /** The next ends of the stages, `most` at most, if the user does nothing; see `StageEnd`. */
+  /**
+   * The next ends of the stages, `most` at most, if the user does nothing; see `StageEnd`. The last one is of
+   * the stage after which nothing goes on by itself. `watchSession` tells each change of them.
+   */
   stageEnds(most: number): StageEnd[]
   /** «Сбросить цикл»: counts the full pomodoros towards the long break anew. */
   resetCycle(): Promise<void>
@@ -81,14 +89,15 @@ export async function readSession(
   return (await readStored(tx))?.session ?? null
 }
 async function readStored(tx: Pick<Transaction, 'getOptional'>) {
-  const row = await tx.getOptional<{ state: string; checkpoint_at: string }>(
-    'SELECT state, checkpoint_at FROM time_session WHERE id = ?',
+  const row = await tx.getOptional<{ state: string; checkpoint_at: string; clock: string | null }>(
+    'SELECT state, checkpoint_at, clock FROM time_session WHERE id = ?',
     [sessionRow],
   )
   return (
     row && {
       session: JSON.parse(row.state) as TimeSession,
       checkpoint: Date.parse(row.checkpoint_at),
+      then: JSON.parse(row.clock ?? 'null') as ClockReading | null,
     }
   )
 }
@@ -114,7 +123,7 @@ export function openTimeTools({
   write,
   execute,
   ownerOf,
-  titleOf,
+  ownerNow,
   resultOf,
   insert,
 }: {
@@ -134,8 +143,11 @@ export function openTimeTools({
   execute: (sql: string, params: unknown[]) => Promise<unknown>
   /** The occurrence a session begins with, with its title; refused if it takes no changes. */
   ownerOf: (tx: Transaction, occurrence: string) => Promise<{ owner: SessionOwner; title: string }>
-  /** The title the task of a session has now; null if it is gone. */
-  titleOf: (tx: Pick<Transaction, 'getAll'>, owner: SessionOwner) => Promise<string | null>
+  /** The title the task of a session has now, null if it is gone, and whether it is still to be done. */
+  ownerNow: (
+    tx: Pick<Transaction, 'getAll'>,
+    owner: SessionOwner,
+  ) => Promise<{ title: string | null; open: boolean }>
   /**
    * What the result of a session is of now, which has a row from then on, with its title: Focus finally
    * refuses a result of what it does not know. Of a task that is gone nothing is left but the time.
@@ -148,7 +160,7 @@ export function openTimeTools({
   insert: (tx: Transaction, result: FinishedSession) => Promise<void>
 }) {
   const clock = sessionClock(() => now().getTime(), monotonic)
-  type Reading = ReturnType<typeof clock.read>
+  type Reading = ClockReading
 
   const none: Applied = { session: null, result: null, cycle: 0, finished: null }
   /** What the file has. */
@@ -161,6 +173,8 @@ export function openTimeTools({
   const asked: Reading[] = []
   /** Another owner of the session, given in a transaction that is not over yet. */
   let newOwner: SessionOwner | null = null
+  /** See `Around`; as the last command or watch read it. */
+  let ownerOpen = true
   let closed = false
   let cancelCheckpoint = () => {}
   let turns: Promise<unknown> = Promise.resolve()
@@ -181,14 +195,28 @@ export function openTimeTools({
     return { ...none, session: await readSession(tx), cycle }
   }
 
+  /** What is around a session with this count for the model. */
+  const around = (cycle: number): Around => ({ cycle, ownerOpen })
+  async function readOwner(tx: Pick<Transaction, 'getAll'>, session: TimeSession | null) {
+    if (!session?.owner) return null
+    const now = await ownerNow(tx, session.owner)
+    ownerOpen = now.open
+    return now
+  }
+
   /** The moment of `reading` for a command on the session. */
   const momentOf = (session: TimeSession | null, reading: Reading) =>
     session?.running
       ? clock.at(reading)
       : clock.begin(reading, session ? lastMoment(session) : undefined)
 
-  /** Writes what a command on `on` leaves at the moment `at`. */
-  async function save(tx: Transaction, on: Applied, next: Applied, at: number) {
+  /** Writes what a command on `on` leaves at the moment `at`, which is the one of `reading`. */
+  async function save(
+    tx: Transaction,
+    on: Applied,
+    next: Applied,
+    { at, reading }: { at: number; reading: Reading },
+  ) {
     if (unsaved || next.cycle !== on.cycle) await storeCycle(tx, next.cycle)
     if (!unsaved && next.session === on.session) return
     if (next.result) {
@@ -199,11 +227,15 @@ export function openTimeTools({
     }
     await tx.execute('DELETE FROM time_session')
     if (next.session)
-      await tx.execute('INSERT INTO time_session (id, state, checkpoint_at) VALUES (?, ?, ?)', [
-        sessionRow,
-        JSON.stringify(next.session),
-        new Date(at).toISOString(),
-      ])
+      await tx.execute(
+        'INSERT INTO time_session (id, state, checkpoint_at, clock) VALUES (?, ?, ?, ?)',
+        [
+          sessionRow,
+          JSON.stringify(next.session),
+          new Date(at).toISOString(),
+          JSON.stringify(reading),
+        ],
+      )
   }
 
   /** Carries out a command given at `reading` in the transaction `tx`. */
@@ -211,10 +243,13 @@ export function openTimeTools({
     const on = await read(tx)
     const at = momentOf(on.session, reading)
     attempt = { on, at, next: null }
+    // What the last session was of tells nothing of this one.
+    if (command.name === 'start') ownerOpen = true
+    if (on.session?.pomodoro?.plan.autoNext) await readOwner(tx, on.session)
     // An end that is not written yet goes before whatever the user does.
-    const next = on.finished ? on : applyCommand(on.session, command, at, on.cycle)
+    const next = on.finished ? on : applyCommand(on.session, command, at, around(on.cycle))
     attempt = { on, at, next }
-    await save(tx, on, next, at)
+    await save(tx, on, next, { at, reading })
   }
 
   function keep(next: Applied) {
@@ -229,13 +264,13 @@ export function openTimeTools({
    */
   function halt({ on, at }: { on: Applied; at: number }) {
     if (unsaved || !on.session) return
-    unsaved = applyCommand(on.session, { name: 'pause' }, at, on.cycle)
+    unsaved = applyCommand(on.session, { name: 'pause' }, at, around(on.cycle))
     tell()
   }
 
   /**
    * Runs what writes the session, one after another: each one goes by how the last one ended. `reading` is
-   * when the user asked for it.
+   * when the user asked for something of the session itself.
    */
   function inTurn<T>(run: () => Promise<T>, reading?: Reading): Promise<T> {
     if (reading) asked.push(reading)
@@ -274,14 +309,16 @@ export function openTimeTools({
   function checkpoint() {
     const reading = clock.read()
     return inTurn(async () => {
+      if (unsaved) return command('settle', reading)
       const { session } = stored
-      if (unsaved || !session?.running) return
+      if (!session?.running) return
       const at = clock.at(reading)
       const on = stored
       try {
         if ((nextBoundary(session) ?? Infinity) <= at) return await command('settle', reading)
-        await execute('UPDATE time_session SET checkpoint_at = ? WHERE id = ?', [
+        await execute('UPDATE time_session SET checkpoint_at = ?, clock = ? WHERE id = ?', [
           new Date(at).toISOString(),
+          JSON.stringify(reading),
           sessionRow,
         ])
       } catch (error) {
@@ -316,8 +353,10 @@ export function openTimeTools({
   }
 
   const commands: SessionCommands = {
-    startSession({ tool, occurrence }) {
+    async startSession({ tool, occurrence }) {
       const reading = clock.read()
+      // A session whose last stage is over is not in the way, even if no timer has told it yet.
+      await checkpoint().catch(() => {})
       return inTurn(() =>
         write(async (tx) => {
           if (unsaved || (await readSession(tx))) throw new Error(sessionBusyProblem)
@@ -352,21 +391,27 @@ export function openTimeTools({
     suspendSession() {
       const reading = clock.read()
       return inTurn(async () => {
-        if (stored.session?.running && !unsaved) await command('pause', reading)
+        if (stored.session?.running || unsaved) await command('pause', reading)
       }, reading)
     },
     checkpointSession: checkpoint,
     stageEnds(most) {
       const { session, cycle } = stored
-      return session && !unsaved ? stageEnds(session, cycle, most) : []
+      if (!session?.running || unsaved) return []
+      const reading = clock.read()
+      // The session goes by its own clock, and the notifications by the one of the device.
+      const ahead = Math.round(reading.wall) - clock.at(reading)
+      return stageEnds(session, around(cycle), most).map((end) => ({ ...end, at: end.at + ahead }))
     },
-    resetCycle() {
+    async resetCycle() {
+      // An interval that is over counts towards the cycle that is reset.
+      await checkpoint().catch(() => {})
       const reading = clock.read()
       return inTurn(async () => {
         const next = await write(async (tx) => {
           const on = await read(tx)
           const reset = { ...on, cycle: 0 }
-          await save(tx, on, reset, momentOf(on.session, reading))
+          await save(tx, on, reset, { at: momentOf(on.session, reading), reading })
           return reset
         })
         keep(next)
@@ -377,6 +422,8 @@ export function openTimeTools({
   return {
     commands,
     read: clock.read,
+    /** The task of the session, by its id. */
+    task: () => current()?.owner?.task ?? null,
     /** Runs a transaction that may end the session with `completeOwner`. */
     inTurn,
     /** Ends the session with the mark of its task that the transaction `tx` makes. */
@@ -418,11 +465,18 @@ export function openTimeTools({
           const kept = await readStored(tx)
           restored = { ...none, session: kept?.session ?? null, cycle }
           if (!kept?.session.running) return
-          const { session, checkpoint } = kept
-          const at = overRestart === 'pause' ? checkpoint : clock.begin(clock.read(), checkpoint)
-          const next = afterRestart(session, { checkpoint, now: at, cycle }, overRestart)
+          const { session, checkpoint, then } = kept
+          const reading = clock.read()
+          const at =
+            overRestart === 'pause'
+              ? checkpoint
+              : then
+                ? clock.goOn(reading, checkpoint, then)
+                : clock.begin(reading, checkpoint)
+          await readOwner(tx, session)
+          const next = afterRestart(session, { checkpoint, now: at, ...around(cycle) }, overRestart)
           attempt = { on: restored, at, next }
-          await save(tx, restored, next, at)
+          await save(tx, restored, next, { at, reading })
           restored = next
         })
         keep(restored)
@@ -442,8 +496,8 @@ export function openTimeTools({
     /** Reads the title its task has now, with the session it is of. */
     async readTitle(tx: Pick<Transaction, 'getAll'>) {
       const session = current()
-      const title = session?.owner && (await titleOf(tx, session.owner))
-      return { of: session?.id ?? null, title: title ?? session?.title ?? null }
+      const owner = await readOwner(tx, session)
+      return { of: session?.id ?? null, title: owner?.title ?? session?.title ?? null }
     },
     /** The session as it is at this moment, with the title that was read; undefined for another one. */
     shown({
@@ -458,8 +512,10 @@ export function openTimeTools({
       const at = session?.running ? clock.at(clock.read()) : 0
       return session && shownSession(session, { title, at, unsaved: unsaved !== null })
     },
-    /** What a change of tells something new: all of the session but its time. */
-    state: () => JSON.stringify([current(), unsaved !== null]),
+    /**
+     * What a change of tells something new: all of the session but its time, and what `stageEnds` goes by.
+     */
+    state: () => JSON.stringify([current(), unsaved !== null, stored.cycle, ownerOpen]),
     /** Ends the checkpoints with the space. */
     end() {
       closed = true

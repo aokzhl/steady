@@ -10,17 +10,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('sleep, a locked screen and a shutdown pause the session, and waking does not go on', () => {
+test('sleep, a locked screen, another user and a shutdown pause the session, and waking does not go on', () => {
   const power = new EventEmitter()
   const pause = vi.fn(async () => {})
   pauseWhenAway(power as unknown as PowerMonitor, pause)
-  for (const event of ['suspend', 'lock-screen', 'shutdown']) {
+  for (const event of ['suspend', 'lock-screen', 'user-did-resign-active', 'shutdown']) {
     power.emit(event)
     // Within the event: the Mac may sleep right after it.
     expect(pause).toHaveBeenCalledOnce()
     pause.mockClear()
   }
-  for (const event of ['resume', 'unlock-screen']) power.emit(event)
+  for (const event of ['resume', 'unlock-screen', 'user-did-become-active']) power.emit(event)
   expect(pause).not.toHaveBeenCalled()
 })
 

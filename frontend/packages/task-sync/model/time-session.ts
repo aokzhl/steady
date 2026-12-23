@@ -125,16 +125,33 @@ export const nextBoundary = ({ running, pomodoro }: TimeSession): number | null 
 
 type Settled = { session: TimeSession; cycle: number; overAt: number | null }
 
+/** What goes on around a session of a pomodoro. */
+export type Around = {
+  /** The full pomodoros towards the long break, over all sessions of the space; none by default. */
+  cycle?: number | undefined
+  /**
+   * Whether the occurrence it is of is still to be done, true by default: once it is marked on another
+   * device or its task is deleted, Auto Next begins no interval of it.
+   */
+  ownerOpen?: boolean | undefined
+}
+
 /** Ends the running stage at its end `boundary`, however late it is told. */
-function endStage(session: TimeSession, boundary: number, before: number): Settled {
+function endStage(
+  session: TimeSession,
+  boundary: number,
+  { cycle: before = 0, ownerOpen = true }: Around,
+): Settled {
   const pomodoro = session.pomodoro!
   const ended = paused(session, boundary)
   const isWork = pomodoro.stage === 'work'
   const next: NextStage = (isWork ? afterWork : afterBreak)(pomodoro, before)
   const { cycle } = next
   if (next.over) return { session: { ...ended, pomodoro: next.pomodoro }, cycle, overAt: boundary }
-  // «Без задачи» the next interval waits for the user.
-  const goesOn = isWork ? pomodoro.plan.autoBreak : pomodoro.plan.autoNext && session.owner !== null
+  // «Без задачи» the next interval waits for the user, and so it does once the task is done.
+  const goesOn = isWork
+    ? pomodoro.plan.autoBreak
+    : pomodoro.plan.autoNext && session.owner !== null && ownerOpen
   return {
     session: goesOn
       ? runs(ended, boundary, next.pomodoro)
@@ -145,12 +162,12 @@ function endStage(session: TimeSession, boundary: number, before: number): Settl
 }
 
 /** Ends every stage that is over by `now`, each at its own end. */
-function settle(session: TimeSession, now: number, before: number): Settled {
-  let settled: Settled = { session, cycle: before, overAt: null }
+function settle(session: TimeSession, now: number, { cycle = 0, ownerOpen }: Around): Settled {
+  let settled: Settled = { session, cycle, overAt: null }
   while (settled.overAt === null) {
     const boundary = nextBoundary(settled.session)
     if (boundary === null || boundary > now) break
-    settled = endStage(settled.session, boundary, settled.cycle)
+    settled = endStage(settled.session, boundary, { cycle: settled.cycle, ownerOpen })
   }
   return settled
 }
@@ -214,8 +231,9 @@ export function applyCommand(
   session: TimeSession | null,
   command: SessionCommand,
   now: number,
-  cycle = 0,
+  around: Around = {},
 ): Applied {
+  const { cycle = 0 } = around
   if (command.name === 'start') {
     if (session) throw new Error(sessionBusyProblem)
     const { id, tool, owner, title, timeZone } = command
@@ -225,7 +243,7 @@ export function applyCommand(
   }
   if (!session) return { session, result: null, cycle, finished: null }
   const at = Math.max(now, lastMoment(session))
-  const settled = settle(session, at, cycle)
+  const settled = settle(session, at, around)
   const end = (of: Settled, moment: number, reason: FinishedSession['endReason']): Applied => ({
     session: null,
     result: finished(of.session, moment, reason),
@@ -295,12 +313,12 @@ function changed(
  */
 export const afterRestart = (
   session: TimeSession,
-  { checkpoint, now, cycle }: { checkpoint: number; now: number; cycle: number },
+  { checkpoint, now, ...around }: { checkpoint: number; now: number } & Around,
   to: OverRestart,
 ): Applied =>
   to === 'pause'
-    ? applyCommand(session, { name: 'pause' }, checkpoint, cycle)
-    : applyCommand(session, { name: 'settle' }, Math.max(now, checkpoint), cycle)
+    ? applyCommand(session, { name: 'pause' }, checkpoint, around)
+    : applyCommand(session, { name: 'settle' }, Math.max(now, checkpoint), around)
 
 /** What becomes of a running session while the app does not run. */
 export type OverRestart = 'pause' | 'goOn'
@@ -316,15 +334,22 @@ export type StageEnd = {
   goesOn: boolean
 }
 
-/** The next ends of stages, as they come if the user does nothing: for the notifications of a phone. */
-export function stageEnds(session: TimeSession, cycle: number, most: number): StageEnd[] {
+/**
+ * The next ends of stages, as they come if the user does nothing: for the notifications of a phone. The
+ * last one is of the stage after which nothing goes on by itself.
+ */
+export function stageEnds(
+  session: TimeSession,
+  { cycle = 0, ownerOpen }: Around,
+  most: number,
+): StageEnd[] {
   const ends: StageEnd[] = []
   let now: Settled = { session, cycle, overAt: null }
   while (ends.length < most && now.overAt === null) {
     const at = nextBoundary(now.session)
     if (at === null) break
     const { stage } = now.session.pomodoro!
-    now = endStage(now.session, at, now.cycle)
+    now = endStage(now.session, at, { cycle: now.cycle, ownerOpen })
     ends.push({
       at,
       stage,
@@ -464,24 +489,49 @@ export const busyLabel = (session: Pick<ActiveSession, 'title'>): string =>
   `Уже идёт сессия: ${sessionTitle(session)}`
 
 /** What the clocks of a device say at one moment, in ms. */
-type Reading = { wall: number; steady: number }
+export type ClockReading = { wall: number; steady: number }
+
+/** The time that `now` tells to have passed, without its steps back. */
+function onwards(now: () => number): () => number {
+  let [last, passed] = [now(), 0]
+  return () => {
+    const read = now()
+    passed += Math.max(0, read - last)
+    last = read
+    return passed
+  }
+}
 
 /**
- * The time a session goes by. A running part is measured by `monotonic`, which goes on evenly whatever
+ * The time a session goes by. A running part is measured by the clock `given`, a monotonic one, which goes on evenly whatever
  * the user does with the clock of the device; the clock itself, `now`, tells when each part begins.
- * Without `monotonic` it measures by `now` alone.
+ * Without it the session is measured by `now`: a clock put ahead counts as time, and one put back stands for
+ * a moment and goes on from what was known.
  */
-export function sessionClock(now: () => number, monotonic: () => number = now) {
-  const read = (): Reading => ({ wall: now(), steady: monotonic() })
+export function sessionClock(now: () => number, given?: () => number) {
+  const measured = given !== undefined
+  const monotonic = given ?? onwards(now)
+  const read = (): ClockReading => ({ wall: now(), steady: monotonic() })
   let anchor = read()
   return {
     /** What the clocks say when a command is given; it is carried out later. */
     read,
     /** The moment of a reading while a part runs. */
-    at: ({ steady }: Reading): number => Math.round(anchor.wall + steady - anchor.steady),
+    at: ({ steady }: ClockReading): number => Math.round(anchor.wall + steady - anchor.steady),
     /** The moment of a reading while none runs, not before `from`: a part that begins is measured from it. */
-    begin(reading: Reading, from = -Infinity): number {
+    begin(reading: ClockReading, from = -Infinity): number {
       anchor = { ...reading, wall: Math.max(Math.round(reading.wall), from) }
+      return anchor.wall
+    },
+    /**
+     * The moment of a reading for a part that runs since before a restart: it was known up to `checkpoint`,
+     * when the clocks said `then`. The absence is what the monotonic clock tells of it, unless the device was started
+     * anew since, and else what the clock of the device does: how it was moved during the session is no work.
+     */
+    goOn(reading: ClockReading, checkpoint: number, then: ClockReading): number {
+      const steady = reading.steady - then.steady
+      const absence = measured && steady >= 0 ? steady : reading.wall - then.wall
+      anchor = { ...reading, wall: Math.round(checkpoint + Math.max(0, absence)) }
       return anchor.wall
     },
   }

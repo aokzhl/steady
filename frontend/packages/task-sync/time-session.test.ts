@@ -144,6 +144,26 @@ test('the clock of the device moves no running time, only the moment of the next
   expect(result).toMatchObject({ endedAt: '2026-12-24T09:13:00.000Z' })
 })
 
+test('a clock put back without another one stands for a moment, and what was known stays', () => {
+  let wall = nine
+  const clock = sessionClock(() => wall)
+  const at = (minutes: number) => ((wall += minutes * minute), clock.at(clock.read()))
+  let session = applyCommand(null, start, clock.begin(clock.read())).session!
+  expect(activeMs(session, at(10))).toBe(10 * minute)
+  wall -= 120 * minute
+  expect(activeMs(session, clock.at(clock.read()))).toBe(10 * minute)
+  expect(activeMs(session, at(5))).toBe(15 * minute)
+  session = applyCommand(session, { name: 'pause' }, clock.at(clock.read())).session!
+  // The next part begins no earlier than the last one ended.
+  session = applyCommand(
+    session,
+    { name: 'resume' },
+    clock.begin(clock.read(), session.parts.at(-1)!.endedAt),
+  ).session!
+  const { result } = applyCommand(session, { name: 'stop' }, at(1))
+  expect(secondsOf([result!])).toEqual([960])
+})
+
 test('the time reads as minutes and seconds', () => {
   const second = 1000
   expect([0, 59.9 * second, 425 * second, 75 * minute, 100 * minute].map(clockText)).toEqual([
