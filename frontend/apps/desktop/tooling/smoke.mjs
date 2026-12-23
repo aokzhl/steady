@@ -10,10 +10,12 @@ import { openPackagedApp } from './packaged-app.mjs'
 
 import { expect } from '@playwright/test'
 
-async function expectUnavailableTools(window) {
+/** The stopwatch has a scenario of its own, `stopwatch`; the pomodoro comes later. */
+async function expectTools(window) {
   const menu = window.getByRole('menu')
   await expect(menu).toBeVisible()
-  for (const tool of ['Помодоро', 'Настроить помодоро…', 'Секундомер']) {
+  await expect(menu.getByRole('menuitem', { name: 'Секундомер', exact: true })).toBeEnabled()
+  for (const tool of ['Помодоро', 'Настроить помодоро…']) {
     const item = menu.getByRole('menuitem', { name: tool, exact: true })
     await expect(item).toBeDisabled()
     await expect(item).toHaveAccessibleDescription('Появится позже')
@@ -205,10 +207,9 @@ try {
     await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
   }
 
-  // Focus sessions come later: both menus show their tools as unavailable.
   const focus = details.getByRole('button', { name: 'Фокус', exact: true })
   await focus.press('Enter')
-  await expectUnavailableTools(window)
+  await expectTools(window)
   await window.keyboard.press('Escape')
   await expect(details).toBeVisible()
   // The menu hands focus back to its button once closed; the next Escape returns to the row.
@@ -218,7 +219,7 @@ try {
   // A completed task has no ▶ in its row, as in the design.
   await expect(window.getByRole('button', { name: 'Инструменты времени: ' + task })).toHaveCount(0)
   await window.getByRole('button', { name: 'Инструменты времени: ' + other }).press('Enter')
-  await expectUnavailableTools(window)
+  await expectTools(window)
   await window.keyboard.press('Escape')
   await expect(window.getByRole('menu')).toBeHidden()
 
