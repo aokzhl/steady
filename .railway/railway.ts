@@ -64,7 +64,8 @@ export default defineRailway(() => {
   const database = (role: string, name: string, driver = "postgresql+psycopg") =>
     `${driver}://${role}:\${{postgres.${role.toUpperCase()}_DB_PASSWORD}}@\${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${name}`;
 
-  // There is no sign-up yet. Create a confirmed account from a `railway ssh -s sso` session:
+  // Sign-up needs mail, which is off here until #191 (docs/https-and-builds.md). Until then create
+  // a confirmed account from a `railway ssh -s sso` session:
   //   cd /app && PYTHONPATH=src /opt/venv/bin/python -m sso.accounts <email>
   // The SSH shell does not inherit the image PATH and locale, hence the full Python path;
   // run `export LANG=C.UTF-8` first so that a corrected typo leaves no stray bytes.
