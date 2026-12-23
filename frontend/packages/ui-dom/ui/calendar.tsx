@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { createContext, use, useEffect, useRef, type ComponentProps } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { DayPicker, labelDayButton, type DayButton } from 'react-day-picker'
+import { DayPicker, type DayButton } from 'react-day-picker'
 import { ru } from 'react-day-picker/locale/ru'
 import { cn } from '../lib/utils'
 import { Button, buttonVariants } from './button'
@@ -23,6 +23,9 @@ const step = cn(
   'size-(--cell-size) p-0 select-none aria-disabled:opacity-50',
 )
 
+/** What the mark of a day says after its name. */
+const MarkLabel = createContext('')
+
 /**
  * A month to choose one day from: six weeks from Monday, the arrows and Page Up and Page Down move
  * by its days. Today is bold and underlined and the chosen day filled, so neither is told by its
@@ -38,45 +41,42 @@ export function Calendar({
   className,
 }: CalendarProps) {
   return (
-    <DayPicker
-      mode="single"
-      required
-      locale={ru}
-      weekStartsOn={1}
-      fixedWeeks
-      showOutsideDays
-      today={today}
-      selected={selected}
-      onSelect={onSelect}
-      month={month}
-      onMonthChange={onMonthChange}
-      modifiers={marked ? { marked: marked.has } : {}}
-      labels={{
-        labelDayButton: (date, modifiers, options, dateLib) =>
-          labelDayButton(date, modifiers, options, dateLib) +
-          (marked && modifiers.marked ? ', ' + marked.label : ''),
-      }}
-      data-slot="calendar"
-      className={cn('p-3 [--cell-size:--spacing(8)]', className)}
-      classNames={{
-        root: 'w-full',
-        months: 'relative flex flex-col',
-        month: 'flex w-full flex-col gap-1',
-        nav: 'absolute inset-x-0 top-0 flex w-full items-center justify-between gap-1',
-        button_previous: step,
-        button_next: step,
-        month_caption:
-          'flex h-(--cell-size) w-full items-center justify-center px-(--cell-size) text-sm font-medium select-none',
-        month_grid: 'w-full border-collapse',
-        weekdays: 'flex',
-        weekday: 'flex-1 rounded-md text-[0.8rem] font-normal text-muted-foreground select-none',
-        week: 'mt-0.5 flex w-full',
-        day: 'group/day relative h-(--cell-size) w-full p-0 text-center select-none',
-        outside: 'text-muted-foreground',
-        today: 'font-bold',
-      }}
-      components={{ Chevron, DayButton: Day }}
-    />
+    <MarkLabel value={marked?.label ?? ''}>
+      <DayPicker
+        mode="single"
+        required
+        locale={ru}
+        weekStartsOn={1}
+        fixedWeeks
+        showOutsideDays
+        today={today}
+        selected={selected}
+        onSelect={onSelect}
+        month={month}
+        onMonthChange={onMonthChange}
+        modifiers={marked ? { marked: marked.has } : {}}
+        data-slot="calendar"
+        className={cn('p-3 [--cell-size:--spacing(8)]', className)}
+        classNames={{
+          root: 'w-full',
+          months: 'relative flex flex-col',
+          month: 'flex w-full flex-col gap-1',
+          nav: 'absolute inset-x-0 top-0 flex w-full items-center justify-between gap-1',
+          button_previous: step,
+          button_next: step,
+          month_caption:
+            'flex h-(--cell-size) w-full items-center justify-center px-(--cell-size) text-sm font-medium select-none',
+          month_grid: 'w-full border-collapse',
+          weekdays: 'flex',
+          weekday: 'flex-1 rounded-md text-[0.8rem] font-normal text-muted-foreground select-none',
+          week: 'mt-0.5 flex w-full',
+          day: 'group/day relative h-(--cell-size) w-full p-0 text-center select-none',
+          outside: 'text-muted-foreground',
+          today: 'font-bold',
+        }}
+        components={{ Chevron, DayButton: Day }}
+      />
+    </MarkLabel>
   )
 }
 
@@ -90,6 +90,7 @@ function Chevron({ orientation }: { orientation?: string }) {
 
 function Day({ day: _day, modifiers, className, ...props }: ComponentProps<typeof DayButton>) {
   const button = useRef<HTMLButtonElement>(null)
+  const markLabel = use(MarkLabel)
   useEffect(() => {
     if (modifiers.focused) button.current?.focus()
   }, [modifiers.focused])
@@ -108,6 +109,7 @@ function Day({ day: _day, modifiers, className, ...props }: ComponentProps<typeo
         className,
       )}
       {...props}
+      aria-label={props['aria-label'] + (modifiers.marked ? ', ' + markLabel : '')}
     />
   )
 }

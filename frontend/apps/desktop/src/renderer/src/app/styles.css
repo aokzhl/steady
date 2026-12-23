@@ -1470,8 +1470,6 @@
   gap: 6px;
   height: 28px;
   padding-inline: 10px;
-  font-size: var(--type-body);
-  font-weight: 500;
 }
 .schedule-fixed svg {
   width: 16px;

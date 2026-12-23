@@ -416,7 +416,7 @@ function startApplication() {
   const revision = z.number().int().positive().optional()
   const scheduleChange = z.tuple([
     z.uuid(),
-    z.strictObject({ day, plannedTime, repeat: repeat.default(null) } satisfies Record<
+    z.strictObject({ day, plannedTime, repeat: repeat.optional() } satisfies Record<
       keyof TaskSchedule,
       z.ZodType
     >),

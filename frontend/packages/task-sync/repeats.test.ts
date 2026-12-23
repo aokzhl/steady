@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 
 import type { ListContext, ProjectListItem, TaskSpace } from '@steady/task-sync'
+import { restoreProblem } from '@steady/task-sync/subtask'
 import { newDraft } from '@steady/task-sync/task-draft'
 import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
+import { localDay } from '@steady/task-sync/task-list'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import {
   addSeries,
@@ -110,6 +112,17 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     ])
+  })
+
+  test('a day of a series that is gone takes no mark and no move', async () => {
+    const tasks = start()
+    const { id, taskId } = await addSeries(tasks, 'Прогулка', { day: today, repeat: daily })
+    await tasks.undoCreation(taskId)
+    await expect(tasks.setCompleted(id, true)).rejects.toThrow('не найдена')
+    await expect(tasks.setSchedule(id, { day: '2026-12-25', plannedTime: null })).rejects.toThrow(
+      'не найдена',
+    )
+    expect(await rowsOf(tasks)).toEqual([])
   })
 
   test('taking away a mark nobody made writes nothing', async () => {
@@ -414,6 +427,18 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       expect(await daysIn(tasks, 'completed')).toEqual(['2026-12-26 ✓'])
     })
 
+    test('takes no deleted subtask back, and keeps it in «Удалённые»', async () => {
+      const tasks = start()
+      const { id, taskId } = await tasks.createTask({ title: 'Прогулка', day: today })
+      const child = await tasks.addChild(taskId, { title: 'Взять воду' })
+      await tasks.deleteTask(child.taskId)
+      await tasks.setSchedule(id, repeated(today))
+      await expect(tasks.restoreTask(child.taskId)).rejects.toThrow('теперь повторяется')
+      const [deleted] = await itemsOf(tasks, today, 'deleted')
+      expect(deleted).toMatchObject({ title: 'Взять воду' })
+      expect(restoreProblem(deleted!)).toContain(seriesChildrenProblem)
+    })
+
     test('an archived or a deleted one takes no repeat', async () => {
       const tasks = start()
       const project = await tasks.createProject({ name: 'Студия' })
@@ -466,4 +491,41 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       'Макет › Черновик',
     ])
   })
+})
+
+const zone = process.env.TZ
+afterEach(() => {
+  if (zone === undefined) delete process.env.TZ
+  else process.env.TZ = zone
+})
+
+test('midnight and another time zone move the lists on to another day of the series', async () => {
+  process.env.TZ = 'Asia/Almaty'
+  // 23:30 of Wednesday in Almaty, 19:30 of the same day in Berlin.
+  const late = new Date('2026-12-23T18:30:00.000Z')
+  expect(localDay(late)).toBe(today)
+  const tasks = open('guest', { now: () => late })
+  const { id } = await addSeries(tasks, 'Прогулка', { day: today, repeat: daily })
+  await tasks.setCompleted(id, true)
+  const seen: string[][] = []
+  const watching = (day: string) =>
+    tasks.watchList('today', day, (items) => void seen.push(daysOf(items)))
+  let stop = watching(today)
+  await expect.poll(() => seen.at(-1)).toEqual([today + ' ✓'])
+  stop()
+  // The Mac is past midnight, then lands in New York, where it is still the evening before.
+  const night = new Date('2026-12-23T19:30:00.000Z')
+  stop = watching(localDay(night))
+  await expect.poll(() => seen.at(-1)).toEqual(['2026-12-24'])
+  stop()
+  process.env.TZ = 'America/New_York'
+  expect(localDay(night)).toBe(today)
+  stop = watching(localDay(night))
+  await expect.poll(() => seen.at(-1)).toEqual([today + ' ✓'])
+  stop()
+  // The mark is of its day wherever it was made, and the row keeps the zone of the first change.
+  await tasks.setCompleted(id, false)
+  await tasks.setCompleted(id, true)
+  expect(await rowsOf(tasks)).toMatchObject([{ source_on: today, time_zone: 'Asia/Almaty' }])
+  await closeAll()
 })

@@ -20,10 +20,10 @@ const only = async (tasks: TaskSpace, list: ListContext, day = today) => {
 }
 const repeated = (day: string, repeat: Repeat) => ({ day, plannedTime: null, repeat })
 
-function devices() {
+function devices(name = '') {
   const focus = fakeFocus()
-  const mac = device('mac', focus)
-  const phone = device('phone', focus)
+  const mac = device('mac' + name, focus)
+  const phone = device('phone' + name, focus)
   /** Both send what they have, the Mac first, and get what Focus holds. */
   const both = async () => {
     focus.online = true
@@ -45,8 +45,8 @@ async function withSeries() {
 }
 
 /** Two devices with the one-off task «Прогулка» of today. */
-async function withTask(day = today) {
-  const all = devices()
+async function withTask(day = today, name = '') {
+  const all = devices(name)
   const task = await all.mac.createTask({ title: 'Прогулка', day })
   await all.both()
   return { ...all, task }
@@ -169,6 +169,47 @@ test('two devices make one task repeat differently, and each keeps its own rule'
   await phone.setCompleted(id, true)
   await both()
   expect(await daysIn(mac, 'completed')).toEqual(['2026-12-28 ✓'])
+})
+
+test('the time another device set stays with the first day of a rule without one', async () => {
+  for (const time of [null, 600]) {
+    const { focus, mac, phone, task, both } = await withTask(today, time === null ? 'a' : 'b')
+    focus.online = false
+    await phone.setSchedule(task.id, { day: today, plannedTime: 540 })
+    await mac.setSchedule(task.id, { day: today, plannedTime: time, repeat: daily })
+    focus.online = true
+    await sync(phone, focus)
+    await both()
+    // The phone has no conflict to tell: the time of the rule is another field.
+    expect(await only(phone, 'today')).toMatchObject({ plannedTime: time ?? 540 })
+    expect(await only(phone, 'tomorrow')).toMatchObject({ plannedTime: time })
+  }
+})
+
+test('two rules from different days leave one occurrence of a day, the one that is done', async () => {
+  const friday = '2026-12-25'
+  const { focus, mac, phone, task, both } = await withTask()
+  await mac.setSchedule(task.id, repeated(friday, daily))
+  await sync(mac, focus)
+  // The phone, which does not know it, begins today and marks its Friday.
+  await phone.setSchedule(task.id, repeated(today, daily))
+  const [ofRule] = await itemsOf(phone, friday, 'today')
+  await phone.setCompleted(ofRule!.id, true)
+  await both()
+  // For the Mac Friday is the first day, which has the former occurrence of the task as well.
+  expect(await daysIn(mac, 'today', friday)).toEqual([friday + ' ✓'])
+  expect(await daysIn(mac, 'all', friday)).toEqual(['2026-12-26'])
+  // Unmarked it is the day of the rule again, still one.
+  await mac.setCompleted(ofRule!.id, false)
+  expect(await daysIn(mac, 'today', friday)).toEqual([friday])
+  // Marked in its details, the former one takes its place: the mark is not lost.
+  await mac.setCompleted(task.id, true)
+  expect((await itemsOf(mac, friday, 'today')).map((item) => [item.id, item.completed])).toEqual([
+    [task.id, true],
+  ])
+  // Something is done with both: both stay.
+  await mac.setCompleted(ofRule!.id, true)
+  expect(await daysIn(mac, 'today', friday)).toEqual([friday + ' ✓', friday + ' ✓'])
 })
 
 test('two devices make one task repeat the same way without a conflict', async () => {

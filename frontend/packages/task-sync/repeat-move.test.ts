@@ -206,3 +206,23 @@ test('a move undone before Focus answered leaves no conflict', async () => {
       { id, scheduledOn: today, delivery: { state: 'confirmed' } },
     ])
 })
+
+test('a move in conflict is undone on its device alone, and the other one keeps its day', async () => {
+  const { focus, mac, phone, both, id } = await twoDevices()
+  await mac.setSchedule(id, { day: friday, plannedTime: null })
+  await sync(mac, focus)
+  await phone.setSchedule(id, { day: tomorrow, plannedTime: null })
+  await both()
+  await phone.undoMove({ occurrence: id, from: today, to: tomorrow })
+  await both()
+  // It is still another day than the one Focus holds, which the user has not chosen over it.
+  expect(await detailsOf(phone, id)).toMatchObject({
+    scheduledOn: today,
+    delivery: { state: 'conflict', group: 'schedule' },
+  })
+  expect(await detailsOf(mac, id)).toMatchObject({ scheduledOn: friday })
+  // Moved to the day Focus holds, there is nothing to choose.
+  await phone.setSchedule(id, { day: friday, plannedTime: null })
+  await both()
+  expect(await detailsOf(phone, id)).toMatchObject({ delivery: { state: 'confirmed' } })
+})
