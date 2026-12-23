@@ -295,6 +295,16 @@ export function occurrencesBetween<Occurrence extends TaskOccurrence>(
   return [...there, ...computed].sort(inOrder)
 }
 
+/** The kept occurrences of the week of `today`. */
+const ofWeek = <Occurrence extends TaskOccurrence>(series: Series<Occurrence>, today: string) =>
+  standing(series).filter((each) =>
+    sameSource(sourceOf(each), { period: 'week', on: mondayOf(today) }),
+  )
+
+/** Whether an occurrence of a week was marked on another day than `today`. */
+const isDoneBefore = ({ completed, completedAt }: TaskOccurrence, today: string) =>
+  completed && !!completedAt && deviceDayAndTime(completedAt)?.day !== today
+
 /**
  * The occurrence of the week of `today` whose day is not chosen: open, skipped, or done today. On the
  * other days of the week a done one is only in «Выполненные». Null if there is none.
@@ -304,14 +314,28 @@ export function undatedWeek<Occurrence extends TaskOccurrence>(
   today: string,
 ): Occurrence | null {
   const source: SeriesSource = { period: 'week', on: mondayOf(today) }
-  const own = standing(series).filter((each) => sameSource(sourceOf(each), source))
+  const own = ofWeek(series, today)
   if (own.length === 0)
     return givesSource(series.rule, source) ? computedOccurrence(series, source) : null
-  const doneBefore = ({ completed, completedAt }: Occurrence) =>
-    completed && !!completedAt && deviceDayAndTime(completedAt)?.day !== today
   return (
-    own.find((each) => (each.scheduledOn ?? null) === null && isShown(each) && !doneBefore(each)) ??
-    null
+    own.find(
+      (each) => (each.scheduledOn ?? null) === null && isShown(each) && !isDoneBefore(each, today),
+    ) ?? null
+  )
+}
+
+/**
+ * The occurrence of the week of `today` whose chosen day has passed: it can be done until Sunday, so
+ * Today has it as the one without a day. Null if there is none.
+ */
+export function passedWeek<Occurrence extends TaskOccurrence>(
+  series: Series<Occurrence>,
+  today: string,
+): Occurrence | null {
+  return (
+    ofWeek(series, today).find(
+      (each) => (each.scheduledOn ?? today) < today && isShown(each) && !isDoneBefore(each, today),
+    ) ?? null
   )
 }
 

@@ -21,6 +21,7 @@ import {
   isOfWeek,
   nearestOpen,
   occurrencesBetween,
+  passedWeek,
   shownWithin,
   undatedWeek,
   withSubtasks,
@@ -260,9 +261,11 @@ function inPlace(
   if (list === 'all') return hasOpen(occurrence)
   if (list === 'inbox') return hasOpen(occurrence) && project === null
   const day = occurrence.scheduledOn ?? null
-  // A week whose day is not chosen is in Today on each day of it, see `undatedWeek`.
-  if (day === null)
-    return list === 'today' && isOfWeek(occurrence) && occurrence.series?.on === mondayOf(today)
+  // A week is in Today on each day of it without a chosen one, and after it: see `undatedWeek` and
+  // `passedWeek`.
+  const thisWeek = isOfWeek(occurrence) && occurrence.series?.on === mondayOf(today)
+  if (list === 'today' && thisWeek && (day === null || day < today)) return true
+  if (day === null) return false
   const { from, to, openBefore } = listDays(list, today)
   return (day >= from && day <= to) || (openBefore !== null && isLate(occurrence, openBefore))
 }
@@ -307,7 +310,10 @@ function daysIn(
   if (list === 'completed') return series.kept.filter(({ completed }) => completed)
   const { from, to } = listDays(list, today)
   if (list === 'today')
-    return [...occurrencesBetween(series, from, to), undatedWeek(series, today) ?? []].flat()
+    return [
+      ...occurrencesBetween(series, from, to),
+      undatedWeek(series, today) ?? passedWeek(series, today) ?? [],
+    ].flat()
   if (list === 'tomorrow') return occurrencesBetween(series, from, to)
   if (list === 'next7') return shownWithin(series, from, to)
   const nearest = nearestOpen(series, today)
