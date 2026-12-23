@@ -89,6 +89,8 @@ export function ScheduleForm({
   const notes = series && seriesNotes({ series, problem }, draft.schedule, over.schedule, today)
   /** The day is outside the week of the occurrence, which the note under the month tells. */
   const isOutside = notes?.day.state === 'wrong'
+  /** The field has a text to correct; after a day pressed in the month it has the one still chosen. */
+  const wrongText = problem !== null && typed !== typedDay(day)
   // A repeat of a later version has no name here.
   const repeatValue =
     repeat || !series || repeatOf({ series }) ? repeatLabel(repeat?.kind ?? null) : null
@@ -180,8 +182,8 @@ export function ScheduleForm({
               aria-label="Дата вручную"
               placeholder="ДД.ММ.ГГГГ"
               autoComplete="off"
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? id : undefined}
+              aria-invalid={wrongText || undefined}
+              aria-describedby={wrongText ? id : undefined}
               value={typed}
               onChange={(event) => setDraft(typeDay(draft, event.target.value))}
               onBlur={(event) => {

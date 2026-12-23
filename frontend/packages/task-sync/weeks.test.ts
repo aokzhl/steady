@@ -366,6 +366,10 @@ describe('«Расписание» of a week', () => {
       schedule: { day: sunday },
     })
     expect(chooseDay(outside, null)).toMatchObject({ schedule: opened, problem: null })
+    // The day chosen before stays, and «Готово» applies it; the next choice takes the reason away.
+    expect(readDay(outside, wednesday)).toMatchObject({ schedule: { day: sunday }, problem: null })
+    for (const day of [monday, thursday, sunday])
+      expect(chooseDay(outside, day)).toMatchObject({ schedule: { day }, problem: null })
   })
 
   test('chooses no day by itself', () => {
