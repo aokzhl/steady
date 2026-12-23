@@ -21,7 +21,7 @@ A ticket that changes what a screen looks like carries a `## Дизайн` secti
 - Embed the reference images of every screen and state the ticket touches, for its platforms, in the light and dark theme. Capture them from the approved prototype with `node design/steady-focus/references/capture.mjs`, or extend that script for new screens. Commit the images under `design/steady-focus/references/` and embed them by commit SHA: `https://raw.githubusercontent.com/aokzhl/steady/<sha>/<path>`. A link by commit keeps the image when the file changes later.
 - Under each image, say what the ticket builds and what the image shows but the ticket leaves out, for example "нижнюю панель, ☰, поиск и «+» не делаем". The prototype shows more than the MVP; an unmarked difference is a question, not a decision.
 - Link the prototype file and the tokens the screen uses.
-- Add an acceptance criterion: the pull request shows screenshots of the result next to these references, in both themes, and lists every remaining difference as either out of scope or agreed with the user. Do not close the ticket without them.
+- Add an acceptance criterion: the result is compared with these references, and the pull request lists every remaining difference as either out of scope or agreed with the user. Do not close the ticket without them.
 
 ## Parents and blocking dependencies
 
