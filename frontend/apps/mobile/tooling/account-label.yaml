@@ -66,7 +66,7 @@ tags:
 - waitForAnimationToEnd
 - tapOn: Переименовать
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 6
 - inputText: макеты
 - pressKey: Enter
 - assertVisible: '#макеты'

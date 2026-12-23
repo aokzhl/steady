@@ -113,7 +113,7 @@ tags:
 - assertVisible:
     id: typed-name
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 6
 - inputText: срочное
 - pressKey: Enter
 - assertVisible: '#срочное'
