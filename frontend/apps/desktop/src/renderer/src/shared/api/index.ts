@@ -37,6 +37,8 @@ export const restoreTask: DesktopApi['restoreTask'] = (scope, task) =>
   window.steady.restoreTask(scope, task)
 export const setTaskCompleted: DesktopApi['setTaskCompleted'] = (scope, occurrence, completed) =>
   window.steady.setTaskCompleted(scope, occurrence, completed)
+export const setTaskSkipped: DesktopApi['setTaskSkipped'] = (scope, occurrence, skipped) =>
+  window.steady.setTaskSkipped(scope, occurrence, skipped)
 export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   scope,
   occurrence,
@@ -103,6 +105,7 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
 export type {
   AccountContext,
+  BasedOn,
   Credentials,
   DeletedLabel,
   DraftChild,
@@ -112,6 +115,7 @@ export type {
   MovedOccurrence,
   Repeat,
   RepeatKind,
+  ScheduleRevisions,
   Period,
   TaskDetails,
   TaskDraft,

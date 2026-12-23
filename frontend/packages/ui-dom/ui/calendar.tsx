@@ -15,6 +15,11 @@ type CalendarProps = {
   onMonthChange: (month: Date) => void
   /** Marks days with a dot, and what the mark says after the name of a day. */
   marked?: { has: (day: Date) => boolean; label: string } | undefined
+  /**
+   * The only days that can be taken, as the ones of a week: the others are dimmed. A press of one of
+   * them still tells it with `onSelect`, so that the client can say why not.
+   */
+  within?: ((day: Date) => boolean) | undefined
   className?: string
 }
 
@@ -38,6 +43,7 @@ export function Calendar({
   month,
   onMonthChange,
   marked,
+  within,
   className,
 }: CalendarProps) {
   return (
@@ -54,7 +60,10 @@ export function Calendar({
         onSelect={onSelect}
         month={month}
         onMonthChange={onMonthChange}
-        modifiers={marked ? { marked: marked.has } : {}}
+        modifiers={{
+          ...(marked ? { marked: marked.has } : {}),
+          ...(within ? { within, outOfReach: (day: Date) => !within(day) } : {}),
+        }}
         data-slot="calendar"
         className={cn('p-3 [--cell-size:--spacing(8)]', className)}
         classNames={{
@@ -105,10 +114,13 @@ function Day({ day: _day, modifiers, className, ...props }: ComponentProps<typeo
         modifiers.marked &&
           !modifiers.selected &&
           'relative after:absolute after:inset-x-0 after:bottom-px after:mx-auto after:size-1 after:rounded-full after:bg-primary',
+        modifiers.within && !modifiers.selected && 'bg-accent/70',
+        modifiers.outOfReach && 'opacity-35',
         modifiers.today && 'underline decoration-2 underline-offset-4',
         className,
       )}
       {...props}
+      aria-disabled={modifiers.outOfReach || undefined}
       aria-label={props['aria-label'] + (modifiers.marked ? ', ' + markLabel : '')}
     />
   )

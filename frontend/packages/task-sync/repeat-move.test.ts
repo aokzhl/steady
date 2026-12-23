@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import type { ListContext, TaskSpace } from '@steady/task-sync'
-import { movedElsewhereProblem } from '@steady/task-sync/task-refusal'
+import { movedElsewhereProblem, seriesDayProblem } from '@steady/task-sync/task-refusal'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, daysOf, detailsOf, itemsOf, periodOf } from './tooling/watches.ts'
@@ -101,17 +101,12 @@ describe.each(['guest', accountA])('a moved day of a series of %s', (owner) => {
     expect(await detailsOf(tasks, id)).toMatchObject({ scheduledOn: tomorrow })
   })
 
-  test('takes a day only: its time and repeat are of the series, which does not change yet', async () => {
+  test('always has a day, and the same one is no change', async () => {
     const tasks = open(owner)
     const { id, taskId } = await addSeries(tasks, 'Прогулка', { day: today, repeat: daily })
-    for (const schedule of [
-      { day: null, plannedTime: null },
-      { day: friday, plannedTime: 540 },
-      { day: friday, plannedTime: null, repeat: { kind: 'weekdays' } as const },
-      { day: friday, plannedTime: null, repeat: null },
-    ])
-      await expect(tasks.setSchedule(id, schedule)).rejects.toThrow()
-    // The same day is no change.
+    await expect(tasks.setSchedule(id, { day: null, plannedTime: null })).rejects.toThrow(
+      seriesDayProblem,
+    )
     await tasks.setSchedule(id, { day: today, plannedTime: null })
     expect(await rowsOf(tasks)).toEqual([])
     await tasks.deleteTask(taskId)

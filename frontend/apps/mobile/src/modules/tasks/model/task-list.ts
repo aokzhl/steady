@@ -104,6 +104,12 @@ export function useTaskList(
       tasksFor(owner).setCompleted(id, completed),
     ...command,
   })
+  /** Skips a week of a repeating task, or takes the skip back. */
+  const skip = useMutation({
+    mutationFn: ({ id, skipped }: { id: string; skipped: boolean }) =>
+      tasksFor(owner).setSkipped(id, skipped),
+    ...command,
+  })
   /** Brings a deleted task back by its `taskId`. */
   const restore = useMutation({
     mutationFn: (taskId: string) => restoreTask(owner, taskId),
@@ -116,6 +122,7 @@ export function useTaskList(
     filter: read?.filter ?? filter,
     failed,
     complete,
+    skip,
     restore,
   }
 }

@@ -1101,7 +1101,7 @@ test('a day chosen while another device moved the task conflicts and stays on th
   focus.times.set(task.id, { plannedTime: 600, revision: 2 })
   await checkpoint(tasks, focus)
   await detailsWhen(tasks, task.id, (details) => details.revisions.schedule === 2)
-  await tasks.setSchedule(task.id, { day: '2026-12-24', plannedTime: null }, revisions.schedule)
+  await tasks.setSchedule(task.id, { day: '2026-12-24', plannedTime: null }, revisions)
   await delivered(tasks)
   await checkpoint(tasks, focus)
   const conflict = { state: 'conflict', group: 'schedule' }

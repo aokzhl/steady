@@ -1,6 +1,7 @@
 import { addDays, deviceDayAndTime, monthAndDate } from './calendar-day.ts'
 import { deliveryNote } from './delivery-note.ts'
-import type { TaskDelivery } from './task-schema.ts'
+import type { SeriesPlace } from './series.ts'
+import type { TaskDelivery, TaskOccurrence } from './task-schema.ts'
 
 // How a task row reads on every client of variant A: its metadata line, the label of its
 // schedule chip and the accessible names of its actions.
@@ -35,8 +36,43 @@ export function dayLabel(day: string | null, today: string): string {
   return dayAndMonth(day, today)
 }
 
+/**
+ * The week of the Monday `monday`: «Эта неделя», else its days, «Неделя 14–20 дек.», «Неделя 28 дек. –
+ * 3 янв. 2027».
+ */
+export function weekLabel(monday: string, today: string): string {
+  const sunday = addDays(monday, 6)
+  return monday <= today && today <= sunday
+    ? 'Эта неделя'
+    : 'Неделя ' + weekDaysLabel(monday, today)
+}
+
+/** The days of the week of the Monday `monday`: «14–20 дек.». */
+export function weekDaysLabel(monday: string, today: string): string {
+  const sunday = addDays(monday, 6)
+  const [[from, first], [through]] = [monthAndDate(monday), monthAndDate(sunday)]
+  const start = from === through ? first + '–' : dayAndMonth(monday, today) + ' – '
+  return start + dayAndMonth(sunday, today)
+}
+
+const noDayYet = 'день не выбран'
+
+/**
+ * What of the series an occurrence is of, next to its project: its day, whatever day it was moved to,
+ * or its week, «Эта неделя · день не выбран» until one is. Null for a one-off task.
+ */
+export function seriesPlaceLabel(
+  { series, scheduledOn }: Pick<TaskOccurrence, 'series' | 'scheduledOn'>,
+  today: string,
+): string | null {
+  if (!series) return null
+  if (series.period === 'day') return dayLabel(series.on, today)
+  const week = weekLabel(series.on, today)
+  return (scheduledOn ?? null) === null ? `${week} · ${noDayYet}` : week
+}
+
 /** «23 дек.», and «1 янв. 2027» when it is not of the year of `today`. */
-function dayAndMonth(day: string, today: string) {
+export function dayAndMonth(day: string, today: string) {
   const [month, date] = monthAndDate(day)
   const year = day.slice(0, 4)
   return `${date} ${shortMonths[month - 1]}` + (year === today.slice(0, 4) ? '' : ' ' + year)
@@ -59,8 +95,8 @@ function completionMoment(completedAt: string | null, today: string): string | n
 }
 
 /**
- * Whether an occurrence is overdue: open and not deleted, with a day before `today`. A missed day of a
- * repeating task is not: it is no debt (spec #141).
+ * Whether an occurrence is overdue: open and not deleted, with a day before `today`. A missed day or
+ * week of a repeating task is not: it is no debt (spec #141).
  */
 export function isOverdue(
   occurrence: {
@@ -113,7 +149,8 @@ export function parsePlannedTime(value: string): number | null {
 
 export type TaskRowMeta = {
   /**
-   * The metadata line under the title: «Сегодня», «Завтра, 13:00», «16 нояб.», or the moment of
+   * The metadata line under the title: «Сегодня», «Завтра, 13:00», «16 нояб.», «Эта неделя · день не
+   * выбран», or the moment of
    * the mark in «Выполненные», «Выполнено вчера, 18:20»; null for a task without a date, whose
    * row shows no day.
    */
@@ -136,8 +173,8 @@ type RowDay = {
   completedAt?: string | null
   /** The moment of the deletion; the day of a deleted task is not overdue. */
   deletedAt?: string | null
-  /** `TaskOccurrence.series`: a day of a repeating task is not overdue either. */
-  series?: object | null
+  /** `TaskOccurrence.series`: it is not overdue either, and a week without a day tells which one it is. */
+  series?: SeriesPlace | null
 }
 
 type RowTime = {
@@ -168,22 +205,27 @@ export function taskRowMeta(input: RowTime & Partial<RowDay>): TaskRowMeta {
   } = input
   const moment = completionMoment(completedAt, today)
   if (moment !== null) return { schedule: moment, overdue: false, note }
+  const place = day === null ? seriesPlaceLabel({ series, scheduledOn: day }, today) : null
+  const shown = day === null ? place : dayLabel(day, today)
   return {
-    schedule: day === null ? null : scheduled(dayLabel(day, today), minutes, ', '),
+    schedule: shown === null ? null : scheduled(shown, minutes, ', '),
     overdue: isOverdue({ scheduledOn: day, completed, deletedAt, series }, today),
     note,
   }
 }
 
 /**
- * The schedule chip of the task details: «Сегодня · 09:00», «25 дек.», «Без даты». Without
- * `on` the task is planned for today.
+ * The schedule chip of the task details: «Сегодня · 09:00», «25 дек.», «Без даты», «Эта неделя» for a
+ * week whose day is not chosen. Without `on` the task is planned for today.
  */
 export function scheduleChipLabel(
   minutes: number | null,
-  on?: { day: string | null; today: string },
+  on?: { day: string | null; today: string; series?: SeriesPlace | null | undefined },
 ): string {
-  if (on?.day === null) return dayLabel(null, on.today)
+  if (on?.day === null)
+    return on.series
+      ? scheduled(weekLabel(on.series.on, on.today), minutes, ' · ')
+      : dayLabel(null, on.today)
   return scheduled(on ? dayLabel(on.day, on.today) : todayLabel, minutes, ' · ')
 }
 
@@ -204,12 +246,16 @@ export function timeToolsLabel(title: string): string {
 export function phoneCompletionLabel({
   title,
   completed,
+  skipped = false,
   delivery,
 }: {
   title: string
   completed: boolean
+  skipped?: boolean
   delivery?: TaskDelivery
 }): string {
   const note = noteOf(delivery)
-  return title + (completed ? ', выполнено' : '') + (note ? ', ' + note : '')
+  return (
+    title + (completed ? ', выполнено' : skipped ? ', пропущено' : '') + (note ? ', ' + note : '')
+  )
 }

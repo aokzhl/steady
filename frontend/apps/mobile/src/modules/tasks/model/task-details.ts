@@ -1,4 +1,10 @@
-import type { TaskDetails, TaskOccurrence, TaskPriority, TaskSchedule } from '@steady/task-sync'
+import type {
+  BasedOn,
+  TaskDetails,
+  TaskOccurrence,
+  TaskPriority,
+  TaskSchedule,
+} from '@steady/task-sync'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -40,7 +46,7 @@ export function useTaskChanges(
     ...command,
   })
   const schedule = useMutation({
-    mutationFn: ({ value, basedOn }: { value: TaskSchedule; basedOn: number | undefined }) =>
+    mutationFn: ({ value, basedOn }: { value: TaskSchedule; basedOn: BasedOn }) =>
       tasksFor(owner).setSchedule(id, value, basedOn),
     ...command,
   })
@@ -72,7 +78,7 @@ export function useTaskChanges(
      */
     saveSchedule: (
       value: TaskSchedule,
-      basedOn: number | undefined,
+      basedOn: BasedOn,
     ): Promise<{ problem: string | null; next: TaskOccurrence | null }> =>
       schedule.mutateAsync({ value, basedOn }).then(
         (next) => ({ problem: null, next }),

@@ -22,6 +22,7 @@ import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
+  BasedOn,
   DeletedLabel,
   ListFilter,
   DraftChild,
@@ -50,6 +51,7 @@ import {
   tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  setTaskSkippedChannel,
   addChildChannel,
   undoTaskCreationChannel,
   discardRefusedTaskChannel,
@@ -391,13 +393,21 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.restoreTask(account.taskOwner(scope), z.uuid().parse(task))
   })
-  const completionChange = z.tuple([z.uuid(), z.boolean()])
+  const mark = z.tuple([z.uuid(), z.boolean()])
   ipcMain.handle(
     setTaskCompletedChannel,
     (event, scope: unknown, occurrence: unknown, completed: unknown) => {
       assertTrustedSender(event)
       const owner = account.taskOwner(scope)
-      return spaces.setCompleted(owner, ...completionChange.parse([occurrence, completed]))
+      return spaces.setCompleted(owner, ...mark.parse([occurrence, completed]))
+    },
+  )
+  ipcMain.handle(
+    setTaskSkippedChannel,
+    (event, scope: unknown, occurrence: unknown, skipped: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      return spaces.setSkipped(owner, ...mark.parse([occurrence, skipped]))
     },
   )
   // The package tells whether the day and the time make sense together.
@@ -406,7 +416,7 @@ function startApplication() {
   // The package tells whether a repeat has its days.
   const repeat = z
     .discriminatedUnion('kind', [
-      z.strictObject({ kind: z.enum(['daily', 'weekdays']) }),
+      z.strictObject({ kind: z.enum(['daily', 'weekdays', 'weekly']) }),
       z.strictObject({
         kind: z.literal('days'),
         days: z.array(z.number().int().min(1).max(7)).max(7).readonly(),
@@ -420,7 +430,13 @@ function startApplication() {
       keyof TaskSchedule,
       z.ZodType
     >),
-    revision,
+    // Left out by a caller that does not follow another device.
+    z
+      .strictObject({ schedule: revision, recurrence: revision } satisfies Record<
+        keyof BasedOn,
+        z.ZodType
+      >)
+      .default({}),
   ])
   ipcMain.handle(
     setTaskScheduleChannel,
@@ -432,8 +448,8 @@ function startApplication() {
   )
   const movedOccurrence = z.strictObject({
     occurrence: z.uuid(),
-    from: z.iso.date(),
-    to: z.iso.date(),
+    from: day,
+    to: day,
   } satisfies Record<keyof MovedOccurrence, z.ZodType>)
   ipcMain.handle(undoTaskMoveChannel, (event, scope: unknown, moved: unknown) => {
     assertTrustedSender(event)

@@ -40,11 +40,11 @@ const placeholder = 'Найти задачу…'
 function ResultRow({ result, onPress }: { result: SearchResult; onPress: () => void }) {
   const colors = useColors()
   const { item } = result
-  const { title, parent, project, completed } = item
+  const { title, parent, project, completed, skipped } = item
   const text = { fontSize: typography.body.size + 1, lineHeight: 21 }
   const own = {
     ...text,
-    color: completed ? colors['muted-foreground'] : colors.foreground,
+    color: completed || skipped ? colors['muted-foreground'] : colors.foreground,
     textDecorationLine: completed ? 'line-through' : 'none',
   } as const
   return (
@@ -52,7 +52,7 @@ function ResultRow({ result, onPress }: { result: SearchResult; onPress: () => v
       accessibilityRole="button"
       accessibilityLabel={[
         pathLabel(item),
-        completed ? 'выполнено' : null,
+        completed ? 'выполнено' : skipped ? 'пропущено' : null,
         project && projectLabel(project),
       ]
         .filter((part) => part !== null)

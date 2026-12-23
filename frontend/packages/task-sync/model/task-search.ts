@@ -1,6 +1,6 @@
 import { nearestOpen, type Series } from './series.ts'
 import type { ListFilter } from './list-filter.ts'
-import { hasOpen } from './subtask.ts'
+import { hasOpen, isOpen } from './subtask.ts'
 import {
   asListItem,
   compareCompleted,
@@ -92,7 +92,7 @@ export function findTasks(
         .filter((task) => !isDeleted(task))
         .sort(
           (a, b) =>
-            Number(a.completed) - Number(b.completed) ||
+            Number(isOpen(b)) - Number(isOpen(a)) ||
             (a.completed ? compareCompleted(a, b) : compareListed(a, b)),
         )
         .map(({ createdAt: _createdAt, ...task }) => asListItem('all', today, task))
@@ -100,10 +100,10 @@ export function findTasks(
   const shown = new Set(inList.flatMap(({ id, children }) => [id, ...children.map((c) => c.id)]))
   const key = searchKey(query.trim())
   /** The groups in their order: 0 and 1 by the title, 2 and 3 by the note; null is no match. */
-  const groupOf = ({ taskId, completed }: TaskListItem) => {
-    const { title, note } = textOf(taskId)
-    if (title.includes(key)) return completed ? 1 : 0
-    return note.includes(key) ? (completed ? 3 : 2) : null
+  const groupOf = (item: TaskListItem) => {
+    const { title, note } = textOf(item.taskId)
+    if (title.includes(key)) return isOpen(item) ? 0 : 1
+    return note.includes(key) ? (isOpen(item) ? 2 : 3) : null
   }
   const groups: SearchResult[][] = [[], [], [], []]
   for (const place of places)

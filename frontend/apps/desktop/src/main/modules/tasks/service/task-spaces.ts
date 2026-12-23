@@ -21,6 +21,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type BasedOn,
   type MovedOccurrence,
   type TaskSchedule,
   type TaskSearch,
@@ -225,7 +226,10 @@ export function createTaskSpaces({
     setCompleted(owner: TaskOwner, occurrence: string, completed: boolean) {
       return open(owner).setCompleted(occurrence, completed)
     },
-    setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn?: number) {
+    setSkipped(owner: TaskOwner, occurrence: string, skipped: boolean) {
+      return open(owner).setSkipped(occurrence, skipped)
+    },
+    setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn: BasedOn) {
       return open(owner).setSchedule(occurrence, schedule, basedOn)
     },
     undoMove(owner: TaskOwner, moved: MovedOccurrence) {

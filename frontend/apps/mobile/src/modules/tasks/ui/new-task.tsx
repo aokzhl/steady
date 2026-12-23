@@ -7,6 +7,7 @@ import {
   quickAddLabels,
   quickAddProject,
 } from '@steady/task-sync/task-list'
+import { plannedFor } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { repeatedParentProblem, seriesChildrenProblem } from '@steady/task-sync/task-refusal'
@@ -66,7 +67,7 @@ function DraftFields({
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
         <ScheduleChip
-          label={scheduleChipLabel(draft.plannedTime, { day: draft.day, today })}
+          label={scheduleChipLabel(draft.plannedTime, { ...plannedFor(draft), today })}
           repeat={draft.repeat}
           disabled={disabled}
           onPress={() => {

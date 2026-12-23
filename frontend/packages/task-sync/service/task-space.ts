@@ -47,14 +47,26 @@ import {
   type TaskLabel,
 } from '../model/label.ts'
 import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
-import { assertRepeat, givesDay, newRule, sameRepeat, storedRule } from '../model/recurrence.ts'
+import {
+  assertRepeat,
+  changedRule,
+  mondayOf,
+  newRule,
+  resumedRule,
+  ruleOn,
+  sameRepeat,
+  storedRule,
+  type Recurrence,
+} from '../model/recurrence.ts'
 import {
   computedOccurrence,
   currentOccurrence,
+  isShown,
   longestPeriod,
   occurrencesBetween,
-  repeatOf,
+  withoutLast,
   type Series,
+  type SeriesPlace,
 } from '../model/series.ts'
 import { validLine } from '../model/text-line.ts'
 import {
@@ -75,15 +87,24 @@ import {
   type TaskSearch,
 } from '../model/task-search.ts'
 import {
+  endedSeriesProblem,
   movedElsewhereProblem,
   projectArchivedProblem,
   repeatedParentProblem,
   seriesChildrenProblem,
   seriesDayProblem,
   seriesScheduleProblem,
+  skipProblem,
   taskDeletedProblem,
+  unknownRepeatProblem,
+  weekDayProblem,
 } from '../model/task-refusal.ts'
-import type { MovedOccurrence, TaskSchedule } from '../model/task-schedule.ts'
+import {
+  isOutsideWeek,
+  type BasedOn,
+  type MovedOccurrence,
+  type TaskSchedule,
+} from '../model/task-schedule.ts'
 import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
@@ -92,8 +113,12 @@ import { readView, storedView, type StoredView, type ViewState } from '../model/
 
 export type Values = Record<string, StoredValue>
 
-/** The task and the day of the selected occurrence of a series, in `view_state`. */
-type StoredPlace = { occurrence_task: string | null; occurrence_day: string | null }
+/** The task and what of its rule the selected occurrence of a series is of, in `view_state`. */
+type StoredPlace = {
+  occurrence_task: string | null
+  occurrence_period: string | null
+  occurrence_day: string | null
+}
 
 /** The tables a space writes: the synced ones, the local place of the user and their draft. */
 type WrittenTable = SyncedTableName | 'view_state' | 'task_draft'
@@ -142,6 +167,8 @@ export type GroupChange = {
    * series: without a row, the change creates it with them. Nothing is written if it changes nothing.
    */
   computed?: Values | null
+  /** As for `remove`: with this operation of the same transaction or not at all. The row exists. */
+  onlyWith?: string | null
 }
 
 /**
@@ -309,39 +336,49 @@ export type TaskSpace = {
    * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it. The first
    * mark of a day of a series gives it a row; the other days stay as they are.
    * An account sends the change to Focus with the revision of the completion it was made on.
-   * Setting the current value records nothing.
+   * Setting the current value records nothing. A mark of a skipped week takes the skip back.
    */
   setCompleted(occurrence: string, completed: boolean): Promise<void>
+  /**
+   * Skips an occurrence of a week («Раз в неделю»), or takes the skip back: it is neither open nor
+   * done, and the next week has its own. A skip and a mark are one choice, so what two devices chose
+   * differently is a conflict of the completion. Any other occurrence is refused (`skipProblem`).
+   */
+  setSkipped(occurrence: string, skipped: boolean): Promise<void>
   /**
    * Plans a one-off occurrence for another day or «Без даты», with a time or without one, as one
    * change; the completion, its moment and the focus history stay. It shows at once in the lists of
    * its day; an account sends it to Focus. Over a schedule Focus did not accept, it changes the
    * local side, which stays on this device (ADR-0012).
    *
-   * `basedOn` is `TaskDetails.revisions.schedule` from when the user opened «Расписание»: a day or
-   * a time that came from another device since then is a conflict, not overwritten, see
-   * `renameTask`.
+   * With a `repeat` the task becomes a series from its day on; the occurrence stays with its id and mark
+   * as the first one. «Раз в неделю» leaves the day of the first week open (Q10 (#136)). A task with
+   * subtasks takes no repeat (`repeatedParentProblem`).
    *
-   * With a `repeat` the task becomes a series from its day on; the occurrence stays with its id, mark
-   * and subtask, as the one of the first day. A task with subtasks takes no repeat
-   * (`repeatedParentProblem`). Returns the occurrence to show instead of this one when the lists leave
-   * it out from then on: its day is over or not of the rule, and it is not done. Else null.
+   * For an occurrence of a series a new day moves this one alone; a week takes a day of it or none
+   * (`weekDayProblem`), a day always has one. A new time or repeat changes the series from this
+   * occurrence on (#166): what was before it stays, and so does what is done, skipped or moved. A repeat
+   * of null ends the series with this occurrence, which is a one-off task from then on
+   * (`TaskOccurrence.ended`). With another repeat it goes on as a series.
    *
-   * For an occurrence of a series it moves this one alone: the others, the day it is of, its id and mark
-   * stay. A day that has another one of the series has two then. It always has a day, and its time and
-   * repeat, of the whole series, do not change yet (#166).
+   * Returns the occurrence to show instead of this one when the lists leave it out from then on: its day
+   * is over or not of the rule, and nothing was done with it. Else null.
+   *
+   * `basedOn` is `TaskDetails.revisions` from when the user opened «Расписание»: what came from another
+   * device since then is a conflict, not overwritten, see `renameTask`. `scheduleToApply` makes both.
    */
   setSchedule(
     occurrence: string,
     schedule: TaskSchedule,
-    basedOn?: number,
+    basedOn?: BasedOn,
   ): Promise<TaskOccurrence | null>
   /**
    * Undoes a move of an occurrence of a series: a new change that returns the day it had before. On the
    * day of its rule it follows the rule again. Refused if the occurrence is not on the day of the move
-   * any more, such as another device chose.
+   * any more, such as another device chose. Returns the occurrence to show instead, as `setSchedule`: the
+   * rule may have changed with the move or since, and give the day no more. Else null.
    */
-  undoMove(moved: MovedOccurrence): Promise<void>
+  undoMove(moved: MovedOccurrence): Promise<TaskOccurrence | null>
   /**
    * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
    * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
@@ -539,6 +576,14 @@ const listsCatchUp = 200
 const searchSlice = 8
 
 /**
+ * Whether a row may be of the last occurrence of a series that ended, which every list may show as a
+ * one-off task: `withoutLast` tells it by the rule. A week goes by its Monday, up to six days before the
+ * end.
+ */
+const isLast = (rule: string, sourceOn: string) =>
+  `(${rule} LIKE '%"last":%' AND json_extract(${rule}, '$[#-1].from') BETWEEN ${sourceOn} AND date(${sourceOn}, '+6 days'))`
+
+/**
  * The items a list stores, see `listDays`, and those whose shown values may differ. The first part
  * finds them by the indexes: the days of a series done over the years are read for no list but the one
  * of the done.
@@ -548,12 +593,14 @@ const listCondition = (
   isOpen = 'i.completed = 0',
 ) =>
   `i.id IN (SELECT id FROM task_occurrences WHERE period IS NULL
-      UNION ALL SELECT id FROM task_occurrences WHERE period = 'day' AND source_on BETWEEN ? AND ?
+      UNION ALL SELECT id FROM task_occurrences WHERE period IN ('day', 'week') AND source_on BETWEEN ? AND ?
       UNION ALL SELECT id FROM task_occurrences WHERE scheduled_on BETWEEN ? AND ?
       UNION ALL SELECT id FROM task_occurrences WHERE ? AND completed = 1
+      UNION ALL SELECT o.id FROM tasks t JOIN task_occurrences o ON o.task_id = t.id
+        WHERE t.recurrence > '' AND ${isLast('t.recurrence', 'o.source_on')}
       UNION ALL SELECT id FROM tasks WHERE recurrence > '' ${differing}) AND (
     (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL)))
-    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1)))
+    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1) OR ${isLast('i.recurrence', 'i.source_on')}))
     OR ${mayDiffer})`
 /** Items whose `column` is among the ids of a JSON array. */
 const among = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
@@ -602,11 +649,16 @@ export function notAccepted(table: SyncedTableName) {
 }
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
 
-/** A time of day and a repeat mean nothing without a day. */
-function assertSchedule({ day, plannedTime, repeat }: TaskSchedule) {
+function assertValues({ day, plannedTime, repeat }: TaskSchedule) {
   if (day !== null) assertDay(day)
   assertPlannedTime(plannedTime)
   if (repeat) assertRepeat(repeat)
+}
+
+/** A time of day and a repeat mean nothing without a day, but for an occurrence of a series. */
+function assertSchedule(schedule: TaskSchedule) {
+  assertValues(schedule)
+  const { day, plannedTime, repeat } = schedule
   if (day === null && plannedTime !== null) throw new Error(timeWithoutDay)
   if (day === null && repeat) throw new Error('Повторять можно только задачу с датой.')
 }
@@ -692,11 +744,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         const [row] = await tx.getAll<Row>(listing.query(ofTask, byDay), [parent])
         if (!row) throw new Error(notFound('tasks'))
         if (row.parent_occurrence_id !== null) throw new Error(noChildren)
-        const shown = listing.toDetails(row, catalog)
+        const task = listing.toDetails(row, catalog)
+        const last = row.of_series === 1 ? await lastOccurrence(tx, parent, catalog) : null
+        const shown = { ...task, ...last }
         assertTakesChanges(shown)
         if (shown.series) throw new Error(seriesChildrenProblem)
         // Focus would refuse it with its parent.
         if (awaitsChoice(shown.deliveries.deleted)) throw new Error(notAccepted('tasks'))
+        // The subtask refers to the row of the occurrence, which the last one of a series may not have.
+        await keepRow(tx, shown.id)
         const child = { title: name, note: null, labels: [] }
         return addChildTask(tx, shown, child, catalog, now())
       })
@@ -737,83 +793,75 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async setCompleted(occurrence, completed) {
       assertOpen()
       await opening
-      // The moment of the mark changes with it; unmarking clears it.
-      const values = {
-        completed: completed ? 1 : 0,
-        completed_at: completed ? now().toISOString() : null,
-      }
       await write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         // A day of a series whose task is gone would be written without it.
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown)
-        await writer.change(tx, {
-          table: 'task_occurrences',
-          rowId: occurrence,
-          group: 'completed',
-          values,
-          // Until the user can choose between the local and Focus's completion, it stays.
-          joinUnaccepted: false,
-          computed: computedRow(occurrence),
+        // The moment of the mark changes with it; unmarking clears it.
+        await changeCompletion(tx, occurrence, {
+          completed: completed ? 1 : 0,
+          completed_at: completed ? now().toISOString() : null,
+          // It takes the place of a skip, also of one that does not show any more.
+          ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
         })
       })
     },
-    async setSchedule(occurrence, schedule, basedOn) {
+    async setSkipped(occurrence, skipped) {
       assertOpen()
-      assertSchedule(schedule)
-      const { day, plannedTime, repeat = null } = schedule
+      await opening
+      await write(async (tx) => {
+        const [shown] = await shownOccurrence(tx, occurrence)
+        if (!shown) throw new Error(notFound('tasks'))
+        assertTakesChanges(shown)
+        if (shown.series?.period !== 'week') throw new Error(skipProblem)
+        await changeCompletion(
+          tx,
+          occurrence,
+          skipped ? { completed: 0, completed_at: null, skipped: 1 } : { skipped: 0 },
+        )
+      })
+    },
+    async setSchedule(occurrence, schedule, basedOn = {}) {
+      assertOpen()
+      assertValues(schedule)
       await opening
       return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence, true)
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown, 'schedule')
-        if (shown.series) {
-          if (day === null) throw new Error(seriesDayProblem)
-          const same = schedule.repeat === undefined || sameRepeat(repeat, repeatOf(shown))
-          if (!same || plannedTime !== (shown.plannedTime ?? null))
-            throw new Error(seriesScheduleProblem)
-          await moveOccurrence(tx, occurrence, day, basedOn)
+        const change = { shown, schedule, basedOn }
+        if (shown.series) return changeSeries(tx, shown.series, change)
+        assertSchedule(schedule)
+        if (shown.ended) return changeLast(tx, shown.ended, change)
+        const { day, plannedTime, repeat = null } = schedule
+        if (!repeat || day === null) {
+          await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
           return null
         }
-        if (repeat && day !== null) {
-          if ((shown.children ?? []).length > 0) throw new Error(repeatedParentProblem)
-          await writer.change(tx, {
-            table: 'tasks',
-            rowId: shown.taskId,
-            group: 'recurrence',
-            values: { recurrence: storedRule(newRule(day, repeat, plannedTime)) },
-            joinUnaccepted: true,
-          })
-        }
-        await writer.change(tx, {
-          table: 'task_occurrences',
-          rowId: occurrence,
-          group: 'schedule',
-          values: { scheduled_on: day, planned_time: plannedTime },
-          joinUnaccepted: true,
-          basedOn,
-        })
-        if (!repeat || shown.completed) return null
-        const family = await readFamily(tx, ofTask, [shown.taskId], { children: false })
-        const [series] = listed(family, await readCatalog(tx)).series
-        const today = localDay(now())
-        // A day ahead is in the lists that far.
-        const stays = day! >= today && series && givesDay(series.rule, day!)
-        if (!series || stays) return null
-        const { createdAt: _createdAt, ...next } = currentOccurrence(series, today)
-        return next
+        assertRepeats(shown)
+        const rule = newRule(day, repeat, plannedTime)
+        const made = await changeRule(tx, shown.taskId, null, rule, basedOn.recurrence)
+        if (repeat.kind === 'weekly')
+          // The day only tells the first week (Q10 (#136)), and the time is the one of the rule.
+          await resetSchedule(tx, occurrence, { scheduled_on: null, planned_time: null }, made)
+        else
+          await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
+        return goesOnWith(tx, occurrence, { past: false })
       })
     },
     async undoMove({ occurrence, from, to }) {
       assertOpen()
-      assertDay(from)
+      if (from !== null) assertDay(from)
       await opening
-      await write(async (tx) => {
+      return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown, 'schedule')
-        if (!shown.series || shown.scheduledOn !== to) throw new Error(movedElsewhereProblem)
+        const place = shown.series ?? shown.ended
+        if (!place || (shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
         await moveOccurrence(tx, occurrence, from)
+        return goesOnWith(tx, occurrence, { past: true })
       })
     },
     async setPlannedTime(occurrence, minutes) {
@@ -823,7 +871,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         if (shown) assertTakesChanges(shown, 'schedule')
-        if (shown?.series) throw new Error(seriesScheduleProblem)
+        if (shown?.series || shown?.ended) throw new Error(seriesScheduleProblem)
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
           [occurrence],
@@ -1176,7 +1224,10 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       )
       // The occurrence of a series may have no row that tells its task and day: see `occurrencePlace`.
       if (row?.occurrence_task && row.occurrence_day)
-        occurrenceId(row.occurrence_task, 'day', row.occurrence_day)
+        occurrenceId(row.occurrence_task, {
+          period: row.occurrence_period === 'week' ? 'week' : 'day',
+          on: row.occurrence_day,
+        })
       return readView(row)
     },
     async saveViewState(change) {
@@ -1192,7 +1243,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           ...storedView(kept),
           ...(change.occurrence === undefined
             ? {}
-            : { occurrence_task: place?.task ?? null, occurrence_day: place?.day ?? null }),
+            : {
+                occurrence_task: place?.task ?? null,
+                occurrence_period: place?.period ?? null,
+                occurrence_day: place?.on ?? null,
+              }),
         })
       })
     },
@@ -1336,6 +1391,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     return {
       ...created,
       completed: false,
+      skipped: false,
       delivery: listing.created,
       priority: null,
       project: null,
@@ -1343,6 +1399,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       scheduledOn: null,
       plannedTime: null,
       series: null,
+      ended: null,
       completedAt: null,
       deletedAt: null,
       parent: null,
@@ -1363,30 +1420,248 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         task_id: place.task,
         owner_id: owner,
         period: place.period,
-        source_on: place.day,
-        scheduled_on: place.day,
+        source_on: place.on,
+        // Nobody chose a day of the week yet.
+        ...(place.period === 'week' ? { skipped: 0 } : { scheduled_on: place.on }),
         completed: 0,
         ...ofTimeZone(),
       }
     )
   }
-  /** Plans an occurrence of a series for `day`. */
-  async function moveOccurrence(
+  /** Changes the mark and the skip of an occurrence, which are one group. */
+  const changeCompletion = (
     tx: Transaction,
     occurrence: string,
-    day: string,
-    basedOn?: number,
-  ) {
-    await writer.change(tx, {
+    values: Values,
+    onlyWith: string | null = null,
+  ) =>
+    writer.change(tx, {
+      table: 'task_occurrences',
+      rowId: occurrence,
+      group: 'completed',
+      values,
+      // Until the user can choose between the local and Focus's completion, it stays.
+      joinUnaccepted: false,
+      computed: computedRow(occurrence),
+      onlyWith,
+    })
+  async function isSkipped(tx: Transaction, occurrence: string) {
+    const row = await tx.getOptional<{ skipped: number | null }>(
+      'SELECT skipped FROM task_occurrences WHERE id = ?',
+      [occurrence],
+    )
+    return row?.skipped === 1
+  }
+  /** Plans an occurrence for `day`, with a time of its own unless it is of a series. */
+  const changeSchedule = (
+    tx: Transaction,
+    occurrence: string,
+    { day, plannedTime }: { day: string | null; plannedTime?: number | null },
+    { basedOn, onlyWith = null }: { basedOn?: number | undefined; onlyWith?: string | null } = {},
+  ) =>
+    writer.change(tx, {
       table: 'task_occurrences',
       rowId: occurrence,
       group: 'schedule',
-      values: { scheduled_on: day },
+      values: {
+        scheduled_on: day,
+        ...(plannedTime === undefined ? {} : { planned_time: plannedTime }),
+      },
       joinUnaccepted: true,
       basedOn,
       computed: computedRow(occurrence),
+      onlyWith,
+    })
+  /**
+   * Plans an occurrence of a series for `day`; null leaves the one of a week open. The time the first
+   * one had as a one-off task means nothing without a day, as `scheduled_on` of its row.
+   */
+  const moveOccurrence = (
+    tx: Transaction,
+    occurrence: string,
+    day: string | null,
+    basedOn?: number,
+  ) =>
+    changeSchedule(
+      tx,
+      occurrence,
+      { day, ...(day === null && isFormer(occurrence) ? { plannedTime: null } : {}) },
+      { basedOn },
+    )
+  /** Whether the occurrence is the one its task had before it became a series. */
+  const isFormer = (occurrence: string) => occurrencePlace(occurrence) === null
+  /** A change of a rule: its operation for Focus, and whether it stays on this device alone. */
+  type RuleChange = { made: string | null; alone: boolean }
+  /**
+   * Changes the rule of a task from `before`, null for a one-off one. Over a rule Focus did not accept
+   * the change stays on this device.
+   */
+  async function changeRule(
+    tx: Transaction,
+    task: string,
+    before: Recurrence | null,
+    rule: Recurrence,
+    basedOn?: number,
+  ): Promise<RuleChange> {
+    const recurrence = storedRule(rule)
+    const made = await writer.change(tx, {
+      table: 'tasks',
+      rowId: task,
+      group: 'recurrence',
+      values: { recurrence },
+      joinUnaccepted: true,
+      basedOn,
+    })
+    const differs = !before || storedRule(before) !== recurrence
+    return { made, alone: made === null && differs && owner !== null }
+  }
+  /**
+   * Changes what an occurrence keeps of its schedule because its rule changed: Focus takes it only with
+   * the rule, or another device would lose the day without a word. A rule that stays on this device alone
+   * changes nothing of it.
+   */
+  async function resetSchedule(
+    tx: Transaction,
+    rowId: string,
+    values: Values,
+    { made, alone }: RuleChange,
+    basedOn?: number,
+  ) {
+    if (alone) return
+    await writer.change(tx, {
+      table: 'task_occurrences',
+      rowId,
+      group: 'schedule',
+      values,
+      joinUnaccepted: true,
+      basedOn,
+      onlyWith: made,
     })
   }
+  function assertRepeats({ children = [] }: TaskOccurrence) {
+    if (children.length > 0) throw new Error(repeatedParentProblem)
+  }
+
+  /** What `setSchedule` changes: the occurrence as it shows now, and what the user chose. */
+  type ScheduleChange = {
+    shown: TaskOccurrence
+    schedule: TaskSchedule
+    basedOn: BasedOn
+  }
+
+  /** `setSchedule` of an occurrence of a series: a new day of this one, a new rule from it on. */
+  async function changeSeries(
+    tx: Transaction,
+    series: SeriesPlace,
+    { shown, schedule: { day, plannedTime, repeat }, basedOn }: ScheduleChange,
+  ) {
+    const { id, taskId, scheduledOn = null } = shown
+    if (day === null && series.period === 'day') throw new Error(seriesDayProblem)
+    // One that another device left outside its week may stay there.
+    if (day !== null && day !== scheduledOn && isOutsideWeek(day, { series }))
+      throw new Error(weekDayProblem)
+    const { repeat: current, unread } = ruleOn(series.rule, series)
+    const next = repeat === undefined ? current : repeat
+    const changes = plannedTime !== (shown.plannedTime ?? null) || !sameRepeat(next, current)
+    // The day the user chose is a choice of its own, whatever becomes of the rule.
+    if (day !== scheduledOn) await moveOccurrence(tx, id, day, basedOn.schedule)
+    if (!changes) return null
+    if (next === null && current === null)
+      throw new Error(unread ? unknownRepeatProblem : endedSeriesProblem)
+    const rule = changedRule(series.rule, series, { repeat: next, time: plannedTime })
+    const made = await changeRule(tx, taskId, series.rule, rule, basedOn.recurrence)
+    // The one-off task it becomes is still to do.
+    if (next === null && shown.skipped && !made.alone)
+      await changeCompletion(tx, id, { skipped: 0 }, made.made)
+    if (isFormer(id)) {
+      // It is of the first day or week, whichever the rule asks for: the day it had as a day is not one
+      // chosen for the week. The time is the one of the rule from now on.
+      const opens =
+        next?.kind === 'weekly' &&
+        scheduledOn === series.on &&
+        day === series.on &&
+        !shown.completed
+      const values: Values = { planned_time: null, ...(opens ? { scheduled_on: null } : {}) }
+      await resetSchedule(tx, id, values, made)
+    }
+    return goesOnWith(tx, id, { past: true })
+  }
+
+  /** `setSchedule` of the last occurrence of a series that ended, which is a one-off task. */
+  async function changeLast(
+    tx: Transaction,
+    ended: SeriesPlace,
+    { shown, schedule: { day, plannedTime, repeat = null }, basedOn }: ScheduleChange,
+  ) {
+    const { id, taskId } = shown
+    const { rule } = ended
+    const ownTime: Values = isFormer(id) ? { planned_time: null } : {}
+    if (repeat && day !== null) {
+      assertRepeats(shown)
+      const resumed = resumedRule(rule, day, { repeat, time: plannedTime })
+      const made = await changeRule(tx, taskId, rule, resumed, basedOn.recurrence)
+      // It is of its own day or week again, which the rule gives or not; a done one stays where it is.
+      const own = ended.period === 'day' ? ended.on : null
+      const moves = !shown.completed && shown.scheduledOn !== own
+      if (moves || isFormer(id))
+        await resetSchedule(
+          tx,
+          id,
+          { ...(moves ? { scheduled_on: own } : {}), ...ownTime },
+          made,
+          moves ? basedOn.schedule : undefined,
+        )
+      return goesOnWith(tx, id, { past: false })
+    }
+    const { scheduledOn = null } = shown
+    if (day !== scheduledOn) await moveOccurrence(tx, id, day, basedOn.schedule)
+    // Its time is still the one of the rule, which keeps it while there is no date to show it on.
+    const isKept = scheduledOn !== null && plannedTime === (shown.plannedTime ?? null)
+    if (day === null || isKept) return null
+    const last = { ...rule.at(-1)!, time: plannedTime }
+    const made = await changeRule(
+      tx,
+      taskId,
+      rule,
+      [...rule.slice(0, -1), last],
+      basedOn.recurrence,
+    )
+    if (isFormer(id)) await resetSchedule(tx, id, ownTime, made)
+    return null
+  }
+  /**
+   * The occurrence to show instead of `occurrence` after its series changed; null while the lists still
+   * show it. With `past` it stays also after its day: the user has it open to change the series.
+   */
+  async function goesOnWith(tx: Transaction, occurrence: string, { past }: { past: boolean }) {
+    const [shown] = await shownOccurrence(tx, occurrence)
+    if (!shown?.series || shown.completed) return null
+    const { series, taskId, scheduledOn } = shown
+    const today = localDay(now())
+    const end = series.period === 'week' ? addDays(series.on, 6) : (scheduledOn ?? series.on)
+    // A day ahead is in the lists that far.
+    if (isShown(shown) && (past || end >= today)) return null
+    const family = await readFamily(tx, 'i.task_id = ?', [taskId], { children: false })
+    const [whole] = listed(family, await readCatalog(tx)).series
+    if (!whole) return null
+    const from = past && series.on > today ? series.on : today
+    const { createdAt: _createdAt, ...next } = currentOccurrence(whole, from)
+    return next
+  }
+
+  /** The last occurrence of a series that ended; null for any other task. */
+  async function lastOccurrence(tx: Transaction, task: string, catalog: Catalog) {
+    const family = await readFamily(tx, 'i.task_id = ?', [task], { children: false })
+    return listed(family, catalog).tasks.find(({ ended }) => ended) ?? null
+  }
+  /** Writes the row of an occurrence of a series that has none. */
+  async function keepRow(tx: Transaction, occurrence: string) {
+    const computed = computedRow(occurrence)
+    if (!computed) return
+    const row = await tx.getOptional('SELECT id FROM task_occurrences WHERE id = ?', [occurrence])
+    if (!row) await writer.insert(tx, 'task_occurrences', { id: occurrence, ...computed })
+  }
+
   /** The items an occurrence is made of: its row, and its repeating task while it has none. */
   function itemsOf(occurrence: string): [where: string, params: unknown[]] {
     const place = occurrencePlace(occurrence)
@@ -1404,9 +1679,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     const stored = items.filter(({ id }) => id === occurrence)
     if (stored.length > 0 || !place) return stored
     return items.flatMap((task, index) => {
-      const rule = task.series?.rule
+      const rule = (task.series ?? task.ended)?.rule
       if (rows[index]!.of_series === 0 || !rule) return []
-      return [computedOccurrence({ task, rule }, place.day)]
+      return [computedOccurrence({ task, rule }, place)]
     })
   }
 
@@ -1449,11 +1724,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     const [all, catalog] = await database.readTransaction(async (tx) => [
       await tx.getAll<Row>(
         listing.query(
-          'i.recurrence IS NULL OR i.period IS NULL OR i.source_on >= ? OR i.scheduled_on >= ? OR (? AND i.completed = 1)',
+          `i.recurrence IS NULL OR i.period IS NULL OR i.source_on >= ? OR i.scheduled_on >= ? OR (? AND i.completed = 1)
+            OR ${isLast('i.recurrence', 'i.source_on')} OR ${listing.mayDiffer}`,
           byCreation,
           { note: true },
         ),
-        [today, today, withDone ? 1 : 0],
+        [mondayOf(today), today, withDone ? 1 : 0],
       ),
       toCatalog(await readCatalogRows(tx)),
     ])
@@ -1722,13 +1998,17 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     const kept: ListedOccurrence[] = []
     const series = new Map<string, Series<ListedOccurrence> & { kept: ListedOccurrence[] }>()
     shownWith({ rows: own, ...around }, catalog).forEach((shown, index) => {
-      const { taskId, series: place } = shown
+      const place = shown.series ?? shown.ended
       // A task without a repeat on this device: Focus refused it, and the task is a one-off one.
       if (own[index]!.of_series === 0) (place ? kept : tasks).push(shown)
-      else if (place) series.set(taskId, { task: shown, rule: place.rule, kept: [] })
+      else if (place) series.set(shown.taskId, { task: shown, rule: place.rule, kept: [] })
     })
     for (const occurrence of kept) series.get(occurrence.taskId)?.kept.push(occurrence)
-    return { tasks, series: [...series.values()] }
+    const parted = [...series.values()].map(withoutLast)
+    return {
+      tasks: [...tasks, ...parted.flatMap(({ last }) => last)],
+      series: parted.map((each) => each.series),
+    }
   }
 
   /** The occurrences planned for the days from `from` to `through`. */

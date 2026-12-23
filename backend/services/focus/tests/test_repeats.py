@@ -227,7 +227,7 @@ def test_the_values_of_an_occurrence_of_a_series_make_sense_together(
             of_day(task, row_id=str(uuid4())),
             of_day(task, row_id=occurrence_id(task, NEXT)),
             of_day(task, planned_time=540),
-            of_day(task, scheduled_on=None),
+            of_day(task, skipped=True),
             of_day(task, source_on=None),
             of_day(task, period=None),
             of_day(child),
@@ -236,10 +236,12 @@ def test_the_values_of_an_occurrence_of_a_series_make_sense_together(
         == [INVALID] * 8
     )
     answers(focus, account, done(task))
-    for change in ({"scheduled_on": None}, {"planned_time": 540}):
-        assert answers(
-            focus, account, patch("task_occurrences", row, "schedule", 1, **change)
-        ) == [INVALID]
+    assert answers(
+        focus,
+        account,
+        patch("task_occurrences", row, "schedule", 1, planned_time=540),
+        patch("task_occurrences", row, "completed", 2, completed=False, skipped=True),
+    ) == [INVALID, INVALID]
     assert len(rows(STORED, task=task)) == 1
 
 
@@ -308,6 +310,14 @@ def test_a_day_the_rule_does_not_give_is_accepted(focus, account, task):
         rule({"from": DAY, "kind": "daily", "time": 1440}),
         rule({"from": DAY, "kind": "daily", "time": None}),
         rule({"from": DAY, "kind": "daily", "step": 2}),
+        rule({"from": DAY, "kind": "weekly", "days": [1]}),
+        rule({"from": DAY, "kind": "weekly", "last": "week"}),
+        rule({"from": DAY, "kind": "none", "last": "month"}),
+        rule({"from": DAY, "kind": "none", "time": 540}),
+        rule(
+            {"from": DAY, "kind": "none", "last": "day"},
+            {"from": NEXT, "kind": "daily"},
+        ),
         rule({"from": "2026-02-29", "kind": "daily"}),
         rule({"from": DAY + "T00:00:00", "kind": "daily"}),
         rule({"from": NEXT, "kind": "daily"}, {"from": DAY, "kind": "daily"}),

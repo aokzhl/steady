@@ -13,6 +13,10 @@ import type { Subtasks } from '../model/subtasks'
 
 export const markNotSaved = 'Не удалось изменить отметку. Повторите попытку.'
 
+/** Why a week was not skipped, or its skip taken back: the reason of the space, if it refused. */
+export const skipNotSaved = (refusal: string | null) =>
+  refusal ?? 'Не удалось изменить пропуск. Повторите попытку.'
+
 /** What the list tells over its rows, for a window where the details take its place. */
 export function MarkFailure() {
   return (

@@ -101,7 +101,11 @@ async function changeGroup(
   }
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
-  const metadata: ChangeMetadata = { operation: change.operation }
+  const { onlyWith } = change
+  const metadata: ChangeMetadata = {
+    operation: change.operation,
+    ...(onlyWith ? { onlyWith } : {}),
+  }
   await recordGroupChange(tx, metadata, {
     rowId,
     group: name,
@@ -350,7 +354,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       {
         ...ports.syncDelays,
         // The Sync Streams of these names give their rows only to clients that ask so.
-        params: { deleted_tasks: '1', subtasks: '1', series: '1' },
+        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1' },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))

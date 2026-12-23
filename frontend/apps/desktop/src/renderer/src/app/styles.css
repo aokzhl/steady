@@ -669,6 +669,29 @@
   line-height: 1;
 }
 
+/* A skipped week: as wide as the checkbox it is in place of. */
+.skip-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+}
+.skip-mark svg,
+.skip-status svg {
+  width: 14px;
+  height: 14px;
+}
+.skip-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
 .task-flag {
   flex: none;
 }
@@ -1375,7 +1398,7 @@
   gap: 2px;
 }
 
-/* «Расписание» of the design without its repeat: see SchedulePicker there. */
+/* «Расписание» of the design: see SchedulePicker there. */
 .schedule-popover {
   width: min(316px, calc(100vw - 24px));
   overflow: hidden;
@@ -1451,9 +1474,12 @@
   font-size: 11px;
   line-height: 15px;
 }
-.schedule-note [data-active] {
+.schedule-note [data-state='chosen'] {
   color: var(--foreground);
   font-weight: 560;
+}
+.schedule-note [data-state='wrong'] {
+  color: var(--destructive);
 }
 .schedule-controls {
   padding: 3px 5px;
@@ -1462,18 +1488,6 @@
 .schedule-controls button,
 .schedule-footer button {
   height: 28px;
-}
-/* The time and the repeat of a day of a series, which are read there. */
-.schedule-fixed {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding-inline: 10px;
-}
-.schedule-fixed svg {
-  width: 16px;
-  height: 16px;
 }
 .repeat-kind {
   width: 100%;
