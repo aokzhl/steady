@@ -67,7 +67,7 @@ type AccountFieldProps = Omit<
 
 /**
  * A field of the account screen, which stays clear of the keyboard while it has the focus. Nothing
- * writes back into it: on a slow Android phone that put the cursor before digits typed meanwhile, and
+ * writes back into it: that could move the cursor while the user types on a slow Android phone, and
  * nobody sees such a mistake in a password.
  */
 function AccountField({
@@ -215,6 +215,8 @@ export function CodeField(props: FieldProps) {
       {...props}
       name="code"
       label="Код"
+      // A tap puts the cursor in the middle of a wrong code; the next one has to take its place whole.
+      selectTextOnFocus
       rules={{ validate: (code) => code.length === 6 || 'Введите код из 6 цифр' }}
       // A code pasted from the letter may come with spaces, which stay in the field alone.
       clean={(text) => text.replace(/\D/g, '')}
