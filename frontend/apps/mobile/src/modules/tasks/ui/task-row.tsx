@@ -3,12 +3,15 @@ import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
-import type { TaskDelivery, TaskPriority, TaskProject } from '@steady/task-sync'
+import type { TaskDelivery, TaskLabel, TaskPriority, TaskProject } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { rowLabels } from '@steady/task-sync/label'
 import { projectLabel } from '@steady/task-sync/project'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { LabelBadges } from '@/modules/labels'
+import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
@@ -20,7 +23,6 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { PriorityMark } from './priority'
-import { ProjectDot } from './project-dot'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {
@@ -45,6 +47,7 @@ type TaskRowProps = {
   delivery?: TaskDelivery
   /** The project the row names; null where the list or its group tells it. */
   project?: TaskProject | null
+  labels: readonly TaskLabel[]
   /** The task can only be read, as one of an archived project: it has no mark to change and no ▶. */
   readOnly?: boolean
   onCompletedChange: (completed: boolean) => void
@@ -67,6 +70,7 @@ export function TaskRow({
   deleted = null,
   delivery,
   project = null,
+  labels,
   readOnly = false,
   onCompletedChange,
   onOpen,
@@ -136,6 +140,7 @@ export function TaskRow({
             </Text>
           </View>
         )}
+        <LabelBadges labels={labels} />
         {meta.note && (
           <Text
             style={[
@@ -174,7 +179,12 @@ export function TaskRow({
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[title, meta.schedule, project && projectLabel(project)]
+        accessibilityLabel={[
+          title,
+          meta.schedule,
+          project && projectLabel(project),
+          rowLabels(labels).label,
+        ]
           .filter((part) => part !== null)
           .join(', ')}
         accessibilityHint="Открывает детали задачи"
@@ -344,8 +354,19 @@ const placeholderText = {
   textAlign: 'center',
 } as const
 
-/** A list without tasks: what it lacks and, if ＋ adds to it, how to add one. */
-export function EmptyList({ title, hint }: { title: string; hint: string | null }) {
+/**
+ * A list without tasks: what it lacks and, if ＋ adds to it, how to add one. `onReset` gives up the
+ * filters that leave nothing.
+ */
+export function EmptyList({
+  title,
+  hint,
+  onReset = null,
+}: {
+  title: string
+  hint: string | null
+  onReset?: (() => void) | null
+}) {
   const colors = useColors()
   const line = [placeholderText, { color: colors['muted-foreground'] }]
   return (
@@ -353,6 +374,17 @@ export function EmptyList({ title, hint }: { title: string; hint: string | null 
       <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
       <Text style={[line, { marginTop: spacing['space-2'] }]}>{title}</Text>
       {hint !== null && <Text style={line}>{hint}</Text>}
+      {onReset !== null && (
+        <View style={{ marginTop: spacing['space-2'] }}>
+          <Action
+            label="Сбросить фильтры"
+            variant="secondary"
+            centered
+            testID="reset-filters"
+            onPress={onReset}
+          />
+        </View>
+      )}
     </View>
   )
 }

@@ -12,7 +12,10 @@ import {
   taskSchema,
   type TaskDetails,
   type TaskDraft,
+  type DeletedLabel,
+  type LabelListItem,
   type ListContext,
+  type ListFilter,
   type ProjectColor,
   type ProjectListItem,
   type TaskListCounts,
@@ -123,15 +126,18 @@ export function createTaskSpaces({
   }
 
   return {
-    /** Watches the items of `list` for `today` under the renderer's watch `id`. */
+    /** Watches the items of `list` under `filter` for `today` under the renderer's watch `id`. */
     watchList(
       owner: TaskOwner,
       list: ListContext,
+      filter: ListFilter,
       today: string,
       id: string,
       send: (items: TaskListItem[] | null) => void,
     ) {
-      watch(id, send, (listener, onError) => open(owner).watchList(list, today, listener, onError))
+      watch(id, send, (listener, onError) =>
+        open(owner).watchList(list, today, listener, onError, filter),
+      )
     },
     /** Watches the open tasks of each list for `today` under the renderer's watch `id`. */
     watchCounts(
@@ -149,6 +155,10 @@ export function createTaskSpaces({
       send: (projects: ProjectListItem[] | null) => void,
     ) {
       watch(id, send, (listener, onError) => open(owner).watchProjects({}, listener, onError))
+    },
+    /** Watches every label under the renderer's watch `id`. */
+    watchLabels(owner: TaskOwner, id: string, send: (labels: LabelListItem[] | null) => void) {
+      watch(id, send, (listener, onError) => open(owner).watchLabels(listener, onError))
     },
     /** Watches whether the space has no task at all under the renderer's watch `id`. */
     watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
@@ -177,7 +187,12 @@ export function createTaskSpaces({
     },
     createTask(
       owner: TaskOwner,
-      input: { title: string; day: string | null; project: string | null },
+      input: {
+        title: string
+        day: string | null
+        project: string | null
+        labels: readonly string[]
+      },
     ) {
       return open(owner).createTask(input)
     },
@@ -225,6 +240,21 @@ export function createTaskSpaces({
     },
     restoreProject(owner: TaskOwner, project: string) {
       return open(owner).restoreProject(project)
+    },
+    setTaskLabel(owner: TaskOwner, task: string, label: string, given: boolean) {
+      return open(owner).setTaskLabel(task, label, given)
+    },
+    createLabel(owner: TaskOwner, name: string) {
+      return open(owner).createLabel({ name })
+    },
+    renameLabel(owner: TaskOwner, label: string, name: string, basedOn?: number) {
+      return open(owner).renameLabel(label, name, basedOn)
+    },
+    deleteLabel(owner: TaskOwner, label: string) {
+      return open(owner).deleteLabel(label)
+    },
+    undoDeleteLabel(owner: TaskOwner, deleted: DeletedLabel) {
+      return open(owner).undoDeleteLabel(deleted)
     },
     readDraft(owner: TaskOwner) {
       return open(owner).readDraft()

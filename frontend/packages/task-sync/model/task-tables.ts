@@ -17,12 +17,17 @@ export type SyncedGroup = {
    * for a moment alone: the values differ only when one is set and the other is not.
    */
   compare?: readonly string[] | 'presence'
+  /**
+   * Whether a change of it that Focus did not accept is given up, so that what Focus holds shows
+   * again; by default the local side is kept for the user. For a deletion that no list would show.
+   */
+  yields?: true
 }
 
 export type SyncedTableSpec = {
   /** The columns a row is created with, besides `id` and `owner_id`. */
   columns: Readonly<Record<string, ColumnKind>>
-  /** The groups a change is made in; none for a table whose rows are only created. */
+  /** The groups a change is made in; none for a table whose rows are only created and removed. */
   groups: Readonly<Record<string, SyncedGroup>>
   indexes?: Readonly<Record<string, string[]>>
 }
@@ -83,6 +88,32 @@ export const taskTables = {
       },
     },
     indexes: { day: ['scheduled_on'] },
+  },
+  labels: {
+    columns: {
+      name: 'text',
+      // The name of a `ProjectColor`; null is «Без цвета».
+      color: 'text',
+      created_at: 'text',
+      // ISO 8601 UTC moment of the deletion; null while the label is not deleted.
+      deleted_at: 'text',
+    },
+    groups: {
+      name: { revision: 'name_revision', columns: ['name'] },
+      color: { revision: 'color_revision', columns: ['color'] },
+      deleted: {
+        revision: 'deleted_revision',
+        columns: ['deleted_at'],
+        compare: 'presence',
+        yields: true,
+      },
+    },
+  },
+  // One row for each label of a task, with an id made of the pair: see `label-link.ts`.
+  task_labels: {
+    columns: { task_id: 'text', label_id: 'text' },
+    groups: {},
+    indexes: { task: ['task_id'], label: ['label_id'] },
   },
 } as const satisfies Record<string, SyncedTableSpec>
 

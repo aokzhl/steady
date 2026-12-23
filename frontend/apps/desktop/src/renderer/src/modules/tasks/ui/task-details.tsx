@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { CalendarDays, Check, Folder, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, Folder, Hash, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import type { TaskDetails as Details, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -20,6 +21,7 @@ const notSaved = 'Не удалось сохранить задачу. Повт�
 const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
+const labelsNotSaved = 'Не удалось сохранить метки. Повторите попытку.'
 const taskDeleted = 'Задача удалена на другом устройстве.'
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
 const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
@@ -35,6 +37,8 @@ type TaskDetailsProps = {
   fields: TaskFields
   /** The projects the task can go to. */
   projects: readonly TaskProject[]
+  /** The labels it can get. */
+  labels: Pick<Labels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
@@ -77,8 +81,8 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const { schedule, priority, project, note, completed, deleted } = deliveries
-  const others = [schedule, priority, project, note, completed, deleted].map(deliveryNote)
+  const { schedule, priority, project, labels, note, completed, deleted } = deliveries
+  const others = [schedule, priority, project, labels, note, completed, deleted].map(deliveryNote)
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -95,6 +99,7 @@ export function TaskDetails({
   today,
   fields,
   projects,
+  labels,
   open,
   focusRequest,
   takeFocus,
@@ -213,6 +218,11 @@ export function TaskDetails({
             {projectNotSaved}
           </p>
         )}
+        {fields.labels.failed && (
+          <p role="alert" className="text-sm text-destructive">
+            {labelsNotSaved}
+          </p>
+        )}
         {(deleted ? restore : remove).failed && (
           <p role="alert" className="text-sm text-destructive">
             {deleted ? notRestored : notDeleted}
@@ -226,6 +236,15 @@ export function TaskDetails({
           blocked={blocked}
           readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
         />
+        {blocked === null && (
+          <LabelPicker
+            value={task.labels}
+            labels={labels}
+            onChange={(label, given) => void fields.labels.save(label, given)}
+            onOpenChange={(open) => open && hold()}
+            disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
+          />
+        )}
       </div>
       {deleted ? (
         <div className="detail-actions">
@@ -313,6 +332,14 @@ function ReadOnlyFields({
           {projectLabel(project)}
         </strong>
       </div>
+      {task.labels.length > 0 && (
+        <div>
+          <span>
+            <Hash aria-hidden /> Метки
+          </span>
+          <strong>{task.labels.map(({ name }) => name).join(', ')}</strong>
+        </div>
+      )}
       <p>Восстановите проект, чтобы изменить задачу.</p>
     </section>
   )

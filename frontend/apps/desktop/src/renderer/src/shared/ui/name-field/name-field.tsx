@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import type { NameEdit, NameKeeper } from '@steady/task-sync/name-keeper'
 import { Input } from '@/shared/ui/input'
-import type { NameEdit, NameEditor } from '../model/name-editor'
 
 type NameFieldProps = {
   edit: NameEdit
-  names: NameEditor
+  names: Pick<NameKeeper, 'change' | 'save' | 'cancel'>
   label: string
   placeholder?: string
   /** What stays before the field, as the dot of the project. */
@@ -15,7 +15,7 @@ type NameFieldProps = {
 }
 
 /**
- * The name of a project typed in its place: Enter or leaving the field for another place of
+ * A name typed in its place, as of a project: Enter or leaving the field for another place of
  * the window saves it, Escape gives it up. A name that is not valid or could not be written stays with the reason.
  */
 export function NameField({

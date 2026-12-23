@@ -9,7 +9,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime
 from types import EllipsisType
 from typing import Annotated, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
@@ -52,9 +52,15 @@ class SyncedTable:
     name: str
     columns: tuple[Column, ...]
     groups: tuple[Group, ...] = ()
-    """Without groups the table takes only `put`: `patch` and `delete` are `invalid`."""
+    """Without groups a row is never changed: a `patch` is `invalid`, and so is a `delete` that
+    the table does not allow."""
     references: Mapping[str, str] = field(default_factory=dict)
     """Columns that name a row of another table of the same account."""
+    undeleted: Mapping[str, str] = field(default_factory=dict)
+    """The ones of `references` that take only a row that is not deleted, with the column of its
+    deletion."""
+    row_id: Callable[[Row], UUID] | None = None
+    """The only id a row can have, when it comes from its data; another one is `invalid`."""
     delete: bool = False
     """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     merge: bool = False
@@ -85,10 +91,14 @@ ProjectName = Annotated[
         strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]*$"
     ),
 ]
-# The colours of the design tokens `project-*`, without the prefix.
-ProjectColor = Literal[
-    "studio", "personal", "learning", "violet", "rose", "teal", "amber"
+LabelName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]*$"
+    ),
 ]
+# The colours of the design tokens `project-*`, without the prefix.
+Color = Literal["studio", "personal", "learning", "violet", "rose", "teal", "amber"]
 MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
 
 TASK_TABLES = (
@@ -97,7 +107,7 @@ TASK_TABLES = (
         columns=(
             Column("name", ProjectName),
             # NULL is «Без цвета».
-            Column("color", ProjectColor | None, default=None),
+            Column("color", Color | None, default=None),
             Column("archived", bool, default=False),
             Column(
                 "created_at",
@@ -176,6 +186,37 @@ TASK_TABLES = (
             ),
         ),
         references={"task_id": "tasks"},
+        delete=True,
+    ),
+    SyncedTable(
+        "labels",
+        columns=(
+            Column("name", LabelName),
+            # NULL is «Без цвета».
+            Column("color", Color | None, default=None),
+            Column(
+                "created_at",
+                AwareDatetime,
+                default=None,
+                server=lambda _row, now: now,
+            ),
+            # The moment of the deletion. The row stays, so undoing it brings the same label back.
+            Column("deleted_at", AwareDatetime | None, default=None),
+        ),
+        groups=(
+            Group("name", "name_revision", ("name",)),
+            Group("color", "color_revision", ("color",)),
+            Group("deleted", "deleted_revision", ("deleted_at",)),
+        ),
+    ),
+    # A link is only created and deleted. Its id comes from the pair, so two devices that give
+    # a task the same label make one link.
+    SyncedTable(
+        "task_labels",
+        columns=(Column("task_id", UUID), Column("label_id", UUID)),
+        references={"task_id": "tasks", "label_id": "labels"},
+        undeleted={"label_id": "deleted_at"},
+        row_id=lambda row: uuid5(row["task_id"], str(row["label_id"])),
         delete=True,
     ),
 )

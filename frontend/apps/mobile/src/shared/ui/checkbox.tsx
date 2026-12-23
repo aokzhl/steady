@@ -11,14 +11,34 @@ type CheckboxProps = {
   testID?: string
 }
 
+/** The square of a checkbox alone, for a row that is a checkbox as a whole. */
+export function CheckboxSquare({ checked }: { checked: boolean }) {
+  const colors = useColors()
+  const size = dimensions['checkbox-touch']
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: checkboxRadius,
+        borderWidth: 1.5,
+        borderColor: checked ? colors.primary : colors['control-outline'],
+        backgroundColor: checked ? colors.primary : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {checked && <Check size={size - 5} strokeWidth={3} color={colors['primary-foreground']} />}
+    </View>
+  )
+}
+
 /**
  * The square checkbox of variant A on both platforms. Expo UI's checkbox renders a switch on
  * iOS, so this one draws the token square itself. Its column is as wide as the mockups draw it,
  * and its touch target still reaches the platform's.
  */
 export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: CheckboxProps) {
-  const colors = useColors()
-  const size = dimensions['checkbox-touch']
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -36,20 +56,7 @@ export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: 
         opacity: disabled ? 0.5 : 1,
       }}
     >
-      <View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: checkboxRadius,
-          borderWidth: 1.5,
-          borderColor: checked ? colors.primary : colors['control-outline'],
-          backgroundColor: checked ? colors.primary : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {checked && <Check size={size - 5} strokeWidth={3} color={colors['primary-foreground']} />}
-      </View>
+      <CheckboxSquare checked={checked} />
     </Pressable>
   )
 }

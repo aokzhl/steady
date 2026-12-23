@@ -1,5 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { withTaskLabel } from '@steady/task-sync/label'
+import { filterKey } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
@@ -8,6 +10,7 @@ import {
   reopenTasks,
   setTaskCompleted,
   setTaskSchedule,
+  setTaskLabel,
   setTaskPriority,
   setTaskProject,
   watchTask,
@@ -18,6 +21,8 @@ import {
   type FirstLoad,
   type TaskDetails,
   type ListContext,
+  type ListFilter,
+  type TaskLabel,
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
@@ -25,64 +30,93 @@ import {
   type TaskSchedule,
 } from '@/shared/api'
 
-/** A change the user made that the live list may not show yet. */
-type Requested<T> = ReadonlyMap<string, { value: T; settled: boolean }>
+/** What the user changes of a task in place, each by a command of its own. */
+type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project' | 'labels'
 
-function keepRequested<T>(
-  requested: Requested<T>,
-  keep: (id: string, settled: boolean) => boolean,
-) {
-  return new Map([...requested].filter(([id, { settled }]) => keep(id, settled)))
+type FieldChange = {
+  field: ChangedField
+  /** The occurrence or the task it changes, by its id. */
+  id: string
+  /** The part of the field that changes on its own, as one of the labels. */
+  part?: string
+  /** What a listed task shows of it. */
+  shown: Partial<TaskListItem> | ((item: TaskListItem) => Partial<TaskListItem>)
+  send: () => Promise<void>
+  /** Shows only once it is saved, as text the user still has in its field. */
+  onceSaved?: boolean
 }
 
+const changeKey = ({ field, id, part = '' }: FieldChange) => `${field}/${id}/${part}`
+
 /**
- * A command whose result arrives through the live list. Until then the screen keeps showing the
- * requested value instead of flipping back; a failed command drops it and reports itself. With
- * `saved` it shows the value only once it is saved, as text the user still has in its field.
+ * The changes of tasks whose result arrives through the live list, all in one collection. Until
+ * then the screen keeps showing the requested values instead of flipping back; a failed command
+ * drops its own and reports itself.
  */
-function useListedChange<T>(
-  send: (id: string, value: T) => Promise<void>,
-  { saved = false }: { saved?: boolean } = {},
-) {
-  const [requested, setRequested] = useState<Requested<T>>(new Map())
-  const mutation = useMutation({
-    mutationFn: ({ id, value }: { id: string; value: T }) => send(id, value),
-    onMutate({ id, value }) {
-      if (!saved) setRequested((current) => new Map(current).set(id, { value, settled: false }))
+function useListedChanges() {
+  /** The requested changes the live list may not show yet, by `changeKey`. */
+  const [requested, setRequested] = useState<
+    ReadonlyMap<string, { change: FieldChange; settled: boolean }>
+  >(new Map())
+  /** The id each field was not saved for the last time. */
+  const [failed, setFailed] = useState<Partial<Record<ChangedField, string>>>({})
+  const { mutateAsync } = useMutation({
+    mutationFn: ({ send }: FieldChange) => send(),
+    onMutate(change) {
+      setFailed(({ [change.field]: _previous, ...others }) => others)
+      if (!change.onceSaved)
+        setRequested((current) =>
+          new Map(current).set(changeKey(change), { change, settled: false }),
+        )
     },
-    onSuccess: (_result, { id, value }) =>
+    onSuccess: (_result, change) =>
       setRequested((current) =>
-        saved || current.get(id)?.value === value
-          ? new Map(current).set(id, { value, settled: true })
+        change.onceSaved || current.get(changeKey(change))?.change === change
+          ? new Map(current).set(changeKey(change), { change, settled: true })
           : current,
       ),
-    onError: (_error, { id }) =>
-      setRequested((current) => keepRequested(current, (other) => other !== id)),
+    onError(_error, change) {
+      setFailed((current) => ({ ...current, [change.field]: change.id }))
+      setRequested((current) => {
+        const others = new Map(current)
+        others.delete(changeKey(change))
+        return others
+      })
+    },
     retry: false,
     gcTime: 0,
     networkMode: 'always',
   })
   // A list sent after the command committed already shows its change.
   const listed = useCallback(
-    () => setRequested((current) => keepRequested(current, (_id, settled) => !settled)),
+    () =>
+      setRequested((current) => new Map([...current].filter(([_key, { settled }]) => !settled))),
     [],
   )
-  /** Sends the change; true once the local copy holds it. */
-  async function change(id: string, value: T) {
-    try {
-      await mutation.mutateAsync({ id, value })
-      return true
-    } catch {
-      return false
-    }
-  }
+  /** The listed task with what was requested of it. */
+  const show = useCallback(
+    (item: TaskListItem) =>
+      [...requested.values()]
+        .filter(({ change }) => change.id === item.id || change.id === item.taskId)
+        .reduce((shown, { change }) => {
+          const requested = typeof change.shown === 'function' ? change.shown(shown) : change.shown
+          return { ...shown, ...requested }
+        }, item),
+    [requested],
+  )
   return {
-    mutation,
-    requested,
     listed,
-    change,
-    /** The id whose change was not saved the last time; null after a saved one. */
-    failed: mutation.isError ? mutation.variables.id : null,
+    show,
+    /** Sends the change; true once the local copy holds it. */
+    async change(change: FieldChange) {
+      try {
+        await mutateAsync(change)
+        return true
+      } catch {
+        return false
+      }
+    },
+    failed,
   }
 }
 
@@ -99,15 +133,23 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
 }
 
 /**
- * The list `list` for the local day `today` in the space of `scope`, the guest's or the
+ * The list `list` under `filter` for the local day `today` in the space of `scope`, the guest's or the
  * account's, with the counts of the sidebar, live from its local file. A new day or list is
  * watched anew: after midnight the items stay those of the `day` they were read for until the
  * new ones arrive, and nothing is without a list. Commands keep what the user typed when they fail, so
  * the user can repeat them.
  */
-export function useTaskSpace(scope: string, list: ListContext | null, today: string) {
+export function useTaskSpace(
+  scope: string,
+  list: ListContext | null,
+  filter: ListFilter,
+  today: string,
+) {
+  const place = list && listKey(list)
+  const narrowed = filterKey(filter)
   const [listed, setListed] = useState<{
-    list: ListContext
+    place: string | null
+    narrowed: string
     day: string
     items: TaskListItem[]
   } | null>(null)
@@ -119,59 +161,34 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
-  const marks = useListedChange((id, completed: boolean) => setTaskCompleted(scope, id, completed))
-  const schedules = useListedChange(
-    (id, { schedule, basedOn }: { schedule: TaskSchedule; basedOn: number | undefined }) =>
-      setTaskSchedule(scope, id, schedule, basedOn),
-  )
-  // The title and the priority are the task's, so their changes go by its id.
-  const titles = useListedChange(
-    (task, { title, basedOn }: { title: string; basedOn: number | undefined }) =>
-      renameTask(scope, task, title, basedOn),
-    { saved: true },
-  )
-  const priorities = useListedChange((task, priority: TaskPriority | null) =>
-    setTaskPriority(scope, task, priority),
-  )
-  const placements = useListedChange((task, project: TaskProject | null) =>
-    setTaskProject(scope, task, project?.id ?? null),
-  )
-  const { listed: markListed } = marks
-  const { listed: scheduleListed } = schedules
-  const { listed: titleListed } = titles
-  const { listed: priorityListed } = priorities
-  const { listed: placementListed } = placements
+  const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
-    return watchTaskList(scope, list, today, (next) => {
-      setFailed(next === null)
-      if (!next) return
-      setListed({ list, day: today, items: next })
-      markListed()
-      scheduleListed()
-      titleListed()
-      priorityListed()
-      placementListed()
-    })
-  }, [
-    scope,
-    list,
-    today,
-    opening,
-    markListed,
-    scheduleListed,
-    titleListed,
-    priorityListed,
-    placementListed,
-  ])
+    return watchTaskList(
+      scope,
+      list,
+      today,
+      (next) => {
+        setFailed(next === null)
+        if (!next) return
+        setListed({ place, narrowed, day: today, items: next })
+        changesListed()
+      },
+      filter,
+    )
+  }, [scope, list, filter, place, narrowed, today, opening, changesListed])
   useEffect(() => watchTaskCounts(scope, today, setCounts), [scope, today, opening])
   // The list reports a space that cannot be read.
   useEffect(() => watchTasksEmpty(scope, (next) => setEmpty(next ?? false)), [scope, opening])
   useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
   // The new task arrives through the live list, so the command keeps only the created one.
   const create = useMutation({
-    mutationFn: (input: { title: string; day: string | null; project: string | null }) =>
-      createTask(scope, input),
+    mutationFn: (input: {
+      title: string
+      day: string | null
+      project: string | null
+      labels: readonly string[]
+    }) => createTask(scope, input),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -188,42 +205,16 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
     gcTime: 0,
     networkMode: 'always',
   })
-  const complete = {
-    ...marks.mutation,
-    mutate: ({ id, completed }: { id: string; completed: boolean }) =>
-      marks.mutation.mutate({ id, value: completed }),
-  }
-  // The items of another list are not shown while the new ones are read.
-  const items = listed && list && listKey(listed.list) === listKey(list) ? listed.items : null
-  const shown = useMemo(
-    () =>
-      items &&
-      items.map((item) => {
-        const mark = marks.requested.get(item.id)
-        const planned = schedules.requested.get(item.id)?.value.schedule
-        const title = titles.requested.get(item.taskId)
-        const priority = priorities.requested.get(item.taskId)
-        const placement = placements.requested.get(item.taskId)
-        return {
-          ...item,
-          ...(mark ? { completed: mark.value } : {}),
-          ...(planned ? { scheduledOn: planned.day, plannedTime: planned.plannedTime } : {}),
-          ...(title ? { title: title.value.title } : {}),
-          ...(priority ? { priority: priority.value } : {}),
-          ...(placement ? { project: placement.value } : {}),
-        }
-      }),
-    [
-      items,
-      marks.requested,
-      schedules.requested,
-      titles.requested,
-      priorities.requested,
-      placements.requested,
-    ],
-  )
+  // The items of another list are not shown while the new ones are read. The ones of this list under
+  // another filter are: the list stays in its place, and so does the focus.
+  const items = listed && place !== null && listed.place === place ? listed.items : null
+  const shown = useMemo(() => items && items.map(show), [items, show])
   return {
     items: shown,
+    /** Whether the items are still of the previous filter, while the ones of this one are read. */
+    narrowing: items !== null && listed?.narrowed !== narrowed,
+    /** A task the list does not show, with what was requested of it. */
+    withRequested: show,
     /** The day the items were read for, which their days read relative to. */
     day: items && listed ? listed.day : today,
     failed,
@@ -232,16 +223,54 @@ export function useTaskSpace(scope: string, list: ListContext | null, today: str
     reopen,
     counts,
     create,
-    complete,
     opening,
+    /** The id the last change of each field was not saved for; none after a saved one. */
+    notSaved,
+    setCompleted: (id: string, completed: boolean) =>
+      change({
+        field: 'completed',
+        id,
+        shown: { completed },
+        send: () => setTaskCompleted(scope, id, completed),
+      }),
     saveSchedule: (id: string, schedule: TaskSchedule, basedOn: number | undefined) =>
-      schedules.change(id, { schedule, basedOn }),
-    scheduleFailed: schedules.failed,
+      change({
+        field: 'schedule',
+        id,
+        shown: { scheduledOn: schedule.day, plannedTime: schedule.plannedTime },
+        send: () => setTaskSchedule(scope, id, schedule, basedOn),
+      }),
+    // The title, the priority, the project and the labels are the task's, so their changes go by its id.
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>
-      titles.change(task, { title: normalTitle(title), basedOn }),
-    savePriority: priorities.change,
-    priorityFailed: priorities.failed,
-    saveProject: placements.change,
-    projectFailed: placements.failed,
+      change({
+        field: 'title',
+        id: task,
+        shown: { title: normalTitle(title) },
+        send: () => renameTask(scope, task, normalTitle(title), basedOn),
+        onceSaved: true,
+      }),
+    savePriority: (task: string, priority: TaskPriority | null) =>
+      change({
+        field: 'priority',
+        id: task,
+        shown: { priority },
+        send: () => setTaskPriority(scope, task, priority),
+      }),
+    saveProject: (task: string, project: TaskProject | null) =>
+      change({
+        field: 'project',
+        id: task,
+        shown: { project },
+        send: () => setTaskProject(scope, task, project?.id ?? null),
+      }),
+    /** Gives the task a label or takes it away; several may change at once. */
+    saveLabel: (task: string, label: TaskLabel, given: boolean) =>
+      change({
+        field: 'labels',
+        id: task,
+        part: label.id,
+        shown: ({ labels }) => ({ labels: withTaskLabel(labels, label, given) }),
+        send: () => setTaskLabel(scope, task, label.id, given),
+      }),
   }
 }

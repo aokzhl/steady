@@ -9,16 +9,22 @@ import {
   type ReactNode,
 } from 'react'
 import { useForm, type UseFormReturn } from 'react-hook-form'
-import { CircleAlert, Plus } from 'lucide-react'
+import { CircleAlert, Hash, Plus, X } from 'lucide-react'
 import {
+  foundCount,
   hasQuickAdd,
   isArchived,
+  listLabel,
+  listProject,
   listSections,
   quickAddContext,
   quickAddDay,
+  quickAddLabels,
   quickAddProject,
+  rowCompletedAt,
   rowProject,
 } from '@steady/task-sync/task-list'
+import { noFilter } from '@steady/task-sync/list-filter'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
@@ -27,6 +33,7 @@ import { isCreateShortcut } from '../model/create-shortcut'
 import { AppNotice, NoticeStatus } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
+import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
 import { NewTaskForm } from './new-task-form'
 import { NoDetails, notRestored, TaskDetails } from './task-details'
@@ -53,11 +60,16 @@ const regionNames: Record<TaskList, string> = {
  * The typed title in `draft` outlives the line, which «Выполненные» and «Удалённые» do not have.
  */
 function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
-  const { list, today } = useTasks()
+  const { list, today, visit } = useTasks()
   const { create } = space
   const { register, handleSubmit, getValues, reset, formState } = draft
   const id = useId()
   const form = useRef<HTMLFormElement>(null)
+  // The label of the list goes to the new task until the user takes it away, which holds for this
+  // visit of the list.
+  const label = space.labels.find(quickAddLabels(list)[0] ?? null)
+  const [unlabelled, setUnlabelled] = useState<number | null>(null)
+  const given = unlabelled === visit ? null : label
   // The title being added, and whether Enter has come for the next one meanwhile.
   const adding = useRef<string | null>(null)
   const addNext = useRef(false)
@@ -66,7 +78,12 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
     addNext.current = false
     // The failure shows below the line and keeps the title for a repeat.
     const task = await create
-      .mutateAsync({ title, day: quickAddDay(list, today), project: quickAddProject(list) })
+      .mutateAsync({
+        title,
+        day: quickAddDay(list, today),
+        project: quickAddProject(list),
+        labels: given ? [given.id] : [],
+      })
       .catch(() => null)
     adding.current = null
     if (!task) return
@@ -105,6 +122,22 @@ function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> 
             validate: (value) => value.trim() !== '' && (titleProblem(value) ?? true),
           })}
         />
+        {given && (
+          <span className="label-chip">
+            <Hash aria-hidden />
+            <span title={given.name}>{given.name}</span>
+            <button
+              type="button"
+              aria-label={`Не ставить метку ${given.name}`}
+              onClick={() => {
+                setUnlabelled(visit)
+                form.current?.querySelector('input')?.focus()
+              }}
+            >
+              <X aria-hidden />
+            </button>
+          </span>
+        )}
         <span className="quick-context">{quickAddContext(list, today, space.project)}</span>
       </div>
       {problem && (
@@ -212,9 +245,9 @@ function useCreateShortcut(create: () => void) {
 }
 
 function OpenList({ space }: { space: Space }) {
-  const { list, visit } = useTasks()
+  const { list, filter, sidebarHidden, visit } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, day, failed, empty, firstLoad, complete, selected, select, newTask } = space
+  const { items, day, failed, empty, firstLoad, notSaved, selected, select, newTask } = space
   const details = useDetailsFocus(selected?.id ?? null, visit)
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
@@ -234,11 +267,14 @@ function OpenList({ space }: { space: Space }) {
   useLayoutEffect(() => {
     if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
-  const { project, projects } = space
+  const { project, projects, labels } = space
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
-  const notice = <AppNotice notice={space.notice} focusList={focusList} />
+  const near = space.notice.notice?.near
+  const notice = !(near === 'sidebar' && !sidebarHidden) && (
+    <AppNotice notice={space.notice} focusList={focusList} />
+  )
   function closeForm() {
     formClosed.current = true
     details.close()
@@ -258,13 +294,14 @@ function OpenList({ space }: { space: Space }) {
       title={item.title}
       priority={item.priority}
       project={rowProject(list, item)}
+      labels={item.labels}
       readOnly={isArchived(item)}
       completed={item.completed}
-      onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
+      onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
-      completedAt={list === 'completed' ? item.completedAt : null}
+      completedAt={rowCompletedAt(list, filter, item)}
       deleted={
         item.deletedAt === null
           ? null
@@ -308,14 +345,28 @@ function OpenList({ space }: { space: Space }) {
             />
           )}
           {hasQuickAdd(list, project) && <QuickAdd space={space} draft={draft} />}
-          {!details.inDetails && notice}
+          {!details.inDetails && near === 'line' && notice}
+          <ListFilters
+            list={list}
+            project={project}
+            filter={filter}
+            labels={labels.all ?? []}
+            onChange={space.narrow}
+            count={failed || !items ? null : foundCount(items)}
+          />
+          {!details.inDetails && near !== 'line' && notice}
           {failed && <ReadError space={space} draft={draft} />}
           {projects.failure !== null && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               {projects.failure}
             </p>
           )}
-          {complete.isError && (
+          {labels.failure !== null && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {labels.failure}
+            </p>
+          )}
+          {notSaved.completed !== undefined && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               Не удалось изменить отметку. Повторите попытку.
             </p>
@@ -332,16 +383,24 @@ function OpenList({ space }: { space: Space }) {
               aria-label={
                 typeof list === 'string'
                   ? regionNames[list]
-                  : `Задачи проекта ${project?.name ?? ''}`.trimEnd()
+                  : listProject(list) === null
+                    ? `Задачи с меткой ${labels.find(listLabel(list))?.name ?? ''}`.trimEnd()
+                    : `Задачи проекта ${project?.name ?? ''}`.trimEnd()
               }
               className="task-list"
             >
-              {!failed && noItems && empty !== null && firstLoad !== null && (
+              {!failed && noItems && !space.narrowing && empty !== null && firstLoad !== null && (
                 <EmptyList
                   list={list}
                   project={project}
+                  labels={labels.all ?? []}
                   storageEmpty={empty}
                   firstLoad={firstLoad}
+                  filter={filter}
+                  onReset={() => {
+                    space.narrow(noFilter)
+                    focusList()
+                  }}
                 />
               )}
               {listSections(list, items).map((section) =>
@@ -367,6 +426,7 @@ function OpenList({ space }: { space: Space }) {
         <NewTaskForm
           newTask={newTask}
           projects={projects}
+          labels={labels}
           today={day}
           open={formVisit === visit}
           onClose={closeForm}
@@ -383,10 +443,11 @@ function OpenList({ space }: { space: Space }) {
           today={day}
           fields={space.fields}
           projects={projects.offered}
+          labels={labels}
           open={details.inDetails}
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
-          setCompleted={(completed) => complete.mutate({ id: selected.id, completed })}
+          setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           remove={{
             run: () =>
               space.afterTitle(async () => {

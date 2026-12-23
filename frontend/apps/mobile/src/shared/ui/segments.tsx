@@ -1,0 +1,144 @@
+import type { ReactNode, Ref } from 'react'
+import { Pressable, Text, View, type HostInstance } from 'react-native'
+import { spacing, touchTarget, typography, useColors } from './theme'
+
+/** How high the phone mockups draw a choice; its touch target is the platform's. */
+export const segmentHeight = 34
+
+/**
+ * One choice of `Segments`, or a control that stands among them, such as «Ещё ▾»: the chosen one is
+ * raised.
+ */
+export function Segment({
+  label,
+  accessibilityLabel = label,
+  chosen,
+  expanded,
+  icon,
+  minWidth = touchTarget,
+  disabled = false,
+  testID,
+  onPress,
+  ref,
+}: {
+  label: string
+  accessibilityLabel?: string
+  chosen: boolean
+  /** Whether the menu it opens is shown, for one that is no choice itself. */
+  expanded?: boolean
+  icon?: ReactNode
+  minWidth?: number
+  disabled?: boolean
+  testID?: string
+  onPress: () => void
+  ref?: Ref<HostInstance>
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole={expanded === undefined ? 'radio' : 'button'}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={
+        expanded === undefined
+          ? { checked: chosen, disabled }
+          : { selected: chosen, expanded, disabled }
+      }
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+      style={{ minWidth, minHeight: touchTarget, justifyContent: 'center' }}
+    >
+      {({ pressed }) => (
+        <View
+          style={{
+            minHeight: segmentHeight,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: spacing['space-1'],
+            paddingHorizontal: 11,
+            borderRadius: 10,
+            backgroundColor: chosen ? colors.card : pressed ? colors.accent : 'transparent',
+            boxShadow: chosen ? `0 1px 2px ${colors['shadow-color']}2E` : undefined,
+          }}
+        >
+          <Text
+            style={{
+              color: chosen ? colors.foreground : colors['muted-foreground'],
+              fontSize: typography.label.size - 0.5,
+              fontWeight: '500',
+            }}
+          >
+            {label}
+          </Text>
+          {icon}
+        </View>
+      )}
+    </Pressable>
+  )
+}
+
+/** Choices of which one always holds, side by side on one surface, and `children` after them. */
+export function Segments<Value extends string>({
+  label,
+  options,
+  value,
+  minWidth,
+  disabled = false,
+  testID,
+  onChange,
+  children,
+}: {
+  label: string
+  options: readonly { value: Value; name: string }[]
+  value: Value
+  minWidth?: number
+  disabled?: boolean
+  /** Each choice has it with its value: `period-today`. */
+  testID: string
+  onChange: (value: Value) => void
+  children?: ReactNode
+}) {
+  const colors = useColors()
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 1,
+        paddingHorizontal: 2,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <View
+        // The surface is drawn as high as the mockups draw it, inside the touch targets.
+        style={{
+          position: 'absolute',
+          top: (touchTarget - segmentHeight) / 2 - 2,
+          right: 0,
+          bottom: (touchTarget - segmentHeight) / 2 - 2,
+          left: 0,
+          borderRadius: 12,
+          backgroundColor: colors.secondary + '8C',
+        }}
+      />
+      {options.map((option) => (
+        <Segment
+          key={option.value}
+          label={option.name}
+          chosen={option.value === value}
+          testID={testID + '-' + option.value}
+          disabled={disabled}
+          {...(minWidth === undefined ? {} : { minWidth })}
+          onPress={() => {
+            if (option.value !== value) onChange(option.value)
+          }}
+        />
+      ))}
+      {children}
+    </View>
+  )
+}

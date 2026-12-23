@@ -1,4 +1,9 @@
-import type { TaskDetails as Details, TaskListItem, TaskProject } from '@steady/task-sync'
+import type {
+  TaskDetails as Details,
+  TaskLabel,
+  TaskListItem,
+  TaskProject,
+} from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
@@ -19,6 +24,8 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { LabelsField, useLabelPicker } from '@/modules/labels'
+import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -28,13 +35,12 @@ import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
 import { useNoteEditor } from '../model/note-editor'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
+import { useTaskLabels } from '../model/task-labels'
 import { useTaskNote } from '../model/task-note'
 import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
-import { ProjectDot } from './project-dot'
-import { ProjectPicker } from './project-picker'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
@@ -44,6 +50,8 @@ export const notRestored = 'Не удалось восстановить зад�
 // Why nothing the user typed can be kept, as once another device took the task away.
 const taskDeleted = 'Задача удалена на другом устройстве.'
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
+
+const noLabels: readonly TaskLabel[] = []
 
 type DetailsProps = {
   space: Space
@@ -238,9 +246,9 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, schedule, completed, deleted } = deliveries
+  const { title, priority, note, project, labels, schedule, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, note, project, schedule, completed, deleted].map((delivery) => [
+    [title, priority, note, project, labels, schedule, completed, deleted].map((delivery) => [
       deliveryNote(delivery),
       delivery,
     ]),
@@ -295,18 +303,26 @@ function OpenDetails({
   const edit = useTitleEdit(task.title, details?.revisions.title, blocked, rename)
   const note = useTaskNote(space.owner, task.taskId, details)
   const editor = useNoteEditor(note)
+  const labels = useTaskLabels(space.owner, task.taskId, task.labels ?? noLabels)
+  const picker = useLabelPicker(space.labels, (label, assigned) => {
+    // The list of a label loses the task without it, and its details stay.
+    setKept(true)
+    labels.set(label, assigned)
+  })
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
-  const failedChange = space.projectChanges.problem
+  const failedChange = space.projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
   useEffect(() => {
-    const unsaved = edit.unsaved || editor.editing || note.status !== 'saved'
-    if (!listed && !unsaved && !kept && !scheduling) onClose()
+    const unsaved =
+      edit.unsaved || editor.editing || note.status !== 'saved' || picker.unsaved !== null
+    if (!listed && !unsaved && !kept && !scheduling && !picker.open) onClose()
   })
   // «Расписание» of such a task is gone for good, also once it takes changes again.
   if (blocked !== null && scheduling) setScheduling(false)
+  if (blocked !== null && picker.open) picker.interrupt()
   const { leave } = editor
   useEffect(() => {
     // Another device took the task away: its note can only be read.
@@ -355,7 +371,7 @@ function OpenDetails({
       // The sheet tells about it.
       return false
     }
-    if (project && archived && !(await space.projectChanges.restore(task.project!.id))) return false
+    if (project && archived && !(await space.projects.restore(task.project!.id))) return false
     await edit.save()
     await note.save()
     return true
@@ -537,7 +553,7 @@ function OpenDetails({
       {blocked === null && (
         <ProjectPicker
           value={task.project?.id ?? null}
-          projects={space.projects ?? []}
+          projects={space.projects.all ?? []}
           disabled={refused}
           onOpen={leaveFields}
           onChange={(value) => {
@@ -557,9 +573,17 @@ function OpenDetails({
           onRetry={blocked !== null || note.problem !== null ? null : () => void note.save()}
         />
       )}
+      <LabelsField
+        value={labels.labels}
+        picker={picker}
+        disabled={refused || remove.isPending}
+        blocked={blocked}
+        onOpen={leaveFields}
+      />
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
+      {labels.failed && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
       {complete.isError && <Alert>{markFailed}</Alert>}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>

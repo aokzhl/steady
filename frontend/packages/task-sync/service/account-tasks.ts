@@ -7,17 +7,19 @@ import {
   anyTask,
   keptChange,
   listQuery,
-  projectsQuery,
+  catalogQueries,
   revisionOf,
   toDetails,
+  toListedLabel,
   toListedProject,
   type DayRow,
-  type ProjectRow,
+  type EntityRow,
 } from './delivery.ts'
 import { recordGroupChange, waitsForAnswer, type ChangeMetadata } from './field-changes.ts'
 import { syncCredentials } from './sync-credentials.ts'
 import {
   insertRow,
+  notAccepted,
   notFound,
   notRefused,
   openTaskSpace,
@@ -37,17 +39,29 @@ import {
 } from './unaccepted-changes.ts'
 import { uploadTaskChanges } from './upload-task-changes.ts'
 
-const notAccepted = (table: SyncedTableName) =>
-  `Сервер не принял изменение ${table === 'projects' ? 'этого проекта' : 'этой задачи'}.`
+/** What an operation that creates or removes the row `values` carries; see `ChangeMetadata`. */
+const metadataOf = (
+  operation: string,
+  { task_id: task }: Values,
+  onlyWith: string | null = null,
+): ChangeMetadata => ({
+  operation,
+  ...(task ? { task: String(task) } : {}),
+  ...(onlyWith !== null ? { onlyWith } : {}),
+})
 
 /**
  * Changes one group of a synced row in the writing transaction: the local row at once, and an
  * operation for Focus with the revision the change was made on. A change of a group that keeps
  * a change Focus did not accept joins its local side when `joinUnaccepted`, without an operation
  * and without touching the synced row, which holds what Focus has; otherwise it is refused.
- * Setting the values the row already shows records nothing.
+ * Setting the values the row already shows records nothing. Returns the recorded operation; null
+ * without one.
  */
-async function changeGroup(tx: Transaction, change: GroupChange & { operation: string }) {
+async function changeGroup(
+  tx: Transaction,
+  change: GroupChange & { operation: string },
+): Promise<string | null> {
   const { table, rowId, group: name, values } = change
   const group = tableSpec(table).groups[name]!
   const refused = await tx.getOptional<{ id: string }>(
@@ -64,12 +78,15 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
   )
   const local = kept ? stillUnaccepted(kept, row) : null
   if (local && !change.joinUnaccepted) throw new Error(notAccepted(table))
-  if (!changesGroup(group, { ...row, ...local }, values)) return
+  if (!changesGroup(group, { ...row, ...local }, values)) return null
   // While an earlier change of the group is still queued, this one follows it: its answer adds
   // its own values to the local side, and this one's come after them. So the kept change stays for
   // them, also when it differs from Focus's value no more.
   const settled = kept !== null && !(await waitsForAnswer(tx, rowId, name))
-  if (settled && local) return joinUnaccepted(tx, kept, row, values)
+  if (settled && local) {
+    await joinUnaccepted(tx, kept, row, values)
+    return null
+  }
   // A conflict that no longer matters gave this device the revision Focus holds.
   if (settled) await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [kept.id])
   const metadata: ChangeMetadata = { operation: change.operation }
@@ -82,6 +99,7 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
     ),
   })
   await updateRow(tx, table, rowId, { ...values, _metadata: JSON.stringify(metadata) })
+  return change.operation
 }
 
 /**
@@ -91,14 +109,25 @@ async function changeGroup(tx: Transaction, change: GroupChange & { operation: s
  */
 async function removeRow(
   tx: Transaction,
-  { table, rowId, operation }: { table: SyncedTableName; rowId: string; operation: string },
+  {
+    table,
+    rowId,
+    operation,
+    onlyWith,
+  }: {
+    table: SyncedTableName
+    rowId: string
+    operation: string
+    onlyWith: string | null | undefined
+  },
 ) {
   await tx.execute('DELETE FROM unaccepted_changes WHERE row_table = ? AND row_id = ?', [
     table,
     rowId,
   ])
   await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [rowId])
-  const metadata: ChangeMetadata = { operation }
+  const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
+  const metadata = metadataOf(operation, row ?? {}, onlyWith)
   // PowerSync deletes a row so when the deletion carries metadata.
   await tx.execute(`UPDATE ${table} SET _deleted = TRUE, _metadata = ? WHERE id = ?`, [
     JSON.stringify(metadata),
@@ -107,7 +136,7 @@ async function removeRow(
 }
 
 /**
- * Forgets a task whose creation Focus refused, with its occurrences. Until the next checkpoint the
+ * Forgets a task whose creation Focus refused, with its occurrences and labels. Until the next checkpoint the
  * rows are still in the synced tables: they go from under the views, so nothing is queued.
  */
 async function discardRefused(tx: Transaction, task: string) {
@@ -117,17 +146,19 @@ async function discardRefused(tx: Transaction, task: string) {
     [task],
   )
   if (!refused) throw new Error(notRefused)
-  const occurrences = await tx.getAll<{ id: string }>(
+  const parts = await tx.getAll<{ id: string }>(
     `SELECT id FROM task_occurrences WHERE task_id = ?
-     UNION SELECT row_id FROM unaccepted_changes WHERE row_table = 'task_occurrences'
+     UNION SELECT id FROM task_labels WHERE task_id = ?
+     UNION SELECT row_id FROM unaccepted_changes
+       WHERE row_table IN ('task_occurrences', 'task_labels')
        AND field_group IS NULL AND json_extract(local_values, '$.task_id') = ?`,
-    [task, task],
+    [task, task, task],
   )
-  for (const id of [task, ...occurrences.map((occurrence) => occurrence.id)]) {
+  for (const id of [task, ...parts.map((part) => part.id)]) {
     await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
     await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
-    await tx.execute('DELETE FROM ps_data__task_occurrences WHERE id = ?', [id])
-    await tx.execute('DELETE FROM ps_data__tasks WHERE id = ?', [id])
+    for (const table of ['task_labels', 'task_occurrences', 'tasks'])
+      await tx.execute(`DELETE FROM ps_data__${table} WHERE id = ?`, [id])
   }
 }
 
@@ -177,9 +208,10 @@ export type { TaskSpace }
 function accountWriter(newId: () => string): ChangeWriter {
   return {
     insert: (tx, table, values) =>
-      insertRow(tx, table, { ...values, _metadata: JSON.stringify({ operation: newId() }) }),
+      insertRow(tx, table, { ...values, _metadata: JSON.stringify(metadataOf(newId(), values)) }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
-    remove: (tx, table, rowId) => removeRow(tx, { table, rowId, operation: newId() }),
+    remove: (tx, table, rowId, onlyWith) =>
+      removeRow(tx, { table, rowId, operation: newId(), onlyWith }),
   }
 }
 
@@ -195,7 +227,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     .catch((error: unknown) => console.error('Steady task file upgrade', error))
   // Whether the last upload attempt found no session; listed pending changes then need a sign-in.
   let signInRequired = false
-  const core = openTaskSpace<DayRow, ProjectRow>({
+  const core = openTaskSpace<DayRow, EntityRow>({
     database,
     owner,
     newId,
@@ -205,18 +237,19 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
-      toOccurrence(row, projects) {
+      toOccurrence(row, catalog) {
         const {
           deliveries: _deliveries,
           revisions: _revisions,
           note: _note,
           ...occurrence
-        } = toDetails(row, projects, signInRequired)
+        } = toDetails(row, catalog, signInRequired)
         return occurrence
       },
-      toDetails: (row, projects) => toDetails(row, projects, signInRequired),
-      projects: projectsQuery,
+      toDetails: (row, catalog) => toDetails(row, catalog, signInRequired),
+      catalog: catalogQueries,
       toProject: (row) => toListedProject(row, signInRequired),
+      toLabel: (row) => toListedLabel(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
     },

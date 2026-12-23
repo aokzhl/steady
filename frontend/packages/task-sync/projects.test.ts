@@ -272,6 +272,8 @@ const item = (title: string, of: TaskProject | null, overdue = false): TaskListI
   plannedTime: null,
   completedAt: null,
   deletedAt: null,
+  labels: [],
+  contextOnly: false,
   group: overdue ? { kind: 'overdue' } : { kind: 'project', project: of?.id ?? null },
 })
 

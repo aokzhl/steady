@@ -16,11 +16,18 @@ import {
 
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
+import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
 import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
-import type { TaskDraft, TaskSchedule, ViewState } from '@steady/task-sync'
+import type {
+  DeletedLabel,
+  ListFilter,
+  TaskDraft,
+  TaskSchedule,
+  ViewState,
+} from '@steady/task-sync'
 import { z } from 'zod'
 import {
   accountContextChannel,
@@ -32,6 +39,7 @@ import {
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
   watchProjectsChannel,
+  watchLabelsChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -52,6 +60,11 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
+  setTaskLabelChannel,
+  createLabelChannel,
+  renameLabelChannel,
+  deleteLabelChannel,
+  undoDeleteLabelChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -219,16 +232,23 @@ function startApplication() {
   const listContext = z.union([
     z.string().refine(isTaskList),
     z.strictObject({ project: z.uuid() }),
+    z.strictObject({ label: z.uuid() }),
   ])
-  const listRequest = z.tuple([listContext, z.iso.date(), z.uuid()])
+  const labelIds = z.array(z.uuid()).readonly()
+  const listFilter = z.strictObject({
+    period: z.literal([...mainPeriods, ...morePeriods]),
+    labels: labelIds,
+    match: z.literal(labelMatches),
+  } satisfies Record<keyof ListFilter, z.ZodType>)
+  const listRequest = z.tuple([listContext, z.iso.date(), listFilter.default(noFilter), z.uuid()])
   ipcMain.handle(
     watchTaskListChannel,
-    (event, scope: unknown, list: unknown, today: unknown, id: unknown) => {
+    (event, scope: unknown, list: unknown, today: unknown, filter: unknown, id: unknown) => {
       assertTrustedSender(event)
       const owner = account.taskOwner(scope)
-      const [name, day, watch] = listRequest.parse([list, today, id])
+      const [name, day, narrowed, watch] = listRequest.parse([list, today, filter, id])
       const sender = event.sender
-      spaces.watchList(owner, name, day, watch, (items) => {
+      spaces.watchList(owner, name, narrowed, day, watch, (items) => {
         if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
       })
     },
@@ -250,6 +270,15 @@ function startApplication() {
     const sender = event.sender
     spaces.watchProjects(owner, watch, (projects) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, projects)
+    })
+  })
+  ipcMain.handle(watchLabelsChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchLabels(owner, watch, (labels) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, labels)
     })
   })
   ipcMain.handle(watchTasksEmptyChannel, (event, scope: unknown, id: unknown) => {
@@ -293,6 +322,7 @@ function startApplication() {
   const viewChange = z.strictObject({
     module: z.literal('tasks').exactOptional(),
     list: listContext.exactOptional(),
+    filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
@@ -305,6 +335,7 @@ function startApplication() {
     title: z.string(),
     day: z.iso.date().nullable(),
     project: z.uuid().nullable().default(null),
+    labels: labelIds.default([]),
   })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
@@ -420,12 +451,46 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.restoreProject(account.taskOwner(scope), z.uuid().parse(project))
   })
+  const taskLabel = z.tuple([z.uuid(), z.uuid(), z.boolean()])
+  ipcMain.handle(
+    setTaskLabelChannel,
+    (event, scope: unknown, task: unknown, label: unknown, given: unknown) => {
+      assertTrustedSender(event)
+      const change = taskLabel.parse([task, label, given])
+      return spaces.setTaskLabel(account.taskOwner(scope), ...change)
+    },
+  )
+  ipcMain.handle(createLabelChannel, (event, scope: unknown, name: unknown) => {
+    assertTrustedSender(event)
+    return spaces.createLabel(account.taskOwner(scope), z.string().parse(name))
+  })
+  ipcMain.handle(
+    renameLabelChannel,
+    (event, scope: unknown, label: unknown, name: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = titleChange.parse([label, name, basedOn])
+      return spaces.renameLabel(account.taskOwner(scope), ...change)
+    },
+  )
+  ipcMain.handle(deleteLabelChannel, (event, scope: unknown, label: unknown) => {
+    assertTrustedSender(event)
+    return spaces.deleteLabel(account.taskOwner(scope), z.uuid().parse(label))
+  })
+  const deletedLabel = z.strictObject({
+    label: z.uuid(),
+    tasks: z.array(z.uuid()),
+  } satisfies Record<keyof DeletedLabel, z.ZodType>)
+  ipcMain.handle(undoDeleteLabelChannel, (event, scope: unknown, deleted: unknown) => {
+    assertTrustedSender(event)
+    return spaces.undoDeleteLabel(account.taskOwner(scope), deletedLabel.parse(deleted))
+  })
   // A new field of the draft does not compile without its check here.
   const draftInput = z.strictObject({
     title: z.string(),
     priority,
     note: z.string().nullable(),
     project: z.uuid().nullable(),
+    labels: labelIds,
     day,
     plannedTime,
   } satisfies Record<keyof TaskDraft, z.ZodType>)

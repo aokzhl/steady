@@ -20,6 +20,7 @@ const accountB = '0b5e7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11'
 const firstView: ViewState = {
   module: 'tasks',
   list: 'today',
+  filter: { period: 'all', labels: [], match: 'any' },
   occurrence: null,
   sidebarHidden: false,
 }
@@ -91,7 +92,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     await closeAll()
     const reopened = open(owner)
     expect(await reopened.readViewState()).toEqual({
-      module: 'tasks',
+      ...firstView,
       list: 'next7',
       occurrence,
       sidebarHidden: true,
@@ -102,11 +103,56 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     await reopened.saveViewState({ occurrence: null })
     await closeAll()
     expect(await open(owner).readViewState()).toEqual({
-      module: 'tasks',
+      ...firstView,
       list: 'completed',
       occurrence: null,
       sidebarHidden: true,
     })
+  })
+
+  test('keeps the list of a label and its filter, and a shared list takes the place of both', async () => {
+    const tasks = open(owner)
+    const [label, other] = [randomUUID(), randomUUID()]
+    const filter = { period: 'tomorrow', labels: [other], match: 'all' } as const
+    await tasks.saveViewState({ list: { project: randomUUID() } })
+    await tasks.saveViewState({ list: { label }, filter })
+    await closeAll()
+    const reopened = open(owner)
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: { label }, filter })
+    await reopened.saveViewState({ list: 'all' })
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'all', filter })
+    // What only a later version knows narrows nothing.
+    await databases
+      .get(reopened)!
+      .execute("UPDATE view_state SET period = 'month', filter_labels = '{', filter_match = 'none'")
+    expect((await reopened.readViewState()).filter).toEqual(firstView.filter)
+  })
+
+  test('opens a period on the day it is opened, not on the one it was kept on', async () => {
+    const tasks = open(owner)
+    const project = (await tasks.createProject({ name: 'Студия' })).id
+    for (const day of ['2026-12-24', '2026-12-25'])
+      await tasks.createTask({ title: day, day, project })
+    const kept = async (period: 'today' | 'tomorrow', today: string) => {
+      await tasks.saveViewState({ list: { project }, filter: { ...firstView.filter, period } })
+      const { list, filter } = await tasks.readViewState()
+      return new Promise<string[]>((resolve, reject) => {
+        const stop = tasks.watchList(
+          list,
+          today,
+          (items) => {
+            stop()
+            resolve(items.map(({ title }) => title))
+          },
+          reject,
+          filter,
+        )
+      })
+    }
+    expect(await kept('tomorrow', '2026-12-23')).toEqual(['2026-12-24'])
+    expect(await kept('tomorrow', '2026-12-24')).toEqual(['2026-12-25'])
+    // A day later the first task is overdue.
+    expect(await kept('today', '2026-12-25')).toEqual(['2026-12-24', '2026-12-25'])
   })
 
   test('refuses an unknown list and reads one of a later version as Today', async () => {

@@ -10,6 +10,7 @@ import {
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
   watchProjectsChannel,
+  watchLabelsChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -30,6 +31,11 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
+  setTaskLabelChannel,
+  createLabelChannel,
+  renameLabelChannel,
+  deleteLabelChannel,
+  undoDeleteLabelChannel,
   readDraftChannel,
   saveDraftChannel,
   deleteDraftChannel,
@@ -82,13 +88,14 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
-  watchTaskList: (scope, list, today, listener) =>
-    watch(watchTaskListChannel, [scope, list, today], listener),
+  watchTaskList: (scope, list, today, listener, filter) =>
+    watch(watchTaskListChannel, [scope, list, today, filter], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
   watchProjects: (scope, listener) => watch(watchProjectsChannel, [scope], listener),
+  watchLabels: (scope, listener) => watch(watchLabelsChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
   renameTask: (scope, task, title, basedOn) =>
@@ -106,6 +113,13 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setProjectColorChannel, scope, project, color),
   archiveProject: (scope, project) => ipcRenderer.invoke(archiveProjectChannel, scope, project),
   restoreProject: (scope, project) => ipcRenderer.invoke(restoreProjectChannel, scope, project),
+  setTaskLabel: (scope, task, label, given) =>
+    ipcRenderer.invoke(setTaskLabelChannel, scope, task, label, given),
+  createLabel: (scope, name) => ipcRenderer.invoke(createLabelChannel, scope, name),
+  renameLabel: (scope, label, name, basedOn) =>
+    ipcRenderer.invoke(renameLabelChannel, scope, label, name, basedOn),
+  deleteLabel: (scope, label) => ipcRenderer.invoke(deleteLabelChannel, scope, label),
+  undoDeleteLabel: (scope, deleted) => ipcRenderer.invoke(undoDeleteLabelChannel, scope, deleted),
   readDraft: (scope) => ipcRenderer.invoke(readDraftChannel, scope),
   saveDraft: (scope, draft) => ipcRenderer.invoke(saveDraftChannel, scope, draft),
   deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),

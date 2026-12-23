@@ -1,12 +1,16 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  DeletedLabel,
   FirstLoad,
+  LabelListItem,
+  ListFilter,
   TaskDetails,
   TaskDraft,
   ListContext,
   ProjectColor,
   ProjectListItem,
   TaskListCounts,
+  TaskLabel,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
@@ -17,13 +21,18 @@ import type {
 
 export type { Account, Credentials } from '@steady/native-session'
 export type {
+  DeletedLabel,
   FirstLoad,
+  LabelListItem,
+  ListFilter,
+  Period,
   TaskDetails,
   TaskDraft,
   ListContext,
   ProjectColor,
   ProjectListItem,
   TaskList,
+  TaskLabel,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
@@ -43,6 +52,7 @@ export const watchTaskListChannel = 'tasks:watchList'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchProjectsChannel = 'tasks:watchProjects'
+export const watchLabelsChannel = 'tasks:watchLabels'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
@@ -63,6 +73,11 @@ export const renameProjectChannel = 'projects:rename'
 export const setProjectColorChannel = 'projects:setColor'
 export const archiveProjectChannel = 'projects:archive'
 export const restoreProjectChannel = 'projects:restore'
+export const setTaskLabelChannel = 'tasks:setLabel'
+export const createLabelChannel = 'labels:create'
+export const renameLabelChannel = 'labels:rename'
+export const deleteLabelChannel = 'labels:delete'
+export const undoDeleteLabelChannel = 'labels:undoDelete'
 export const readDraftChannel = 'tasks:readDraft'
 export const saveDraftChannel = 'tasks:saveDraft'
 export const deleteDraftChannel = 'tasks:deleteDraft'
@@ -90,14 +105,15 @@ export type AccountContext =
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
   /**
-   * Watches the items of `list` for the local day `today` in the guest's or the account's space
-   * of `scope`. `null` reports that they cannot be read; returns the unsubscribe function.
+   * Watches the items of `list` under `filter` for the local day `today` in the guest's or the
+   * account's space of `scope`. `null` reports that they cannot be read; returns the unsubscribe function.
    */
   watchTaskList(
     scope: string,
     list: ListContext,
     today: string,
     listener: (items: TaskListItem[] | null) => void,
+    filter?: ListFilter,
   ): () => void
   /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
   watchTaskCounts(
@@ -107,6 +123,8 @@ export interface DesktopApi {
   ): () => void
   /** Watches every project with its open tasks, archived ones too, as `watchTaskList`. */
   watchProjects(scope: string, listener: (projects: ProjectListItem[] | null) => void): () => void
+  /** Watches every label, as `watchTaskList`. */
+  watchLabels(scope: string, listener: (labels: LabelListItem[] | null) => void): () => void
   /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
   watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
   /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
@@ -129,12 +147,17 @@ export interface DesktopApi {
   /** Calls `listener` each time the Mac wakes up; returns the unsubscribe function. */
   onSystemResumed(listener: () => void): () => void
   /**
-   * Creates a one-off task on `day`, or without a date with null, in the project `project`, or
-   * without one by default. It is listed at once; an account task is delivered later.
+   * Creates a one-off task on `day`, or without a date with null, in the project `project` and with
+   * the labels `labels`, or without them by default. It is listed at once; an account task is delivered later.
    */
   createTask(
     scope: string,
-    input: { title: string; day: string | null; project?: string | null },
+    input: {
+      title: string
+      day: string | null
+      project?: string | null
+      labels?: readonly string[]
+    },
   ): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>
@@ -191,6 +214,20 @@ export interface DesktopApi {
   archiveProject(scope: string, project: string): Promise<void>
   /** Brings a project back from the archive as it was. */
   restoreProject(scope: string, project: string): Promise<void>
+  /** Gives a task a label or takes it away, both by their ids; its other labels stay. */
+  setTaskLabel(scope: string, task: string, label: string, given: boolean): Promise<void>
+  /** Creates a label, or gives the one with this name; an invalid name is refused. */
+  createLabel(scope: string, name: string): Promise<TaskLabel>
+  /** Changes the name of a label by its id; `basedOn` as in `renameTask`. */
+  renameLabel(
+    scope: string,
+    label: string,
+    name: string,
+    basedOn: number | undefined,
+  ): Promise<void>
+  /** Deletes a label by its id with its links; the result undoes it. */
+  deleteLabel(scope: string, label: string): Promise<DeletedLabel>
+  undoDeleteLabel(scope: string, deleted: DeletedLabel): Promise<void>
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
   readDraft(scope: string): Promise<TaskDraft | null>
   saveDraft(scope: string, draft: TaskDraft): Promise<void>

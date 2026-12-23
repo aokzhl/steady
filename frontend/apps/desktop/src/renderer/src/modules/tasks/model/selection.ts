@@ -7,13 +7,15 @@ const none: ReadonlySet<string> = new Set()
  * Which task the details show, given the last selected `occurrence` and the `items` of the list.
  * The list decides: without the selected task the first one takes its place. A task the user still
  * works with stands in for its row while the list does not show it: one whose title is being
- * edited (`editing`), one just created, and one that is held. A task the user removed leaves
- * nothing selected.
+ * edited (`editing`), one just created, and one that is held. So does the selected one while the
+ * items are still of the previous filter (`narrowing`). A task the user removed leaves nothing
+ * selected.
  */
 export function useSelection(
   occurrence: string | null,
   items: TaskListItem[] | null,
   editing: boolean,
+  narrowing = false,
 ) {
   /** The selected task as the list last showed it, or as it was created. */
   const [last, setLast] = useState<TaskListItem | null>(null)
@@ -25,7 +27,8 @@ export function useSelection(
   // From now on a created task is like any other of its list.
   if (listed && created !== null) setCreated(null)
 
-  const stands = occurrence !== null && (editing || created === occurrence || held.has(occurrence))
+  const stands =
+    occurrence !== null && (editing || narrowing || created === occurrence || held.has(occurrence))
   const standIn = !listed && stands && last?.id === occurrence ? last : null
   const cleared = occurrence !== null && removed === occurrence
   return {

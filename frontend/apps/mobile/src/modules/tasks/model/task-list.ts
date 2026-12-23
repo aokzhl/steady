@@ -1,6 +1,7 @@
 import type {
   FirstLoad,
   ListContext,
+  ListFilter,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
@@ -8,12 +9,8 @@ import type {
 import { quickAddDay, quickAddProject } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { reopenTasks, tasksFor } from '../service/task-spaces'
-import { command, watchSpace } from './space-access'
+import { command, reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
 import { restoreTask } from './task-note'
-
-/** How long after a restored row left the next one may be under the same finger, in ms. */
-export const rowsMove = 500
 
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {
@@ -65,13 +62,23 @@ export function useStorage(owner: string) {
 }
 
 /**
- * The items of `list` for the local day `today` in the space of `owner`, the guest's or an
+ * The items of `list` under `filter` for the local day `today` in the space of `owner`, the guest's or an
  * account's, live from its local file; each `opening` of the file is watched anew. A failed
  * command keeps what the user entered, so the user can repeat it.
  */
-export function useTaskList(owner: string, list: ListContext, today: string, opening: number) {
-  // After midnight the items stay those of the day they were read for until the new ones arrive.
-  const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
+export function useTaskList(
+  owner: string,
+  { list, filter }: { list: ListContext; filter: ListFilter },
+  today: string,
+  opening: number,
+) {
+  // After midnight, or under another filter, the items stay those they were read for until the new
+  // ones arrive.
+  const [read, setRead] = useState<{
+    items: TaskListItem[]
+    day: string
+    filter: ListFilter
+  } | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(
     () =>
@@ -82,14 +89,15 @@ export function useTaskList(owner: string, list: ListContext, today: string, ope
             list,
             today,
             (items) => {
-              setRead({ items, day: today })
+              setRead({ items, day: today, filter })
               setFailed(false)
             },
             onError,
+            filter,
           ),
         () => setFailed(true),
       ),
-    [owner, list, today, opening],
+    [owner, list, filter, today, opening],
   )
   const complete = useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
@@ -101,7 +109,15 @@ export function useTaskList(owner: string, list: ListContext, today: string, ope
     mutationFn: (taskId: string) => restoreTask(owner, taskId),
     ...command,
   })
-  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, restore }
+  return {
+    items: read?.items ?? null,
+    /** The day and the filter the items are of. */
+    day: read?.day ?? today,
+    filter: read?.filter ?? filter,
+    failed,
+    complete,
+    restore,
+  }
 }
 
 /**
@@ -122,7 +138,7 @@ export function useTaskCounts(owner: string | null, today: string, opening: numb
 }
 
 /**
- * Creates a task with the day and the project of `list` in the space of `owner`. `onCreated` hears of
+ * Creates a task with the day and the project of `list` and the chosen labels in the space of `owner`. `onCreated` hears of
  * it even if the form was closed while the task was being written.
  */
 export function useCreateTask(
@@ -132,11 +148,12 @@ export function useCreateTask(
   onCreated: (task: TaskOccurrence) => void,
 ) {
   return useMutation({
-    mutationFn: (title: string) =>
+    mutationFn: ({ title, labels }: { title: string; labels: readonly string[] }) =>
       tasksFor(owner).createTask({
         title,
         day: quickAddDay(list, today),
         project: quickAddProject(list),
+        labels,
       }),
     onSuccess: onCreated,
     ...command,

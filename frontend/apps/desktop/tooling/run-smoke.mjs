@@ -11,6 +11,8 @@ const scenarios = [
   'task-note',
   'task-removal',
   'projects',
+  'labels',
+  'filters',
   'auth',
 ]
 const except = process.argv[2] === '--except'

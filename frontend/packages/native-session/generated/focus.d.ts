@@ -132,6 +132,114 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LabelsDelete */
+        LabelsDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "labels";
+        };
+        /** LabelsExpected */
+        LabelsExpected: {
+            /** Color */
+            color?: number;
+            /** Deleted */
+            deleted?: number;
+            /** Name */
+            name?: number;
+        };
+        /** LabelsPatch */
+        LabelsPatch: {
+            data: components["schemas"]["LabelsPatchData"];
+            /** @description Revision of each changed group the change was made on. */
+            expected: components["schemas"]["LabelsExpected"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "labels";
+        };
+        /** LabelsPatchData */
+        LabelsPatchData: {
+            /** Color */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | null;
+            /** Deleted At */
+            deleted_at?: string | null;
+            /** Name */
+            name?: string;
+        };
+        /** LabelsPut */
+        LabelsPut: {
+            data: components["schemas"]["LabelsPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "labels";
+        };
+        /** LabelsPutData */
+        LabelsPutData: {
+            /** Color */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
+            /** Deleted At */
+            deleted_at?: string | null;
+            /** Name */
+            name: string;
+        };
         /** ProjectsDelete */
         ProjectsDelete: {
             /**
@@ -279,12 +387,109 @@ export interface components {
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"])[];
+            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"] | components["schemas"]["LabelsPut"] | components["schemas"]["LabelsPatch"] | components["schemas"]["LabelsDelete"] | components["schemas"]["TaskLabelsPut"] | components["schemas"]["TaskLabelsPatch"] | components["schemas"]["TaskLabelsDelete"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
             /** Outcomes */
             outcomes: (components["schemas"]["Applied"] | components["schemas"]["Rejected"] | components["schemas"]["Conflict"])[];
+        };
+        /** TaskLabelsDelete */
+        TaskLabelsDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_labels";
+        };
+        /** TaskLabelsPatch */
+        TaskLabelsPatch: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Expected
+             * @description Revision of each changed group the change was made on.
+             */
+            expected: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_labels";
+        };
+        /** TaskLabelsPut */
+        TaskLabelsPut: {
+            data: components["schemas"]["TaskLabelsPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "task_labels";
+        };
+        /** TaskLabelsPutData */
+        TaskLabelsPutData: {
+            /**
+             * Label Id
+             * Format: uuid
+             */
+            label_id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
         };
         /** TaskOccurrencesDelete */
         TaskOccurrencesDelete: {

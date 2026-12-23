@@ -1,8 +1,8 @@
-import type { TaskOccurrence, TaskProject } from '@steady/task-sync'
+import type { TaskLabel, TaskOccurrence, TaskProject } from '@steady/task-sync'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
-import { followWorkspaceTasks } from '@/modules/tasks'
+import { followWorkspaceTasks } from '@/modules/task-space'
 import { TasksPage } from '@/pages/tasks-page'
 import { device } from './fake-task-space'
 
@@ -21,11 +21,27 @@ export const aProject = (name: string, more: Partial<TaskProject> = {}): TaskPro
   ...more,
 })
 
-/** The page of a guest whose file holds `tasks` and `projects`, in the order they were created. */
+/** A label of a file, with its name as its id. */
+export const aLabel = (name: string): TaskLabel => ({
+  id: name,
+  name,
+  color: null,
+  createdAt: null,
+})
+
+/**
+ * The page of a guest whose file holds `tasks`, `projects` and `labels`, in the order they were
+ * created.
+ */
 export async function openLists(
   tasks: (Partial<TaskOccurrence> & { title: string })[] = [],
   projects: TaskProject[] = [],
+  labels: TaskLabel[] = [],
 ) {
+  device.labels.set(
+    'guest',
+    labels.map((label, index) => ({ ...label, createdAt: String(index) })),
+  )
   device.projects.set(
     'guest',
     projects.map((project, index) => ({ ...project, createdAt: String(index) })),

@@ -1,78 +1,42 @@
+import type { ProjectListItem } from '@steady/task-sync'
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
-import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
-import { useEffect, useRef } from 'react'
-import { BackHandler, Pressable, Text, View, type HostInstance } from 'react-native'
+import { useRef } from 'react'
+import { Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
+import { useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
-import { useMenuAnchor } from '@/shared/ui/menu'
+import { MenuButton, useMenuAnchor } from '@/shared/ui/menu'
+import { NameField } from '@/shared/ui/name-field'
 import { ScreenHeading } from '@/shared/ui/screen'
-import {
-  controlHeight,
-  dimensions,
-  spacing,
-  touchSlop,
-  typography,
-  useColors,
-} from '@/shared/ui/theme'
+import { spacing, typography, useColors } from '@/shared/ui/theme'
+import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu, projectMenuLabel } from './project-menu'
-import { ProjectNameField } from './project-name-field'
-import type { Space } from './tasks-provider'
 
-/** «⋯» at the end of the heading. */
-function MenuButton({
-  label,
-  onPress,
-  ref,
+/**
+ * The heading of the list of `project`: its dot, its name, which is renamed in place, and «⋯». The
+ * project is null until it is known, or for good when the file is `unreadable`.
+ */
+export function ProjectHeading({
+  project,
+  projects,
+  narrowed,
+  unreadable,
 }: {
-  label: string
-  onPress: () => void
-  ref: React.Ref<HostInstance>
+  project: ProjectListItem | null
+  projects: Projects
+  /** What narrows the list. */
+  narrowed: readonly string[]
+  unreadable: boolean
 }) {
-  const colors = useColors()
-  return (
-    <Pressable
-      ref={ref}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      testID="project-menu"
-      onPress={onPress}
-      hitSlop={touchSlop}
-      style={({ pressed }) => ({
-        width: controlHeight,
-        height: controlHeight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 13,
-        backgroundColor: pressed ? colors.accent : colors.card,
-      })}
-    >
-      <Ellipsis size={dimensions['icon-small']} color={colors.foreground} />
-    </Pressable>
-  )
-}
-
-/** The heading of the list of a project: its dot, its name, which is renamed in place, and «⋯». */
-export function ProjectHeading({ space }: { space: Space }) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
-  const { project, names, projectChanges, projects, unreadable } = space
-  const editing = project !== null && names.edits[project.id]?.place === 'heading'
-  useEffect(() => {
-    if (!editing) return
-    // The system back gives up the name instead of leaving the app.
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      names.cancel(project.id)
-      return true
-    })
-    return () => back.remove()
-  })
+  const { names, problem } = projects
+  const editing = useNamedAt(names, 'heading') === project?.id && project !== null
   // The name is read a moment after the list is known.
-  if (project === null) return projects || unreadable ? <ScreenHeading title="Проект" /> : null
+  if (project === null) return projects.all || unreadable ? <ScreenHeading title="Проект" /> : null
   const refusal = projectDeliveryNote(project.delivery)
   return (
     <>
@@ -80,9 +44,10 @@ export function ProjectHeading({ space }: { space: Space }) {
         mark={<ProjectDot color={project.color} />}
         caption={project.archived ? 'Проект · в архиве' : 'Проект'}
         title={project.name}
+        narrowed={narrowed}
         field={
           editing ? (
-            <ProjectNameField
+            <NameField
               names={names}
               id={project.id}
               place="heading"
@@ -95,21 +60,24 @@ export function ProjectHeading({ space }: { space: Space }) {
         action={
           !project.archived &&
           !editing && (
-            <MenuButton ref={trigger} label={projectMenuLabel(project)} onPress={menu.show} />
+            <MenuButton
+              ref={trigger}
+              label={projectMenuLabel(project)}
+              testID="project-menu"
+              onPress={menu.show}
+            />
           )
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {projectChanges.problem?.project === project.id && (
-          <Alert>{projectChanges.problem.text}</Alert>
-        )}
+        {problem?.project === project.id && <Alert>{problem.text}</Alert>}
       </ScreenHeading>
       {menu.open && (
         <ProjectMenu
           project={project}
           anchor={menu.anchor}
-          changes={projectChanges}
-          onRename={() => names.begin(project.id, 'heading')}
+          projects={projects}
+          onRename={() => void names.begin(project, 'heading')}
           onClose={menu.close}
         />
       )}
@@ -118,9 +86,14 @@ export function ProjectHeading({ space }: { space: Space }) {
 }
 
 /** Over the tasks of an archived project: that they can only be read, and the way back. */
-export function ArchiveBanner({ space }: { space: Space }) {
+export function ArchiveBanner({
+  project,
+  projects,
+}: {
+  project: ProjectListItem | null
+  projects: Projects
+}) {
   const colors = useColors()
-  const { project, projectChanges } = space
   if (!project?.archived) return null
   return (
     <View
@@ -153,8 +126,8 @@ export function ArchiveBanner({ space }: { space: Space }) {
         icon={RotateCcw}
         variant="secondary"
         testID="restore-open-project"
-        disabled={projectChanges.restoring}
-        onPress={() => void projectChanges.restore(project.id)}
+        disabled={projects.restoring}
+        onPress={() => void projects.restore(project.id)}
       />
     </View>
   )

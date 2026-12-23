@@ -21,6 +21,8 @@ export type { TaskSchedule } from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
+export type { DeletedLabel, LabelDelivery, LabelListItem, TaskLabel } from './model/label.ts'
+export type { LabelMatch, ListFilter, Period } from './model/list-filter.ts'
 export type { ViewModule, ViewState } from './model/view-state.ts'
 export type {
   ListContext,

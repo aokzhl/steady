@@ -819,7 +819,9 @@ def test_the_sync_stream_selects_the_published_columns(rows):
         assert set(columns.split(", ")) == published[table]
     # A deleted task goes only to the clients that say they know about deletion.
     assert sorted((table, where) for _, table, where in queries) == [
+        ("labels", ""),
         ("projects", ""),
+        ("task_labels", ""),
         ("task_occurrences", ""),
         (
             "tasks",

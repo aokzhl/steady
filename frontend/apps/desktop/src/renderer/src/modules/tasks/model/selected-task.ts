@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { groupOf } from '@steady/task-sync/task-list'
+import { asListItem } from '@steady/task-sync/task-list'
 import type {
   TaskDetails,
   ListContext,
+  TaskLabel,
   TaskListItem,
-  TaskOccurrence,
   TaskPriority,
   TaskProject,
   TaskSchedule,
@@ -38,6 +38,7 @@ export type TaskFields = {
   }
   priority: { save: (priority: TaskPriority | null) => Promise<boolean>; failed: boolean }
   project: { save: (project: TaskProject | null) => Promise<boolean>; failed: boolean }
+  labels: { save: (label: TaskLabel, given: boolean) => Promise<boolean>; failed: boolean }
   note: {
     /** The notes being written, also of tasks that are not selected any more. */
     notes: Notes
@@ -49,14 +50,6 @@ export type TaskFields = {
    * may take it out of the list meanwhile.
    */
   hold: () => void
-}
-
-/** A task as `list` shows it, also one just created that the list does not have yet. */
-export function asListItem(list: ListContext, today: string, task: TaskOccurrence): TaskListItem {
-  const { priority = null, project = null, scheduledOn = null, plannedTime = null } = task
-  const { completedAt = null, deletedAt = null } = task
-  const fields = { priority, project, scheduledOn, plannedTime, completedAt, deletedAt }
-  return { ...task, ...fields, group: groupOf(list, today, task) }
 }
 
 type SelectedTaskProps = {
@@ -86,7 +79,8 @@ export function useSelectedTask({
     [details],
   )
   // The list does not follow a task it does not show; the details do.
-  const selected = standsIn && details ? asListItem(list, today, details) : listed
+  const selected =
+    standsIn && details ? space.withRequested(asListItem(list, today, details)) : listed
   if (!selected) return { selected, fields: null }
   const { id, taskId } = selected
   // The list and the details arrive apart: a revision belongs to its own value only.
@@ -108,11 +102,11 @@ export function useSelectedTask({
           hold(id)
           return space.saveSchedule(id, schedule, basedOn)
         },
-        failed: space.scheduleFailed === id,
+        failed: space.notSaved.schedule === id,
       },
       priority: {
         save: (priority) => space.savePriority(taskId, priority),
-        failed: space.priorityFailed === taskId,
+        failed: space.notSaved.priority === taskId,
       },
       project: {
         save(project) {
@@ -120,7 +114,15 @@ export function useSelectedTask({
           hold(id)
           return space.saveProject(taskId, project)
         },
-        failed: space.projectFailed === taskId,
+        failed: space.notSaved.project === taskId,
+      },
+      labels: {
+        save(label, given) {
+          // As with the project.
+          hold(id)
+          return space.saveLabel(taskId, label, given)
+        },
+        failed: space.notSaved.labels === taskId,
       },
       note: { notes, stored },
       hold: () => hold(id),

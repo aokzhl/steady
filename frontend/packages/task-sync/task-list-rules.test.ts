@@ -93,6 +93,8 @@ test('Today and «Все задачи» show their groups with their open tasks,
     plannedTime: null,
     completedAt: null,
     deletedAt: null,
+    labels: [],
+    contextOnly: false,
     group: overdue ? { kind: 'overdue' } : { kind: 'project', project: null },
   })
   const items = [item('A', true), item('B', false), item('C', false, true)]

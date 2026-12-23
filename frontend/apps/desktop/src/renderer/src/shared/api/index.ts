@@ -8,8 +8,8 @@ declare global {
 
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
-export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener) =>
-  window.steady.watchTaskList(scope, list, today, listener)
+export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
+  window.steady.watchTaskList(scope, list, today, listener, filter)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
@@ -63,6 +63,18 @@ export const archiveProject: DesktopApi['archiveProject'] = (scope, project) =>
   window.steady.archiveProject(scope, project)
 export const restoreProject: DesktopApi['restoreProject'] = (scope, project) =>
   window.steady.restoreProject(scope, project)
+export const watchLabels: DesktopApi['watchLabels'] = (scope, listener) =>
+  window.steady.watchLabels(scope, listener)
+export const setTaskLabel: DesktopApi['setTaskLabel'] = (scope, task, label, given) =>
+  window.steady.setTaskLabel(scope, task, label, given)
+export const createLabel: DesktopApi['createLabel'] = (scope, name) =>
+  window.steady.createLabel(scope, name)
+export const renameLabel: DesktopApi['renameLabel'] = (scope, label, name, basedOn) =>
+  window.steady.renameLabel(scope, label, name, basedOn)
+export const deleteLabel: DesktopApi['deleteLabel'] = (scope, label) =>
+  window.steady.deleteLabel(scope, label)
+export const undoDeleteLabel: DesktopApi['undoDeleteLabel'] = (scope, deleted) =>
+  window.steady.undoDeleteLabel(scope, deleted)
 export const openLink: DesktopApi['openLink'] = (address) => window.steady.openLink(address)
 export const readDraft: DesktopApi['readDraft'] = (scope) => window.steady.readDraft(scope)
 export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
@@ -84,12 +96,17 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export type {
   AccountContext,
   Credentials,
+  DeletedLabel,
   FirstLoad,
+  LabelListItem,
+  ListFilter,
+  Period,
   TaskDetails,
   TaskDraft,
   ListContext,
   ProjectColor,
   ProjectListItem,
+  TaskLabel,
   TaskList,
   TaskListCounts,
   TaskListItem,

@@ -5,6 +5,7 @@ import {
   CalendarRange,
   ChevronDown,
   CircleDot,
+  Hash,
   Inbox,
   Layers,
   List,
@@ -13,7 +14,9 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
-import { listTitle } from '@steady/task-sync/task-list'
+import { noFilter } from '@steady/task-sync/list-filter'
+import { listHeading, listLabel, listProject, listTitle } from '@steady/task-sync/task-list'
+import { LabelsSection } from '@/modules/labels'
 import { ProjectDot, ProjectsSection } from '@/modules/projects'
 import type { TaskList } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -25,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import { AppNotice } from './app-notice'
 import { LeaveDialog } from './leave-dialog'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
@@ -100,7 +104,7 @@ function SidebarLink({ list }: { list: TaskList }) {
 }
 
 /**
- * The sidebar with the lists and the projects and the number of open tasks of each; «Выполненные» and
+ * The sidebar with the lists, the projects and the labels and the number of open tasks of each; «Выполненные» and
  * «Удалённые» scroll with them at the end. None while it is hidden, and blank until the place of the user is known.
  */
 export function TaskSidebar() {
@@ -118,8 +122,21 @@ export function TaskSidebar() {
       {space && (
         <ProjectsSection
           projects={space.projects}
-          current={typeof list === 'string' ? null : list.project}
+          current={listProject(list)}
           onOpen={(project) => showList({ project })}
+        />
+      )}
+      {space && (
+        <LabelsSection
+          labels={space.labels}
+          current={listLabel(list)}
+          onOpen={(label) => showList({ label })}
+          onDelete={space.removeLabel}
+          notice={(focus) =>
+            space.notice.notice?.near === 'sidebar' && (
+              <AppNotice notice={space.notice} focusList={focus} />
+            )
+          }
         />
       )}
       <nav aria-label="Архив" className="sidebar-nav sidebar-archive">
@@ -137,8 +154,9 @@ export function TaskSidebar() {
  */
 export function ListsMenu() {
   const { list, showList, space } = useTasks()
-  const title = typeof list === 'string' ? listTitle(list) : (space?.project?.name ?? 'Проект')
   const projects = space?.projects.active ?? []
+  const labels = space?.labels.all ?? []
+  const { title } = listHeading(list, noFilter, { project: space?.project ?? null, labels })
   const item = (offered: TaskList) => {
     const Icon = icons[offered]
     return (
@@ -173,6 +191,18 @@ export function ListsMenu() {
               <DropdownMenuItem key={project.id} onSelect={() => showList({ project: project.id })}>
                 <ProjectDot project={project} />
                 <span className="truncate">{project.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
+        {labels.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Метки</DropdownMenuLabel>
+            {labels.map((label) => (
+              <DropdownMenuItem key={label.id} onSelect={() => showList({ label: label.id })}>
+                <Hash aria-hidden />
+                <span className="truncate">{label.name}</span>
               </DropdownMenuItem>
             ))}
           </>
