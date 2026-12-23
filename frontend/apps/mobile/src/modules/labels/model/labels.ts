@@ -40,7 +40,7 @@ export function useLabels(
           space.watchLabels((labels) => {
             latest.current = labels
             setAll(labels)
-            names.know(labels.map(({ id }) => id))
+            names.know(labels)
           }, onError),
         () => {},
       ),

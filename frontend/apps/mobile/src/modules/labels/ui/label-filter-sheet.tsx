@@ -66,6 +66,7 @@ export function LabelFilterSheet({
               options={labelMatches.map((value) => ({ value, name: labelMatchName(value) }))}
               value={match}
               minWidth={72}
+              testID="match"
               disabled={chosen.length < 2}
               onChange={onMatch}
             />

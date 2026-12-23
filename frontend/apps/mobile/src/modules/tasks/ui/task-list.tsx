@@ -10,6 +10,7 @@ import {
   listProject,
   listSections,
   quickAddDay,
+  rowCompletedAt,
   rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
@@ -167,8 +168,6 @@ function OpenList({ space }: { space: Space }) {
     if (!added.details) scroll.toEnd()
     clearAdded()
   }, [scroll, addedTo, added, clearAdded])
-  /** The list tells when its tasks were completed instead of their day. */
-  const byCompletion = list === 'completed' || working.period === 'completed'
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
@@ -179,7 +178,7 @@ function OpenList({ space }: { space: Space }) {
         day={item.scheduledOn}
         today={day}
         minutes={item.plannedTime}
-        completedAt={byCompletion ? item.completedAt : null}
+        completedAt={rowCompletedAt(list, working, item)}
         deleted={
           item.deletedAt === null
             ? null

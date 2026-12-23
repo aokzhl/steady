@@ -166,6 +166,7 @@ export function ListFilters({
               label="Период"
               options={mainPeriods.map((value) => ({ value, name: periodLabel(value) }))}
               value={working.period}
+              testID="period"
               onChange={(period) => narrow({ ...filter, period })}
             >
               <MorePeriods

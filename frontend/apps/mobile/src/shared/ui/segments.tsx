@@ -86,6 +86,7 @@ export function Segments<Value extends string>({
   value,
   minWidth,
   disabled = false,
+  testID,
   onChange,
   children,
 }: {
@@ -94,6 +95,8 @@ export function Segments<Value extends string>({
   value: Value
   minWidth?: number
   disabled?: boolean
+  /** Each choice has it with its value: `period-today`. */
+  testID: string
   onChange: (value: Value) => void
   children?: ReactNode
 }) {
@@ -127,6 +130,7 @@ export function Segments<Value extends string>({
           key={option.value}
           label={option.name}
           chosen={option.value === value}
+          testID={testID + '-' + option.value}
           disabled={disabled}
           {...(minWidth === undefined ? {} : { minWidth })}
           onPress={() => {

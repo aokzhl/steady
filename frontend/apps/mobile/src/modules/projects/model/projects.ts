@@ -34,7 +34,7 @@ export function useProjects(owner: string, opening: number, onRestored: () => vo
             {},
             (projects) => {
               setAll(projects)
-              names.know(projects.map(({ id }) => id))
+              names.know(projects)
             },
             onError,
           ),

@@ -583,3 +583,20 @@ test('a long name of a label gives way to a short one and stays in one line of t
   expect(row.getByText(long.name).parent).not.toHaveStyle({ flexShrink: 0 })
   expect(row.getByText('дизайн').parent).toHaveStyle({ flexShrink: 0 })
 })
+
+test('the old name does not come back between the writing of a new one and its listing', async () => {
+  await openLists([], [], [design])
+  await showList('дизайн')
+  await press('Меню метки дизайн')
+  await choose('Переименовать')
+  await type(name, 'макеты')
+  device.holdNames = true
+  await submit(name)
+  expect(names()).toEqual(['макеты'])
+  expect(screen.getByLabelText(name)).toHaveDisplayValue('макеты')
+  expect(header('#дизайн')).toBeNull()
+  await otherDevice(() => {
+    device.holdNames = false
+  })
+  expect(header('#макеты')).toBeVisible()
+})

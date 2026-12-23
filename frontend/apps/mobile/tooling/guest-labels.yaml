@@ -1,0 +1,167 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# A task gets labels in the sheet of the form and of its details, one of them created there; the
+# list of a label, its menu, the new name and «Отменить» after its deletion. The screenshots are for
+# comparing with the references of #211.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+
+# The full form creates two labels: «Создать «…»» and «Готово» of the keyboard.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Собрать выводы
+- tapOn:
+    id: full-form
+- assertVisible:
+    id: add-label
+- waitForAnimationToEnd
+# «Метки» are under the keyboard of the title.
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: add-label
+- assertVisible:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: дизайн
+- tapOn:
+    id: create-label
+- assertVisible:
+    id: label-choice
+    text: дизайн
+- tapOn:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: важное
+- pressKey: Enter
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertVisible: Убрать метку важное
+- tapOn:
+    id: create-from-draft
+- assertVisible: Детали задачи
+
+# The details take one away and give it back; the name in another case offers the same label.
+- tapOn: Убрать метку важное
+- assertNotVisible: Убрать метку важное
+- waitForAnimationToEnd
+- takeScreenshot: details-labels
+- tapOn:
+    id: add-label
+- assertVisible:
+    id: label-name
+- tapOn:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: ВАЖНОЕ
+- assertNotVisible:
+    id: create-label
+- pressKey: Enter
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: важн
+- assertVisible:
+    id: create-label
+- waitForAnimationToEnd
+- takeScreenshot: label-picker
+- tapOn:
+    id: labels-done
+- assertVisible: Убрать метку важное
+- tapOn: Назад
+
+# «＋» of the list of a label gives its label.
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: label
+    text: важное
+- assertVisible: '#важное'
+- assertVisible: 'Собрать выводы.*Метки: .*'
+- tapOn:
+    id: new-task
+- assertVisible: Убрать метку важное
+- waitForAnimationToEnd
+- inputText: Обновить библиотеку
+- tapOn:
+    id: create-task
+- assertVisible: 'Обновить библиотеку, Метка: важное'
+- extendedWaitUntil:
+    notVisible:
+      id: notice
+    timeout: 15000
+- takeScreenshot: label-list
+
+# The heading renames the label, also in the rows.
+- tapOn:
+    id: label-menu
+- assertVisible: Переименовать
+- waitForAnimationToEnd
+- takeScreenshot: label-menu
+- tapOn: Переименовать
+- assertVisible:
+    id: typed-name
+- waitForAnimationToEnd
+- eraseText
+- inputText: срочное
+- pressKey: Enter
+- assertVisible: '#срочное'
+- assertVisible: 'Обновить библиотеку, Метка: срочное'
+
+# The drawer deletes it; the tasks stay, and «Отменить» gives them the label back.
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- longPressOn:
+    id: label
+    text: срочное
+- assertVisible: Удалить
+- waitForAnimationToEnd
+- tapOn:
+    text: Удалить
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible:
+    id: label
+    text: срочное
+- tapOn:
+    id: label
+    text: срочное
+- assertVisible: 'Обновить библиотеку, Метка: срочное'
+- tapOn:
+    id: label-menu
+- waitForAnimationToEnd
+- tapOn:
+    text: Удалить
+    waitToSettleTimeoutMs: 500
+- assertVisible: Метка удалена
+- takeScreenshot: label-deleted
+- assertVisible: Все задачи
+- assertVisible: Обновить библиотеку
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'Собрать выводы.*Метка: дизайн'
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- assertVisible:
+    id: label
+    text: дизайн
+- assertNotVisible:
+    id: label
+    text: срочное
