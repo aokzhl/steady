@@ -379,6 +379,8 @@ test('an open report follows new results and marks, and not the seconds of a ses
   await expect.poll(() => seen.length).toBeGreaterThan(0)
   /** A second goes by, with its checkpoint in the file. */
   const second = async () => {
+    // The next checkpoint is asked for a moment after the last one is in the file.
+    await expect.poll(() => beats.length).toBeGreaterThan(0)
     moment += 1000
     for (const beat of beats.splice(0)) beat()
     const at = new Date(moment).toISOString()

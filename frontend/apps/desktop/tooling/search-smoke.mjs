@@ -211,7 +211,7 @@ try {
         everywhere: true,
       })
     ).results
-    await steady.deleteTask(scope, item.taskId)
+    await steady.deleteTask(scope, item.taskId, false)
   })
   await expect(main.locator('[data-task-id]').filter({ hasText: 'Отзывы первыми' })).toHaveCount(0)
   await page.keyboard.press('Escape')
