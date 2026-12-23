@@ -219,7 +219,7 @@ export function SubtasksField({
   problem,
   disabled = false,
   blocked = null,
-  full = null,
+  note = null,
   onOpen,
   onMark = null,
   failure = null,
@@ -235,8 +235,8 @@ export function SubtasksField({
   disabled?: boolean
   /** Why the task takes no changes: its subtasks can only be read then. */
   blocked?: string | null
-  /** Why the task takes no more subtasks, while the ones it has can change. */
-  full?: string | null
+  /** Where the next subtask shows, if not here. */
+  note?: string | null
   onOpen: (id: string) => void
   onMark?: ((id: string, completed: boolean) => void) | null
   /** Why the last mark of a subtask was not changed. */
@@ -308,19 +308,7 @@ export function SubtasksField({
           />
         ))}
         {failure !== null && <Alert>{failure}</Alert>}
-        {full !== null && blocked === null && (
-          <Text
-            style={{
-              paddingVertical: spacing['space-1'],
-              color: colors['muted-foreground'],
-              fontSize: typography.label.size,
-              lineHeight: typography.label.lineHeight,
-            }}
-          >
-            {full}
-          </Text>
-        )}
-        {blocked === null && full === null ? (
+        {blocked === null ? (
           <NewSubtask
             ref={field}
             text={text}
@@ -332,10 +320,22 @@ export function SubtasksField({
         ) : (
           typed !== '' && (
             <View style={{ gap: spacing['space-1'] }}>
-              {blocked !== null && <Alert>{blocked}</Alert>}
+              <Alert>{blocked}</Alert>
               <Text style={{ color: colors.foreground }}>{'Не сохранено: ' + typed}</Text>
             </View>
           )
+        )}
+        {note !== null && blocked === null && (
+          <Text
+            style={{
+              paddingVertical: spacing['space-1'],
+              color: colors['muted-foreground'],
+              fontSize: typography.label.size,
+              lineHeight: typography.label.lineHeight,
+            }}
+          >
+            {note}
+          </Text>
         )}
       </View>
     </View>

@@ -36,8 +36,6 @@ type ScheduleFormProps = {
   title: ReactNode
   /** The schedule as it is now, with what an occurrence of a series is of, or was once it ended. */
   current: { schedule: TaskSchedule } & Pick<TaskOccurrence, 'series' | 'ended'>
-  /** Why the task takes no repeat; null when it does. */
-  noRepeat: string | null
   revisions: ScheduleRevisions | undefined
   today: string
   error: ReactNode
@@ -61,7 +59,6 @@ function dateOf(day: string) {
 export function ScheduleForm({
   title,
   current,
-  noRepeat,
   revisions,
   today,
   error,
@@ -270,7 +267,6 @@ export function ScheduleForm({
             repeat={repeat}
             onKind={(kind) => take(chooseRepeat(draft, kind, today))}
             onWeekDay={(weekDay) => take(toggleWeekDay(draft, weekDay))}
-            problem={noRepeat}
           />
         )}
         {panel === 'time' && (

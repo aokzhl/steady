@@ -1,5 +1,6 @@
 """Subtasks: the parent of a task and of its occurrence through `POST /task-changes`."""
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4, uuid5
@@ -371,3 +372,114 @@ def test_a_subtask_that_meets_the_deletion_of_its_parent_is_refused(
         assert adding.result(timeout=5) == [REFUSED]
     engine.dispose()
     assert rows("SELECT id FROM tasks WHERE id = :id", id=child) == []
+
+
+def repeating(task):
+    recurrence = json.dumps([{"from": "2026-12-23", "kind": "daily"}])
+    return put("tasks", task, title="Прогулка", recurrence=recurrence)
+
+
+def day_of(task, day="2026-12-23"):
+    """The row of a day of a series nothing was done with, which a mark of a subtask needs."""
+    return put(
+        "task_occurrences",
+        str(uuid5(UUID(task), "day/" + day)),
+        task_id=task,
+        period="day",
+        source_on=day,
+        scheduled_on=day,
+    )
+
+
+def marked(child, day, at="09:00", completed=True):
+    """The first change of the occurrence a subtask has for a day of its parent."""
+    return put(
+        "task_occurrences",
+        of_parent(child, day["row_id"]),
+        task_id=child,
+        parent_occurrence_id=day["row_id"],
+        completed=completed,
+        **({"completed_at": f"2026-12-23T{at}:00.000Z"} if completed else {}),
+    )
+
+
+MARKS = (
+    "SELECT parent_occurrence_id::text, completed FROM task_occurrences"
+    " WHERE task_id = :id ORDER BY completed DESC"
+)
+
+
+def test_each_day_of_a_series_has_its_own_mark_of_a_subtask(focus, rows, keys):
+    account = headers(keys[0])
+    task, child = ids(2)
+    first, second = day_of(task), day_of(task, "2026-12-24")
+    applied = {"status": "applied", "revisions": {"schedule": 1, "completed": 1}}
+    done = {"status": "applied", "revisions": {"schedule": 1, "completed": 2}}
+    assert answers(
+        focus,
+        account,
+        repeating(task),
+        put("tasks", child, title="Взять воду", parent_id=task),
+        first,
+        marked(child, first),
+        second,
+        marked(child, second, completed=False),
+    )[2:] == [applied, done, applied, applied]
+    # Another device marked the same one offline, a moment later: it is one mark.
+    assert answers(focus, account, day_of(task), marked(child, first, "10:00")) == [
+        applied,
+        done,
+    ]
+    assert rows(MARKS, id=child) == [
+        {"parent_occurrence_id": first["row_id"], "completed": True},
+        {"parent_occurrence_id": second["row_id"], "completed": False},
+    ]
+    # A device that only made the row chose nothing.
+    assert answers(focus, account, marked(child, first, completed=False)) == [done]
+
+
+def test_an_opposite_mark_of_a_subtask_from_another_device_conflicts(focus, keys):
+    account = headers(keys[0])
+    task, child = ids(2)
+    day = day_of(task)
+    row = of_parent(child, day["row_id"])
+    answers(
+        focus,
+        account,
+        repeating(task),
+        put("tasks", child, title="Взять воду", parent_id=task),
+        day,
+        marked(child, day),
+        patch("task_occurrences", row, "completed", 2, completed=False),
+    )
+    assert answers(focus, account, marked(child, day)) == [
+        {
+            "status": "conflict",
+            "confirmed": {"completed": False, "completed_at": None},
+            "revisions": {"completed": 3},
+        }
+    ]
+
+
+def test_an_occurrence_of_a_subtask_is_of_its_own_parent_and_account(focus, rows, keys):
+    a, b = headers(keys[0]), headers(keys[0])
+    task, child, other = ids(3)
+    day, of_other = day_of(task), day_of(other)
+    answers(
+        focus,
+        a,
+        repeating(task),
+        put("tasks", child, title="Взять воду", parent_id=task),
+        day,
+        repeating(other),
+        of_other,
+    )
+    # A day of another task, and one that has no row yet.
+    assert statuses(
+        focus,
+        a,
+        marked(child, of_other),
+        marked(child, day_of(task, "2026-12-25")),
+    ) == ["invalid", "refused"]
+    assert statuses(focus, b, marked(child, day)) == ["refused"]
+    assert rows(MARKS, id=child) == []

@@ -34,8 +34,6 @@ type SchedulePickerProps = {
   series?: TaskOccurrence['series']
   /** `TaskOccurrence.ended`: a one-off task that was the last one of a series. */
   ended?: TaskOccurrence['ended']
-  /** Why the task takes no repeat; null when it does. */
-  noRepeat: string | null
   /** The revisions of `schedule`; undefined until they are known, and for a task not created yet. */
   revisions?: ScheduleRevisions | undefined
   /** The current local day, which the planned day reads relative to. */
@@ -70,7 +68,6 @@ export function SchedulePicker({
   schedule,
   series = null,
   ended = null,
-  noRepeat,
   revisions,
   today,
   onSave,
@@ -106,7 +103,6 @@ export function SchedulePicker({
     <ScheduleForm
       title={title}
       current={{ schedule, series, ended }}
-      noRepeat={noRepeat}
       revisions={revisions}
       today={today}
       error={error}

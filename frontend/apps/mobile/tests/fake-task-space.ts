@@ -40,6 +40,8 @@ import {
   storedRule,
 } from '@steady/task-sync/recurrence'
 import {
+  childPlace,
+  computedChild,
   computedOccurrence,
   currentOccurrence,
   isShown,
@@ -49,6 +51,7 @@ import {
   repeatOf,
   undatedWeek,
   withoutLast,
+  withSubtasks,
   type Series,
 } from '@steady/task-sync/series'
 import { withTypedChild } from '@steady/task-sync/task-draft'
@@ -56,8 +59,6 @@ import {
   endedSeriesProblem,
   movedElsewhereProblem,
   movedMeanwhileProblem,
-  repeatedParentProblem,
-  seriesChildrenProblem,
   seriesDayProblem,
   skipProblem,
   unknownRepeatProblem,
@@ -69,11 +70,15 @@ import { firstView } from '@steady/task-sync/view-state'
 /**
  * A task of a file; its note, which only the details show, comes with it, and a subtask has the
  * `taskId` of its parent. A repeating task has its `rule` and a UUID as its `taskId`; the days of it
- * something was done with are apart, with the same `taskId`.
+ * something was done with are apart, with the same `taskId`. So are the marks of its subtasks, each `of`
+ * the id of the day.
  */
 type StoredTask = TaskOccurrence & {
   note?: string | null
   parentId?: string
+  of?: string
+  /** The moment a subtask was added; without it, before the series began. */
+  addedAt?: string
   rule?: Recurrence
 }
 
@@ -214,8 +219,15 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const shown = () => {
     const all = tasks()
     return all.map((task, index) => {
-      const parent = all.find(({ taskId }) => taskId === task.parentId)
-      const children = all.filter((each) => each.parentId === task.taskId && !isDeleted(each))
+      const parent = all.find(({ id, taskId }) =>
+        task.of ? id === task.of : taskId === task.parentId,
+      )
+      const children = all.filter(
+        (each) =>
+          each.parentId === task.taskId &&
+          each.of === (repeats(task.taskId) ? task.id : undefined) &&
+          !isDeleted(each),
+      )
       return {
         ...(parent
           ? ofParent(task, parent)
@@ -224,10 +236,22 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       }
     })
   }
+  const repeats = (taskId: string | undefined) =>
+    tasks().some((task) => task.rule && task.taskId === taskId)
+  /** The subtasks of a repeating task apart from its days. */
+  const subtasksOf = (taskId: string) =>
+    shown()
+      .filter((task) => task.parentId === taskId && !task.of)
+      .map((task) => ({
+        ...task,
+        deletedAt: tasks().find(({ id }) => id === task.id)!.deletedAt ?? null,
+        createdAt: task.addedAt ?? null,
+      }))
   const deletedAlone = (task: TaskOccurrence) =>
     isDeleted(tasks().find(({ id }) => id === task.id) ?? task)
   /** The rows of the lists: a subtask has one of its own only once it was deleted by itself. */
-  const stored = () => shown().filter((task) => !task.parent || deletedAlone(task))
+  const stored = () =>
+    shown().filter((task) => !repeats(task.parentId) && (!task.parent || deletedAlone(task)))
   type Listed = StoredTask & { createdAt: string }
   /** The one-off tasks of the lists, and the repeating ones with the days of them that are kept. */
   const listed = (): { tasks: Listed[]; series: Series<Listed>[] } => {
@@ -236,7 +260,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     const parted = all.flatMap((task) => {
       const { rule } = task
       const kept = all.filter((each) => ofSeries(each) && each.taskId === task.taskId)
-      return rule ? [withoutLast({ task, rule, kept })] : []
+      const subtasks = rule ? subtasksOf(task.taskId) : []
+      return rule ? [withoutLast({ task, rule, kept, subtasks })] : []
     })
     return {
       tasks: [
@@ -247,13 +272,18 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     }
   }
   /** An occurrence by its id: a stored one, or a day of a repeating task. */
-  const occurrenceOf = (id: string) => {
+  const occurrenceOf = (id: string): StoredTask | undefined => {
+    const kept = shown().find((task) => task.id === id)
+    const child = childPlace(id)
+    if (!kept && child) {
+      const parent = occurrenceOf(child.parent)
+      const task = parent && subtasksOf(parent.taskId).find(({ taskId }) => taskId === child.task)
+      return task && { ...computedChild(task, parent), of: parent.id }
+    }
     const place = occurrencePlace(id)
-    const series = listed().series.find(({ task }) => task.taskId === place?.task)
-    return (
-      shown().find((task) => task.id === id) ??
-      (place && series ? computedOccurrence(series, place) : undefined)
-    )
+    const series = listed().series.find(({ task }) => task.taskId === (kept?.taskId ?? place?.task))
+    const occurrence = kept ?? (place && series ? computedOccurrence(series, place) : undefined)
+    return occurrence && series ? withSubtasks(series, occurrence) : occurrence
   }
   const space = {
     file,
@@ -306,6 +336,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   async function updateOccurrence(id: string, patch: Partial<StoredTask>) {
     const occurrence = occurrenceOf(id)
     if (!occurrence || tasks().some((task) => task.id === id)) return update(id, patch)
+    if (occurrence.of) await updateOccurrence(occurrence.of, {})
     const { rule: _rule, ...day } = occurrence
     await write((all) => [...all, changed(day, patch)])
   }
@@ -414,7 +445,6 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
    */
   async function beginSeries(id: string, rule: Recurrence) {
     const task = shown().find((each) => each.id === id)!
-    if ((task.children ?? []).length > 0) throw new Error(repeatedParentProblem)
     const source = firstSource(rule)!
     const first = {
       scheduledOn: source.period === 'day' ? source.on : null,
@@ -428,7 +458,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
               changed(each, first),
               { ...each, id: id + '#series', completed: false, completedAt: null, rule },
             ]
-          : [each],
+          : each.parentId === task.taskId
+            ? // Its mark is the one of the first day.
+              [
+                { ...each, of: id },
+                { ...each, id: each.id + '#', completed: false, completedAt: null },
+              ]
+            : [each],
       ),
     )
     return goesOnWith(id, { past: false })
@@ -448,10 +484,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const parent = shown().find(({ taskId }) => taskId === parentId)
       if (!parent || parent.parent) throw new Error('Подзадачи есть только у задачи.')
       changed(parent, {})
-      if (parent.series || parent.rule) throw new Error(seriesChildrenProblem)
-      const child = { ...newTask(title, null), parentId }
+      const addedAt = new Date().toISOString()
+      const child = { ...newTask(title, null), parentId, addedAt }
       await write((all) => [...all, child])
-      return ofParent(child, parent)
+      const series = listed().series.find(({ task }) => task.taskId === parentId)
+      return series
+        ? computedChild(child, currentOccurrence(series, today()))
+        : ofParent(child, parent)
     },
     async searchTasks(search) {
       assertOpened()
@@ -702,7 +741,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const { tasks, series } = listed()
         const planned = [
           ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),
-          ...series.flatMap((each) => occurrencesBetween(each, from, through)),
+          ...series.flatMap((each) =>
+            occurrencesBetween(each, from, through).map((day) => withSubtasks(each, day)),
+          ),
         ].filter((task) => !isDeleted(task) && (task.completed || !isArchived(task)))
         const shown = (items: ListedOccurrence[]) =>
           items.sort(compareListed).map((each) => asListItem('all', today, each))
@@ -711,7 +752,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         listener({
           planned: shown(planned),
           undated: shown(tasks.filter(isUndated)),
-          week: shown(series.flatMap((each) => undatedWeek(each, today) ?? []).filter(isUndated)),
+          week: shown(
+            series
+              .flatMap((each) =>
+                [undatedWeek(each, today) ?? []].flat().map((day) => withSubtasks(each, day)),
+              )
+              .filter(isUndated),
+          ),
         })
       }, onError),
     watchCounts: (today, listener, onError) =>
@@ -760,7 +807,6 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       if (!entered) throw new Error('Черновика нет.')
       const draft = withTypedChild(entered, '')
       const { day, plannedTime, repeat } = draft
-      if (repeat && draft.children.length > 0) throw new Error(repeatedParentProblem)
       const rule = repeat && day !== null ? newRule(day, repeat, plannedTime) : null
       const task = { ...newTask(draft.title, day, draft), ...(rule ? { rule } : {}) }
       const children = draft.children.map(({ title, note, labels }, index) => ({

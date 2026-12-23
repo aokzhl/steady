@@ -44,9 +44,28 @@ function pairId(namespace: string, second: string): string {
 /** The id of the row of `task_labels` that gives the task `task` the label `label` (spec #140). */
 export const labelLinkId = (task: string, label: string) => pairId(task, label)
 
-/** The id of the occurrence of the subtask `child` that belongs to the one of its parent. */
-export const childOccurrenceId = (child: string, parentOccurrence: string) =>
-  pairId(child, parentOccurrence)
+/** A subtask by its task, and the occurrence of its parent that an occurrence of it belongs to. */
+export type ChildPlace = { task: string; parent: string }
+
+const childIds = new Map<string, string>()
+const childPlaces = new Map<string, ChildPlace>()
+
+/**
+ * The id of the occurrence of the subtask `child` that belongs to the one of its parent. Each one is
+ * made once, as the ones of `occurrenceId`.
+ */
+export function childOccurrenceId(child: string, parentOccurrence: string): string {
+  const pair = child + parentOccurrence
+  const known = childIds.get(pair)
+  if (known !== undefined) return known
+  const id = pairId(child, parentOccurrence)
+  childIds.set(pair, id)
+  childPlaces.set(id, { task: child, parent: parentOccurrence })
+  return id
+}
+
+/** What an id `childOccurrenceId` has made is of, as `occurrencePlace` tells it of a day. */
+export const childPlace = (id: string): ChildPlace | null => childPlaces.get(id) ?? null
 
 /** What an occurrence of a series is of: a day of its rule, or a week, named by its Monday. */
 export type SeriesPeriod = 'day' | 'week'

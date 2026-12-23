@@ -12,7 +12,7 @@ import {
   type TaskChangeOutcome,
   type TaskSpace,
 } from '../index.ts'
-import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
+import { childOccurrenceId, labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
 import { taskTables } from '../model/task-tables.ts'
 import { accountA } from './test-spaces.ts'
@@ -50,14 +50,16 @@ export function fakeFocus() {
         remove(id)
   }
   /**
-   * The first change of a day of a series, as Focus takes it: a change of what every device computed,
+   * The first change of a day of a series, or of a subtask for one, as Focus takes it: a change of what every device computed,
    * by the groups that differ from that.
    */
   function change(operation: TaskChangeOperation, data: Row, revisions: Row): TaskChangeOutcome {
     const { id, row_id: rowId, table } = operation
+    const parent = data.parent_occurrence_id ?? null
     const source = { period: data.period as 'day' | 'week', on: String(data.source_on) }
-    if (rowId !== occurrenceId(String(data.task_id), source))
-      return { id, status: 'rejected', reason: 'invalid' }
+    const task = String(data.task_id)
+    const onlyId = parent ? childOccurrenceId(task, String(parent)) : occurrenceId(task, source)
+    if (rowId !== onlyId) return { id, status: 'rejected', reason: 'invalid' }
     const day = source.period === 'day' ? source.on : null
     const computed: Row = { scheduled_on: day, completed: false, skipped: false }
     const { values } = rows.get(rowId) ?? { values: { ...data, ...computed, ...revisions } }
@@ -126,7 +128,8 @@ export function fakeFocus() {
       const data = operation.data as Row
       if (table === 'task_occurrences' && !isValid(data))
         return { id, status: 'rejected', reason: 'invalid' }
-      if (data.period != null) return change(operation, data, revisions)
+      if ((data.period ?? data.parent_occurrence_id) != null)
+        return change(operation, data, revisions)
       rows.set(rowId, { table, values: { ...data, ...revisions } })
       return { id, status: 'applied', revisions: {} }
     }

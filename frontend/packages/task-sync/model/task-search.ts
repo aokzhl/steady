@@ -1,4 +1,4 @@
-import { nearestOpen, type Series } from './series.ts'
+import { nearestOpen, withSubtasks, type Series } from './series.ts'
 import type { ListFilter } from './list-filter.ts'
 import { hasOpen, isOpen } from './subtask.ts'
 import {
@@ -66,19 +66,12 @@ function homeOf(item: TaskListItem): ListContext {
   return item.project && isArchived(item) ? { project: item.project.id } : 'all'
 }
 
-/** The nearest open occurrence of a series, and the one with subtasks, which only it has (#163). */
-function standsFor(series: Series<ListedOccurrence>, today: string) {
-  const nearest = nearestOpen(series, today) ?? []
-  const withChildren = series.kept.filter(({ children = [] }) => children.length > 0)
-  return [...new Map([nearest, withChildren].flat().map((each) => [each.id, each])).values()]
-}
-
 /**
  * The results among the listed tasks: the ones with the words in the title, then the ones that have
  * them in the note alone, in both the open ones first, else in the order of their list. So the first
  * `searchLimit` have what the user most likely means. `textOf` gives the searched text of a task by
  * its id. A task that is only context of its subtask is no result. Through all tasks a series is one
- * result, its nearest open occurrence.
+ * result, its nearest open occurrence, and so is each subtask of it.
  */
 export function findTasks(
   { query, list, filter, today, everywhere }: TaskSearch,
@@ -87,8 +80,12 @@ export function findTasks(
   series: readonly Series<ListedOccurrence>[] = [],
 ): SearchResults {
   const inList = listItems(list, today, listed, filter, series)
+  const currentOf = (each: Series<ListedOccurrence>) => {
+    const nearest = nearestOpen(each, today)
+    return nearest ? [withSubtasks(each, nearest)] : []
+  }
   const places = everywhere
-    ? [...listed, ...series.flatMap((each) => standsFor(each, today))]
+    ? [...listed, ...series.flatMap(currentOf)]
         .filter((task) => !isDeleted(task))
         .sort(
           (a, b) =>

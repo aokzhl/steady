@@ -2,7 +2,6 @@ import { useId, useState } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import { draftChildProblem, newChildProblem } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
-import { seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import type { DraftChild } from '@/shared/api'
@@ -25,8 +24,6 @@ type DraftSubtasksProps = {
   labels: Labels
   /** While the task is being created. */
   readOnly: boolean
-  /** Whether the task is to repeat: until #163 it takes no subtasks then. */
-  repeats: boolean
 }
 
 /**
@@ -41,7 +38,6 @@ export function DraftSubtasks({
   onAdd,
   labels,
   readOnly,
-  repeats,
 }: DraftSubtasksProps) {
   const id = useId()
   const [opened, setOpened] = useState<string | null>(null)
@@ -135,16 +131,12 @@ export function DraftSubtasks({
           })}
         </ul>
       )}
-      {repeats && typed === '' ? (
-        <p className="detail-note">{seriesChildrenProblem}</p>
-      ) : (
-        <NewSubtask
-          typed={{ text: typed, problem }}
-          readOnly={readOnly}
-          onChange={onType}
-          onAdd={onAdd}
-        />
-      )}
+      <NewSubtask
+        typed={{ text: typed, problem }}
+        readOnly={readOnly}
+        onChange={onType}
+        onAdd={onAdd}
+      />
     </section>
   )
 }

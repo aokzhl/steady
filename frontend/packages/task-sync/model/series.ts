@@ -1,5 +1,5 @@
-import { addDays, deviceDayAndTime } from './calendar-day.ts'
-import { occurrenceId, type SeriesSource } from './derived-id.ts'
+import { addDays, deviceDay, deviceDayAndTime } from './calendar-day.ts'
+import { childOccurrenceId, occurrenceId, type SeriesSource } from './derived-id.ts'
 import {
   changedRule,
   firstSource,
@@ -16,6 +16,7 @@ import {
   type Recurrence,
   type Repeat,
 } from './recurrence.ts'
+import { ofParent } from './subtask.ts'
 import type { TaskOccurrence } from './task-schema.ts'
 import type { TaskSchedule } from './task-schedule.ts'
 
@@ -30,10 +31,13 @@ import type { TaskSchedule } from './task-schedule.ts'
  */
 export type SeriesPlace = SeriesSource & { rule: Recurrence }
 
-export { occurrencePlace } from './derived-id.ts'
+export { childPlace, occurrencePlace } from './derived-id.ts'
 
 /** The most days `TaskSpace.watchPeriod` takes: the six weeks of the grid of a month. */
 export const longestPeriod = 42
+
+/** A subtask of a series as a task, apart from its occurrences, with the moment it was added. */
+export type SeriesSubtask = TaskOccurrence & { createdAt: string | null }
 
 /** A repeating task for the days a list needs. */
 export type Series<Occurrence extends TaskOccurrence = TaskOccurrence> = {
@@ -42,6 +46,8 @@ export type Series<Occurrence extends TaskOccurrence = TaskOccurrence> = {
   rule: Recurrence
   /** The occurrences with a row that are of these days or planned for them. */
   kept: readonly Occurrence[]
+  /** Its subtasks in the order they were added, the deleted ones too; see `withSubtasks`. */
+  subtasks?: readonly SeriesSubtask[]
   /** Whether it ended and its last occurrence is listed as a one-off task, see `withoutLast`. */
   ended?: boolean
 }
@@ -109,16 +115,16 @@ function isMoved(occurrence: TaskOccurrence): boolean {
   return source !== null && (occurrence.scheduledOn ?? null) !== ownDay(source)
 }
 
+/** Whether the user chose something for the occurrence itself: it is done, skipped or moved. */
+const isChosen = (occurrence: TaskOccurrence) =>
+  occurrence.completed || (occurrence.skipped ?? false) || isMoved(occurrence)
+
 /**
- * Whether an occurrence stays whatever the rule gives: it is done, skipped, moved, or has subtasks
- * another device added while the task became a series. Any other one is there only while the rule gives
- * it.
+ * Whether an occurrence stays whatever the rule gives: something was done with it, or with a subtask
+ * for it, whose mark would be gone with it. Any other one is there only while the rule gives it.
  */
 const isPinned = (occurrence: TaskOccurrence) =>
-  occurrence.completed ||
-  (occurrence.skipped ?? false) ||
-  isMoved(occurrence) ||
-  (occurrence.children ?? []).length > 0
+  isChosen(occurrence) || (occurrence.children ?? []).some(({ completed }) => completed)
 
 /** Whether an occurrence of a series shows: its rule gives it, or something was done with it. */
 export function isShown(occurrence: TaskOccurrence): boolean {
@@ -166,8 +172,8 @@ export function computedOccurrence<Occurrence extends TaskOccurrence>(
 
 /**
  * The occurrence a series ended with, which the lists take as a one-off task, and the series without it.
- * There are two if two devices did something with it before they knew the same rule. None while the
- * series goes on, and in «Удалённые», where one row stands for the task.
+ * There are two if two devices did something with it before they knew the same rule. It has its
+ * subtasks. None while the series goes on, and in «Удалённые», where one row stands for the task.
  */
 export function withoutLast<Occurrence extends TaskOccurrence>(
   series: Series<Occurrence>,
@@ -176,9 +182,78 @@ export function withoutLast<Occurrence extends TaskOccurrence>(
   if (!source || (series.task.deletedAt ?? null) !== null) return { last: [], series }
   const own = standing(series).filter((each) => sameSource(sourceOf(each), source))
   return {
-    last: own.length > 0 ? own : [computedOccurrence(series, source)],
+    last: (own.length > 0 ? own : [computedOccurrence(series, source)]).map((each) =>
+      withSubtasks(series, each),
+    ),
     series: { ...series, kept: series.kept.filter((each) => each.series), ended: true },
   }
+}
+
+/** The last day an occurrence is of: its own, the Sunday of its week, or the later one it was moved to. */
+function lastDayOf(occurrence: TaskOccurrence) {
+  const { period, on } = sourceOf(occurrence) ?? { period: 'day', on: '' }
+  const own = period === 'week' ? addDays(on, 6) : on
+  const planned = occurrence.scheduledOn ?? ''
+  return planned > own ? planned : own
+}
+
+/**
+ * Whether an occurrence takes a subtask added at the moment `createdAt`: the current open one and the
+ * later ones do, the ones that were over or done by then do not (Q5 (#136) (г)). The last one of a series
+ * that ended is a one-off task, which has them all: they show nowhere else.
+ */
+function takesSubtask(occurrence: TaskOccurrence, createdAt: string | null) {
+  if (createdAt === null || occurrence.ended) return true
+  if (occurrence.completed && (occurrence.completedAt ?? createdAt) < createdAt) return false
+  const last = lastDayOf(occurrence)
+  // No time zone is further than a day from UTC; the exact day takes the locale of the device.
+  const [before, after] = [-1, 1].map((count) => addDays(createdAt.slice(0, 10), count))
+  if (last > after! || last < before!) return last > after!
+  return last >= (deviceDay(createdAt) ?? '')
+}
+
+/** The occurrence of a subtask of a series for `parent`, which nothing was done with yet. */
+export function computedChild<Child extends TaskOccurrence>(child: Child, parent: TaskOccurrence) {
+  const id = childOccurrenceId(child.taskId, parent.id)
+  return ofParent({ ...child, id, completed: false, completedAt: null, skipped: false }, parent)
+}
+
+/**
+ * An occurrence of a series with the subtasks it has: each one with a mark of its own for this
+ * occurrence, from its row or not done yet. `occurrence.children` are the ones with a row.
+ */
+export function withSubtasks<Occurrence extends TaskOccurrence>(
+  { subtasks = [] }: Pick<Series, 'subtasks'>,
+  occurrence: Occurrence,
+): Occurrence {
+  if (subtasks.length === 0) return occurrence
+  const stored = new Map((occurrence.children ?? []).map((child) => [child.taskId, child]))
+  const children = subtasks.flatMap(({ createdAt, ...child }) => {
+    const own = stored.get(child.taskId)
+    if (own) return [own]
+    const isGone = (child.deletedAt ?? null) !== null
+    return !isGone && takesSubtask(occurrence, createdAt) ? [computedChild(child, occurrence)] : []
+  })
+  return { ...occurrence, children }
+}
+
+/** The subtasks of a series deleted by themselves, each once, with the occurrence they show with. */
+export const deletedSubtasks = (
+  { subtasks = [] }: Pick<Series, 'subtasks'>,
+  occurrence: TaskOccurrence,
+): SeriesSubtask[] =>
+  subtasks
+    .filter(({ deletedAt = null }) => deletedAt !== null)
+    .map((child) => computedChild(child, occurrence))
+
+/**
+ * What the details tell under the field of a new subtask where it will not show; null where it will.
+ * `today` is the local day.
+ */
+export function newSubtaskNote(occurrence: TaskOccurrence, today: string): string | null {
+  const { series, completed } = occurrence
+  if (!series || (!completed && lastDayOf(occurrence) >= today)) return null
+  return 'Новая подзадача появится у текущего открытого выполнения и следующих.'
 }
 
 /** Where an occurrence is among the ones of its series; a week whose day is not chosen ends it. */
@@ -286,7 +361,7 @@ export function currentOccurrence<Occurrence extends TaskOccurrence>(
 
 /**
  * The occurrences planned for a period that a list of it shows: the nearest open one that has a day in
- * it and the pinned.
+ * it, and the done, skipped and moved ones.
  */
 export function shownWithin<Occurrence extends TaskOccurrence>(
   series: Series<Occurrence>,
@@ -295,7 +370,7 @@ export function shownWithin<Occurrence extends TaskOccurrence>(
 ): Occurrence[] {
   const within = occurrencesBetween(series, from, through)
   const nearest = within.find((each) => !each.completed && !each.skipped)
-  return within.filter((each) => each === nearest || isPinned(each))
+  return within.filter((each) => each === nearest || isChosen(each))
 }
 
 /**
@@ -324,9 +399,15 @@ export function repeatName(occurrence: Pick<TaskOccurrence, 'series'>): string |
   return repeat && repeatLabel(repeat.kind)
 }
 
-/** Whether an occurrence is of a week: it may be skipped, and its day may be left open. */
-export const isOfWeek = ({ series }: Pick<TaskOccurrence, 'series'>): boolean =>
-  series?.period === 'week'
+/**
+ * Whether an occurrence is of a week: it may be skipped, and its day may be left open. A subtask of one
+ * is not by itself.
+ */
+export const isOfWeek = ({
+  series,
+  parent = null,
+}: Pick<TaskOccurrence, 'series' | 'parent'>): boolean =>
+  series?.period === 'week' && parent === null
 
 /** What a marked day of the grid says after its name. */
 export const givenDayLabel = 'день повтора'

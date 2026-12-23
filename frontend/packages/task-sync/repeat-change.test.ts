@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
 import type { ListContext, Repeat, TaskSchedule, TaskSpace } from '@steady/task-sync'
-import { repeatedParentProblem } from '@steady/task-sync/task-refusal'
 import { isGiven } from './model/series.ts'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
@@ -214,16 +213,16 @@ describe.each(['guest', accountA])('a series of %s ended with an occurrence', (o
     expect((await tasks.searchTasks(everywhere('прогулка'))).total).toBe(1)
   })
 
-  test('that one takes subtasks, and then no repeat', async () => {
+  test('that one takes subtasks, which repeat with it from then on', async () => {
     const { tasks, id, taskId } = await ended()
     const child = await tasks.addChild(taskId, { title: 'Взять воду' })
-    expect(child.parent).toMatchObject({ id, repeats: false })
+    expect(child.parent).toMatchObject({ id })
     expect(await itemsOf(tasks, wednesday, 'today')).toMatchObject([
       { id, children: [{ title: 'Взять воду' }] },
     ])
-    await expect(tasks.setSchedule(id, plan(wednesday, daily))).rejects.toThrow(
-      repeatedParentProblem,
-    )
+    await tasks.setSchedule(id, plan(wednesday, daily))
+    expect((await at(tasks, thursday)).children).toMatchObject([{ title: 'Взять воду' }])
+    expect((await at(tasks, tuesday)).children).toEqual([])
   })
 
   test('repeats again from the day it has, with nothing in between', async () => {
