@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { ChevronRight, X } from 'lucide-react'
+import { draftChildProblem, newChildProblem } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
@@ -40,7 +41,7 @@ export function DraftSubtasks({
 }: DraftSubtasksProps) {
   const id = useId()
   const [opened, setOpened] = useState<string | null>(null)
-  const problem = typed.trim() === '' ? null : titleProblem(typed)
+  const problem = newChildProblem(typed)
   const change = (key: string, changed: (subtask: DraftChild) => Partial<DraftChild>) =>
     onChange((all) => all.map((one) => (one.id === key ? { ...one, ...changed(one) } : one)))
   return (
@@ -77,9 +78,9 @@ export function DraftSubtasks({
                 >
                   <X />
                 </Button>
-                {wrong && !open && (
+                {!open && draftChildProblem(subtask) && (
                   <p role="alert" className="text-sm text-destructive">
-                    {wrong}
+                    {draftChildProblem(subtask)}
                   </p>
                 )}
                 {open && (

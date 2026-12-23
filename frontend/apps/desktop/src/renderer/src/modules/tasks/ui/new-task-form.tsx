@@ -1,7 +1,12 @@
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { chosenProjectProblem } from '@steady/task-sync/project'
-import { isEmptyDraft, withTypedChild } from '@steady/task-sync/task-draft'
+import {
+  draftChildProblem,
+  isEmptyDraft,
+  newChildProblem,
+  withTypedChild,
+} from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
@@ -91,8 +96,8 @@ function DraftFields({
   const problem = formState.errors.title
   const badNote = noteProblem(draft.note)
   const badSubtask =
-    draft.children.some(({ title, note }) => titleProblem(title) ?? noteProblem(note)) ||
-    (draft.newChild.trim() !== '' && titleProblem(draft.newChild) !== null)
+    draft.children.some((child) => draftChildProblem(child) !== null) ||
+    newChildProblem(draft.newChild) !== null
   // The project may have gone to the archive since it was chosen, or Focus may have refused it.
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
