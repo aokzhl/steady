@@ -1,5 +1,5 @@
 import Plus from 'lucide-react-native/icons/plus'
-import type { ProjectListItem, TaskDraft } from '@steady/task-sync'
+import type { DraftChild, ProjectListItem, TaskDraft } from '@steady/task-sync'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import {
   hasQuickAdd,
@@ -30,10 +30,12 @@ import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/
 import { useNewTaskForm } from '../model/new-task'
 import { useNoteEditor } from '../model/note-editor'
 import { useCreateTask } from '../model/task-list'
+import { DraftSubtaskSheet, draftSubtaskProblem } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
+import { SubtasksField } from './subtasks-field'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
@@ -138,6 +140,12 @@ function NewTaskSheet({
     change: (text) => form.change({ note: text === '' ? null : text }),
     save: form.save,
   })
+  const subtaskField = useRef<TextInputInstance>(null)
+  /** The subtask of the draft whose sheet is open, by its id there. */
+  const [childId, setChildId] = useState<string | null>(null)
+  const child = draft?.children.find(({ id }) => id === childId) ?? null
+  /** Whether the user tried to create a task with a subtask to correct. */
+  const [wrongChild, setWrongChild] = useState(false)
   /** What to correct in the note the user tried to create a task with. */
   const [wrongNote, setWrongNote] = useState(false)
   const typed = draft?.title ?? title
@@ -164,8 +172,18 @@ function NewTaskSheet({
     setProblem(invalid)
     if (invalid !== null || projectProblem !== null) return
     if (noteProblem(note) !== null) return setWrongNote(true)
-    if (draft) form.create.mutate()
-    else quick.mutate({ title, labels: quickLabels }, { onSuccess: onClose })
+    if (!draft) return createQuickly()
+    if (!form.addChild()) return subtaskField.current?.focus()
+    const wrong = draft.children.find((each) => draftSubtaskProblem(each) !== null)
+    if (wrong) {
+      setWrongChild(true)
+      return openChild(wrong.id)
+    }
+    form.create.mutate()
+  }
+
+  function createQuickly() {
+    quick.mutate({ title, labels: quickLabels }, { onSuccess: onClose })
   }
 
   /** Closes the sheet once the draft is saved or the input that could not be is given up. */
@@ -189,10 +207,34 @@ function NewTaskSheet({
     Keyboard.dismiss()
   }
 
+  function openChild(id: string) {
+    leaveFields()
+    setChildId(id)
+  }
+
+  function askToRemoveChild({ id, title }: DraftChild) {
+    SystemDialog.alert(
+      'Удалить подзадачу?',
+      `«${title.trim()}» с заметкой и метками будет удалена из черновика.`,
+      [
+        { text: 'Оставить', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress() {
+            setChildId(null)
+            form.removeChild(id)
+          },
+        },
+      ],
+      { cancelable: true },
+    )
+  }
+
   function askToDiscard() {
     SystemDialog.alert(
       'Удалить черновик?',
-      'Название, расписание, приоритет, проект, метки и заметка новой задачи будут удалены.',
+      'Название, расписание, приоритет, проект, подзадачи, метки и заметка новой задачи будут удалены.',
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -262,6 +304,23 @@ function NewTaskSheet({
           disabled={creating}
           onLeave={leaveFields}
           onChange={form.change}
+        />
+      )}
+      {draft && (
+        <SubtasksField
+          items={draft.children.map((each) => ({
+            id: each.id,
+            title: each.title,
+            problem: wrongChild ? draftSubtaskProblem(each) : null,
+          }))}
+          progress={draft.children.length === 0 ? null : { done: 0, total: draft.children.length }}
+          field={subtaskField}
+          text={draft.newChild}
+          problem={form.childProblem}
+          disabled={creating}
+          onOpen={openChild}
+          onChange={form.typeChild}
+          onAdd={form.addChild}
         />
       )}
       {draft && (
@@ -350,6 +409,18 @@ function NewTaskSheet({
             <Action label="Готово" testID="create-task" disabled={!ready} onPress={create} />
           </View>
         </View>
+      )}
+      {child && (
+        <DraftSubtaskSheet
+          key={child.id}
+          child={child}
+          labels={space.labels}
+          save={form.save}
+          onChange={(change) => form.changeChild(child.id, change)}
+          onSetLabel={(label, given) => form.setChildLabel(child.id, label, given)}
+          onRemove={() => askToRemoveChild(child)}
+          onClose={() => setChildId(null)}
+        />
       )}
     </Sheet>
   )

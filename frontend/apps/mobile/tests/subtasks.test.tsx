@@ -336,8 +336,8 @@ test('a subtask opens over its task with its own note and labels and the plan of
     stored()[0]!.project = null
     stored()[0]!.plannedTime = null
   })
-  expect(screen.getByLabelText('Проект: Входящие')).toBeVisible()
-  expect(screen.getByLabelText('Расписание: Сегодня')).toBeVisible()
+  expect(sheet('child-details').getByLabelText('Проект: Входящие')).toBeVisible()
+  expect(sheet('child-details').getByLabelText('Расписание: Сегодня')).toBeVisible()
 })
 
 test('a subtask opened from its row leads to its task by the path', async () => {
@@ -435,4 +435,88 @@ test('subtasks of an archived project can only be read', async () => {
   await press('Макет › Черновик')
   expect(screen.queryByLabelText('Название подзадачи')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Удалить подзадачу' })).toBeNull()
+})
+
+/** Opens the full form with the title «Макет». */
+async function openForm() {
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Макет'))
+  await press('Подробнее')
+}
+const draft = () => device.drafts.get('guest')
+const childTitle = () => screen.getByLabelText('Название подзадачи')
+
+test('the form gives a new task subtasks with their own notes and labels', async () => {
+  await openLists([], [], [design, urgent])
+  await openForm()
+  await type('Референсы')
+  await submit()
+  await type('Черновик')
+  await submit()
+  expect(typed()).toHaveDisplayValue('')
+  expect(screen.getByRole('header', { name: 'Подзадачи: выполнено 0 из 2' })).toBeVisible()
+  timeIs(Date.now() + 1000)
+  await press('Черновик')
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+  await act(async () => {
+    fireEvent.press(sheet('draft-subtask').getByRole('button', { name: 'Добавить метку' }))
+  })
+  await tap('важное')
+  await press('Готово')
+  await act(async () => void fireEvent.press(screen.getByTestId('draft-subtask-done')))
+  // The last title is a subtask too, without «Готово» on the keyboard.
+  await type('Отправить')
+  expect(stored()).toEqual([])
+
+  await press('Назад')
+  await restartApp()
+  await press('Новая задача')
+  await press('Продолжить черновик')
+  expect(screen.getByRole('button', { name: 'Черновик' })).toBeVisible()
+  await press('Создать задачу')
+  expect(childrenOf('Макет')).toEqual(['Референсы', 'Черновик', 'Отправить'])
+  expect(task('Черновик')!.labels).toEqual([expect.objectContaining({ name: 'важное' })])
+  expect(task('Макет')!.labels).toEqual([])
+  expect(draft()).toBeUndefined()
+})
+
+test('a subtask of the form is corrected before the task is created, and can be taken away', async () => {
+  await openLists()
+  await openForm()
+  await type('я'.repeat(501))
+  const long = 'Сократите название до 500 символов. Сейчас 501.'
+  await press('Создать задачу')
+  expect(screen.getByRole('alert', { name: long })).toBeVisible()
+  expect(draft()).toMatchObject({ newChild: 'я'.repeat(501) })
+  expect(stored()).toEqual([])
+  await type('Черновик')
+  await submit()
+
+  timeIs(Date.now() + 1000)
+  await press('Черновик')
+  await act(() => fireEvent.changeText(childTitle(), 'я'.repeat(501)))
+  await act(async () => void fireEvent.press(screen.getByTestId('draft-subtask-done')))
+  expect(screen.getByRole('alert', { name: long })).toBeVisible()
+  // The app is unloaded here: the draft has the title as it was typed, and creating tells of it.
+  await restartApp()
+  await press('Новая задача')
+  await press('Продолжить черновик')
+  await press('Создать задачу')
+  expect(stored()).toEqual([])
+  expect(childTitle()).toHaveDisplayValue('я'.repeat(501))
+  await act(() => fireEvent.changeText(childTitle(), 'Эскиз'))
+  // An emptied title gives way to a valid one only.
+  await act(async () => void fireEvent.press(screen.getByTestId('draft-subtask-done')))
+  await press('Эскиз')
+  await act(() => fireEvent.changeText(childTitle(), ' '))
+  await act(async () => void fireEvent.press(screen.getByTestId('draft-subtask-done')))
+  expect(draft()!.children).toEqual([expect.objectContaining({ title: 'Эскиз' })])
+
+  await press('Эскиз')
+  await press('Удалить подзадачу')
+  expect(alert.mock.lastCall![0]).toBe('Удалить подзадачу?')
+  await answer('Удалить')
+  expect(draft()!.children).toEqual([])
+  await press('Создать задачу')
+  expect(stored()).toHaveLength(1)
 })
