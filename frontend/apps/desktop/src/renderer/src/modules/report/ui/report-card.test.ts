@@ -1,7 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import type { TimeReport } from '@/shared/api'
+import type { ReportGroupRow, ReportRow, ReportToolTime } from '@steady/task-sync'
+import type { ReportPlace, TimeReport } from '@/shared/api'
 
 vi.mock('@/shared/api', () => ({}))
 
@@ -21,42 +22,35 @@ const nothing: TimeReport = {
   },
 }
 const at = (time: string) => ({ day: today, time })
+const both: ReportToolTime[] = [
+  { tool: 'pomodoro', seconds: 3000 },
+  { tool: 'timer', seconds: 2100 },
+]
+const row = (key: string, title: string, seconds: number): ReportGroupRow => ({
+  ...{ key, title, seconds, share: seconds / 5400 },
+  ...{ project: null, byTool: [], children: [] },
+})
+const draft: ReportRow = {
+  ...{ task: 'draft', title: 'Черновик', parent: 'Макет', seconds: 1500, share: 0.3 },
+  byTool: [{ tool: 'pomodoro', seconds: 1500 }],
+}
 const full: TimeReport = {
   ...nothing,
   seconds: 5400,
   fullPomodoros: 2,
-  rows: [
-    {
-      task: 'draft',
-      title: 'Черновик',
-      parent: 'Макет',
-      seconds: 4500,
-      share: 5 / 6,
-      byTool: [
-        {
-          tool: 'pomodoro',
-          seconds: 3e3,
-        },
-        {
-          tool: 'timer',
-          seconds: 1500,
-        },
-      ],
-    },
-    {
-      task: null,
-      title: null,
-      parent: null,
-      seconds: 900,
-      share: 1 / 6,
-      byTool: [
-        {
-          tool: 'stopwatch',
-          seconds: 900,
-        },
-      ],
-    },
-  ],
+  groups: {
+    tasks: [
+      { ...row('layout', 'Макет', 5100), byTool: both, children: [draft] },
+      { ...row('none', 'Без задачи', 300), byTool: [{ tool: 'stopwatch', seconds: 300 }] },
+    ],
+    projects: [
+      { ...row('home', 'Дом', 5100), byTool: both, project: { color: null, archived: true } },
+      { ...row('none', 'Без задачи', 300), byTool: [{ tool: 'stopwatch', seconds: 300 }] },
+    ],
+    tools: [
+      { ...row('pomodoro', 'Помодоро', 3000), byTool: [{ tool: 'pomodoro', seconds: 3000 }] },
+    ],
+  },
   timeline: [
     {
       kind: 'session',
@@ -84,8 +78,13 @@ const full: TimeReport = {
   ],
 }
 
+const choices = ['Сводка', 'Хронология', 'Задачи', 'Проекты', 'Инструменты']
 /** The words of the card, apart from its choices. */
-function shown(report: TimeReport | null, view: 'summary' | 'timeline' = 'summary') {
+function shown(
+  report: TimeReport | null,
+  view: 'summary' | 'timeline' = 'summary',
+  group: ReportPlace['group'] = 'tasks',
+) {
   const markup = renderToStaticMarkup(
     createElement(ReportCard, {
       report,
@@ -93,23 +92,29 @@ function shown(report: TimeReport | null, view: 'summary' | 'timeline' = 'summar
       view,
       today,
       onView: vi.fn(),
-      onAllTools: vi.fn(),
+      group,
+      onGroup: vi.fn(),
+      onResetFilters: vi.fn(),
       onRetry: vi.fn(),
     }),
   )
   const words = markup.replaceAll(/<[^>]+>/g, '|').split('|')
-  return words
-    .map((word) => word.trim())
-    .filter((word) => word !== '' && word !== 'Сводка' && word !== 'Хронология')
+  return words.map((word) => word.trim()).filter((word) => word !== '' && !choices.includes(word))
 }
 
-test('the summary has the time of each task with its tools', () => {
+test('the summary has the time of each task with its subtasks and tools', () => {
+  const whole = ['Активное время', '1 ч 30 мин', 'Полные помодоро · 2']
   expect(shown(full)).toEqual([
-    'Активное время',
-    ...['1 ч 30 мин', 'Полные помодоро · 2'],
-    ...['Макет ›', 'Черновик', '1 ч 15 мин', 'Помодоро 50 мин · Таймер 25 мин'],
-    ...['Без задачи', '15 мин', 'Секундомер 15 мин'],
+    ...whole,
+    ...['Макет', '1 ч 25 мин', 'Помодоро 50 мин · Таймер 35 мин'],
+    ...['Черновик', '25 мин', 'Помодоро 25 мин'],
+    ...['Без задачи', '5 мин', 'Секундомер 5 мин'],
   ])
+  expect(shown(full, 'summary', 'projects').slice(3, 6)).toEqual([
+    ...['Дом · в архиве', '1 ч 25 мин', 'Помодоро 50 мин · Таймер 35 мин'],
+  ])
+  // A tool by itself needs no list of tools.
+  expect(shown(full, 'summary', 'tools').slice(3)).toEqual(['Помодоро', '50 мин'])
 })
 
 test('the timeline has the sessions and the marks, and what is not sent', () => {
@@ -132,7 +137,7 @@ test('an empty report tells its four reasons apart', () => {
   expect(reason({ ...nothing, narrowed: { summary: true, timeline: true } })).toEqual([
     'Нет записей по выбранным фильтрам',
     'Измените проект, метки или инструмент.',
-    'Сбросить фильтр',
+    'Сбросить фильтры',
   ])
   expect(reason(null)).toEqual([
     'Не удалось прочитать записи',

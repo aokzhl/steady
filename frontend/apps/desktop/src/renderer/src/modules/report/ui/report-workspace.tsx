@@ -1,8 +1,17 @@
 import { useRef, type ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import { reportRangeLabel } from '@steady/task-sync/time-report'
+import { noFilter, withLabel } from '@steady/task-sync/list-filter'
+import {
+  inboxProject,
+  noReportFilter,
+  reportProjectLabel,
+  reportRangeLabel,
+  workingReport,
+} from '@steady/task-sync/time-report'
 import { timeToolName } from '@steady/task-sync/time-results'
-import type { ReportPlace, SessionTool } from '@/shared/api'
+import { LabelFilter } from '@/modules/labels'
+import { ProjectDot } from '@/modules/projects'
+import type { ProjectListItem, ReportPlace, SessionTool, TaskLabel } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -24,9 +33,9 @@ type Placed = {
 
 /** The period of the report with the arrows to the ones beside it; `aside` is what stands at its end. */
 export function ReportHeading({ place, today, onMove, aside }: Placed & { aside?: ReactNode }) {
-  const { period, tool } = place
+  const { period } = place
   const { day, current } = shownReport(place, today)
-  const go = (count: 1 | -1) => onMove({ day: nextReport({ period, day, tool }, count, today) })
+  const go = (count: 1 | -1) => onMove({ day: nextReport({ period, day }, count, today) })
   return (
     <header className="calendar-heading report-heading">
       <div>
@@ -81,9 +90,20 @@ const allTools = 'all'
 const tools: readonly SessionTool[] = ['pomodoro', 'stopwatch']
 const toolLabel = (tool: SessionTool | null) => (tool ? timeToolName(tool) : 'Все инструменты')
 
+/** The archived projects come last. */
+const inOrder = (projects: readonly ProjectListItem[]) => [
+  ...projects.filter(({ archived }) => !archived),
+  ...projects.filter(({ archived }) => archived),
+]
+/** `null` as a value of the menu: every project. */
+const allProjects = 'all'
+
 type ReportWorkspaceProps = Placed & {
   scope: string
   opening: number
+  /** Every project of the space, archived ones too, and every label. */
+  projects: readonly ProjectListItem[]
+  labels: readonly TaskLabel[]
   /** Reads the space anew after it could not be read. */
   onRetry: () => void
 }
@@ -92,15 +112,24 @@ type ReportWorkspaceProps = Placed & {
 export function ReportWorkspace({
   scope,
   opening,
+  projects,
+  labels,
   place,
   today,
   onMove,
   onRetry,
 }: ReportWorkspaceProps) {
-  const { period, view, tool } = place
+  const { period, view, group, tool, match } = place
+  // What is chosen and not there any more narrows nothing, and comes back with it.
+  const shown = workingReport(place, projects, labels)
   const { day } = shownReport(place, today)
-  const { report, reading, failed } = useReport({ scope, opening }, { period, day, tool })
-  const chosenTool = useRef<HTMLButtonElement>(null)
+  const { report, reading, failed } = useReport(
+    { scope, opening },
+    { period, day, tool, match, project: place.project, labels: place.labels },
+  )
+  const chosenProject = useRef<HTMLButtonElement>(null)
+  const project = projects.find(({ id }) => id === shown.project) ?? null
+  const projectName = reportProjectLabel(shown.project, projects)
   return (
     <>
       <div className="report-filters">
@@ -113,7 +142,50 @@ export function ReportWorkspace({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              ref={chosenTool}
+              ref={chosenProject}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="report-project"
+              aria-label={'Проект отчёта: ' + projectName}
+            >
+              {project && <ProjectDot project={project} />}
+              <span className="truncate">{projectName}</span>
+              <ChevronDown className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-72">
+            <DropdownMenuRadioGroup
+              value={shown.project ?? allProjects}
+              onValueChange={(value) => onMove({ project: value === allProjects ? null : value })}
+            >
+              <DropdownMenuRadioItem value={allProjects}>Все проекты</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value={inboxProject}>Входящие</DropdownMenuRadioItem>
+              {inOrder(projects).map((each) => (
+                <DropdownMenuRadioItem key={each.id} value={each.id}>
+                  <ProjectDot project={each} />
+                  <span className="truncate">{each.name}</span>
+                  {each.archived && (
+                    <span className="flex-none text-muted-foreground">в архиве</span>
+                  )}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <LabelFilter
+          large
+          chosen={shown.labels}
+          match={match}
+          labels={labels}
+          onToggle={(label) =>
+            onMove({ labels: withLabel({ ...noFilter, labels: place.labels }, label).labels })
+          }
+          onMatch={(match) => onMove({ match })}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
               type="button"
               variant="outline"
               size="sm"
@@ -144,12 +216,14 @@ export function ReportWorkspace({
           report={failed ? null : report}
           reading={reading}
           view={view}
+          group={group}
           today={today}
           onView={(view) => onMove({ view })}
-          onAllTools={() => {
+          onGroup={(group) => onMove({ group })}
+          onResetFilters={() => {
             // The button goes with the empty state.
-            chosenTool.current?.focus()
-            onMove({ tool: null })
+            chosenProject.current?.focus()
+            onMove(noReportFilter)
           }}
           onRetry={onRetry}
         />

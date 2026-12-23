@@ -400,6 +400,10 @@ test('a project and labels narrow the report, and count a task with several of t
   expect(emptyReport(empty, 'summary')).toBe('filter')
   // What the space does not have narrows nothing.
   expect(total({ labels: ['deleted'], project: 'nowhere' })).toBe(80)
+  // The week of a project that is not here yet is empty, and not the one of all of them.
+  const unknown = reportOf(all, projectWeek('nowhere', '2026-12-24'), known)
+  expect(projectWeekLabel(unknown)).toBe('За неделю записей нет')
+  expect(reportOf(all, projectWeek('studio', '2026-12-24'), known).seconds).toBe(25 * 60)
   const filter = { project: 'nowhere', labels: ['deleted', 'study'] }
   expect(workingReport(filter, [], [{ id: 'study' }])).toEqual({ project: null, labels: ['study'] })
   const mark = {
@@ -420,7 +424,7 @@ test('the choice of a project and the week of one have their words', () => {
   const list = [...projects].map(([id, project]) => ({ id, ...project }))
   expect(
     [null, 'inbox', 'studio', 'home', 'gone'].map((id) => reportProjectLabel(id, list)),
-  ).toEqual(['Все проекты', 'Входящие', 'Студия', 'Дом · архив', 'Все проекты'])
+  ).toEqual(['Все проекты', 'Входящие', 'Студия', 'Дом · в архиве', 'Все проекты'])
   const week = (seconds: number, fullPomodoros = 0) => projectWeekLabel({ seconds, fullPomodoros })
   expect([week(8100, 3), week(1500, 1), week(3000, 5), week(50), week(0)]).toEqual([
     'За неделю: 2 ч 15 мин · 3 полных помодоро',

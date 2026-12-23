@@ -5,11 +5,15 @@ import {
   durationLabel,
   emptyReport,
   markLabel,
+  reportGroupNames,
+  reportGroups,
   reportNotes,
   sessionLabel,
   sessionRestLabel,
 } from '@steady/task-sync/time-report'
+import { projectLabel } from '@steady/task-sync/project'
 import { ResultDeliveryNote } from '@/modules/focus'
+import { ProjectDot } from '@/modules/projects'
 import type { ReportPlace, TimeReport } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Segments } from '@/shared/ui/segments'
@@ -18,16 +22,26 @@ const views = [
   { value: 'summary', name: 'Сводка' },
   { value: 'timeline', name: 'Хронология' },
 ] as const
+const groups = reportGroups.map((value) => ({ value, name: reportGroupNames[value] }))
+const summaryNames: Record<ReportPlace['group'], string> = {
+  tasks: 'Сводка по задачам',
+  projects: 'Сводка по проектам',
+  tools: 'Сводка по инструментам',
+}
+
 type ReportCardProps = {
   /** Null when it could not be read. */
   report: TimeReport | null
   /** Whether it is still the one of the period before. */
   reading: boolean
   view: ReportPlace['view']
+  /** What the rows of «Сводка» are of. */
+  group: ReportPlace['group']
   today: string
   onView: (view: ReportPlace['view']) => void
-  /** «Сбросить фильтр»: every tool counts again. */
-  onAllTools: () => void
+  onGroup: (group: ReportPlace['group']) => void
+  /** «Сбросить фильтры»: everything of the period counts again. */
+  onResetFilters: () => void
   onRetry: () => void
 }
 
@@ -36,9 +50,11 @@ export function ReportCard({
   report,
   reading,
   view,
+  group,
   today,
   onView,
-  onAllTools,
+  onGroup,
+  onResetFilters,
   onRetry,
 }: ReportCardProps) {
   if (!report)
@@ -61,19 +77,22 @@ export function ReportCard({
         <strong>{durationLabel(report.seconds)}</strong>
         <span>Полные помодоро · {report.fullPomodoros}</span>
       </p>
-      <div>
+      <div className="report-views">
         <Segments label="Вид отчёта" options={views} value={view} onChange={onView} />
+        {view === 'summary' && (
+          <Segments label="Группировка" options={groups} value={group} onChange={onGroup} />
+        )}
       </div>
       {empty ? (
         <ReportNote kind={empty}>
           {empty === 'filter' && (
-            <Button type="button" variant="secondary" size="sm" onClick={onAllTools}>
-              Сбросить фильтр
+            <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
+              Сбросить фильтры
             </Button>
           )}
         </ReportNote>
       ) : view === 'summary' ? (
-        <Summary report={report} />
+        <Summary report={report} group={group} />
       ) : (
         <Timeline report={report} today={today} />
       )}
@@ -114,19 +133,38 @@ function TaskTitle({ title, parent }: { title: string | null; parent: string | n
   )
 }
 
-function Summary({ report }: { report: TimeReport }) {
+/** The rows of a group; the subtasks stand under their task, which has their time already. */
+function Summary({ report, group }: { report: TimeReport; group: ReportPlace['group'] }) {
   return (
-    <ul className="report-rows" aria-label="Сводка по задачам">
-      {report.rows.map((row) => (
-        <li key={row.task ?? 'title ' + row.title}>
+    <ul className="report-rows" aria-label={summaryNames[group]}>
+      {report.groups[group].map((row) => (
+        <li key={row.key}>
           <div className="report-row">
-            <TaskTitle title={row.title} parent={row.parent} />
+            {row.project && <ProjectDot project={row.project} />}
+            <span className="report-title" title={row.title}>
+              {row.project ? projectLabel({ ...row.project, name: row.title }) : row.title}
+            </span>
             <strong>{durationLabel(row.seconds)}</strong>
           </div>
-          <small className="report-detail">{byToolLabel(row.byTool)}</small>
+          {group !== 'tools' && <small className="report-detail">{byToolLabel(row.byTool)}</small>}
           <div aria-hidden className="report-progress">
             <i style={{ width: `${row.share * 100}%` }} />
           </div>
+          {row.children.length > 0 && (
+            <ul className="report-children" aria-label={'Подзадачи: ' + row.title}>
+              {row.children.map((child) => (
+                <li key={child.task}>
+                  <div className="report-row">
+                    <span className="report-title" title={child.title ?? undefined}>
+                      {child.title}
+                    </span>
+                    <span>{durationLabel(child.seconds)}</span>
+                  </div>
+                  <small className="report-detail">{byToolLabel(child.byTool)}</small>
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
       ))}
     </ul>
