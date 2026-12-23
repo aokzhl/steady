@@ -49,6 +49,7 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
     const task = await tasks.createTask({ title: 'Перенести старую папку', day: '2026-12-19' })
     await tasks.setPlannedTime(task.id, 540)
     await tasks.setPriority(task.taskId, 'high')
+    await tasks.setNote(task.taskId, 'Код от **замка**: 12')
     return task
   }
 
@@ -112,6 +113,8 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
       () => tasks.setPlannedTime(task.id, 600),
       () => tasks.renameTask(task.taskId, 'Другое'),
       () => tasks.setPriority(task.taskId, null),
+      () => tasks.setNote(task.taskId, null),
+      () => tasks.setSchedule(task.id, { day: null, plannedTime: null }),
     ])
       await expect(change()).rejects.toThrow('Задача удалена. Восстановите её, чтобы изменить.')
     // Deleting it again keeps the moment of the first deletion.

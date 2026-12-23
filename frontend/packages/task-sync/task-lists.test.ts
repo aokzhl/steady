@@ -57,6 +57,7 @@ const spaces = {
       applyTaskChanges: async () => null,
       sleep: (ms, signal) =>
         new Promise((resolve) => {
+          // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
           const timer = setTimeout(resolve, Math.min(ms, 50))
           signal.addEventListener('abort', () => {
             clearTimeout(timer)

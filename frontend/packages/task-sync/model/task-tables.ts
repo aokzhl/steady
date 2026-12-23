@@ -33,6 +33,8 @@ export const taskTables = {
       title: 'text',
       // The code of a `TaskPriority`; null is «Без приоритета».
       priority: 'text',
+      // The Markdown subset of `task-note.ts`; null is no note.
+      note: 'text',
       created_at: 'text',
       // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
       deleted_at: 'text',
@@ -40,6 +42,7 @@ export const taskTables = {
     groups: {
       title: { revision: 'title_revision', columns: ['title'] },
       priority: { revision: 'priority_revision', columns: ['priority'] },
+      note: { revision: 'note_revision', columns: ['note'] },
       deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
   },

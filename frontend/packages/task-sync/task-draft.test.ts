@@ -10,7 +10,7 @@ const { open, closeAll, databaseOf } = testSpaces()
 const draft: TaskDraft = {
   title: '  Позвонить врачу',
   priority: 'high',
-  note: null,
+  note: 'Взять **полис**\n',
   day: '2026-12-23',
   plannedTime: 9 * 60 + 30,
 }
@@ -23,6 +23,19 @@ function listed(tasks: TaskSpace) {
       (items) => {
         stop()
         resolve(items)
+      },
+      reject,
+    )
+  })
+}
+
+function noteOf(tasks: TaskSpace, occurrence: string) {
+  return new Promise<string | null | undefined>((resolve, reject) => {
+    const stop = tasks.watchTask(
+      occurrence,
+      (details) => {
+        stop()
+        resolve(details?.note)
       },
       reject,
     )
@@ -115,6 +128,7 @@ describe.each(['guest', accountA])('the draft of %s', (owner) => {
     expect(await listed(reopened)).toMatchObject([
       { id: created.id, taskId: created.taskId, ...expected },
     ])
+    expect(await noteOf(reopened, created.id)).toBe('Взять **полис**\n')
   })
 
   test('stays for a retry without a duplicate when creating fails halfway', async () => {
@@ -137,6 +151,15 @@ describe.each(['guest', accountA])('the draft of %s', (owner) => {
     await reopened.createTaskFromDraft()
     expect(await listed(reopened)).toHaveLength(1)
     expect(await reopened.readDraft()).toBeNull()
+  })
+
+  test('keeps a note that is too long, which no task gets', async () => {
+    const tasks = open(owner)
+    const long = { ...draft, note: 'я'.repeat(50_001) }
+    await tasks.saveDraft(long)
+    await expect(tasks.createTaskFromDraft()).rejects.toThrow('Сократите заметку')
+    expect(await tasks.readDraft()).toEqual(long)
+    expect(await listed(tasks)).toEqual([])
   })
 
   test('takes only a real day, time and priority', async () => {

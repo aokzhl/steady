@@ -1,5 +1,5 @@
 // The title and the priority in the details (#151) and «Новая задача» with its draft (#152) of
-// the guest in the packaged app. Run by `smoke.mjs`.
+// the guest in the packaged app. Run by `run-smoke.mjs`.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -287,7 +287,8 @@ try {
   await flag().press('Enter')
   await page.getByRole('menuitemradio', { name: 'Высокий', exact: true }).press('Enter')
   await chip().click()
-  await page.getByLabel('Время', { exact: true }).fill('09:30')
+  await page.getByRole('button', { name: /^Время/ }).click()
+  await page.getByLabel('Плановое время').fill('09:30')
   await page.getByRole('button', { name: 'Готово' }).click()
   await expect(chip()).toHaveAccessibleName('Расписание: Завтра · 09:30')
   // ⌘N in the open form only moves the focus, also from the Russian layout.
@@ -491,11 +492,6 @@ try {
   console.log(
     'Packaged Steady.app edited the title and the priority of a guest task and created tasks from the draft of «Новая задача».',
   )
-} catch (error) {
-  await page
-    ?.screenshot({ path: join(tmpdir(), 'steady-task-editing-failure.png') })
-    .catch(() => {})
-  throw error
 } finally {
   await app?.close()
   services.close()

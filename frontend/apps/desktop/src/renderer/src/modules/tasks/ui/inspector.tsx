@@ -29,7 +29,9 @@ export function Inspector({
 }: InspectorProps) {
   const leaveOnEscape = (event: KeyboardEvent) => {
     // «Расписание», the menus and dialogs close themselves first: their Escape arrives handled.
+    // An input method takes its own Escape.
     if (event.key !== 'Escape' || event.defaultPrevented || !onLeave) return
+    if (event.nativeEvent.isComposing) return
     event.preventDefault()
     onLeave()
   }

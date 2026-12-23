@@ -524,6 +524,11 @@
             "title": "Deleted",
             "type": "integer"
           },
+          "note": {
+            "exclusiveMinimum": 0.0,
+            "title": "Note",
+            "type": "integer"
+          },
           "priority": {
             "exclusiveMinimum": 0.0,
             "title": "Priority",
@@ -595,6 +600,19 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "priority": {
             "anyOf": [
@@ -682,6 +700,19 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "priority": {
             "anyOf": [

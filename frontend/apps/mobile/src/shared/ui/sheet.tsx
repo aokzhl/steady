@@ -1,7 +1,8 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import type { PropsWithChildren, ReactNode } from 'react'
+import { useEffect, useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -9,24 +10,46 @@ import {
   ScrollView,
   Text,
   View,
+  type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, useColors } from './theme'
 
+/** Whether the keyboard covers the bottom of the screen, so nothing has to stay clear of it. */
+function useKeyboardShown() {
+  const [shown, setShown] = useState(() => Keyboard.isVisible())
+  useEffect(() => {
+    // Android has no events before the keyboard moves.
+    const [show, hide] =
+      Platform.OS === 'ios'
+        ? (['keyboardWillShow', 'keyboardWillHide'] as const)
+        : (['keyboardDidShow', 'keyboardDidHide'] as const)
+    const listeners = [
+      Keyboard.addListener(show, () => setShown(true)),
+      Keyboard.addListener(hide, () => setShown(false)),
+    ]
+    return () => listeners.forEach((listener) => listener.remove())
+  }, [])
+  return shown
+}
+
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
  * system back closes it, and it rises above the keyboard. With `onBack` it is a page: its header
  * starts with «←» and it fills the screen under the status bar, unless `fit` keeps it as high as
- * its content. Otherwise its header ends with ×.
+ * its content. Otherwise its header ends with ×, or with `action` in its place.
  */
 export function Sheet({
   title,
   onClose,
   onBack,
   fit = false,
+  action,
+  scroller,
   footer,
+  keyboardBar,
   notice,
   testID,
   onShow,
@@ -37,8 +60,14 @@ export function Sheet({
   onBack?: () => void
   /** Keeps a page as high as its content, such as a short form. */
   fit?: boolean
+  /** The button that ends the header; the sheet then closes with an action of its footer. */
+  action?: ReactNode
+  /** The scroll of the content, to bring a part of it into view. */
+  scroller?: RefObject<ScrollViewInstance | null>
   /** A row of actions fixed under the content. */
   footer?: ReactNode
+  /** A row that stands on the keyboard in place of the footer while something is typed. */
+  keyboardBar?: ReactNode
   /**
    * The notice of the screen, which the sheet shows above its actions while it is open: over the
    * content of a page, and under the content of a `fit` one, which has no room to cover.
@@ -50,6 +79,7 @@ export function Sheet({
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const keyboardShown = useKeyboardShown()
   const page = onBack !== undefined
   const fill = page && !fit
   return (
@@ -89,7 +119,7 @@ export function Sheet({
             flex: fill ? 1 : 0,
             maxHeight: fill ? undefined : '92%',
             marginTop: insets.top + (fill ? spacing['space-3'] : spacing['space-6']),
-            paddingBottom: insets.bottom,
+            paddingBottom: keyboardBar && keyboardShown ? 0 : insets.bottom,
             borderTopLeftRadius: dimensions['dialog-radius'],
             borderTopRightRadius: dimensions['dialog-radius'],
             borderWidth: 1,
@@ -124,10 +154,11 @@ export function Sheet({
             >
               {title}
             </Text>
-            {!page && <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />}
+            {!page && (action ?? <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />)}
           </View>
           <View style={fill ? { flex: 1 } : { flexShrink: 1 }}>
             <ScrollView
+              ref={scroller}
               keyboardShouldPersistTaps="handled"
               style={fill ? { flex: 1 } : { flexGrow: 0 }}
               contentContainerStyle={{
@@ -160,7 +191,7 @@ export function Sheet({
               </View>
             )}
           </View>
-          {footer ? (
+          {keyboardBar || footer ? (
             <View
               style={{
                 flexDirection: 'row',
@@ -168,12 +199,12 @@ export function Sheet({
                 alignItems: 'center',
                 gap: spacing['space-2'],
                 paddingHorizontal: spacing['space-4'],
-                paddingVertical: spacing['space-2'],
+                paddingVertical: spacing[keyboardBar ? 'space-1' : 'space-2'],
                 borderTopWidth: 1,
                 borderTopColor: colors.border,
               }}
             >
-              {footer}
+              {keyboardBar || footer}
             </View>
           ) : null}
         </View>

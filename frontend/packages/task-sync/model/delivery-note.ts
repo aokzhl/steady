@@ -3,7 +3,7 @@ import type { TaskDelivery } from './task-schema.ts'
 /**
  * Whether Focus finally did not accept the task's completion or creation. Until the user can
  * choose between the local and Focus's value, which is a later stage, it cannot be changed. An
- * unaccepted title, priority, schedule or deletion leaves the other fields free: they are sent on
+ * unaccepted title, priority, note, schedule or deletion leaves the other fields free: they are sent on
  * their own.
  * For a field of `TaskDetails.deliveries` it tells whether that field can be changed.
  */
@@ -38,7 +38,8 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
         return {
           title: 'Конфликт: на сервере другое название',
           priority: 'Конфликт: на сервере другой приоритет',
-          schedule: 'Конфликт: на сервере другое время',
+          note: 'Конфликт: на сервере другая заметка',
+          schedule: 'Конфликт: на сервере другое расписание',
         }[delivery.group]
       return delivery.confirmed
         ? 'Конфликт: на сервере задача выполнена'

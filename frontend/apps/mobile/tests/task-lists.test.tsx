@@ -390,17 +390,6 @@ test('the lists follow a change of the time zone, which Hermes hides from Date',
   expect(rows()).toEqual(['Не сделано', 'На среду'])
 })
 
-test('a task without a day has no time until it gets one', async () => {
-  await openLists([{ title: 'Сегодняшнее', scheduledOn: '2026-12-22' }])
-  await showList(/^Следующие 7 дней/)
-  await addTask('Когда-нибудь', 'Входящие · Без даты')
-  await press('Когда-нибудь')
-  await press('Без даты')
-  expect(screen.getByText('Время можно задать только задаче с датой.')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Время, Не задано' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Готово' })).toBeDisabled()
-})
-
 test('the system back closes the drawer and the details', async () => {
   await openLists([{ title: 'Прошлое', scheduledOn: '2026-12-20' }])
   await press('Списки и проекты')

@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readdirSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { chromium, expect } from '@playwright/test'
 
@@ -52,8 +52,24 @@ function freshBundle() {
     throw new Error('Steady.app was not packaged:\n' + build.stdout + build.stderr)
 }
 
+// A failed check leaves a directory for each launch: the last look of the windows, their console,
+// the output of the app and a Playwright trace. Whether the check failed shows only when it ends,
+// so they are always written and a passed check removes them.
+const scenario = basename(process.argv[1], '.mjs').replace(/-?smoke$/, '') || 'base'
+const results = join(desktop, 'test-results/smoke', scenario)
+rmSync(results, { recursive: true, force: true })
+process.on('exit', (code) => {
+  if (code === 0) rmSync(results, { recursive: true, force: true })
+  else if (existsSync(results)) console.error('Снимки и логи: ' + results)
+})
+let launches = 0
+
 export async function openPackagedApp(scratch, env) {
   freshBundle()
+  launches += 1
+  const output = join(results, 'launch-' + launches)
+  mkdirSync(output, { recursive: true })
+  const record = (file, text) => appendFileSync(join(output, file), text)
   const electronApp = spawn(
     executablePath,
     [
@@ -62,11 +78,31 @@ export async function openPackagedApp(scratch, env) {
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
     // The checked app stays behind the apps the developer works in.
-    { cwd: scratch, env: { ...env, STEADY_BACKGROUND: '1' }, stdio: ['ignore', 'inherit', 'pipe'] },
+    { cwd: scratch, env: { ...env, STEADY_BACKGROUND: '1' }, stdio: ['ignore', 'pipe', 'pipe'] },
   )
+  electronApp.stdout.on('data', (chunk) => {
+    process.stdout.write(chunk)
+    record('app.log', chunk)
+  })
   let browser
+  // A trace keeps what was typed. A check that signs in, which takes HTTPS and so the certificate of
+  // its services, types a password and leaves no trace.
+  const traced = !env.STEADY_API_CA_FILE
+  /** What the app wrote to its log, such as the links it would open outside. */
+  const log = []
+  async function recordWindows() {
+    if (!browser?.isConnected()) return
+    const [context] = browser.contexts()
+    const missed = (error) => record('console.log', `[steady checks] ${error}\n`)
+    for (const [index, page] of context.pages().entries())
+      await page
+        .screenshot({ path: join(output, `window-${index + 1}.png`), timeout: 5000 })
+        .catch(missed)
+    if (traced) await context.tracing.stop({ path: join(output, 'trace.zip') }).catch(missed)
+  }
   async function close() {
     try {
+      await recordWindows()
       await browser?.close()
     } finally {
       if (electronApp.exitCode === null && electronApp.signalCode === null && electronApp.kill()) {
@@ -91,6 +127,8 @@ export async function openPackagedApp(scratch, env) {
           clearTimeout(timer)
           resolveEndpoint(match[1])
         } else {
+          log.push(line)
+          record('app.log', line + '\n')
           console.error(line)
         }
       })
@@ -98,12 +136,18 @@ export async function openPackagedApp(scratch, env) {
     })
     browser = await chromium.connectOverCDP(endpoint)
     const [context] = browser.contexts()
-    const window = context.pages()[0] ?? (await context.waitForEvent('page'))
-    await expect(window).toHaveURL(/\/app\.asar\/out\/renderer\/index\.html$/)
-    window.on('console', (message) => {
+    context.on('console', (message) => {
+      record('console.log', `[${message.type()}] ${message.text()}\n`)
       if (message.type() === 'error') console.error(message.text())
     })
-    window.on('pageerror', (error) => console.error(error))
+    context.on('weberror', (webError) => {
+      const error = webError.error()
+      record('console.log', `[uncaught] ${error.stack ?? error}\n`)
+      console.error(error)
+    })
+    if (traced) await context.tracing.start({ snapshots: true })
+    const window = context.pages()[0] ?? (await context.waitForEvent('page'))
+    await expect(window).toHaveURL(/\/app\.asar\/out\/renderer\/index\.html$/)
     /**
      * Asks the app to quit as ⌘Q does, without waiting: the app may ask about unsaved input. Once
      * for each run: the next signal ends the process at once.
@@ -111,7 +155,7 @@ export async function openPackagedApp(scratch, env) {
     const quit = () => electronApp.kill()
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, close, quit, quitted }
+    return { window, close, quit, quitted, log }
   } catch (error) {
     await close()
     throw error

@@ -2,7 +2,7 @@
 //
 //   node release-smoke.mjs fingerprint ios|android   print the Expo Fingerprint, the cache key
 //   node release-smoke.mjs build ios|android         make the release app
-//   node release-smoke.mjs flows ios|android         run every guest flow in it
+//   node release-smoke.mjs flows ios|android [flow…] run the named guest flows in it, or all of them
 //
 // A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
 // when its cached copy is missing; otherwise the current JavaScript is put into that copy.
@@ -15,7 +15,7 @@ import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
 
-const [command, platform] = process.argv.slice(2)
+const [command, platform, ...names] = process.argv.slice(2)
 const start = { ios: startIos, android: startAndroid }[platform]
 if (!start) throw new Error('Укажите платформу: ios или android.')
 
@@ -62,6 +62,11 @@ const prepare = {
 }
 
 async function flows() {
+  const known = knownFlows().filter(({ account }) => !account)
+  const unknown = names.find((name) => !known.some((flow) => flow.name === name))
+  if (unknown)
+    throw new Error(`Нет сценария «${unknown}». Есть: ${known.map(({ name }) => name).join(', ')}.`)
+  const chosen = known.filter(({ name }) => !names.length || names.includes(name))
   const device = await start({ build: existsSync(repacked) ? repacked : native })
   const failed = []
   let recording
@@ -69,7 +74,7 @@ async function flows() {
     await device.boot()
     await prepare[platform](device.id)
     recording = device.record?.(join(results, 'logcat.txt'))
-    for (const flow of knownFlows().filter(({ account }) => !account)) {
+    for (const flow of chosen) {
       for (const theme of flow.themes ? ['light', 'dark'] : ['light']) {
         const name = theme === 'dark' ? `${flow.name}-dark` : flow.name
         const output = join(results, 'flows', name)

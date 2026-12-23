@@ -47,7 +47,7 @@ export function useSelection(
       setCreated(task.id)
     },
     /** Keeps `id` selected, if it is, also once the list no longer shows it. */
-    hold: (id: string) => setHeld((ids) => new Set([...ids, id])),
+    hold: (id: string) => setHeld((ids) => (ids.has(id) ? ids : new Set([...ids, id]))),
     /** Leaves nothing selected if `id`, which is gone, was. */
     remove(id: string) {
       setRemoved(id)

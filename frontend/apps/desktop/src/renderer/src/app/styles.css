@@ -483,6 +483,149 @@
 .setting-label input {
   font-weight: 550;
 }
+.detail-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.note-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-heading h3 {
+  font-size: 12px;
+  font-weight: 640;
+}
+.note-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.note-status[data-status='failed'] {
+  color: var(--destructive);
+}
+.note-status > svg {
+  width: 11px;
+  height: 11px;
+}
+.note-status button {
+  height: auto;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+}
+/* The text of the note; see `.note-editor` of the design. */
+.note-editor {
+  position: relative;
+  min-width: 0;
+}
+.note-editor .tiptap {
+  min-height: 88px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--secondary) 72%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.note-editor .tiptap:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
+}
+.note-editor[data-readonly] .tiptap {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted-foreground);
+}
+.note-editor .is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.note-editor :is(ul, ol) {
+  margin: 2px 0;
+  padding-left: 20px;
+}
+.note-editor ul {
+  list-style: disc;
+}
+.note-editor ol {
+  list-style: decimal;
+}
+.note-editor li::marker {
+  color: var(--muted-foreground);
+}
+.note-editor strong {
+  font-weight: 650;
+}
+.note-editor mark {
+  margin: 0 -1px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--note-highlight);
+  color: inherit;
+}
+.note-editor .tiptap a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+.note-editor[data-readonly] .tiptap a {
+  cursor: pointer;
+}
+.note-menu {
+  z-index: 40;
+  padding: 3px;
+  border: 1px solid var(--shell-edge);
+  border-radius: 9px;
+  background: var(--popover);
+  box-shadow: var(--elevation-popover);
+}
+.note-menu [role='toolbar'],
+.note-link {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.note-menu button {
+  color: var(--muted-foreground);
+}
+.note-menu button:hover,
+.note-menu button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.note-link {
+  flex-wrap: wrap;
+  max-width: 260px;
+}
+.note-link input {
+  flex: 1;
+  min-width: 150px;
+  height: 24px;
+  padding-inline: 6px;
+  background: transparent;
+  font-size: 12px;
+  outline: none;
+}
+.note-link p {
+  flex-basis: 100%;
+  padding: 2px 6px;
+  color: var(--destructive);
+  font-size: 11px;
+}
+
 .detail-actions {
   position: sticky;
   bottom: 0;
@@ -505,12 +648,32 @@
   gap: 2px;
 }
 
-/* «Расписание» of the design without its calendar and repeat: see SchedulePicker there. */
+/* «Расписание» of the design without its repeat: see SchedulePicker there. */
 .schedule-popover {
-  display: flex;
-  flex-direction: column;
   width: min(316px, calc(100vw - 24px));
   overflow: hidden;
+}
+/* The options of the time stand beside the calendar, in the dialog of a narrow window under it. */
+.schedule-popover:not(.schedule-dialog):has([data-options]) {
+  width: min(552px, calc(100vw - 24px));
+}
+.schedule-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: calc(100vh - 24px);
+}
+.schedule-scroll {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.schedule-popover:not(.schedule-dialog) [data-options] .schedule-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+}
+.schedule-main {
+  min-width: 0;
 }
 .schedule-heading {
   display: flex;
@@ -525,70 +688,65 @@
   font-weight: 600;
   letter-spacing: normal;
 }
+.schedule-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px 7px 2px;
+}
+.schedule-shortcuts button {
+  min-width: 0;
+  padding-inline: 2px;
+}
+.schedule-manual {
+  display: grid;
+  gap: 3px;
+  padding: 3px 9px 2px;
+}
+.schedule-manual input,
+.schedule-options input {
+  height: 28px;
+  font-size: 12px;
+}
+.schedule-manual p {
+  color: var(--destructive);
+  font-size: 11px;
+}
+.schedule-calendar {
+  --cell-size: 28px;
+  padding: 6px 10px;
+}
 .schedule-controls {
   padding: 3px 5px;
+  border-top: 1px solid var(--border);
 }
-.schedule-time {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.schedule-controls button,
+.schedule-footer button {
   height: 28px;
-  padding-inline: 10px;
-  border-radius: var(--radius-md);
-  font-size: var(--type-body);
-  font-weight: 500;
 }
-.schedule-time:hover {
-  background: color-mix(in srgb, var(--accent) 50%, transparent);
+.schedule-options {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 9px 8px;
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 28%, transparent);
 }
-.schedule-time label {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  align-self: stretch;
-  cursor: pointer;
+.schedule-dialog .schedule-options {
+  border-top: 1px solid var(--border);
+  border-left: 0;
 }
-.schedule-time svg {
-  flex: none;
-  width: var(--icon-small);
-  height: var(--icon-small);
-}
-.schedule-time input {
-  field-sizing: content;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
+.schedule-options h4 {
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  outline: none;
-}
-.schedule-time input::-webkit-calendar-picker-indicator {
-  display: none;
-}
-.schedule-time input::-webkit-datetime-edit-hour-field:focus,
-.schedule-time input::-webkit-datetime-edit-minute-field:focus {
-  border-radius: 3px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-.schedule-time > svg {
-  width: 14px;
-  height: 14px;
-  color: var(--muted-foreground);
-  pointer-events: none;
-}
-.schedule-note {
-  padding: 2px 10px 6px;
-  color: var(--muted-foreground);
-  font-size: 12px;
+  font-weight: 630;
 }
 .schedule-error {
-  padding: 2px 15px 8px;
+  padding: 2px 10px 8px;
 }
 .schedule-footer {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   padding: 6px 8px;

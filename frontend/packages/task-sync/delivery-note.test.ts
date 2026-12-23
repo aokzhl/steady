@@ -9,7 +9,7 @@ import {
 
 test('a time conflict reads like the completion ones and leaves the completion free', () => {
   const time = { state: 'conflict', group: 'schedule' } as const
-  expect(deliveryNote(time)).toBe('Конфликт: на сервере другое время')
+  expect(deliveryNote(time)).toBe('Конфликт: на сервере другое расписание')
   expect(awaitsChoice(time)).toBe(false)
   expect(deliveryNote({ state: 'conflict', confirmed: true })).toBe(
     'Конфликт: на сервере задача выполнена',

@@ -21,9 +21,13 @@ import { IconButton } from '@/shared/ui/icon-button'
 import { Sheet } from '@/shared/ui/sheet'
 import { returnKey } from '@/shared/ui/text-field'
 import { dimensions, spacing, typography, useColors } from '@/shared/ui/theme'
+import { useNoteEditor } from '../model/note-editor'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
 import type { useTaskList } from '../model/task-list'
+import { useTaskNote } from '../model/task-note'
 import { titleTaskDeleted, titleWriteFailed, useTitleEdit } from '../model/title-edit'
+import { NoteBar } from './note-bar'
+import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
@@ -41,9 +45,10 @@ type DetailsProps = {
 }
 
 /**
- * The details of the occurrence `id`: its title, schedule, priority, «Фокус ▾», the mark
- * and the deletion. They close with a task that left the list, unless its typed title is not kept
- * yet. A deleted task can only be read and restored; restored here, it stays open.
+ * The details of the occurrence `id`: its title, schedule, priority, note, «Фокус ▾», the mark
+ * and the deletion. They close with a task that left the list, unless what is typed is not kept
+ * yet or it was moved to another day here. A deleted task can only be read and restored; restored
+ * here, it stays open.
  */
 export function TaskDetails({
   id,
@@ -154,9 +159,9 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, schedule, completed, deleted } = deliveries
+  const { title, priority, note, schedule, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, schedule, completed, deleted].map((delivery) => [
+    [title, priority, note, schedule, completed, deleted].map((delivery) => [
       deliveryNote(delivery),
       delivery,
     ]),
@@ -192,38 +197,54 @@ function OpenDetails({
 }: DetailsProps & { task: TaskListItem | Details; listed: boolean }) {
   const [scheduling, setScheduling] = useState(false)
   const field = useRef<TextInputInstance>(null)
-  /** The user restored the task here, so it stays open wherever it is listed now. */
-  const [restored, setRestored] = useState(false)
-  const { rename, saveTime, priority, remove, discard } = useTaskChanges(space.owner, task, () => {
-    onClose()
-    space.tellDeleted(task)
-  })
+  /** The user restored or moved the task here, so it stays open wherever it is listed now. */
+  const [kept, setKept] = useState(false)
+  const { rename, saveSchedule, priority, remove, discard } = useTaskChanges(
+    space.owner,
+    task,
+    () => {
+      onClose()
+      space.tellDeleted(task)
+    },
+  )
   const deleted = isDeleted(task)
   const details = 'deliveries' in task ? task : null
   const deliveries = details?.deliveries ?? null
   const edit = useTitleEdit(task.title, details?.revisions.title, deleted, rename)
-  // Focus refused the task itself, so its title and priority stay and only this device has it.
+  const note = useTaskNote(space.owner, task.taskId, details)
+  const editor = useNoteEditor(note)
+  // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
   useEffect(() => {
-    if (!listed && !edit.unsaved && !restored) onClose()
+    const unsaved = edit.unsaved || editor.editing || note.status !== 'saved'
+    if (!listed && !unsaved && !kept && !scheduling) onClose()
+  })
+  // «Расписание» of a deleted task is gone for good, also once the task is restored.
+  if (deleted && scheduling) setScheduling(false)
+  const { leave } = editor
+  useEffect(() => {
+    // Another device deleted the task: its note can only be read.
+    if (deleted) void leave()
   })
 
-  /** Another control of the details is used, so the user is done with the title. */
-  function leaveTitle() {
+  /** Another control of the details is used, so the user is done with the title and the note. */
+  function leaveFields() {
     void edit.save()
+    void leave()
     Keyboard.dismiss()
   }
 
   /**
-   * Deletes the task once its typed title is kept; one that cannot be, or was typed on meanwhile,
-   * is left to the user.
+   * Deletes the task once its typed title and note are kept; one that cannot be, or was typed on
+   * meanwhile, is left to the user.
    */
   async function moveToDeleted() {
+    if (!(await leave())) return
     if ((await edit.save()) !== null) return field.current?.focus()
-    if (!edit.isUnsavedNow()) remove.mutate()
+    if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate()
   }
 
   /** A task only this device has cannot be brought back, so the user is asked first. */
@@ -239,9 +260,9 @@ function OpenDetails({
     )
   }
 
-  /** Brings the task back with the title typed before it was deleted; true once it is restored. */
+  /** Brings the task back with what was typed before it was deleted; true once it is restored. */
   async function bringBack() {
-    setRestored(true)
+    setKept(true)
     try {
       await restore.mutateAsync(task.taskId)
     } catch {
@@ -249,17 +270,25 @@ function OpenDetails({
       return false
     }
     await edit.save()
+    await note.save()
     return true
   }
 
-  /** Leaving the title typed for a task another device deleted. */
-  function askAboutDeleted() {
+  /** Leaving what was typed for a task another device deleted. */
+  function askAboutDeleted(title: string, discard: () => void) {
     SystemDialog.alert(
-      'Название не сохранено',
+      title,
       titleTaskDeleted,
       [
         { text: 'Отмена', style: 'cancel' },
-        { text: 'Не сохранять', style: 'destructive', onPress: giveUpTitle },
+        {
+          text: 'Не сохранять',
+          style: 'destructive',
+          onPress() {
+            discard()
+            void close()
+          },
+        },
         {
           text: 'Восстановить',
           onPress: () => void bringBack().then((back) => (back ? close() : undefined)),
@@ -269,30 +298,64 @@ function OpenDetails({
     )
   }
 
-  function giveUpTitle() {
-    edit.discard()
-    onClose()
-  }
-
   /**
-   * Closes the details once the typed title is kept or given up. They stay open for what the user
-   * typed while the title was being written.
+   * Closes the details once the typed title and note are kept or given up. They stay open for what
+   * the user typed while these were being written.
    */
   async function close() {
+    if (!(await leave()))
+      return askToGiveUp(
+        'Заметка не сохранена',
+        'Не удалось получить заметку из редактора. Повторите попытку.',
+        () => {
+          editor.abandon()
+          note.discard()
+        },
+        null,
+      )
     const problem = await edit.save()
-    if (problem === null) {
-      if (!edit.isUnsavedNow()) onClose()
-      return
+    if (problem === titleTaskDeleted) return askAboutDeleted('Название не сохранено', edit.discard)
+    if (problem !== null)
+      return askToGiveUp(
+        'Название не сохранено',
+        problem,
+        edit.discard,
+        // The same invalid title would fail again: the user corrects it first.
+        problem === titleWriteFailed ? null : () => field.current?.focus(),
+      )
+    if (!(await note.save())) {
+      if (deleted) return askAboutDeleted('Заметка не сохранена', note.discard)
+      const wrong = note.problemNow()
+      return askToGiveUp(
+        'Заметка не сохранена',
+        wrong ?? 'Не удалось сохранить заметку. Повторите попытку.',
+        note.discard,
+        wrong === null ? null : () => editor.begin(),
+      )
     }
-    if (problem === titleTaskDeleted) return askAboutDeleted()
-    const invalid = problem !== titleWriteFailed
+    if (!edit.isUnsavedNow() && note.isSavedNow()) onClose()
+  }
+
+  /** Asks about what could not be kept: to give it up and close, or to try again or `correct` it. */
+  function askToGiveUp(
+    title: string,
+    problem: string,
+    discard: () => void,
+    correct: (() => void) | null,
+  ) {
     SystemDialog.alert(
-      'Название не сохранено',
+      title,
       problem,
       [
-        { text: 'Отменить правку', style: 'destructive', onPress: giveUpTitle },
-        // The same invalid title would fail again: the user corrects it first.
-        { text: 'Повторить', onPress: () => (invalid ? field.current?.focus() : void close()) },
+        {
+          text: 'Отменить правку',
+          style: 'destructive',
+          onPress() {
+            discard()
+            void close()
+          },
+        },
+        { text: 'Повторить', onPress: () => (correct ? correct() : void close()) },
       ],
       { cancelable: true },
     )
@@ -306,6 +369,7 @@ function OpenDetails({
       fit={deleted}
       notice={space.notice}
       testID="task-details"
+      keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
         deleted ? (
           <Action
@@ -327,7 +391,7 @@ function OpenDetails({
               // Until the user can choose between the local and Focus's mark, it stays.
               disabled={awaitsChoice(deliveries?.completed ?? task.delivery)}
               onPress={() => {
-                leaveTitle()
+                leaveFields()
                 complete.mutate({ id: task.id, completed: !task.completed })
               }}
             />
@@ -360,17 +424,27 @@ function OpenDetails({
           <ScheduleChip
             label={scheduleChipLabel(minutes, { day, today })}
             onPress={() => {
-              leaveTitle()
+              leaveFields()
               setScheduling(true)
             }}
           />
           <PriorityPicker
             priority={task.priority ?? null}
             disabled={refused}
-            onOpen={leaveTitle}
+            onOpen={leaveFields}
             onChange={(value) => priority.mutate(value)}
           />
         </View>
+      )}
+      {details && (!deleted || note.note !== '') && (
+        <NoteField
+          editor={editor}
+          text={note.note}
+          status={note.told && !(deleted && note.status === 'saved') ? note.status : null}
+          problem={deleted && note.status === 'failed' ? titleTaskDeleted : note.problem}
+          readOnly={deleted || refused || remove.isPending}
+          onRetry={deleted || note.problem !== null ? null : () => void note.save()}
+        />
       )}
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
@@ -381,9 +455,13 @@ function OpenDetails({
       {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
       {scheduling && !deleted && (
         <ScheduleSheet
-          minutes={minutes}
-          undated={day === null}
-          save={saveTime}
+          schedule={{ day, plannedTime: minutes }}
+          revision={details?.revisions.schedule}
+          today={today}
+          save={(schedule, basedOn) => {
+            setKept(true)
+            return saveSchedule(schedule, basedOn)
+          }}
           onClose={() => setScheduling(false)}
         />
       )}

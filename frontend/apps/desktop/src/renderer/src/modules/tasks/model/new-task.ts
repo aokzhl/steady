@@ -76,7 +76,9 @@ export function useNewTask(scope: string, list: TaskList, today: string) {
     /** Whether the stored draft could not be read, so there is no form to fill in. */
     unreadable: stored.isError,
     ready,
-    /** Whether the last input could not be saved. */
+    /** Whether the last input is not in the file yet. */
+    unsaved,
+    /** Whether it could not be saved. */
     failed,
     focusRequest,
     create,

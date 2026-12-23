@@ -14,5 +14,30 @@
   "rules": {
     "react/exhaustive-deps": "error",
     "react/rules-of-hooks": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.{ts,tsx,mjs}"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "setTimeout",
+            "message": "Do not pause a test for a fixed time: wait for a condition with vi.waitUntil, waitFor or expect.poll, or move the fake timers."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:timers/promises",
+                "message": "Do not pause a test for a fixed time: wait for a condition with vi.waitUntil, waitFor or expect.poll, or move the fake timers."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

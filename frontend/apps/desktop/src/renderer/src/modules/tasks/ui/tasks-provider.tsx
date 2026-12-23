@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { firstView } from '@steady/task-sync/view-state'
 import { groupOf, listAfterAdding } from '@steady/task-sync/task-list'
 import {
@@ -11,9 +11,11 @@ import {
   type TaskList,
   type TaskListItem,
   type TaskOccurrence,
+  type TaskSchedule,
   type ViewState,
 } from '@/shared/api'
 import { useNewTask } from '../model/new-task'
+import { useNotes, type Notes } from '../model/notes'
 import { useNotice } from '../model/notice'
 import { useSelection } from '../model/selection'
 import { useSelectedDetails, useTaskSpace } from '../model/task-space'
@@ -46,6 +48,17 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   deliveries: TaskDetails['deliveries'] | null
   /** The revision of the title `selected` shows; undefined until it is known. */
   titleRevision: number | undefined
+  /** The revision of the schedule `selected` shows, as `titleRevision`. */
+  scheduleRevision: number | undefined
+  /** The notes being written, also of tasks that are not selected any more. */
+  notes: Notes
+  /**
+   * Keeps the selected task while the user is in the middle of changing it: another device may take
+   * it out of the list meanwhile.
+   */
+  hold: () => void
+  /** The note of the selected task with its revision; null until it is known. */
+  storedNote: { note: string | null; revision: number } | null
   newTask: ReturnType<typeof useNewTask>
   /** What the last command did, with its undo. */
   notice: ReturnType<typeof useNotice>
@@ -182,10 +195,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const space = useTaskSpace(scope, view && list, today)
   const newTask = useNewTask(scope, list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
+  const notes = useNotes(scope)
   const notice = useNotice()
   const selection = useSelection(view?.occurrence ?? null, space.items, editing)
   const selectedId = selection.selected?.id ?? null
   const details = useSelectedDetails(scope, selectedId, space.opening)
+  const storedNote = useMemo(
+    () => details && { note: details.note, revision: details.revisions.note },
+    [details],
+  )
   // The list does not follow a task it does not show; the details do.
   const selected =
     selection.standsIn && details ? asListItem(list, today, details) : selection.selected
@@ -202,18 +220,32 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     await command(scope, taskId)
     selection.remove(id)
   }
+  /** A command that leaves nothing of a task, with what is typed in its note. */
+  const withNote =
+    (command: typeof deleteTask): typeof deleteTask =>
+    async (scope, taskId) => {
+      await command(scope, taskId)
+      notes.drop(taskId)
+    }
+  /** Restores a task and saves what a deletion on another device met in its note. */
+  async function bringBack({ taskId }: TaskOccurrence) {
+    await restoreTask(scope, taskId)
+    await notes.save(taskId)
+  }
   const remove = useCommand(async (task) => {
+    // A deleted task takes no changes: what is typed in its note goes first.
+    await notes.save(task.taskId)
     await takeAway(task, deleteTask)
     notice.show({
       label: 'Задача перемещена в «Удалённые»',
       failure: 'Не удалось восстановить задачу.',
-      undo: () => restoreTask(scope, task.taskId),
+      undo: () => bringBack(task),
     })
   })
-  const discard = useCommand((task) => takeAway(task, discardRefusedTask))
+  const discard = useCommand((task) => takeAway(task, withNote(discardRefusedTask)))
   const restore = useCommand(async (task) => {
     selection.hold(task.id)
-    await restoreTask(scope, task.taskId)
+    await bringBack(task)
   })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
@@ -226,7 +258,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     notice.show({
       label: 'Задача создана',
       failure: 'Не удалось отменить добавление.',
-      undo: () => takeAway(task, undoTaskCreation),
+      undo: () => takeAway(task, withNote(undoTaskCreation)),
     })
   }
   return (
@@ -249,6 +281,22 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           // The list and the details arrive apart: a revision belongs to its own title only.
           titleRevision:
             details && details.title === selected?.title ? details.revisions.title : undefined,
+          scheduleRevision:
+            details &&
+            details.scheduledOn === selected?.scheduledOn &&
+            details.plannedTime === selected.plannedTime
+              ? details.revisions.schedule
+              : undefined,
+          saveSchedule(occurrence: string, schedule: TaskSchedule, basedOn: number | undefined) {
+            // On another day the task leaves the list, but not the details.
+            selection.hold(occurrence)
+            return space.saveSchedule(occurrence, schedule, basedOn)
+          },
+          notes,
+          storedNote,
+          hold() {
+            if (selectedId !== null) selection.hold(selectedId)
+          },
           newTask,
           notice,
           added(task) {

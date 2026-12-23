@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import type { TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from './model/draft-keeper.ts'
@@ -11,6 +11,7 @@ const titled = (title: string): TaskDraft => ({ ...blank, title })
 function fakeFile(stored: TaskDraft | null = null) {
   const file = {
     stored,
+    started: 0,
     writes: [] as (string | null)[],
     created: [] as string[],
     broken: false,
@@ -25,6 +26,7 @@ function fakeFile(stored: TaskDraft | null = null) {
     },
   }
   async function write(draft: TaskDraft | null) {
+    file.started += 1
     await file.ready
     if (file.broken) throw new Error('database is locked')
     file.stored = draft
@@ -54,7 +56,7 @@ test('every change is saved, and the ones made during a write only as the last o
   const release = file.hold()
   keeper.change(titled('П'))
   // The first write is under way when the next changes come.
-  await new Promise((resolve) => setTimeout(resolve))
+  await vi.waitUntil(() => file.started === 1)
   for (const title of ['По', 'Поз']) keeper.change(titled(title))
   expect(keeper.state().unsaved).toBe(true)
   release()

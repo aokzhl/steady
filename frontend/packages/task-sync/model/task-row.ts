@@ -26,19 +26,20 @@ const shortMonths = [
 
 /**
  * The planned day relative to `today`, both `YYYY-MM-DD`: «Сегодня», «Завтра», else the day and
- * the short month («23 дек.»); «Без даты» without a day.
+ * the short month («23 дек.»), with the year if it is another one; «Без даты» without a day.
  */
 export function dayLabel(day: string | null, today: string): string {
   if (day === null) return 'Без даты'
   if (day === today) return 'Сегодня'
   if (day === addDays(today, 1)) return 'Завтра'
-  return dayAndMonth(day)
+  return dayAndMonth(day, today)
 }
 
-/** «23 дек.» */
-function dayAndMonth(day: string) {
+/** «23 дек.», and «1 янв. 2027» when it is not of the year of `today`. */
+function dayAndMonth(day: string, today: string) {
   const [month, date] = monthAndDate(day)
-  return `${date} ${shortMonths[month - 1]}`
+  const year = day.slice(0, 4)
+  return `${date} ${shortMonths[month - 1]}` + (year === today.slice(0, 4) ? '' : ' ' + year)
 }
 
 /**
@@ -49,7 +50,11 @@ function completionMoment(completedAt: string | null, today: string): string | n
   const at = completedAt === null ? null : deviceDayAndTime(completedAt)
   if (!at) return null
   const day =
-    at.day === today ? 'сегодня' : at.day === addDays(today, -1) ? 'вчера' : dayAndMonth(at.day)
+    at.day === today
+      ? 'сегодня'
+      : at.day === addDays(today, -1)
+        ? 'вчера'
+        : dayAndMonth(at.day, today)
   return `Выполнено ${day}, ${at.time}`
 }
 

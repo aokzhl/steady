@@ -61,6 +61,12 @@ function palette(scheme: 'light' | 'dark') {
 
 const palettes = { light: palette('light'), dark: palette('dark') }
 
+/** The highlight of a note in both themes, as the editor of the note tells colours. */
+export const noteMarkers: readonly string[] = [
+  palettes.light['note-highlight'],
+  palettes.dark['note-highlight'],
+]
+
 export function useColorTheme(): 'light' | 'dark' {
   return useColorScheme() === 'dark' ? 'dark' : 'light'
 }

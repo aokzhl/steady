@@ -1,0 +1,125 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# Screenshots of «Расписание» and of the note to compare with the references of #208 and #206:
+# <platform>-schedule-time, -details-note and -create-form. On Android the note is in Latin
+# letters, see guest-note.yaml.
+---
+- evalScript: ${output.android = maestro.platform === 'android'}
+- evalScript: "${output.build = output.android ? 'Build ' : 'Собрать '}"
+- evalScript: "${output.versions = output.android ? 'two versions' : 'две версии'}"
+- evalScript: "${output.rest = output.android ? ' of the first screen for the review on Monday.' : ' первого экрана для ревью в понедельник.'}"
+- evalScript: "${output.check = output.android ? 'Check the title and ' : 'Проверить заголовок и '}"
+- evalScript: "${output.contrast = output.android ? 'contrast' : 'контраст'}"
+- evalScript: "${output.narrow = output.android ? 'See it on a small screen' : 'Посмотреть вид на узком экране'}"
+- evalScript: "${output.brief = output.android ? 'Brief: ' : 'Бриф: '}"
+- evalScript: "${output.ask = output.android ? 'Ask about ' : 'Уточнить '}"
+- evalScript: "${output.limit = output.android ? 'the card limit' : 'лимит по карте'}"
+- evalScript: "${output.until = output.android ? ' by Friday' : ' до пятницы'}"
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- takeScreenshot: schedule
+- tapOn:
+    id: schedule-time
+- waitForAnimationToEnd
+- tapOn: '13:00'
+- waitForAnimationToEnd
+- takeScreenshot: schedule-time
+- tapOn:
+    id: save-schedule
+- waitForAnimationToEnd
+
+- tapOn: Добавить заметку
+- waitForAnimationToEnd
+- inputText: ${output.build}
+- tapOn: Жирный
+- waitForAnimationToEnd
+- inputText: ${output.versions}
+- tapOn: Жирный
+- waitForAnimationToEnd
+- inputText: ${output.rest}
+- pressKey: Enter
+- tapOn: Маркированный список
+- waitForAnimationToEnd
+- inputText: ${output.check}
+- tapOn: Выделение
+- waitForAnimationToEnd
+- inputText: ${output.contrast}
+- tapOn: Выделение
+- pressKey: Enter
+- waitForAnimationToEnd
+- inputText: ${output.narrow}
+- pressKey: Enter
+- pressKey: Enter
+- waitForAnimationToEnd
+- inputText: ${output.brief}
+- tapOn: Ссылка
+- waitForAnimationToEnd
+- inputText: example.com/landing
+- waitForAnimationToEnd
+- takeScreenshot: note-link
+- tapOn:
+    id: apply-link
+- waitForAnimationToEnd
+- pressKey: Enter
+- tapOn: Нумерованный список
+- waitForAnimationToEnd
+- inputText: ${output.contrast}
+- waitForAnimationToEnd
+- takeScreenshot: details-note
+- tapOn:
+    id: note-done
+- waitForAnimationToEnd
+- takeScreenshot: details-note-shown
+- tapOn:
+    id: delete-task
+- waitForAnimationToEnd
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-deleted
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- takeScreenshot: trash-details
+- tapOn: Назад
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-today
+
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Позвонить в банк
+- tapOn: Подробнее
+- waitForAnimationToEnd
+- tapOn: Добавить заметку
+- waitForAnimationToEnd
+- inputText: ${output.ask}
+- tapOn: Выделение
+- waitForAnimationToEnd
+- inputText: ${output.limit}
+- tapOn: Выделение
+- waitForAnimationToEnd
+- inputText: ${output.until}
+- waitForAnimationToEnd
+- tapOn:
+    id: note-done
+- waitForAnimationToEnd
+- takeScreenshot: create-form
