@@ -1,7 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
+import { verifyRegistration } from './auth-registration.mjs'
 import { whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 import { startSessionFixture } from './session-fixture.mjs'
@@ -11,8 +12,8 @@ let fixture
 let app
 let testPassword = ''
 
-async function openToday(env) {
-  app = await openPackagedApp(scratch, env)
+async function openToday(env, directory = scratch) {
+  app = await openPackagedApp(directory, env)
   app.window.setDefaultTimeout(15000)
   return app.window
 }
@@ -262,8 +263,14 @@ try {
   await expect(newTitle(reopened)).toHaveValue(guestDraft)
   await newTitle(reopened).press('Escape')
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
+  await app.close()
+  app = undefined
+  // A new profile: the vault of the first one is spoilt by now.
+  const registering = join(scratch, 'registering')
+  await mkdir(registering)
+  await verifyRegistration(await openToday(env, registering), fixture, registering)
   console.log(
-    'Packaged fixture verified single refresh, rotation after restart, guest/A/B isolation of tasks and the last place and deferred logout on reconnect and startup.',
+    'Packaged fixture verified single refresh, rotation after restart, guest/A/B isolation of tasks and the last place, deferred logout on reconnect and startup, registration with a code and password reset.',
   )
 } catch (error) {
   if (app)
