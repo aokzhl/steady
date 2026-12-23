@@ -73,6 +73,9 @@ import {
   watchResultsQueueChannel,
   sendNowChannel,
   unsentTaskChangesChannel,
+  guestImportChannel,
+  leaveGuestChannel,
+  importGuestChannel,
   type DesktopApi,
 } from '../ipc'
 
@@ -187,6 +190,9 @@ const api: DesktopApi = {
   sendNow: (scope) => ipcRenderer.invoke(sendNowChannel, scope),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
+  readGuestImport: (scope) => ipcRenderer.invoke(guestImportChannel, scope),
+  leaveGuest: (scope) => ipcRenderer.invoke(leaveGuestChannel, scope),
+  importGuest: (scope) => ipcRenderer.invoke(importGuestChannel, scope),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
   register: (credentials) => ipcRenderer.invoke(registerChannel, credentials),
   resendConfirmationCode: (email) => ipcRenderer.invoke(resendConfirmationCodeChannel, email),

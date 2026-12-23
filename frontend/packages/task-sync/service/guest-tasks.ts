@@ -22,6 +22,7 @@ import {
   type Values,
 } from './task-space.ts'
 import { hasResult } from './delivery.ts'
+import { settleGuestImport, type AccountFile } from './guest-import.ts'
 import { readResult } from '../model/time-results.ts'
 import { guestResults } from './time-results.ts'
 
@@ -36,6 +37,11 @@ export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
   monotonic?: () => number
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
+  /**
+   * Opens the file of an account a move of the guest did not end in, null if there is none. The space opens only
+   * once that is settled, see `finishGuestImport`: a file that cannot be read fails it, as its own would.
+   */
+  accountFile?: (account: string) => Promise<AccountFile | null>
 }
 
 /** The guest writes rows as they are: nothing is recorded for Focus. */
@@ -183,7 +189,11 @@ export function openGuestTasks({
   overRestart,
   after,
   timeZone,
+  accountFile,
 }: GuestTaskPorts): TaskSpace {
+  const settled = settleGuestImport(database, accountFile)
+  // The commands and the watches of the space report it.
+  settled.catch(() => {})
   const core = openTaskSpace<GuestRow, EntityRow>({
     database,
     owner: null,
@@ -193,6 +203,7 @@ export function openGuestTasks({
     overRestart,
     after,
     timeZone,
+    ready: settled,
     writer: guestWriter,
     listing: {
       query: guestQuery,

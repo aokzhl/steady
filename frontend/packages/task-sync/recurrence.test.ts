@@ -18,6 +18,7 @@ import {
   storedRule,
   weekDay,
   type Recurrence,
+  soundRule,
 } from './model/recurrence.ts'
 import { repeatName } from './model/series.ts'
 
@@ -224,6 +225,38 @@ test('a rule ends with its last occurrence, and reads as it was written', () => 
   expect(givesSource(last, week('2026-12-14'))).toBe(true)
   expect(givesSource(last, week('2026-12-21'))).toBe(false)
   expect(firstSource(last)).toEqual(week('2026-12-14'))
+})
+
+test('only the last segment ends a rule, and an end the series went on after keeps its occurrence', () => {
+  const ended = (last: string, next: string) =>
+    JSON.stringify([
+      { from: '2026-12-21', kind: 'days', days: [1, 3, 5] },
+      { from: '2026-12-25', kind: 'none', time: 540, last },
+      { from: next, kind: 'daily' },
+    ])
+  const read = (text: string) => JSON.parse(soundRule(text)) as Record<string, unknown>[]
+  expect(read(ended('day', '2026-12-26')).slice(1)).toEqual([
+    { from: '2026-12-25', kind: 'daily', time: 540 },
+    { from: '2026-12-26', kind: 'daily' },
+  ])
+  // Nothing between the end and the day it went on.
+  expect(read(ended('day', '2026-12-29')).slice(1)).toEqual([
+    { from: '2026-12-25', kind: 'daily', time: 540 },
+    { from: '2026-12-26', kind: 'none' },
+    { from: '2026-12-29', kind: 'daily' },
+  ])
+  expect(read(ended('week', '2027-01-06')).slice(1)).toEqual([
+    { from: '2026-12-25', kind: 'weekly', time: 540 },
+    { from: '2026-12-28', kind: 'none' },
+    { from: '2027-01-06', kind: 'daily' },
+  ])
+  // Any other text stays as it is, also one a later version wrote.
+  for (const text of [
+    '[{"from":"2026-12-21","kind":"daily"},{"from":"2026-12-25","kind":"none","last":"day"}]',
+    '[{"from":"2026-12-21","kind":"monthly","day":3}]',
+    'не правило',
+  ])
+    expect(soundRule(text)).toBe(text)
 })
 
 test('what a later version wrote stays in a changed rule', () => {

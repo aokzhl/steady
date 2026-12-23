@@ -5,6 +5,7 @@ import type {
   TaskChangeOutcome,
   TaskSyncPorts,
 } from '../api/task-sync-ports.ts'
+import { soundRule } from '../model/recurrence.ts'
 import { groupsOf, tableSpec, toWire } from '../model/task-tables.ts'
 import {
   revisionsToSend,
@@ -33,7 +34,14 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   const base = { id, table: entry.table, row_id: entry.id }
   const data = Object.entries(entry.opData ?? {}).filter(([name]) => name in spec.columns)
   const wire = (values: [string, unknown][]) =>
-    Object.fromEntries(values.map(([name, value]) => [name, toWire(spec.columns[name], value)]))
+    Object.fromEntries(
+      values.map(([name, value]) => [
+        name,
+        name === 'recurrence' && typeof value === 'string'
+          ? soundRule(value)
+          : toWire(spec.columns[name], value),
+      ]),
+    )
   if (entry.op === UpdateType.PUT) {
     // A column the row was written without takes its default in Focus.
     const operation = { ...base, op: 'put', data: wire(data.filter(([, value]) => value != null)) }
@@ -56,6 +64,14 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   return { metadata, operation: operation as TaskChangeOperation }
 }
 
+/** What is known of a transaction whose sending failed in the middle, for its repeat. */
+export type SendingProgress = {
+  outcomes: Map<string, TaskChangeOutcome>
+  /** The most operations a request may have with this one: a larger one with it was refused as a whole. */
+  sizes: Map<string, number>
+}
+export const newProgress = (): SendingProgress => ({ outcomes: new Map(), sizes: new Map() })
+
 /** The most operations Focus takes in one request. */
 const requestSize = 100
 
@@ -63,32 +79,47 @@ const requestSize = 100
  * Sends one queue transaction in order and gives the outcomes by the ids of the operations. A larger
  * one, as the deletion of a label of many tasks, goes in several requests, and so does one with
  * operations that depend on the outcome of another (`onlyWith`): without it they are left out. A
- * request that fails is repeated with the whole transaction, and Focus answers the operations it has
- * already seen with their stored outcomes. Null and `invalid` are as in
- * `TaskSyncPorts.applyTaskChanges`; `invalid` is of its own request alone.
+ * request that fails is repeated without the ones answered before, which `progress` has; after a restart they
+ * all go again, and Focus answers what it has already seen with the stored outcomes. Null and `invalid` are as in
+ * `TaskSyncPorts.applyTaskChanges`. Focus answers `invalid` for a whole request and applies none of it, so
+ * its halves go again in the same order, until the refusal is of one operation: the others are not lost with
+ * it, and what refers to it is refused by itself.
  */
 async function send(
   prepared: readonly Prepared[],
   request: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid' | null>,
+  { outcomes, sizes }: SendingProgress = newProgress(),
 ): Promise<ReadonlyMap<string, TaskChangeOutcome> | null> {
-  const outcomes = new Map<string, TaskChangeOutcome>()
   let part: TaskChangeOperation[] = []
   /** Sends what is collected; false without a session. */
   async function flush() {
-    const sent = part
+    const collected = part
     part = []
-    if (sent.length === 0) return true
+    return sendPart(collected)
+  }
+  async function sendPart(sent: TaskChangeOperation[]): Promise<boolean> {
+    const [first] = sent
+    if (!first) return true
+    const half = Math.ceil(sent.length / 2)
+    const inHalves = async () =>
+      (await sendPart(sent.slice(0, half))) && (await sendPart(sent.slice(half)))
+    // Known from before the failure: asked again on a poor network it would never end.
+    if (sent.some(({ id }) => sent.length > (sizes.get(id) ?? sent.length))) return inHalves()
     const answer = await request(sent)
     if (answer === null) return false
+    if (answer === 'invalid' && sent.length > 1) {
+      for (const { id } of sent) sizes.set(id, half)
+      return inHalves()
+    }
     const answers =
       answer === 'invalid'
-        ? sent.map(({ id }) => ({ id, status: 'rejected', reason: 'invalid' }) as const)
+        ? [{ id: first.id, status: 'rejected', reason: 'invalid' } as const]
         : answer
     for (const outcome of answers) outcomes.set(outcome.id, outcome)
     return true
   }
   for (const { operation, metadata } of prepared) {
-    if (!operation) continue
+    if (!operation || outcomes.has(operation.id)) continue
     const { onlyWith } = metadata
     if (onlyWith !== undefined) {
       if (part.some(({ id }) => id === onlyWith) && !(await flush())) return null
@@ -115,7 +146,8 @@ function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
 /**
  * The results of the time tools Focus refused with their task, to be sent without it: the task may be
  * gone for good since, undone on another device, and its time must not stay on this one alone. The title
- * stays with the time. A task that only this device has keeps its results here.
+ * stays with the time. A task that only this device has, also as Focus has just refused it, keeps its
+ * results here.
  */
 async function withoutTasks(
   database: CommonPowerSyncDatabase,
@@ -124,12 +156,21 @@ async function withoutTasks(
   answers: ReadonlyMap<string, TaskChangeOutcome>,
 ) {
   const again: { refused: string; sent: Prepared & { operation: TaskChangeOperation } }[] = []
+  const refusedNow = new Set(
+    prepared.flatMap(({ operation }) =>
+      operation?.table === 'tasks' &&
+      operation.op === 'put' &&
+      answers.get(operation.id)?.status === 'rejected'
+        ? operation.row_id
+        : [],
+    ),
+  )
   for (const { metadata, operation } of prepared) {
     if (operation?.table !== 'time_tool_results' || operation.op !== 'put') continue
     const answer = answers.get(operation.id)
     if (answer?.status !== 'rejected' || (answer.reason ?? 'refused') !== 'refused') continue
     const { task_id: task, occurrence_id: _occurrence, ...data } = operation.data
-    if (!task || (await isRefusedTask(database, task))) continue
+    if (!task || refusedNow.has(task) || (await isRefusedTask(database, task))) continue
     const sent = { metadata, operation: { ...operation, id: newId(), data } }
     again.push({ refused: operation.id, sent })
   }
@@ -147,25 +188,29 @@ export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
   { owner, authorized, applyTaskChanges, newId }: TaskSyncPorts,
   closing: AbortSignal,
+  progress?: SendingProgress,
 ): Promise<'sent' | 'signInRequired' | 'closed'> {
   const transaction = await database.getNextCrudTransaction()
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
-  const ask = (operations: readonly Prepared[]) =>
+  const ask = (operations: readonly Prepared[], from?: SendingProgress) =>
     unlessClosed(
       () =>
-        send(operations, (part) =>
-          authorized(async (access) => {
-            // Focus takes the owner from the token: the queue of A must never go out as B.
-            if (jwtSubject(access) !== owner)
-              throw new Error('Сессия принадлежит другому аккаунту.')
-            return applyTaskChanges(access, part)
-          }),
+        send(
+          operations,
+          (part) =>
+            authorized(async (access) => {
+              // Focus takes the owner from the token: the queue of A must never go out as B.
+              if (jwtSubject(access) !== owner)
+                throw new Error('Сессия принадлежит другому аккаунту.')
+              return applyTaskChanges(access, part)
+            }),
+          from,
         ),
       closing,
     )
-  const first = await ask(prepared)
+  const first = await ask(prepared, progress)
   if (first === 'closed' || closing.aborted) return 'closed'
   if (!first) return 'signInRequired'
   const again = await withoutTasks(database, { newId }, prepared, first)
@@ -178,7 +223,7 @@ export async function uploadTaskChanges(
     const answer = second.get(sent.operation.id)
     if (answer?.status === 'applied') answers.set(refused, answer)
   }
-  const answered = transaction.crud.map((entry, index) => {
+  const settled = transaction.crud.map((entry, index) => {
     const { metadata, operation, ...rest } = prepared[index]!
     if (!operation) {
       const skip = 'skip' in rest ? rest.skip : null
@@ -205,11 +250,11 @@ export async function uploadTaskChanges(
   await database.writeTransaction(async (tx) => {
     await settleFieldChanges(
       tx,
-      answered.flatMap(({ operation, status, revisions }) =>
+      settled.flatMap(({ operation, status, revisions }) =>
         status ? [{ operation, status, revisions }] : [],
       ),
     )
-    for (const { entry, unapplied } of answered)
+    for (const { entry, unapplied } of settled)
       if (unapplied) await keepUnaccepted(tx, entry, unapplied)
   })
   // Final answers complete the transaction too, so one refused task never holds back others.
