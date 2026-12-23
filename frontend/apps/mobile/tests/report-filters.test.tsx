@@ -98,7 +98,7 @@ function work(
   }
 }
 
-const studio = aProject('Студия', { color: 'blue' })
+const studio = aProject('Студия', { color: 'studio' })
 const home = aProject('Дом', { archived: true })
 const [design, urgent] = [aLabel('дизайн'), aLabel('важное')]
 
@@ -137,7 +137,7 @@ test('the summary goes by tasks, projects and tools, the total the same', async 
   expect(rows()).toEqual([
     'Без задачи, 30 мин, Секундомер 30 мин',
     'Студия, 25 мин, Секундомер 25 мин',
-    expect.stringMatching(/^Дом.*, 20 мин, Секундомер 20 мин$/),
+    'Дом · архив, 20 мин, Секундомер 20 мин',
     'Входящие, 5 мин, Помодоро 5 мин',
   ])
   expect(spoken('report-subtask')).toEqual([])
@@ -151,9 +151,8 @@ test('one project counts, an archived one too, and a task takes its time to anot
   await open(work(0, 10), work(1, 15, { hour: 10 }), work(2, 20, { hour: 11 }))
   await openReport()
   await press('Проект отчёта: Все проекты')
-  const names = menuChoices()
-  expect(names.filter((name) => /Все проекты|Входящие|Студия|Дом/.test(name))).toHaveLength(4)
-  await choose(names.find((name) => name.startsWith('Дом'))!)
+  expect(menuChoices()).toEqual(expect.arrayContaining(['Все проекты', 'Входящие', 'Студия']))
+  await choose('Дом · архив')
   expect(rows()).toEqual(['Полка, 20 мин, Секундомер 20 мин'])
   await chooseProject('Студия')
   expect(time()).toBe('25 мин')

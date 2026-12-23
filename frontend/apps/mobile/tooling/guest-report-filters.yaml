@@ -82,7 +82,7 @@ appId: app.steady.mobile
     id: session-indicator
 - assertVisible:
     id: project-week
-    text: 'За неделю: .* полных помодоро'
+    text: 'За неделю: меньше минуты'
 - waitForAnimationToEnd
 - takeScreenshot: project-summary
 

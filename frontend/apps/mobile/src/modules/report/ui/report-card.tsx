@@ -316,20 +316,21 @@ function Summary({ rows, group }: { rows: readonly ReportGroupRow[]; group: Repo
 /** A task with its subtasks, a project or a tool: its time, the tools of it and its part of the period. */
 function SummaryRow({ row, group }: { row: ReportGroupRow; group: ReportGroup }) {
   const colors = useColors()
+  const title = row.project?.archived ? row.title + ' · архив' : row.title
   // The row of a tool is named after it already.
   const byTool = group === 'tools' ? null : byToolLabel(row.byTool)
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
         accessible
-        accessibilityLabel={[row.title, durationLabel(row.seconds), byTool]
+        accessibilityLabel={[title, durationLabel(row.seconds), byTool]
           .filter((part) => part !== null)
           .join(', ')}
         testID="report-row"
         style={{ gap: 3 }}
       >
         <TitleLine
-          title={row.title}
+          title={title}
           parent={null}
           time={durationLabel(row.seconds)}
           mark={row.project && <ProjectDot color={row.project.color} />}
