@@ -1,6 +1,7 @@
 import type {
   FirstLoad,
   ListContext,
+  ListFilter,
   ProjectDelivery,
   TaskDraft,
   TaskLabel,
@@ -11,6 +12,7 @@ import type {
 } from '@steady/task-sync'
 import { isArchived, isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
 import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
+import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { firstView } from '@steady/task-sync/view-state'
@@ -42,6 +44,8 @@ export const device = {
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
   places: new Map<string, ListContext>(),
+  /** What narrowed it. */
+  filters: new Map<string, ListFilter>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -75,6 +79,7 @@ export const device = {
     device.spaces = []
     device.firstLoad = 'loaded'
     device.places = new Map()
+    device.filters = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
@@ -357,8 +362,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         onError,
       ),
-    watchList: (list, today, listener, onError, filter) =>
-      watch(() => listener(listItems(list, today, stored(), filter)), onError),
+    watchList: (list, today, listener, onError, filter = noFilter) =>
+      watch(() => {
+        const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
+        listener(listItems(list, today, stored(), working))
+      }, onError),
     watchCounts: (today, listener, onError) =>
       watch(() => listener(listCounts(today, stored())), onError),
     watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),
@@ -367,12 +375,17 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),
     async readViewState() {
       assertOpened()
-      return { ...firstView, list: device.places.get(file) ?? firstView.list }
+      return {
+        ...firstView,
+        list: device.places.get(file) ?? firstView.list,
+        filter: device.filters.get(file) ?? firstView.filter,
+      }
     },
-    async saveViewState({ list }) {
+    async saveViewState({ list, filter }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (list !== undefined) device.places.set(file, list)
+      if (filter !== undefined) device.filters.set(file, filter)
     },
     async readDraft() {
       assertOpened()

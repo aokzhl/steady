@@ -11,19 +11,21 @@ import type { Labels } from '../model/labels'
 import { LabelMenu, labelMenuLabel } from './label-menu'
 
 /**
- * The heading of the list of `label`: `title` names it, its name is edited in place, and «⋯» opens
- * its menu.
+ * The heading of the list of `label`: `title` names it and the other labels of the filter, its name
+ * is edited in place, and «⋯» opens its menu.
  */
 export function LabelHeading({
   label,
   labels,
   caption,
   title,
+  narrowed,
 }: {
   label: LabelListItem
   labels: Labels
   caption: string
   title: string
+  narrowed: readonly string[]
 }) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
@@ -35,6 +37,7 @@ export function LabelHeading({
       <ScreenHeading
         caption={caption}
         title={title}
+        narrowed={narrowed}
         field={
           editing ? (
             <NameField

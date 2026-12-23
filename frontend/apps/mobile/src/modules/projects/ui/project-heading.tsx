@@ -22,10 +22,13 @@ import { ProjectMenu, projectMenuLabel } from './project-menu'
 export function ProjectHeading({
   project,
   projects,
+  narrowed,
   unreadable,
 }: {
   project: ProjectListItem | null
   projects: Projects
+  /** What narrows the list. */
+  narrowed: readonly string[]
   unreadable: boolean
 }) {
   const trigger = useRef<HostInstance>(null)
@@ -41,6 +44,7 @@ export function ProjectHeading({
         mark={<ProjectDot color={project.color} />}
         caption={project.archived ? 'Проект · в архиве' : 'Проект'}
         title={project.name}
+        narrowed={narrowed}
         field={
           editing ? (
             <NameField

@@ -350,14 +350,15 @@ test('a long press or the action of a screen reader opens the menu of a project 
 test('the colour of a project is chosen from the palette by its name', async () => {
   await openLists([], [studio])
   await showList('Студия')
+  const periods = screen.getAllByRole('radio').length
   await press('Меню проекта Студия')
   await choose('Цвет')
   const color = (color: string) => screen.getByRole('radio', { name: color })
-  expect(screen.getAllByRole('radio')).toHaveLength(8)
+  expect(screen.getAllByRole('radio')).toHaveLength(periods + 8)
   expect(color('Синий')).toBeChecked()
   await act(async () => void fireEvent.press(color('Без цвета')))
   expect(device.projects.get('guest')).toMatchObject([{ color: null }])
-  expect(screen.queryByRole('radio')).toBeNull()
+  expect(screen.getAllByRole('radio')).toHaveLength(periods)
   await press('Меню проекта Студия')
   await choose('Цвет')
   expect(color('Без цвета')).toBeChecked()

@@ -354,8 +354,19 @@ const placeholderText = {
   textAlign: 'center',
 } as const
 
-/** A list without tasks: what it lacks and, if ＋ adds to it, how to add one. */
-export function EmptyList({ title, hint }: { title: string; hint: string | null }) {
+/**
+ * A list without tasks: what it lacks and, if ＋ adds to it, how to add one. `onReset` gives up the
+ * filters that leave nothing.
+ */
+export function EmptyList({
+  title,
+  hint,
+  onReset = null,
+}: {
+  title: string
+  hint: string | null
+  onReset?: (() => void) | null
+}) {
   const colors = useColors()
   const line = [placeholderText, { color: colors['muted-foreground'] }]
   return (
@@ -363,6 +374,17 @@ export function EmptyList({ title, hint }: { title: string; hint: string | null 
       <Inbox size={dimensions['icon-navigation']} color={colors['muted-foreground']} />
       <Text style={[line, { marginTop: spacing['space-2'] }]}>{title}</Text>
       {hint !== null && <Text style={line}>{hint}</Text>}
+      {onReset !== null && (
+        <View style={{ marginTop: spacing['space-2'] }}>
+          <Action
+            label="Сбросить фильтры"
+            variant="secondary"
+            centered
+            testID="reset-filters"
+            onPress={onReset}
+          />
+        </View>
+      )}
     </View>
   )
 }

@@ -1,6 +1,7 @@
 import type {
   FirstLoad,
   ListContext,
+  ListFilter,
   TaskListCounts,
   TaskListItem,
   TaskOccurrence,
@@ -61,13 +62,23 @@ export function useStorage(owner: string) {
 }
 
 /**
- * The items of `list` for the local day `today` in the space of `owner`, the guest's or an
+ * The items of `list` under `filter` for the local day `today` in the space of `owner`, the guest's or an
  * account's, live from its local file; each `opening` of the file is watched anew. A failed
  * command keeps what the user entered, so the user can repeat it.
  */
-export function useTaskList(owner: string, list: ListContext, today: string, opening: number) {
-  // After midnight the items stay those of the day they were read for until the new ones arrive.
-  const [read, setRead] = useState<{ items: TaskListItem[]; day: string } | null>(null)
+export function useTaskList(
+  owner: string,
+  { list, filter }: { list: ListContext; filter: ListFilter },
+  today: string,
+  opening: number,
+) {
+  // After midnight, or under another filter, the items stay those they were read for until the new
+  // ones arrive.
+  const [read, setRead] = useState<{
+    items: TaskListItem[]
+    day: string
+    filter: ListFilter
+  } | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(
     () =>
@@ -78,14 +89,15 @@ export function useTaskList(owner: string, list: ListContext, today: string, ope
             list,
             today,
             (items) => {
-              setRead({ items, day: today })
+              setRead({ items, day: today, filter })
               setFailed(false)
             },
             onError,
+            filter,
           ),
         () => setFailed(true),
       ),
-    [owner, list, today, opening],
+    [owner, list, filter, today, opening],
   )
   const complete = useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
@@ -97,7 +109,15 @@ export function useTaskList(owner: string, list: ListContext, today: string, ope
     mutationFn: (taskId: string) => restoreTask(owner, taskId),
     ...command,
   })
-  return { items: read?.items ?? null, day: read?.day ?? today, failed, complete, restore }
+  return {
+    items: read?.items ?? null,
+    /** The day and the filter the items are of. */
+    day: read?.day ?? today,
+    filter: read?.filter ?? filter,
+    failed,
+    complete,
+    restore,
+  }
 }
 
 /**
