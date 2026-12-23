@@ -503,6 +503,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       if ((occurrenceOf(occurrence)?.scheduledOn ?? null) !== to)
         throw new Error(movedElsewhereProblem)
       await update(occurrence, { scheduledOn: from })
+      return null
     },
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {

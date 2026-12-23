@@ -20,6 +20,7 @@ import {
   typeDay,
 } from './model/task-schedule.ts'
 import { newRule } from './model/recurrence.ts'
+import { plannedFor } from './model/series.ts'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, countsOf, daysOf, detailsOf, itemsOf, periodOf } from './tooling/watches.ts'
@@ -503,4 +504,10 @@ test('a week reads as one, with its day once it has one', () => {
   })
   expect(scheduleChipLabel(540, { day: null, today: wednesday, series })).toBe('Эта неделя · 09:00')
   expect(scheduleChipLabel(null, { day: thursday, today: wednesday, series })).toBe('Завтра')
+  // The chip of a new task tells the week of its day.
+  const chip = (day: string | null, repeat: Repeat | null) =>
+    scheduleChipLabel(540, { ...plannedFor(plan(day, repeat, 540)), today: wednesday })
+  expect(chip(thursday, weekly)).toBe('Эта неделя · 09:00')
+  expect(chip('2027-01-07', weekly)).toBe('Неделя 4–10 янв. 2027 · 09:00')
+  expect(chip(thursday, daily)).toBe('Завтра · 09:00')
 })

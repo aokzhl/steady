@@ -1706,9 +1706,8 @@ try {
   await phoneA.setCompleted(thisWeek.id, true)
   await delivered(macA)
   await link.online()
-  const reviewOnPhone = await reviewIn(phoneA, 'completed', ({ delivery }) =>
-    ['conflict'].includes(delivery.state),
-  )
+  // The answer of Focus tells of the mark, the checkpoint after it also of the skip.
+  const reviewOnPhone = await reviewIn(phoneA, 'completed', ({ delivery }) => 'skipped' in delivery)
   assert.deepEqual(reviewOnPhone.delivery, { state: 'conflict', confirmed: false, skipped: true })
   assert.equal((await reviewIn(macA, 'today')).skipped, true)
   assert.equal(weeksInFocus(), `${week} - 0 1`)

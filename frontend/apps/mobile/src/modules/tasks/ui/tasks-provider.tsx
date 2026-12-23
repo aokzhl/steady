@@ -262,7 +262,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
         label: movedLabel(moved),
         failure: moved.to === null ? 'Не удалось вернуть день.' : 'Не удалось отменить перенос.',
         refusal: refusalOf,
-        undo: async () => tasksFor(owner).undoMove(moved),
+        undo: async () => void (await tasksFor(owner).undoMove(moved)),
       }),
     subtaskTitles,
     notice,

@@ -298,6 +298,19 @@ export function shownWithin<Occurrence extends TaskOccurrence>(
   return within.filter((each) => each === nearest || isPinned(each))
 }
 
+/**
+ * What `scheduleChipLabel` tells of a task that is not created yet: «Раз в неделю» takes only the week of
+ * its day (Q10 (#136)).
+ */
+export function plannedFor({ day, plannedTime, repeat }: TaskSchedule): {
+  day: string | null
+  series: SeriesPlace | null
+} {
+  const rule = day !== null && repeat?.kind === 'weekly' ? newRule(day, repeat, plannedTime) : []
+  const source = firstSource(rule)
+  return source ? { day: null, series: { ...source, rule } } : { day, series: null }
+}
+
 /** The repeat of an occurrence for «Расписание» and its icon; null for a one-off task. */
 export const repeatOf = ({ series }: Pick<TaskOccurrence, 'series'>): Repeat | null =>
   series ? ruleOn(series.rule, series).repeat : null

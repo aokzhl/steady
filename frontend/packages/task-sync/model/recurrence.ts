@@ -57,6 +57,9 @@ export function repeatLabel(kind: RepeatKind | null): string {
   }[kind]
 }
 
+/** What «Раз в неделю» means, for a client to tell once it is chosen. */
+export const weeklyNote = 'Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.'
+
 /** The days of the week for the switches of «По дням недели», Monday first. */
 export const weekDays: readonly { day: number; short: string; label: string }[] = [
   'понедельник',
