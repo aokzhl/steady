@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
-import { Alert, AppState, Keyboard, Linking, type AppStateStatus } from 'react-native'
+import { Alert, AppState, Keyboard, Linking, Platform, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { noteEditor, noteInput } from './fake-note-editor'
 import { device, fakeSpace } from './fake-task-space'
@@ -164,6 +164,42 @@ test('the bar goes with the keyboard, and the note stays open while the keyboard
   // The keyboard did not return, so the note is shown as text again.
   expect(screen.queryByLabelText('Заметка')).toBeNull()
   expect(screen.getByText('Собрать цифры')).toBeVisible()
+})
+
+test('a note stays open after a link when Android tells late that the address keyboard is gone', async () => {
+  const os = Platform.OS
+  Platform.OS = 'android'
+  try {
+    await openTask()
+    await tap('Добавить заметку')
+    const keyboard = (event: string) => act(async () => keyboardListeners.get(event)!())
+    const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
+    await keyboard('keyboardDidShow')
+    await typeNote('Бриф: ')
+    await press('Ссылка')
+    // The note's keyboard gives way to the one of the address.
+    await keyboard('keyboardDidHide')
+    await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'example.com/m'))
+    await wait(1000)
+    await press('Добавить')
+    // As logged on an emulator without a GPU.
+    await wait(900)
+    await keyboard('keyboardDidHide')
+    await wait(900)
+    await keyboard('keyboardDidShow')
+    await wait(700)
+    noteEditor.reset()
+    await keyboard('keyboardDidHide')
+    await wait(5000)
+    expect(isEditing()).toBe(true)
+    expect(noteEditor.commands).toEqual([['focus']])
+    // From now on the keyboard goes away because the user hides it.
+    await keyboard('keyboardDidHide')
+    await wait(5000)
+    expect(screen.queryByLabelText('Заметка')).toBeNull()
+  } finally {
+    Platform.OS = os
+  }
 })
 
 test('a note is shown with its format, and a link opens in the browser', async () => {

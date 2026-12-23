@@ -229,6 +229,10 @@ export function useNoteEditor(edited: EditedNote) {
   const caret = useRef<number | null>(null)
   /** The address field gives the focus back, during which the editor may lose it once more. */
   const returning = useRef(false)
+  /** When the address field gave the keyboard back to the note. */
+  const linkedAt = useRef(-Infinity)
+  /** Ends the editing unless the keyboard returns. */
+  const away = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [opened, setOpened] = useState<{ html: string } | null>(null)
   const [keyboardHidden, setKeyboardHidden] = useState(false)
   const [format, setFormat] = useState(noFormat)
@@ -291,19 +295,26 @@ export function useNoteEditor(edited: EditedNote) {
       void latest.current.save()
       void actions.current.read().then(() => latest.current.save())
     }
-    let away: ReturnType<typeof setTimeout> | undefined
+    let asked: ReturnType<typeof setTimeout> | undefined
     let revealed = !android
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      if (android && Date.now() - linkedAt.current < keyboardReturns) {
+        // The keyboard of the address field goes away, which a slow phone tells even after the note
+        // has got its own. The user did not hide it, so the note asks for it again.
+        clearTimeout(asked)
+        asked = setTimeout(() => editor.current?.focus(), 300)
+        return
+      }
       setKeyboardHidden(true)
       save()
-      clearTimeout(away)
-      away = setTimeout(() => {
+      clearTimeout(away.current)
+      away.current = setTimeout(() => {
         // The address field keeps the note open.
         if (!actions.current.linking) void actions.current.leave()
       }, keyboardReturns)
     })
     const shown = Keyboard.addListener('keyboardDidShow', () => {
-      clearTimeout(away)
+      clearTimeout(away.current)
       setKeyboardHidden(false)
       if (revealed) return
       revealed = true
@@ -321,7 +332,8 @@ export function useNoteEditor(edited: EditedNote) {
       shown.remove()
       app.remove()
       clearTimeout(asking)
-      clearTimeout(away)
+      clearTimeout(asked)
+      clearTimeout(away.current)
       reader.close()
     }
   }, [editing, reader])
@@ -377,6 +389,9 @@ export function useNoteEditor(edited: EditedNote) {
       setLink((format.link ? linkAtCaret.current : null) ?? { ...selection.current, url: '' }),
     endLink() {
       returning.current = true
+      linkedAt.current = Date.now()
+      clearTimeout(away.current)
+      setKeyboardHidden(false)
       setLink(null)
       editor.current?.focus()
       setTimeout(() => {
