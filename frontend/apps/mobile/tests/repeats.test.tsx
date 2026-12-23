@@ -283,6 +283,43 @@ test('«Расписание» of a day of a series moves this day alone, which 
   expect(rows()).toEqual(['Прогулка, Сегодня, 09:00, По будням'])
 })
 
+test('a day of a task another device made repeat meanwhile still moves alone', async () => {
+  await openLists([{ title: 'Прогулка', taskId, scheduledOn: today }])
+  await press('Прогулка, Сегодня')
+  await openRepeat('Сегодня')
+  await act(() => {
+    const [task] = device.files.get('guest')!
+    const rule = [{ from: today, repeat: { kind: 'daily' as const }, time: 540 }]
+    device.files.set('guest', [
+      { ...task!, plannedTime: 540, series: { on: today, rule } },
+      { ...task!, id: 'series', rule },
+    ])
+    device.spaces.at(-1)!.publish()
+  })
+  // The sheet tells what the task is now, and nothing of it can be chosen.
+  expect(screen.getByLabelText('Повтор, каждый день')).toBeVisible()
+  expect(screen.getByLabelText('Время, 09:00')).toBeVisible()
+  expect(isOpen('Повторение')).toBe(false)
+  await press('Завтра')
+  await press('Готово')
+  expect(isOpen('Расписание')).toBe(false)
+  expect(screen.getByText('Перенесено')).toBeVisible()
+  expect(button('Завтра · 09:00, Каждый день')).toBeVisible()
+})
+
+test('a repeat of a later version is not named', async () => {
+  const rule = [{ from: today, repeat: null, time: null }]
+  await openLists([
+    { title: 'Прогулка', taskId, rule },
+    { title: 'Прогулка', taskId, completed: true, scheduledOn: today, series: { on: today, rule } },
+  ])
+  expect(rows()).toEqual(['Прогулка, Сегодня'])
+  await press('Прогулка, Сегодня')
+  await press('Сегодня')
+  expect(screen.getByLabelText('Время, не задано')).toBeVisible()
+  expect(screen.queryByLabelText(/^Повтор/)).toBeNull()
+})
+
 test('another day typed for a day of a series is told too', async () => {
   const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions')
   await openLists([{ title: 'Прогулка', taskId, rule: daily }])

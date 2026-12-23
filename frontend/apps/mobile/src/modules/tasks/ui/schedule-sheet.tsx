@@ -10,6 +10,7 @@ import {
   readDay,
   sameSchedule,
   schedulePresets,
+  scheduleToApply,
   timePresets,
   toggleWeekDay,
   typeDay,
@@ -268,7 +269,9 @@ export function ScheduleSheet({
   const known = withRevision(opened, schedule, revision)
   if (known !== opened) setOpened(known)
   const [draft, setDraft] = useState(() => openSchedule(schedule, today))
-  const { day, plannedTime, repeat = null } = draft.schedule
+  const { day } = draft.schedule
+  // The time and the repeat of a series are its own, also when it became one after the sheet was opened.
+  const { plannedTime, repeat = null } = series ? schedule : draft.schedule
   /** Which options show under the rows. */
   const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
   const [saving, setSaving] = useState(false)
@@ -293,7 +296,8 @@ export function ScheduleSheet({
     // Nothing to apply, also over what another device changed meanwhile.
     if (sameSchedule(chosen, opened.schedule)) return onClose()
     setSaving(true)
-    const refusal = await save(chosen, opened.revision)
+    const applied = scheduleToApply(chosen, opened.schedule, { schedule, series })
+    const refusal = await save(applied, opened.revision)
     setSaving(false)
     setProblem(refusal)
     if (refusal === null) onClose()
@@ -430,14 +434,17 @@ export function ScheduleSheet({
               testID="schedule-time"
               onPress={series ? null : () => toggle('time')}
             />
-            <ScheduleRow
-              icon={Repeat2}
-              label="Повтор"
-              value={repeatLabel(repeat?.kind ?? null)}
-              expanded={panel === 'repeat'}
-              testID="schedule-repeat"
-              onPress={series ? null : () => toggle('repeat')}
-            />
+            {/* A repeat of a later version has no name here. */}
+            {(series === null || repeat !== null) && (
+              <ScheduleRow
+                icon={Repeat2}
+                label="Повтор"
+                value={repeatLabel(repeat?.kind ?? null)}
+                expanded={panel === 'repeat'}
+                testID="schedule-repeat"
+                onPress={series ? null : () => toggle('repeat')}
+              />
+            )}
           </View>
           {panel === 'time' &&
             series === null &&
