@@ -2,6 +2,7 @@ import { column, Schema, Table } from '@powersync/common'
 
 import type { TaskLabel } from './label.ts'
 import type { TaskProject } from './project.ts'
+import type { PomodoroPlan } from './pomodoro.ts'
 import type { SeriesPlace } from './series.ts'
 import type { TaskPriority } from './task-priority.ts'
 import { taskTables, type ColumnKind, type SyncedTableSpec } from './task-tables.ts'
@@ -84,6 +85,8 @@ const taskDraftTable = new Table(
     planned_time: column.integer,
     // The `Repeat` as JSON; null is none.
     repeat: column.text,
+    // The `PomodoroPlan` as JSON; null is the general one.
+    pomodoro_plan: column.text,
     // The subtasks as a JSON array, and the title being typed for the next one.
     children: column.text,
     new_child: column.text,
@@ -191,6 +194,7 @@ export type EditedField =
   | 'project'
   | 'schedule'
   | 'recurrence'
+  | 'pomodoro_plan'
   | 'deleted'
 
 /** How far this device's changes of a task got on their way to Focus. */
@@ -216,7 +220,7 @@ export type TaskDelivery =
    */
   | { state: 'conflict'; confirmed: boolean; skipped?: true }
   /**
-   * Focus holds another title, priority, note, project, repeat, day or time made on another device; the task
+   * Focus holds another title, priority, note, project, repeat, pomodoro plan, day or time made on another device; the task
    * keeps the local one, and later changes of the field on this device change it. The others are still sent.
    */
   | { state: 'conflict'; group: Exclude<EditedField, 'deleted'> }
@@ -283,10 +287,20 @@ export type TaskParent = {
 export type TaskDetails = Required<TaskOccurrence> & {
   /** The note of the task, one for all its occurrences, see `task-note.ts`; null without one. */
   note: string | null
+  /** The pomodoro settings of its own; null without them, see `effectivePlan`. */
+  pomodoroPlan: PomodoroPlan | null
+  /** The ones of the task a subtask belongs to; null for any other. */
+  parentPlan: PomodoroPlan | null
   deliveries: Record<EditedField | 'completed' | 'labels', TaskDelivery>
   /**
    * The revisions of the fields the user changes for a while. The client keeps the one from when
    * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
    */
-  revisions: { title: number; schedule: number; recurrence: number; note: number }
+  revisions: {
+    title: number
+    schedule: number
+    recurrence: number
+    note: number
+    pomodoroPlan: number
+  }
 }

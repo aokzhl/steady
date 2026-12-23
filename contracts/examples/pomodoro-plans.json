@@ -1,0 +1,72 @@
+[
+  {
+    "about": "the settings every space begins with",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": true
+  },
+  {
+    "about": "the shortest and the fewest",
+    "text": "{\"work\":1,\"shortBreak\":1,\"longBreak\":1,\"intervals\":1,\"longBreakAfter\":1,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": true
+  },
+  {
+    "about": "the longest and the most",
+    "text": "{\"work\":180,\"shortBreak\":60,\"longBreak\":120,\"intervals\":99,\"longBreakAfter\":12,\"autoBreak\":true,\"autoNext\":true}",
+    "valid": true
+  },
+  {
+    "about": "work of 0",
+    "text": "{\"work\":0,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "work of 181",
+    "text": "{\"work\":181,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "shortBreak of 61",
+    "text": "{\"work\":25,\"shortBreak\":61,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "longBreak of 121",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":121,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "intervals of 100",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":100,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "intervals of 0",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":0,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "longBreakAfter of 13",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":13,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "a part of a minute",
+    "text": "{\"work\":2.5,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false}",
+    "valid": false
+  },
+  {
+    "about": "without one of the settings",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false}",
+    "valid": false
+  },
+  {
+    "about": "with another setting",
+    "text": "{\"work\":25,\"shortBreak\":5,\"longBreak\":15,\"intervals\":4,\"longBreakAfter\":4,\"autoBreak\":false,\"autoNext\":false,\"sound\":true}",
+    "valid": false
+  },
+  {
+    "about": "no object",
+    "text": "[]",
+    "valid": false
+  }
+]

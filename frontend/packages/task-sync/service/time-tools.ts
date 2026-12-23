@@ -23,17 +23,28 @@ import {
   type StageEnd,
   type TimeSession,
 } from '../model/time-session.ts'
+import type { PomodoroPlan } from '../model/pomodoro.ts'
 import type { FinishedSession } from '../model/time-results.ts'
-import { readPomodoroSettings, storeCycle } from './pomodoro-settings.ts'
+import { assertPlan, readPomodoroSettings, storeCycle } from './pomodoro-settings.ts'
+
+export type SessionStart = {
+  tool: SessionTool
+  occurrence: string | null
+  /** Only of a pomodoro: its settings for this run, null for the ones it has. */
+  plan?: PomodoroPlan | null | undefined
+  /** «Запомнить параметры для этой задачи». */
+  remember?: boolean | undefined
+}
 
 /** The commands of the session of a space: one at a time, also while it is paused (Q15 (#136)). */
 export type SessionCommands = {
   /**
-   * Starts a tool for an occurrence, or without a task with null; a pomodoro goes by the settings of the
-   * space. Refused with `sessionBusyProblem` while the space has a session, also a paused one, and for a
+   * Starts a tool for an occurrence, or without a task with null. A pomodoro goes by `plan` this time,
+   * which `remember` also gives the task as its own in the same transaction; without it by the
+   * `effectivePlan` of the task. The session keeps it whatever changes later. Refused with `sessionBusyProblem` while the space has a session, also a paused one, and for a
    * task that takes no changes.
    */
-  startSession(start: { tool: SessionTool; occurrence: string | null }): Promise<void>
+  startSession(start: SessionStart): Promise<void>
   /**
    * Carries out an action on the session with this id; `sessionActions` tells what there is to do. For
    * another session or none it does nothing, so a second press never reaches the one that was started
@@ -132,6 +143,8 @@ export function openTimeTools({
   execute,
   ownerOf,
   ownerNow,
+  planOf,
+  setPlan,
   resultOf,
   insert,
 }: {
@@ -156,6 +169,10 @@ export function openTimeTools({
     tx: Pick<Transaction, 'getAll'>,
     owner: SessionOwner,
   ) => Promise<{ title: string | null; open: boolean }>
+  /** The plan a task gives the pomodoro of an occurrence, its own or the one of its parent; null for none. */
+  planOf: (tx: Transaction, occurrence: string) => Promise<PomodoroPlan | null>
+  /** Gives a task, by its id, a plan of its own. */
+  setPlan: (tx: Transaction, task: string, plan: PomodoroPlan) => Promise<void>
   /**
    * What the result of a session is of now, which has a row from then on, with its title: Focus finally
    * refuses a result of what it does not know. Of a task that is gone nothing is left but the time.
@@ -364,8 +381,9 @@ export function openTimeTools({
   }
 
   const commands: SessionCommands = {
-    async startSession({ tool, occurrence }) {
+    async startSession({ tool, occurrence, plan, remember = false }) {
       const reading = clock.read()
+      if (plan) assertPlan(plan)
       // A session whose last stage is over is not in the way, even if no timer has told it yet.
       await checkpoint().catch(() => {})
       return inTurn(() =>
@@ -379,13 +397,11 @@ export function openTimeTools({
             timeZone: timeZone() ?? 'UTC',
             ...of,
           } as const
-          await carryOut(
-            tx,
-            tool === 'pomodoro'
-              ? { ...start, tool, plan: (await readPomodoroSettings(tx)).plan }
-              : { ...start, tool },
-            reading,
-          )
+          if (tool === 'stopwatch') return carryOut(tx, { ...start, tool }, reading)
+          const own = plan ?? (occurrence === null ? null : await planOf(tx, occurrence))
+          if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan)
+          const { plan: general } = await readPomodoroSettings(tx)
+          await carryOut(tx, { ...start, tool, plan: own ?? general }, reading)
         }),
       )
     },

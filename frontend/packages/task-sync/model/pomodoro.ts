@@ -146,3 +146,122 @@ export function planLabel({ intervals, work, shortBreak, longBreak }: PomodoroPl
 /** «Сбросить цикл: 2 из 4». Sessions of one interval have no break, so the count may be over it. */
 export const cycleResetLabel = (cycle: number, { longBreakAfter }: PomodoroPlan): string =>
   `Сбросить цикл: ${Math.min(cycle, longBreakAfter)} из ${longBreakAfter}`
+
+/** The least and the most of each number of a plan; Focus takes no other. */
+export const planLimits = {
+  work: [1, 180],
+  shortBreak: [1, 60],
+  longBreak: [1, 120],
+  intervals: [1, 99],
+  longBreakAfter: [1, 12],
+} as const satisfies Partial<Record<keyof PomodoroPlan, readonly [number, number]>>
+
+export type PlanNumber = keyof typeof planLimits
+const planNumbers = Object.keys(planLimits) as PlanNumber[]
+const planFlags = ['autoBreak', 'autoNext'] as const
+
+const isWithin = (name: PlanNumber, value: unknown): value is number => {
+  const [least, most] = planLimits[name]
+  return Number.isInteger(value) && Number(value) >= least && Number(value) <= most
+}
+
+export function isPlan(value: unknown): value is PomodoroPlan {
+  if (typeof value !== 'object' || value === null) return false
+  const plan = value as Record<string, unknown>
+  return (
+    planNumbers.every((name) => isWithin(name, plan[name])) &&
+    planFlags.every((name) => typeof plan[name] === 'boolean')
+  )
+}
+
+/** A plan as `tasks.pomodoro_plan` keeps it. One plan has one text, `contracts/examples/pomodoro-plans.json`. */
+export const storedPlan = ({
+  work,
+  shortBreak,
+  longBreak,
+  intervals,
+  longBreakAfter,
+  autoBreak,
+  autoNext,
+}: PomodoroPlan): string =>
+  JSON.stringify({ work, shortBreak, longBreak, intervals, longBreakAfter, autoBreak, autoNext })
+
+/** The plan of a stored text; null for none, and for one this version cannot read. */
+export function readPlan(text: unknown): PomodoroPlan | null {
+  if (typeof text !== 'string') return null
+  try {
+    const plan: unknown = JSON.parse(text)
+    return isPlan(plan) ? plan : null
+  } catch {
+    return null
+  }
+}
+
+export const samePlan = (a: PomodoroPlan | null, b: PomodoroPlan | null): boolean =>
+  a === b || (a !== null && b !== null && storedPlan(a) === storedPlan(b))
+
+/**
+ * The plan the next pomodoro of a task goes by: its own, else the one of its parent, else the general one.
+ * A session that goes on keeps the one it began with.
+ */
+export const effectivePlan = (
+  {
+    pomodoroPlan,
+    parentPlan,
+  }: {
+    pomodoroPlan: PomodoroPlan | null
+    /** Only of a subtask. */
+    parentPlan: PomodoroPlan | null
+  },
+  general: PomodoroPlan,
+): PomodoroPlan => pomodoroPlan ?? parentPlan ?? general
+
+/** «Параметры помодоро» as the user fills them in: the numbers as typed. */
+export type PlanInput = Record<PlanNumber, string> & Pick<PomodoroPlan, 'autoBreak' | 'autoNext'>
+
+export const planInput = (plan: PomodoroPlan): PlanInput => ({
+  ...(Object.fromEntries(planNumbers.map((name) => [name, String(plan[name])])) as Record<
+    PlanNumber,
+    string
+  >),
+  autoBreak: plan.autoBreak,
+  autoNext: plan.autoNext,
+})
+
+/** What each number of a plan is called in the form. */
+export const planNumberLabels: Record<PlanNumber, string> = {
+  intervals: 'Интервалов',
+  work: 'Работа, мин',
+  shortBreak: 'Короткий отдых, мин',
+  longBreak: 'Длинный отдых, мин',
+  longBreakAfter: 'Длинный отдых после N интервалов',
+}
+
+/** Whether the form shows the breaks and what begins by itself: a single interval has none of them. */
+export const hasBreaks = ({ intervals }: Pick<PlanInput, 'intervals'>): boolean =>
+  intervals.trim() !== '1'
+
+/** What to correct in a number as typed; null for a right one. */
+export function planNumberProblem(name: PlanNumber, typed: string): string | null {
+  const [least, most] = planLimits[name]
+  const isRight = /^\d+$/.test(typed.trim()) && isWithin(name, Number(typed))
+  return isRight ? null : `Целое число от ${least} до ${most}`
+}
+
+/**
+ * The plan of a filled form, null while something shown is wrong. What a single interval hides stays as
+ * it was typed, or as in `opened` where that is wrong: it comes back with the second interval.
+ */
+export function readPlanInput(input: PlanInput, opened: PomodoroPlan): PomodoroPlan | null {
+  const hidden = hasBreaks(input) ? [] : ['shortBreak', 'longBreak', 'longBreakAfter']
+  const numbers = planNumbers.map((name) => {
+    if (planNumberProblem(name, input[name]) === null) return [name, Number(input[name])] as const
+    return [name, hidden.includes(name) ? opened[name] : null] as const
+  })
+  const plan = {
+    ...Object.fromEntries(numbers),
+    autoBreak: input.autoBreak,
+    autoNext: input.autoNext,
+  }
+  return isPlan(plan) ? plan : null
+}

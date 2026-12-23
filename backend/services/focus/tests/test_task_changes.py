@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from uuid import uuid4
@@ -13,6 +14,18 @@ from focus.task_tables import TASK_TABLES
 SERVICE_YAML = os.path.join(
     os.path.dirname(__file__), *[os.pardir] * 4, "infra", "powersync", "service.yaml"
 )
+
+
+# What the clients write and Focus takes; `frontend/packages/task-sync` checks the same.
+with open(
+    os.path.join(
+        os.path.dirname(__file__),
+        *[os.pardir] * 4,
+        "contracts/examples/pomodoro-plans.json",
+    ),
+    encoding="utf-8",
+) as examples:
+    PLANS = json.load(examples)
 
 
 @pytest.fixture
@@ -287,6 +300,7 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
         "note": 1,
         "project": 1,
         "recurrence": 1,
+        "pomodoro_plan": 1,
         "deleted": 1,
     }
     stored = "SELECT title, priority FROM tasks WHERE id = :id"
@@ -355,6 +369,50 @@ def test_the_note_changes_by_its_own_revision(focus, rows, keys):
     assert rows(stored, id=task) == [
         {"title": "С телефона", "note": None, "note_revision": 4}
     ]
+
+
+def test_the_pomodoro_plan_changes_by_its_own_revision(focus, rows, keys):
+    account = headers(keys[0])
+    general, short, long = [example["text"] for example in PLANS if example["valid"]]
+    task, _, operations = new_task()
+    operations[0]["data"]["pomodoro_plan"] = general
+    send(focus, account, operations)
+    stored = "SELECT title, pomodoro_plan FROM tasks WHERE id = :id"
+    assert rows(stored, id=task) == [
+        {"title": "Позвонить врачу", "pomodoro_plan": general}
+    ]
+    # The Mac sets the plan while the phone renames the task: both stay.
+    planned = change("tasks", task, "pomodoro_plan", short, 1)
+    renamed = change("tasks", task, "title", "С телефона", 1)
+    assert outcomes(send(focus, account, [renamed])) == ["applied"]
+    first = send(focus, account, [planned])
+    assert first.json()["outcomes"][0]["revisions"] == {"pomodoro_plan": 3}
+    assert send(focus, account, [planned]).json() == first.json()
+
+    stale = change("tasks", task, "pomodoro_plan", long, 1)
+    assert send(focus, account, [stale]).json()["outcomes"] == [
+        {
+            "id": stale["id"],
+            "status": "conflict",
+            "confirmed": {"pomodoro_plan": short},
+            "revisions": {"pomodoro_plan": 3},
+        }
+    ]
+    # Nobody else changes it, and null is the settings of the parent or the general ones again.
+    foreign = change("tasks", task, "pomodoro_plan", long, 3)
+    assert outcomes(send(focus, headers(keys[0]), [foreign])) == ["rejected"]
+    cleared = change("tasks", task, "pomodoro_plan", None, 3)
+    assert outcomes(send(focus, account, [cleared])) == ["applied"]
+    assert rows(stored, id=task) == [{"title": "С телефона", "pomodoro_plan": None}]
+
+
+@pytest.mark.parametrize("example", PLANS, ids=lambda example: example["about"])
+def test_a_pomodoro_plan_is_within_its_limits(focus, keys, example):
+    account = headers(keys[0])
+    task, _, operations = new_task()
+    operations[0]["data"]["pomodoro_plan"] = example["text"]
+    response = send(focus, account, operations)
+    assert response.status_code == (200 if example["valid"] else 422)
 
 
 def test_a_note_has_up_to_50000_characters(focus, rows, keys):
@@ -507,6 +565,7 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
             "note": 1,
             "project": 1,
             "recurrence": 1,
+            "pomodoro_plan": 1,
             "deleted": 1,
         },
         {"schedule": 1, "completed": 1},
