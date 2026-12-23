@@ -51,8 +51,9 @@ class ResendTransport:
         sender: str,
         *,
         url: str = RESEND_URL,
-        timeout: float = 5,
-        pauses: tuple[float, ...] = (0.5, 1),
+        # Three requests fit into the time registration waits for a letter.
+        timeout: float = 2.5,
+        pauses: tuple[float, ...] = (0.2, 0.3),
     ):
         self._api_key = api_key
         self._sender = sender

@@ -19,6 +19,8 @@ CODE_LIFETIME = timedelta(minutes=15)
 RESEND_INTERVAL = timedelta(seconds=60)
 LIMIT_WINDOW = timedelta(hours=1)
 CODES_PER_WINDOW = 5
+# With the letters the mail service did not take.
+REQUESTS_PER_WINDOW = 20
 ATTEMPTS_PER_CODE = 5
 NO_DIGEST = "0" * 64
 
@@ -50,24 +52,19 @@ def request_code(db: Session, email: str, purpose: Purpose, now: datetime) -> Em
             EmailCode.sent_at > now - LIMIT_WINDOW,
         )
         .order_by(EmailCode.sent_at.desc())
-        .limit(CODES_PER_WINDOW)
+        .limit(REQUESTS_PER_WINDOW)
     ).all()
-    if len(requests) == CODES_PER_WINDOW:
-        raise TooManyCodes(requests[-1].sent_at + LIMIT_WINDOW - now)
-    if requests and not requests[0].undelivered:
-        wait = requests[0].sent_at + RESEND_INTERVAL - now
-        if wait > timedelta(0):
-            raise TooManyCodes(wait)
-    outdated = (
-        select(EmailCode.id)
-        .where(EmailCode.sent_at <= now - LIMIT_WINDOW)
-        .limit(100)
-        .with_for_update(skip_locked=True)
-    )
-    db.execute(
-        delete(EmailCode).where(EmailCode.id.in_(outdated)),
-        execution_options={"synchronize_session": False},
-    )
+    # A letter the mail service did not take must not keep the owner out once mail is back.
+    sent = [request.sent_at for request in requests if not request.undelivered]
+    waits = [timedelta(0)]
+    if sent:
+        waits.append(sent[0] + RESEND_INTERVAL - now)
+    if len(sent) >= CODES_PER_WINDOW:
+        waits.append(sent[CODES_PER_WINDOW - 1] + LIMIT_WINDOW - now)
+    if len(requests) == REQUESTS_PER_WINDOW:
+        waits.append(requests[-1].sent_at + LIMIT_WINDOW - now)
+    if max(waits) > timedelta(0):
+        raise TooManyCodes(max(waits))
     return EmailCode(
         id=uuid4(),
         email=email,
@@ -77,6 +74,20 @@ def request_code(db: Session, email: str, purpose: Purpose, now: datetime) -> Em
         expires_at=now + CODE_LIFETIME,
         attempts=0,
         undelivered=False,
+    )
+
+
+def forget_old_codes(db: Session, now: datetime) -> None:
+    """Deletes rows of any email that no longer count, a few at a time."""
+    outdated = (
+        select(EmailCode.id)
+        .where(EmailCode.sent_at <= now - LIMIT_WINDOW)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(
+        delete(EmailCode).where(EmailCode.id.in_(outdated)),
+        execution_options={"synchronize_session": False},
     )
 
 

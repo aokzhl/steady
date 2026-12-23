@@ -14,6 +14,7 @@ def upgrade() -> None:
         sa.Column("password_hash", sa.Text(), nullable=False),
         sa.Column("requested_at", sa.DateTime(timezone=True), nullable=False),
     )
+    op.create_index("ix_registrations_requested_at", "registrations", ["requested_at"])
     op.create_table(
         "email_codes",
         sa.Column("id", sa.Uuid(), primary_key=True),

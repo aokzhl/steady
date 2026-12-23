@@ -1,7 +1,8 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from io import StringIO
+from threading import Barrier, Lock, Timer
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
 
-from sso.accounts import passwords
+from sso import accounts
 from sso.app import create_app
 
 PASSWORD = "first password"
@@ -159,7 +160,9 @@ def test_registering_an_existing_account_only_writes_to_its_owner(
     assert sign_in(client, account).status_code == 200
 
 
-@pytest.mark.parametrize("path", ["/accounts", "/accounts/confirmation/code"])
+@pytest.mark.parametrize(
+    "path", ["/accounts", "/accounts/confirmation/code", "/password-resets"]
+)
 def test_a_code_is_sent_at_most_once_a_minute_and_five_times_an_hour(
     client, mailbox, email, clock, path
 ):
@@ -171,6 +174,10 @@ def test_a_code_is_sent_at_most_once_a_minute_and_five_times_an_hour(
 
     unknown = f"{uuid4()}@example.test"
     assert register(client, email).status_code == 202
+    if path == "/password-resets":
+        assert request(email).status_code == 202
+        mailbox.wait_for(email, count=2)
+        mailbox.letters.pop(0)
     # An unknown email runs into the same limits.
     request(unknown)
     clock.advance(seconds=59)
@@ -255,6 +262,16 @@ def test_a_code_expires_in_fifteen_minutes(client, mailbox, email, clock):
     assert confirm(client, email, mailbox.code(email, count=2)).status_code == 204
 
 
+def test_a_reset_code_expires_in_fifteen_minutes(client, mailbox, account, clock):
+    request_reset(client, account)
+    code = mailbox.code(account)
+    clock.advance(minutes=15)
+    assert reset(client, account, code).status_code == 400
+    request_reset(client, account)
+    clock.advance(minutes=14, seconds=59)
+    assert reset(client, account, mailbox.code(account, count=2)).status_code == 204
+
+
 def test_a_code_serves_only_its_purpose_and_its_email(client, mailbox, account):
     other = f"{uuid4()}@example.test"
     register(client, other)
@@ -263,6 +280,12 @@ def test_a_code_serves_only_its_purpose_and_its_email(client, mailbox, account):
     assert confirm(client, account, code).status_code == 400
     if code != mailbox.code(other):
         assert confirm(client, other, code).status_code == 400
+    # The code of a confirmation does not reset a password.
+    request_reset(client, other)
+    confirmation = mailbox.to(other)[0]
+    if mailbox.code(other, count=2) not in confirmation.text:
+        code_of_confirmation = next(w for w in confirmation.text.split() if w.isdigit())
+        assert reset(client, other, code_of_confirmation).status_code == 400
     assert reset(client, account, code).status_code == 204
 
 
@@ -282,6 +305,23 @@ def test_a_reset_changes_the_password_and_closes_every_session(
     assert account_id(tokens.json()) == account_id(mac)
 
 
+def test_a_reset_racing_with_a_renewal_leaves_no_session(client, mailbox, account):
+    session = sign_in(client, account).json()
+    request_reset(client, account)
+    code = mailbox.code(account)
+    actions = [
+        lambda: refresh(client, session),
+        lambda: reset(client, account, code),
+    ]
+    renewed, changed = in_parallel(2, lambda: actions.pop()())
+    if renewed.status_code == 204 or changed.status_code in (200, 401):
+        renewed, changed = changed, renewed
+    assert changed.status_code == 204
+    assert renewed.status_code in (200, 401)
+    if renewed.status_code == 200:
+        assert refresh(client, renewed.json()).status_code == 401
+
+
 def test_a_reset_confirms_a_registered_email(client, mailbox, email):
     register(client, email)
     request_reset(client, email)
@@ -299,7 +339,7 @@ def test_a_reset_confirms_a_registered_email(client, mailbox, email):
 def test_a_sign_in_overtaken_by_a_reset_opens_no_session(client, mailbox, account):
     request_reset(client, account)
     code = mailbox.code(account)
-    verify = passwords.verify
+    verify = accounts.verify_password
 
     def reset_after_checking(password, digest):
         valid = verify(password, digest)
@@ -307,7 +347,7 @@ def test_a_sign_in_overtaken_by_a_reset_opens_no_session(client, mailbox, accoun
         assert reset(client, account, code).status_code == 204
         return valid
 
-    patched = patch("sso.accounts.passwords.verify", side_effect=reset_after_checking)
+    patched = patch("sso.accounts.verify_password", side_effect=reset_after_checking)
     patched.start()
     assert sign_in(client, account).status_code == 401
 
@@ -348,7 +388,7 @@ def test_a_refused_sign_in_always_checks_two_passwords(client, account):
     registered = f"{uuid4()}@example.test"
     register(client, registered)
     with patch(
-        "sso.accounts.passwords.verify", side_effect=passwords.verify
+        "sso.accounts.verify_password", side_effect=accounts.verify_password
     ) as verified:
         for email in (account, registered, "nobody@example.test"):
             verified.reset_mock()
@@ -380,6 +420,102 @@ def test_a_failed_letter_is_reported_and_can_be_repeated_at_once(
     assert register(client, email).status_code == 202
     assert confirm(client, email, mailbox.code(email)).status_code == 204
     assert email not in caplog.text and account not in caplog.text
+
+
+def test_failed_letters_do_not_use_up_the_hourly_limit(client, mailbox, email, clock):
+    mailbox.failing = True
+    for _ in range(19):
+        assert register(client, email).status_code == 503
+        clock.advance(seconds=1)
+    mailbox.failing = False
+    assert register(client, email).status_code == 202
+    # But their number is limited too.
+    clock.advance(seconds=61)
+    assert register(client, email).status_code == 429
+
+
+def test_a_mail_service_that_hangs_answers_in_time(client, mailbox, email, monkeypatch):
+    monkeypatch.setattr("sso.registration.DELIVERY_TIMEOUT", 0.2)
+    mailbox.open.clear()
+    assert register(client, email).status_code == 503
+    mailbox.open.set()
+    # The next letter does not wait a minute.
+    assert register(client, email).status_code == 202
+
+
+def test_a_stopping_service_sends_the_letters_it_has_promised(
+    client, mailbox, database_url, email
+):
+    emails = [f"{number}-{email}" for number in range(6)]
+    for address in emails:
+        register(client, address)
+    mailbox.letters.clear()
+    mailbox.open.clear()
+    with TestClient(create_app(database_url, mail=mailbox)) as stopping:
+        for address in emails:
+            assert request_reset(stopping, address).status_code == 202
+        Timer(0.2, mailbox.open.set).start()
+    assert sorted(letter.to for letter in mailbox.letters) == sorted(emails)
+
+
+def test_an_unconfirmed_registration_is_forgotten_in_a_week(
+    client, mailbox, email, clock, database_url
+):
+    register(client, email)
+    age = "UPDATE registrations SET requested_at = requested_at - interval '7 days'"
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text(f"{age} WHERE email = :email"), {"email": email})
+    assert sign_in(client, email).status_code == 401
+    clock.advance(seconds=61)
+    assert resend(client, email).status_code == 202
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT 1 FROM registrations WHERE email = :email"), {"email": email}
+        )
+        assert rows.all() == []
+    engine.dispose()
+    assert len(mailbox.to(email)) == 1
+
+
+def test_passwords_are_checked_two_at_a_time(client, account):
+    running, most = 0, 0
+    lock = Lock()
+    verify = accounts._hasher.verify
+
+    def count(*arguments):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        try:
+            return verify(*arguments)
+        finally:
+            with lock:
+                running -= 1
+
+    with patch.object(accounts._hasher, "verify", side_effect=count):
+        statuses = in_parallel(
+            8, lambda: sign_in(client, account, "wrong password").status_code
+        )
+    assert statuses == [401] * 8
+    assert most == 2
+
+
+def test_the_command_creates_an_account_and_ends_its_registration(
+    client, mailbox, email, database_url, monkeypatch, capsys
+):
+    register(client, email)
+    monkeypatch.setenv("SSO_DATABASE_URL", database_url)
+    monkeypatch.setattr("sys.argv", ["accounts", "--password-stdin", email])
+    monkeypatch.setattr("sys.stdin", StringIO("chosen by hand\n"))
+    accounts.main()
+    assert sign_in(client, email, "chosen by hand").status_code == 200
+    assert confirm(client, email, mailbox.code(email)).status_code == 400
+    monkeypatch.setattr("sys.stdin", StringIO("chosen by hand\n"))
+    with pytest.raises(SystemExit):
+        accounts.main()
+    assert "already has an account" in capsys.readouterr().err
 
 
 def test_without_mail_sign_in_works_and_registration_answers_503(
@@ -428,13 +564,33 @@ def test_a_new_password_has_8_to_1024_characters(
         "header@example.test\nBcc: other@example.test",
         "Name <name@example.test>",
         "name@localhost",
-        "a" * 320 + "@example.test",
+        "a" * 65 + "@example.test",
+        "a..b@example.test",
+        ".a@example.test",
+        "a.@example.test",
+        "a@-example.test",
+        "a@example-.test",
+        "a@example..test",
+        "a@example.1",
     ],
 )
 def test_only_a_single_plain_address_can_register(client, mailbox, address):
     assert register(client, address).status_code == 422
     assert request_reset(client, address).status_code == 422
     assert mailbox.letters == []
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "a@b.co",
+        "first.last+tag@mail.example-site.test",
+        "o'neil_1@xn--e1afmkfd.xn--p1ai",
+    ],
+)
+def test_real_addresses_can_register(client, mailbox, address):
+    assert register(client, address).status_code == 202
+    assert len(mailbox.to(address)) == 1
 
 
 def test_the_database_keeps_neither_the_code_nor_the_password(

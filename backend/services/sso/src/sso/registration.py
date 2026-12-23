@@ -1,26 +1,33 @@
 """Accounts made by their owners: registration, confirmation of the email, password reset."""
 
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AfterValidator, BaseModel, Field, SecretStr, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, SecretStr
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from sso.accounts import normalized_email, passwords
+from sso.accounts import (
+    REGISTRATION_LIFETIME,
+    hash_password,
+    normalized_email,
+    waiting_registration,
+)
 from sso.email_codes import (
     Purpose,
     TooManyAttempts,
     TooManyCodes,
     code_digest,
     forget_codes,
+    forget_old_codes,
     lock_email,
     new_code,
     redeem_code,
@@ -33,19 +40,25 @@ from sso.sessions import ErrorDetail
 
 router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store"}
-# Longer than every repeat of one letter in sso.mail.
-DELIVERY_TIMEOUT = 20
+# The apps wait a little longer than this for the answer.
+DELIVERY_TIMEOUT = 8
 
-EmailAddress = Annotated[
-    str,
-    Field(max_length=320),
-    AfterValidator(normalized_email),
-    # One ASCII address: nothing here may start a second recipient or a header.
-    StringConstraints(
-        pattern=r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$",
-        max_length=320,
-    ),
-]
+ATOM = r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+"
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+ADDRESS = re.compile(
+    rf"(?=.{{1,64}}@){ATOM}(?:\.{ATOM})*@(?:{LABEL}\.)+(?=[a-z]){LABEL}"
+)
+
+
+def plain_address(value: str) -> str:
+    """One ASCII address: nothing in it may start a second recipient or a header."""
+    email = normalized_email(value)
+    if len(email) > 254 or not ADDRESS.fullmatch(email):
+        raise ValueError("Expected an email address")
+    return email
+
+
+EmailAddress = Annotated[str, Field(max_length=320), AfterValidator(plain_address)]
 NewPassword = Annotated[SecretStr, Field(min_length=8, max_length=1024)]
 
 
@@ -104,7 +117,20 @@ def is_confirmed(db: Session, email: str) -> bool | None:
 
 
 def is_registered(db: Session, email: str) -> bool:
-    return db.get(Registration, email) is not None
+    return waiting_registration(db, email, datetime.now(UTC)) is not None
+
+
+def forget_old_registrations(db: Session, now: datetime) -> None:
+    outdated = (
+        select(Registration.email)
+        .where(Registration.requested_at <= now - REGISTRATION_LIFETIME)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(
+        delete(Registration).where(Registration.email.in_(outdated)),
+        execution_options={"synchronize_session": False},
+    )
 
 
 def request_letter(
@@ -122,12 +148,16 @@ def request_letter(
     try:
         with Session(engine) as db, db.begin():
             lock_email(db, email)
-            code_request = request_code(db, email, purpose, datetime.now(UTC))
+            now = datetime.now(UTC)
+            code_request = request_code(db, email, purpose, now)
             code = new_code()
             digest = code_digest(request.app.state.code_key, code_request, code)
             letter, carries_code = compose(db, code_request.id, code)
             code_request.digest = digest if carries_code else None
             db.add(code_request)
+            # Last, as nothing after it waits for a row another request may hold.
+            forget_old_codes(db, now)
+            forget_old_registrations(db, now)
     except TooManyCodes as error:
         raise HTTPException(
             429,
@@ -165,7 +195,7 @@ async def register(
 
 
 def registration_letter(form: NewAccount, request: Request) -> Letter:
-    password_hash = passwords.hash(form.password.get_secret_value())
+    password_hash = hash_password(form.password.get_secret_value())
 
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter, bool]:
         stored = {"password_hash": password_hash, "requested_at": datetime.now(UTC)}
@@ -275,6 +305,8 @@ def reset_password(form: RedeemedCode, request: Request) -> Response:
 
 
 def set_password(form: RedeemedCode, request: Request, purpose: Purpose) -> Response:
+    # Before the transaction, which must not hold a connection and the email meanwhile.
+    password_hash = hash_password(form.password.get_secret_value())
     engine: Engine = request.app.state.database
     with Session(engine) as db, db.begin():
         lock_email(db, form.email)
@@ -290,9 +322,7 @@ def set_password(form: RedeemedCode, request: Request, purpose: Purpose) -> Resp
         except TooManyAttempts:
             raise HTTPException(429, "Too many attempts", headers=NO_STORE) from None
         if redeemed:
-            own_account(
-                db, form.email, passwords.hash(form.password.get_secret_value())
-            )
+            own_account(db, form.email, password_hash)
     # Commit the failed attempt before signaling the refusal to the caller.
     if not redeemed:
         raise HTTPException(400, "Wrong or expired code", headers=NO_STORE)

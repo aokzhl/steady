@@ -5,7 +5,7 @@ from conftest import check_models, migrate
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, make_url, text
 
-from sso.accounts import passwords
+from sso.accounts import hash_password
 from sso.app import create_app
 from sso.sessions import digest
 
@@ -25,7 +25,7 @@ def test_accounts_and_sessions_of_the_previous_schema_keep_working(
             "id": uuid4(),
             "email": "before@example.test",
             # Shorter than a new password may be.
-            "password_hash": passwords.hash("short"),
+            "password_hash": hash_password("short"),
         }
         with previous.begin() as connection:
             connection.execute(

@@ -49,14 +49,14 @@ class Registration(Base):
     """
     The latest registration of an email that waits for a code. It is stored alike whether or not
     the email has an account, so neither the answers nor sign-in reveal one. The account appears
-    in `accounts` with the confirmation.
+    in `accounts` with the confirmation. A registration nobody confirms is forgotten in a week.
     """
 
     __tablename__ = "registrations"
 
     email: Mapped[str] = mapped_column(Text, primary_key=True)
     password_hash: Mapped[str] = mapped_column(Text)
-    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class EmailCode(Base):
