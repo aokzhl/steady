@@ -394,6 +394,54 @@ export function MenuChoice({
   )
 }
 
+/** An item of a menu that is on or off, a tick before it when it is on. */
+export function MenuCheck({
+  label,
+  checked,
+  testID,
+  onPress,
+}: {
+  label: string
+  checked: boolean
+  testID?: string
+  onPress: () => void
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      accessibilityState={{ checked }}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing['space-2'],
+        borderRadius: 7,
+        backgroundColor: pressed ? colors.accent : 'transparent',
+      })}
+    >
+      <View style={{ width: dimensions['icon-small'] }}>
+        {checked && <Check size={dimensions['icon-small']} color={colors['popover-foreground']} />}
+      </View>
+      <Text
+        maxFontSizeMultiplier={maxTextScale}
+        style={{
+          flex: 1,
+          color: colors['popover-foreground'],
+          fontSize: typography.body.size + 1,
+          lineHeight: typography.body.lineHeight,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
 export function MenuSeparator() {
   const colors = useColors()
   return (

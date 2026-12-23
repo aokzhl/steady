@@ -17,6 +17,7 @@ import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
 import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { movedTo } from '@steady/task-sync/task-schedule'
 import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Check from 'lucide-react-native/icons/check'
@@ -53,7 +54,7 @@ import { dimensions, spacing, touchTarget, typography, useColors } from '@/share
 import { useNoteEditor } from '../model/note-editor'
 import { useTypedSubtask } from '../model/subtasks'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
-import type { useTaskList } from '../model/task-list'
+import type { TaskCommands } from '../model/task-list'
 import { useTaskLabels } from '../model/task-labels'
 import { useTaskNote } from '../model/task-note'
 import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
@@ -79,12 +80,11 @@ const deletedElsewhere = (parent: TaskParent | null) =>
 
 const noLabels: readonly TaskLabel[] = []
 
-type DetailsProps = {
+type DetailsProps = TaskCommands & {
   space: Space
   today: string
-  complete: ReturnType<typeof useTaskList>['complete']
-  skip: ReturnType<typeof useTaskList>['skip']
-  restore: ReturnType<typeof useTaskList>['restore']
+  /** Whether «Отменить» is offered for a move of a one-off task too, not only of a series. */
+  undoMoves?: boolean
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   held?: boolean
   onClose: () => void
@@ -443,6 +443,7 @@ function OpenDetails({
   skip,
   restore,
   held = false,
+  undoMoves = false,
   onClose,
   onGoOn,
   onOpenParent,
@@ -957,11 +958,11 @@ function OpenDetails({
             const { problem, next } = await saveSchedule(schedule, basedOn)
             if (next) onGoOn?.(task.id, next.id)
             const to = schedule.day
+            // A one-off task that begins to repeat was not moved.
+            const undoable = series !== null || (undoMoves && !schedule.repeat)
             // Another device may have moved it to the same day.
-            if (problem === null && series && to !== day)
-              space.tellMoved({ occurrence: task.id, from: day, to }, (next) =>
-                onGoOn?.(task.id, next.id),
-              )
+            if (problem === null && undoable && to !== day)
+              space.tellMoved(movedTo(task, to).moved, (next) => onGoOn?.(task.id, next.id))
             return problem
           }}
           onClose={() => {

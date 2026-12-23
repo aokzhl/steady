@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import { tasksFor, watchSpace } from '@/modules/task-space'
 
 /** Where the search begins: the open list with its filter and the current day. */
-export type SearchPlace = Pick<TaskSearch, 'list' | 'filter' | 'today'>
+export type SearchPlace = Pick<TaskSearch, 'list' | 'filter' | 'today'> & {
+  /** Whether it looks through every task from the start. */
+  everywhere?: boolean
+}
 
 /** The results on screen with what they are of. */
 export type ShownResults = SearchResults & Pick<TaskSearch, 'query' | 'everywhere'>
@@ -12,9 +15,13 @@ export type ShownResults = SearchResults & Pick<TaskSearch, 'query' | 'everywher
  * The search of the space of `owner` from `place`: it asks on every letter and after every change of
  * the tasks, and keeps the last results until the next ones. Each `opening` of the file is asked anew.
  */
-export function useSearch(owner: string, { list, filter, today }: SearchPlace, opening: number) {
+export function useSearch(
+  owner: string,
+  { list, filter, today, everywhere: wide = false }: SearchPlace,
+  opening: number,
+) {
   const [query, setQuery] = useState('')
-  const [everywhere, setEverywhere] = useState(false)
+  const [everywhere, setEverywhere] = useState(wide)
   const [shown, setShown] = useState<ShownResults | null>(null)
   const [failed, setFailed] = useState(false)
   /** Counts the changes of the tasks and the tries after a failure. */

@@ -518,6 +518,7 @@ export function TaskRows({ children }: PropsWithChildren) {
 export function TaskGroup({
   title,
   project = null,
+  plain = false,
   open,
   expanded,
   onToggle,
@@ -526,6 +527,8 @@ export function TaskGroup({
   title: string
   /** The project of the group, whose dot stands before its name. */
   project?: TaskProject | null
+  /** Nothing stands before the title. */
+  plain?: boolean
   /** The number of open tasks in the group. */
   open: number
   expanded: boolean
@@ -560,7 +563,7 @@ export function TaskGroup({
           backgroundColor: pressed ? colors.accent : 'transparent',
         })}
       >
-        {project ? (
+        {plain ? null : project ? (
           <ProjectDot color={project.color} />
         ) : (
           <Inbox size={15} color={colors.primary} />

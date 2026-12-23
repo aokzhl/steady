@@ -1,5 +1,6 @@
 import type {
   BasedOn,
+  CalendarView,
   FirstLoad,
   ListContext,
   ListFilter,
@@ -11,6 +12,7 @@ import type {
   TaskProject,
   TaskSchedule,
   TaskSpace,
+  ViewModule,
 } from '@steady/task-sync'
 import {
   asListItem,
@@ -98,6 +100,9 @@ export const device = {
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
   places: new Map<string, ListContext>(),
+  /** The module the user left each file at, and the place in its calendar. */
+  modules: new Map<string, ViewModule>(),
+  calendars: new Map<string, CalendarView>(),
   /** What narrowed it. */
   filters: new Map<string, ListFilter>(),
   /** The tasks whose subtasks show in the lists of each file. */
@@ -145,6 +150,8 @@ export const device = {
     device.spaces = []
     device.firstLoad = 'loaded'
     device.places = new Map()
+    device.modules = new Map()
+    device.calendars = new Map()
     device.filters = new Map()
     device.expanded = new Map()
     device.drafts = new Map()
@@ -501,10 +508,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.schedules.push({ ...written, basedOn })
       return next
     },
-    async undoMove({ occurrence, from, to }) {
+    async undoMove({ occurrence, from, to, plannedTime }) {
       if ((occurrenceOf(occurrence)?.scheduledOn ?? null) !== to)
         throw new Error(movedElsewhereProblem)
-      await update(occurrence, { scheduledOn: from })
+      await update(occurrence, {
+        scheduledOn: from,
+        ...(plannedTime === undefined ? {} : { plannedTime }),
+      })
       return goesOnWith(occurrence, { past: true })
     },
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
@@ -674,7 +684,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const planned = [
           ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),
           ...series.flatMap((each) => occurrencesBetween(each, from, through)),
-        ]
+        ].filter((task) => !isDeleted(task) && (task.completed || !isArchived(task)))
         const shown = (items: ListedOccurrence[]) =>
           items.sort(compareListed).map((each) => asListItem('all', today, each))
         const isUndated = (task: ListedOccurrence) =>
@@ -698,14 +708,18 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       assertOpened()
       return {
         ...firstView,
+        module: device.modules.get(file) ?? firstView.module,
+        calendar: device.calendars.get(file) ?? firstView.calendar,
         list: device.places.get(file) ?? firstView.list,
         filter: device.filters.get(file) ?? firstView.filter,
         expanded: device.expanded.get(file) ?? firstView.expanded,
       }
     },
-    async saveViewState({ list, filter, expanded }) {
+    async saveViewState({ module, list, filter, expanded, calendar }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
+      if (module !== undefined) device.modules.set(file, module)
+      if (calendar !== undefined) device.calendars.set(file, calendar)
       if (list !== undefined) device.places.set(file, list)
       if (filter !== undefined) device.filters.set(file, filter)
       if (expanded !== undefined) device.expanded.set(file, expanded)
