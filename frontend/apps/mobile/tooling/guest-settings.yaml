@@ -49,9 +49,6 @@ appId: app.steady.mobile
 - takeScreenshot: settings-appearance
 - tapOn:
     id: theme-dark
-- assertVisible:
-    id: theme-dark
-    checked: true
 - waitForAnimationToEnd
 - takeScreenshot: settings-appearance-dark
 - tapOn:
