@@ -26,6 +26,7 @@ import {
   rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -371,6 +372,11 @@ function OpenList({ space }: { space: Space }) {
       readOnly={isArchived(item)}
       completed={item.completed}
       onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
+      skip={
+        isOfWeek(item)
+          ? { on: item.skipped, set: (skipped) => void space.setSkipped(item.id, skipped) }
+          : null
+      }
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
@@ -517,6 +523,7 @@ function OpenList({ space }: { space: Space }) {
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
+          setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
           openSubtask={openTask}
           openParent={parent && (() => openTask(parent))}
           markFailed={notSaved.completed?.id ?? null}

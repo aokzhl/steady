@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { movedLabel } from '@steady/task-sync/task-schedule'
 import {
   deleteTask,
   discardRefusedTask,
@@ -97,10 +98,10 @@ export function useTaskCommands({ scope, selection, notes, subtasks, notice }: T
       selection.hold(task.id)
       await bringBack(task)
     }),
-    /** Tells that a day of a series was moved, with «Отменить», which returns the day it had. */
+    /** Tells that an occurrence of a series was moved, with «Отменить», which returns the day it had. */
     tellMoved(moved: MovedOccurrence) {
       notice.show({
-        label: 'Перенесено',
+        label: movedLabel(moved),
         failure: 'Не удалось отменить перенос.',
         undo: () => undoTaskMove(scope, moved),
       })

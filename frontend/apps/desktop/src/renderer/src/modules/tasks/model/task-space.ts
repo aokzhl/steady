@@ -10,6 +10,7 @@ import {
   renameTask,
   reopenTasks,
   setTaskCompleted,
+  setTaskSkipped,
   setTaskSchedule,
   setTaskLabel,
   setTaskPriority,
@@ -19,6 +20,7 @@ import {
   watchTaskCounts,
   watchTaskList,
   watchFirstLoad,
+  type BasedOn,
   type FirstLoad,
   type TaskDetails,
   type ListContext,
@@ -250,14 +252,23 @@ export function useTaskSpace(
       change({
         field: 'completed',
         id,
-        shown: { completed },
+        // A mark takes the place of the skip of a week.
+        shown: { completed, skipped: false },
         send: () => setTaskCompleted(scope, id, completed),
       }),
+    /** Skips an occurrence of a week, or takes the skip back: one choice with its mark. */
+    setSkipped: (id: string, skipped: boolean) =>
+      change({
+        field: 'completed',
+        id,
+        shown: { completed: false, skipped },
+        send: () => setTaskSkipped(scope, id, skipped),
+      }),
     /**
-     * Tells whether the schedule is saved, and which occurrence goes on once the task has become a
-     * series that shows this one no more.
+     * Tells whether the schedule is saved, and which occurrence goes on once the task repeats so that
+     * the lists show this one no more.
      */
-    async saveSchedule(id: string, schedule: TaskSchedule, basedOn: number | undefined) {
+    async saveSchedule(id: string, schedule: TaskSchedule, basedOn: BasedOn) {
       let next: TaskOccurrence | null = null
       const saved = await change({
         field: 'schedule',

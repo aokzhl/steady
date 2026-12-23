@@ -3,7 +3,7 @@ import { CalendarDays, Repeat2 } from 'lucide-react'
 import { repeatLabel } from '@steady/task-sync/recurrence'
 import { repeatName } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
-import type { TaskOccurrence, TaskSchedule } from '@/shared/api'
+import type { BasedOn, ScheduleRevisions, TaskOccurrence, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
@@ -32,17 +32,19 @@ type SchedulePickerProps = {
   schedule: TaskSchedule
   /** What the occurrence of a repeating task is of: then a new day moves it alone. */
   series?: TaskOccurrence['series']
+  /** `TaskOccurrence.ended`: a one-off task that was the last one of a series. */
+  ended?: TaskOccurrence['ended']
   /** Why the task takes no repeat; null when it does. */
   noRepeat: string | null
-  /** The revision of `schedule`; undefined until it is known, and for a task not created yet. */
-  revision?: number | undefined
+  /** The revisions of `schedule`; undefined until they are known, and for a task not created yet. */
+  revisions?: ScheduleRevisions | undefined
   /** The current local day, which the planned day reads relative to. */
   today: string
   /**
-   * Saves the schedule, `basedOn` the revision «Расписание» was opened on; «Расписание» closes once
+   * Saves the schedule, `basedOn` the revisions `scheduleToApply` tells; «Расписание» closes once
    * it is saved and keeps what was chosen otherwise.
    */
-  onSave: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<boolean>
+  onSave: (schedule: TaskSchedule, basedOn: BasedOn) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   open: boolean
   /** The save error, shown inside «Расписание» while it is open. */
@@ -67,8 +69,9 @@ function focusDay(event: Event) {
 export function SchedulePicker({
   schedule,
   series = null,
+  ended = null,
   noRepeat,
-  revision,
+  revisions,
   today,
   onSave,
   open,
@@ -78,7 +81,7 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today })
+  const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today, series })
   const repeats = series !== null || schedule.repeat != null
   const repeat = series
     ? repeatName({ series })
@@ -100,10 +103,9 @@ export function SchedulePicker({
   const form = (title: ReactNode) => (
     <ScheduleForm
       title={title}
-      schedule={schedule}
-      series={series}
+      current={{ schedule, series, ended }}
       noRepeat={noRepeat}
-      revision={revision}
+      revisions={revisions}
       today={today}
       error={error}
       onSave={onSave}
