@@ -151,7 +151,7 @@ test('a name longer than fits is not taken, and one that is not written stays', 
   expect(await screen.findByText('Не удалось сохранить имя. Повторите попытку.')).toBeOnTheScreen()
   // «←» keeps what is typed while the settings are open.
   await tap('page-back')
-  await tap('settings-profile')
+  await press('Профиль: Гость, Имя не сохранено')
   expect(screen.getByTestId('profile-name')).toHaveDisplayValue('Анна')
   device.failWrites = false
   // So does leaving the space: it is saved first.
@@ -185,8 +185,37 @@ test('the account signs in and out on its own page', async () => {
   await tap('nav-more')
   await tap('nav-settings')
   expect(screen.getByRole('button', { name: 'Профиль: a@example.test' })).toBeOnTheScreen()
+  await tap('settings-profile')
+  expect(screen.getByTestId('profile-name').props.placeholder).toBe('a@example.test')
+  await tap('page-back')
   await press('a@example.test')
   expect(router.push).toHaveBeenLastCalledWith('/account')
   await press('Выйти')
-  expect(router.push).toHaveBeenLastCalledWith('/account?signOut=1')
+  // The address carries nothing: a link from elsewhere signs nobody out.
+  expect(router.push).toHaveBeenLastCalledWith('/account')
+  expect(accountStore.takeSignOutAsked()).toBe(true)
+  expect(accountStore.takeSignOutAsked()).toBe(false)
+})
+
+test('a name written slowly does not bring closed settings back', async () => {
+  await openSettings()
+  await tap('settings-profile')
+  await type('Анна')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Сохранить')
+  await tap('nav-focus')
+  await act(async () => written())
+  expect(device.names.get('guest')).toBe('Анна')
+  expect(title('Настройки')).toBeNull()
+  expect(screen.getByTestId('focus-dial')).toBeOnTheScreen()
+})
+
+test('a name that cannot be read is told', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await openSettings()
+  await act(async () => device.spaces.at(-1)!.fail())
+  expect(
+    screen.getByRole('button', { name: 'Профиль: Гость, Не удалось прочитать имя профиля' }),
+  ).toBeOnTheScreen()
 })

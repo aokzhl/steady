@@ -34,13 +34,14 @@ const themeIcons: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: 
 
 /**
  * «Настройки»: the profile, the theme, the general settings of the pomodoro and the account. `onPage` goes to
- * a page of them, `onAccount` to the page of the account, there to sign out with `signOut`.
+ * a page of them, `onAccount` to the page of the account.
  */
 export const SettingsScreen = observer(function SettingsScreen({
   space,
   page,
   covered,
   onPage,
+  onSaved,
   onAccount,
 }: {
   /** Null while there are no tasks to show. */
@@ -48,10 +49,12 @@ export const SettingsScreen = observer(function SettingsScreen({
   page: SettingsPage
   covered: number
   onPage: (page: SettingsPage) => void
-  onAccount: (options?: { signOut: boolean }) => void
+  /** The name was kept, maybe long after its page was left. */
+  onSaved: () => void
+  onAccount: () => void
 }) {
   const owner = space?.owner ?? null
-  const profile = useProfile(owner, space?.opening ?? 0)
+  const { profile, failed } = useProfile(owner, space?.opening ?? 0)
   const name = useNameEdit(owner, profile)
   const account = accountStore.account ?? accountStore.lapsed
   const label = profileLabel(profile?.name ?? null, account?.email ?? null)
@@ -61,7 +64,9 @@ export const SettingsScreen = observer(function SettingsScreen({
       {page === 'main' ? (
         <Main
           label={label}
-          note={note}
+          note={
+            failed ? 'Не удалось прочитать имя профиля' : name.touched ? 'Имя не сохранено' : note
+          }
           readable={profile !== null}
           email={account?.email ?? null}
           onPage={onPage}
@@ -74,7 +79,8 @@ export const SettingsScreen = observer(function SettingsScreen({
           note={
             note ?? (account ? 'Синхронизируется с аккаунтом' : 'Хранится только на этом телефоне')
           }
-          onSaved={() => onPage('main')}
+          placeholder={account?.email ?? 'Гость'}
+          onSaved={onSaved}
         />
       ) : (
         <Appearance />
@@ -216,7 +222,7 @@ const Main = observer(function Main({
   readable: boolean
   email: string | null
   onPage: (page: SettingsPage) => void
-  onAccount: (options?: { signOut: boolean }) => void
+  onAccount: () => void
 }) {
   const colors = useColors()
   const { settings } = useFocus()
@@ -295,7 +301,7 @@ const Main = observer(function Main({
               value="Гость"
               leads
               testID="settings-sign-in"
-              onPress={() => onAccount()}
+              onPress={onAccount}
             />
           </Card>
         ) : (
@@ -306,13 +312,16 @@ const Main = observer(function Main({
               {...(accountStore.account ? {} : { value: 'Сессия завершилась' })}
               leads
               testID="settings-account"
-              onPress={() => onAccount()}
+              onPress={onAccount}
             />
             <Row
               icon={LogOut}
               label="Выйти"
               testID="settings-sign-out"
-              onPress={() => onAccount({ signOut: true })}
+              onPress={() => {
+                accountStore.askSignOut()
+                onAccount()
+              }}
             />
           </Card>
         )}
@@ -326,11 +335,14 @@ function ProfileForm({
   label,
   name,
   note,
+  placeholder,
   onSaved,
 }: {
   label: string
   name: ReturnType<typeof useNameEdit>
   note: string
+  /** Who the profile is of without a name. */
+  placeholder: string
   onSaved: () => void
 }) {
   const colors = useColors()
@@ -345,7 +357,7 @@ function ProfileForm({
       </View>
       <TextField
         label="Имя профиля"
-        placeholder="Гость"
+        placeholder={placeholder}
         value={name.text}
         error={name.problem ?? undefined}
         autoComplete="nickname"

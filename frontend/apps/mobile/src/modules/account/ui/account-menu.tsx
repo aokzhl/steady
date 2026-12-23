@@ -105,7 +105,6 @@ export const AccountMenu = observer(function AccountMenu({
   saveInput,
   unsentChanges,
   pending,
-  signOutAsked = false,
 }: {
   close: () => void
   /** Set while a swipe from the edge would throw away a started password reset. */
@@ -116,8 +115,6 @@ export const AccountMenu = observer(function AccountMenu({
   unsentChanges: (owner: string) => Promise<number>
   /** What of an account waits to be sent, by its id. */
   pending?: (owner: string) => ReactNode
-  /** Signs out as it opens, with the same questions as «Выйти». */
-  signOutAsked?: boolean
 }) {
   // While confirming: the account that is left, null for the guest, what leaving it loses or leaves
   // behind, and how it is left: by signing out, or by signing in to another account.
@@ -186,12 +183,13 @@ export const AccountMenu = observer(function AccountMenu({
     else store.dismissSignIn()
     return next
   }
-  const asked = useRef(false)
+  const latestSignOut = useRef(requestSignOut)
   useEffect(() => {
-    if (!signOutAsked || asked.current) return
-    asked.current = true
-    void requestSignOut()
+    latestSignOut.current = requestSignOut
   })
+  useEffect(() => {
+    if (store.takeSignOutAsked()) void latestSignOut.current()
+  }, [])
   function giveUpSignIn() {
     setWarning(null)
     if (reset.step !== null) leaveReset(false)

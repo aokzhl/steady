@@ -159,9 +159,8 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           page={settings}
           covered={covered}
           onPage={setSettings}
-          onAccount={({ signOut } = { signOut: false }) =>
-            router.push(signOut ? '/account?signOut=1' : '/account')
-          }
+          onSaved={() => setSettings((page) => (page === 'profile' ? 'main' : page))}
+          onAccount={() => router.push('/account')}
         />
       )}
       <FocusOver place={overModules} />

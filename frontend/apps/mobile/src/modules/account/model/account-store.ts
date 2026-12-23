@@ -19,6 +19,8 @@ class AccountStore {
   /** Why the account could not be read on the device or checked with Focus. Signing out does
    * not need that check, so its confirmation leaves this out. */
   checkError = ''
+  /** «Выйти» was pressed elsewhere: the page of the account asks what it always does. */
+  private signOutAsked = false
   private revision = 0
   private restoring: Promise<void> | null = null
 
@@ -137,6 +139,16 @@ class AccountStore {
         this.leaving = false
       })
     }
+  }
+
+  askSignOut() {
+    this.signOutAsked = true
+  }
+  /** Whether it was asked for, once. */
+  takeSignOutAsked() {
+    const asked = this.signOutAsked
+    this.signOutAsked = false
+    return asked
   }
 
   dismissSignIn() {

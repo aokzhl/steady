@@ -157,16 +157,8 @@ test('the account shows what of it waits to be sent', async () => {
 })
 
 test('«Выйти» of the settings asks the same and signs out only then', async () => {
-  const close = jest.fn()
-  await render(
-    <AccountMenu
-      close={close}
-      holdScreen={() => {}}
-      saveInput={async () => null}
-      unsentChanges={async () => 1}
-      signOutAsked
-    />,
-  )
+  accountStore.askSignOut()
+  const close = await openMenu(async () => 1)
   expect(await screen.findByText(warning)).toBeVisible()
   expect(accountStore.workspaceOwner).toBe(accountA.id)
   await act(() => fireEvent.press(screen.getByTestId('cancel-sign-out')))

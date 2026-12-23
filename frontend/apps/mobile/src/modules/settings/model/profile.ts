@@ -5,18 +5,29 @@ import { useEffect, useRef, useState } from 'react'
 import { command, tasksFor, watchSpace } from '@/modules/task-space'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 
-/** The profile of the space of `owner`, live; null without a space and until it is read. */
-export function useProfile(owner: string | null, opening: number): Profile | null {
+/**
+ * The profile of the space of `owner`, live; null without a space and until it is read. `failed` tells that it
+ * cannot be.
+ */
+export function useProfile(
+  owner: string | null,
+  opening: number,
+): { profile: Profile | null; failed: boolean } {
   const [read, setRead] = useState<{ owner: string; profile: Profile } | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     if (owner === null) return
     return watchSpace(
       owner,
-      (space, onError) => space.watchProfile((profile) => setRead({ owner, profile }), onError),
-      () => {},
+      (space, onError) =>
+        space.watchProfile((profile) => {
+          setRead({ owner, profile })
+          setFailed(false)
+        }, onError),
+      () => setFailed(true),
     )
   }, [owner, opening])
-  return read !== null && read.owner === owner ? read.profile : null
+  return { profile: read !== null && read.owner === owner ? read.profile : null, failed }
 }
 
 /**
@@ -64,6 +75,8 @@ export function useNameEdit(owner: string | null, profile: Profile | null) {
   }, [touched])
   return {
     text: typed?.text ?? profile?.name ?? '',
+    /** Something is typed and not kept. */
+    touched,
     wrong,
     /** Whether there is something to save. */
     ready: (typed !== null || wrong) && problem === null && !isPending,
