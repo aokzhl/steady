@@ -91,7 +91,7 @@ function SubtaskItem({
         })}
       >
         {!onMark && (
-          <View style={{ position: 'absolute', left: -column.marginLeft }}>
+          <View style={{ position: 'absolute', left: -column.marginLeft - column.marginRight }}>
             <CheckboxSquare checked={false} />
           </View>
         )}
