@@ -375,9 +375,10 @@ export type TaskSpace = {
   /**
    * Undoes a move of an occurrence of a series: a new change that returns the day it had before. On the
    * day of its rule it follows the rule again. Refused if the occurrence is not on the day of the move
-   * any more, such as another device chose.
+   * any more, such as another device chose. Returns the occurrence to show instead, as `setSchedule`: the
+   * rule may have changed with the move or since, and give the day no more. Else null.
    */
-  undoMove(moved: MovedOccurrence): Promise<void>
+  undoMove(moved: MovedOccurrence): Promise<TaskOccurrence | null>
   /**
    * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
    * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
@@ -853,13 +854,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       if (from !== null) assertDay(from)
       await opening
-      await write(async (tx) => {
+      return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown, 'schedule')
         const place = shown.series ?? shown.ended
         if (!place || (shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
         await moveOccurrence(tx, occurrence, from)
+        return goesOnWith(tx, occurrence, { past: true })
       })
     },
     async setPlannedTime(occurrence, minutes) {

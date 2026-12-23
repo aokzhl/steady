@@ -114,6 +114,21 @@ describe.each(['guest', accountA])('a series of %s changed from an occurrence on
     expect(await between(tasks)).toEqual([monday, tuesday, thursday, '2026-12-28', nextWednesday])
   })
 
+  test('and moved at once, its undo goes on with the next day when the rule gives this one no more', async () => {
+    const tasks = open(owner, { now })
+    await addSeries(tasks, 'Прогулка', { day: monday, repeat: daily })
+    const { id } = await at(tasks, wednesday)
+    const fridays = { kind: 'days', days: [5] } as const
+    await tasks.setSchedule(id, plan(thursday, fridays))
+    const next = await tasks.undoMove({ occurrence: id, from: wednesday, to: thursday })
+    expect(next).toMatchObject({ scheduledOn: friday })
+    expect(await daysIn(tasks, 'all')).toEqual([friday])
+    // A day of the rule stays the one to show.
+    await tasks.setSchedule(next!.id, plan('2026-12-26', fridays))
+    const moved = { occurrence: next!.id, from: friday, to: '2026-12-26' }
+    expect(await tasks.undoMove(moved)).toBeNull()
+  })
+
   test('also from the first one, which the task had before it repeated', async () => {
     const tasks = open(owner, { now })
     const { id } = await tasks.createTask({ title: 'Прогулка', day: wednesday })

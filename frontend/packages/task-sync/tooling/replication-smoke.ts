@@ -41,6 +41,7 @@ import {
   schemaBeforeProjects,
   schemaBeforeRepeats,
   schemaBeforeSubtasks,
+  schemaBeforeWeeks,
 } from './legacy-client.ts'
 
 const env = (name: string) => {
@@ -268,7 +269,9 @@ function addTask(owner: string, title: string): TaskOccurrence {
     delivery: { state: 'confirmed' },
     scheduledOn: day,
     plannedTime: null,
+    skipped: false,
     series: null,
+    ended: null,
     completedAt: null,
     deletedAt: null,
     parent: null,
@@ -1553,7 +1556,241 @@ try {
   )
   await oneOff.close()
 
+  // A client from before a series could change and be of weeks follows all of the below.
+  const daysDevice = device('before-weeks', stand, dir)
+  assert.equal((await daysDevice.session.signIn(accountA))?.id, accountA.id)
+  const ofDays = openLegacyClient({
+    database: new PowerSyncDatabase({
+      schema: schemaBeforeWeeks,
+      database: {
+        dbFilename: `before-weeks-${accountA.id}.sqlite`,
+        dbLocation: dir,
+        implementation: { type: 'node:sqlite' },
+      },
+    }),
+    credentials: async () => {
+      const token = await daysDevice.syncToken()
+      return token && { endpoint: stand.sync, token: token.token }
+    },
+    applyTaskChanges: (operations) => daysDevice.applyTaskChanges(operations),
+    newId: randomUUID,
+    params: { deleted_tasks: '1', subtasks: '1', series: '1' },
+  })
+
+  // The Mac changes a series from this day on, while the iPhone marks a day offline that the new rule
+  // does not give: both show the new rule and the mark.
+  const [monday, wednesday] = ['2026-12-14', '2026-12-16'] as const
+  const addSeries = async (title: string, kind: 'daily' | 'weekly') => {
+    await macA.saveDraft({ ...newDraft('inbox', day), title, day, repeat: { kind } })
+    return (await macA.createTaskFromDraft()).taskId
+  }
+  const ruleInFocus = (task: string) =>
+    focusSql(`SELECT recurrence FROM tasks WHERE id = '${task}'`)
+  /** The occurrences of a task from this day to the 20th, once they satisfy `expected`. */
+  const periodOf = (
+    tasks: ReturnType<typeof openToday>,
+    task: string,
+    expected: (items: TaskListItem[]) => boolean,
+  ) =>
+    new Promise<TaskListItem[]>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stop()
+        reject(new Error('The occurrences did not arrive'))
+      }, 30_000)
+      const stop = tasks.watchPeriod(
+        { from: day, through: '2026-12-20' },
+        day,
+        (items) => {
+          const own = items.filter(({ taskId }) => taskId === task)
+          if (!expected(own)) return
+          clearTimeout(timer)
+          setTimeout(() => stop())
+          resolve(own)
+        },
+        reject,
+      )
+    })
+  const daysIn = (items: readonly TaskListItem[]) =>
+    items.map(({ scheduledOn, completed }) => scheduledOn + (completed ? ' ✓' : '')).join(', ')
+  const reads = (expected: string) => (items: TaskListItem[]) => daysIn(items) === expected
+  const on = async (tasks: ReturnType<typeof openToday>, task: string, source: string) => {
+    const has = ({ scheduledOn }: TaskListItem) => scheduledOn === source
+    return (await periodOf(tasks, task, (items) => items.some(has))).find(has)!
+  }
+  const stretching = await addSeries('Растяжка', 'daily')
+  await on(phoneA, stretching, nextDay)
+  await link.offline()
+  await phoneA.setCompleted((await on(phoneA, stretching, nextDay)).id, true)
+  await macA.setSchedule((await on(macA, stretching, day)).id, {
+    day,
+    plannedTime: null,
+    repeat: { kind: 'days', days: [1, 3] },
+  })
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA])
+    await periodOf(tasks, stretching, reads(`${nextDay} ✓, ${monday}, ${wednesday}`))
+  assert.equal(
+    ruleInFocus(stretching),
+    `[{"from":"${day}","kind":"days","days":[1,3]}]`,
+    'the change of the first day kept a segment',
+  )
+
+  // Ended with the 14th on the Mac, it goes on by another rule on the iPhone, which did not know: a
+  // conflict of the rule, over which a mark of the iPhone still arrives.
+  await link.offline()
+  const last = await on(macA, stretching, monday)
+  await macA.setSchedule(last.id, { day: monday, plannedTime: null, repeat: null })
+  await phoneA.setSchedule((await on(phoneA, stretching, monday)).id, {
+    day: monday,
+    plannedTime: null,
+    repeat: { kind: 'daily' },
+  })
+  await delivered(macA)
+  await link.online()
+  const contestedRule = await periodOf(phoneA, stretching, (items) =>
+    items.some(({ delivery }) => delivery.state === 'conflict'),
+  )
+  assert.ok(contestedRule.some(({ scheduledOn }) => scheduledOn === '2026-12-15'))
+  await phoneA.setCompleted((await on(phoneA, stretching, wednesday)).id, true)
+  const endedOnMac = await periodOf(
+    macA,
+    stretching,
+    reads(`${nextDay} ✓, ${monday}, ${wednesday} ✓`),
+  )
+  // The one it ended with is a one-off task with the same id.
+  assert.deepEqual([endedOnMac[1]!.id, endedOnMac[1]!.series], [last.id, null])
+  assert.equal(
+    ruleInFocus(stretching),
+    `[{"from":"${day}","kind":"days","days":[1,3]},{"from":"${monday}","kind":"none","last":"day"}]`,
+  )
+
+  // Once a week: one occurrence of the week without a day, and without a row until it gets something.
+  const week = '2026-12-07'
+  const review = await addSeries('Обзор недели', 'weekly')
+  const isReview = (item: TaskListItem) => item.taskId === review
+  const reviewIn = async (
+    tasks: ReturnType<typeof openToday>,
+    list: ListContext,
+    expected: (item: TaskListItem) => boolean = () => true,
+  ) => {
+    const found = (item: TaskListItem) => isReview(item) && expected(item)
+    return (await listed(tasks, list, (items) => items.some(found))).find(found)!
+  }
+  const weeksInFocus = () =>
+    focusSql(
+      `SELECT string_agg(source_on || ' ' || COALESCE(scheduled_on::text, '-') || ' ' || completed::int || ' ' || skipped::int, ', ' ORDER BY source_on) FROM task_occurrences WHERE task_id = '${review}'`,
+    )
+  const thisWeek = await reviewIn(phoneA, 'today')
+  assert.equal(thisWeek.id, occurrenceId(review, { period: 'week', on: week }))
+  assert.equal(thisWeek.scheduledOn, null)
+  assert.equal(weeksInFocus(), '')
+
+  // A day of the week from the iPhone, given up on the Mac: it is of no day on both again.
+  const weekly = { kind: 'weekly' } as const
+  await phoneA.setSchedule(thisWeek.id, { day: d12, plannedTime: null, repeat: weekly })
+  const planned = await reviewIn(macA, 'next7', ({ scheduledOn }) => scheduledOn === d12)
+  assert.equal(planned.id, thisWeek.id)
+  await macA.setSchedule(thisWeek.id, { day: null, plannedTime: null, repeat: weekly })
+  for (const tasks of [macA, phoneA])
+    await reviewIn(
+      tasks,
+      'today',
+      ({ scheduledOn, delivery }) => scheduledOn === null && delivery.state === 'confirmed',
+    )
+  assert.equal(weeksInFocus(), `${week} - 0 0`)
+
+  // Skipped on the Mac and done on the iPhone, which did not know: a conflict, each with its own.
+  await link.offline()
+  await macA.setSkipped(thisWeek.id, true)
+  await phoneA.setCompleted(thisWeek.id, true)
+  await delivered(macA)
+  await link.online()
+  // The answer of Focus tells of the mark, the checkpoint after it also of the skip.
+  const reviewOnPhone = await reviewIn(phoneA, 'completed', ({ delivery }) => 'skipped' in delivery)
+  assert.deepEqual(reviewOnPhone.delivery, { state: 'conflict', confirmed: false, skipped: true })
+  assert.equal((await reviewIn(macA, 'today')).skipped, true)
+  assert.equal(weeksInFocus(), `${week} - 0 1`)
+
+  // The next week skipped on both offline is skipped once, without a conflict.
+  await link.offline()
+  const nextWeek = occurrenceId(review, { period: 'week', on: monday })
+  for (const tasks of [macA, phoneA]) {
+    assert.equal((await reviewIn(tasks, 'all')).id, nextWeek)
+    await tasks.setSkipped(nextWeek, true)
+  }
+  await delivered(macA)
+  await link.online()
+  await delivered(phoneA)
+  assert.equal(weeksInFocus(), `${week} - 0 1, ${monday} - 0 1`)
+  // The week after that stands for the series on both: neither skip came back as open.
+  const after = occurrenceId(review, { period: 'week', on: '2026-12-21' })
+  for (const tasks of [macA, phoneA])
+    await reviewIn(tasks, 'all', ({ id, delivery }) => id === after && delivery.state !== 'pending')
+
+  // Focus takes no day outside the week, whatever client sends it.
+  const outside = await phone.applyTaskChanges([
+    {
+      id: randomUUID(),
+      table: 'task_occurrences',
+      op: 'put',
+      row_id: after,
+      data: {
+        task_id: review,
+        period: 'week',
+        source_on: '2026-12-21',
+        scheduled_on: '2026-12-28',
+        completed: false,
+        skipped: false,
+      },
+    },
+  ])
+  assert.ok(Array.isArray(outside))
+  assert.deepEqual(
+    outside.map((outcome) => outcome.status === 'conflict' && outcome.confirmed.scheduled_on),
+    [null],
+  )
+
+  // The earlier client has both tasks with their rules, the marked days, and no week, which it would
+  // take for a day. What it does there keeps the rules and arrives.
+  await waitFor(async () => (await ofDays.series(review)).rule === ruleInFocus(review))
+  await waitFor(async () => (await ofDays.series(stretching)).rule === ruleInFocus(stretching))
+  assert.deepEqual((await ofDays.series(review)).rows, [])
+  assert.deepEqual((await ofDays.series(stretching)).rows, [`day ${nextDay}`, `day ${wednesday}`])
+  await ofDays.markDay(accountA.id, walk.taskId, d15)
+  await ofDays.rename(review, 'Обзор недели и почты')
+  // The first week of a task it knew as a one-off one is there until it is skipped: it would be an open
+  // task. Taken back, it is there again, and its mark arrives.
+  const summary = await macA.createTask({ title: 'Сводка', day })
+  await waitFor(async () => (await ofDays.list(day)).some(({ id }) => id === summary.id))
+  await macA.setSchedule(summary.id, { day, plannedTime: null, repeat: weekly })
+  const rowsThere = async () => (await ofDays.series(summary.taskId)).rows.join()
+  await waitFor(async () => (await ofDays.list(day)).every(({ id }) => id !== summary.id))
+  assert.equal(await rowsThere(), 'first')
+  await macA.setSkipped(summary.id, true)
+  await waitFor(async () => (await rowsThere()) === '')
+  await listed(phoneA, 'today', (items) =>
+    items.some(({ id, skipped }) => id === summary.id && skipped),
+  )
+  await macA.setSkipped(summary.id, false)
+  await waitFor(async () => (await rowsThere()) === 'first')
+  await ofDays.mark(summary.id, true)
+  await waitFor(async () => (await ofDays.unsent()) === 0)
+  for (const tasks of [macA, phoneA]) {
+    await listed(tasks, 'completed', (items) =>
+      items.some(({ id, skipped }) => id === summary.id && !skipped),
+    )
+    await listed(tasks, 'completed', (items) =>
+      items.some(({ taskId, series }) => taskId === walk.taskId && series?.on === d15),
+    )
+    const renamed = await reviewIn(tasks, 'all', ({ title }) => title === 'Обзор недели и почты')
+    assert.equal(renamed.series?.period, 'week')
+  }
+  await ofDays.close()
+
   // B neither sees the series of A nor marks a day of it.
+  const allDaysNow = daysOfWalk()
+  assert.ok(allDaysNow.startsWith(allDays))
   const seriesOfB = device('mac-b-series', stand, dir)
   assert.equal((await seriesOfB.session.signIn(accountB))?.id, accountB.id)
   const markedByB = await seriesOfB.applyTaskChanges(
@@ -1577,12 +1814,34 @@ try {
     markedByB.map((outcome) => outcome.status === 'rejected' && outcome.reason),
     ['refused', 'refused'],
   )
-  assert.equal(daysOfWalk(), allDays)
+  assert.equal(daysOfWalk(), allDaysNow)
+  const weeksOfA = weeksInFocus()
+  const skippedByB = await seriesOfB.applyTaskChanges([
+    {
+      id: randomUUID(),
+      table: 'task_occurrences',
+      op: 'put',
+      row_id: after,
+      data: {
+        task_id: review,
+        period: 'week',
+        source_on: '2026-12-21',
+        completed: false,
+        skipped: true,
+      },
+    },
+  ])
+  assert.ok(Array.isArray(skippedByB))
+  assert.deepEqual(
+    skippedByB.map((outcome) => outcome.status === 'rejected' && outcome.reason),
+    ['refused'],
+  )
+  assert.equal(weeksInFocus(), weeksOfA)
 
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know.',
   )
 } finally {
   link?.stop()
