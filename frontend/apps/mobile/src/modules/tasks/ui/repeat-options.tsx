@@ -1,6 +1,6 @@
 import type { Repeat, RepeatKind } from '@steady/task-sync'
 import { repeatChoices, repeatLabel, weekDays } from '@steady/task-sync/recurrence'
-import { Pressable, Text, View } from 'react-native'
+import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native'
 import { Select } from '@/shared/ui/select'
 import { touchTarget, typography, useColors } from '@/shared/ui/theme'
 
@@ -8,6 +8,9 @@ import { touchTarget, typography, useColors } from '@/shared/ui/theme'
 const switchSize = 24
 /** Seven switches in a row have no room for the largest text. */
 const largestScale = 1.6
+
+/** What «Раз в неделю» means, told once it is chosen. */
+const weeklyNote = 'Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.'
 
 const choices = repeatChoices.map((kind) => ({ value: kind, label: repeatLabel(kind) }))
 
@@ -107,14 +110,19 @@ export function RepeatOptions({
         choices={problem === null ? choices : choices.filter(({ value }) => value === null)}
         disabled={problem !== null && repeat === null}
         testID="repeat-kind"
-        onChange={onKind}
+        onChange={(next) => {
+          onKind(next)
+          // Android reads the note itself as it comes.
+          if (next === 'weekly' && kind !== next && Platform.OS === 'ios')
+            AccessibilityInfo.announceForAccessibilityWithOptions(weeklyNote, { queue: true })
+        }}
       />
       {repeat?.kind === 'weekly' && (
         <Text
           accessibilityLiveRegion="polite"
           style={{ color: colors['muted-foreground'], fontSize: typography.label.size - 1 }}
         >
-          Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.
+          {weeklyNote}
         </Text>
       )}
       {repeat?.kind === 'days' && <WeekDaySwitches days={repeat.days} onToggle={onToggleDay} />}
