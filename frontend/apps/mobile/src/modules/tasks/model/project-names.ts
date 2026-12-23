@@ -26,6 +26,12 @@ export type NameEdit = {
 
 type Edits = Readonly<Record<string, NameEdit>>
 
+/** Saves every name typed in the open space; null while there is none. */
+let saveNames: (() => Promise<boolean>) | null = null
+
+/** Saves the names of projects being typed; false if one could not be and only its field has it. */
+export const saveTypedNames = async () => (await saveNames?.()) ?? true
+
 const writeFailed = 'Не удалось сохранить название. Повторите попытку.'
 
 /**
@@ -38,6 +44,8 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
   const [edits, setEdits] = useState<Edits>({})
   /** The same at the moment of a call, as after a write. */
   const latest = useRef<Edits>({})
+  /** The names being written. */
+  const writes = useRef(new Map<string, Promise<void>>())
 
   function show(key: string, edit: NameEdit | null) {
     const { [key]: _previous, ...others } = latest.current
@@ -45,22 +53,28 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
     setEdits(latest.current)
   }
 
-  /** Keeps the name under `key`, unless there is nothing to keep or something to correct. */
+  /**
+   * Keeps the name under `key`, unless there is nothing to keep or something to correct. «Готово»
+   * also leaves the field, so the second call for the same name waits for the first.
+   */
   async function save(key: string) {
+    const write =
+      writes.current.get(key) ?? keep(key).finally(() => void writes.current.delete(key))
+    writes.current.set(key, write)
+    await write
+  }
+  async function keep(key: string) {
     const edit = latest.current[key]
-    // «Готово» also leaves the field, so the same name is saved twice at once.
-    if (!edit || edit.saving || edit.replaced !== null) return
+    if (!edit || edit.replaced !== null) return
     const name = normalProjectName(edit.text)
     const current = projects?.find(({ id }) => id === key)?.name ?? null
     if (key !== newProject && name === current) return show(key, null)
     const problem = projectNameProblem(edit.text)
     if (problem !== null) return show(key, { ...edit, problem })
     show(key, { ...edit, saving: true, problem: null })
-    /** What became of the name, unless the user gave it up meanwhile. */
-    const settle = (outcome: Partial<NameEdit>) => {
-      const shown = latest.current[key]
-      if (shown) show(key, { ...shown, ...outcome, saving: false })
-    }
+    /** What became of the name; its field may have closed meanwhile. */
+    const settle = (outcome: Partial<NameEdit>) =>
+      show(key, { ...edit, ...latest.current[key], ...outcome, saving: false })
     try {
       const space = tasksFor(owner)
       if (key === newProject) await space.createProject({ name })
@@ -74,14 +88,24 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
     else settle({ text: name, replaced: current })
   }
 
-  /** The user left the field at `place`; a new project without a name is given up. */
-  function leave(key: string, place: NamePlace) {
+  /** The user is done with the name; a field left without one gives it up. */
+  async function finish(key: string) {
     const edit = latest.current[key]
-    // The field of the same name may have opened elsewhere.
-    if (edit?.place !== place) return
-    if (key === newProject && edit.text.trim() === '') return show(key, null)
+    if (!edit) return
+    if (edit.text.trim() === '') return show(key, null)
     show(key, { ...edit, fresh: false })
-    void save(key)
+    await save(key)
+  }
+
+  /** The user left the field at `place`. */
+  function leave(key: string, place: NamePlace) {
+    // The field of the same name may have opened elsewhere.
+    if (latest.current[key]?.place === place) void finish(key)
+  }
+
+  /** Gives up the name, unless it is being written. */
+  function cancel(key: string) {
+    if (!latest.current[key]?.saving) show(key, null)
   }
 
   useEffect(() => {
@@ -94,9 +118,19 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
     const app = AppState.addEventListener('change', (state) => {
       // «inactive» is also a glance at the notifications: a half-typed name is no project yet.
       if (state !== 'background') return
-      for (const [key, { place }] of Object.entries(latest.current)) leave(key, place)
+      for (const key of Object.keys(latest.current)) void finish(key)
     })
     return () => app.remove()
+  })
+  useEffect(() => {
+    const saveAll = async () => {
+      await Promise.all(Object.keys(latest.current).map(finish))
+      return Object.values(latest.current).every(({ replaced }) => replaced !== null)
+    }
+    saveNames = saveAll
+    return () => {
+      if (saveNames === saveAll) saveNames = null
+    }
   })
 
   return {
@@ -121,14 +155,14 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
     },
     save: (key: string) => void save(key),
     leave,
-    cancel: (key: string) => show(key, null),
-    /** Gives up the name opened last at `place`, as the system back does; false without one. */
-    cancelAt(place: NamePlace) {
+    cancel,
+    /** Gives up the last name in the drawer, as the system back does; false without one. */
+    cancelInDrawer() {
       const key = Object.keys(latest.current).findLast(
-        (key) => latest.current[key]!.place === place,
+        (key) => latest.current[key]!.place === 'drawer',
       )
       if (key === undefined) return false
-      show(key, null)
+      cancel(key)
       return true
     },
   }

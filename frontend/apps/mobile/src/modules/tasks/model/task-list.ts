@@ -12,6 +12,9 @@ import { reopenTasks, tasksFor } from '../service/task-spaces'
 import { command, watchSpace } from './space-access'
 import { restoreTask } from './task-note'
 
+/** How long after a restored row left the next one may be under the same finger, in ms. */
+export const rowsMove = 500
+
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {
   /** Whether it has no task at all. */
@@ -119,8 +122,8 @@ export function useTaskCounts(owner: string | null, today: string, opening: numb
 }
 
 /**
- * Creates a task with the day and the project of `list` in the space of `owner`. `onCreated` hears of it even if
- * the form was closed while the task was being written.
+ * Creates a task with the day and the project of `list` in the space of `owner`. `onCreated` hears of
+ * it even if the form was closed while the task was being written.
  */
 export function useCreateTask(
   owner: string,

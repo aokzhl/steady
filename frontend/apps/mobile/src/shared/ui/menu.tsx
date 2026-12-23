@@ -14,17 +14,28 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
 
-export type Rect = { x: number; y: number; width: number; height: number }
+type Rect = { x: number; y: number; width: number; height: number }
 
-/** Where a trigger sits in the window, so a menu can open beside it. */
-export function measureAnchor(trigger: RefObject<HostInstance | null>, done: (rect: Rect) => void) {
-  trigger.current?.measureInWindow((x, y, width, height) => done({ x, y, width, height }))
+/** Whether the menu of `trigger` is open, and where the trigger sits in the window. */
+export function useMenuAnchor(trigger: RefObject<HostInstance | null>) {
+  const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<Rect | null>(null)
+  return {
+    open,
+    anchor,
+    show() {
+      setAnchor(null)
+      setOpen(true)
+      trigger.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }))
+    },
+    close: () => setOpen(false),
+  }
 }
 
 const gap = 4
 
 /** Items beside the menu they belong to, such as the colours of «Цвет». */
-export type Submenu = {
+type Submenu = {
   /** Where its item sits in the window; null until it is measured. */
   anchor: Rect | null
   label: string

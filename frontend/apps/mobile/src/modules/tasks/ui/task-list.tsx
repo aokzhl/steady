@@ -17,14 +17,11 @@ import { Alert } from '@/shared/ui/alert'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import { useTaskList, type TaskStorage } from '../model/task-list'
+import { rowsMove, useTaskList, type TaskStorage } from '../model/task-list'
 import { ArchiveBanner, ProjectHeading } from './project-heading'
 import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
-
-/** How long after a restored row left the next one may be under the same finger, in ms. */
-const rowsMove = 500
 
 /** The name of the list region for assistive technologies. */
 const sharedRegions: Record<TaskList, string> = {
@@ -58,7 +55,10 @@ function emptyList(
   return { title, hint: quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋' }
 }
 
-/** The current day above the title of the list, or the heading of its project; nothing until the current list is known. */
+/**
+ * The current day above the title of the list, or the heading of its project; nothing until the
+ * current list is known.
+ */
 export function ListHeading() {
   const tasks = useRestoredTasks()
   if (!tasks) return null

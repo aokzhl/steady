@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react'
 import { BackHandler, Pressable, Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { useMenuAnchor } from '@/shared/ui/menu'
 import { ScreenHeading } from '@/shared/ui/screen'
 import {
   controlHeight,
@@ -16,7 +17,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { ProjectDot } from './project-dot'
-import { ProjectMenu, projectMenuLabel, useMenuAnchor } from './project-menu'
+import { ProjectMenu, projectMenuLabel } from './project-menu'
 import { ProjectNameField } from './project-name-field'
 import type { Space } from './tasks-provider'
 
@@ -61,11 +62,13 @@ export function ProjectHeading({ space }: { space: Space }) {
   const menu = useMenuAnchor(trigger)
   const { project, names, projectChanges, projects, unreadable } = space
   const editing = project !== null && names.edits[project.id]?.place === 'heading'
-  const { cancelAt } = names
   useEffect(() => {
     if (!editing) return
     // The system back gives up the name instead of leaving the app.
-    const back = BackHandler.addEventListener('hardwareBackPress', () => cancelAt('heading'))
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      names.cancel(project.id)
+      return true
+    })
     return () => back.remove()
   })
   // The name is read a moment after the list is known.
@@ -97,7 +100,9 @@ export function ProjectHeading({ space }: { space: Space }) {
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {projectChanges.problem !== null && <Alert>{projectChanges.problem}</Alert>}
+        {projectChanges.problem?.project === project.id && (
+          <Alert>{projectChanges.problem.text}</Alert>
+        )}
       </ScreenHeading>
       {menu.open && (
         <ProjectMenu
@@ -137,7 +142,8 @@ export function ArchiveBanner({ space }: { space: Space }) {
         style={{
           flexGrow: 1,
           flexShrink: 1,
-          flexBasis: 160,
+          // Beside the button the text would be a narrow column.
+          flexBasis: 220,
           color: colors['muted-foreground'],
           fontSize: typography.label.size - 1,
           lineHeight: typography.label.lineHeight,

@@ -29,8 +29,11 @@ export function ProjectNameField({
   fontSize?: number
 }) {
   const field = useRef<TextInputInstance>(null)
-  /** The field gives the focus up for a moment to ask for the keyboard again. */
-  const refocusing = useRef(false)
+  /**
+   * How many times the field asked for the focus and has not heard of it yet. It gives the focus up
+   * for a moment to ask for the keyboard again, so while it waits, a lost focus is not the user's.
+   */
+  const awaited = useRef(0)
   const edit = names.edits[id]
   const fresh = edit?.fresh ?? false
   const [opened] = useState(fresh)
@@ -40,11 +43,12 @@ export function ProjectNameField({
   })
   useEffect(() => {
     if (!opened) return
+    awaited.current = 1
     field.current?.focus()
     // A menu that is still closing may keep the keyboard from the field.
     const retry = setTimeout(() => {
       if (Keyboard.isVisible()) return
-      refocusing.current = true
+      awaited.current += 1
       field.current?.blur()
       field.current?.focus()
     }, 300)
@@ -75,13 +79,17 @@ export function ProjectNameField({
           returnKeyType="done"
           // An invalid name keeps the keyboard; the field goes away with a kept one.
           submitBehavior="submit"
-          onChangeText={(text) => names.type(id, text)}
+          onChangeText={(text) => {
+            // The field has the focus for certain, whatever it heard.
+            awaited.current = 0
+            names.type(id, text)
+          }}
           onSubmitEditing={() => names.save(id)}
           onFocus={() => {
-            refocusing.current = false
+            awaited.current = Math.max(0, awaited.current - 1)
           }}
           onBlur={() => {
-            if (!refocusing.current) names.leave(id, place)
+            if (awaited.current === 0) names.leave(id, place)
           }}
           testID="project-name"
           style={{ minHeight: height, paddingVertical: 0, borderRadius: 10, fontSize }}

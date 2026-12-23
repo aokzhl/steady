@@ -38,9 +38,12 @@ beforeEach(async () => {
   )
 })
 
-async function openMenu(unsentChanges: (owner: string) => Promise<number>) {
+async function openMenu(
+  unsentChanges: (owner: string) => Promise<number>,
+  saveInput = async (): Promise<string | null> => null,
+) {
   const close = jest.fn()
-  await render(<AccountMenu close={close} unsentChanges={unsentChanges} />)
+  await render(<AccountMenu close={close} saveInput={saveInput} unsentChanges={unsentChanges} />)
   return close
 }
 
@@ -88,6 +91,47 @@ test('sign-out without unsent task changes asks nothing', async () => {
   expect(screen.queryByText(warning)).toBeNull()
   expect(accountStore.workspaceOwner).toBe('guest')
   expect(close).toHaveBeenCalled()
+})
+
+test('sign-out tells about input that could not be saved together with the unsent changes', async () => {
+  const lost = 'Название проекта не сохранено. Если сменить аккаунт, оно пропадёт.'
+  let notSaved: string | null = lost
+  const unsent = jest.fn(async () => 1)
+  const close = await openMenu(unsent, async () => notSaved)
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(screen.getByText(lost)).toBeVisible()
+  expect(screen.getByText(warning)).toBeVisible()
+  await act(() => fireEvent.press(screen.getByTestId('cancel-sign-out')))
+  expect(accountStore.account).toEqual(accountA)
+
+  // The next try saves the input again.
+  notSaved = null
+  unsent.mockResolvedValue(0)
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
+})
+
+test('a guest is told about input that signing in would lose', async () => {
+  await accountStore.signOut()
+  const lost = 'Название проекта не сохранено. Если сменить аккаунт, оно пропадёт.'
+  const close = await openMenu(
+    async () => 0,
+    async () => lost,
+  )
+  await act(() => fireEvent.changeText(screen.getByTestId('sign-in-email'), accountA.email))
+  await act(() => fireEvent.changeText(screen.getByTestId('sign-in-password'), 'test-password'))
+  await act(() => fireEvent.press(screen.getByTestId('submit-sign-in')))
+  expect(screen.getByRole('header', { name: 'Войти в аккаунт?' })).toBeVisible()
+  expect(screen.getByText(lost)).toBeVisible()
+  expect(accountStore.workspaceOwner).toBe('guest')
+  mockRequest
+    .mockResolvedValueOnce(Response.json({ access_token: 'access-r2', refresh_token: 'r2' }))
+    .mockResolvedValueOnce(Response.json(accountA))
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-in')))
+  expect(accountStore.workspaceOwner).toBe(accountA.id)
+  expect(close).toHaveBeenCalled()
+  await accountStore.signOut()
 })
 
 test('an account check that Focus cannot answer still shows on the account screen', async () => {

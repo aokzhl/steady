@@ -18,12 +18,13 @@ import { View, type HostInstance } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { Drawer, DrawerDivider, DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
 import { IconButton } from '@/shared/ui/icon-button'
+import { useMenuAnchor } from '@/shared/ui/menu'
 import { spacing, touchTarget } from '@/shared/ui/theme'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { newProject } from '../model/project-names'
 import { useTaskCounts } from '../model/task-list'
 import { ProjectDot } from './project-dot'
-import { ProjectMenu, projectMenuLabel, useMenuAnchor } from './project-menu'
+import { ProjectMenu, projectMenuLabel } from './project-menu'
 import { ProjectNameField } from './project-name-field'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
@@ -85,7 +86,8 @@ function ProjectItem({
         ref={row}
         label={project.name}
         glyph={<ProjectDot color={project.color} />}
-        count={project.open}
+        // The tasks of the archive wait for nobody.
+        count={project.archived ? 0 : project.open}
         countLabel="открытых"
         selected={selected}
         problem={projectDeliveryNote(project.delivery)}
@@ -132,6 +134,8 @@ function Projects({
   const { names, projectChanges, project: opened } = space
   const [archiveShown, setArchiveShown] = useState(opened?.archived ?? false)
   const projects = space.projects ?? []
+  const { problem } = projectChanges
+  const failed = projects.find(({ id }) => id === problem?.project)
   // A name typed while another device archived the project stays where the user types it.
   const active = projects.filter(
     ({ id, archived }) => !archived || names.edits[id]?.place === 'drawer',
@@ -172,7 +176,7 @@ function Projects({
           </View>
         )}
       </DrawerHeading>
-      {projectChanges.problem !== null && <Alert>{projectChanges.problem}</Alert>}
+      {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
       {active.map(item)}
       {archived.length > 0 && (
         <DrawerItem
@@ -220,7 +224,7 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       // The back first gives up the name being typed.
       onBack={() => {
-        if (!space?.names.cancelAt('drawer')) onClose()
+        if (!space?.names.cancelInDrawer()) onClose()
       }}
     >
       {openLists.map((list) => item(list, counts?.[list] ?? 0))}

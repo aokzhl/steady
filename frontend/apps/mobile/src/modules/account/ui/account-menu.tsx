@@ -119,17 +119,20 @@ const SignInForm = observer(function SignInForm({
 
 export const AccountMenu = observer(function AccountMenu({
   close,
+  saveInput,
   unsentChanges,
 }: {
   close: () => void
+  /** Saves what is typed on other screens; tells what leaving would lose, null for nothing. */
+  saveInput: () => Promise<string | null>
   /** Task changes of the account that leaving it would leave unsent on the device. */
   unsentChanges: (owner: string) => Promise<number>
 }) {
-  // While confirming: the account whose unsent task changes leaving it would leave behind, the
-  // note, and how it is left: by signing out, or by signing in to another account.
+  // While confirming: the account that is left, null for the guest, what leaving it loses or leaves
+  // behind, and how it is left: by signing out, or by signing in to another account.
   const [warning, setWarning] = useState<
-    | { owner: string; note: string; leaveBy: 'signOut' }
-    | { owner: string; note: string; leaveBy: 'signIn'; credentials: Credentials }
+    | { owner: string; notes: string[]; leaveBy: 'signOut' }
+    | { owner: string | null; notes: string[]; leaveBy: 'signIn'; credentials: Credentials }
     | null
   >(null)
   const [checking, setChecking] = useState(false)
@@ -142,17 +145,24 @@ export const AccountMenu = observer(function AccountMenu({
     await store.signOut()
     if (!store.account && !store.lapsed) close()
   }
-  /** What leaving the account tells first; an unknown count of its unsent changes warns too. */
-  async function leaveWarning(account: { id: string; email: string }) {
+  /**
+   * What leaving the account, or the guest with null, tells first; an unknown count of the unsent
+   * changes of an account warns too.
+   */
+  async function leaveWarnings(account: { id: string; email: string } | null) {
     setChecking(true)
-    const unsent = await unsentChanges(account.id).catch(() => null)
+    const notes = [await saveInput()]
+    if (account) {
+      const unsent = await unsentChanges(account.id).catch(() => null)
+      notes.push(signOutWarning(unsent, account.email))
+    }
     setChecking(false)
-    return signOutWarning(unsent, account.email)
+    return notes.filter((note) => note !== null)
   }
   async function requestSignOut() {
     if (!leaving || checking) return
-    const note = await leaveWarning(leaving)
-    if (note) setWarning({ owner: leaving.id, note, leaveBy: 'signOut' })
+    const notes = await leaveWarnings(leaving)
+    if (notes.length > 0) setWarning({ owner: leaving.id, notes, leaveBy: 'signOut' })
     else await signOut()
   }
   async function signIn(credentials: Credentials) {
@@ -160,21 +170,31 @@ export const AccountMenu = observer(function AccountMenu({
     setWarning(null)
     if (signedIn) close()
   }
-  /** From a closed session, signing in to another account leaves its unsent changes behind. */
+  /** Signing in leaves the guest or, to another account, the one of a closed session. */
   async function requestSignIn(credentials: Credentials) {
     const lapsed = store.lapsed
     if (checking) return
-    if (lapsed && switchesAccount(lapsed.email, credentials.email)) {
-      const note = await leaveWarning(lapsed)
-      if (note) return setWarning({ owner: lapsed.id, note, leaveBy: 'signIn', credentials })
+    if (!lapsed || switchesAccount(lapsed.email, credentials.email)) {
+      const notes = await leaveWarnings(lapsed)
+      if (notes.length > 0)
+        return setWarning({ owner: lapsed?.id ?? null, notes, leaveBy: 'signIn', credentials })
     }
     await signIn(credentials)
   }
-  if (warning?.leaveBy === 'signIn' && warning.owner === store.lapsed?.id && !store.account) {
+  if (
+    warning?.leaveBy === 'signIn' &&
+    warning.owner === (store.lapsed?.id ?? null) &&
+    !store.account
+  ) {
     const { credentials } = warning
     return (
-      <Page title="Войти в другой аккаунт?" onBack={() => setWarning(null)}>
-        <Note>{warning.note}</Note>
+      <Page
+        title={warning.owner === null ? 'Войти в аккаунт?' : 'Войти в другой аккаунт?'}
+        onBack={() => setWarning(null)}
+      >
+        {warning.notes.map((note) => (
+          <Note key={note}>{note}</Note>
+        ))}
         <Action
           wide
           label="Войти"
@@ -196,7 +216,9 @@ export const AccountMenu = observer(function AccountMenu({
   if (warning?.leaveBy === 'signOut' && warning.owner === leaving?.id)
     return (
       <Page title="Выйти из аккаунта?" onBack={() => setWarning(null)}>
-        <Note>{warning.note}</Note>
+        {warning.notes.map((note) => (
+          <Note key={note}>{note}</Note>
+        ))}
         {/* Signing out needs no account check: only its own failure shows here. */}
         <ErrorNote message={store.error} />
         <Action
