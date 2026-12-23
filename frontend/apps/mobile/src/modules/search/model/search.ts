@@ -45,7 +45,8 @@ export function useSearch(owner: string, { list, filter, today }: SearchPlace, o
         },
         (error: unknown) => {
           // The space may have been closed meanwhile, with the screen.
-          if (!open) return
+          if (!open || own < order.current.shown) return
+          order.current.shown = own
           console.error('Steady search', error)
           setFailed(true)
         },

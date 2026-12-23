@@ -653,3 +653,25 @@ test('an empty list of an account waits for its first load', async () => {
   await publish()
   expect(screen.getByText('На завтра задач нет')).toBeVisible()
 })
+
+test('the guest and an account search only their own tasks, and a switch closes the search', async () => {
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  const found = () =>
+    screen.queryAllByTestId('search-result').map((row) => row.props.accessibilityLabel as string)
+  await renderToday()
+  await createTask('Лендинг гостя')
+  await press('Поиск')
+  expect(found()).toEqual(['Лендинг гостя'])
+  device.firstLoad = 'loading'
+  await signIn()
+  expect(screen.queryByTestId('search')).toBeNull()
+
+  await press('Поиск')
+  // Its tasks are still to come from Focus, so nothing tells that there are none.
+  expect(within(screen.getByTestId('search')).getByText('Загружаем задачи…')).toBeVisible()
+  device.firstLoad = 'loaded'
+  await synced([{ title: 'Лендинг аккаунта' }])
+  await act(() => fireEvent.press(screen.getByTestId('search-everywhere')))
+  await act(() => fireEvent.changeText(screen.getByLabelText('Поиск задач'), 'лендинг'))
+  expect(found()).toEqual(['Лендинг аккаунта'])
+})

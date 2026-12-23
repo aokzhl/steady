@@ -1,6 +1,6 @@
 import type { TaskDetails } from '@steady/task-sync'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { tasksFor } from '@/modules/task-space'
 
@@ -8,14 +8,24 @@ import { tasksFor } from '@/modules/task-space'
  * The notes that could not be written before their details went, as when the space of the account
  * closed: the next details of the task go on with them.
  */
-const unsaved = new Map<string, NoteKeeper>()
+const unsaved = new Map<string, { keeper: NoteKeeper; parent: string | null }>()
+
+/** The tasks removed for good while the app runs, by their keys: their notes wait for nothing. */
+const gone = new Set<string>()
 
 const keyOf = (owner: string, taskId: string) => owner + '/' + taskId
 
 /** Tries to write the note that waits under `key`, if there is one. */
 async function saveWaiting(key: string) {
-  const keeper = unsaved.get(key)
-  if (keeper && (await keeper.save()) && unsaved.get(key) === keeper) unsaved.delete(key)
+  const waiting = unsaved.get(key)
+  if (waiting && (await waiting.keeper.save()) && unsaved.get(key) === waiting) unsaved.delete(key)
+}
+
+/** Gives up the waiting notes of a task that is gone for good (`taskId`) and of its subtasks. */
+export function forgetNotes(owner: string, taskId: string) {
+  gone.add(keyOf(owner, taskId))
+  for (const [key, { parent }] of unsaved)
+    if (gone.has(key) || (parent !== null && gone.has(keyOf(owner, parent)))) unsaved.delete(key)
 }
 
 /** Tries again to write the notes that wait, as once a project came back from the archive. */
@@ -74,7 +84,7 @@ export function useTaskNote(owner: string, taskId: string, details: TaskDetails 
   const key = keyOf(owner, taskId)
   const [keeper] = useState(() =>
     toldKeeper(
-      unsaved.get(key) ??
+      unsaved.get(key)?.keeper ??
         createNoteKeeper({
           write: async (note, basedOn) => tasksFor(owner).setNote(taskId, note, basedOn),
         }),
@@ -94,12 +104,20 @@ export function useTaskNote(owner: string, taskId: string, details: TaskDetails 
     })
     return () => app.remove()
   }, [keeper])
+  const parent = details?.parent?.taskId ?? null
+  /** The task of a subtask, once it was read: it is not known any more when both are gone. */
+  const belongsTo = useRef(parent)
+  useEffect(() => {
+    belongsTo.current ??= parent
+  }, [parent])
   useEffect(
     () => () => {
-      unsaved.set(key, keeper)
+      const parent = belongsTo.current
+      if (gone.has(key) || (parent !== null && gone.has(keyOf(owner, parent)))) return
+      unsaved.set(key, { keeper, parent })
       void saveWaiting(key)
     },
-    [key, keeper],
+    [owner, key, keeper],
   )
 
   return {

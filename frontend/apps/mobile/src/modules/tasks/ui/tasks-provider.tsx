@@ -22,7 +22,7 @@ import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
 import { useSubtaskTitles } from '../model/subtasks'
-import { restoreTask, saveWaitingNotes } from '../model/task-note'
+import { forgetNotes, restoreTask, saveWaitingNotes } from '../model/task-note'
 import { useToday } from '../model/today'
 
 type AddedTask = {
@@ -64,6 +64,8 @@ export type Space = {
   clearFound: () => void
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
+  /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
+  forget: (taskId: string) => void
   /** What the user types for new subtasks of the saved tasks. */
   subtaskTitles: ReturnType<typeof useSubtaskTitles>
   /** What the last command did, with «Отменить». */
@@ -198,7 +200,13 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     current.current = place
   }, [place])
   if (place === null || list === null) return <TasksContext value={null}>{children}</TasksContext>
+  /** Gives up what is typed for a task that is gone for good. */
+  function forget(taskId: string) {
+    subtaskTitles.drop([taskId])
+    forgetNotes(owner, taskId)
+  }
   const space: Space = {
+    forget,
     owner,
     storage,
     unreadable,
@@ -225,7 +233,7 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
         failure: 'Не удалось отменить добавление.',
         undo: async () => {
           await tasksFor(owner).undoCreation(task.taskId)
-          subtaskTitles.drop([task.taskId])
+          forget(task.taskId)
         },
       })
     },

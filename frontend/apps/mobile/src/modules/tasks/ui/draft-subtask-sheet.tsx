@@ -10,10 +10,7 @@ import { TextField } from '@/shared/ui/text-field'
 import { useNoteEditor } from '../model/note-editor'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
-
-/** What to correct in a subtask of the draft before the task can be created. */
-export const draftSubtaskProblem = ({ title, note }: DraftChild) =>
-  titleProblem(title) ?? noteProblem(note ?? '')
+import { NotSaved } from './not-saved'
 
 /**
  * A subtask of the form «Новая задача» with its own title, labels and note. Everything goes into the
@@ -23,6 +20,7 @@ export function DraftSubtaskSheet({
   child,
   labels,
   save,
+  failed,
   onChange,
   onSetLabel,
   onRemove,
@@ -32,6 +30,8 @@ export function DraftSubtaskSheet({
   labels: Labels
   /** Writes the draft now; false if it could not be. */
   save: () => Promise<boolean>
+  /** The last change could not be written. */
+  failed: boolean
   onChange: (change: Partial<DraftChild>) => void
   onSetLabel: (label: string, given: boolean) => void
   onRemove: () => void
@@ -105,9 +105,10 @@ export function DraftSubtaskSheet({
       <NoteField
         editor={editor}
         text={note}
-        status={note === '' ? null : 'saved'}
+        status={note === '' || failed ? null : 'saved'}
         problem={noteProblem(note)}
       />
+      {failed && <NotSaved testID="retry-draft-subtask" onRetry={() => void save()} />}
     </Sheet>
   )
 }

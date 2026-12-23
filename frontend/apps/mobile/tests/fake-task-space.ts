@@ -45,7 +45,7 @@ export const device = {
   /** The names of projects written, each with the revision it was based on. */
   projectRenames: [] as { name: string; basedOn: number | undefined }[],
   /** The spaces opened on the files. */
-  spaces: [] as { file: string; closed: boolean; publish: () => void }[],
+  spaces: [] as { file: string; closed: boolean; publish: () => void; fail: () => void }[],
   /** How far the first synchronization of an account got on this device. */
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
@@ -118,7 +118,7 @@ export const device = {
 
 export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
   const file = (database as FakeDatabase).options.database.dbLocation
-  const watches = new Set<() => void>()
+  const watches = new Map<() => void, ((error: Error) => void) | undefined>()
   const projects = () => device.projects.get(file) ?? []
   const projectOf = (id: string | null | undefined) =>
     projects().find((project) => project.id === id) ?? null
@@ -154,7 +154,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     file,
     closed: false,
     publish() {
-      for (const show of watches) show()
+      for (const show of watches.keys()) show()
+    },
+    /** The file cannot be read any more, as on a broken disk. */
+    fail() {
+      for (const onError of watches.values()) onError?.(new Error('disk I/O error'))
     },
   }
   device.spaces.push(space)
@@ -170,7 +174,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       void Promise.resolve().then(() => onError?.(new Error('database is locked')))
       return () => {}
     }
-    watches.add(show)
+    watches.set(show, onError)
     show()
     return () => watches.delete(show)
   }

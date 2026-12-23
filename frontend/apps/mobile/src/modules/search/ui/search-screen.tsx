@@ -179,6 +179,7 @@ export function SearchScreen({
   place,
   opening,
   storageEmpty,
+  loading,
   onChoose,
   onClose,
 }: {
@@ -188,6 +189,8 @@ export function SearchScreen({
   opening: number
   /** Whether the space has no task but deleted ones. */
   storageEmpty: boolean
+  /** What to tell instead of an empty result while the tasks of an account are still to come. */
+  loading: string | null
   /** The user chose a result; the search closes with it. */
   onChoose: (result: SearchResult) => void
   onClose: () => void
@@ -213,7 +216,10 @@ export function SearchScreen({
     },
     [rows],
   )
-  const empty = emptySearchText({ list: place.list, everywhere, storageEmpty })
+  const empty =
+    loading === null
+      ? emptySearchText({ list: place.list, everywhere, storageEmpty })
+      : { title: loading, hint: null }
   return (
     <Modal
       visible

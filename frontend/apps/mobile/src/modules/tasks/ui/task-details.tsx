@@ -378,9 +378,12 @@ function OpenDetails({
   const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
     space.owner,
     task,
-    () => {
-      onClose()
-      space.tellDeleted(task)
+    {
+      onDeleted() {
+        onClose()
+        space.tellDeleted(task)
+      },
+      onDiscarded: () => space.forget(task.taskId),
     },
   )
   const parent = task.parent ?? null
@@ -604,6 +607,8 @@ function OpenDetails({
       onOpen={leaveFields}
     />
   )
+  /** Whose mark could not be changed, by its id: this task or a subtask of it. */
+  const markFailedOn = complete.isError ? complete.variables.id : null
   /** What to do first before a deleted subtask can come back. */
   const notRestorable = deleted ? restoreProblem({ parent }) : null
   return (
@@ -742,6 +747,7 @@ function OpenDetails({
             setChildId(id)
           }}
           onMark={(id, completed) => complete.mutate({ id, completed })}
+          failure={children.some(({ id }) => id === markFailedOn) ? markFailed : null}
           onChange={subtask.change}
           onAdd={() => void subtask.add()}
         />
@@ -753,11 +759,13 @@ function OpenDetails({
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
       {labels.failed && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
-      {complete.isError && <Alert>{markFailed}</Alert>}
+      {markFailedOn === task.id && <Alert>{markFailed}</Alert>}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
       )}
-      {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
+      {restore.isError && [task.taskId, parent?.taskId].includes(restore.variables) && (
+        <Alert>{notRestored}</Alert>
+      )}
       {archived && failedChange?.project === task.project?.id && (
         <Alert>{failedChange!.text}</Alert>
       )}
@@ -782,7 +790,8 @@ function OpenDetails({
           today={today}
           complete={complete}
           restore={restore}
-          onClose={() => setChildId(null)}
+          // Another subtask may be open by the time this one is deleted.
+          onClose={() => setChildId((shown) => (shown === childId ? null : shown))}
           onOpenParent={() => setChildId(null)}
         />
       )}

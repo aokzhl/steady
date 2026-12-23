@@ -175,6 +175,12 @@ function OpenList({ space }: { space: Space }) {
     section.items.some((item) => item.id === added?.id),
   )?.key
   useEffect(() => scroll.toStart(), [scroll])
+  // A result of the search may be in a folded group, whose row must be there after its details.
+  const openedIn = sections.find((section) =>
+    section.items.some(({ id, children }) => [id, ...children.map((c) => c.id)].includes(openId!)),
+  )?.key
+  if (openedIn !== undefined && folded.includes(openedIn))
+    setFolded(folded.filter((key) => key !== openedIn))
   // A task added to a folded group unfolds it.
   if (addedTo !== undefined && folded.includes(addedTo))
     setFolded(folded.filter((key) => key !== addedTo))

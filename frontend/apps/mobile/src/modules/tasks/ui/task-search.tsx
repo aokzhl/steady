@@ -1,3 +1,4 @@
+import { firstLoadTitle } from '@steady/task-sync/task-list'
 import SearchIcon from 'lucide-react-native/icons/search'
 import { useState } from 'react'
 import { SearchScreen } from '@/modules/search'
@@ -20,6 +21,7 @@ function OpenSearch({
       place={{ list, filter, today }}
       opening={space.opening}
       storageEmpty={space.storage?.empty ?? false}
+      loading={space.storage && firstLoadTitle(space.storage.firstLoad)}
       onChoose={(result) => {
         onClose()
         space.showFound(result)
@@ -34,7 +36,10 @@ export function SearchButton() {
   const tasks = useRestoredTasks()
   const [open, setOpen] = useState(false)
   const space = tasks?.space
-  if (!space || space.unreadable) return null
+  const readable = !!space && !space.unreadable
+  // It does not come back by itself with a file that can be read again.
+  if (open && !readable) setOpen(false)
+  if (!readable) return null
   return (
     <>
       <BarIcon label="Поиск" icon={SearchIcon} testID="open-search" onPress={() => setOpen(true)} />
