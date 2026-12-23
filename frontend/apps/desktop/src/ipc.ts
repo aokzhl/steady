@@ -8,12 +8,15 @@ import type {
   ListFilter,
   MovedOccurrence,
   PeriodTasks,
+  PomodoroSettings,
   TaskDetails,
   TaskDraft,
   ListContext,
   ProjectColor,
   ProjectListItem,
   SearchResults,
+  SessionAction,
+  SessionTool,
   TaskSearch,
   TaskListCounts,
   TaskLabel,
@@ -41,6 +44,7 @@ export type {
   ListFilter,
   MovedOccurrence,
   PeriodTasks,
+  PomodoroSettings,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -52,6 +56,8 @@ export type {
   ProjectListItem,
   SearchResult,
   SearchResults,
+  SessionAction,
+  SessionTool,
   TaskSearch,
   TaskList,
   TaskLabel,
@@ -123,8 +129,11 @@ export const reopenTasksChannel = 'tasks:reopen'
 export const readViewStateChannel = 'tasks:readViewState'
 export const saveViewStateChannel = 'tasks:saveViewState'
 export const watchSessionChannel = 'focus:watchSession'
-export const startStopwatchChannel = 'focus:startStopwatch'
+export const startSessionChannel = 'focus:startSession'
 export const changeSessionChannel = 'focus:changeSession'
+export const saveSessionChannel = 'focus:saveSession'
+export const watchPomodoroSettingsChannel = 'focus:watchPomodoroSettings'
+export const resetCycleChannel = 'focus:resetCycle'
 export const watchTimeResultsChannel = 'focus:watchTimeResults'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
@@ -153,9 +162,6 @@ export type CodeRequestOutcome =
 /** A code from a letter with the password the account gets. */
 export type CodeEntry = Credentials & { code: string }
 export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
-
-/** What the shelf does with the session. */
-export type SessionChange = 'pause' | 'resume' | 'stop'
 
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
@@ -324,10 +330,25 @@ export interface DesktopApi {
     scope: string,
     listener: (read: { session: ActiveSession | null } | null) => void,
   ): () => void
-  /** Starts the stopwatch for an occurrence; refused while the space has a session. */
-  startStopwatch(scope: string, occurrence: string): Promise<void>
-  /** Changes the session with the id `session`; one that has ended stays as it is. */
-  changeSession(scope: string, session: string, change: SessionChange): Promise<void>
+  /**
+   * Starts a tool for an occurrence, or without a task with null; refused while the space has a
+   * session.
+   */
+  startSession(scope: string, tool: SessionTool, occurrence: string | null): Promise<void>
+  /**
+   * Carries out an action on the session with the id `session`; one that has ended stays as it is. What
+   * cannot be written leaves the session on a pause, `unsaved`.
+   */
+  changeSession(scope: string, session: string, action: SessionAction): Promise<void>
+  /** Writes the session that is `unsaved`. */
+  saveSession(scope: string): Promise<void>
+  /** Watches the settings of the next pomodoros with the count towards the long break. */
+  watchPomodoroSettings(
+    scope: string,
+    listener: (settings: PomodoroSettings | null) => void,
+  ): () => void
+  /** Counts the full pomodoros towards the long break anew. */
+  resetCycle(scope: string): Promise<void>
   /** Watches the results of the time tools of `filter`, the last ones first; null reports a failure. */
   watchTimeResults(
     scope: string,

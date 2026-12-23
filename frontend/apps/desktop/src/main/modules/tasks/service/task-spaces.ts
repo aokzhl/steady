@@ -26,6 +26,9 @@ import {
   type BasedOn,
   type MovedOccurrence,
   type PeriodTasks,
+  type PomodoroSettings,
+  type SessionAction,
+  type SessionTool,
   type TaskSchedule,
   type TaskSearch,
   type TaskSpace,
@@ -129,6 +132,10 @@ export function createTaskSpaces({
     const closing = current
     current = null
     if (!closing) return
+    // Whoever has the session next, as the same account after a sign-in, finds it on a pause.
+    await closing.tasks
+      .suspendSession()
+      .catch((error: unknown) => console.error('Steady session', error))
     try {
       // An account's file and its upload queue stay on disk for the next sign-in.
       await closing.tasks.close()
@@ -223,13 +230,29 @@ export function createTaskSpaces({
         open(owner).watchSession((session) => listener({ session }), onError),
       )
     },
-    startStopwatch(owner: TaskOwner, occurrence: string) {
-      return open(owner).startSession({ tool: 'stopwatch', occurrence })
+    startSession(owner: TaskOwner, tool: SessionTool, occurrence: string | null) {
+      return open(owner).startSession({ tool, occurrence })
     },
-    changeSession(owner: TaskOwner, session: string, change: 'pause' | 'resume' | 'stop') {
-      const tasks = open(owner)
-      if (change === 'pause') return tasks.pauseSession(session)
-      return change === 'resume' ? tasks.resumeSession(session) : tasks.stopSession(session)
+    changeSession(owner: TaskOwner, session: string, action: SessionAction) {
+      return open(owner).changeSession(session, action)
+    },
+    saveSession(owner: TaskOwner) {
+      return open(owner).saveSession()
+    },
+    /** Puts the session of the open space on a pause, as the user goes away. */
+    async suspendSession() {
+      await current?.tasks.suspendSession()
+    },
+    /** Watches the settings of the next pomodoros under the renderer's watch `id`. */
+    watchPomodoroSettings(
+      owner: TaskOwner,
+      id: string,
+      send: (settings: PomodoroSettings | null) => void,
+    ) {
+      watch(id, send, (listener, onError) => open(owner).watchPomodoroSettings(listener, onError))
+    },
+    resetCycle(owner: TaskOwner) {
+      return open(owner).resetCycle()
     },
     /** Watches the results of the time tools of `filter` under the renderer's watch `id`. */
     watchTimeResults(

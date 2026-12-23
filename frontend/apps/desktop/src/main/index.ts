@@ -15,11 +15,13 @@ import {
 } from 'electron'
 
 import { createDesktopSession } from './modules/account'
+import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
 import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
+import { sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
   BasedOn,
@@ -31,6 +33,8 @@ import type {
   TaskDraft,
   TaskSearch,
   MovedOccurrence,
+  SessionAction,
+  SessionTool,
   TaskSchedule,
   ViewModule,
   ViewState,
@@ -58,8 +62,11 @@ import {
   watchLabelsChannel,
   systemResumedChannel,
   watchSessionChannel,
-  startStopwatchChannel,
+  startSessionChannel,
   changeSessionChannel,
+  saveSessionChannel,
+  watchPomodoroSettingsChannel,
+  resetCycleChannel,
   watchTimeResultsChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -101,7 +108,6 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
-  type SessionChange,
 } from '../ipc'
 
 const origins = {
@@ -231,9 +237,8 @@ function startApplication() {
   removeDemoTask(profile)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   endPageWatches = spaces.unwatchAll
-  app.once('will-quit', () => {
-    void spaces.close()
-  })
+  closeBeforeQuit(app, spaces.close)
+  pauseWhenAway(powerMonitor, spaces.suspendSession)
   let retry: NodeJS.Timeout | undefined
   function flushRevocations() {
     clearTimeout(retry)
@@ -382,22 +387,42 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, read)
     })
   })
-  ipcMain.handle(startStopwatchChannel, (event, scope: unknown, occurrence: unknown) => {
-    assertTrustedSender(event)
-    return spaces.startStopwatch(account.taskOwner(scope), z.uuid().parse(occurrence))
-  })
-  const sessionChange = z.tuple([
-    z.uuid(),
-    z.enum(['pause', 'resume', 'stop'] satisfies SessionChange[]),
-  ])
+  const sessionTool = z.enum(['pomodoro', 'stopwatch'] satisfies SessionTool[])
+  const sessionStart = z.tuple([sessionTool, z.uuid().nullable()])
   ipcMain.handle(
-    changeSessionChannel,
-    (event, scope: unknown, session: unknown, change: unknown) => {
+    startSessionChannel,
+    (event, scope: unknown, tool: unknown, occurrence: unknown) => {
       assertTrustedSender(event)
-      const owner = account.taskOwner(scope)
-      return spaces.changeSession(owner, ...sessionChange.parse([session, change]))
+      const start = sessionStart.parse([tool, occurrence])
+      return spaces.startSession(account.taskOwner(scope), ...start)
     },
   )
+  const sessionAction = z.enum(Object.keys(sessionActionLabels) as SessionAction[])
+  ipcMain.handle(
+    changeSessionChannel,
+    (event, scope: unknown, session: unknown, action: unknown) => {
+      assertTrustedSender(event)
+      const change = z.tuple([z.uuid(), sessionAction]).parse([session, action])
+      return spaces.changeSession(account.taskOwner(scope), ...change)
+    },
+  )
+  ipcMain.handle(saveSessionChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.saveSession(account.taskOwner(scope))
+  })
+  ipcMain.handle(watchPomodoroSettingsChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchPomodoroSettings(owner, watch, (settings) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, settings)
+    })
+  })
+  ipcMain.handle(resetCycleChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.resetCycle(account.taskOwner(scope))
+  })
   const resultsFilter = z.strictObject({
     task: z.uuid().optional(),
     from: z.iso.datetime().optional(),
@@ -425,7 +450,7 @@ function startApplication() {
   })
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
-    module: z.enum(['tasks', 'calendar'] satisfies ViewModule[]).exactOptional(),
+    module: z.enum(['tasks', 'calendar', 'focus'] satisfies ViewModule[]).exactOptional(),
     list: listContext.exactOptional(),
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
@@ -440,6 +465,7 @@ function startApplication() {
         folded: z.array(z.enum(['undated', 'week'] satisfies CalendarGroup[])).readonly(),
       } satisfies Record<keyof CalendarView, z.ZodType>)
       .exactOptional(),
+    focusTool: sessionTool.exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)
