@@ -57,7 +57,6 @@ class CurrentAccount {
   private asksGuest = false
   /** The scope that was looked at for a move that has not ended. */
   private lookedAt: string | null = null
-  private looking: Promise<void> = Promise.resolve()
   private read: Promise<AccountContext> | null = null
 
   constructor() {
@@ -196,7 +195,7 @@ class CurrentAccount {
       this.lookedAt = null
       this.setGuestImport(null)
     }
-    this.looking = this.lookForGuest()
+    void this.lookForGuest()
   }
 
   async refresh() {
@@ -229,8 +228,6 @@ class CurrentAccount {
       if (answer === 'emailNotConfirmed') return answer
       if (wasGuest) this.asksGuest = true
       await this.changed()
-      // The offer takes the place of the sign-in.
-      await this.looking
       return 'signedIn'
     } catch (error) {
       this.read = null

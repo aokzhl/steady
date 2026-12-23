@@ -11,7 +11,8 @@ import { openPackagedApp } from './packaged-app.mjs'
 import { completion, createTask, env, focusSql, startDeviceLink, today } from './sync-stand.mjs'
 
 const main = (page) => page.getByRole('main')
-const row = (page, title) => main(page).getByRole('button', { name: title, exact: true })
+/** The row of a task, whose name goes on with its labels. */
+const row = (page, title) => main(page).getByRole('button', { name: new RegExp('^' + title) })
 const step = (page, title) => page.getByRole('dialog', { name: title, exact: true })
 const shelf = (page) => page.getByRole('region', { name: 'Активная сессия фокуса' })
 const inShelf = (page, name) => shelf(page).getByRole('button', { name, exact: true })
@@ -81,6 +82,8 @@ async function signOut(page, { warned = false } = {}) {
 }
 /** The minutes the next pomodoro of the open space takes, as «Фокус» shows them. */
 async function expectPlan(page, minutes) {
+  // The place of the account is read first.
+  await expect(rail(page, 'Задачи')).toHaveAttribute('aria-current', 'page')
   await rail(page, 'Фокус').click()
   await main(page).getByRole('radio', { name: 'Помодоро', exact: true }).check({ force: true })
   await expect(main(page)).toContainText(`4 × ${minutes} мин`)
@@ -154,7 +157,8 @@ export async function checkAccount({ accountA }) {
     await expect(history(page)).toHaveText([/^Помодоро/])
     await expectPlan(page, 50)
     const ownerOf = (title) =>
-      focusSql(`SELECT count(*) || ' ' || min(owner_id::text) FROM tasks WHERE title = '${title}'`)
+      focusSql(`SELECT count(*) || ' ' || COALESCE(min(owner_id::text), '') FROM tasks
+        WHERE title = '${title}'`)
     await eventually(() => ownerOf(report).split(' ')[0]).toBe('1')
     const idC = ownerOf(report).split(' ')[1]
     expect(idC).not.toBe(accountA.id)
