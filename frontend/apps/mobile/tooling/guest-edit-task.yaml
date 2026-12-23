@@ -18,7 +18,7 @@ appId: app.steady.mobile
     id: details-title
     # The cursor goes to the end of the title.
     point: '95%,50%'
-- eraseText
+- eraseText: 16
 - inputText: Написать в страховую
 - pressKey: Enter
 - tapOn:
@@ -55,7 +55,7 @@ appId: app.steady.mobile
 - tapOn:
     id: details-title
     point: '95%,50%'
-- eraseText
+- eraseText: 20
 - tapOn: Назад
 - assertVisible: Название не сохранено
 - tapOn: (?i)Повторить
@@ -68,7 +68,7 @@ appId: app.steady.mobile
 - tapOn:
     id: details-title
     point: '95%,50%'
-- eraseText
+- eraseText: 21
 - tapOn: Назад
 - tapOn: (?i)Отменить правку
 - assertNotVisible: Детали задачи

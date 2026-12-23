@@ -35,7 +35,7 @@ tags:
 - waitForAnimationToEnd
 - tapOn: Переименовать
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 6
 - inputText: Студия дизайна
 - waitForAnimationToEnd
 - takeScreenshot: project-rename
@@ -70,7 +70,7 @@ tags:
 - waitForAnimationToEnd
 - tapOn: Переименовать
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 14
 - inputText: Студия
 - waitForAnimationToEnd
 - takeScreenshot: heading-rename
