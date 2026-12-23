@@ -113,7 +113,7 @@ import {
   type MovedOccurrence,
   type TaskSchedule,
 } from '../model/task-schedule.ts'
-import { hasOpen, ofParent, restoreProblem } from '../model/subtask.ts'
+import { hasOpen, isOpen, ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
@@ -1136,7 +1136,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
             .map(({ project, ...sent }) => ({
               ...project,
               ...sent,
-              open: listItems({ project: project.id }, today, tasks, noFilter, series).length,
+              open: listItems({ project: project.id }, today, tasks, noFilter, series).filter(
+                isOpen,
+              ).length,
             }))
         },
         listener,

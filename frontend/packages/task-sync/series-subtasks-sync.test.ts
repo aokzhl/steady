@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from 'vitest'
 
-import type { TaskSpace } from '@steady/task-sync'
+import type { Repeat, TaskSpace } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { childOccurrenceId } from './model/derived-id.ts'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
@@ -26,13 +26,13 @@ const stepOf = async (tasks: TaskSpace, on: string, index = 0) =>
 const step = (title: string) => ({ id: randomUUID(), title, note: null, labels: [] })
 
 /** Two devices with «Прогулка» of every day, which has the subtasks «Вода» and «Плед». */
-async function twoDevices() {
+async function twoDevices(repeat: Repeat = daily) {
   const focus = fakeFocus()
   const mac = device('mac', focus)
   const phone = device('phone', focus)
   const series = await addSeries(mac, 'Прогулка', {
     day: today,
-    repeat: daily,
+    repeat,
     children: [step('Вода'), step('Плед')],
   })
   const both = async () => {
@@ -249,4 +249,60 @@ test('the marks for a day two devices began the series on differently are all th
       .sort()
   expect(await marked(phone)).toEqual(['Вода', 'Плед'])
   expect(await marked(mac)).toEqual(['Вода', 'Плед'])
+})
+
+test('a subtask added on a device stays when another one ends the series with the done day', async () => {
+  const { focus, mac, phone, series, both } = await twoDevices()
+  const current = (await at(mac, today))!
+  focus.online = false
+  await mac.setCompleted(current.id, true)
+  await mac.setSchedule(current.id, { day: today, plannedTime: null, repeat: null })
+  // The phone knows of neither: for it the current day is the one that ended the series.
+  await phone.setCompleted((await stepOf(phone, tomorrow)).id, true)
+  await phone.setCompleted(current.id, true)
+  await phone.addChild(series.taskId, { title: 'Мяч' })
+  await both()
+  for (const tasks of [mac, phone]) {
+    const [last] = await itemsOf(tasks, today, 'all')
+    expect(last).toMatchObject({ id: current.id, completed: true, keptForChildren: true })
+    expect(last!.children.map(({ title }) => title)).toEqual(['Вода', 'Плед', 'Мяч'])
+  }
+})
+
+test('a subtask of a week marked on two devices offline is one, and joins a skip and a day', async () => {
+  const { focus, mac, phone, both, rowsOfStep } = await twoDevices({ kind: 'weekly' })
+  const weekOf = async (tasks: TaskSpace, list: 'today' | 'all') =>
+    (await itemsOf(tasks, today, list))[0]!
+  const current = await weekOf(mac, 'today')
+  const [water, blanket] = [current.children[0]!, current.children[1]!]
+  focus.online = false
+  await mac.setCompleted(water.id, true)
+  await phone.setCompleted(water.id, true)
+  await mac.setSchedule(current.id, { day: today, plannedTime: null })
+  await both()
+  for (const tasks of [mac, phone])
+    expect(await weekOf(tasks, 'today')).toMatchObject({
+      scheduledOn: today,
+      children: [{ id: water.id, completed: true }, { completed: false }],
+      delivery: { state: 'confirmed' },
+    })
+  expect(rowsOfStep(water.taskId)).toHaveLength(1)
+
+  // Skipped on the Mac while the phone marks the other subtask: both stay, and the week can be taken back.
+  focus.online = false
+  await mac.setSkipped(current.id, true)
+  await phone.setCompleted(blanket.id, true)
+  await both()
+  for (const tasks of [mac, phone]) {
+    expect(await detailsOf(tasks, current.id)).toMatchObject({
+      skipped: true,
+      delivery: { state: 'confirmed' },
+      children: [{ completed: true }, { completed: true }],
+    })
+    // The next week has them open.
+    expect((await weekOf(tasks, 'all')).children.map(({ completed }) => completed)).toEqual([
+      false,
+      false,
+    ])
+  }
 })

@@ -199,10 +199,11 @@ function lastDayOf(occurrence: TaskOccurrence) {
 
 /**
  * Whether an occurrence takes a subtask added at the moment `createdAt`: the current open one and the
- * later ones do, the ones that were over or done by then do not (Q5 (#136) (г)).
+ * later ones do, the ones that were over or done by then do not (Q5 (#136) (г)). The last one of a series
+ * that ended is a one-off task, which has them all: they show nowhere else.
  */
 function takesSubtask(occurrence: TaskOccurrence, createdAt: string | null) {
-  if (createdAt === null) return true
+  if (createdAt === null || occurrence.ended) return true
   if (occurrence.completed && (occurrence.completedAt ?? createdAt) < createdAt) return false
   const last = lastDayOf(occurrence)
   // No time zone is further than a day from UTC; the exact day takes the locale of the device.

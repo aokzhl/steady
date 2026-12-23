@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 
-import type { ListContext, Repeat, TaskListItem, TaskSpace } from '@steady/task-sync'
+import type {
+  ListContext,
+  ProjectListItem,
+  Repeat,
+  TaskListItem,
+  TaskSpace,
+} from '@steady/task-sync'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { isInCalendar } from '@steady/task-sync/calendar'
 import { newSubtaskNote } from '@steady/task-sync/series'
@@ -254,6 +260,36 @@ describe.each(['guest', accountA])('the subtasks of a series of %s', (owner) => 
     ])
   })
 
+  test.each([
+    ['the day it was done on', wednesday, true],
+    ['a missed day', tuesday, false],
+  ])(
+    'added later stay with the last occurrence when the series ends with %s',
+    async (_of, day, done) => {
+      const tasks = open(owner, clock())
+      const project = await tasks.createProject({ name: 'Студия' })
+      const { taskId } = await addSeries(tasks, 'Прогулка', {
+        day: monday,
+        repeat: daily,
+        project: project.id,
+      })
+      const { id } = await at(tasks, day)
+      if (done) await tasks.setCompleted(id, true)
+      await tasks.addChild(taskId, { title: 'Вода' })
+      // It is of the next open one alone, until this one is all that is left of the series.
+      expect(marksOf(await at(tasks, day))).toEqual([])
+      await tasks.setSchedule(id, { day, plannedTime: null, repeat: null })
+      const last = await only(tasks, 'all')
+      expect(last).toMatchObject({ id, series: null, completed: done, keptForChildren: done })
+      expect(marksOf(last)).toEqual(['Вода'])
+      // A done one with an open subtask is no open task of its project.
+      const [counted] = await when<ProjectListItem[]>((...on) => tasks.watchProjects({}, ...on))
+      expect(counted!.open).toBe(done ? 0 : 1)
+      await tasks.setCompleted(last.children[0]!.id, true)
+      expect(marksOf(await only(tasks, done ? 'completed' : 'all'))).toEqual(['Вода ✓'])
+    },
+  )
+
   test('are one row in «Удалённые» whatever days they were done on, and come back with the marks', async () => {
     const tasks = open(owner, clock())
     const { taskId, water } = await walk(tasks, daily, wednesday)
@@ -358,4 +394,44 @@ describe.each(['guest', accountA])('the subtasks of a series of %s', (owner) => 
     await tasks.setCompleted(id, true)
     expect(await marked).toMatchObject({ id, completed: true })
   })
+})
+
+const zone = process.env.TZ
+afterEach(() => {
+  if (zone === undefined) delete process.env.TZ
+  else process.env.TZ = zone
+})
+
+test('the days of a subtask go by the local day it was added on, whatever zone the device is in', async () => {
+  process.env.TZ = 'Asia/Almaty'
+  // Half past midnight of Thursday in Almaty is still Wednesday in UTC and in New York.
+  let moment = new Date('2026-12-23T19:30:00.000Z')
+  const tasks = open('guest', { now: () => moment })
+  const { taskId } = await addSeries(tasks, 'Прогулка', { day: monday, repeat: daily })
+  const added = await tasks.addChild(taskId, { title: 'Вода' })
+  expect(added.scheduledOn).toBe(thursday)
+  expect(await week(tasks, tuesday, friday)).toEqual([
+    `${tuesday}: `,
+    `${wednesday}: `,
+    `${thursday}: Вода`,
+    `${friday}: Вода`,
+  ])
+  // In New York it is the evening of Wednesday, which is the current day there.
+  process.env.TZ = 'America/New_York'
+  expect(await week(tasks, tuesday, thursday)).toEqual([
+    `${tuesday}: `,
+    `${wednesday}: Вода`,
+    `${thursday}: Вода`,
+  ])
+  // A minute before midnight it is of this day, a minute after it of the next one.
+  process.env.TZ = 'Asia/Almaty'
+  moment = new Date('2026-12-24T18:59:00.000Z')
+  expect((await tasks.addChild(taskId, { title: 'Плед' })).scheduledOn).toBe(thursday)
+  moment = new Date('2026-12-24T19:01:00.000Z')
+  expect((await tasks.addChild(taskId, { title: 'Мяч' })).scheduledOn).toBe(friday)
+  expect(await week(tasks, thursday, friday)).toEqual([
+    `${thursday}: Вода, Плед`,
+    `${friday}: Вода, Плед, Мяч`,
+  ])
+  await closeAll()
 })
