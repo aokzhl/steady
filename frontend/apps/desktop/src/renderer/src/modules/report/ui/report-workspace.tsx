@@ -101,8 +101,8 @@ const allProjects = 'all'
 type ReportWorkspaceProps = Placed & {
   scope: string
   opening: number
-  /** Every project of the space, archived ones too, and every label. */
-  projects: readonly ProjectListItem[]
+  /** Every project of the space, archived ones too, null until they are read, and every label. */
+  projects: readonly ProjectListItem[] | null
   labels: readonly TaskLabel[]
   /** Reads the space anew after it could not be read. */
   onRetry: () => void
@@ -112,13 +112,14 @@ type ReportWorkspaceProps = Placed & {
 export function ReportWorkspace({
   scope,
   opening,
-  projects,
+  projects: known,
   labels,
   place,
   today,
   onMove,
   onRetry,
 }: ReportWorkspaceProps) {
+  const projects = known ?? []
   const { period, view, group, tool, match } = place
   // What is chosen and not there any more narrows nothing, and comes back with it.
   const shown = workingReport(place, projects, labels)
@@ -129,7 +130,9 @@ export function ReportWorkspace({
   )
   const chosenProject = useRef<HTMLButtonElement>(null)
   const project = projects.find(({ id }) => id === shown.project) ?? null
-  const projectName = reportProjectLabel(shown.project, projects)
+  // The chosen one has no name until the projects are read.
+  const isNamed = known !== null || place.project === null
+  const projectName = isNamed ? reportProjectLabel(shown.project, projects) : '\u00a0'
   return (
     <>
       <div className="report-filters">

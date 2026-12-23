@@ -64,7 +64,7 @@ function OpenReport({ space }: { space: Space }) {
         <ReportWorkspace
           scope={scope}
           opening={opening}
-          projects={space.projects.all ?? []}
+          projects={space.projects.all}
           labels={space.labels.all ?? []}
           place={report}
           today={today}
