@@ -8,8 +8,8 @@ declare global {
 
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
-export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, filter, today, listener) =>
-  window.steady.watchTaskList(scope, list, filter, today, listener)
+export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
+  window.steady.watchTaskList(scope, list, today, listener, filter)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>

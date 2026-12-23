@@ -111,9 +111,9 @@ export interface DesktopApi {
   watchTaskList(
     scope: string,
     list: ListContext,
-    filter: ListFilter,
     today: string,
     listener: (items: TaskListItem[] | null) => void,
+    filter?: ListFilter,
   ): () => void
   /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
   watchTaskCounts(

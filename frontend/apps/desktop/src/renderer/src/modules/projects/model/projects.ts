@@ -26,18 +26,28 @@ type Change = { failure: string; send: () => Promise<void> }
  */
 export function useProjects(scope: string, opening: number) {
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null)
-  // The list of tasks reports a space that cannot be read.
-  useEffect(() => watchProjects(scope, (next) => next && setProjects(next)), [scope, opening])
   const [names] = useState(() =>
     createNameKeeper<NamePlace>({
       create: (name) => createProject(scope, name),
       rename: (project, name, basedOn) => renameProject(scope, project, name, basedOn),
       problem: projectNameProblem,
       hold: holdUnsavedInput,
+      gone: 'Проекта больше нет.',
     }),
+  )
+  // The list of tasks reports a space that cannot be read.
+  useEffect(
+    () =>
+      watchProjects(scope, (next) => {
+        if (!next) return
+        names.know(next.map(({ id }) => id))
+        setProjects(next)
+      }),
+    [scope, opening, names],
   )
   useEffect(() => names.end, [names])
   const edit = useSyncExternalStore(names.subscribe, names.state)
+  const lost = useSyncExternalStore(names.subscribe, names.lost)
   const change = useMutation({
     mutationFn: ({ send }: Change) => send(),
     retry: false,
@@ -81,6 +91,8 @@ export function useProjects(scope: string, opening: number) {
     /** The name being typed, and how to change it. */
     edit,
     names,
+    /** A typed name whose project is there no more; null without one. */
+    lost,
     ...commands,
     /** What to tell about the last command if it failed. */
     failure: change.isError ? commandFailure(change.error, change.variables.failure) : null,

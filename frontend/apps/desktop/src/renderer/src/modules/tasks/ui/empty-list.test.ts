@@ -1,13 +1,17 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import { noFilter } from '@steady/task-sync/list-filter'
 
 import { EmptyList } from './empty-list'
 
 /** The texts of the empty state, in order. */
-function texts(props: Parameters<typeof EmptyList>[0]) {
-  const markup = renderToStaticMarkup(createElement(EmptyList, props))
-  return [...markup.matchAll(/<(?:h2|p)>([^<]+)</g)].map(([, text]) => text)
+type Props = Parameters<typeof EmptyList>[0]
+function texts(props: Omit<Props, 'filter' | 'labels' | 'onReset'> & Partial<Props>) {
+  const markup = renderToStaticMarkup(
+    createElement(EmptyList, { filter: noFilter, labels: [], onReset: () => {}, ...props }),
+  )
+  return [...markup.matchAll(/<(?:h2|p|button)[^>]*>([^<]+)</g)].map(([, text]) => text)
 }
 
 test('before the first load ends every empty list says that its tasks are still to come', () => {
@@ -35,6 +39,15 @@ test('a loaded space tells an empty storage from an empty list', () => {
     'Добавьте первую задачу в строке выше',
   ])
   expect(texts({ list: 'today', storageEmpty: false, ...loaded })).toEqual(['На сегодня задач нет'])
+  expect(
+    texts({
+      list: 'today',
+      storageEmpty: false,
+      ...loaded,
+      filter: { ...noFilter, labels: ['дизайн'] },
+      labels: [{ id: 'дизайн', name: 'дизайн', color: null, createdAt: null }],
+    }),
+  ).toEqual(['Нет задач по выбранным фильтрам', 'Измените метки', 'Сбросить фильтры'])
   expect(texts({ list: 'completed', storageEmpty: true, ...loaded })).toEqual([
     'Нет выполненных задач',
   ])

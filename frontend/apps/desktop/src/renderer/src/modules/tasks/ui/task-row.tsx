@@ -4,8 +4,10 @@ import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { projectLabel } from '@steady/task-sync/project'
+import { rowLabels } from '@steady/task-sync/label'
+import { RowLabels } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
-import type { TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
+import type { TaskLabel, TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
@@ -17,6 +19,7 @@ type TaskRowProps = {
   priority?: TaskPriority | null
   /** The project the row names; null where the list or its group already does. */
   project?: TaskProject | null
+  labels?: readonly TaskLabel[]
   /** Whether the task can only be read, as in an archived project. */
   readOnly?: boolean
   completed: boolean
@@ -48,6 +51,7 @@ export function TaskRow({
   title,
   priority = null,
   project = null,
+  labels = [],
   readOnly = false,
   completed,
   onCompletedChange,
@@ -70,6 +74,7 @@ export function TaskRow({
     deletedAt: deleted?.at ?? null,
     ...(delivery ? { delivery } : {}),
   })
+  const labelNames = rowLabels(labels).label
   // Until the user can choose between the local and Focus's value, the mark stays locked.
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   const text = (
@@ -95,6 +100,7 @@ export function TaskRow({
             {projectLabel(project)}
           </span>
         )}
+        <RowLabels labels={labels} />
         {meta.note && delivery && (
           <span
             id={id + 'note'}
@@ -105,6 +111,11 @@ export function TaskRow({
           </span>
         )}
       </span>
+      {labelNames && (
+        <span id={id + 'labels'} className="sr-only">
+          {labelNames}
+        </span>
+      )}
     </>
   )
   return (
@@ -132,7 +143,7 @@ export function TaskRow({
         <button
           ref={details.ref}
           type="button"
-          aria-labelledby={id + 'title'}
+          aria-labelledby={id + 'title' + (labelNames ? ` ${id}labels` : '')}
           aria-describedby={id + 'meta' + (priority ? ` ${id}flag` : '')}
           aria-current={details.selected || undefined}
           className="task-open"

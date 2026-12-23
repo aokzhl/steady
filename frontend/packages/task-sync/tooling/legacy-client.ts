@@ -30,6 +30,21 @@ export const legacyTaskSchema = new Schema({
   ),
 })
 
+/** The occurrences as the clients from before projects and from before labels know them. */
+const occurrencesBeforeLabels = new Table(
+  {
+    owner_id: column.text,
+    task_id: column.text,
+    scheduled_on: column.text,
+    planned_time: column.integer,
+    completed: column.integer,
+    completed_at: column.text,
+    schedule_revision: column.integer,
+    completed_revision: column.integer,
+  },
+  { indexes: { day: ['scheduled_on'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of b811554, verbatim for the synced tables: the clients from before projects
  * (#157), which know the priority, the note and the deletion of a task.
@@ -50,19 +65,45 @@ export const schemaBeforeProjects = new Schema({
     },
     { trackMetadata: true },
   ),
-  task_occurrences: new Table(
+  task_occurrences: occurrencesBeforeLabels,
+})
+
+/**
+ * The task schema of 2945d16, verbatim for the synced tables: the clients from before labels (#159),
+ * which know projects.
+ */
+export const schemaBeforeLabels = new Schema({
+  projects: new Table(
     {
       owner_id: column.text,
-      task_id: column.text,
-      scheduled_on: column.text,
-      planned_time: column.integer,
-      completed: column.integer,
-      completed_at: column.text,
-      schedule_revision: column.integer,
-      completed_revision: column.integer,
+      name: column.text,
+      color: column.text,
+      archived: column.integer,
+      created_at: column.text,
+      name_revision: column.integer,
+      color_revision: column.integer,
+      archived_revision: column.integer,
     },
-    { indexes: { day: ['scheduled_on'] }, trackMetadata: true },
+    { trackMetadata: true },
   ),
+  tasks: new Table(
+    {
+      owner_id: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      created_at: column.text,
+      deleted_at: column.text,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
+      deleted_revision: column.integer,
+    },
+    { trackMetadata: true },
+  ),
+  task_occurrences: occurrencesBeforeLabels,
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }
@@ -102,6 +143,10 @@ export function openLegacyClient({
               .map(([name, value]) => [name, name === 'completed' ? value === 1 : value]),
           )
           const change = { id: operation, table: entry.table, row_id: entry.id, data }
+          if (entry.op === UpdateType.DELETE) {
+            const { data: _data, ...removal } = change
+            return { ...removal, op: 'delete' } as TaskChangeOperation
+          }
           return (
             entry.op === UpdateType.PUT
               ? { ...change, op: 'put' }
@@ -168,6 +213,19 @@ export function openLegacyClient({
         )
       })
       return task
+    },
+    /** Undoes the creation of a task: its occurrences and the task go for good. */
+    async undo(task: string) {
+      await database.writeTransaction(async (tx) => {
+        await tx.execute(
+          'UPDATE task_occurrences SET _deleted = TRUE, _metadata = ? WHERE task_id = ?',
+          [metadata(), task],
+        )
+        await tx.execute('UPDATE tasks SET _deleted = TRUE, _metadata = ? WHERE id = ?', [
+          metadata(),
+          task,
+        ])
+      })
     },
     unsent: async () => (await database.getUploadQueueStats()).count,
     close: () => database.close(),
