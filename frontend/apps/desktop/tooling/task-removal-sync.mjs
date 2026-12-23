@@ -73,7 +73,7 @@ export async function checkTaskRemoval({ openToday, changeTask }) {
   page = await openToday('offline')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Удалённые')
   await expect(deliveryNote(page, kept)).toHaveText('Ожидает отправки')
-  await expect(page.getByRole('main').locator('.task-title')).toHaveText([kept])
+  await expect(row(page, 'Отменить без сети')).toHaveCount(0)
   // Another device renames it meanwhile: both changes stay.
   await changeTask(task, { title: 'Переименована с телефона' })
   page = await openToday('online')

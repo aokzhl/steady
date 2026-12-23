@@ -70,6 +70,7 @@ function buttons(deliveries: Details['deliveries']) {
       setCompleted: vi.fn(),
       openSubtask: vi.fn(),
       openParent: null,
+      markFailed: null,
       remove: command,
       discard: { run: save, failed: false },
       restore: command,

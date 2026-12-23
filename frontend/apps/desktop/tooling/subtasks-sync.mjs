@@ -134,7 +134,13 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   page = await openToday('online')
   await link(page, 'Удалённые').click()
   await expect(row(page, 'Собрать релиз › Письмо команде')).toBeVisible(arrives)
-  await expect(row(page, 'Отметить тег')).toHaveCount(0)
+  // The new one went with the parent, and Focus has the deletion the restoration is to undo.
+  await row(page, 'Собрать релиз').click()
+  await expect(subtasks(page)).toHaveText(['Список изменений', 'Отметить тег'], arrives)
+  await expect(row(page, 'Собрать релиз › Отметить тег')).toHaveCount(0)
+  await eventually(() =>
+    focusSql(`SELECT deleted_at IS NOT NULL FROM tasks WHERE title = 'Собрать релиз'`),
+  ).toBe('t')
   await main(page).getByRole('button', { name: 'Восстановить: Собрать релиз', exact: true }).click()
   await expect(row(page, 'Собрать релиз')).toHaveCount(0)
   await expect(row(page, 'Собрать релиз › Письмо команде')).toBeVisible()
@@ -152,7 +158,7 @@ export async function checkSubtasks({ openToday, send, accountB }) {
     VALUES ('${occurrence}', '${strange}', '${accountB}', '${today}')`)
   await page.getByRole('button', { name: 'Поиск', exact: true }).click()
   const search = page.getByRole('dialog', { name: 'Поиск задач' })
-  await page.keyboard.type('тег')
+  await search.getByRole('combobox', { name: 'Найти задачу' }).fill('тег')
   await search.getByRole('option', { name: 'Искать во всех задачах' }).click()
   const results = search.getByRole('option')
   await expect(results).toHaveText(['Собрать релизОтметить тег'])
