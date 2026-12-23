@@ -169,7 +169,7 @@ test('labels chosen before the first is written are all kept', async () => {
   await toggle('дизайн')
   await toggle('важное')
   await act(async () => written())
-  expect(given()[0]!.toSorted()).toEqual(['важное', 'дизайн'])
+  expect([...given()[0]!].sort()).toEqual(['важное', 'дизайн'])
 })
 
 test('a second quick tap changes nothing that moved under the finger', async () => {

@@ -1,0 +1,166 @@
+appId: app.steady.mobile
+tags:
+  - account
+# A guest with a task, a saved session, settings of the pomodoro and a session that is on signs in. Left with
+# the guest nothing goes anywhere, and the next sign-in asks again. Moved, the task is in the account and
+# leaves for Focus with its result (account-guest-import.sql), the session stays with the guest on a pause, and
+# a restart asks nothing. The screenshots are for comparing with the reference of #235.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Гостевое письмо
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: 'Инструменты времени: Гостевое письмо'
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+# Less than a second of work leaves no result.
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 2500
+    optional: true
+- tapOn:
+    id: session-indicator
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: edit-settings
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-work-more
+- tapOn:
+    id: save-plan
+- assertVisible:
+    id: focus-dial
+    text: Помодоро, 26:00, .*
+- tapOn:
+    id: nav-tasks
+- tapOn: 'Инструменты времени: Гостевое письмо'
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+
+- tapOn: Войти
+- tapOn:
+    id: sign-in-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: submit-sign-in
+# iOS may offer to save the password seconds after the form closes and cover the screen.
+- extendedWaitUntil:
+    visible: Not Now|Не сейчас
+    timeout: 15000
+    optional: true
+- tapOn:
+    text: Not Now|Не сейчас
+    optional: true
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- assertVisible: 'Задачи: 1 задача'
+- assertVisible: 'Результаты: 1 результат'
+- assertVisible: 'Настройки помодоро: Перенести'
+- waitForAnimationToEnd
+- takeScreenshot: guest-import-offer
+- tapOn:
+    id: leave-guest
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000
+- assertNotVisible:
+    id: session-indicator
+
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 15000
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, на паузе'
+
+- tapOn: Войти
+- tapOn:
+    id: sign-in-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: submit-sign-in
+- extendedWaitUntil:
+    visible: Not Now|Не сейчас
+    timeout: 15000
+    optional: true
+- tapOn:
+    text: Not Now|Не сейчас
+    optional: true
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- tapOn:
+    id: move-guest
+- extendedWaitUntil:
+    notVisible: Гостевые данные
+    timeout: 30000
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 15000
+- assertNotVisible:
+    id: session-indicator
+- extendedWaitUntil:
+    notVisible: .*Ожидает отправки.*
+    timeout: 30000
+- tapOn:
+    id: nav-focus
+- assertVisible:
+    id: focus-dial
+    text: Помодоро, 26:00, .*
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Гостевое письмо, Секундомер · .*'
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+      text: Помодоро, 26:00, .*
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Гостевое письмо, Секундомер · .*'
+- assertNotVisible: Перенести гостевые данные в аккаунт?
+
+# The guest has the session alone.
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible:
+      id: session-indicator
+      text: 'Секундомер, .*, на паузе'
+    timeout: 15000
+- tapOn:
+    id: nav-tasks
+- assertVisible: Задач пока нет

@@ -11,7 +11,7 @@ import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { followWorkspaceTasks } from '@/modules/task-space'
+import { guestMoveEnds, followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
 import { device, fakeSpace } from './fake-task-space'
 
@@ -196,6 +196,7 @@ test('the guest marks a task, plans and removes its time, and finds it all after
   // The app starts again: the guest's file still holds the task, its time and its mark.
   await screen.unmount()
   stopFollowing()
+  await guestMoveEnds()
   expect(device.spaces.every(({ closed }) => closed)).toBe(true)
   stopFollowing = followWorkspaceTasks()
   await renderToday()
