@@ -228,6 +228,33 @@ describe('when the file takes no more', () => {
     expect(await sessionOf(tasks)).toMatchObject({ ...halted, unsaved: false })
   })
 
+  test('late, as when it is locked, the work until then stays, or until the user asked for more', async () => {
+    const tasks = open()
+    const session = await start(tasks, 'stopwatch')
+    const repair = await fail(tasks, 'time_session')
+    /** The next checkpoint fails half a minute after it began. */
+    const failLate = async (meanwhile: () => unknown) => {
+      moment += second
+      timers.splice(0)[0]!.run()
+      await meanwhile()
+      moment += 30 * second
+      await expect.poll(async () => (await sessionOf(tasks))?.unsaved).toBe(true)
+    }
+    await failLate(() => {})
+    expect(await sessionOf(tasks)).toMatchObject({ running: false, activeMs: 31 * second })
+    await repair()
+    await tasks.resumeSession(session)
+    const again = await fail(tasks, 'time_session')
+    let asleep: Promise<unknown> = Promise.resolve()
+    await failLate(() => {
+      moment += 2 * second
+      asleep = tasks.suspendSession()
+    })
+    await asleep
+    expect(await sessionOf(tasks)).toMatchObject({ running: false, activeMs: 34 * second })
+    await again()
+  })
+
   test('a stop or a mark leaves the session and its task as they were, and the next one saves both', async () => {
     const tasks = open()
     const task = await tasks.createTask({ title: 'Отчёт', day: today })

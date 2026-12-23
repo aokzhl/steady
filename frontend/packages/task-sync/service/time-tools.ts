@@ -157,6 +157,8 @@ export function openTimeTools({
   let unsaved: Applied | null = null
   /** The command that is carried out now: on what, at which moment, and what it leaves. */
   let attempt: { on: Applied; at: number; next: Applied | null } | null = null
+  /** When the commands were given that wait for their turn. */
+  const asked: Reading[] = []
   /** Another owner of the session, given in a transaction that is not over yet. */
   let newOwner: SessionOwner | null = null
   let closed = false
@@ -231,9 +233,14 @@ export function openTimeTools({
     tell()
   }
 
-  /** Runs what writes the session, one after another: each one goes by how the last one ended. */
-  function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  /**
+   * Runs what writes the session, one after another: each one goes by how the last one ended. `reading` is
+   * when the user asked for it.
+   */
+  function inTurn<T>(run: () => Promise<T>, reading?: Reading): Promise<T> {
+    if (reading) asked.push(reading)
     const turn = turns.then(async () => {
+      if (reading) asked.splice(asked.indexOf(reading), 1)
       await ready()
       attempt = null
       try {
@@ -270,14 +277,23 @@ export function openTimeTools({
       const { session } = stored
       if (unsaved || !session?.running) return
       const at = clock.at(reading)
-      if ((nextBoundary(session) ?? Infinity) <= at) return command('settle', reading)
-      attempt = { on: stored, at, next: stored }
-      await execute('UPDATE time_session SET checkpoint_at = ? WHERE id = ?', [
-        new Date(at).toISOString(),
-        sessionRow,
-      ])
-      // Nothing of it changed.
-      attempt = null
+      const on = stored
+      try {
+        if ((nextBoundary(session) ?? Infinity) <= at) return await command('settle', reading)
+        await execute('UPDATE time_session SET checkpoint_at = ? WHERE id = ?', [
+          new Date(at).toISOString(),
+          sessionRow,
+        ])
+      } catch (error) {
+        // A locked file fails only after a while, and the user has worked on, until they asked for
+        // something or their Mac fell asleep.
+        const until = asked.reduce(
+          (first, { steady }) => Math.min(first, steady),
+          clock.read().steady,
+        )
+        attempt = { on, at: clock.at({ ...reading, steady: until }), next: null }
+        throw error
+      }
     })
   }
 
@@ -296,7 +312,7 @@ export function openTimeTools({
 
   const changeSession = (session: string, action: SessionAction) => {
     const reading = clock.read()
-    return inTurn(() => command(action, reading, session))
+    return inTurn(() => command(action, reading, session), reading)
   }
 
   const commands: SessionCommands = {
@@ -337,7 +353,7 @@ export function openTimeTools({
       const reading = clock.read()
       return inTurn(async () => {
         if (stored.session?.running && !unsaved) await command('pause', reading)
-      })
+      }, reading)
     },
     checkpointSession: checkpoint,
     stageEnds(most) {

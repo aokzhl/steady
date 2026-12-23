@@ -969,7 +969,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         if (ends) await timeTools.completeOwner(tx, reading)
       }
       // Only a mark may end the session.
-      await (completed ? timeTools.inTurn(() => write(mark)) : write(mark))
+      await (completed ? timeTools.inTurn(() => write(mark), reading) : write(mark))
     },
     async setSkipped(occurrence, skipped) {
       assertOpen()
