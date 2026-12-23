@@ -80,6 +80,21 @@ export function clockAt(moment: string, timeZone: string): { day: string; time: 
 }
 
 /**
+ * What the clock of `timeZone` is told by at a moment when the one of the device, `ofDevice`, shows another
+ * time: «UTC−5», «UTC+5:30»; null when both show the same.
+ */
+export function otherClock(moment: string, timeZone: string, ofDevice: string): string | null {
+  if (timeZone === ofDevice) return null
+  const at = Date.parse(moment)
+  const offset = offsetAt(at, timeZone)
+  if (offset === offsetAt(at, ofDevice)) return null
+  const minutes = Math.abs(offset) / 60_000
+  if (minutes === 0) return 'UTC'
+  const rest = minutes % 60 === 0 ? '' : ':' + String(minutes % 60).padStart(2, '0')
+  return `UTC${offset < 0 ? '−' : '+'}${Math.floor(minutes / 60)}${rest}`
+}
+
+/**
  * The whole seconds of work of a session on each day of its zone. Together they are exactly its active
  * time: so the days of a week make the week, and nothing is lost or counted twice.
  */

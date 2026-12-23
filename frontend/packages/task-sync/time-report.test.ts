@@ -81,7 +81,7 @@ test('the work over midnight is of both days and once in the week', () => {
   const day = (day: string) => reportOf(all, { period: 'day', day })
   expect(day('2026-12-24').seconds).toBe(600)
   expect(day('2026-12-25').seconds).toBe(600)
-  expect(day('2026-12-26')).toMatchObject({ seconds: 0, timeline: [], hasPeriod: false })
+  expect(day('2026-12-26')).toMatchObject({ seconds: 0, timeline: [] })
   expect(reportOf(all).seconds).toBe(1200)
   // Its part in the day, with the whole beside it.
   const [entry] = sessions(day('2026-12-25'))
@@ -141,6 +141,13 @@ test('a run without a task, one of a task gone and the earlier timer are in the 
     [null, null, null],
   ])
   expect(byToolLabel(report.rows[1]!.byTool)).toBe('Таймер 40 мин')
+  // A task undone on another device leaves its result with the title alone.
+  const undone = result([['work', '2026-12-24T09:00:00Z', 5]], { title: 'Отменённое дело' })
+  const withUndone = reportOf([result([['work', '2026-12-24T05:00:00Z', 10]]), undone])
+  expect(withUndone.rows.map(({ task, title, seconds }) => [task, title, seconds])).toEqual([
+    [null, null, 600],
+    [null, 'Отменённое дело', 300],
+  ])
   expect(report.rows.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
 })
 
@@ -165,6 +172,25 @@ test('a mark has its moment and no time, and shows only without a tool chosen', 
   const there = { ...mark, completedAt: '2026-12-25T04:30:00Z', timeZone: newYork }
   const on = (day: string) => reportOf([], { period: 'day', day }, { marks: [there] }).timeline
   expect([on('2026-12-24').length, on('2026-12-25').length]).toEqual([1, 0])
+  const [far] = on('2026-12-24')
+  expect(far!.kind === 'mark' && markLabel(far!, '2026-12-24')).toBe(
+    '24 дек. · 23:30, UTC−5 · выполнено',
+  )
+})
+
+test('a session by another clock than the one of the device tells its zone', () => {
+  const there = (timeZone: string, from = '2026-12-24T09:00:00Z') => {
+    const [entry] = sessions(reportOf([result([['work', from, 5]], { timeZone })]))
+    return sessionLabel(entry!, '2026-12-24')
+  }
+  expect(there(almaty)).toBe('24 дек. · 14:00 — 14:05 · Секундомер')
+  expect(there(newYork)).toBe('24 дек. · 04:00 — 04:05, UTC−5 · Секундомер')
+  expect(there('Asia/Kolkata')).toBe('24 дек. · 14:30 — 14:35, UTC+5:30 · Секундомер')
+  // A zone this device does not know shows by UTC and says so.
+  expect(there('Mars/Olympus')).toBe('24 дек. · 09:00 — 09:05, UTC · Секундомер')
+  // Another name for the same clock.
+  expect(there('+05:00')).toBe('24 дек. · 14:00 — 14:05 · Секундомер')
+  expect(there('Asia/Tashkent')).toBe('24 дек. · 14:00 — 14:05 · Секундомер')
 })
 
 test('the days make the week and the month after a move, a change of the clock and nights', () => {
@@ -259,6 +285,22 @@ test('a view with nothing in it tells why', () => {
   const mark = { id: 'm', title: 'Письмо', parent: null, timeZone: null }
   const marks = [{ ...mark, completedAt: '2026-12-24T05:30:00Z' }]
   expect(why(reportOf([], {}, { marks }))).toEqual(['history', null])
+  // The marks are what the tool hides here.
+  expect(why(reportOf([], { tool: 'pomodoro' }, { marks, hasHistory: true }))).toEqual([
+    'period',
+    'filter',
+  ])
+  // A pomodoro worked before midnight ends after it: the day has no time of it, whatever the tool.
+  const ending = result(
+    [
+      ['work', '2026-12-24T18:30:00Z', 25],
+      ['break', '2026-12-24T18:55:00Z', 10],
+    ],
+    { tool: 'pomodoro', fullPomodoros: 1 },
+  )
+  const next = { period: 'day', day: '2026-12-25' } as const
+  expect(why(reportOf([ending], next))).toEqual(['period', null])
+  expect(why(reportOf([ending], { ...next, tool: 'stopwatch' }))).toEqual(['period', 'filter'])
 })
 
 const spaces = testSpaces()
@@ -313,7 +355,7 @@ test('a space gives the report with the marks and the titles there are now', asy
     ['session', null, null],
   ])
   expect(await watched(guest, { day: '2026-12-25' })).toMatchObject({
-    ...{ seconds: 0, hasHistory: true, hasPeriod: false },
+    ...{ seconds: 0, hasHistory: true, timeline: [] },
   })
 })
 
