@@ -439,23 +439,93 @@ describe('«Изменить остаток»', () => {
 })
 
 describe('another space', () => {
-  const account = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
-  const signIn = (next: typeof account | null) =>
+  const a = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
+  const b = { id: '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78', email: 'b@example.test' }
+  const signIn = (next: typeof a | null) =>
     act(async () => runInAction(() => void (accountStore.account = next)))
-  afterEach(() => signIn(null))
+  const startStopwatch = async () => {
+    await openFocus()
+    await tap('tool-stopwatch')
+    await press('Начать')
+  }
+  const saved = (file: string) =>
+    (device.results.get(file) ?? []).map(({ tool, activeSeconds }) => [tool, activeSeconds])
+  afterEach(() =>
+    act(async () =>
+      runInAction(() => {
+        accountStore.account = null
+        accountStore.lapsed = null
+        accountStore.needsSignIn = false
+      }),
+    ),
+  )
 
-  test('leaves the session on a pause with its time, and nothing is told of it', async () => {
+  test('a pomodoro of an account waits for it on a pause, and the guest has a stopwatch', async () => {
     await open()
+    await signIn(a)
+    await openFocus()
     await press('Начать')
     await pass(10 * minute)
     expect(phone.scheduled).toHaveLength(1)
-    await signIn(account)
-    expect(phone.scheduled).toEqual([])
-    expect(told()).toBeUndefined()
-    sleep(24 * 60 * minute)
+
     await signIn(null)
+    expect(told()).toBeUndefined()
+    expect(phone.scheduled).toEqual([])
+    await startStopwatch()
+    await pass(24 * 60 * minute)
+    expect(told()).toBe('Секундомер, 1440:00, идёт')
+
+    await signIn(a)
     expect(told()).toBe('Помодоро · Интервал 1 из 4, 15:00, на паузе')
     expect(phone.scheduled).toEqual([])
+    await openFocus()
+    await press('Продолжить')
+    await pass(minute)
+    await press('Стоп')
+    expect([saved('accounts/' + a.id), saved('guest')]).toEqual([[['pomodoro', 660]], []])
+    // The stopwatch of the guest stopped with the sign-in, and goes on from there.
+    await signIn(null)
+    expect(told()).toBe('Секундомер, 1440:00, на паузе')
+  })
+
+  test('a session of one account neither shows nor stands in the way in another', async () => {
+    await open()
+    await signIn(a)
+    await startStopwatch()
+    await pass(5 * minute)
+    await signIn(b)
+    expect(told()).toBeUndefined()
+    await startStopwatch()
+    await pass(minute)
+    await press('Стоп')
+    await signIn(a)
+    expect(told()).toBe('Секундомер, 05:00, на паузе')
+    // A restart later it is still on the pause.
+    sleep(60 * minute)
+    await restartApp()
+    expect(told()).toBe('Секундомер, 05:00, на паузе')
+    await openFocus()
+    await press('Стоп')
+    expect([saved('accounts/' + a.id), saved('accounts/' + b.id)]).toEqual([
+      [['stopwatch', 300]],
+      [['stopwatch', 60]],
+    ])
+  })
+
+  test('a session of the device that sso has closed does not stop the time', async () => {
+    await open()
+    await signIn(a)
+    await startStopwatch()
+    await pass(minute)
+    await act(async () =>
+      runInAction(() => {
+        accountStore.account = null
+        accountStore.lapsed = a
+        accountStore.needsSignIn = true
+      }),
+    )
+    await pass(minute)
+    expect(told()).toBe('Секундомер, 02:00, идёт')
   })
 
   test('opens although the pause of the last one cannot be written', async () => {
@@ -463,7 +533,7 @@ describe('another space', () => {
     await press('Начать')
     await pass(minute)
     device.failWrites = true
-    await signIn(account)
+    await signIn(a)
     expect(device.spaces.map(({ closed }) => closed)).toEqual([true, false])
     expect(phone.scheduled).toEqual([])
   })
