@@ -22,7 +22,12 @@ import {
   sessionRestLabel,
   shiftReport,
   timeReport,
+  projectWeek,
+  projectWeekLabel,
+  reportProjectLabel,
+  workingReport,
   type ReportSource,
+  type ReportTask,
 } from './model/time-report.ts'
 import { activeSecondsOf } from './model/time-results.ts'
 import { insertRow } from './service/task-space.ts'
@@ -55,10 +60,21 @@ function result(parts: Part[], changes: Partial<TimeResult> = {}): TimeResult {
   }
 }
 
+const projects = new Map([
+  ['studio', { name: 'Студия', color: 'studio', archived: false }],
+  ['home', { name: 'Дом', color: null, archived: true }],
+] as const)
+const task = (title: string, more: Partial<ReportTask> = {}): ReportTask => ({
+  ...{ title, parent: null, project: null, labels: [] },
+  ...more,
+})
+
 const source = (results: TimeResult[], more: Partial<ReportSource> = {}): ReportSource => ({
   results,
   marks: [],
-  titles: new Map(),
+  tasks: new Map(),
+  projects,
+  labels: new Set(['study', 'morning', 'home']),
   hasHistory: results.length > 0,
   timeZone: almaty,
   ...more,
@@ -100,11 +116,7 @@ test('two runs of a task make one row, and the pauses and breaks are apart', () 
     { ...of('a'), tool: 'pomodoro', fullPomodoros: 1 },
   )
   const second = result([['work', '2026-12-24T06:00:00Z', 15]], of('a'))
-  const report = reportOf(
-    [second, first],
-    {},
-    { titles: new Map([['a', { title: 'Макет', parent: null }]]) },
-  )
+  const report = reportOf([second, first], {}, { tasks: new Map([['a', task('Макет')]]) })
   expect(report).toMatchObject({ seconds: 1500, fullPomodoros: 1 })
   expect(report.rows).toEqual([
     {
@@ -123,7 +135,7 @@ test('two runs of a task make one row, and the pauses and breaks are apart', () 
 })
 
 test('a run without a task, one of a task gone and the earlier timer are in the total', () => {
-  const titles = new Map([['b', { title: 'Черновик', parent: 'Макет' }]])
+  const tasks = new Map([['b', task('Черновик', { parent: { task: 'a', title: 'Макет' } })]])
   const report = reportOf(
     [
       result([['work', '2026-12-24T05:00:00Z', 10]]),
@@ -132,7 +144,7 @@ test('a run without a task, one of a task gone and the earlier timer are in the 
       result([['work', '2026-12-24T08:00:00Z', 40]], { ...of('b'), title: 'Был', tool: 'timer' }),
     ],
     {},
-    { titles },
+    { tasks },
   )
   expect(report.seconds).toBe(6000)
   expect(report.rows.map(({ task, title, parent }) => [task, title, parent])).toEqual([
@@ -154,7 +166,7 @@ test('a run without a task, one of a task gone and the earlier timer are in the 
 test('a mark has its moment and no time, and shows only without a tool chosen', () => {
   const mark = {
     ...{ id: 'mark', title: 'Письмо', parent: null, completedAt: '2026-12-24T05:30:00Z' },
-    timeZone: null,
+    ...{ timeZone: null, project: null, labels: [] },
   }
   const work = [
     result([['work', '2026-12-24T05:00:00Z', 10]]),
@@ -282,7 +294,7 @@ test('a view with nothing in it tells why', () => {
   expect(why(reportOf(work, { day: '2026-12-01' }))).toEqual(['period', 'period'])
   expect(why(reportOf(work, { tool: 'pomodoro' }))).toEqual(['filter', 'filter'])
   expect(why(reportOf(work))).toEqual([null, null])
-  const mark = { id: 'm', title: 'Письмо', parent: null, timeZone: null }
+  const mark = { id: 'm', title: 'Письмо', parent: null, timeZone: null, project: null, labels: [] }
   const marks = [{ ...mark, completedAt: '2026-12-24T05:30:00Z' }]
   expect(why(reportOf([], {}, { marks }))).toEqual(['history', null])
   // The marks are what the tool hides here.
@@ -301,6 +313,126 @@ test('a view with nothing in it tells why', () => {
   const next = { period: 'day', day: '2026-12-25' } as const
   expect(why(reportOf([ending], next))).toEqual(['period', null])
   expect(why(reportOf([ending], { ...next, tool: 'stopwatch' }))).toEqual(['period', 'filter'])
+})
+
+/** The rows of a group: the title, the minutes and the ones of the subtasks. */
+const rowsOf = ({ groups }: TimeReport, group: keyof TimeReport['groups']) =>
+  groups[group].map(({ title, seconds, children }) => [
+    ...[title, seconds / 60],
+    ...children.map((child) => [child.title, child.seconds / 60]),
+  ])
+
+const minutes = (count: number, task: string | null, changes: Partial<TimeResult> = {}) =>
+  result([['work', '2026-12-24T05:00:00Z', count]], { ...(task ? of(task) : {}), ...changes })
+const parent = { task: 'layout', title: 'Макет' }
+const known = {
+  tasks: new Map([
+    ['layout', task('Макет', { project: 'studio', labels: ['study', 'morning'] })],
+    ['draft', task('Черновик', { parent, project: 'studio', labels: ['study'] })],
+    ['clean', task('Уборка', { project: 'home', labels: ['home'] })],
+    ['letter', task('Письмо')],
+    ['lost', task('Пришла раньше проекта', { project: 'unknown' })],
+  ]),
+}
+
+test('the time of a subtask is once in its parent, its project and the whole', () => {
+  const work = [minutes(10, 'layout'), minutes(15, 'draft', { tool: 'pomodoro' })]
+  const report = reportOf(work, {}, known)
+  expect(report.seconds).toBe(25 * 60)
+  expect(rowsOf(report, 'tasks')).toEqual([['Макет', 25, ['Черновик', 15]]])
+  expect(byToolLabel(report.groups.tasks[0]!.byTool)).toBe('Помодоро 15 мин · Секундомер 10 мин')
+  expect(report.groups.tasks[0]).toMatchObject({ share: 1, children: [{ share: 0.6 }] })
+  expect(rowsOf(report, 'projects')).toEqual([['Студия', 25]])
+  // The parent has a row for a subtask alone, and a subtask whose parent is not here stands by itself.
+  expect(rowsOf(reportOf([work[1]!], {}, known), 'tasks')).toEqual([
+    ['Макет', 15, ['Черновик', 15]],
+  ])
+  const alone = { tasks: new Map([['draft', task('Черновик')]]) }
+  expect(rowsOf(reportOf(work, {}, alone), 'tasks')).toEqual([
+    ['Черновик', 15],
+    ['Без задачи', 10],
+  ])
+})
+
+test('the groups are different sums of the same time', () => {
+  const work = [
+    ...[minutes(10, 'layout'), minutes(20, 'clean', { tool: 'pomodoro', fullPomodoros: 1 })],
+    ...[minutes(30, 'letter', { tool: 'timer' }), minutes(5, null), minutes(4, 'lost')],
+    ...[minutes(3, 'gone', { title: 'Нет на Mac' }), minutes(2, null, { title: 'Отменённое' })],
+  ]
+  const report = reportOf(work, {}, known)
+  expect(report.seconds).toBe(74 * 60)
+  for (const rows of Object.values(report.groups)) {
+    expect(rows.reduce((sum, { seconds }) => sum + seconds, 0)).toBe(report.seconds)
+    expect(new Set(rows.map(({ key }) => key)).size).toBe(rows.length)
+  }
+  expect(rowsOf(report, 'projects')).toEqual([
+    ['Входящие', 34],
+    ['Дом', 20],
+    ['Без задачи', 10],
+    ['Студия', 10],
+  ])
+  expect(report.groups.projects.map(({ project }) => project?.archived)).toEqual([
+    ...[undefined, true, undefined, false],
+  ])
+  expect(rowsOf(report, 'tools')).toEqual([
+    ['Таймер', 30],
+    ['Секундомер', 24],
+    ['Помодоро', 20],
+  ])
+  expect(rowsOf(report, 'tasks').map(([title]) => title)).toContain('Отменённое')
+})
+
+test('a project and labels narrow the report, and count a task with several of them once', () => {
+  const work = [minutes(10, 'layout'), minutes(15, 'draft'), minutes(20, 'clean')]
+  const all = [...work, minutes(30, 'letter'), minutes(5, null)]
+  const total = (filter: Partial<ReportRequest>) => reportOf(all, filter, known).seconds / 60
+  expect(total({ project: 'studio' })).toBe(25)
+  expect(total({ project: 'home' })).toBe(20)
+  // A session without a task is of no project, and not of «Входящие» either.
+  expect(total({ project: 'inbox' })).toBe(30)
+  const labels = ['study', 'morning']
+  expect(total({ labels, match: 'any' })).toBe(25)
+  // The labels are the ones of the subtask itself.
+  expect(total({ labels, match: 'all' })).toBe(10)
+  expect(total({ labels: ['home'], project: 'studio' })).toBe(0)
+  const empty = reportOf(all, { labels: ['home'], project: 'studio' }, known)
+  expect(emptyReport(empty, 'summary')).toBe('filter')
+  // What the space does not have narrows nothing.
+  expect(total({ labels: ['deleted'], project: 'nowhere' })).toBe(80)
+  // The week of a project that is not here yet is empty, and not the one of all of them.
+  const unknown = reportOf(all, projectWeek('nowhere', '2026-12-24'), known)
+  expect(projectWeekLabel(unknown)).toBe('За неделю записей нет')
+  expect(reportOf(all, projectWeek('studio', '2026-12-24'), known).seconds).toBe(25 * 60)
+  const filter = { project: 'nowhere', labels: ['deleted', 'study'] }
+  expect(workingReport(filter, [], [{ id: 'study' }])).toEqual({ project: null, labels: ['study'] })
+  const mark = {
+    id: 'm',
+    title: 'Уборка',
+    parent: null,
+    timeZone: null,
+    project: 'home',
+    labels: [],
+  }
+  const marks = [{ ...mark, completedAt: '2026-12-24T05:30:00Z' }]
+  const marked = (project: string) =>
+    reportOf([], { project }, { ...known, marks }).timeline.map(({ kind }) => kind)
+  expect([marked('home'), marked('studio')]).toEqual([['mark'], []])
+})
+
+test('the choice of a project and the week of one have their words', () => {
+  const list = [...projects].map(([id, project]) => ({ id, ...project }))
+  expect(
+    [null, 'inbox', 'studio', 'home', 'gone'].map((id) => reportProjectLabel(id, list)),
+  ).toEqual(['Все проекты', 'Входящие', 'Студия', 'Дом · в архиве', 'Все проекты'])
+  const week = (seconds: number, fullPomodoros = 0) => projectWeekLabel({ seconds, fullPomodoros })
+  expect([week(8100, 3), week(1500, 1), week(3000, 5), week(50), week(0)]).toEqual([
+    'За неделю: 2 ч 15 мин · 3 полных помодоро',
+    'За неделю: 25 мин · 1 полный помодоро',
+    'За неделю: 50 мин · 5 полных помодоро',
+    'За неделю: меньше минуты',
+    'За неделю записей нет',
+  ])
 })
 
 const spaces = testSpaces()
@@ -357,6 +489,52 @@ test('a space gives the report with the marks and the titles there are now', asy
   expect(await watched(guest, { day: '2026-12-25' })).toMatchObject({
     ...{ seconds: 0, hasHistory: true, timeline: [] },
   })
+})
+
+test('a task moved to another project takes its whole history, also into an open report', async () => {
+  let moment = Date.parse('2026-12-24T05:00:00Z')
+  const guest = spaces.open('guest', { now: () => new Date((moment += 1)), timeZone: () => almaty })
+  const [studio, home] = [
+    await guest.createProject({ name: 'Студия' }),
+    await guest.createProject({ name: 'Дом' }),
+  ]
+  const label = await guest.createLabel({ name: 'учёба' })
+  const layout = await guest.createTask({ title: 'Макет', day: today, project: studio.id })
+  const draft = await guest.addChild(layout.taskId, { title: 'Черновик' })
+  await spaces.databaseOf(guest).writeTransaction(async (tx) => {
+    for (const [task, at] of [
+      [layout.taskId, '2026-12-24T06:00:00Z'],
+      [draft.taskId, '2026-12-22T06:00:00Z'],
+    ] as const)
+      await insertResult(
+        tx,
+        { insert: insertRow },
+        null,
+        finished([['work', at, 10]], { ...of(task), title: 'Был' }),
+      )
+  })
+  const seen: TimeReport[] = []
+  const stop = guest.watchReport({ ...projectWeek(studio.id, today) }, (report) => {
+    seen.push(report)
+  })
+  await expect.poll(() => seen.at(-1)?.seconds).toBe(1200)
+  await guest.setCompleted(layout.id, true)
+  await expect.poll(() => seen.at(-1)?.timeline.length).toBe(3)
+  await guest.setTaskProject(layout.taskId, home.id)
+  await expect.poll(() => seen.at(-1)?.seconds).toBe(0)
+  expect(emptyReport(seen.at(-1)!, 'timeline')).toBe('filter')
+  stop()
+  await guest.archiveProject(home.id)
+  const week = await watched(guest, { ...projectWeek(home.id, today) })
+  expect(week.seconds).toBe(1200)
+  expect(week.groups.projects).toMatchObject([
+    { title: 'Дом', project: { archived: true }, children: [] },
+  ])
+  expect(rowsOf(week, 'tasks')).toEqual([['Макет', 20, ['Черновик', 10]]])
+  await guest.restoreProject(home.id)
+  await guest.setTaskLabel(draft.taskId, label.id, true)
+  const labelled = await watched(guest, { period: 'week', labels: [label.id] })
+  expect(rowsOf(labelled, 'tasks')).toEqual([['Макет', 10, ['Черновик', 10]]])
 })
 
 test('an open report follows new results and marks, and not the seconds of a session', async () => {

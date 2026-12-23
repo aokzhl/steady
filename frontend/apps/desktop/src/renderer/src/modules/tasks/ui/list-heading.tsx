@@ -2,6 +2,7 @@ import { useRef, type Ref } from 'react'
 import { Plus } from 'lucide-react'
 import { hasQuickAdd, listHeading, listProject } from '@steady/task-sync/task-list'
 import { ProjectHeading, ProjectHeadingMenu } from '@/modules/projects'
+import { ProjectWeek } from '@/modules/report'
 import { Button } from '@/shared/ui/button'
 import { dateCaption } from '../model/date-caption'
 import { ListsMenu } from './task-sidebar'
@@ -19,7 +20,7 @@ type ListHeadingProps = {
  * «Новая задача», with what narrows it. A project has its name and its menu there, and an archived one takes no tasks.
  */
 export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
-  const { list, filter, today, sidebarHidden, space } = useTasks()
+  const { list, filter, today, sidebarHidden, space, openProjectReport } = useTasks()
   const menu = useRef<HTMLButtonElement>(null)
   const project = space?.project ?? null
   const { title, narrowed } = listHeading(list, filter, {
@@ -36,12 +37,21 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
           <ListsMenu />
         </div>
         {space && project ? (
-          <ProjectHeading
-            project={project}
-            projects={space.projects}
-            narrowed={context}
-            menu={menu}
-          />
+          <>
+            <ProjectHeading
+              project={project}
+              projects={space.projects}
+              narrowed={context}
+              menu={menu}
+            />
+            <ProjectWeek
+              scope={space.scope}
+              opening={space.opening}
+              project={project.id}
+              today={today}
+              onOpen={() => openProjectReport(project.id)}
+            />
+          </>
         ) : (
           <>
             <p className="meta-line">

@@ -68,11 +68,16 @@ const viewStateTable = new Table(
     calendar_folded: column.text,
     // The tool chosen in «Фокус».
     focus_tool: column.text,
-    // «Отчёт»: the period with a day of it, null for the one of today, the view and the tool.
+    // «Отчёт»: the period with a day of it, null for the one of today, the view, what its rows are of and
+    // the filter: the tool, the project, the ids of the labels as a JSON array and their condition.
     report_period: column.text,
     report_day: column.text,
     report_view: column.text,
     report_tool: column.text,
+    report_group: column.text,
+    report_project: column.text,
+    report_labels: column.text,
+    report_match: column.text,
   },
   { localOnly: true },
 )

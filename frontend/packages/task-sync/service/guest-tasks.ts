@@ -256,7 +256,8 @@ export function openGuestTasks({
       }),
       results: guestResults,
       toResult: (row) => readResult(row),
-      titles: 'SELECT id, title, parent_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+      reported:
+        'SELECT id, title, parent_id, project_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
       resultsQueue: null,
       toResultsQueue: (counts) => ({ ...counts, signInRequired: false }),
     },

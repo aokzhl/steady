@@ -11,6 +11,7 @@ import {
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
+import { noReportFilter } from '@steady/task-sync/time-report'
 import { isInCalendar } from '@steady/task-sync/calendar'
 import { withExpanded } from '@steady/task-sync/subtask'
 import {
@@ -74,6 +75,8 @@ type Navigation = {
   moveReport: (change: Partial<ReportPlace>) => void
   /** Opens «Хронология» of today. */
   openTimeline: () => void
+  /** Opens «Отчёт» with the tasks of a project in this week. */
+  openProjectReport: (project: string) => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
@@ -261,8 +264,13 @@ function useNavigation(
     moveReport: (change) => move({ report: { ...view.report, ...change } }),
     openTimeline() {
       setVisit((visits) => visits + 1)
-      const report = { period: 'day', day: null, view: 'timeline', tool: null } as const
-      move({ module: 'report', report })
+      const today = { period: 'day', day: null, view: 'timeline' } as const
+      move({ module: 'report', report: { ...view.report, ...noReportFilter, ...today } })
+    },
+    openProjectReport(project) {
+      setVisit((visits) => visits + 1)
+      const week = { period: 'week', day: null, view: 'summary', group: 'tasks' } as const
+      move({ module: 'report', report: { ...noReportFilter, ...week, project } })
     },
     list: view.list,
     filter: view.filter,

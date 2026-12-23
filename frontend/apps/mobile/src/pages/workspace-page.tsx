@@ -1,4 +1,5 @@
 import type { ReportPlace, ViewModule } from '@steady/task-sync'
+import { noReportFilter } from '@steady/task-sync/time-report'
 import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
@@ -28,7 +29,7 @@ import {
   TasksProvider,
   useRestoredTasks,
 } from '@/modules/tasks'
-import { ReportScreen } from '@/modules/report'
+import { ProjectSummary, ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
@@ -73,8 +74,13 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   const module = settings === null ? last : null
   const showModule = tasks?.showModule
   /** What of the report another module asked for last. */
-  const [requested, setRequested] = useState<ReportPlace | null>(null)
+  const [requested, setRequested] = useState<Partial<ReportPlace> | null>(null)
   const forgetRequested = useCallback(() => setRequested(null), [])
+  function openReport(place: Partial<ReportPlace>) {
+    setRequested({ day: null, ...noReportFilter, ...place })
+    showModule?.('report')
+  }
+  const space = tasks?.space ?? null
   /** «←» of the settings and the system back in them: to their first page, then to the module. */
   const leaveSettings = useCallback(
     () => setSettings((page) => (page === null || page === 'main' ? null : 'main')),
@@ -116,7 +122,27 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
     >
       <Module open={module === 'tasks'}>
         <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
-          <ListHeading />
+          <ListHeading
+            projectSummary={
+              space?.project && (
+                <ProjectSummary
+                  key={space.project.id}
+                  owner={space.owner}
+                  opening={space.opening}
+                  project={space.project.id}
+                  today={tasks!.today}
+                  onOpen={() =>
+                    openReport({
+                      period: 'week',
+                      view: 'summary',
+                      group: 'tasks',
+                      project: space.project!.id,
+                    })
+                  }
+                />
+              )
+            }
+          />
           {problem}
           <TaskListView />
         </ScreenContent>
@@ -130,10 +156,7 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
             space={tasks.space}
             today={tasks.today}
             covered={covered}
-            onTimeline={() => {
-              setRequested({ period: 'day', day: null, view: 'timeline', tool: null })
-              tasks.showModule('report')
-            }}
+            onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
           >
             {problem}
           </FocusScreen>

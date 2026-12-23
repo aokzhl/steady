@@ -1,5 +1,8 @@
 import { addDays } from './calendar-day.ts'
 import { monthOf, shiftMonth } from './calendar.ts'
+import { counted as countOf } from './counted.ts'
+import type { LabelMatch } from './list-filter.ts'
+import { projectLabel, type ProjectColor, type TaskProject } from './project.ts'
 import { mondayOf } from './recurrence.ts'
 import { dayAndMonth } from './task-row.ts'
 import {
@@ -21,17 +24,45 @@ export type ReportPeriod = (typeof reportPeriods)[number]
 export const reportViews = ['summary', 'timeline'] as const
 export type ReportView = (typeof reportViews)[number]
 
+/** What a row of «Сводка» is of. */
+export const reportGroups = ['tasks', 'projects', 'tools'] as const
+export type ReportGroup = (typeof reportGroups)[number]
+export const reportGroupNames: Record<ReportGroup, string> = {
+  tasks: 'Задачи',
+  projects: 'Проекты',
+  tools: 'Инструменты',
+}
+
+/** `ReportFilter.project` of the tasks without one, «Входящие». */
+export const inboxProject = 'inbox'
+
+/** What narrows a report. The tasks have the project, the labels and the parent they have now. */
+export type ReportFilter = {
+  /** Only what this tool counted; null for all of them, also the earlier `timer`. */
+  tool: SessionTool | null
+  /** The id of a project, or `inboxProject`; null is «Все проекты». A subtask is of the project of its parent. */
+  project: string | null
+  /** The labels a task, or a subtask itself, needs any or all of, by their ids; none narrow nothing. */
+  labels: readonly string[]
+  match: LabelMatch
+}
+export const noReportFilter: ReportFilter = { tool: null, project: null, labels: [], match: 'any' }
+
 export type ReportRequest = {
   period: ReportPeriod
   /** Any day of the period. */
   day: string
-  /** Only what this tool counted; null for all of them, also the earlier `timer`. */
-  tool: SessionTool | null
-}
+  /**
+   * Whether a project the space does not have yet has nothing in it, as for its own summary; without it such a
+   * project narrows nothing, as the choice of a report that is not there any more.
+   */
+  strict?: boolean
+} & Pick<ReportFilter, 'tool'> &
+  Partial<ReportFilter>
 
 export type ReportToolTime = { tool: TimeTool; seconds: number }
 
-/** A task in «Сводка»; a subtask is a row of its own. */
+/** What a task or a subtask by itself took. */
 export type ReportRow = {
   /** Null for the sessions without a task, and for a task undone on another device, which left its title. */
   task: string | null
@@ -43,6 +74,23 @@ export type ReportRow = {
   /** Its part of the active time of the period, from 0 to 1. */
   share: number
   byTool: ReportToolTime[]
+}
+
+/** A row of «Сводка»; the ones of a group add up to the whole of the report. */
+export type ReportGroupRow = {
+  /** Different for every row of its group. */
+  key: string
+  /** «Без задачи» for the sessions without one, also among the projects. */
+  title: string
+  /** The dot of a project; null for another row. */
+  project: { color: ProjectColor | null; archived: boolean } | null
+  /** With the subtasks, for a task. */
+  seconds: number
+  /** Its part of the active time of the report, from 0 to 1. */
+  share: number
+  byTool: ReportToolTime[]
+  /** The subtasks of a task with time of their own, which the row counts already. */
+  children: ReportRow[]
 }
 
 type ClockMoment = { day: string; time: string }
@@ -83,12 +131,24 @@ export type TimeReport = {
   seconds: number
   /** The full pomodoros of the sessions that ended in the period. */
   fullPomodoros: number
+  /** Every task and subtask by itself. */
   rows: ReportRow[]
+  /** «Сводка» by tasks, projects and tools. */
+  groups: Record<ReportGroup, ReportGroupRow[]>
   timeline: (ReportSession | ReportMark)[]
   /** What «Сводка» or «Хронология» without anything in it means, see `emptyReport`. */
   hasHistory: boolean
-  /** Whether the views would have more in them without the tool chosen. */
+  /** Whether the views would have more in them without the filter. */
   narrowed: Record<ReportView, boolean>
+}
+
+/** A task as it is now, also a deleted one. */
+export type ReportTask = {
+  title: string
+  parent: { task: string; title: string } | null
+  /** The id of the project, of the parent for a subtask. */
+  project: string | null
+  labels: readonly string[]
 }
 
 /** What a report is made of; there may be more around the period than belongs to it. */
@@ -98,12 +158,17 @@ export type ReportSource = {
     id: string
     title: string
     parent: string | null
+    project: string | null
+    labels: readonly string[]
     completedAt: string
     /** The zone of the occurrence; null for the one of the device. */
     timeZone: string | null
   }[]
-  /** The titles of the tasks this device has, with the one of the parent; also of the deleted ones. */
-  titles: ReadonlyMap<string, { title: string; parent: string | null }>
+  /** The tasks of the results this device has. */
+  tasks: ReadonlyMap<string, ReportTask>
+  /** Every project of the space, archived ones too, and every label, by their ids. */
+  projects: ReadonlyMap<string, Pick<TaskProject, 'name' | 'color' | 'archived'>>
+  labels: ReadonlySet<string>
   /** Whether there is any result at all. */
   hasHistory: boolean
   /** The zone of the device. */
@@ -177,49 +242,170 @@ export function resultOfDays<Result extends DayResult>(
   return { result, seconds, fullPomodoros: ended ? result.fullPomodoros : 0 }
 }
 
+/**
+ * The part of a filter that works: without a project or labels the space does not have, as a label deleted
+ * meanwhile. The same filter is returned when all of it works.
+ */
+export function workingReport<Filter extends Pick<ReportFilter, 'project' | 'labels'>>(
+  filter: Filter,
+  projects: readonly { id: string }[],
+  labels: readonly { id: string }[],
+): Filter {
+  return working(
+    filter,
+    (id) => projects.some((project) => project.id === id),
+    (id) => labels.some((label) => label.id === id),
+  )
+}
+
+function working<Filter extends Pick<ReportFilter, 'project' | 'labels'>>(
+  filter: Filter,
+  hasProject: (id: string) => boolean,
+  hasLabel: (id: string) => boolean,
+): Filter {
+  const { project } = filter
+  const labels = filter.labels.filter(hasLabel)
+  const isKnown = project === null || project === inboxProject || hasProject(project)
+  if (isKnown && labels.length === filter.labels.length) return filter
+  return { ...filter, project: isKnown ? project : null, labels }
+}
+
+/** Whether a task with these labels has the chosen ones: once, however many of them it has. */
+const hasChosen = (own: readonly string[], { labels, match }: ReportFilter) =>
+  labels.length === 0 ||
+  (match === 'all'
+    ? labels.every((label) => own.includes(label))
+    : labels.some((label) => own.includes(label)))
+
+type Counted = { result: TimeResult; seconds: number; fullPomodoros: number }
+
+const secondsOf = (parts: readonly Counted[]) => sumOf(parts.map((each) => each.seconds))
+const toolsOf = (parts: readonly Counted[]): ReportToolTime[] =>
+  tools
+    .map((tool) => ({
+      tool,
+      seconds: secondsOf(parts.filter(({ result }) => result.tool === tool)),
+    }))
+    .filter((each) => each.seconds > 0)
+
+/** The parts by what `keyOf` gives, in the order of the first of each. */
+function grouped(parts: readonly Counted[], keyOf: (result: TimeResult) => string) {
+  const groups = new Map<string, Counted[]>()
+  for (const each of parts) {
+    const key = keyOf(each.result)
+    const known = groups.get(key)
+    if (known) known.push(each)
+    else groups.set(key, [each])
+  }
+  return groups
+}
+
+type Timed = { seconds: number; title: string | null }
+const longestFirst = (a: Timed, b: Timed) =>
+  b.seconds - a.seconds || (a.title ?? '').localeCompare(b.title ?? '', 'ru')
+
+const withoutTask = 'Без задачи'
+
 /** The report of a period: what the results and the marks of `source` have in it. */
 export function timeReport(
-  { period, day, tool }: ReportRequest,
-  { results, marks, titles, hasHistory, timeZone }: ReportSource,
+  { period, day, strict = false, ...asked }: ReportRequest,
+  { results, marks, tasks, projects, labels, hasHistory, timeZone }: ReportSource,
 ): TimeReport {
+  const filter = working(
+    { ...noReportFilter, ...asked },
+    (id) => strict || projects.has(id),
+    (id) => labels.has(id),
+  )
+  const { tool } = filter
   const { from, through } = reportDays(period, day)
   const ofPeriod = results.flatMap((result) => resultOfDays(result, from, through) ?? [])
-  const counted = ofPeriod.filter(({ result }) => tool === null || result.tool === tool)
-  const seconds = sumOf(counted.map((each) => each.seconds))
+  /** Whether something of a task is in the report; nothing without a task is, once the tasks are narrowed. */
+  const isOf = (task: Pick<ReportTask, 'project' | 'labels'> | undefined) => {
+    const { project } = filter
+    if (project === null && filter.labels.length === 0) return true
+    if (!task || !hasChosen(task.labels, filter)) return false
+    // A project that is not here yet is as in the lists: the task shows without one.
+    const own = task.project !== null && projects.has(task.project) ? task.project : inboxProject
+    return project === null || own === project
+  }
+  const taskOf = ({ owner }: TimeResult) => (owner ? tasks.get(owner.task) : undefined)
+  const isCounted = ({ result }: Counted) =>
+    (tool === null || result.tool === tool) && isOf(taskOf(result))
+  const counted = ofPeriod.filter(isCounted)
+  const seconds = secondsOf(counted)
   /** The title of a task now, or the last one its results knew when the device has no such task. */
-  const named = ({ owner, title }: TimeResult) =>
-    (owner && titles.get(owner.task)) ?? { title, parent: null }
+  const named = (result: TimeResult) => {
+    const task = taskOf(result)
+    if (!task) return { title: result.title, parent: null }
+    return { title: task.title, parent: task.parent?.title ?? null }
+  }
+  const lastOf = (parts: readonly Counted[]) =>
+    parts.reduce((a, b) => (b.result.endedAt > a.result.endedAt ? b : a)).result
+  const timeOf = (parts: readonly Counted[]) => {
+    const spent = secondsOf(parts)
+    return {
+      seconds: spent,
+      share: seconds === 0 ? 0 : spent / seconds,
+      byTool: toolsOf(parts),
+    }
+  }
 
   /** A result without its task still has the title of it, and is not of the sessions without one. */
-  const byTask = new Map<string, typeof counted>()
-  for (const each of counted) {
-    const { owner, title } = each.result
-    const key = owner ? 'task ' + owner.task : 'title ' + (title ?? '')
-    const known = byTask.get(key)
-    if (known) known.push(each)
-    else byTask.set(key, [each])
+  const ownKey = ({ owner, title }: TimeResult) =>
+    owner ? 'task ' + owner.task : title === null ? 'none' : 'title ' + title
+  const rowOf = (parts: readonly Counted[]): ReportRow => {
+    const last = lastOf(parts)
+    return { task: last.owner?.task ?? null, ...named(last), ...timeOf(parts) }
   }
-  const rows = [...byTask.values()]
-    .map((own): ReportRow => {
-      const spent = sumOf(own.map((each) => each.seconds))
-      const last = own.reduce((a, b) => (b.result.endedAt > a.result.endedAt ? b : a)).result
-      return {
-        task: last.owner?.task ?? null,
-        ...named(last),
-        seconds: spent,
-        share: seconds === 0 ? 0 : spent / seconds,
-        byTool: tools
-          .map((each) => ({
-            tool: each,
-            seconds: sumOf(
-              own.filter(({ result }) => result.tool === each).map((part) => part.seconds),
-            ),
-          }))
-          .filter((each) => each.seconds > 0),
-      }
-    })
-    .filter((row) => row.seconds > 0)
-    .sort((a, b) => b.seconds - a.seconds || (a.title ?? '').localeCompare(b.title ?? '', 'ru'))
+  const rowsOf = (parts: readonly Counted[]) =>
+    [...grouped(parts, ownKey).values()]
+      .map(rowOf)
+      .filter((row) => row.seconds > 0)
+      .sort(longestFirst)
+
+  const groupsOf = (
+    keyOf: (result: TimeResult) => string,
+    describe: (parts: readonly Counted[], key: string) => Partial<ReportGroupRow>,
+  ) =>
+    [...grouped(counted, keyOf)]
+      .map(([key, parts]): ReportGroupRow => ({
+        ...{ key, title: withoutTask, project: null, children: [] },
+        ...timeOf(parts),
+        ...describe(parts, key),
+      }))
+      .filter((row) => row.seconds > 0)
+      .sort(longestFirst)
+  const groups: TimeReport['groups'] = {
+    tasks: groupsOf(
+      (result) => {
+        const parent = taskOf(result)?.parent
+        return parent ? 'task ' + parent.task : ownKey(result)
+      },
+      (parts) => {
+        const last = lastOf(parts)
+        const { title, parent } = named(last)
+        const children = parts.filter(({ result }) => taskOf(result)?.parent)
+        return { title: parent ?? title ?? withoutTask, children: rowsOf(children) }
+      },
+    ),
+    projects: groupsOf(
+      (result) => {
+        const task = taskOf(result)
+        if (!task) return 'none'
+        return task.project !== null && projects.has(task.project) ? task.project : inboxProject
+      },
+      (_parts, key) => {
+        const project = projects.get(key)
+        if (!project) return key === inboxProject ? { title: 'Входящие' } : {}
+        const { name, color, archived } = project
+        return { title: name, project: { color, archived } }
+      },
+    ),
+    tools: groupsOf(
+      ({ tool }) => tool,
+      ([part]) => ({ title: timeToolName(part!.result.tool) }),
+    ),
+  }
 
   const sessions = counted.map(({ result, seconds: spent }) => ({
     at: Date.parse(result.startedAt),
@@ -239,21 +425,23 @@ export function timeReport(
       delivery: result.delivery,
     },
   }))
-  const ofMarks = marks.flatMap(({ id, title, parent, completedAt, ...mark }) => {
+  const ofMarks = marks.flatMap((mark) => {
+    const { id, title, parent, completedAt } = mark
     const own = mark.timeZone ?? timeZone
     const at = clockAt(completedAt, own)
     if (at.day < from || at.day > through) return []
     const zone = otherClock(completedAt, own, timeZone)
     const entry = { kind: 'mark' as const, id, title, parent, at, zone }
-    return [{ at: Date.parse(completedAt), entry }]
+    return [{ at: Date.parse(completedAt), entry, isShown: tool === null && isOf(mark) }]
   })
   // A mark is of no tool.
-  const shownMarks = tool === null ? ofMarks : []
-  const others = ofPeriod.filter(({ result }) => tool !== null && result.tool !== tool)
+  const shownMarks = ofMarks.filter(({ isShown }) => isShown)
+  const others = ofPeriod.filter((each) => !isCounted(each))
   return {
     seconds,
     fullPomodoros: sumOf(counted.map((each) => each.fullPomodoros)),
-    rows,
+    rows: rowsOf(counted),
+    groups,
     timeline: [...sessions, ...shownMarks].sort((a, b) => a.at - b.at).map(({ entry }) => entry),
     hasHistory,
     narrowed: {
@@ -263,12 +451,12 @@ export function timeReport(
   }
 }
 
-/** Why a view of a report has nothing in it: nothing was ever counted, not in the period, or not by the tool. */
+/** Why a view of a report has nothing in it: nothing was ever counted, not in the period, or not of the filter. */
 export type EmptyReport = 'history' | 'period' | 'filter'
 
 /** Null when the view has something to show: «Хронология» also shows the marks alone. */
 export function emptyReport(report: TimeReport, view: ReportView): EmptyReport | null {
-  const shown = view === 'summary' ? report.rows : report.timeline
+  const shown = view === 'summary' ? report.groups.tasks : report.timeline
   if (shown.length > 0) return null
   if (!report.hasHistory) return 'history'
   return report.narrowed[view] ? 'filter' : 'period'
@@ -284,8 +472,36 @@ export const reportNotes: Record<EmptyReport | 'error', { title: string; hint: s
     title: 'За этот период записей нет',
     hint: 'Перейдите к другому периоду стрелками или нажмите «Сегодня».',
   },
-  filter: { title: 'Нет записей по выбранному фильтру', hint: 'Выберите другой инструмент.' },
+  filter: {
+    title: 'Нет записей по выбранным фильтрам',
+    hint: 'Измените проект, метки или инструмент.',
+  },
   error: { title: 'Не удалось прочитать записи', hint: 'Данные на месте. Повторите попытку.' },
+}
+
+/** What the choice of a project shows: «Все проекты», «Входящие», «Студия», «Дом · в архиве». */
+export function reportProjectLabel(
+  project: string | null,
+  projects: readonly Pick<TaskProject, 'id' | 'name' | 'archived'>[],
+): string {
+  if (project === inboxProject) return 'Входящие'
+  const known = projects.find(({ id }) => id === project)
+  if (!known) return 'Все проекты'
+  return projectLabel(known)
+}
+
+/** The report whose whole is told over the list of a project: the week of `today`. */
+export const projectWeek = (project: string, today: string): ReportRequest => ({
+  ...{ period: 'week', day: today, tool: null, project, strict: true },
+})
+
+const fullPomodoros = countOf('полный помодоро', 'полных помодоро', 'полных помодоро')
+
+/** «За неделю: 2 ч 15 мин · 3 полных помодоро»; «За неделю записей нет». */
+export function projectWeekLabel(report: Pick<TimeReport, 'seconds' | 'fullPomodoros'>): string {
+  const { seconds, fullPomodoros: full } = report
+  if (seconds === 0) return 'За неделю записей нет'
+  return `За неделю: ${lower(seconds)}` + (full > 0 ? ' · ' + fullPomodoros(full) : '')
 }
 
 /** «1 ч 15 мин», «50 мин», «2 ч»; «Меньше минуты» and «0 мин». */

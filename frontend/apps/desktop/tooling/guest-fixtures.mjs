@@ -54,7 +54,8 @@ export function leaveOfStage(path, ms) {
 
 /**
  * Adds finished sessions of the stopwatch to the SQLite file of the guest at `path`, which no app has open: the
- * app itself makes only the ones of now. `startedAt` is a moment and `seconds` the time of work.
+ * app itself makes only the ones of now. `startedAt` is a moment, `seconds` the time of work and `task` the id of
+ * the task, if it has one.
  */
 export function addResults(path, results) {
   const file = new DatabaseSync(path)
@@ -62,12 +63,13 @@ export function addResults(path, results) {
     const add = file.prepare(
       'INSERT INTO ps_data_local__time_tool_results (id, data) VALUES (?, ?)',
     )
-    for (const { startedAt, seconds, title = null } of results) {
+    for (const { startedAt, seconds, title = null, task = null } of results) {
       const id = randomUUID()
       const started_at = new Date(startedAt).toISOString()
       const ended_at = new Date(startedAt + seconds * 1000).toISOString()
       const row = {
-        ...{ session_id: id, tool: 'stopwatch', task_title: title, started_at, ended_at },
+        ...{ session_id: id, tool: 'stopwatch', started_at, ended_at },
+        ...{ task_title: title, task_id: task },
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...{ active_seconds: seconds, full_pomodoros: 0, end_reason: 'stopped' },
         segments: JSON.stringify([{ kind: 'work', started_at, ended_at }]),

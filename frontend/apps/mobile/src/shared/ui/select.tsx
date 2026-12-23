@@ -19,6 +19,7 @@ export function Select<Value extends string | null>({
   valueText,
   icon = null,
   choices,
+  menuWidth = 0,
   invalid = false,
   disabled = false,
   testID,
@@ -32,6 +33,8 @@ export function Select<Value extends string | null>({
   valueText: string
   icon?: ReactNode
   choices: readonly { value: Value; label: string; icon?: ReactNode }[]
+  /** How wide the menu is at least, where the field is narrower than its choices. */
+  menuWidth?: number
   invalid?: boolean
   disabled?: boolean
   testID: string
@@ -86,7 +89,7 @@ export function Select<Value extends string | null>({
         <Menu
           anchor={menu.anchor}
           label={label}
-          width={menu.anchor?.width ?? 224}
+          width={Math.max(menu.anchor?.width ?? 224, menuWidth)}
           onClose={menu.close}
         >
           {choices.slice(0, drawn).map((choice) => (

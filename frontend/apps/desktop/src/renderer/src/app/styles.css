@@ -469,6 +469,18 @@
   height: 10px;
   margin-inline: 0;
 }
+.project-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.project-week button {
+  color: var(--primary);
+}
 .project-caption {
   display: flex;
   align-items: center;
@@ -1766,6 +1778,36 @@
   width: 14px;
   height: 14px;
   color: var(--primary);
+}
+.report-row > .project-dot {
+  flex: none;
+}
+.report-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.report-project {
+  max-width: 260px;
+}
+/* The subtasks of a task, whose time is in the row over them. */
+.report-children {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0 18px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.report-rows .report-children li {
+  gap: 2px;
+  font-size: 12px;
+}
+.report-children .report-row > span:last-child {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .report-title {
   overflow: hidden;
