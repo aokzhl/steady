@@ -1,16 +1,19 @@
 import type { LucideIcon } from 'lucide-react-native'
 import X from 'lucide-react-native/icons/x'
-import { useEffect, useState, type PropsWithChildren } from 'react'
+import { useEffect, useState, type PropsWithChildren, type ReactNode, type Ref } from 'react'
 import {
   AccessibilityInfo,
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   useWindowDimensions,
   View,
+  type HostInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
@@ -21,14 +24,21 @@ const itemHeight = 44
 
 /**
  * A panel from the left edge of the screen over a dimmed backdrop, such as the lists of the
- * tasks. ×, a tap on the backdrop and the system back close it.
+ * tasks. ×, a tap on the backdrop and the system back close it; `onBack` can give the back another
+ * meaning. The keyboard shortens it, so a field in it stays in view.
  */
 export function Drawer({
   title,
   closeLabel,
   onClose,
+  onBack = onClose,
   children,
-}: PropsWithChildren<{ title: string; closeLabel: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  title: string
+  closeLabel: string
+  onClose: () => void
+  onBack?: () => void
+}>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
@@ -51,7 +61,7 @@ export function Drawer({
       animationType="fade"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={onBack}
     >
       <Pressable
         // Screen readers close the drawer with its own ×, so the backdrop stays silent.
@@ -117,16 +127,23 @@ export function Drawer({
             testID="close-drawer"
           />
         </View>
-        <ScrollView
-          contentContainerStyle={{
-            gap: 2,
-            paddingTop: spacing['space-1'],
-            paddingHorizontal: spacing['space-3'],
-            paddingBottom: insets.bottom + spacing['space-4'],
-          }}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
         >
-          {children}
-        </ScrollView>
+          <ScrollView
+            // A tap on an item opens it at once, also while a name is typed.
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              gap: 2,
+              paddingTop: spacing['space-1'],
+              paddingHorizontal: spacing['space-3'],
+              paddingBottom: insets.bottom + spacing['space-4'],
+            }}
+          >
+            {children}
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Animated.View>
     </Modal>
   )
@@ -147,37 +164,89 @@ export function DrawerDivider() {
   )
 }
 
+/** The heading of a group of items, with what stands at its end, such as «＋». */
+export function DrawerHeading({ title, children }: PropsWithChildren<{ title: string }>) {
+  const colors = useColors()
+  return (
+    <View
+      style={{
+        minHeight: 34,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        marginTop: spacing['space-5'] - 2,
+        marginBottom: spacing['space-1'],
+        paddingLeft: 9,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{ color: colors['muted-foreground'], fontSize: 11, fontWeight: '600' }}
+      >
+        {title}
+      </Text>
+      <View style={{ flex: 1, alignItems: 'flex-end' }}>{children}</View>
+    </View>
+  )
+}
+
 /** An item of the drawer: its icon, name and, unless zero, a count at the end. */
 export function DrawerItem({
   label,
   icon: Icon,
+  glyph,
   count,
   countLabel,
-  selected,
+  selected = false,
+  expanded,
+  problem = null,
+  menu,
+  end,
   onPress,
   testID,
+  ref,
 }: {
   label: string
-  icon: LucideIcon
+  icon?: LucideIcon
+  /** Stands in place of the icon, such as the dot of a project. */
+  glyph?: ReactNode
   count: number
   /** What the count means, for a screen reader: «открытых». */
   countLabel: string
   /** The item is the one on screen. */
-  selected: boolean
+  selected?: boolean
+  /** Whether the items it holds are shown, for an item that only holds others. */
+  expanded?: boolean
+  /** What went wrong with the item, under its name. */
+  problem?: string | null
+  /** The menu of a long press, which screen readers open with an action of this name. */
+  menu?: { label: string; open: boolean; show: () => void }
+  /** A control at the end of the item, such as «Восстановить». */
+  end?: ReactNode
   onPress: () => void
   testID?: string
+  /** The pressable view, for a menu that opens at the item. */
+  ref?: Ref<HostInstance>
 }) {
   const colors = useColors()
   const color = selected ? colors.primary : colors['muted-foreground']
-  return (
+  const name = count > 0 ? `${label}, ${countLabel}: ${count}` : label
+  const item = (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
-      accessibilityLabel={count > 0 ? `${label}, ${countLabel}: ${count}` : label}
-      accessibilityState={{ selected }}
+      accessibilityLabel={problem === null ? name : name + ', ' + problem}
+      accessibilityState={expanded === undefined ? { selected } : { expanded }}
+      {...(menu && {
+        accessibilityActions: [{ name: 'menu', label: menu.label }],
+        onAccessibilityAction: menu.show,
+        onLongPress: menu.show,
+      })}
       testID={testID}
       onPress={onPress}
       hitSlop={{ top: (touchTarget - itemHeight) / 2, bottom: (touchTarget - itemHeight) / 2 }}
       style={({ pressed }) => ({
+        flex: end ? 1 : undefined,
         minHeight: itemHeight,
         flexDirection: 'row',
         alignItems: 'center',
@@ -186,18 +255,54 @@ export function DrawerItem({
         paddingLeft: spacing['space-3'],
         paddingRight: spacing['space-2'],
         borderRadius: 12,
-        backgroundColor: selected ? colors.active : pressed ? colors.accent : 'transparent',
+        backgroundColor: selected
+          ? colors.active
+          : menu?.open
+            ? colors.secondary
+            : pressed
+              ? colors.accent
+              : 'transparent',
       })}
     >
-      <Icon size={15} color={color} />
-      <Text style={{ flex: 1, color, fontSize: typography.label.size, fontWeight: '500' }}>
-        {label}
-      </Text>
+      {Icon && (
+        <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+          <Icon size={15} color={color} />
+        </View>
+      )}
+      {glyph}
+      <View style={{ flex: 1 }}>
+        <Text
+          // The name of a project may be long; a screen reader reads all of it.
+          numberOfLines={2}
+          style={{ color, fontSize: typography.label.size, fontWeight: '500' }}
+        >
+          {label}
+        </Text>
+        {problem !== null && (
+          <Text style={{ color: colors.destructive, fontSize: typography.caption.size }}>
+            {problem}
+          </Text>
+        )}
+      </View>
       {count > 0 && (
         <Text style={{ color, fontSize: 12, fontWeight: '500', fontVariant: ['tabular-nums'] }}>
           {count}
         </Text>
       )}
     </Pressable>
+  )
+  if (!end) return item
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderRadius: 12,
+        backgroundColor: selected ? colors.active : 'transparent',
+      }}
+    >
+      {item}
+      {end}
+    </View>
   )
 }
