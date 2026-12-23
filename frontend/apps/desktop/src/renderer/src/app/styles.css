@@ -1710,6 +1710,11 @@
   border-radius: 16px;
   background: var(--card);
 }
+/* The numbers of the period before stand until the new ones come; a quick answer changes nothing else. */
+.report-card[aria-busy='true'] :is(.report-stats, .report-rows, .report-empty) {
+  opacity: 0.45;
+  transition: opacity 120ms 150ms;
+}
 .report-card > h2 {
   display: flex;
   align-items: center;

@@ -38,6 +38,8 @@ class CurrentAccount {
   }
 
   askSignIn(ask: boolean) {
+    // sso may have closed the session since the window looked: then the dialog has the sign-in.
+    if (ask) void this.refresh()
     runInAction(() => {
       this.signInAsked = ask
     })

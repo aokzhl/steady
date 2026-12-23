@@ -73,11 +73,21 @@ function PlacedSearch() {
   return <TaskSearch key={place?.scope ?? 'none'} place={place} />
 }
 
-/** The results of the open space that wait to be sent, in the dialog of its account with the sign-in. */
-function PlacedResults() {
+/** The results of the open space that wait to be sent, in the dialog of its account. */
+const PlacedResults = observer(function PlacedResults() {
   const space = useRestoredTasks()?.space
-  return space && <ResultsWaiting scope={space.scope} opening={space.opening} onSignIn={null} />
-}
+  // With the sign-in already in the dialog there is nothing to open.
+  const signsIn = currentAccount.state.kind === 'signInRequired'
+  return (
+    space && (
+      <ResultsWaiting
+        scope={space.scope}
+        opening={space.opening}
+        onSignIn={signsIn ? null : () => currentAccount.askSignIn(true)}
+      />
+    )
+  )
+})
 
 /** The session of the open space, under every module. */
 function PlacedShelf() {
