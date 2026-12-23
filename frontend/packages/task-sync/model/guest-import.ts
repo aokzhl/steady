@@ -1,3 +1,4 @@
+import { counted } from './counted.ts'
 import { taskCountLabel } from './task-lists.ts'
 
 // What the offer to move a guest into an account tells (spec #145), the same on every client. Pure: no
@@ -45,10 +46,6 @@ export const guestImportNotLeft =
 export const guestImportWaits =
   'Аккаунт сейчас недоступен. Перенести данные можно будет, когда он откроется.'
 
-const counted = (one: string, few: string, many: string) => (count: number) => {
-  const form = new Intl.PluralRules('ru').select(count)
-  return `${count} ${form === 'one' ? one : form === 'few' ? few : many}`
-}
 const resultCountLabel = counted('результат', 'результата', 'результатов')
 const projectCountLabel = counted('проект', 'проекта', 'проектов')
 const labelCountLabel = counted('метка', 'метки', 'меток')
