@@ -183,7 +183,7 @@ export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 export function device(
   name: string,
   focus: Focus,
-  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic'> = {},
+  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic' | 'after'> = {},
 ) {
   const database = new PowerSyncDatabase({
     schema: taskSchema,

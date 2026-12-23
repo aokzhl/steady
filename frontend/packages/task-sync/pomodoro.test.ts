@@ -32,7 +32,8 @@ function run(
     plan = {},
     free = false,
     cycle = 0,
-  }: { plan?: Partial<PomodoroPlan>; free?: boolean; cycle?: number } = {},
+    ownerOpen = true,
+  }: { plan?: Partial<PomodoroPlan>; free?: boolean; cycle?: number; ownerOpen?: boolean } = {},
 ) {
   let applied = applyCommand(
     null,
@@ -46,11 +47,14 @@ function run(
       plan: { ...defaultPlan, ...plan },
     },
     nine,
-    cycle,
+    { cycle },
   )
   const results: FinishedSession[] = []
   for (const [name, at] of steps) {
-    applied = applyCommand(applied.session, { name }, nine + at * minute, applied.cycle)
+    applied = applyCommand(applied.session, { name }, nine + at * minute, {
+      cycle: applied.cycle,
+      ownerOpen,
+    })
     if (applied.result) results.push(applied.result)
   }
   const last = steps.at(-1)?.[1] ?? 0
@@ -87,7 +91,7 @@ test('25 minutes of work are one full pomodoro, and neither a pause nor a break 
   ])
   expect(shown).toEqual(['Короткий отдых', '05:00', 'startBreak', false])
   expect(cycle).toBe(1)
-  const { result } = applyCommand(session, { name: 'startBreak' }, nine + 56 * minute, 1)
+  const { result } = applyCommand(session, { name: 'startBreak' }, nine + 56 * minute, { cycle: 1 })
   expect(result).toBeNull()
   const { results } = run([
     ['pause', 10],
@@ -242,6 +246,34 @@ describe('Auto Break and Auto Next', () => {
       { plan: { autoNext: true } },
     )
     expect(shown).toEqual(['Интервал 2 из 4', '24:00', 'pause', true])
+  })
+
+  test('Auto Next begins no interval of a task that is done or gone, and its work stays', () => {
+    const auto = { plan: { autoBreak: true, autoNext: true }, ownerOpen: false }
+    expect(run([['settle', 40]], auto).shown).toEqual([
+      'Интервал 2 из 4',
+      '25:00',
+      'startNextInterval',
+      false,
+    ])
+    // The rest of an interrupted one waits too, and the user may go on.
+    const early: Step[] = [
+      ['takeBreak', 10],
+      ['settle', 40],
+    ]
+    expect(run(early, auto).shown).toEqual(['Интервал 1 из 4', '15:00', 'backToWork', false])
+    expect(run([...early, ['backToWork', 41]], auto).shown![3]).toBe(true)
+    expect(
+      saved(
+        run(
+          [
+            ['settle', 40],
+            ['stop', 41],
+          ],
+          auto,
+        ).results,
+      ),
+    ).toEqual([['stopped', 1, 25]])
   })
 
   test('both run the whole session with its long break', () => {
@@ -420,7 +452,7 @@ describe('a restart', () => {
       'startNextInterval',
       false,
     ])
-    const { result } = applyCommand(back.session, { name: 'stop' }, at(36), 1)
+    const { result } = applyCommand(back.session, { name: 'stop' }, at(36), { cycle: 1 })
     expect(segmentsOf(result!)).toEqual(['work 0–25', 'break 25–30'])
     const paused = run([['pause', 5]]).session!
     expect(restart(paused, 5, 35, 'goOn').session).toEqual(paused)
@@ -430,9 +462,9 @@ describe('a restart', () => {
 })
 
 test('a phone knows the ends ahead for its notifications', () => {
-  const ends = (plan: Partial<PomodoroPlan>, steps: Step[] = [], cycle = 0) => {
+  const ends = (plan: Partial<PomodoroPlan>, steps: Step[] = [], cycle = 0, ownerOpen = true) => {
     const of = run(steps, { plan, cycle })
-    return stageEnds(of.session!, of.cycle, 3).map(({ at, ...end }) => [
+    return stageEnds(of.session!, { cycle: of.cycle, ownerOpen }, 3).map(({ at, ...end }) => [
       (at - nine) / minute,
       ...Object.values(end),
     ])
@@ -442,6 +474,11 @@ test('a phone knows the ends ahead for its notifications', () => {
     [25, 'work', 'longBreak', true],
     [40, 'longBreak', 'work', true],
     [65, 'work', 'shortBreak', true],
+  ])
+  // A task that is done, or deleted, begins no interval more.
+  expect(ends({ autoBreak: true, autoNext: true }, [], 0, false)).toEqual([
+    [25, 'work', 'shortBreak', true],
+    [30, 'shortBreak', 'work', false],
   ])
   expect(ends({ intervals: 1 })).toEqual([[25, 'work', null, false]])
   expect(ends({}, [['pause', 5]])).toEqual([])

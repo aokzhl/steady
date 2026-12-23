@@ -623,7 +623,9 @@ export type TaskSpace = SessionCommands & {
   createTaskFromDraft(): Promise<TaskOccurrence>
   /**
    * Calls `listener` with the active session of the space, null without one, now and after each change of
-   * it, not as its time goes on: `sessionTime` tells that. The end of a stage of a pomodoro is a change.
+   * it, not as its time goes on: `sessionTime` tells that. The end of a stage of a pomodoro is a change,
+   * and so is whatever changes `stageEnds`: a reset of the cycle, or a mark or a deletion of its task, also
+   * on another device.
    */
   watchSession(
     listener: (session: ActiveSession | null) => void,
@@ -852,7 +854,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertTakesChanges(shown)
       return { owner: sessionOwner(shown), title: shown.title }
     },
-    titleOf: async (tx, session) => (await shownOwner(tx, session))[0]?.title ?? null,
+    async ownerNow(tx, session) {
+      const [shown] = await shownOwner(tx, session)
+      return {
+        title: shown?.title ?? null,
+        open: shown !== undefined && !shown.completed && !shown.skipped && !isDeleted(shown),
+      }
+    },
     async resultOf(tx, session) {
       const { task, occurrence, parent } = session
       const [shown] = await shownOwner(tx, session)
@@ -968,8 +976,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         })
         if (ends) await timeTools.completeOwner(tx, reading)
       }
-      // Only a mark may end the session.
-      await (completed ? timeTools.inTurn(() => write(mark), reading) : write(mark))
+      if (!completed) return write(mark)
+      // Only a mark may end the session, and the one of another task leaves its time alone.
+      const working = timeTools.task()
+      const [shown] = working === null ? [] : await shownOccurrence(database, occurrence)
+      const isOwn = shown !== undefined && shown.taskId === working
+      await timeTools.inTurn(() => write(mark), isOwn ? reading : undefined)
     },
     async setSkipped(occurrence, skipped) {
       assertOpen()

@@ -495,7 +495,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   function carryOut(command: SessionCommand, at: number) {
     const before = device.sessions.get(file) ?? null
     const cycle = device.cycles.get(file) ?? 0
-    const { session, result, ...left } = applyCommand(before, command, at, cycle)
+    const { session, result, ...left } = applyCommand(before, command, at, { cycle })
     device.cycles.set(file, left.cycle)
     if (session) device.sessions.set(file, session)
     else device.sessions.delete(file)
@@ -884,7 +884,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     stageEnds(most) {
       const session = device.sessions.get(file)
-      return session ? stageEnds(session, device.cycles.get(file) ?? 0, most) : []
+      return session ? stageEnds(session, { cycle: device.cycles.get(file) ?? 0 }, most) : []
     },
     async resetCycle() {
       device.cycles.set(file, 0)

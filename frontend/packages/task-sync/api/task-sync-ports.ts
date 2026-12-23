@@ -56,7 +56,8 @@ export type TaskSyncPorts = {
   now?: () => Date
   /**
    * Milliseconds of a clock that goes on evenly whatever the user does with the one of the device, also
-   * while the device sleeps: a running session is measured by it. Without it, by `now`.
+   * while the device sleeps: a running session is measured by it. Without it, by `now`. With `overRestart:
+   * 'goOn'` it has to count from the start of the device, not of the app: it tells the absence too.
    */
   monotonic?: () => number
   /**

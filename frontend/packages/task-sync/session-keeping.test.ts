@@ -7,6 +7,7 @@ import {
   sessionBusyProblem,
   sessionStatus,
 } from './model/time-session.ts'
+import { databases, device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { detailsOf, when } from './tooling/watches.ts'
 
@@ -228,6 +229,43 @@ describe('when the file takes no more', () => {
     expect(await sessionOf(tasks)).toMatchObject({ ...halted, unsaved: false })
   })
 
+  test.each(['suspendSession', 'checkpointSession'] as const)(
+    'the snapshot goes to the file with «%s» as well, before the phone ends the app',
+    async (last) => {
+      let tasks = open('guest', { overRestart: 'goOn' })
+      const session = await start(tasks, 'stopwatch')
+      await pass(tasks, 10 * minute)
+      const repair = await fail(tasks, 'time_session')
+      await expect(tasks.pauseSession(session)).rejects.toThrow('disk is full')
+      await expect(tasks[last]()).rejects.toThrow('disk is full')
+      await repair()
+      await tasks[last]()
+      expect(await sessionOf(tasks)).toMatchObject({ unsaved: false, running: false })
+      await tasks.close()
+      moment += 600 * minute
+      tasks = open('guest', { overRestart: 'goOn' })
+      expect(await sessionOf(tasks)).toMatchObject({ running: false, activeMs: 10 * minute })
+    },
+  )
+
+  test('the last interval that ended meanwhile is saved as the app quits', async () => {
+    let tasks = open()
+    await spaces
+      .databaseOf(tasks)
+      .execute("INSERT INTO pomodoro_settings (id, intervals) VALUES ('settings', 1)")
+    await start(tasks, 'pomodoro')
+    const repair = await fail(tasks, 'time_tool_results')
+    await pass(tasks, 30 * minute)
+    expect(await sessionOf(tasks)).toMatchObject({ unsaved: true })
+    await repair()
+    await tasks.suspendSession()
+    await tasks.close()
+    tasks = open()
+    expect(await sessionOf(tasks)).toBeNull()
+    expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 1500, fullPomodoros: 1 }])
+    expect((await settingsOf(tasks)).cycle).toBe(1)
+  })
+
   test('late, as when it is locked, the work until then stays, or until the user asked for more', async () => {
     const tasks = open()
     const session = await start(tasks, 'stopwatch')
@@ -248,11 +286,23 @@ describe('when the file takes no more', () => {
     let asleep: Promise<unknown> = Promise.resolve()
     await failLate(() => {
       moment += 2 * second
-      asleep = tasks.suspendSession()
+      asleep = tasks.suspendSession().catch(() => {})
     })
     await asleep
     expect(await sessionOf(tasks)).toMatchObject({ running: false, activeMs: 34 * second })
     await again()
+    // The mark of another task is nothing of the session.
+    await tasks.resumeSession(session)
+    const other = await tasks.createTask({ title: 'Письмо', day: today })
+    const third = await fail(tasks, 'time_session')
+    let marked: Promise<unknown> = Promise.resolve()
+    await failLate(() => {
+      marked = tasks.setCompleted(other.id, true)
+    })
+    await marked
+    expect(await sessionOf(tasks)).toMatchObject({ running: false, activeMs: 65 * second })
+    expect(await detailsOf(tasks, other.id)).toMatchObject({ completed: true })
+    await third()
   })
 
   test('a stop or a mark leaves the session and its task as they were, and the next one saves both', async () => {
@@ -386,6 +436,173 @@ test('a pomodoro goes by the settings of its space, ends by itself and is saved 
   await tasks.resetCycle()
   expect((await settingsOf(tasks)).cycle).toBe(0)
   expect(await sessionOf(tasks)).toMatchObject({ pomodoro: { stage: 'shortBreak', waiting: true } })
+})
+
+test('a phone whose clock is put back keeps the work it had', async () => {
+  const tasks = open('guest', { overRestart: 'goOn', monotonic: undefined })
+  const session = await start(tasks, 'stopwatch')
+  await pass(tasks, 10 * minute)
+  await tasks.checkpointSession()
+  moment -= 120 * minute
+  await tasks.checkpointSession()
+  timers = []
+  moment += 5 * minute
+  await tasks.stopSession(session)
+  expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 900 }])
+})
+
+describe('the absence on a phone whose clock was moved during the session', () => {
+  const hours = (count: number) => count * 60 * minute
+  /** Ten minutes with the clock moved in them, and five without the app; the device may start anew. */
+  async function away({
+    moved,
+    monotonic,
+    uptime,
+  }: {
+    moved: number
+    monotonic: boolean
+    uptime?: number
+  }) {
+    let shift = 0
+    let steady = () => moment + hours(1)
+    const clocks = () => ({
+      overRestart: 'goOn',
+      now: () => new Date(ports.now().getTime() + shift),
+      monotonic: monotonic ? () => steady() : undefined,
+    })
+    let tasks = open('guest', clocks())
+    const session = await start(tasks, 'stopwatch')
+    await pass(tasks, 5 * minute)
+    await tasks.checkpointSession()
+    shift = moved
+    await tasks.checkpointSession()
+    // A clock put ahead is time for a phone without another one, which nothing can tell apart.
+    const counted = (await sessionOf(tasks))!.activeMs
+    await pass(tasks, 5 * minute)
+    await tasks.checkpointSession()
+    await tasks.close()
+    timers = []
+    moment += 5 * minute
+    if (uptime !== undefined) {
+      const began = moment - uptime
+      steady = () => moment - began
+    }
+    tasks = open('guest', clocks())
+    await pass(tasks, minute)
+    await tasks.stopSession(session)
+    const [result] = await resultsOf(tasks)
+    return (result!.activeSeconds * second - (counted - 5 * minute)) / minute
+  }
+
+  test.each([
+    { moved: hours(2), monotonic: true },
+    { moved: hours(-2), monotonic: true },
+    // Started anew, the monotonic clock is behind, and the one of the device tells the absence.
+    { moved: hours(2), monotonic: true, uptime: minute },
+    { moved: hours(-2), monotonic: false },
+    { moved: hours(2), monotonic: false },
+  ])('is counted as it was: %o', async (how) => {
+    expect(await away(how)).toBe(16)
+  })
+
+  test('is still counted for a session of an earlier version', async () => {
+    let tasks = open('guest', { overRestart: 'goOn' })
+    const session = await start(tasks, 'stopwatch')
+    await pass(tasks, 10 * minute)
+    await tasks.checkpointSession()
+    await spaces.databaseOf(tasks).execute('UPDATE time_session SET clock = NULL')
+    await tasks.close()
+    timers = []
+    moment += 5 * minute
+    tasks = open('guest', { overRestart: 'goOn' })
+    await tasks.stopSession(session)
+    expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 900 }])
+  })
+})
+
+test('an interval that is over counts before a new session and before a reset of the cycle', async () => {
+  const tasks = open()
+  await spaces
+    .databaseOf(tasks)
+    .execute("INSERT INTO pomodoro_settings (id, intervals) VALUES ('settings', 1)")
+  // No timer has told its end, as on a phone in the background.
+  await start(tasks, 'pomodoro')
+  moment += 26 * minute
+  const next = await start(tasks, 'stopwatch')
+  expect(await sessionOf(tasks)).toMatchObject({ tool: 'stopwatch', activeMs: 0 })
+  expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 1500, endReason: 'finished' }])
+  expect((await settingsOf(tasks)).cycle).toBe(1)
+  await tasks.stopSession(next)
+  await start(tasks, 'pomodoro')
+  moment += 26 * minute
+  await tasks.resetCycle()
+  expect((await settingsOf(tasks)).cycle).toBe(0)
+  await tasks.checkpointSession()
+  expect((await settingsOf(tasks)).cycle).toBe(0)
+  expect(await resultsOf(tasks)).toHaveLength(2)
+})
+
+test('Auto Next waits once the task is done elsewhere or deleted, and the watch tells it', async () => {
+  const focus = fakeFocus()
+  const clocks = { now: ports.now, monotonic: ports.monotonic, after: ports.after }
+  const mac = device('mac', focus, clocks)
+  const phone = device('phone', focus, clocks)
+  const task = await mac.createTask({ title: 'Отчёт', day: today })
+  await sync(mac, focus)
+  await sync(phone, focus)
+  await databases
+    .get(mac)!
+    .execute("INSERT INTO pomodoro_settings (id, auto_break, auto_next) VALUES ('settings', 1, 1)")
+  let told = 0
+  let ends: (string | null)[] = []
+  const stop = mac.watchSession(() => {
+    told += 1
+    ends = mac.stageEnds(3).map(({ next }) => next)
+  })
+  const goesOn = ['shortBreak', 'work', 'shortBreak']
+  const waits = ['shortBreak', 'work']
+  const session = await start(mac, 'pomodoro', task.id)
+  await expect.poll(() => ends).toEqual(goesOn)
+  // Neither the seconds nor another task tell anything.
+  const before = told
+  for (let count = 0; count < 3; count += 1) await pass(mac, second)
+  await mac.createTask({ title: 'Письмо', day: today })
+  await detailsOf(mac, task.id)
+  expect(told).toBe(before)
+
+  await phone.setCompleted(task.id, true)
+  await sync(phone, focus)
+  await sync(mac, focus)
+  await expect.poll(() => ends).toEqual(waits)
+  await phone.setCompleted(task.id, false)
+  await sync(phone, focus)
+  await sync(mac, focus)
+  await expect.poll(() => ends).toEqual(goesOn)
+  await mac.deleteTask(task.taskId)
+  await expect.poll(() => ends).toEqual(waits)
+  await mac.restoreTask(task.taskId)
+  await expect.poll(() => ends).toEqual(goesOn)
+
+  // The last full pomodoro of the cycle makes the next break the long one, and a reset does not.
+  await databases.get(mac)!.execute('UPDATE pomodoro_settings SET cycle = 3')
+  await mac.resetCycle()
+  const reset = told
+  await pass(mac, 25 * minute)
+  await expect.poll(() => told).toBeGreaterThan(reset)
+  const counted = told
+  await mac.resetCycle()
+  await expect.poll(() => told).toBeGreaterThan(counted)
+
+  await mac.deleteTask(task.taskId)
+  await pass(mac, 60 * minute)
+  expect(await sessionOf(mac)).toMatchObject({
+    running: false,
+    activeMs: 25 * minute,
+    pomodoro: { stage: 'work', waiting: true, interval: 2 },
+  })
+  await mac.stopSession(session)
+  expect(await resultsOf(mac)).toMatchObject([{ activeSeconds: 1500, fullPomodoros: 1 }])
+  stop()
 })
 
 test('a stop at the end of the interval saves it once', async () => {
