@@ -13,6 +13,7 @@ from uuid import UUID, uuid5
 
 from pydantic import AwareDatetime, StringConstraints
 
+from focus.pomodoro_plan import PomodoroPlan
 from focus.recurrence import MinuteOfDay, Recurrence
 from focus.time_results import (
     Caption,
@@ -230,6 +231,8 @@ TASK_TABLES = (
             Column("parent_id", UUID | None, default=None),
             # NULL is a one-off task.
             Column("recurrence", Recurrence | None, default=None),
+            # NULL is the settings of the parent, or the general ones of the device.
+            Column("pomodoro_plan", PomodoroPlan | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -245,6 +248,7 @@ TASK_TABLES = (
             Group("note", "note_revision", ("note",)),
             Group("project", "project_revision", ("project_id",)),
             Group("recurrence", "recurrence_revision", ("recurrence",)),
+            Group("pomodoro_plan", "pomodoro_plan_revision", ("pomodoro_plan",)),
             # «Удалённые» and its restoration: a change like any other, not a `delete`.
             Group("deleted", "deleted_revision", ("deleted_at",)),
         ),

@@ -27,7 +27,7 @@ jest.mock('@/modules/calendar', () => ({ CalendarScreen: () => null }))
 jest.mock('@/modules/focus', () => ({
   FocusProvider: ({ children }: { children: unknown }) => children,
   FocusScreen: () => null,
-  FullFocus: () => null,
+  FocusOver: () => null,
   SessionIndicator: () => null,
   useFocus: () => ({ session: null }),
 }))

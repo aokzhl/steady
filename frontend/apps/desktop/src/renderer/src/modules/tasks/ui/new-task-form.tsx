@@ -10,6 +10,7 @@ import {
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { PlanSection, usePomodoroSettings } from '@/modules/focus'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectPicker, type Projects } from '@/modules/projects'
 import type { TaskOccurrence } from '@/shared/api'
@@ -34,6 +35,8 @@ type NewTask = ReturnType<typeof useNewTask>
 
 type NewTaskFormProps = {
   newTask: NewTask
+  /** The space of the general pomodoro settings. */
+  space: { scope: string; opening: number }
   projects: Projects
   labels: Labels
   /** The current local day, which the planned day reads relative to. */
@@ -50,6 +53,7 @@ type NewTaskFormProps = {
  */
 export function NewTaskForm({
   newTask,
+  space,
   projects,
   labels,
   today,
@@ -70,6 +74,7 @@ export function NewTaskForm({
       {newTask.ready && (
         <DraftFields
           newTask={newTask}
+          space={space}
           projects={projects}
           labels={labels}
           today={today}
@@ -83,6 +88,7 @@ export function NewTaskForm({
 
 function DraftFields({
   newTask,
+  space,
   projects,
   labels,
   today,
@@ -102,6 +108,8 @@ function DraftFields({
   // The project may have gone to the archive since it was chosen, or Focus may have refused it.
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
+  /** Null until they are read: nothing takes others for them. */
+  const general = usePomodoroSettings(space)?.plan ?? null
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
     <form
@@ -190,6 +198,7 @@ function DraftFields({
             changed()
           }}
           labels={labels}
+          plan={draft.pomodoroPlan ?? general}
           readOnly={create.isPending}
         />
         <NoteField
@@ -214,6 +223,19 @@ function DraftFields({
             changed()
           }}
         />
+        {general && (
+          <PlanSection
+            plan={draft.pomodoroPlan ?? null}
+            inherited={general}
+            title={draft.title.trim() || 'Новая задача'}
+            disabled={create.isPending}
+            onChange={async (plan) => {
+              setValue('pomodoroPlan', plan)
+              changed()
+              return null
+            }}
+          />
+        )}
         {failed ? (
           <div className="draft-unsaved">
             <p role="alert" className="text-sm text-destructive">
@@ -289,8 +311,8 @@ function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () =>
       <DialogContent className="max-w-sm gap-3 p-5">
         <DialogTitle className="text-base">Удалить черновик?</DialogTitle>
         <DialogDescription>
-          Название, расписание, приоритет, проект, подзадачи, метки и заметка новой задачи будут
-          удалены.
+          Название, расписание, приоритет, проект, подзадачи, метки, заметка и параметры помодоро
+          новой задачи будут удалены.
         </DialogDescription>
         <div className="mt-2 flex justify-end gap-2">
           <DialogClose asChild>

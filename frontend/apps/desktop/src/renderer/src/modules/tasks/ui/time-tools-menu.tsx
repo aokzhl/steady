@@ -17,7 +17,7 @@ import { useTasks } from './tasks-provider'
 
 /**
  * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. A tool
- * starts for `occurrence`; the settings of the pomodoro come in a later stage. While the space has a session, nothing
+ * starts for `occurrence`, a pomodoro also with settings chosen for it. While the space has a session, nothing
  * starts, and the menu leads to its task. `compact` leaves its icon alone in the details.
  */
 export function TimeToolsMenu({
@@ -36,10 +36,13 @@ export function TimeToolsMenu({
 }) {
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const { space } = useTasks()
   const row = variant === 'row'
   const trigger = (
     <DropdownMenuTrigger asChild>
       <Button
+        ref={button}
         type="button"
         variant={row ? 'ghost' : 'secondary'}
         size={row || compact ? 'icon-sm' : 'sm'}
@@ -75,7 +78,15 @@ export function TimeToolsMenu({
           leaving.current = false
         }}
       >
-        <TimeTools occurrence={occurrence} onLeave={() => (leaving.current = true)} />
+        <TimeTools
+          occurrence={occurrence}
+          onLeave={() => (leaving.current = true)}
+          onConfigure={() => {
+            // The dialog has the focus from here on.
+            leaving.current = true
+            space?.configurePomodoro({ occurrence, title, from: button.current })
+          }}
+        />
         {skip && (
           <>
             <DropdownMenuSeparator />
@@ -90,7 +101,15 @@ export function TimeToolsMenu({
 }
 
 /** The items of the open menu; a closed one does not follow the session. */
-function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () => void }) {
+function TimeTools({
+  occurrence,
+  onLeave,
+  onConfigure,
+}: {
+  occurrence: string
+  onLeave: () => void
+  onConfigure: () => void
+}) {
   const note = useId()
   const { space } = useTasks()
   if (!space) return null
@@ -116,14 +135,9 @@ function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () =>
       <DropdownMenuItem {...start('pomodoro')}>
         <Timer /> Помодоро
       </DropdownMenuItem>
-      <DropdownMenuItem {...unavailable}>
+      <DropdownMenuItem {...(session ? unavailable : { onSelect: onConfigure })}>
         <Settings2 /> Настроить помодоро…
       </DropdownMenuItem>
-      {!session && (
-        <DropdownMenuLabel id={note} className="text-xs font-normal text-muted-foreground">
-          Появится позже
-        </DropdownMenuLabel>
-      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem {...start('stopwatch')}>
         <Clock3 /> Секундомер

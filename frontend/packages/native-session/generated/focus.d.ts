@@ -650,6 +650,8 @@ export interface components {
             deleted?: number;
             /** Note */
             note?: number;
+            /** Pomodoro Plan */
+            pomodoro_plan?: number;
             /** Priority */
             priority?: number;
             /** Project */
@@ -692,6 +694,8 @@ export interface components {
             deleted_at?: string | null;
             /** Note */
             note?: string | null;
+            /** Pomodoro Plan */
+            pomodoro_plan?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */
@@ -739,6 +743,8 @@ export interface components {
             note?: string | null;
             /** Parent Id */
             parent_id?: string | null;
+            /** Pomodoro Plan */
+            pomodoro_plan?: string | null;
             /** Priority */
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */

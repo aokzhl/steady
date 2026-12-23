@@ -605,6 +605,50 @@ test('Auto Next waits once the task is done elsewhere or deleted, and the watch 
   stop()
 })
 
+test('what is left is changed in the file at once, and the next change begins with the last one', async () => {
+  let tasks = open()
+  const session = await start(tasks, 'pomodoro')
+  await pass(tasks, 5 * minute)
+  expect(await sessionOf(tasks)).toMatchObject({ pomodoro: { adjustment: 5 } })
+  await expect(tasks.adjustSession(session, 21)).rejects.toThrow('до 20')
+  await expect(tasks.adjustSession(session, 0.5)).rejects.toThrow('до 20')
+  await expect(tasks.adjustSession(session, 0)).rejects.toThrow('до 20')
+  await Promise.all([tasks.adjustSession(session, 7), tasks.adjustSession(session, 7)])
+  const changed = { running: true, pomodoro: { stage: 'work', leftMs: 34 * minute, adjustment: 7 } }
+  expect(await sessionOf(tasks)).toMatchObject(changed)
+  expect(tasks.stageEnds(1)).toMatchObject([{ at: ports.now().getTime() + 34 * minute }])
+  expect((await settingsOf(tasks)).plan).toEqual(defaultPlan)
+  const repair = await fail(tasks, 'time_session')
+  await expect(tasks.adjustSession(session, -3)).rejects.toThrow('disk is full')
+  expect(await sessionOf(tasks)).toMatchObject({
+    unsaved: true,
+    pomodoro: { leftMs: 34 * minute, adjustment: 7 },
+  })
+  await repair()
+  await tasks.adjustSession(session, -20)
+  await tasks.adjustSession('nobody', 9)
+  await tasks.close()
+  tasks = open()
+  expect(await sessionOf(tasks)).toMatchObject({
+    running: false,
+    // The app has not been closed.
+    pomodoro: { leftMs: 14 * minute, adjustment: -20 },
+  })
+  // What changed nothing is not offered: of a break, or of the stopwatch.
+  await tasks.changeSession(session, 'takeBreak')
+  await tasks.adjustSession(session, 3)
+  await tasks.changeSession(session, 'backToWork')
+  expect(await sessionOf(tasks)).toMatchObject({ pomodoro: { adjustment: -20 } })
+  await tasks.stopSession(session)
+  const stopwatch = await start(tasks, 'stopwatch')
+  await tasks.adjustSession(stopwatch, 3)
+  await tasks.stopSession(stopwatch)
+  // Another account goes on with the last change.
+  const other = open(accountA)
+  await start(other, 'pomodoro')
+  expect(await sessionOf(other)).toMatchObject({ pomodoro: { adjustment: -20 } })
+})
+
 test('a stop at the end of the interval saves it once', async () => {
   const tasks = open()
   const task = await tasks.createTask({ title: 'Отчёт', day: today })

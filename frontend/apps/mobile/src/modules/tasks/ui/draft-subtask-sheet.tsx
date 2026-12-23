@@ -1,8 +1,9 @@
-import type { DraftChild } from '@steady/task-sync'
+import type { DraftChild, PomodoroPlan } from '@steady/task-sync'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
 import { useRef, useState } from 'react'
 import { Keyboard, View, type TextInputInstance } from 'react-native'
+import { TaskTools } from '@/modules/focus'
 import { LabelsField, useLabelPicker, type Labels } from '@/modules/labels'
 import { Action } from '@/shared/ui/action'
 import { Sheet } from '@/shared/ui/sheet'
@@ -18,6 +19,7 @@ import { NotSaved } from './not-saved'
  */
 export function DraftSubtaskSheet({
   child,
+  parentPlan,
   labels,
   save,
   failed,
@@ -27,6 +29,8 @@ export function DraftSubtaskSheet({
   onClose,
 }: {
   child: DraftChild
+  /** The pomodoro settings of the task being created; null for the general ones. */
+  parentPlan: PomodoroPlan | null
   labels: Labels
   /** Writes the draft now; false if it could not be. */
   save: () => Promise<boolean>
@@ -107,6 +111,14 @@ export function DraftSubtaskSheet({
         text={note}
         status={note === '' || failed ? null : 'saved'}
         problem={noteProblem(note)}
+      />
+      <TaskTools
+        title={child.title}
+        plan={child.pomodoroPlan ?? null}
+        parentPlan={parentPlan}
+        subtask
+        onOpen={leaveFields}
+        onChange={async (pomodoroPlan) => onChange({ pomodoroPlan })}
       />
       {failed && <NotSaved testID="retry-draft-subtask" onRetry={() => void save()} />}
     </Sheet>

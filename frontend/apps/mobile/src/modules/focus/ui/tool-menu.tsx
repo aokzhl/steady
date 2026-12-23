@@ -8,7 +8,7 @@ import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { busyLabel, sessionTitle } from '@steady/task-sync/time-session'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -23,7 +23,6 @@ import {
   useMenuAnchor,
 } from '@/shared/ui/menu'
 import { startProblem, useStartSession } from '../model/session'
-import { FullFocus } from './full-focus'
 import { overModules, useFocus } from './focus-provider'
 
 /** ▶ as the mockup draws it: filled with its colour. */
@@ -31,13 +30,12 @@ function FilledPlay(props: LucideProps) {
   return <Play {...props} fill={props.color ?? 'currentColor'} />
 }
 
-// The settings come with #227.
-const later = 'Появится позже'
-
 type ToolMenuProps = {
   title: string
   /** The occurrence of the task the tools start for, by its id. */
   occurrence: string
+  /** Where «Фокус» and the settings open, see `FocusOver`: the details have a place of their own. */
+  place?: string
   /** Leaves the details the menu is in and goes on to another task; without it nothing is left. */
   onLeave?: (next: () => void) => void
 }
@@ -57,8 +55,6 @@ export function ToolMenu({
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
   const label = timeToolsLabel(task.title)
-  // The details are over the modules, and their pomodoro opens over them.
-  const own = useId()
   return (
     <>
       {variant === 'row' ? (
@@ -86,15 +82,7 @@ export function ToolMenu({
           onPress={menu.show}
         />
       )}
-      {menu.open && (
-        <Tools
-          {...task}
-          place={variant === 'row' ? overModules : own}
-          anchor={menu.anchor}
-          onClose={menu.close}
-        />
-      )}
-      {variant !== 'row' && <FullFocus place={own} />}
+      {menu.open && <Tools {...task} anchor={menu.anchor} onClose={menu.close} />}
     </>
   )
 }
@@ -106,16 +94,14 @@ export function ToolMenu({
 function Tools({
   occurrence,
   onLeave,
-  place,
+  place = overModules,
   anchor,
   onClose,
 }: ToolMenuProps & {
-  /** Where «Фокус» of a pomodoro opens, see `FullFocus`. */
-  place: string
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
   onClose: () => void
 }) {
-  const { owner, session, openTask, openFull } = useFocus()
+  const { owner, session, settings, settingsFailed, openTask, openFull, configure } = useFocus()
   const start = useStartSession(owner)
   // The session that is being started here does not make its own menu busy.
   const busy = start.isPending ? null : session
@@ -151,7 +137,23 @@ function Tools({
           onPress={() => run('pomodoro')}
         />
       )}
-      <MenuItem label="Настроить помодоро…" caption={later} icon={Settings2} />
+      {busy || settings === null ? (
+        <MenuItem
+          label="Настроить помодоро…"
+          icon={Settings2}
+          {...(!busy && settingsFailed ? { caption: 'Параметры не прочитаны' } : {})}
+        />
+      ) : (
+        <MenuAction
+          label="Настроить помодоро…"
+          icon={Settings2}
+          testID="configure-pomodoro"
+          onPress={() => {
+            onClose()
+            configure(place, occurrence)
+          }}
+        />
+      )}
       <MenuSeparator />
       {busy ? (
         <MenuItem label="Секундомер" icon={Clock3} />

@@ -25,7 +25,7 @@ import {
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
-import { useFocusSession, type FocusSession } from '@/modules/focus'
+import { PomodoroLauncher, useFocusSession, type FocusSession } from '@/modules/focus'
 import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
 import type {
@@ -33,6 +33,7 @@ import type {
   LabelListItem,
   ListContext,
   ListFilter,
+  PomodoroLaunch,
   ProjectListItem,
   SearchResult,
   SessionTool,
@@ -80,6 +81,8 @@ type Navigation = {
   expand: (task: string, shown: boolean) => void
 }
 
+const pomodoroStarted = 'Помодоро началось'
+
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
   projects: Projects
   /** The project whose list is open; null for a shared list, or until it is known. */
@@ -89,6 +92,12 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   focus: FocusSession
   /** Starts a tool for an occurrence, or without a task, and tells it, or why it did not start. */
   startTool: (tool: SessionTool, occurrence: string | null) => Promise<void>
+  /** «Настроить помодоро…»: opens the settings to start a pomodoro with; `from` gets the focus back. */
+  configurePomodoro: (target: {
+    occurrence: string
+    title: string
+    from: HTMLElement | null
+  }) => void
   /** Opens the task of the session where the user is, else in its own list. */
   openSession: () => Promise<void>
   /** Narrows the open list. */
@@ -372,7 +381,17 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useLayoutEffect(() => {
     place.current = { visit, kept }
   }, [visit, kept])
+  const [configuring, setConfiguring] = useState<
+    Parameters<OpenSpace['configurePomodoro']>[0] | null
+  >(null)
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
+
+  /** Starts the pomodoro that was configured and tells it; the result is why it did not start. */
+  async function launchPomodoro(launch: PomodoroLaunch) {
+    const failure = await focus.start('pomodoro', configuring!.occurrence, launch)
+    if (failure === null) notice.show({ label: pomodoroStarted, undo: null })
+    return failure
+  }
 
   function showCreated(task: TaskOccurrence) {
     if (place.current.visit !== visit || place.current.kept !== kept) return
@@ -419,9 +438,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           labels,
           focus,
           async startTool(tool, occurrence) {
-            const started = tool === 'pomodoro' ? 'Помодоро началось' : 'Секундомер запущен'
+            const started = tool === 'pomodoro' ? pomodoroStarted : 'Секундомер запущен'
             notice.show({ label: (await focus.start(tool, occurrence)) ?? started, undo: null })
           },
+          configurePomodoro: setConfiguring,
           async openSession() {
             const owner = focus.shown?.session.owner
             const task = owner && (await readTask(scope, owner.occurrence))
@@ -511,6 +531,22 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       }}
     >
       {children}
+      {/* Above the rows: the task may leave its list, and what was typed stays. */}
+      {configuring && (
+        <PomodoroLauncher
+          scope={scope}
+          opening={space.opening}
+          occurrence={configuring.occurrence}
+          title={configuring.title}
+          onStart={launchPomodoro}
+          onClose={() => setConfiguring(null)}
+          returnFocus={() => {
+            if (configuring.from?.isConnected) return configuring.from
+            focusList()
+            return null
+          }}
+        />
+      )}
     </TasksContext>
   )
 }

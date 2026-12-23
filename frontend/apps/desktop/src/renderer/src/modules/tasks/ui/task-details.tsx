@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
   CalendarDays,
   Check,
@@ -78,6 +78,8 @@ type TaskDetailsProps = {
   discard: DetailsCommand<Promise<boolean>>
   /** Brings the deleted task back; its details stay with it. */
   restore: DetailsCommand<void>
+  /** «Инструменты»: the pomodoro settings of the task. */
+  tools: ReactNode
   /** What the time tools counted for the task. */
   history: ReactNode
   /** The focus entered the details, by the row or directly. */
@@ -109,10 +111,8 @@ export function NoDetails({ choose = false }: { choose?: boolean }) {
 function deliveryNotes(deliveries: Details['deliveries'] | null) {
   if (!deliveries) return { title: null, others: [] }
   const title = deliveryNote(deliveries.title)
-  const { schedule, recurrence, priority, project, labels, note, completed, deleted } = deliveries
-  const others = [schedule, recurrence, priority, project, labels, note, completed, deleted].map(
-    deliveryNote,
-  )
+  const { title: _title, ...fields } = deliveries
+  const others = Object.values(fields).map(deliveryNote)
   return {
     title,
     others: [...new Set(others)].filter((note) => note !== null && note !== title),
@@ -143,6 +143,7 @@ export function TaskDetails({
   remove,
   discard,
   restore,
+  tools,
   history,
   onEnter,
   onExit,
@@ -205,6 +206,7 @@ export function TaskDetails({
       disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
     />
   )
+  const toolsField = blocked === null && <Fragment key="tools">{tools}</Fragment>
   return (
     <Inspector
       label={parent ? 'Детали подзадачи' : 'Детали задачи'}
@@ -344,8 +346,8 @@ export function TaskDetails({
             }
           />
         )}
-        {/* A subtask has its labels first, as in the design. */}
-        {parent ? [labelsField, noteField] : [noteField, labelsField]}
+        {/* A subtask has its note last, as in the design. */}
+        {parent ? [labelsField, toolsField, noteField] : [noteField, labelsField, toolsField]}
         {history}
       </div>
       {notAlone !== null ? (

@@ -24,7 +24,7 @@ import SkipForward from 'lucide-react-native/icons/skip-forward'
 import Trash from 'lucide-react-native/icons/trash-2'
 import Undo2 from 'lucide-react-native/icons/undo-2'
 import type { LucideIcon } from 'lucide-react-native'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   AccessibilityInfo,
   Alert as SystemDialog,
@@ -36,7 +36,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
-import { FocusHistory, ToolMenu } from '@/modules/focus'
+import { FocusHistory, FocusOver, TaskTools, ToolMenu, useFocus } from '@/modules/focus'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { useLeftField } from '@/shared/lib/left-field'
@@ -380,10 +380,10 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, labels, schedule, recurrence, completed, deleted } =
-    deliveries
+  const { title, priority, note, project, labels, schedule, recurrence } = deliveries
+  const { pomodoro_plan: plan, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, note, project, labels, schedule, recurrence, completed, deleted].map(
+    [title, priority, note, project, labels, schedule, recurrence, plan, completed, deleted].map(
       (delivery) => [deliveryNote(delivery), delivery],
     ),
   )
@@ -457,7 +457,10 @@ function OpenDetails({
    * stays open wherever it is listed now.
    */
   const [kept, setKept] = useState(held)
-  const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
+  /** Where the tools of this task open. */
+  const place = useId()
+  const configuring = useFocus().configuring?.place === place
+  const { rename, saveSchedule, priority, project, plan, remove, discard } = useTaskChanges(
     space.owner,
     task,
     {
@@ -509,7 +512,7 @@ function OpenDetails({
       note.status !== 'saved' ||
       picker.unsaved !== null ||
       subtask.unsaved
-    const over = scheduling || picker.open || childId !== null
+    const over = scheduling || picker.open || childId !== null || configuring
     if (!listed && !unsaved && !kept && !over) onClose()
   })
   // «Расписание» of such a task is gone for good, also once it takes changes again.
@@ -739,6 +742,7 @@ function OpenDetails({
       title={task.title}
       occurrence={task.id}
       variant={variant}
+      place={place}
       onLeave={(next) => void close(() => onLeave(next))}
     />
   )
@@ -927,6 +931,18 @@ function OpenDetails({
       {/* The mockups draw the labels of a subtask over its note. */}
       {parent ? labelsField : noteField}
       {parent ? noteField : labelsField}
+      {details && blocked === null && (
+        <TaskTools
+          title={task.title}
+          plan={details.pomodoroPlan}
+          parentPlan={details.parentPlan}
+          subtask={parent !== null}
+          disabled={refused || remove.isPending}
+          onOpen={leaveFields}
+          onChange={(value) => plan.mutateAsync({ value, basedOn: details.revisions.pomodoroPlan })}
+        />
+      )}
+      {plan.isError && <Alert>Не удалось изменить параметры помодоро. Повторите попытку.</Alert>}
       <FocusHistory owner={space.owner} task={task.taskId} opening={space.opening} />
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
@@ -971,6 +987,7 @@ function OpenDetails({
           }}
         />
       )}
+      <FocusOver place={place} />
       {childId !== null && (
         <TaskDetails
           key={childId}

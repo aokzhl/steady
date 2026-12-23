@@ -3,6 +3,7 @@ import { sessionStatus, sessionTitle } from '@steady/task-sync/time-session'
 import type { FocusSession } from '../model/session'
 import { SaveError, SessionActions } from './session-actions'
 import { SessionTime } from './session-time'
+import { TimeAdjustment } from './time-adjustment'
 
 type SessionShelfProps = {
   focus: FocusSession
@@ -27,6 +28,7 @@ export function SessionShelf({ focus, onOpen, onStopped }: SessionShelfProps) {
         </span>
       </button>
       <SessionTime shown={shown} className="focus-shelf-time" />
+      <TimeAdjustment focus={focus} shown={shown} />
       <SaveError focus={focus} shown={shown} compact />
       <SessionActions focus={focus} shown={shown} compact onStopped={onStopped} />
     </section>

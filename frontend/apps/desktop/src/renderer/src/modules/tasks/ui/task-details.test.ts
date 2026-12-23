@@ -38,6 +38,7 @@ const refused: TaskListItem = {
 const every = (state: Details['delivery']): Details['deliveries'] => ({
   title: state,
   recurrence: state,
+  pomodoro_plan: state,
   schedule: state,
   priority: state,
   labels: state,
@@ -80,6 +81,7 @@ function buttons(deliveries: Details['deliveries']) {
       remove: command,
       discard: { run: save, failed: false },
       restore: command,
+      tools: null,
       history: null,
       onEnter: vi.fn(),
       onExit: vi.fn(),

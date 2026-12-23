@@ -3,6 +3,8 @@ import type { Transaction } from '@powersync/common'
 import {
   afterRestart,
   applyCommand,
+  firstAdjustment,
+  isAdjustment,
   lastMoment,
   nextBoundary,
   sessionBusyProblem,
@@ -21,17 +23,33 @@ import {
   type StageEnd,
   type TimeSession,
 } from '../model/time-session.ts'
+import type { PomodoroPlan } from '../model/pomodoro.ts'
 import type { FinishedSession } from '../model/time-results.ts'
-import { readPomodoroSettings, storeCycle } from './pomodoro-settings.ts'
+import { assertPlan, readPomodoroSettings, storeCycle } from './pomodoro-settings.ts'
+
+export type SessionStart = {
+  tool: SessionTool
+  occurrence: string | null
+  /** Only of a pomodoro: its settings for this run, null for the ones it has. */
+  plan?: PomodoroPlan | null | undefined
+  /** «Запомнить параметры для этой задачи». */
+  remember?: boolean | undefined
+  /**
+   * With `remember`, `TaskDetails.revisions.pomodoroPlan` from when the user opened the settings: over a
+   * change of another device made since, it is a conflict of them, and the session starts all the same.
+   */
+  basedOn?: number | undefined
+}
 
 /** The commands of the session of a space: one at a time, also while it is paused (Q15 (#136)). */
 export type SessionCommands = {
   /**
-   * Starts a tool for an occurrence, or without a task with null; a pomodoro goes by the settings of the
-   * space. Refused with `sessionBusyProblem` while the space has a session, also a paused one, and for a
+   * Starts a tool for an occurrence, or without a task with null. A pomodoro goes by `plan` this time,
+   * which `remember` also gives the task as its own in the same transaction; without it by the
+   * `effectivePlan` of the task. The session keeps it whatever changes later. Refused with `sessionBusyProblem` while the space has a session, also a paused one, and for a
    * task that takes no changes.
    */
-  startSession(start: { tool: SessionTool; occurrence: string | null }): Promise<void>
+  startSession(start: SessionStart): Promise<void>
   /**
    * Carries out an action on the session with this id; `sessionActions` tells what there is to do. For
    * another session or none it does nothing, so a second press never reaches the one that was started
@@ -43,6 +61,12 @@ export type SessionCommands = {
    * it first.
    */
   changeSession(session: string, action: SessionAction): Promise<void>
+  /**
+   * Changes what is left of the work interval of this session by whole minutes, `isAdjustment`, without a
+   * stop. At nothing left the interval ends by hand: no full pomodoro, and the session waits (Q13 (#136)).
+   * In any other stage it does nothing. The next change is offered the same one.
+   */
+  adjustSession(session: string, minutes: number): Promise<void>
   pauseSession(session: string): Promise<void>
   resumeSession(session: string): Promise<void>
   stopSession(session: string): Promise<void>
@@ -102,6 +126,9 @@ async function readStored(tx: Pick<Transaction, 'getOptional'>) {
   )
 }
 
+/** See `ActivePomodoro.adjustment`: one for the whole app, whatever space is open, while it runs. */
+let adjustment = firstAdjustment
+
 /** The session with another owner. */
 const owned = <S extends TimeSession | null>(session: S, owner: SessionOwner): S =>
   session && { ...session, owner }
@@ -124,6 +151,8 @@ export function openTimeTools({
   execute,
   ownerOf,
   ownerNow,
+  planOf,
+  setPlan,
   resultOf,
   insert,
 }: {
@@ -148,6 +177,15 @@ export function openTimeTools({
     tx: Pick<Transaction, 'getAll'>,
     owner: SessionOwner,
   ) => Promise<{ title: string | null; open: boolean }>
+  /** The plan a task gives the pomodoro of an occurrence, its own or the one of its parent; null for none. */
+  planOf: (tx: Transaction, occurrence: string) => Promise<PomodoroPlan | null>
+  /** Gives a task, by its id, a plan of its own. */
+  setPlan: (
+    tx: Transaction,
+    task: string,
+    plan: PomodoroPlan,
+    basedOn: number | undefined,
+  ) => Promise<void>
   /**
    * What the result of a session is of now, which has a row from then on, with its title: Focus finally
    * refuses a result of what it does not know. Of a task that is gone nothing is left but the time.
@@ -252,6 +290,12 @@ export function openTimeTools({
     await save(tx, on, next, { at, reading })
   }
 
+  /** Whether a command changed the session apart from the stages that ended by then. */
+  function adjusts({ on, at, next }: { on: Applied; at: number; next: Applied | null }) {
+    const settled = applyCommand(on.session, { name: 'settle' }, at, around(on.cycle))
+    return JSON.stringify(next?.session) !== JSON.stringify(settled.session)
+  }
+
   function keep(next: Applied) {
     stored = { ...none, session: next.session, cycle: next.cycle }
     unsaved = null
@@ -309,13 +353,14 @@ export function openTimeTools({
   function checkpoint() {
     const reading = clock.read()
     return inTurn(async () => {
-      if (unsaved) return command('settle', reading)
+      if (unsaved) return command({ name: 'settle' }, reading)
       const { session } = stored
       if (!session?.running) return
       const at = clock.at(reading)
       const on = stored
       try {
-        if ((nextBoundary(session) ?? Infinity) <= at) return await command('settle', reading)
+        if ((nextBoundary(session) ?? Infinity) <= at)
+          return await command({ name: 'settle' }, reading)
         await execute('UPDATE time_session SET checkpoint_at = ?, clock = ? WHERE id = ?', [
           new Date(at).toISOString(),
           JSON.stringify(reading),
@@ -336,7 +381,7 @@ export function openTimeTools({
 
   /** Carries out a command on the session, if it is the one with this id. */
   async function command(
-    name: Exclude<SessionCommand['name'], 'start'>,
+    does: Exclude<SessionCommand, { name: 'start' }>,
     reading: Reading,
     id?: string,
   ) {
@@ -344,17 +389,18 @@ export function openTimeTools({
     if (id !== undefined && current()?.id !== id) return
     // The transaction may not even begin.
     attempt = { on, at: momentOf(on.session, reading), next: on }
-    await write((tx) => carryOut(tx, { name }, reading))
+    await write((tx) => carryOut(tx, does, reading))
   }
 
   const changeSession = (session: string, action: SessionAction) => {
     const reading = clock.read()
-    return inTurn(() => command(action, reading, session), reading)
+    return inTurn(() => command({ name: action }, reading, session), reading)
   }
 
   const commands: SessionCommands = {
-    async startSession({ tool, occurrence }) {
+    async startSession({ tool, occurrence, plan, remember = false, basedOn }) {
       const reading = clock.read()
+      if (plan) assertPlan(plan)
       // A session whose last stage is over is not in the way, even if no timer has told it yet.
       await checkpoint().catch(() => {})
       return inTurn(() =>
@@ -368,30 +414,37 @@ export function openTimeTools({
             timeZone: timeZone() ?? 'UTC',
             ...of,
           } as const
-          await carryOut(
-            tx,
-            tool === 'pomodoro'
-              ? { ...start, tool, plan: (await readPomodoroSettings(tx)).plan }
-              : { ...start, tool },
-            reading,
-          )
+          if (tool === 'stopwatch') return carryOut(tx, { ...start, tool }, reading)
+          const own = plan ?? (occurrence === null ? null : await planOf(tx, occurrence))
+          if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan, basedOn)
+          const { plan: general } = await readPomodoroSettings(tx)
+          await carryOut(tx, { ...start, tool, plan: own ?? general }, reading)
         }),
       )
     },
     changeSession,
+    adjustSession(session, minutes) {
+      const reading = clock.read()
+      return inTurn(async () => {
+        if (!isAdjustment(minutes))
+          throw new Error('Остаток меняется на целое число минут от 1 до 20.')
+        await command({ name: 'adjust', minutes }, reading, session)
+        if (attempt && adjusts(attempt)) adjustment = minutes
+      }, reading)
+    },
     pauseSession: (session) => changeSession(session, 'pause'),
     resumeSession: (session) => changeSession(session, 'resume'),
     stopSession: (session) => changeSession(session, 'stop'),
     async saveSession() {
       const reading = clock.read()
       await inTurn(async () => {
-        if (unsaved) await command('settle', reading)
+        if (unsaved) await command({ name: 'settle' }, reading)
       })
     },
     suspendSession() {
       const reading = clock.read()
       return inTurn(async () => {
-        if (stored.session?.running || unsaved) await command('pause', reading)
+        if (stored.session?.running || unsaved) await command({ name: 'pause' }, reading)
       }, reading)
     },
     checkpointSession: checkpoint,
@@ -510,12 +563,12 @@ export function openTimeTools({
       const session = current()
       if ((session?.id ?? null) !== of) return undefined
       const at = session?.running ? clock.at(clock.read()) : 0
-      return session && shownSession(session, { title, at, unsaved: unsaved !== null })
+      return session && shownSession(session, { title, at, unsaved: unsaved !== null, adjustment })
     },
     /**
      * What a change of tells something new: all of the session but its time, and what `stageEnds` goes by.
      */
-    state: () => JSON.stringify([current(), unsaved !== null, stored.cycle, ownerOpen]),
+    state: () => JSON.stringify([current(), unsaved !== null, stored.cycle, ownerOpen, adjustment]),
     /** Ends the checkpoints with the space. */
     end() {
       closed = true

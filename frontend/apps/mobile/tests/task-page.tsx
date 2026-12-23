@@ -101,3 +101,10 @@ export async function showList(name: string | RegExp) {
   // The drawer comes before the list it covers, where a group may have the same name.
   await act(() => fireEvent.press(screen.getAllByRole('button', { name })[0]!))
 }
+
+/** The choices of the open menu, by their names, without the settings of the pomodoro in the details behind. */
+export const menuChoices = () =>
+  screen
+    .queryAllByRole('radio')
+    .map((choice) => choice.props.accessibilityLabel as string)
+    .filter((name) => !['Общие', 'Свои'].includes(name))

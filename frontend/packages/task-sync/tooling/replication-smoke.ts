@@ -38,10 +38,12 @@ import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
 import { movedElsewhereProblem } from '../model/task-refusal.ts'
 import { listKey } from '../model/task-lists.ts'
+import { defaultPlan } from '../model/time-session.ts'
 import {
   legacyTaskSchema,
   openLegacyClient,
   schemaBeforeLabels,
+  schemaBeforePomodoroPlans,
   schemaBeforeProjects,
   schemaBeforeRepeats,
   schemaBeforeSubtasks,
@@ -829,6 +831,7 @@ try {
     day,
     plannedTime: 615,
     repeat: null,
+    pomodoroPlan: { ...defaultPlan, work: 50 },
     children: [],
     newChild: '',
   })
@@ -848,6 +851,18 @@ try {
   )
 
   await details(phoneA, (shown) => shown.note === 'Взять **полис**', drafted.id)
+
+  // The pomodoro settings of the task come with it, and the ones the iPhone chooses go back.
+  await details(phoneA, (shown) => shown.pomodoroPlan?.work === 50, drafted.id)
+  await phoneA.setPomodoroPlan(drafted.taskId, { ...defaultPlan, intervals: 1 })
+  await details(
+    macA,
+    ({ pomodoroPlan, deliveries }) =>
+      pomodoroPlan?.intervals === 1 && deliveries.pomodoro_plan.state === 'confirmed',
+    drafted.id,
+  )
+  await macA.setPomodoroPlan(drafted.taskId, null)
+  await details(phoneA, (shown) => shown.pomodoroPlan === null, drafted.id)
 
   // Undoing a creation leaves nothing of the task in Focus and on the iPhone, though the iPhone
   // changed it meanwhile; a task undone at once never reaches the iPhone.
@@ -2160,6 +2175,49 @@ try {
     await lastBuild.mark(worked.id, false)
     await shownTask(macA, worked.id, ({ completed }) => !completed)
     assert.equal((await resultsOf(macA, worked.taskId)).length, 2)
+
+    // Pomodoro settings of a task (#176): the client of the build before changes the task around them, and
+    // they stay as the Mac chose them.
+    const plan = { ...defaultPlan, work: 45 }
+    await macA.setPomodoroPlan(worked.taskId, plan)
+    const plansDevice = device('before-plans', stand, dir)
+    assert.equal((await plansDevice.session.signIn(accountA))?.id, accountA.id)
+    const beforePlans = openLegacyClient({
+      database: new PowerSyncDatabase({
+        schema: schemaBeforePomodoroPlans,
+        database: {
+          dbFilename: `before-plans-${accountA.id}.sqlite`,
+          dbLocation: dir,
+          implementation: { type: 'node:sqlite' },
+        },
+      }),
+      credentials: async () => {
+        const token = await plansDevice.syncToken()
+        return token && { endpoint: stand.sync, token: token.token }
+      },
+      applyTaskChanges: plansDevice.applyTaskChanges,
+      newId: randomUUID,
+      params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
+    })
+    await waitFor(async () => (await beforePlans.list(day)).some(({ id }) => id === worked.id))
+    await beforePlans.rename(worked.taskId, 'Учёт времени за год')
+    await beforePlans.mark(worked.id, true)
+    await waitFor(async () => (await beforePlans.unsent()) === 0)
+    for (const tasks of [macA, phoneA])
+      await details(
+        tasks,
+        ({ title, completed, pomodoroPlan, deliveries }) =>
+          title === 'Учёт времени за год' &&
+          completed &&
+          pomodoroPlan?.work === 45 &&
+          deliveries.pomodoro_plan.state === 'confirmed',
+        worked.id,
+      )
+    assert.equal(
+      focusSql(`SELECT pomodoro_plan FROM tasks WHERE id = '${worked.taskId}'`),
+      JSON.stringify(plan),
+    )
+    await beforePlans.close()
   }
   await lastBuild.close()
 

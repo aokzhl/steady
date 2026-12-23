@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native'
 import { AccessibilityInfo, Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
-import { openLists, press, restartApp, showList, stopApp } from './task-page'
+import { menuChoices, openLists, press, restartApp, showList, stopApp } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -71,7 +71,7 @@ test('a task of today repeats by days of the week, each day with its own mark', 
   await openRepeat('Сегодня')
   expect(isOpen('Повторение')).toBe(true)
   await press('Правило повторения: Не повторять')
-  expect(screen.getAllByRole('radio').map((each) => each.props.accessibilityLabel)).toEqual([
+  expect(menuChoices()).toEqual([
     'Не повторять',
     'Каждый день',
     'По будням',

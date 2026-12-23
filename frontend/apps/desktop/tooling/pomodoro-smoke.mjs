@@ -59,8 +59,6 @@ try {
   await expect(page.getByRole('group', { name: 'Уведомление' })).toHaveText('Помодоро началось')
   await expect(shelf()).toContainText('Интервал 1 из 4')
   await expect(shelf()).toContainText(layout)
-  // Without the settings and the change of the time, which come later.
-  await expect(shelf().getByRole('button')).toHaveCount(3)
   await expect.poll(() => seconds(shelf())).toBeLessThan(25 * minute)
   await inShelf('Пауза').click()
   await expect(inShelf('Продолжить')).toBeVisible()

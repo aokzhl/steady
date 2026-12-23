@@ -16,6 +16,7 @@ const draft: TaskDraft = {
   day: '2026-12-23',
   plannedTime: 9 * 60 + 30,
   repeat: null,
+  pomodoroPlan: null,
   children: [],
   newChild: '',
 }
@@ -56,6 +57,7 @@ test('a new form takes its day from the list it is opened in', () => {
     labels: [],
     plannedTime: null,
     repeat: null,
+    pomodoroPlan: null,
     children: [],
     newChild: '',
   }

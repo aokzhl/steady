@@ -29,34 +29,23 @@ function textOf({ stage, next, goesOn }: ComingEnd) {
   return { title, body: goesOn ? `Начался ${kind} отдых.` : `Пора начать ${kind} отдых.` }
 }
 
-/** Whether the notifications show; the system asks the user the first time there is one to plan. */
-async function allowed(away: boolean) {
-  if (Platform.OS === 'android')
-    // Android asks only after there is a channel.
-    await Notifications.setNotificationChannelAsync(channel, {
-      name: 'Помодоро',
-      importance: Notifications.AndroidImportance.HIGH,
-    })
-  const known = await Notifications.getPermissionsAsync()
-  if (known.granted || known.status !== 'undetermined' || away) return known.granted
-  const answer = await Notifications.requestPermissionsAsync({
-    ios: { allowAlert: true, allowSound: true, allowBadge: false },
-  })
-  return answer.granted
-}
-
 /** What the system has to show, with its moments by `steadyNow`; null for what an earlier start left. */
 let planned: { id: string; at: number }[] | null = null
 let turns: Promise<void> = Promise.resolve()
-let last = 0
+/** What was asked for last. */
+let last: { ends: readonly ComingEnd[]; asked: number } = { ends: [], asked: 0 }
 
 /**
  * Plans the notifications of `ends` in place of all the earlier ones; without any it takes them back. Plans
  * follow one another, and one that a newer one waits behind is left unfinished.
+ *
+ * The user may lock the phone right after the start, and an answer of the system about the permission has
+ * taken longer than the app then goes on. So a plan never waits for it: what is not allowed yet is refused, and
+ * is planned again once the user agrees.
  */
-export function planNotifications(ends: readonly ComingEnd[]): Promise<void> {
-  const asked = steadyNow()
-  const turn = ++last
+export function planNotifications(ends: readonly ComingEnd[], asked = steadyNow()): Promise<void> {
+  const plan = { ends, asked }
+  last = plan
   turns = turns
     .then(async () => {
       // The app may still run for a moment in the background as a stage ends: the system is about to tell
@@ -69,27 +58,68 @@ export function planNotifications(ends: readonly ComingEnd[]): Promise<void> {
       planned = away ? left.filter(({ at }) => at <= now) : []
       for (const { id, at } of left)
         if (!away || at > now) await Notifications.cancelScheduledNotificationAsync(id)
-      if (ends.length === 0 || turn !== last || !(await allowed(away))) return
-      for (const end of ends) {
-        // The user may have answered the system long after the plan was asked for.
-        const after = asked + end.after - steadyNow()
-        if (turn !== last) return
-        if (after <= 0) continue
-        const id = await Notifications.scheduleNotificationAsync({
-          content: { ...textOf(end), sound: 'default' },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: Date.now() + after,
-            channelId: channel,
-          },
-        })
-        planned.push({ id, at: asked + end.after })
+      if (ends.length === 0) return
+      let problem: unknown = null
+      try {
+        await schedule(plan, planned)
+      } catch (error) {
+        problem = error
       }
+      if (!away) void askToNotify(problem)
     })
     .catch((error: unknown) => {
       // What was left is not known any more, so the next plan takes back everything.
       planned = null
-      console.error('Steady notifications', error)
+      report(error)
     })
   return turns
+}
+
+const report = (error: unknown) => console.error('Steady notifications', error)
+
+async function schedule(plan: typeof last, done: { id: string; at: number }[]) {
+  if (Platform.OS === 'android')
+    await Notifications.setNotificationChannelAsync(channel, {
+      name: 'Помодоро',
+      importance: Notifications.AndroidImportance.HIGH,
+    })
+  for (const end of plan.ends) {
+    const at = plan.asked + end.after
+    const after = at - steadyNow()
+    if (plan !== last) return
+    if (after <= 0) continue
+    const id = await Notifications.scheduleNotificationAsync({
+      content: { ...textOf(end), sound: 'default' },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: Date.now() + after,
+        channelId: channel,
+      },
+    })
+    done.push({ id, at })
+  }
+}
+
+let asking = false
+
+/**
+ * Asks the user once whether the notifications may show, the first time there is one, and plans the last ones
+ * again if so. `problem` is why they were refused, null if they were not.
+ */
+async function askToNotify(problem: unknown) {
+  if (asking) return
+  asking = true
+  try {
+    const known = await Notifications.getPermissionsAsync()
+    if (known.granted && problem !== null) report(problem)
+    if (known.granted || known.status !== 'undetermined') return
+    const answer = await Notifications.requestPermissionsAsync({
+      ios: { allowAlert: true, allowSound: true, allowBadge: false },
+    })
+    if (answer.granted) void planNotifications(last.ends, last.asked)
+  } catch (error) {
+    report(error)
+  } finally {
+    asking = false
+  }
 }

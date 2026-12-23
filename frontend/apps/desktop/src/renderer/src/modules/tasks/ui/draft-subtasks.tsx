@@ -4,7 +4,8 @@ import { draftChildProblem, newChildProblem } from '@steady/task-sync/task-draft
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { LabelPicker, type Labels } from '@/modules/labels'
-import type { DraftChild } from '@/shared/api'
+import { PlanSection } from '@/modules/focus'
+import type { DraftChild, PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { NoteField } from './note-field'
@@ -22,6 +23,8 @@ type DraftSubtasksProps = {
   /** Makes what is typed one more subtask. */
   onAdd: () => void
   labels: Labels
+  /** The pomodoro settings they go by without their own; null until they are read. */
+  plan: PomodoroPlan | null
   /** While the task is being created. */
   readOnly: boolean
 }
@@ -37,6 +40,7 @@ export function DraftSubtasks({
   onType,
   onAdd,
   labels,
+  plan,
   readOnly,
 }: DraftSubtasksProps) {
   const id = useId()
@@ -124,6 +128,20 @@ export function DraftSubtasks({
                       readOnly={readOnly}
                       onChange={(note) => change(key, () => ({ note: normalNote(note) }))}
                     />
+                    {plan && (
+                      <PlanSection
+                        heading="Инструменты подзадачи"
+                        plan={subtask.pomodoroPlan ?? null}
+                        inherited={plan}
+                        ofParent
+                        title={title}
+                        disabled={readOnly}
+                        onChange={async (pomodoroPlan) => {
+                          change(key, () => ({ pomodoroPlan }))
+                          return null
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </li>
