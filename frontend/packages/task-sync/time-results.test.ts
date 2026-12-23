@@ -147,11 +147,12 @@ test.each(['invalid', 'refused'] as const)(
     const mac = device('mac', focus)
     const task = await mac.createTask({ title: 'Отчёт', day: today })
     await sync(mac, focus)
-    // The task is gone for good on another device, or the whole request is refused.
-    if (reason === 'refused') for (const row of [task.id, task.taskId]) focus.rows.delete(row)
-    else
-      focus.respond = (operations) =>
-        operations[0]!.table === 'time_tool_results' ? 'invalid' : null
+    focus.respond = (operations) =>
+      operations.map((operation) =>
+        operation.table === 'time_tool_results'
+          ? { id: operation.id, status: 'rejected', reason }
+          : focus.apply(operation),
+      )
     const result = sevenMinutes(of(task))
     const id = await add(mac, accountA, result)
     await expect.poll(() => mac.unsentChanges(), { timeout: 15_000 }).toBe(0)

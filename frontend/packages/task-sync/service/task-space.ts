@@ -69,6 +69,7 @@ import {
   longestPeriod,
   occurrencesBetween,
   undatedWeek,
+  until,
   withoutLast,
   withSubtasks,
   type Series,
@@ -379,7 +380,9 @@ export type TaskSpace = SessionCommands & {
    *
    * A mark of the occurrence the session is of ends the session with it: both are written, with the time
    * of work, or neither. The mark of any other one, also of its parent, leaves the session alone, and so
-   * does unmarking; no result goes with it.
+   * does unmarking; no result goes with it. Once the day or the week the session began on is over, the
+   * mark of the current occurrence of the same task ends it too: the time stays with the one it began on,
+   * which gets no mark.
    */
   setCompleted(occurrence: string, completed: boolean): Promise<void>
   /**
@@ -821,17 +824,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const [shown] = await shownOccurrence(tx, occurrence)
       if (!shown) throw new Error(notFound('tasks'))
       assertTakesChanges(shown)
-      const { taskId: task, title, parent, series, ended } = shown
-      const place = series ?? ended ?? occurrencePlace(parent?.id ?? occurrence)
-      return {
-        owner: {
-          task,
-          occurrence,
-          parent: parent ? { task: parent.taskId, occurrence: parent.id } : null,
-          source: place && { period: place.period, on: place.on },
-        },
-        title,
-      }
+      return { owner: sessionOwner(shown), title: shown.title }
     },
     titleOf: async (tx, session) => (await shownOwner(tx, session))[0]?.title ?? null,
     async resultOf(tx, session) {
@@ -938,6 +931,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         assertTakesChanges(shown)
         // The first mark of a subtask for a day of a series refers to the row of that day.
         if (shown.parent && shown.completed !== completed) await keepRow(tx, shown.parent.id)
+        // The mark changes which occurrence is the current one.
+        const ends = completed && (await endsSession(tx, shown))
         // The moment of the mark changes with it; unmarking clears it.
         await changeCompletion(tx, occurrence, {
           completed: completed ? 1 : 0,
@@ -945,7 +940,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           // It takes the place of a skip, also of one that does not show any more.
           ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
         })
-        if (completed) await timeTools.completeOwner(tx, occurrence, reading)
+        if (ends) await timeTools.completeOwner(tx, reading)
       })
     },
     async setSkipped(occurrence, skipped) {
@@ -1858,7 +1853,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
   /**
    * The occurrence to show instead of `occurrence` after its series changed; null while the lists still
-   * show it. With `past` it stays also after its day: the user has it open to change the series.
+   * show it. With `past` it stays also after its day: the user has it open to change the series. The
+   * session goes on with it as well.
    */
   async function goesOnWith(tx: Transaction, occurrence: string, { past }: { past: boolean }) {
     const [shown] = await shownOccurrence(tx, occurrence)
@@ -1869,7 +1865,54 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     // A day ahead is in the lists that far.
     if (isShown(shown) && (past || end >= today)) return null
     const from = past && series.on > today ? series.on : today
-    return currentOf(tx, taskId, await readCatalog(tx), from)
+    const next = await currentOf(tx, taskId, await readCatalog(tx), from)
+    if (next) await handSessionOver(tx, occurrence, next)
+    return next
+  }
+
+  /** What a session of an occurrence keeps of it. */
+  function sessionOwner({ id, taskId, parent, series, ended }: TaskOccurrence): SessionOwner {
+    const place = series ?? ended ?? occurrencePlace(parent?.id ?? id)
+    return {
+      task: taskId,
+      occurrence: id,
+      parent: parent ? { task: parent.taskId, occurrence: parent.id } : null,
+      source: place && { period: place.period, on: place.on },
+    }
+  }
+  /** Gives the session of `occurrence`, or of a subtask of it, to the same one of `next`. */
+  async function handSessionOver(tx: Transaction, occurrence: string, next: TaskOccurrence) {
+    if (next.id === occurrence) return
+    const owner = (await readSession(tx))?.owner
+    if (owner?.occurrence === occurrence) await timeTools.setOwner(tx, sessionOwner(next))
+    else if (owner?.parent?.occurrence === occurrence)
+      await timeTools.setOwner(tx, {
+        ...sessionOwner(next),
+        task: owner.task,
+        occurrence: childOccurrenceId(owner.task, next.id),
+        parent: { task: next.taskId, occurrence: next.id },
+      })
+  }
+  /**
+   * Whether the mark of `shown` ends the session: it is what the session is of, or what the lists show in
+   * place of that, as the day of today once the day it began on is over.
+   */
+  async function endsSession(tx: Transaction, shown: TaskOccurrence) {
+    const owner = (await readSession(tx))?.owner
+    if (owner?.task !== shown.taskId) return false
+    if (owner.occurrence === shown.id) return true
+    const [own] = await shownOwner(tx, { ...owner, ...owner.parent, parent: null })
+    const today = localDay(now())
+    const { id: top, taskId } = shown.parent ?? shown
+    const current = await currentOf(tx, taskId, await readCatalog(tx), today)
+    // The task repeats no more, so this is its only occurrence.
+    if (!current) return true
+    if (current.id !== top) return false
+    if (!own) return true
+    const { series } = own
+    if (!series) return false
+    const gaveWay = series.period === current.series?.period && series.on === current.series.on
+    return gaveWay || !isShown(own) || until(own) < today
   }
 
   /**

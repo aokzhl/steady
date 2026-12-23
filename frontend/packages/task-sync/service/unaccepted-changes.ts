@@ -62,6 +62,14 @@ async function find(tx: Transaction, id: string) {
   )
 }
 
+/** Whether Focus refused the creation of the task, so only this device has it. */
+export async function isRefusedTask(database: Pick<Transaction, 'getOptional'>, task: string) {
+  const id = recordId('tasks', task, null)
+  return (
+    (await database.getOptional('SELECT id FROM unaccepted_changes WHERE id = ?', [id])) !== null
+  )
+}
+
 /** Adds `values` to the local side of the kept change `id`. */
 async function addLocal(tx: Transaction, id: string, local: string, values: Values) {
   await tx.execute('UPDATE unaccepted_changes SET local_values = ? WHERE id = ?', [

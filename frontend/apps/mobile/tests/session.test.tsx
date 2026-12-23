@@ -201,6 +201,20 @@ test('«К текущей задаче» leaves the calendar and the details of 
   expect(screen.getByRole('header', { name: 'Все задачи' })).toBeVisible()
 })
 
+test('«К текущей задаче» tells of a task that is gone', async () => {
+  await twoTasks()
+  await start('Собрать макет')
+  await tools('Ответить на письмо')
+  const tasks = device.files.get('guest')!
+  device.files.set(
+    'guest',
+    tasks.filter(({ title }) => title !== 'Собрать макет'),
+  )
+  await choose('К текущей задаче')
+  expect(screen.getByTestId('notice')).toHaveTextContent('Не удалось открыть задачу сессии.')
+  expect(screen.queryByTestId('notice-undo')).toBeNull()
+})
+
 test('what is typed in the details is kept before «К текущей задаче» leaves them', async () => {
   await twoTasks()
   await start('Собрать макет')

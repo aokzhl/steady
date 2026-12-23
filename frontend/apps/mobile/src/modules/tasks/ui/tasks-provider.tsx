@@ -297,7 +297,8 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     clearFound: () => setFound(null),
     async showOccurrence(id) {
       const read = await readTask(owner, id)
-      if (read === null) return
+      if (read === null)
+        return notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
       const item = asListItem('all', today, read)
       const { list, filter } = current.current ?? place
       const here = await tasksFor(owner).searchTasks({

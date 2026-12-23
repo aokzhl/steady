@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { activeTimeLabel, timeToolName } from '@steady/task-sync/time-results'
 import { watchTimeResults, type TimeResult } from '@/shared/api'
 
@@ -27,7 +28,14 @@ export function FocusHistory({ scope, task, opening }: FocusHistoryProps) {
       <ul>
         {results.map((result) => (
           <li key={result.id}>
-            <span>{timeToolName(result.tool)}</span>
+            <span>
+              {timeToolName(result.tool)}
+              {result.refused && (
+                <span className="text-destructive">
+                  {' · ' + deliveryNote({ state: 'rejected', reason: result.refused })}
+                </span>
+              )}
+            </span>
             <span>{activeTimeLabel(result)}</span>
           </li>
         ))}

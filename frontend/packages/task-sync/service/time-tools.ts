@@ -144,11 +144,18 @@ export function openTimeTools({
   return {
     commands,
     read: clock.read,
-    /** Ends the session of an occurrence that is marked as done in the transaction `tx`, if it has one. */
-    async completeOwner(tx: Transaction, occurrence: string, reading: Reading) {
+    /** Ends the session with the mark of its task that the transaction `tx` makes. */
+    async completeOwner(tx: Transaction, reading: Reading) {
+      await carryOut(tx, await readSession(tx), { name: 'completeOwner' }, reading)
+    },
+    /** Goes on with the session for another occurrence, which took the place of the one it is of. */
+    async setOwner(tx: Transaction, owner: SessionOwner) {
       const session = await readSession(tx)
-      if (session?.owner?.occurrence === occurrence)
-        await carryOut(tx, session, { name: 'completeOwner' }, reading)
+      if (!session) return
+      await tx.execute('UPDATE time_session SET state = ? WHERE id = ?', [
+        JSON.stringify({ ...session, owner }),
+        sessionRow,
+      ])
     },
     /** What the watch of the session reads. */
     async readShown(tx: Pick<Transaction, 'getAll' | 'getOptional'>) {

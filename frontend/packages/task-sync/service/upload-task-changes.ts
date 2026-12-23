@@ -13,7 +13,7 @@ import {
   type SettledStatus,
 } from './field-changes.ts'
 import { jwtSubject } from './jwt-subject.ts'
-import { keepUnaccepted, type Unapplied } from './unaccepted-changes.ts'
+import { isRefusedTask, keepUnaccepted, type Unapplied } from './unaccepted-changes.ts'
 
 /** An entry of the queue transaction: an operation for Focus or an outcome without sending. */
 type Prepared =
@@ -113,6 +113,30 @@ function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
 }
 
 /**
+ * The results of the time tools Focus refused with their task, to be sent without it: the task may be
+ * gone for good since, undone on another device, and its time must not stay on this one alone. The title
+ * stays with the time. A task that only this device has keeps its results here.
+ */
+async function withoutTasks(
+  database: CommonPowerSyncDatabase,
+  { newId }: Pick<TaskSyncPorts, 'newId'>,
+  prepared: readonly Prepared[],
+  answers: ReadonlyMap<string, TaskChangeOutcome>,
+) {
+  const again: { refused: string; sent: Prepared & { operation: TaskChangeOperation } }[] = []
+  for (const { metadata, operation } of prepared) {
+    if (operation?.table !== 'time_tool_results' || operation.op !== 'put') continue
+    const answer = answers.get(operation.id)
+    if (answer?.status !== 'rejected' || (answer.reason ?? 'refused') !== 'refused') continue
+    const { task_id: task, occurrence_id: _occurrence, ...data } = operation.data
+    if (!task || (await isRefusedTask(database, task))) continue
+    const sent = { metadata, operation: { ...operation, id: newId(), data } }
+    again.push({ refused: operation.id, sent })
+  }
+  return again
+}
+
+/**
  * Sends the oldest queue transaction and completes it once Focus has answered every operation:
  * applied, or finally not accepted, which keeps the local value in `unaccepted_changes`.
  * Answers `signInRequired` without a session; throwing keeps the transaction for a retry.
@@ -121,26 +145,39 @@ function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
  */
 export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
-  { owner, authorized, applyTaskChanges }: TaskSyncPorts,
+  { owner, authorized, applyTaskChanges, newId }: TaskSyncPorts,
   closing: AbortSignal,
 ): Promise<'sent' | 'signInRequired' | 'closed'> {
   const transaction = await database.getNextCrudTransaction()
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
-  const answers = await unlessClosed(
-    () =>
-      send(prepared, (part) =>
-        authorized(async (access) => {
-          // Focus takes the owner from the token: the queue of A must never go out as B.
-          if (jwtSubject(access) !== owner) throw new Error('Сессия принадлежит другому аккаунту.')
-          return applyTaskChanges(access, part)
-        }),
-      ),
-    closing,
-  )
-  if (answers === 'closed' || closing.aborted) return 'closed'
-  if (!answers) return 'signInRequired'
+  const ask = (operations: readonly Prepared[]) =>
+    unlessClosed(
+      () =>
+        send(operations, (part) =>
+          authorized(async (access) => {
+            // Focus takes the owner from the token: the queue of A must never go out as B.
+            if (jwtSubject(access) !== owner)
+              throw new Error('Сессия принадлежит другому аккаунту.')
+            return applyTaskChanges(access, part)
+          }),
+        ),
+      closing,
+    )
+  const first = await ask(prepared)
+  if (first === 'closed' || closing.aborted) return 'closed'
+  if (!first) return 'signInRequired'
+  const again = await withoutTasks(database, { newId }, prepared, first)
+  // If it fails, the whole transaction is repeated, and Focus gives the stored outcomes.
+  const second = await ask(again.map(({ sent }) => sent))
+  if (second === 'closed' || closing.aborted) return 'closed'
+  if (!second) return 'signInRequired'
+  const answers = new Map(first)
+  for (const { refused, sent } of again) {
+    const answer = second.get(sent.operation.id)
+    if (answer?.status === 'applied') answers.set(refused, answer)
+  }
   const answered = transaction.crud.map((entry, index) => {
     const { metadata, operation, ...rest } = prepared[index]!
     if (!operation) {
