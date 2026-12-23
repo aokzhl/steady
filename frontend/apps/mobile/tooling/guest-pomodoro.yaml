@@ -135,10 +135,12 @@ tags:
 # The details have them as its own, and take the general ones again.
 - tapOn: Подготовить первый экран лендинга, Сегодня
 - assertVisible: Детали задачи
-- scrollUntilVisible:
-    element:
-      id: edit-plan
-    centerElement: false
+# Under the actions of the sheet it counts as visible, and a tap would reach them.
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- assertVisible:
+    id: edit-plan
 - assertVisible:
     id: task-plan
     text: 4 × 2 мин · отдых 5 / 15 мин
