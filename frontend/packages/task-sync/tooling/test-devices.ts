@@ -13,7 +13,7 @@ import {
   type TaskSpace,
   type TaskSyncPorts,
 } from '../index.ts'
-import { childOccurrenceId, labelLinkId, occurrenceId } from '../model/derived-id.ts'
+import { childOccurrenceId, labelLinkId, occurrenceId, profileId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
 import { taskTables } from '../model/task-tables.ts'
 import { testNow } from './test-clock.ts'
@@ -63,10 +63,17 @@ export function fakeFocus() {
     const parent = data.parent_occurrence_id ?? null
     const source = { period: data.period as 'day' | 'week', on: String(data.source_on) }
     const task = String(data.task_id)
-    const onlyId = parent ? childOccurrenceId(task, String(parent)) : occurrenceId(task, source)
+    const ofProfile = table === 'profiles'
+    const onlyId = ofProfile
+      ? profileId(accountA)
+      : parent
+        ? childOccurrenceId(task, String(parent))
+        : occurrenceId(task, source)
     if (rowId !== onlyId) return { id, status: 'rejected', reason: 'invalid' }
     const day = source.period === 'day' ? source.on : null
-    const computed: Row = { scheduled_on: day, completed: false, skipped: false }
+    const computed: Row = ofProfile
+      ? { display_name: null }
+      : { scheduled_on: day, completed: false, skipped: false }
     const { values } = rows.get(rowId) ?? { values: { ...data, ...computed, ...revisions } }
     rows.set(rowId, { table, values })
     const groups = groupsOf(table).map(([name, { revision, columns }]) => {
@@ -133,7 +140,7 @@ export function fakeFocus() {
       const data = operation.data as Row
       if (table === 'task_occurrences' && !isValid(data))
         return { id, status: 'rejected', reason: 'invalid' }
-      if ((data.period ?? data.parent_occurrence_id) != null)
+      if (table === 'profiles' || (data.period ?? data.parent_occurrence_id) != null)
         return change(operation, data, revisions)
       rows.set(rowId, { table, values: { ...data, ...revisions } })
       return { id, status: 'applied', revisions: {} }

@@ -39,7 +39,8 @@ import {
 } from './tooling/watches.ts'
 
 const today = '2026-12-24'
-const tables = Object.keys(taskTables) as SyncedTableName[]
+// The profile alone does not move: the guest and the account have a name of their own (#238).
+const tables = (Object.keys(taskTables) as SyncedTableName[]).filter((name) => name !== 'profiles')
 const plan = { ...defaultPlan, work: 50 }
 let root: string
 /** The files of a guest with something of every kind, which a test copies. */
@@ -122,6 +123,7 @@ async function fill(guest: TaskSpace, pass: (ms: number) => void) {
   await work(draft.id, 5)
   await work(null, 3)
   await guest.savePomodoroPlan(plan)
+  await guest.setProfileName('Гостья')
   await guest.saveDraft({ ...newDraft('today', today), title: 'Черновик новой' })
   await guest.startSession({ tool: 'stopwatch', occurrence: layout.id })
   pass(120_000)
@@ -202,7 +204,11 @@ test('a guest moves with every synced table, and nothing of it stays', async () 
   expect(await countsIn(guest)).toEqual(none)
   expect(await readGuestImport(guest)).toBeNull()
   expect(await guestImportOffer({ guest, account })).toBeNull()
-  // The session, the draft and the count stay with the guest.
+  // The name, the session, the draft and the count stay with the guest.
+  expect(await guest.getAll('SELECT display_name, owner_id FROM profiles')).toEqual([
+    { display_name: 'Гостья', owner_id: null },
+  ])
+  expect(await account.getAll('SELECT id FROM profiles')).toEqual([])
   expect(await guest.getAll('SELECT id FROM time_session')).toHaveLength(1)
   expect(await guest.getAll('SELECT id FROM task_draft')).toHaveLength(1)
   // Nothing is written twice: each row has one creation, and only the second group of one a change more.

@@ -35,6 +35,7 @@ import {
   labelLinkId,
   occurrenceId,
   occurrencePlace,
+  profileId,
 } from '../model/derived-id.ts'
 import {
   hasLabel,
@@ -76,6 +77,7 @@ import {
   type SeriesSubtask,
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
+import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
 import {
   readDraft,
@@ -330,6 +332,9 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
+  /** Selects the profile of the space; no row while it has no name. */
+  profile: string
+  toProfile: (row: EntityRow) => Profile
   /** Selects the results of the time tools as `TimeResultRow`. */
   results: string
   toResult: (row: TimeResultRow) => TimeResult
@@ -701,6 +706,14 @@ export type TaskSpace = SessionCommands & {
     listener: (settings: PomodoroSettings) => void,
     onError?: (error: Error) => void,
   ): () => void
+  /** Calls `listener` with the profile of the space, see `profileLabel` for what to show without a name. */
+  watchProfile(listener: (profile: Profile) => void, onError?: (error: Error) => void): () => void
+  /**
+   * Names the profile, or takes the name away with an empty one. The name of an account goes to its other
+   * devices, and the one of a guest stays on this one, also when their tasks move into an account.
+   * `basedOn` is `Profile.revision` from when the user began.
+   */
+  setProfileName(name: string, basedOn?: number): Promise<void>
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
   unsentChanges(): Promise<number>
   /** Ends the commands and watches and closes the file, which keeps everything written. */
@@ -1585,6 +1598,38 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         (rows) => rows.map(listing.toResult),
         listener,
         onError,
+      )
+    },
+    watchProfile(listener, onError) {
+      const unnamed: Profile = {
+        name: null,
+        delivery: { state: owner === null ? 'local' : 'confirmed' },
+        revision: 1,
+      }
+      return watchTables(
+        [[listing.profile]],
+        (tx) => tx.getOptional<EntityRow>(listing.profile),
+        (row) => (row ? listing.toProfile(row) : unnamed),
+        listener,
+        onError,
+      )
+    },
+    async setProfileName(name, basedOn) {
+      assertOpen()
+      const problem = profileNameProblem(name)
+      if (problem !== null) throw new Error(problem)
+      await opening
+      await write((tx) =>
+        writer.change(tx, {
+          table: 'profiles',
+          rowId: profileId(owner),
+          group: 'display_name',
+          values: { display_name: normalProfileName(name) },
+          joinUnaccepted: true,
+          basedOn,
+          // Two devices that give the first name offline make one row.
+          computed: { owner_id: owner, display_name: null },
+        }),
       )
     },
     watchReport(request, listener, onError) {

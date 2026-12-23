@@ -146,6 +146,13 @@ export const taskTables = {
     groups: {},
     indexes: { task: ['task_id'], label: ['label_id'] },
   },
+  // One row of each space, see `profile.ts` and `profileId`: every device computes it without a name.
+  profiles: {
+    columns: { display_name: 'text' },
+    groups: {
+      display_name: { revision: 'display_name_revision', columns: ['display_name'] },
+    },
+  },
   // What the time tools counted, see `time-results.ts`: a row is only ever created.
   time_tool_results: {
     columns: {

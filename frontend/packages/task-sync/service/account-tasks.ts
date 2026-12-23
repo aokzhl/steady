@@ -14,6 +14,8 @@ import {
   hasOpenChildren,
   subtasksQuery,
   toDetails,
+  profileQuery,
+  toProfile,
   toListedLabel,
   toListedProject,
   taskTitles,
@@ -294,6 +296,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       toLabel: (row) => toListedLabel(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
+      profile: profileQuery,
+      toProfile: (row) => toProfile(row, signInRequired),
       results: accountResults,
       toResult: (row) => readResult(row, signInRequired),
       titles: taskTitles,
@@ -380,7 +384,14 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       {
         ...ports.syncDelays,
         // The Sync Streams of these names give their rows only to clients that ask so.
-        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
+        params: {
+          deleted_tasks: '1',
+          subtasks: '1',
+          series: '1',
+          weeks: '1',
+          time_results: '1',
+          profile: '1',
+        },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))
