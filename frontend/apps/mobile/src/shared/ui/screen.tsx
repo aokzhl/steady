@@ -1,4 +1,13 @@
-import { createContext, use, useMemo, useRef, type PropsWithChildren, type ReactNode } from 'react'
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react'
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -9,36 +18,93 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useContentReveal, type Reveal } from '@/shared/lib/reveal'
 import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
 
-type ScreenScroll = { toStart: () => void; toEnd: () => void }
+type ScreenScroll = {
+  toStart: () => void
+  toEnd: () => void
+  /** Brings a part of the content clear of what stands over its end. */
+  reveal: Reveal
+}
 
-const ScreenScrollContext = createContext<ScreenScroll>({ toStart() {}, toEnd() {} })
+const ScreenScrollContext = createContext<ScreenScroll>({ toStart() {}, toEnd() {}, reveal() {} })
 
 /** Scrolls the content of the screen around: to its start at once, or smoothly to its end. */
 export const useScreenScroll = () => use(ScreenScrollContext)
 
+/** A screen under its own top bar, which stays in place while the content scrolls. */
+export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>) {
+  return (
+    <ScreenFrame bar={bar}>
+      <ScreenContent>{children}</ScreenContent>
+    </ScreenFrame>
+  )
+}
+
 /**
- * A screen under its own top bar. The bar stays in place while the content scrolls; the
- * keyboard shortens the content on iOS, and Android resizes the window for it. `floating` stays
- * over the content in the bottom right corner, which scrolls clear of it, and `notice` beside it.
+ * The top bar of a screen and `nav` at its bottom around what changes between them, one
+ * `ScreenContent` at a time.
  */
-export function Screen({
+export function ScreenFrame({
   bar,
+  nav,
+  children,
+}: PropsWithChildren<{ bar: ReactNode; nav?: ReactNode }>) {
+  const colors = useColors()
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.workspace }}>
+      {bar}
+      {children}
+      {nav}
+    </View>
+  )
+}
+
+/**
+ * The scrolled content of a screen; the keyboard shortens it on iOS, and Android resizes the window
+ * for it. `floating` stays over the content in the bottom right corner, which scrolls clear of it,
+ * and `notice` beside it. `covered` is how high the frame's `nav` stands over the bottom of it all.
+ * Inside a hidden `Activity` it keeps its place for when it is shown again.
+ */
+export function ScreenContent({
+  covered,
   floating,
   notice,
   children,
-}: PropsWithChildren<{ bar: ReactNode; floating?: ReactNode; notice?: ReactNode }>) {
-  const colors = useColors()
+}: PropsWithChildren<{ covered?: number; floating?: ReactNode; notice?: ReactNode }>) {
   const insets = useSafeAreaInsets()
   const content = useRef<ScrollViewInstance>(null)
+  const under = covered ?? insets.bottom
+  const cornerBottom = under + spacing['space-4']
+  const end = under + (floating ? floatingSize + spacing['space-4'] : 0)
+  const { viewport, reveal, onScroll, offset } = useContentReveal(content, end)
   const corner = {
     right: Math.max(insets.right, spacing['space-5']),
-    bottom: insets.bottom + spacing['space-4'],
+    bottom: cornerBottom,
   }
+  /** A hidden scroll view has no height and loses its place, so the place is given back. */
+  const left = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      left.current = offset.current
+    },
+    [offset],
+  )
+  useEffect(() => {
+    if (left.current === 0) return
+    // The content has its height back only after it was drawn.
+    const frame = requestAnimationFrame(() =>
+      content.current?.scrollTo({ y: left.current, animated: false }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [])
   const scroll = useMemo(
     () => ({
-      toStart: () => content.current?.scrollTo({ y: 0, animated: false }),
+      toStart() {
+        left.current = 0
+        content.current?.scrollTo({ y: 0, animated: false })
+      },
       toEnd() {
         const scrollToEnd = () => content.current?.scrollToEnd()
         if (!Keyboard.isVisible()) return scrollToEnd()
@@ -48,33 +114,34 @@ export function Screen({
           scrollToEnd()
         })
       },
+      reveal,
     }),
-    [],
+    [reveal],
   )
   return (
-    <View style={{ flex: 1, backgroundColor: colors.workspace }}>
-      {bar}
+    <>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <ScrollView
-          ref={content}
-          contentInsetAdjustmentBehavior="never"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            paddingTop: spacing['space-3'],
-            paddingBottom:
-              insets.bottom +
-              spacing['space-6'] +
-              (floating ? floatingSize + spacing['space-4'] : 0),
-            paddingLeft: Math.max(insets.left, spacing['space-4']),
-            paddingRight: Math.max(insets.right, spacing['space-4']),
-            gap: spacing['space-4'],
-          }}
-        >
-          <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
-        </ScrollView>
+        <View ref={viewport} collapsable={false} style={{ flex: 1 }}>
+          <ScrollView
+            ref={content}
+            onScroll={onScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingTop: spacing['space-3'],
+              paddingBottom: end + spacing['space-6'],
+              paddingLeft: Math.max(insets.left, spacing['space-4']),
+              paddingRight: Math.max(insets.right, spacing['space-4']),
+              gap: spacing['space-4'],
+            }}
+          >
+            <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
+          </ScrollView>
+        </View>
       </KeyboardAvoidingView>
       {notice ? (
         <View
@@ -92,7 +159,7 @@ export function Screen({
         </View>
       ) : null}
       {floating ? <View style={[{ position: 'absolute' }, corner]}>{floating}</View> : null}
-    </View>
+    </>
   )
 }
 
@@ -125,6 +192,7 @@ export function ScreenHeading({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {mark}
           <Text
+            maxFontSizeMultiplier={2.4}
             style={{
               flexShrink: 1,
               color: colors['muted-foreground'],

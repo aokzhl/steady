@@ -1,0 +1,121 @@
+import type { ViewModule } from '@steady/task-sync'
+import CalendarDays from 'lucide-react-native/icons/calendar-days'
+import ListChecks from 'lucide-react-native/icons/list-checks'
+import { observer } from 'mobx-react-lite'
+import { router, usePathname } from 'expo-router'
+import { Activity, useEffect, useState, type ReactNode } from 'react'
+import { BackHandler } from 'react-native'
+import { AccountAction, accountStore } from '@/modules/account'
+import { CalendarScreen } from '@/modules/calendar'
+import {
+  ListHeading,
+  ListsButton,
+  NewTask,
+  SearchButton,
+  TaskListView,
+  TaskNotice,
+  TasksProvider,
+  useRestoredTasks,
+} from '@/modules/tasks'
+import { Action } from '@/shared/ui/action'
+import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
+import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
+import { TopBar } from '@/shared/ui/top-bar'
+
+/** The modules the phone has, in the order of the bar (M4 (#136)). */
+const modules: readonly BottomNavItem<ViewModule>[] = [
+  { key: 'tasks', label: 'Задачи', icon: ListChecks },
+  { key: 'calendar', label: 'Календарь', icon: CalendarDays },
+]
+
+/**
+ * A module on screen while it is `open`. It is there from the first time on: behind another one it
+ * watches nothing and keeps its state and its place.
+ */
+function Module({ open, children }: { open: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(open)
+  if (open && !opened) setOpened(true)
+  if (!opened && !open) return null
+  return <Activity mode={open ? 'visible' : 'hidden'}>{children}</Activity>
+}
+
+/** The modules over the bar that switches them. */
+function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
+  const tasks = useRestoredTasks()
+  const covered = useBottomNavHeight()
+  const pathname = usePathname()
+  const module = tasks?.module ?? null
+  const showModule = tasks?.showModule
+  const leaves = module !== null && module !== 'tasks' && pathname === '/'
+  // The system back leaves another module for the tasks and only then the app, as Android advises.
+  useEffect(() => {
+    if (!leaves) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      showModule?.('tasks')
+      return true
+    })
+    return () => back.remove()
+  }, [leaves, showModule])
+  return (
+    <ScreenFrame
+      bar={bar}
+      nav={
+        <BottomNav
+          label="Разделы Steady"
+          items={modules}
+          current={module}
+          onChange={(next) => showModule?.(next)}
+        />
+      }
+    >
+      <Module open={module === 'tasks'}>
+        <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
+          <ListHeading />
+          {problem}
+          <TaskListView />
+        </ScreenContent>
+      </Module>
+      <Module open={module === 'calendar'}>
+        <CalendarScreen covered={covered}>{problem}</CalendarScreen>
+      </Module>
+    </ScreenFrame>
+  )
+}
+
+/** The tasks of the guest or the account in the module the user left them at. */
+export const WorkspacePage = observer(function WorkspacePage() {
+  const owner = accountStore.workspaceOwner
+  const pathname = usePathname()
+  const needsSignIn = accountStore.needsSignIn
+  const checkFailed = !accountStore.ready && accountStore.checkError !== ''
+  useEffect(() => {
+    if (needsSignIn && pathname === '/') router.push('/account')
+  }, [needsSignIn, pathname])
+  return (
+    <TasksProvider owner={owner} checking={!checkFailed}>
+      <Modules
+        bar={
+          <TopBar
+            // The sign-in page would open under the drawer, so a closed session closes it.
+            menu={<ListsButton key={String(needsSignIn)} />}
+            action={
+              <>
+                <SearchButton key={String(needsSignIn)} />
+                <AccountAction onOpen={() => router.push('/account')} />
+              </>
+            }
+          />
+        }
+        problem={
+          checkFailed ? (
+            <Action
+              label="Повторить проверку аккаунта"
+              testID="retry-account-check"
+              onPress={() => void accountStore.restore()}
+            />
+          ) : null
+        }
+      />
+    </TasksProvider>
+  )
+})

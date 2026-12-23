@@ -1,0 +1,143 @@
+appId: app.steady.mobile
+# «Календарь» of the bar of modules: ＋ adds to the chosen day, a series has each of its days, a missed
+# one is marked on its own day, the lists show the same tasks, and a restart returns to the module, the
+# month and the day. The 15th, 16th and 17th are in every month once, and the ones of the month before
+# are over on any day of a run.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-calendar
+- assertVisible: Сегодня, .*
+- assertVisible: Задачи на .* нет, .*, сегодня
+- assertVisible: На этот день задач нет
+
+# A tap on a day only chooses it, and ＋ adds to that day.
+- tapOn:
+    id: calendar-previous
+- tapOn: Задачи на 15 .*
+- assertNotVisible:
+    id: new-task-title
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · 15 .*
+- waitForAnimationToEnd
+- inputText: Прогулка
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Прогулка, 15 .*
+- assertVisible: Задачи на 15 .* 1 задача, .*
+- assertVisible: Задачи на 16 .* нет, .*
+
+# Every day from then on has it, also the missed ones, which are no debt.
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Каждый день
+- waitForAnimationToEnd
+- tapOn:
+    id: save-schedule
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- assertVisible: Задачи на 14 .* нет, .*
+- assertVisible: Задачи на 17 .* 1 задача, .*
+- tapOn: Задачи на 16 .*
+- assertVisible: 16 .*, .*
+- tapOn:
+    id: task-checkbox
+- assertVisible: На этот день задач нет
+- assertVisible: Задачи на 16 .* нет, .*
+- assertVisible: Задачи на 17 .* 1 задача, .*
+- tapOn:
+    id: calendar-view
+- waitForAnimationToEnd
+- tapOn:
+    id: calendar-completed
+- assertVisible: Прогулка, выполнено
+- assertVisible: Задачи на 16 .* 1 задача, .*
+
+# «Сегодня» comes back, and the next month has the series too.
+- tapOn:
+    id: calendar-today
+- assertVisible: Сегодня, .*
+- assertVisible: Задачи на .* 1 задача, .*, сегодня
+- tapOn:
+    id: calendar-next
+- tapOn: Задачи на 15 .*
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · 15 .*
+- waitForAnimationToEnd
+- inputText: Отправить письмо
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- assertVisible: Задачи на 15 .* 2 задачи, .*
+- assertVisible: Отправить письмо, 15 .*
+
+# Left with the details open.
+- tapOn: Отправить письмо, 15 .*
+- assertVisible: Детали задачи
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Задачи на 15 .* 2 задачи, .*
+    timeout: 30000
+- assertNotVisible: Детали задачи
+- assertVisible: Отправить письмо, 15 .*
+
+# The lists show the same tasks: today of the series is open, and the day marked late is done.
+- tapOn: Отправить письмо
+- assertVisible: Отправить письмо, выполнено
+- tapOn:
+    id: nav-tasks
+- assertVisible: Прогулка, Сегодня, Каждый день
+- assertNotVisible: Просроченные.*
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-completed
+- waitForAnimationToEnd
+- assertVisible: Отправить письмо, Выполнено сегодня, .*
+- assertVisible: Прогулка, Выполнено сегодня, .*, Каждый день
+
+# A result of the search opens over the calendar, and the system back leaves it for the tasks.
+- tapOn:
+    id: nav-calendar
+- assertVisible: Отправить письмо, выполнено
+- tapOn:
+    id: open-search
+- assertVisible:
+    id: search-query
+- waitForAnimationToEnd
+- inputText: письмо
+- tapOn:
+    id: search-result
+    text: Отправить письмо.*
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- assertVisible: Задачи на 15 .* 2 задачи, .*
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: Отправить письмо, Выполнено сегодня, .*

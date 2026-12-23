@@ -6,10 +6,11 @@ import type {
   TaskListItem,
   TaskOccurrence,
 } from '@steady/task-sync'
-import { quickAddDay, quickAddProject } from '@steady/task-sync/task-list'
+import { quickAddProject } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { command, reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
+import { useShownAgain } from '@/shared/lib/shown-again'
 import { restoreTask } from './task-note'
 
 /** What the file of an owner holds as a whole. */
@@ -63,8 +64,7 @@ export function useStorage(owner: string) {
 
 /**
  * The items of `list` under `filter` for the local day `today` in the space of `owner`, the guest's or an
- * account's, live from its local file; each `opening` of the file is watched anew. A failed
- * command keeps what the user entered, so the user can repeat it.
+ * account's, live from its local file; each `opening` of the file is watched anew.
  */
 export function useTaskList(
   owner: string,
@@ -80,6 +80,7 @@ export function useTaskList(
     filter: ListFilter
   } | null>(null)
   const [failed, setFailed] = useState(false)
+  const { stale, renew } = useShownAgain()
   useEffect(
     () =>
       watchSpace(
@@ -90,6 +91,7 @@ export function useTaskList(
             today,
             (items) => {
               setRead({ items, day: today, filter })
+              renew()
               setFailed(false)
             },
             onError,
@@ -97,8 +99,24 @@ export function useTaskList(
           ),
         () => setFailed(true),
       ),
-    [owner, list, filter, today, opening],
+    [owner, list, filter, today, opening, renew],
   )
+  return {
+    items: read?.items ?? null,
+    /** The day and the filter the items are of. */
+    day: read?.day ?? today,
+    filter: read?.filter ?? filter,
+    /** The items may have changed while the list was hidden, see `useShownAgain`. */
+    stale,
+    failed,
+  }
+}
+
+/**
+ * The marks and the restorations of the tasks on a screen in the space of `owner`. A failed command
+ * keeps what the user entered, so the user can repeat it.
+ */
+export function useTaskCommands(owner: string) {
   const complete = useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
       tasksFor(owner).setCompleted(id, completed),
@@ -115,17 +133,10 @@ export function useTaskList(
     mutationFn: (taskId: string) => restoreTask(owner, taskId),
     ...command,
   })
-  return {
-    items: read?.items ?? null,
-    /** The day and the filter the items are of. */
-    day: read?.day ?? today,
-    filter: read?.filter ?? filter,
-    failed,
-    complete,
-    skip,
-    restore,
-  }
+  return { complete, skip, restore }
 }
+
+export type TaskCommands = ReturnType<typeof useTaskCommands>
 
 /**
  * The open tasks of each list for the local day `today`, live; null until they are read. Each
@@ -144,24 +155,21 @@ export function useTaskCounts(owner: string | null, today: string, opening: numb
   return counts
 }
 
+/** Where «＋» of a screen puts a new task: as in `list`, on `day`. */
+export type NewTaskPlace = { list: ListContext; day: string | null }
+
 /**
- * Creates a task with the day and the project of `list` and the chosen labels in the space of `owner`. `onCreated` hears of
- * it even if the form was closed while the task was being written.
+ * Creates a task on the day and in the project of `place` with the chosen labels in the space of
+ * `owner`. `onCreated` hears of it even if the form was closed while the task was being written.
  */
 export function useCreateTask(
   owner: string,
-  list: ListContext,
-  today: string,
+  { list, day }: NewTaskPlace,
   onCreated: (task: TaskOccurrence) => void,
 ) {
   return useMutation({
     mutationFn: ({ title, labels }: { title: string; labels: readonly string[] }) =>
-      tasksFor(owner).createTask({
-        title,
-        day: quickAddDay(list, today),
-        project: quickAddProject(list),
-        labels,
-      }),
+      tasksFor(owner).createTask({ title, day, project: quickAddProject(list), labels }),
     onSuccess: onCreated,
     ...command,
   })

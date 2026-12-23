@@ -1,4 +1,4 @@
-import { TasksPage } from '@/pages/tasks-page'
+import { WorkspacePage } from '@/pages/workspace-page'
 
-export { TasksPage }
-export default TasksPage
+export { WorkspacePage }
+export default WorkspacePage

@@ -1,3 +1,4 @@
+import { noFilter } from '@steady/task-sync/list-filter'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
 import SearchIcon from 'lucide-react-native/icons/search'
 import { useState } from 'react'
@@ -5,9 +6,12 @@ import { SearchScreen } from '@/modules/search'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { useRestoredTasks, type Space, type useTasks } from './tasks-provider'
 
-/** The search from the open list; a chosen result opens its details over a list that shows it. */
+/**
+ * The search from the open list, and in another module through every task. A chosen result opens its details
+ * over a list that shows it or over that module.
+ */
 function OpenSearch({
-  tasks: { list, filter, today },
+  tasks: { module, list, filter, today },
   space,
   onClose,
 }: {
@@ -18,7 +22,11 @@ function OpenSearch({
   return (
     <SearchScreen
       owner={space.owner}
-      place={{ list, filter, today }}
+      place={
+        module === 'tasks'
+          ? { list, filter, today }
+          : { list: 'all', filter: noFilter, today, everywhere: true }
+      }
       opening={space.opening}
       storageEmpty={space.storage?.empty ?? false}
       loading={space.storage && firstLoadTitle(space.storage.firstLoad)}

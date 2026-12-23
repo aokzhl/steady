@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 import { followWorkspaceTasks } from '@/modules/task-space'
-import { TasksPage } from '@/pages/tasks-page'
+import { WorkspacePage } from '@/pages/workspace-page'
 import { device } from './fake-task-space'
 
 // How the tests of the tasks page start the app and use it. A test file brings the mocks of the
@@ -71,7 +71,7 @@ export async function openLists(
 export async function startApp() {
   stopFollowing = followWorkspaceTasks()
   const client = new QueryClient()
-  await render(<TasksPage />, {
+  await render(<WorkspacePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),

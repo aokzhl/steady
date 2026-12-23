@@ -1,3 +1,4 @@
+export { useLastPlace } from './model/last-place'
 export { command, watchSpace } from './model/space-access'
 export {
   followWorkspaceTasks,
