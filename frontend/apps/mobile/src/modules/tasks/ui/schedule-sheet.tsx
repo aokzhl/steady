@@ -66,7 +66,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { TimeField } from '@/shared/ui/time-field'
-import { MonthGrid, outsideOpacity } from './month-grid'
+import { MonthGrid, outsideLabel, outsideOpacity } from './month-grid'
 import { RepeatOptions } from './repeat-options'
 
 /** A time of day held as minutes since midnight, on today's date, for the time field. */
@@ -110,7 +110,7 @@ function Preset({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={dimmed ? `${label}, ${outsideLabel}` : label}
       accessibilityState={{ selected }}
       onPress={onPress}
       hitSlop={chip ? { top: 6, bottom: 8 } : touchSlop}

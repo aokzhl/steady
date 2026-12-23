@@ -1,5 +1,5 @@
 import type { Repeat, RepeatKind } from '@steady/task-sync'
-import { repeatChoices, repeatLabel, weekDays } from '@steady/task-sync/recurrence'
+import { repeatChoices, repeatLabel, weekDays, weeklyNote } from '@steady/task-sync/recurrence'
 import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native'
 import { Select } from '@/shared/ui/select'
 import { touchTarget, typography, useColors } from '@/shared/ui/theme'
@@ -8,9 +8,6 @@ import { touchTarget, typography, useColors } from '@/shared/ui/theme'
 const switchSize = 24
 /** Seven switches in a row have no room for the largest text. */
 const largestScale = 1.6
-
-/** What «Раз в неделю» means, told once it is chosen. */
-const weeklyNote = 'Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.'
 
 const choices = repeatChoices.map((kind) => ({ value: kind, label: repeatLabel(kind) }))
 
