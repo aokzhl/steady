@@ -28,7 +28,11 @@ import {
 } from '@steady/task-sync/task-list'
 import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
-import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
+import {
+  activeSessionProblem,
+  chosenProjectProblem,
+  normalProjectName,
+} from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { hasOpen, ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
@@ -71,6 +75,7 @@ import {
   applyCommand,
   sessionBusyProblem,
   sessionOwnerProblem,
+  sessionSkipProblem,
   type SessionCommand,
   type TimeSession,
   defaultPlan,
@@ -558,6 +563,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     tasks().find((task) => task.taskId === taskId)?.plan ?? null
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
+  /** The title of the task of a subtask with the session, and the project it is in. */
+  function shownOwner() {
+    const { owner } = device.sessions.get(file) ?? {}
+    const of = owner && occurrenceOf(owner.occurrence)
+    return { parentTitle: of?.parent?.title ?? null, project: of?.project?.id ?? null }
+  }
   /** Changes the session with this id; the time counts until the command, however long it is written. */
   const changeSession = (id: string, name: SessionAction | 'settle') => commandSession(id, { name })
   async function commandSession(
@@ -657,6 +668,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async setSkipped(id, skipped) {
       if (occurrenceOf(id)?.series?.period !== 'week') throw new Error(skipProblem)
+      const { owner } = device.sessions.get(file) ?? {}
+      if (skipped && [owner?.occurrence, owner?.parent?.occurrence].includes(id))
+        throw new Error(sessionSkipProblem)
       await updateOccurrence(id, {
         skipped,
         ...(skipped ? { completed: false, completedAt: null } : {}),
@@ -790,7 +804,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.projectRenames.push({ name, basedOn })
     },
     setProjectColor: (id, color) => updateProject(id, { color }),
-    archiveProject: (id) => updateProject(id, { archived: true }),
+    async archiveProject(id) {
+      if (shownOwner().project === id) throw new Error(activeSessionProblem)
+      return updateProject(id, { archived: true })
+    },
     restoreProject: (id) => updateProject(id, { archived: false }),
     watchProjects: ({ archived }, listener, onError) =>
       watch(() => {
@@ -812,7 +829,14 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             })),
         )
       }, onError),
-    deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
+    async deleteTask(taskId, { stopSession = false } = {}) {
+      const { owner } = device.sessions.get(file) ?? {}
+      const working = owner?.task === taskId || owner?.parent?.task === taskId
+      if (working && !stopSession) throw new Error(sessionOwnerProblem)
+      await updateTask(taskId, { deletedAt: new Date().toISOString() })
+      if (working) carryOut({ name: 'stop' }, Date.now())
+      space.publish()
+    },
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
@@ -920,11 +944,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const session = device.unsaved.get(file) ?? device.sessions.get(file) ?? null
         const shown = session && { ...session, title: titleOf(session) }
         // A change of something else tells nothing new of it.
-        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0, adjustment])
+        const of = shownOwner()
+        const next = JSON.stringify([shown, of, unsaved, device.cycles.get(file) ?? 0, adjustment])
         if (next === told) return
         told = next
         listener(
-          shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved, adjustment }),
+          shown &&
+            shownSession(shown, { title: shown.title, ...of, at: Date.now(), unsaved, adjustment }),
         )
       }, onError)
     },
@@ -948,7 +974,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       if (device.sessions.has(file)) throw new Error(sessionBusyProblem)
       if (occurrence !== null) await updateOccurrence(occurrence, {})
       const task = occurrence === null ? null : occurrenceOf(occurrence)!
-      const owner = task && { task: task.taskId, occurrence: task.id, parent: null, source: null }
+      const parent = task?.parent ?? null
+      const owner = task && {
+        task: task.taskId,
+        occurrence: task.id,
+        parent: parent && { task: parent.taskId, occurrence: parent.id },
+        source: null,
+      }
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
       const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
