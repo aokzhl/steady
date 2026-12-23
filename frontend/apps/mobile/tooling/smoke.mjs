@@ -12,6 +12,8 @@
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
 //
+// A flow tagged `sso` runs on both platforms with a stub of sso instead (smoke/sso-stub.mjs).
+//
 // mise run mobile:look ios|android [light|dark] <flow> [screenshot]
 //
 // Brings the app to a screen with a flow, or with the part of it up to a screenshot, and leaves it
@@ -38,6 +40,7 @@ import { startIos } from './smoke/ios.mjs'
 import { stayOpen } from './smoke/look.mjs'
 import { nativeBuild } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
+import { startSsoStub } from './smoke/sso-stub.mjs'
 
 const looking = process.argv[2] === 'look'
 // Metro watches the code while a screen is open, and every new picture in this repository would make
@@ -65,16 +68,16 @@ function parse(args) {
   }
 }
 
-async function runFlow({ device, flow, theme, output, metro, stand }) {
+async function runFlow({ device, flow, theme, output, metro, stand, stub }) {
   emptyDirectory(output)
   const account = flow.account && (await stand.createAccount())
-  await device.reset({ theme, metro: metro.port, ca: account && stand.ca })
+  await device.reset({ theme, metro: metro.port, ca: account ? stand.ca : flow.sso && stub.ca })
   await device.open(metro.url)
   await until(device.connected, {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
   })
-  const env = account ? { EMAIL: account.email, PASSWORD: account.password } : {}
+  const env = account ? { EMAIL: account.email, PASSWORD: account.password, MAIL: stand.mail } : {}
   await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)
 }
@@ -113,6 +116,10 @@ async function main() {
         'Укажите в команде ios.',
     )
   }
+  const needsStub = flows.some(({ sso }) => sso)
+  if (needsStand && needsStub) {
+    throw new Error('Сценарии с тегами account и sso запускайте отдельно: сервер у них разный.')
+  }
   await prepareToolchains(platforms)
   // The checkout may have moved since the last install.
   const install = ['--dir', 'frontend', 'install', '--frozen-lockfile', '--prefer-offline']
@@ -126,6 +133,7 @@ async function main() {
   for (const platform of platforms) builds[platform] = await nativeBuild(platform)
 
   let stand
+  let stub
   const failed = []
   // One device at a time: two together starve a laptop and make the flows time out.
   for (const platform of platforms) {
@@ -141,10 +149,14 @@ async function main() {
       // The last to stop.
       stops.unshift(stand.stop)
     }
+    if (needsStub) {
+      stub = await startSsoStub({ platform })
+      stops.unshift(stub.stop)
+    }
     const metro = await startMetro({
       platform,
       log: join(results, platform, 'metro.log'),
-      env: stand?.env,
+      env: (stand ?? stub)?.env,
       watch: looking,
     })
     stops.push(metro.stop)
@@ -154,7 +166,7 @@ async function main() {
       const theme = chosen[0] ?? 'light'
       const output = join(results, platform, flow.name)
       // A flow that fails leaves its screen open too: that may be the screen to work on.
-      await runFlow({ device, flow, theme, output, metro, stand }).catch(
+      await runFlow({ device, flow, theme, output, metro, stand, stub }).catch(
         (error) => stopping || console.error(error.message),
       )
       if (!stopping) await stayOpen({ device, bundle, output, theme })
@@ -170,7 +182,7 @@ async function main() {
         const output = join(results, platform, variant)
         say(`${name}…`)
         try {
-          await runFlow({ device, flow, theme, output, metro, stand })
+          await runFlow({ device, flow, theme, output, metro, stand, stub })
           say(`${name} прошёл`)
         } catch (error) {
           if (stopping) return

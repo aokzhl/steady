@@ -98,6 +98,37 @@ export async function startAndroid({ build }) {
     }
   }
 
+  let trusted
+  /**
+   * Adds a certificate to those of the system, which the app trusts, until the emulator restarts.
+   * Android 14 keeps them in an APEX, and every zygote has its own view of the file system.
+   */
+  async function trust(ca) {
+    if (trusted === ca) return
+    const hash = await run('openssl', ['x509', '-subject_hash_old', '-noout', '-in', ca])
+    const pushed = '/data/local/tmp/steady-ca.pem'
+    await device(['push', ca, pushed])
+    await device(['root'])
+    await device(['wait-for-device'])
+    const script = `set -e
+      apex=/apex/com.android.conscrypt/cacerts
+      store=/system/etc/security/cacerts
+      copy=/data/local/tmp/steady-cacerts
+      rm -rf $copy; mkdir $copy; cp $apex/* $copy/
+      mount -t tmpfs tmpfs $store
+      cp $copy/* $store/
+      cp ${pushed} $store/${hash.trim()}.0
+      chmod 755 $store; chmod 644 $store/*
+      chcon u:object_r:system_file:s0 $store $store/*
+      for pid in 1 $(pidof zygote64) $(pidof zygote); do
+        nsenter --mount=/proc/$pid/ns/mnt -- /system/bin/mount --bind $store $apex
+      done`
+    await shell('sh', { input: script })
+    await device(['unroot'])
+    await device(['wait-for-device'])
+    trusted = ca
+  }
+
   return {
     platform: 'android',
     id,
@@ -122,7 +153,7 @@ export async function startAndroid({ build }) {
       return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })
     },
     /** Without `metro` the build is a release one: it has no dev client to set up. */
-    async reset({ theme, metro }) {
+    async reset({ theme, metro, ca }) {
       // adb loses a device for a moment soon after its boot, and CI ran every flow into that gap.
       let problem
       const cleared = async () => {
@@ -137,6 +168,7 @@ export async function startAndroid({ build }) {
       }).catch((error) => {
         throw new Error([error.message, problem?.message].join('\n'))
       })
+      if (ca) await trust(ca)
       if (!metro) return
       await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       // The dev client asks for it on its first launch.

@@ -15,6 +15,7 @@ import { emptyDirectory, knownFlows, maestro } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
+import { releasePorts, startSsoStub } from './smoke/sso-stub.mjs'
 
 const [command, platform, ...words] = process.argv.slice(2)
 const themes = ['light', 'dark']
@@ -75,7 +76,9 @@ async function flows() {
   const device = await start({ build: existsSync(repacked) ? repacked : native })
   const failed = []
   let recording
+  let stub
   try {
+    if (chosen.some(({ sso }) => sso)) stub = await startSsoStub({ platform, ports: releasePorts })
     await device.boot()
     await prepare[platform](device.id)
     recording = device.record?.(join(results, 'logcat.txt'))
@@ -86,7 +89,7 @@ async function flows() {
         const output = join(results, 'flows', name)
         emptyDirectory(output)
         try {
-          await device.reset({ theme })
+          await device.reset({ theme, ca: flow.sso && stub.ca })
           await device.open()
           await maestro({ device, flow, output })
           say(`${name} прошёл`)
@@ -99,6 +102,7 @@ async function flows() {
     }
   } finally {
     await recording?.stop()
+    await stub?.stop()
     await device.stop()
   }
   if (failed.length) throw new Error(`Не прошли: ${failed.join(', ')}.`)
