@@ -34,6 +34,7 @@ import { signOutWarning } from '../model/delivery-note.ts'
 import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
+import { movedElsewhereProblem } from '../model/task-refusal.ts'
 import { listKey } from '../model/task-lists.ts'
 import {
   legacyTaskSchema,
@@ -1666,6 +1667,46 @@ try {
     ruleInFocus(stretching),
     `[{"from":"${day}","kind":"days","days":[1,3]},{"from":"${monday}","kind":"none","last":"day"}]`,
   )
+
+  // Dragged to another day on the Mac while the iPhone gives its series a time, which the Mac does not
+  // know: a move is of the day alone, so both stay.
+  const warmUp = await addSeries('Разминка', 'daily')
+  await on(phoneA, warmUp, monday)
+  await link.offline()
+  const { id: dragged } = await on(macA, warmUp, monday)
+  await phoneA.setSchedule((await on(phoneA, warmUp, day)).id, { day, plannedTime: 600, repeat })
+  const toTuesday = await macA.moveTask({ occurrence: dragged, from: monday, to: d15 })
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA])
+    await periodOf(tasks, warmUp, (items) =>
+      items.some(
+        ({ id, scheduledOn, plannedTime, delivery }) =>
+          id === dragged &&
+          scheduledOn === d15 &&
+          plannedTime === 600 &&
+          delivery.state === 'confirmed',
+      ),
+    )
+  assert.equal(ruleInFocus(warmUp), `[{"from":"${day}","kind":"daily","time":600}]`)
+  // Both move it before either heard of the other: a conflict, and the undo of an earlier move does not
+  // go over it.
+  await link.offline()
+  await macA.moveTask({ occurrence: dragged, from: d15, to: wednesday })
+  await phoneA.moveTask({ occurrence: dragged, from: d15, to: nextDay })
+  await delivered(macA)
+  await link.online()
+  await periodOf(phoneA, warmUp, (items) =>
+    items.some(
+      ({ id, scheduledOn, delivery }) =>
+        id === dragged && scheduledOn === nextDay && delivery.state === 'conflict',
+    ),
+  )
+  assert.equal(
+    focusSql(`SELECT scheduled_on FROM task_occurrences WHERE id = '${dragged}'`),
+    wednesday,
+  )
+  await assert.rejects(macA.undoMove(toTuesday), new RegExp(movedElsewhereProblem))
 
   // Once a week: one occurrence of the week without a day, and without a row until it gets something.
   const week = '2026-12-07'
