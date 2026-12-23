@@ -1,5 +1,5 @@
 import type { TimeResult, TimeResultsFilter } from '@steady/task-sync'
-import { dayBounds, focusDay, lastResults, type FocusDay } from '@steady/task-sync/focus-day'
+import { dayBounds, focusDay, lastResults } from '@steady/task-sync/focus-day'
 import { useEffect, useState } from 'react'
 import { watchSpace } from '@/modules/task-space'
 import { useShownAgain } from '@/shared/lib/shown-again'
@@ -23,47 +23,42 @@ export function useTaskResults(owner: string, task: string, opening: number) {
   return results
 }
 
-/** What the time tools counted on the day `today` and their last results, live; null until it is read. */
-export function useDayResults(owner: string, today: string, opening: number) {
-  const [read, setRead] = useState<{ today: string; day: FocusDay } | null>(null)
-  const [last, setLast] = useState<readonly TimeResult[] | null>(null)
+/** The results of `filter`, live; null until they are read. `failed` tells that they cannot be. */
+function useResults(owner: string, { from, until, limit }: TimeResultsFilter, opening: number) {
+  const [results, setResults] = useState<readonly TimeResult[] | null>(null)
   const [failed, setFailed] = useState(false)
   const { stale, renew } = useShownAgain()
-  useEffect(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    const watches: [TimeResultsFilter, (results: TimeResult[]) => void][] = [
-      [
-        dayBounds(today, zone),
-        (results) => {
-          setRead({ today, day: focusDay(results, today, zone) })
-          renew()
-        },
-      ],
-      [{ limit: lastResults }, setLast],
-    ]
-    return watchSpace(
-      owner,
-      (space, onError) => {
-        const stops = watches.map(([filter, show]) =>
+  useEffect(
+    () =>
+      watchSpace(
+        owner,
+        (space, onError) =>
           space.watchTimeResults(
-            filter,
-            (results) => {
-              show(results)
+            { from, until, limit },
+            (read) => {
+              setResults(read)
               setFailed(false)
+              renew()
             },
             onError,
           ),
-        )
-        return () => stops.forEach((stop) => stop())
-      },
-      () => setFailed(true),
-    )
-  }, [owner, today, opening, renew])
+        () => setFailed(true),
+      ),
+    [owner, from, until, limit, opening, renew],
+  )
+  return { results, failed, stale }
+}
+
+/** What the time tools counted on the day `today` and their last results, live; null until it is read. */
+export function useDayResults(owner: string, today: string, opening: number) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const ofDay = useResults(owner, dayBounds(today, zone), opening)
+  const last = useResults(owner, { limit: lastResults }, opening)
   return {
-    // After midnight nothing is counted for the new day until it is read.
-    day: read?.today === today ? read.day : null,
-    last,
-    failed,
-    stale,
+    day: ofDay.results && focusDay(ofDay.results, today, zone),
+    last: last.results,
+    // Each is told by itself: the one that is read says nothing of the other.
+    failed: ofDay.failed || last.failed,
+    stale: ofDay.stale || last.stale,
   }
 }

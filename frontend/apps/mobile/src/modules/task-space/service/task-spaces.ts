@@ -14,11 +14,26 @@ let current: { owner: TaskOwner; tasks: TaskSpace } | null = null
 /** Whose file `reopenTasks` is waiting for; nothing may open it meanwhile. */
 let reopening: TaskOwner | null = null
 
+/** Closes the open space; the files stay: an account's with its upload queue for its next sign-in. */
 function close() {
   const closing = current
   current = null
-  // The files stay on the device: an account's with its upload queue for its next sign-in.
   void closing?.tasks.close().catch((error: unknown) => console.error('Steady task space', error))
+}
+
+/**
+ * Closes the open space as its user leaves it for another one: whoever has its session next finds it on a
+ * pause, with the time until now. A pause that cannot be written holds nobody back.
+ */
+function leave() {
+  const left = current
+  if (!left) return
+  current = null
+  void left.tasks
+    .suspendSession()
+    .catch((error: unknown) => console.error('Steady session', error))
+    .then(() => left.tasks.close())
+    .catch((error: unknown) => console.error('Steady task space', error))
 }
 
 /**
@@ -33,7 +48,7 @@ const session = { overRestart: 'goOn', monotonic: steadyNow } as const
  */
 function open(owner: TaskOwner) {
   if (current?.owner === owner) return current.tasks
-  close()
+  leave()
   const tasks =
     owner === 'guest'
       ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID, ...session })
@@ -79,19 +94,21 @@ export function unsentAccountChanges(owner: string) {
 function follow(owner: TaskOwner | null) {
   followed = owner
   if (owner) open(owner)
-  else close()
+  else leave()
 }
 
 /**
  * Keeps the space of the workspace owner open on every screen, so a signed-in account keeps
  * syncing; signing in, out or to another account switches it. The demo task of earlier versions
- * is removed on the way. Returns the stop, which closes the space.
+ * is removed on the way. Returns the stop, which closes the space: the app goes, as with the system back on
+ * Android, and not its user, so the session goes on.
  */
 export function followWorkspaceTasks() {
   void removeDemoTasks().catch((error: unknown) => console.error('Steady demo task', error))
   const stop = reaction(() => accountStore.workspaceOwner, follow, { fireImmediately: true })
   return () => {
     stop()
-    follow(null)
+    followed = null
+    close()
   }
 }

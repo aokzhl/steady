@@ -56,7 +56,7 @@ export function useSessionKeeping(
     // `stageEnds` counts with the cycle.
   }, [owner, session, cycle])
 
-  // The session of an account that is left waits for it without notifications.
+  // The session of a space that is left is put on a pause, see `task-spaces.ts`.
   useEffect(() => {
     if (owner === null) return
     return () => void planNotifications([])

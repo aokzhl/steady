@@ -169,6 +169,8 @@ export const device = {
   holdLists: false,
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
+  /** The results of a day cannot be read, while the last ones can. */
+  failDay: false,
   /** The place cannot be kept. */
   failPlaces: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
@@ -212,6 +214,7 @@ export const device = {
     device.holdDetails = false
     device.holdLists = false
     device.failOpening = false
+    device.failDay = false
     device.failPlaces = false
     device.failWrites = false
     device.searches = []
@@ -886,19 +889,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       }, onError)
     },
     watchTimeResults: ({ task, from, until, limit }, listener, onError) =>
-      watch(
-        () =>
-          listener(
-            (device.results.get(file) ?? [])
-              .filter(({ owner }) => task === undefined || owner?.task === task)
-              .filter(
-                ({ startedAt, endedAt }) => endedAt > (from ?? '') && startedAt < (until ?? '9'),
-              )
-              .reverse()
-              .slice(0, limit),
-          ),
-        onError,
-      ),
+      watch(() => {
+        if (device.failDay && from !== undefined)
+          return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
+        listener(
+          (device.results.get(file) ?? [])
+            .filter(({ owner }) => task === undefined || owner?.task === task)
+            .filter(
+              ({ startedAt, endedAt }) => endedAt > (from ?? '') && startedAt < (until ?? '9'),
+            )
+            .reverse()
+            .slice(0, limit),
+        )
+      }, onError),
     async startSession({ tool, occurrence }) {
       const at = Date.now()
       await write((all) => all)
@@ -917,8 +920,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const unsaved = device.unsaved.get(file)
       if (unsaved) await changeSession(unsaved.id, 'settle')
     },
-    // The phone does not suspend it.
-    async suspendSession() {},
+    async suspendSession() {
+      const session = device.sessions.get(file)
+      if (session?.running) await changeSession(session.id, 'pause')
+    },
     async checkpointSession() {
       space.settle()
     },

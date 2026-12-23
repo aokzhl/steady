@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
+import { runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
 import { fakeAppState, moveClock, phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
@@ -22,12 +23,10 @@ jest.mock('@powersync/react-native', () => ({
   PowerSyncDatabase: jest.fn((options: unknown) => ({ options })),
 }))
 jest.mock('@steady/task-sync', () => ({
-  openAccountTasks: jest.fn(),
-  openGuestTasks: ({ database }: { database: unknown }) =>
-    jest.requireActual<{ fakeSpace: typeof fakeSpace }>('./fake-task-space').fakeSpace(database, {
-      state: 'local',
-    }),
+  openAccountTasks: (ports: { database: unknown }) => mockSpace(ports.database),
+  openGuestTasks: (ports: { database: unknown }) => mockSpace(ports.database),
 }))
+const mockSpace = (database: unknown) => fakeSpace(database as never, { state: 'local' })
 
 const today = '2026-12-22'
 const minute = 60_000
@@ -334,4 +333,44 @@ test('«Сбросить цикл» changes which break the system is to tell of
   expect(planned()).toEqual([[25, 'Пора начать длинный отдых.']])
   await press('Сбросить цикл: 3 из 4')
   expect(planned()).toEqual([[25, 'Пора начать короткий отдых.']])
+})
+
+test('the last results do not hide that the day cannot be read', async () => {
+  device.failDay = true
+  await open()
+  expect(screen.getByText('Не удалось прочитать записи. Повторите попытку.')).toBeOnTheScreen()
+  device.failDay = false
+  await tap('retry-results')
+  expect(dayTime()).toBe('0 мин')
+})
+
+describe('another space', () => {
+  const account = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
+  const signIn = (next: typeof account | null) =>
+    act(async () => runInAction(() => void (accountStore.account = next)))
+  afterEach(() => signIn(null))
+
+  test('leaves the session on a pause with its time, and nothing is told of it', async () => {
+    await open()
+    await press('Начать')
+    await pass(10 * minute)
+    expect(phone.scheduled).toHaveLength(1)
+    await signIn(account)
+    expect(phone.scheduled).toEqual([])
+    expect(told()).toBeUndefined()
+    sleep(24 * 60 * minute)
+    await signIn(null)
+    expect(told()).toBe('Помодоро · Интервал 1 из 4, 15:00, на паузе')
+    expect(phone.scheduled).toEqual([])
+  })
+
+  test('opens although the pause of the last one cannot be written', async () => {
+    await open()
+    await press('Начать')
+    await pass(minute)
+    device.failWrites = true
+    await signIn(account)
+    expect(device.spaces.map(({ closed }) => closed)).toEqual([true, false])
+    expect(phone.scheduled).toEqual([])
+  })
 })
