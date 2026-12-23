@@ -65,7 +65,7 @@ export async function checkProjects({ openToday, send, accountB }) {
       (project = focusSql(`SELECT p.id FROM projects p JOIN tasks t ON t.project_id = p.id
         AND t.owner_id = p.owner_id WHERE t.title = 'Выбрать плитку'`)),
   ).not.toBe('')
-  await send(projectPatch(project, 'name', { name: 'Ремонт кухни' }))
+  await send(() => projectPatch(project, 'name', { name: 'Ремонт кухни' }))
   await expect(heading(page)).toHaveText('Ремонт кухни', arrives)
   await expect(link(page, 'Проект B')).toHaveCount(0)
 
@@ -73,7 +73,7 @@ export async function checkProjects({ openToday, send, accountB }) {
   // in its field, and is saved once the project is back.
   await row(page, 'Выбрать плитку').click()
   await title(page).fill('Выбрать плитку и затирку')
-  await send(projectPatch(project, 'archived', { archived: true }))
+  await send(() => projectPatch(project, 'archived', { archived: true }))
   await expect(page.getByText('Проект · в архиве')).toBeVisible(arrives)
   await expect(page.getByRole('alert')).toHaveText(
     'Проект задачи в архиве. Восстановите его, чтобы сохранить.',
@@ -90,7 +90,7 @@ export async function checkProjects({ openToday, send, accountB }) {
   await rename(page, 'Ремонт кухни', 'Ремонт дома')
   page = await openToday('offline')
   await expect(heading(page)).toHaveText('Ремонт дома')
-  await send(projectPatch(project, 'archived', { archived: true }))
+  await send(() => projectPatch(project, 'archived', { archived: true }))
   page = await openToday('online')
   await eventually(() => stored(project)).toBe('Ремонт дома true')
   await expect(page.getByText('Проект · в архиве')).toBeVisible(arrives)
@@ -106,13 +106,13 @@ export async function checkProjects({ openToday, send, accountB }) {
   // Two names conflict: this Mac keeps its own and says so, Focus keeps the other one.
   page = await openToday('offline')
   await rename(page, 'Ремонт дома', 'Дом')
-  await send(projectPatch(project, 'name', { name: 'Квартира' }))
+  await send(() => projectPatch(project, 'name', { name: 'Квартира' }))
   page = await openToday('online')
   await expect(link(page, 'Дом')).toHaveAccessibleDescription(
     /Конфликт: на сервере другое название/,
     arrives,
   )
-  expect(stored(project)).toBe('Квартира false')
+  await eventually(() => stored(project)).toBe('Квартира false')
   await link(page, 'Сегодня').click()
   await expect(heading(page)).toHaveText('Сегодня')
   return page
