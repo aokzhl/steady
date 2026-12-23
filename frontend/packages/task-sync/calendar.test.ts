@@ -11,8 +11,12 @@ import {
   monthTitle,
   shiftMonth,
 } from '@steady/task-sync/calendar'
-import { movedElsewhereProblem } from '@steady/task-sync/task-refusal'
-import { movedTo } from '@steady/task-sync/task-schedule'
+import {
+  movedElsewhereProblem,
+  movedMeanwhileProblem,
+  seriesDayProblem,
+  weekDayProblem,
+} from '@steady/task-sync/task-refusal'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, calendarOf, daysOf, detailsOf, itemsOf } from './tooling/watches.ts'
 
@@ -60,9 +64,8 @@ async function without(tasks: TaskSpace, period: readonly [string, string] = dec
   return { undated: titles(undated), week: titles(week) }
 }
 async function move(tasks: TaskSpace, id: string, day: string | null) {
-  const { schedule, moved } = movedTo((await detailsOf(tasks, id))!, day)
-  await tasks.setSchedule(id, schedule)
-  return moved
+  const { scheduledOn } = (await detailsOf(tasks, id))!
+  return tasks.moveTask({ occurrence: id, from: scheduledOn!, to: day })
 }
 
 describe.each(['guest', accountA])('the calendar of %s', (owner) => {
@@ -139,6 +142,30 @@ describe.each(['guest', accountA])('the calendar of %s', (owner) => {
     const { completedAt } = (await detailsOf(tasks, id))!
     await tasks.undoMove(await move(tasks, id, tomorrow))
     expect(await detailsOf(tasks, id)).toMatchObject({ completed: true, completedAt })
+  })
+
+  test('moves only where «Расписание» does', async () => {
+    const tasks = open(owner)
+    const walk = await addSeries(tasks, 'Прогулка', { day: today, repeat: { kind: 'daily' } })
+    const review = await addSeries(tasks, 'Итоги', {
+      day: today,
+      repeat: { kind: 'weekly' },
+      plannedTime: 540,
+    })
+    await expect(move(tasks, walk.id, null)).rejects.toThrow(seriesDayProblem)
+    await expect(move(tasks, review.id, '2026-12-28')).rejects.toThrow(weekDayProblem)
+    await move(tasks, review.id, friday)
+    // A week keeps its time without a day.
+    expect(await move(tasks, review.id, null)).toEqual({
+      occurrence: review.id,
+      from: friday,
+      to: null,
+    })
+    expect(await detailsOf(tasks, review.id)).toMatchObject({ scheduledOn: null, plannedTime: 540 })
+    const gone = { occurrence: review.id, from: friday, to: today }
+    await expect(tasks.moveTask(gone)).rejects.toThrow(movedMeanwhileProblem)
+    await tasks.deleteTask(walk.taskId)
+    await expect(move(tasks, walk.id, friday)).rejects.toThrow('удалена')
   })
 
   test('takes the place the user left', async () => {

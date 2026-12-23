@@ -40,7 +40,8 @@ export function MonthGrid({ month, days, today, itemsOf, desk, drag, onOpenDay }
     const sizes = new ResizeObserver(([entry]) => {
       const height = entry?.borderBoxSize[0]?.blockSize ?? 0
       // Before the next frame, so the previews never show at the size of before.
-      flushSync(() => setLines(linesIn(height)))
+      // The details take the place of the month in a narrow window: it is back with the lines it had.
+      if (height > 0) flushSync(() => setLines(linesIn(height)))
     })
     sizes.observe(cell)
     return () => sizes.disconnect()
@@ -97,7 +98,7 @@ function MonthDay({ ref, day, today, outside, items, lines, desk, drag, onOpen }
   const { selected, notice } = desk.space
   const moved = notice.notice?.moved
   // The details of a task without a preview give the focus back to what stands for it.
-  const back = hidden.find(({ id }) => id === selected?.id)
+  const back = hidden.find(({ id }) => id === desk.focusRow)
   return (
     <div
       ref={ref}

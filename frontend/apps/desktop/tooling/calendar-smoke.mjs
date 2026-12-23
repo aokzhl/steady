@@ -228,6 +228,20 @@ try {
   await expect(details()).toHaveCount(0)
   await expect(preview(near, 'Врач')).toBeFocused()
 
+  // The task of the calendar stays the selected one in a list that shows it.
+  await more(today).click()
+  const added = await add('Почта', today)
+  await inMain('Почта').click()
+  await rail('Задачи').click()
+  await expect(main().locator(`[data-task-id="${added.id}"]`)).toHaveAttribute(
+    'data-selected',
+    'true',
+  )
+  await expect(details().getByRole('textbox', { name: 'Название задачи' })).toHaveValue('Почта')
+  await elsewhere('deleteTask', added.taskId)
+  await rail('Календарь').click()
+  await inMain('К месяцу').click()
+
   // A missed day of the series is marked later, from its whole day: it stays on its day, and the lists
   // show the same occurrence.
   await showDay(yesterday)
@@ -273,6 +287,13 @@ try {
   await expect(heading()).toHaveText(named(today))
   await expect(inMain('Дело 2')).toBeFocused()
   await inMain('К месяцу').click()
+  // The month is back with the lines it had, and so is the focus.
+  const shownThere = await previews(today).count()
+  await previews(today).last().click()
+  await expect(main()).toBeHidden()
+  await details().getByRole('button', { name: 'Назад' }).click()
+  await expect(previews(today)).toHaveCount(shownThere)
+  await expect(previews(today).last()).toBeFocused()
 
   // The tasks without a day are apart, the same at any month; a week is on none of its days.
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -303,6 +324,7 @@ try {
   await drop(preview(near, 'Врач'), cell(far))
   await expect(notice()).toContainText('Перенесено')
   await expect(preview(near, 'Врач')).toHaveCount(0)
+  await expect(preview(far, 'Врач')).toBeFocused()
   // A drag is no press: the details stay closed.
   await expect(details()).toHaveCount(0)
   await expect.poll(() => stored(doctor)).toEqual([far, 780, null])
@@ -318,6 +340,21 @@ try {
   await page.mouse.up()
   await expect(preview(near, 'Врач')).toHaveCount(1)
   expect(await stored(doctor)).toEqual([near, 780, null])
+
+  // What another device changes meanwhile stays: its time, and another day of the task.
+  await drag(preview(near, 'Врач'), cell(far))
+  await elsewhere('setTaskSchedule', doctor, { day: near, plannedTime: 840 }, {})
+  await expect(preview(near, 'Врач')).toContainText('14:00')
+  await page.mouse.up()
+  await expect.poll(() => stored(doctor)).toEqual([far, 840, null])
+  await drag(preview(far, 'Врач'), cell(near))
+  await elsewhere('moveTask', { occurrence: doctor, from: far, to: null })
+  await expect(undated().getByRole('button', { name: 'Врач' })).toBeVisible()
+  await page.mouse.up()
+  await expect(notice()).toHaveText('Задачу изменили. Перенесите её ещё раз.')
+  expect((await stored(doctor))[0]).toBe(null)
+  await elsewhere('setTaskSchedule', doctor, { day: near, plannedTime: 780 }, {})
+  await expect(preview(near, 'Врач')).toContainText('13:00')
 
   // Without a date it loses its time, and «Отменить» brings both back.
   await drop(preview(near, 'Врач'), undated())
@@ -368,6 +405,7 @@ try {
   await schedule.getByRole('button', { name: 'Сегодня', exact: true }).press('Enter')
   await schedule.getByRole('button', { name: 'Готово' }).press('Enter')
   await expect.poll(() => stored(idea.id)).toEqual([today, null, null])
+  await expect(notice()).toContainText('Перенесено')
   await expect(dayButton(today)).toHaveAccessibleName(/: 10 задач$/)
   await expect(chip(details())).toBeFocused()
   await page.keyboard.press('Escape')

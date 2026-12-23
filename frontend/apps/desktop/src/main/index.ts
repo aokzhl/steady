@@ -68,6 +68,7 @@ import {
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskScheduleChannel,
+  moveTaskChannel,
   undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -491,6 +492,11 @@ function startApplication() {
     to: day,
     plannedTime: plannedTime.exactOptional(),
   } satisfies Record<keyof MovedOccurrence, z.ZodType>)
+  ipcMain.handle(moveTaskChannel, (event, scope: unknown, move: unknown) => {
+    assertTrustedSender(event)
+    const change = movedOccurrence.omit({ plannedTime: true }).parse(move)
+    return spaces.moveTask(account.taskOwner(scope), change)
+  })
   ipcMain.handle(undoTaskMoveChannel, (event, scope: unknown, moved: unknown) => {
     assertTrustedSender(event)
     return spaces.undoMove(account.taskOwner(scope), movedOccurrence.parse(moved))

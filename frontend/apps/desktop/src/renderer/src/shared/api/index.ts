@@ -47,6 +47,7 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   schedule,
   basedOn,
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
+export const moveTask: DesktopApi['moveTask'] = (scope, move) => window.steady.moveTask(scope, move)
 export const undoTaskMove: DesktopApi['undoTaskMove'] = (scope, moved) =>
   window.steady.undoTaskMove(scope, moved)
 export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>

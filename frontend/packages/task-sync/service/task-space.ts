@@ -91,6 +91,7 @@ import {
 import {
   endedSeriesProblem,
   movedElsewhereProblem,
+  movedMeanwhileProblem,
   projectArchivedProblem,
   repeatedParentProblem,
   seriesChildrenProblem,
@@ -103,6 +104,7 @@ import {
 } from '../model/task-refusal.ts'
 import {
   isOutsideWeek,
+  moveOf,
   type BasedOn,
   type MovedOccurrence,
   type TaskSchedule,
@@ -374,6 +376,14 @@ export type TaskSpace = {
     schedule: TaskSchedule,
     basedOn?: BasedOn,
   ): Promise<TaskOccurrence | null>
+  /**
+   * Moves an occurrence from the day `from`, which the user sees it on, to `to`, null for none, and changes
+   * nothing else of its schedule: neither its time nor the rule of its series, whatever came for them
+   * meanwhile. Only a one-off task loses its time with its date. It is refused where `setSchedule` refuses
+   * the day, and if the occurrence is not on `from` any more; a day another device chose and this one does
+   * not know yet is a conflict. Returns the move for `undoMove`.
+   */
+  moveTask(move: Pick<MovedOccurrence, 'occurrence' | 'from' | 'to'>): Promise<MovedOccurrence>
   /**
    * Undoes a move of an occurrence: a new change that returns the day it had before, and the time a
    * one-off task lost with its date. One of a series on the day of its rule follows the rule again. Refused if the occurrence is not on the day of the move
@@ -854,6 +864,27 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         return goesOnWith(tx, occurrence, { past: false })
       })
     },
+    async moveTask({ occurrence, from, to }) {
+      assertOpen()
+      for (const day of [from, to]) if (day !== null) assertDay(day)
+      await opening
+      return write(async (tx) => {
+        const [shown] = await shownOccurrence(tx, occurrence)
+        if (!shown) throw new Error(notFound('tasks'))
+        assertTakesChanges(shown, 'schedule')
+        if ((shown.scheduledOn ?? null) !== from) throw new Error(movedMeanwhileProblem)
+        const { series = null, ended = null } = shown
+        if (to === null && series?.period === 'day') throw new Error(seriesDayProblem)
+        if (to !== null && isOutsideWeek(to, { series })) throw new Error(weekDayProblem)
+        if (series || ended) await moveOccurrence(tx, occurrence, to)
+        else
+          await changeSchedule(tx, occurrence, {
+            day: to,
+            ...(to === null ? { plannedTime: null } : {}),
+          })
+        return moveOf(shown, to)
+      })
+    },
     async undoMove({ occurrence, from, to, plannedTime = null }) {
       assertOpen()
       if (from !== null) assertDay(from)
@@ -865,9 +896,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         assertTakesChanges(shown, 'schedule')
         if ((shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
         if (!shown.series && !shown.ended) {
-          const time = to === null ? plannedTime : (shown.plannedTime ?? null)
-          const before = { day: from, plannedTime: from === null ? null : time }
-          await changeSchedule(tx, occurrence, before)
+          // Only a date that was taken away took the time with it, and only one that goes takes it now.
+          const time = from === null ? null : to === null ? plannedTime : undefined
+          await changeSchedule(tx, occurrence, {
+            day: from,
+            ...(time === undefined ? {} : { plannedTime: time }),
+          })
           return null
         }
         await moveOccurrence(tx, occurrence, from)

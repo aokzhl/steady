@@ -99,6 +99,8 @@ export function useTaskDesk(
     space,
     details,
     notice,
+    /** The task whose row or preview takes the focus back from the details, by its occurrence. */
+    focusRow,
     /** The task of the selected subtask; null for any other. */
     parent,
     openTask,

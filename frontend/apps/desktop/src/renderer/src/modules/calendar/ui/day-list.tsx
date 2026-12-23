@@ -10,11 +10,13 @@ type DayListProps = {
   today: string
   /** Null until they are read. */
   items: readonly TaskListItem[] | null
+  /** Whether the tasks of the account have reached this Mac, so that a day without them is empty. */
+  loaded: boolean
   desk: TaskDesk
 }
 
 /** Every task of a day, as the lists show them, and «Добавить задачу» for it. */
-export function DayList({ day, today, items, desk }: DayListProps) {
+export function DayList({ day, today, items, loaded, desk }: DayListProps) {
   const add = useRef<HTMLButtonElement>(null)
   /** Whether the focus is on a row, which may leave the day once it is done. */
   const focused = useRef(false)
@@ -40,7 +42,7 @@ export function DayList({ day, today, items, desk }: DayListProps) {
           />
         ))}
       </div>
-      {count === 0 && <p className="calendar-note">На этот день задач нет</p>}
+      {count === 0 && loaded && <p className="calendar-note">На этот день задач нет</p>}
       <Button
         ref={add}
         type="button"

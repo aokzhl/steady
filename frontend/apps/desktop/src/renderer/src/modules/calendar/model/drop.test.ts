@@ -8,7 +8,16 @@ import { dropOn, isMovable } from './drop'
 const today = '2026-12-23'
 const [monday, friday, later] = ['2026-12-21', '2026-12-25', '2026-12-28']
 const task = (scheduledOn: string | null, more: object = {}) =>
-  ({ scheduledOn, series: null, project: null, deletedAt: null, ...more }) as TaskListItem
+  ({
+    scheduledOn,
+    series: null,
+    project: null,
+    deletedAt: null,
+    completed: false,
+    skipped: false,
+    children: [],
+    ...more,
+  }) as unknown as TaskListItem
 const ofDay = (on: string, scheduledOn = on) =>
   task(scheduledOn, { series: { period: 'day', on, rule: newRule(on, { kind: 'daily' }, null) } })
 const ofWeek = (scheduledOn: string | null, on = monday) =>
@@ -41,6 +50,14 @@ describe('a dragged task', () => {
     // The group has the weeks of today only.
     expect(dropOn(ofWeek('2026-12-30', later), 'week', today)).toBeNull()
     expect(dropOn(ofWeek('2026-12-30', later), 'undated', today)).toEqual({ day: null })
+  })
+
+  test('that is done keeps a day: the groups without one have the open tasks', () => {
+    const done = { completed: true }
+    expect(dropOn(task(today, done), 'undated', today)).toBeNull()
+    expect(dropOn(task(today, done), friday, today)).toEqual({ day: friday })
+    const open = { ...done, children: [{ completed: false, skipped: false }] }
+    expect(dropOn(task(today, open), 'undated', today)).toEqual({ day: null })
   })
 
   test('is not one that takes no changes', () => {

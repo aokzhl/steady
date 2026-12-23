@@ -24,7 +24,7 @@ import {
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
-import { emptyMonthNote, shownMonth } from '../model/month'
+import { emptyMonthNote, keptMonth, shownMonth } from '../model/month'
 import { useTaskDrag } from '../model/task-drag'
 import { DayList } from './day-list'
 import { MonthGrid } from './month-grid'
@@ -73,18 +73,34 @@ function OpenCalendar({ space }: { space: Space }) {
     const inside = current instanceof HTMLElement && region.current?.contains(current)
     return inside ? current : region.current
   }, [])
-  const desk = useTaskDesk(
-    space,
-    day === null ? (items?.planned ?? null) : itemsOf(day),
-    formBack,
-    {
-      // The month has previews of the tasks alone.
-      childRows: day !== null,
-    },
-  )
+  const all = useMemo(() => items && [...items.planned, ...items.undated, ...items.week], [items])
+  const desk = useTaskDesk(space, day === null ? all : itemsOf(day), formBack, {
+    // The month has previews of the tasks alone.
+    childRows: day !== null,
+  })
+  /** The task just dropped, whose preview takes the focus where it is now. */
+  const dropped = useRef<{ id: string; day: string | null } | null>(null)
+  useLayoutEffect(() => {
+    if (!dropped.current) return
+    const { id, day } = dropped.current
+    if (all?.find((item) => item.id === id)?.scheduledOn !== day) return
+    const place = region.current?.querySelector(
+      day === null ? '.calendar-side' : `[data-day="${day}"]`,
+    )
+    const preview =
+      place?.querySelector<HTMLElement>(`[data-task-id="${id}"]`) ??
+      place?.querySelector<HTMLElement>('.month-more')
+    if (!preview) return
+    dropped.current = null
+    preview.focus({ preventScroll: true })
+  })
   const drag = useTaskDrag({
     today,
-    onMove: (item, day) => void space.moveTask(item, day),
+    find: (id) => all?.find((item) => item.id === id) ?? null,
+    onMove(item, day) {
+      dropped.current = { id: item.id, day }
+      void space.moveTask(item, day)
+    },
     onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
   })
   const handledFocus = useRef(listFocus)
@@ -110,16 +126,20 @@ function OpenCalendar({ space }: { space: Space }) {
   const openDay = (day: string) =>
     space.afterTitle(() => {
       enters.current = true
-      moveCalendar({ day })
+      // «К месяцу» returns to this month also on another day.
+      moveCalendar({ month, day })
     })
 
   // Before the tasks of the account have reached this Mac, and before they are read, no month is empty.
   const loading = firstLoad && firstLoadTitle(firstLoad)
+  const loaded = firstLoad !== null && loading === null
   const empty =
-    day === null && firstLoad !== null && items !== null && !reading
+    day === null && loaded && items !== null && !reading
       ? emptyMonthNote(items.planned, month, completed)
       : null
   const alerts = [
+    space.projects.failure,
+    space.labels.failure,
     notSaved.completed && markNotSaved,
     // The details tell it at the field while they are open.
     notSaved.schedule &&
@@ -135,7 +155,7 @@ function OpenCalendar({ space }: { space: Space }) {
           ref={heading}
           onBack={() => {
             leaves.current = day
-            moveCalendar({ day: null })
+            moveCalendar({ month: keptMonth(month, today), day: null })
           }}
         />
         {!desk.details.inDetails && desk.notice}
@@ -169,7 +189,7 @@ function OpenCalendar({ space }: { space: Space }) {
                   drag={drag}
                   onOpenDay={openDay}
                 />
-                <UndatedTasks items={items} desk={desk} drag={drag} />
+                <UndatedTasks items={items} loaded={loaded} desk={desk} drag={drag} />
               </div>
             ) : (
               <DayList
@@ -177,6 +197,7 @@ function OpenCalendar({ space }: { space: Space }) {
                 day={day}
                 today={today}
                 items={reading ? null : itemsOf(day)}
+                loaded={loaded}
                 desk={desk}
               />
             )}
@@ -200,9 +221,7 @@ function CalendarHeading({
   const { today, calendar, moveCalendar } = useTasks()
   const { day } = calendar
   const month = shownMonth(calendar, today)
-  // The month of today is kept as such: it goes on with the days.
-  const show = (month: string) =>
-    moveCalendar({ month: month === monthOf(today) ? null : month, day: null })
+  const show = (month: string) => moveCalendar({ month: keptMonth(month, today), day: null })
   return (
     <header className="calendar-heading">
       <div className="min-w-0">

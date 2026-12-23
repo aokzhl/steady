@@ -18,6 +18,8 @@ const groups: readonly { group: CalendarGroup; title: string; empty: string }[] 
 type UndatedTasksProps = {
   /** Null until they are read. */
   items: PeriodTasks | null
+  /** Whether the tasks of the account have reached this Mac, so that a group without them is empty. */
+  loaded: boolean
   desk: TaskDesk
   drag: TaskDrag
 }
@@ -48,6 +50,7 @@ function Group({
   title,
   empty,
   items,
+  loaded,
   desk,
   drag,
 }: (typeof groups)[number] & { items: TaskListItem[] | null } & Omit<UndatedTasksProps, 'items'>) {
@@ -85,7 +88,7 @@ function Group({
       </h2>
       {open && items && (
         <div className="calendar-group-items">
-          {items.length === 0 && <p className="calendar-group-empty">{empty}</p>}
+          {items.length === 0 && loaded && <p className="calendar-group-empty">{empty}</p>}
           {items.slice(0, limit).map((item) => (
             <TaskPreview
               key={item.id}

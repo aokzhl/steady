@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
 import type { ListContext, TaskSpace } from '@steady/task-sync'
-import { movedElsewhereProblem, seriesDayProblem } from '@steady/task-sync/task-refusal'
+import {
+  movedElsewhereProblem,
+  movedMeanwhileProblem,
+  seriesDayProblem,
+} from '@steady/task-sync/task-refusal'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, daysOf, detailsOf, itemsOf, periodOf } from './tooling/watches.ts'
@@ -220,4 +224,51 @@ test('a move in conflict is undone on its device alone, and the other one keeps 
   await phone.setSchedule(id, { day: friday, plannedTime: null })
   await both()
   expect(await detailsOf(phone, id)).toMatchObject({ delivery: { state: 'confirmed' } })
+})
+
+describe('a move of what another device changed meanwhile', () => {
+  const move = { from: today, to: friday }
+
+  test.each([
+    { name: 'known here', known: true },
+    { name: 'not known here yet', known: false },
+  ])('keeps the time of the series, $name, and is no change of its rule', async ({ known }) => {
+    const { focus, mac, phone, both, id } = await twoDevices()
+    if (!known) focus.online = false
+    await phone.setSchedule(id, { day: today, plannedTime: 600, repeat: daily })
+    if (known) await both()
+    await mac.moveTask({ occurrence: id, ...move })
+    await both()
+    for (const tasks of [mac, phone])
+      expect(await detailsOf(tasks, id)).toMatchObject({
+        scheduledOn: friday,
+        plannedTime: 600,
+        delivery: { state: 'confirmed' },
+      })
+    // The creation and the change of the phone.
+    const rules = focus.received.filter((each) => 'data' in each && 'recurrence' in each.data)
+    expect(rules).toHaveLength(2)
+  })
+
+  test('keeps the time of a one-off task and does not go over another day of it', async () => {
+    const { focus, mac, phone, both } = await twoDevices()
+    const { id } = await mac.createTask({ title: 'Врач', day: today })
+    await both()
+    await phone.setSchedule(id, { day: today, plannedTime: 600 })
+    await both()
+    await mac.moveTask({ occurrence: id, ...move })
+    await both()
+    expect(await detailsOf(phone, id)).toMatchObject({ scheduledOn: friday, plannedTime: 600 })
+    // The day the user drags it from is not its day any more.
+    await expect(mac.moveTask({ occurrence: id, ...move })).rejects.toThrow(movedMeanwhileProblem)
+    // The phone has chosen a day this device does not know of yet.
+    await phone.moveTask({ occurrence: id, from: friday, to: tomorrow })
+    await sync(phone, focus)
+    await mac.moveTask({ occurrence: id, from: friday, to: today })
+    await both()
+    expect(await detailsOf(phone, id)).toMatchObject({ scheduledOn: tomorrow, plannedTime: 600 })
+    expect(await detailsOf(mac, id)).toMatchObject({
+      delivery: { state: 'conflict', group: 'schedule' },
+    })
+  })
 })

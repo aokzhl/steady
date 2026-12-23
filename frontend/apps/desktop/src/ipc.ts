@@ -92,6 +92,7 @@ export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskScheduleChannel = 'tasks:setSchedule'
+export const moveTaskChannel = 'tasks:move'
 export const undoTaskMoveChannel = 'tasks:undoMove'
 export const setTaskSkippedChannel = 'tasks:setSkipped'
 export const renameTaskChannel = 'tasks:rename'
@@ -241,6 +242,14 @@ export interface DesktopApi {
     schedule: TaskSchedule,
     basedOn: BasedOn,
   ): Promise<TaskOccurrence | null>
+  /**
+   * Moves an occurrence from the day `from` the user sees it on to `to`, null for none, and changes nothing
+   * else of it. The result is for `undoTaskMove`.
+   */
+  moveTask(
+    scope: string,
+    move: Pick<MovedOccurrence, 'occurrence' | 'from' | 'to'>,
+  ): Promise<MovedOccurrence>
   /**
    * Returns an occurrence to the day it had before a move. The result is the occurrence to go
    * on with, as in `setTaskSchedule`.

@@ -47,19 +47,19 @@ export type MovedOccurrence = {
 export const movedLabel = ({ to }: Pick<MovedOccurrence, 'to'>): string =>
   to === null ? 'День убран' : 'Перенесено'
 
-/**
- * The schedule that moves an occurrence to `day` and keeps the rest of it, for `TaskSpace.setSchedule`;
- * a one-off task without a date loses its time, a week does not. And what undoes it, see `undoMove`.
- */
-export function movedTo(
-  { id, scheduledOn = null, plannedTime = null, series }: TaskOccurrence,
+/** The move of an occurrence to `day` out of what it shows now, to tell and to undo it, see `undoMove`. */
+export function moveOf(
+  {
+    id,
+    scheduledOn = null,
+    plannedTime = null,
+    series,
+  }: Pick<TaskOccurrence, 'id' | 'scheduledOn' | 'plannedTime' | 'series'>,
   day: string | null,
-): { schedule: TaskSchedule; moved: MovedOccurrence } {
+): MovedOccurrence {
+  // A week keeps its time without a day.
   const lost = day === null && !series
-  return {
-    schedule: { day, plannedTime: lost ? null : plannedTime },
-    moved: { occurrence: id, from: scheduledOn, to: day, ...(lost ? { plannedTime } : {}) },
-  }
+  return { occurrence: id, from: scheduledOn, to: day, ...(lost ? { plannedTime } : {}) }
 }
 
 /** What to tell about text that `enteredDay` does not read. */

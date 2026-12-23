@@ -13,7 +13,7 @@ import {
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
-import { movedTo } from '@steady/task-sync/task-schedule'
+import { moveOf } from '@steady/task-sync/task-schedule'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
@@ -128,8 +128,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** Whether what is open shows the week no more once it is skipped. */
   leavesSkipped: (item: TaskListItem) => boolean
   /**
-   * Moves an occurrence to `day`, null for none, and tells it with «Отменить»; the rest of its schedule and
-   * its mark stay. A move that is not saved is in `notSaved.schedule`.
+   * Moves an occurrence as it shows now to `day`, null for none, and tells it with «Отменить»; the rest of
+   * its schedule and its mark stay. A move that is not saved is in `notSaved.schedule`.
    */
   moveTask: (item: TaskListItem, day: string | null) => Promise<void>
   /** Runs what leaves the selected task once an edit of its title is saved, else stays at it. */
@@ -424,12 +424,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           quickAdd,
           notice,
           async moveTask(item, day) {
-            const { schedule, moved } = movedTo(item, day)
             // It may leave the open list, but not the details.
             selection.hold(item.id)
-            const { saved, next } = await space.saveSchedule(item.id, schedule, {})
-            if (next && selectedId === item.id) goOnWith(next)
-            if (saved) tellMoved(moved)
+            const moved = await space.saveMove(moveOf(item, day))
+            if (moved) tellMoved(moved)
           },
           added(task) {
             tellCreated(task)

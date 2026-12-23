@@ -1,4 +1,5 @@
 import { useEffect, useState, type DragEvent } from 'react'
+import { movedMeanwhileProblem } from '@steady/task-sync/task-refusal'
 import type { TaskListItem } from '@/shared/api'
 import { dropOn, isMovable, type DropTarget } from './drop'
 
@@ -15,10 +16,13 @@ const targetOf = ({ target }: DragEvent): DropTarget | null =>
  */
 export function useTaskDrag({
   today,
+  find,
   onMove,
   onRefuse,
 }: {
   today: string
+  /** The occurrence as it is now, null if the calendar has it no more: it may change while it is dragged. */
+  find: (id: string) => TaskListItem | null
   onMove: (item: TaskListItem, day: string | null) => void
   onRefuse: (reason: string) => void
 }) {
@@ -79,12 +83,17 @@ export function useTaskDrag({
         if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) setOver(null)
       },
       onDrop(event: DragEvent) {
-        const drop = dropOf(targetOf(event))
-        if (!dragged || !drop) return
+        const target = targetOf(event)
+        if (!dragged || !dropOf(target)) return
         event.preventDefault()
         stop()
+        const item = find(dragged.id)
+        if (!item || item.scheduledOn !== dragged.scheduledOn)
+          return onRefuse(movedMeanwhileProblem)
+        const drop = dropOn(item, target!, today)
+        if (!drop) return
         if ('refused' in drop) onRefuse(drop.refused)
-        else onMove(dragged, drop.day)
+        else onMove(item, drop.day)
       },
     },
   }
