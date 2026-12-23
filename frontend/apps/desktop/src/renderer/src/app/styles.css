@@ -1418,6 +1418,130 @@
   letter-spacing: -0.085em;
   line-height: 0.98;
 }
+.focus-dial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.time-adjustment {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.time-adjustment h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.time-adjustment > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.time-adjustment input {
+  color: var(--foreground);
+}
+/* The buttons beside a number do the same. */
+.time-adjustment input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.plan-form {
+  display: grid;
+  gap: 16px;
+}
+.plan-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.plan-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.cycle-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.cycle-line .cycle-reset {
+  margin: 0;
+}
+.switch-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.switch-line input {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 99px;
+  appearance: none;
+  background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+  transition: background-color 0.15s;
+}
+.switch-line input::before {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--background);
+  content: '';
+  transition: translate 0.15s;
+}
+.switch-line input:checked {
+  background: var(--primary);
+}
+.switch-line input:checked::before {
+  translate: 14px;
+}
+.switch-line input:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: 2px;
+}
+.tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.tools-row > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+}
+.tools-row > span svg {
+  width: 14px;
+  height: 14px;
+}
+.tools-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 24px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.tools-plan button {
+  color: var(--primary);
+}
 .focus-status {
   color: var(--muted-foreground);
   font-size: 14px;
@@ -1524,7 +1648,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.focus-history h3 {
+.focus-history h3,
+.tools-section h3 {
   font-size: 12px;
   font-weight: 640;
 }

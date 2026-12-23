@@ -33,6 +33,7 @@ import type {
   LabelListItem,
   ListContext,
   ListFilter,
+  PomodoroLaunch,
   ProjectListItem,
   SearchResult,
   SessionTool,
@@ -80,6 +81,8 @@ type Navigation = {
   expand: (task: string, shown: boolean) => void
 }
 
+const pomodoroStarted = 'Помодоро началось'
+
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
   projects: Projects
   /** The project whose list is open; null for a shared list, or until it is known. */
@@ -89,6 +92,8 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   focus: FocusSession
   /** Starts a tool for an occurrence, or without a task, and tells it, or why it did not start. */
   startTool: (tool: SessionTool, occurrence: string | null) => Promise<void>
+  /** Starts a pomodoro with settings of its own and tells it; the result is why it did not start. */
+  launchPomodoro: (occurrence: string, launch: PomodoroLaunch) => Promise<string | null>
   /** Opens the task of the session where the user is, else in its own list. */
   openSession: () => Promise<void>
   /** Narrows the open list. */
@@ -419,8 +424,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           labels,
           focus,
           async startTool(tool, occurrence) {
-            const started = tool === 'pomodoro' ? 'Помодоро началось' : 'Секундомер запущен'
+            const started = tool === 'pomodoro' ? pomodoroStarted : 'Секундомер запущен'
             notice.show({ label: (await focus.start(tool, occurrence)) ?? started, undo: null })
+          },
+          async launchPomodoro(occurrence, launch) {
+            const failure = await focus.start('pomodoro', occurrence, launch)
+            if (failure === null) notice.show({ label: pomodoroStarted, undo: null })
+            return failure
           },
           async openSession() {
             const owner = focus.shown?.session.owner

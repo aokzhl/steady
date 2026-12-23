@@ -1,7 +1,8 @@
-import { useId, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { sessionTitle } from '@steady/task-sync/time-session'
+import { PomodoroLauncher } from '@/modules/focus'
 import type { SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -17,7 +18,7 @@ import { useTasks } from './tasks-provider'
 
 /**
  * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. A tool
- * starts for `occurrence`; the settings of the pomodoro come in a later stage. While the space has a session, nothing
+ * starts for `occurrence`, a pomodoro also with settings chosen for it. While the space has a session, nothing
  * starts, and the menu leads to its task. `compact` leaves its icon alone in the details.
  */
 export function TimeToolsMenu({
@@ -36,10 +37,14 @@ export function TimeToolsMenu({
 }) {
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const [configuring, setConfiguring] = useState(false)
+  const { space } = useTasks()
   const row = variant === 'row'
   const trigger = (
     <DropdownMenuTrigger asChild>
       <Button
+        ref={button}
         type="button"
         variant={row ? 'ghost' : 'secondary'}
         size={row || compact ? 'icon-sm' : 'sm'}
@@ -57,40 +62,69 @@ export function TimeToolsMenu({
     </DropdownMenuTrigger>
   )
   return (
-    <DropdownMenu>
-      {row ? (
-        <Tooltip>
-          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-          <TooltipContent>Инструменты времени</TooltipContent>
-        </Tooltip>
-      ) : (
-        trigger
-      )}
-      <DropdownMenuContent
-        align={row ? 'end' : 'start'}
-        className="max-w-64 min-w-52"
-        onCloseAutoFocus={(event) => {
-          if (leaving.current) event.preventDefault()
-          else skip?.onClosed(event)
-          leaving.current = false
-        }}
-      >
-        <TimeTools occurrence={occurrence} onLeave={() => (leaving.current = true)} />
-        {skip && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={skip.run}>
-              <SkipForward /> Пропустить неделю
-            </DropdownMenuItem>
-          </>
+    <>
+      <DropdownMenu>
+        {row ? (
+          <Tooltip>
+            <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+            <TooltipContent>Инструменты времени</TooltipContent>
+          </Tooltip>
+        ) : (
+          trigger
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <DropdownMenuContent
+          align={row ? 'end' : 'start'}
+          className="max-w-64 min-w-52"
+          onCloseAutoFocus={(event) => {
+            if (leaving.current) event.preventDefault()
+            else skip?.onClosed(event)
+            leaving.current = false
+          }}
+        >
+          <TimeTools
+            occurrence={occurrence}
+            onLeave={() => (leaving.current = true)}
+            onConfigure={() => {
+              // The dialog has the focus from here on.
+              leaving.current = true
+              setConfiguring(true)
+            }}
+          />
+          {skip && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={skip.run}>
+                <SkipForward /> Пропустить неделю
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {configuring && space && (
+        <PomodoroLauncher
+          scope={space.scope}
+          opening={space.opening}
+          occurrence={occurrence}
+          title={title}
+          onStart={(launch) => space.launchPomodoro(occurrence, launch)}
+          onClose={() => setConfiguring(false)}
+          returnFocus={() => button.current}
+        />
+      )}
+    </>
   )
 }
 
 /** The items of the open menu; a closed one does not follow the session. */
-function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () => void }) {
+function TimeTools({
+  occurrence,
+  onLeave,
+  onConfigure,
+}: {
+  occurrence: string
+  onLeave: () => void
+  onConfigure: () => void
+}) {
   const note = useId()
   const { space } = useTasks()
   if (!space) return null
@@ -116,14 +150,9 @@ function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () =>
       <DropdownMenuItem {...start('pomodoro')}>
         <Timer /> Помодоро
       </DropdownMenuItem>
-      <DropdownMenuItem {...unavailable}>
+      <DropdownMenuItem {...(session ? unavailable : { onSelect: onConfigure })}>
         <Settings2 /> Настроить помодоро…
       </DropdownMenuItem>
-      {!session && (
-        <DropdownMenuLabel id={note} className="text-xs font-normal text-muted-foreground">
-          Появится позже
-        </DropdownMenuLabel>
-      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem {...start('stopwatch')}>
         <Clock3 /> Секундомер

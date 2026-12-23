@@ -8,6 +8,7 @@ import type {
   ListFilter,
   MovedOccurrence,
   PeriodTasks,
+  PomodoroPlan,
   PomodoroSettings,
   TaskDetails,
   TaskDraft,
@@ -44,6 +45,7 @@ export type {
   ListFilter,
   MovedOccurrence,
   PeriodTasks,
+  PomodoroPlan,
   PomodoroSettings,
   Repeat,
   RepeatKind,
@@ -131,7 +133,10 @@ export const saveViewStateChannel = 'tasks:saveViewState'
 export const watchSessionChannel = 'focus:watchSession'
 export const startSessionChannel = 'focus:startSession'
 export const changeSessionChannel = 'focus:changeSession'
+export const adjustSessionChannel = 'focus:adjustSession'
 export const saveSessionChannel = 'focus:saveSession'
+export const savePomodoroPlanChannel = 'focus:savePomodoroPlan'
+export const setPomodoroPlanChannel = 'tasks:setPomodoroPlan'
 export const watchPomodoroSettingsChannel = 'focus:watchPomodoroSettings'
 export const resetCycleChannel = 'focus:resetCycle'
 export const watchTimeResultsChannel = 'focus:watchTimeResults'
@@ -162,6 +167,13 @@ export type CodeRequestOutcome =
 /** A code from a letter with the password the account gets. */
 export type CodeEntry = Credentials & { code: string }
 export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
+
+/** The settings of one run of a pomodoro. */
+export type PomodoroLaunch = {
+  plan: PomodoroPlan
+  /** «Запомнить параметры для этой задачи». */
+  remember: boolean
+}
 
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
@@ -332,9 +344,17 @@ export interface DesktopApi {
   ): () => void
   /**
    * Starts a tool for an occurrence, or without a task with null; refused while the space has a
-   * session.
+   * session. A pomodoro goes by the settings of the task, or by the ones of `launch`, which its
+   * `remember` also gives the task.
    */
-  startSession(scope: string, tool: SessionTool, occurrence: string | null): Promise<void>
+  startSession(
+    scope: string,
+    tool: SessionTool,
+    occurrence: string | null,
+    launch?: PomodoroLaunch | null,
+  ): Promise<void>
+  /** Changes what is left of the work interval of the session by whole minutes, 20 at most. */
+  adjustSession(scope: string, session: string, minutes: number): Promise<void>
   /**
    * Carries out an action on the session with the id `session`; one that has ended stays as it is. What
    * cannot be written leaves the session on a pause, `unsaved`.
@@ -349,6 +369,18 @@ export interface DesktopApi {
   ): () => void
   /** Counts the full pomodoros towards the long break anew. */
   resetCycle(scope: string): Promise<void>
+  /** Changes the general settings, for the next pomodoros of this Mac. */
+  savePomodoroPlan(scope: string, plan: PomodoroPlan): Promise<void>
+  /**
+   * Gives a task pomodoro settings of its own, by the id of the task, or takes them away with null;
+   * `basedOn` as in `renameTask`.
+   */
+  setPomodoroPlan(
+    scope: string,
+    task: string,
+    plan: PomodoroPlan | null,
+    basedOn: number | undefined,
+  ): Promise<void>
   /** Watches the results of the time tools of `filter`, the last ones first; null reports a failure. */
   watchTimeResults(
     scope: string,

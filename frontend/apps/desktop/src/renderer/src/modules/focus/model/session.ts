@@ -2,12 +2,14 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import {
+  adjustSession,
   changeSession,
   onSystemResumed,
   saveSession,
   startSession,
   watchSession,
   type ActiveSession,
+  type PomodoroLaunch,
   type SessionAction,
   type SessionTool,
 } from '@/shared/api'
@@ -51,10 +53,17 @@ export function useFocusSession(scope: string, opening: number) {
         () => false,
       )
     return {
-      /** Starts a tool for an occurrence, or without a task; null once it runs, else why it does not. */
-      async start(tool: SessionTool, occurrence: string | null): Promise<string | null> {
+      /**
+       * Starts a tool for an occurrence, or without a task, a pomodoro by its settings or by the ones of
+       * `launch`; null once it runs, else why it does not.
+       */
+      async start(
+        tool: SessionTool,
+        occurrence: string | null,
+        launch: PomodoroLaunch | null = null,
+      ): Promise<string | null> {
         try {
-          await mutateAsync(() => startSession(scope, tool, occurrence))
+          await mutateAsync(() => startSession(scope, tool, occurrence, launch))
           return null
         } catch (error) {
           return refusalOf(error) ?? notStarted[tool]
@@ -63,6 +72,9 @@ export function useFocusSession(scope: string, opening: number) {
       /** Changes the session if it is still the one of the space; true once it is saved. */
       change: (session: ActiveSession, action: SessionAction) =>
         run(() => changeSession(scope, session.id, action)),
+      /** Changes what is left of the work interval by whole minutes. */
+      adjust: (session: ActiveSession, minutes: number) =>
+        run(() => adjustSession(scope, session.id, minutes)),
       /** «Повторить» after a write that failed. */
       save: () => run(() => saveSession(scope)),
     }

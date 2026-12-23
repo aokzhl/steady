@@ -26,6 +26,7 @@ import {
   type BasedOn,
   type MovedOccurrence,
   type PeriodTasks,
+  type PomodoroPlan,
   type PomodoroSettings,
   type SessionAction,
   type SessionTool,
@@ -230,8 +231,16 @@ export function createTaskSpaces({
         open(owner).watchSession((session) => listener({ session }), onError),
       )
     },
-    startSession(owner: TaskOwner, tool: SessionTool, occurrence: string | null) {
-      return open(owner).startSession({ tool, occurrence })
+    startSession(
+      owner: TaskOwner,
+      tool: SessionTool,
+      occurrence: string | null,
+      launch: { plan: PomodoroPlan; remember: boolean } | null,
+    ) {
+      return open(owner).startSession({ tool, occurrence, ...launch })
+    },
+    adjustSession(owner: TaskOwner, session: string, minutes: number) {
+      return open(owner).adjustSession(session, minutes)
     },
     changeSession(owner: TaskOwner, session: string, action: SessionAction) {
       return open(owner).changeSession(session, action)
@@ -253,6 +262,12 @@ export function createTaskSpaces({
     },
     resetCycle(owner: TaskOwner) {
       return open(owner).resetCycle()
+    },
+    savePomodoroPlan(owner: TaskOwner, plan: PomodoroPlan) {
+      return open(owner).savePomodoroPlan(plan)
+    },
+    setPomodoroPlan(owner: TaskOwner, task: string, plan: PomodoroPlan | null, basedOn?: number) {
+      return open(owner).setPomodoroPlan(task, plan, basedOn)
     },
     /** Watches the results of the time tools of `filter` under the renderer's watch `id`. */
     watchTimeResults(

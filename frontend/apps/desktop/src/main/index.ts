@@ -19,9 +19,10 @@ import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
+import { isPlan } from '@steady/task-sync/pomodoro'
 import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
-import { sessionActionLabels } from '@steady/task-sync/time-session'
+import { isAdjustment, sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
   BasedOn,
@@ -33,6 +34,7 @@ import type {
   TaskDraft,
   TaskSearch,
   MovedOccurrence,
+  PomodoroPlan,
   SessionAction,
   SessionTool,
   TaskSchedule,
@@ -64,7 +66,10 @@ import {
   watchSessionChannel,
   startSessionChannel,
   changeSessionChannel,
+  adjustSessionChannel,
   saveSessionChannel,
+  savePomodoroPlanChannel,
+  setPomodoroPlanChannel,
   watchPomodoroSettingsChannel,
   resetCycleChannel,
   watchTimeResultsChannel,
@@ -388,12 +393,17 @@ function startApplication() {
     })
   })
   const sessionTool = z.enum(['pomodoro', 'stopwatch'] satisfies SessionTool[])
-  const sessionStart = z.tuple([sessionTool, z.uuid().nullable()])
+  const pomodoroPlan = z.custom<PomodoroPlan>(isPlan)
+  const sessionStart = z.tuple([
+    sessionTool,
+    z.uuid().nullable(),
+    z.strictObject({ plan: pomodoroPlan, remember: z.boolean() }).nullable(),
+  ])
   ipcMain.handle(
     startSessionChannel,
-    (event, scope: unknown, tool: unknown, occurrence: unknown) => {
+    (event, scope: unknown, tool: unknown, occurrence: unknown, launch: unknown) => {
       assertTrustedSender(event)
-      const start = sessionStart.parse([tool, occurrence])
+      const start = sessionStart.parse([tool, occurrence, launch])
       return spaces.startSession(account.taskOwner(scope), ...start)
     },
   )
@@ -406,6 +416,19 @@ function startApplication() {
       return spaces.changeSession(account.taskOwner(scope), ...change)
     },
   )
+  const adjustment = z.tuple([z.uuid(), z.number().refine(isAdjustment)])
+  ipcMain.handle(
+    adjustSessionChannel,
+    (event, scope: unknown, session: unknown, minutes: unknown) => {
+      assertTrustedSender(event)
+      const change = adjustment.parse([session, minutes])
+      return spaces.adjustSession(account.taskOwner(scope), ...change)
+    },
+  )
+  ipcMain.handle(savePomodoroPlanChannel, (event, scope: unknown, plan: unknown) => {
+    assertTrustedSender(event)
+    return spaces.savePomodoroPlan(account.taskOwner(scope), pomodoroPlan.parse(plan))
+  })
   ipcMain.handle(saveSessionChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
     return spaces.saveSession(account.taskOwner(scope))
@@ -600,6 +623,15 @@ function startApplication() {
       return spaces.setNote(account.taskOwner(scope), ...change)
     },
   )
+  const planChange = z.tuple([z.uuid(), pomodoroPlan.nullable(), revision])
+  ipcMain.handle(
+    setPomodoroPlanChannel,
+    (event, scope: unknown, task: unknown, plan: unknown, basedOn: unknown) => {
+      assertTrustedSender(event)
+      const change = planChange.parse([task, plan, basedOn])
+      return spaces.setPomodoroPlan(account.taskOwner(scope), ...change)
+    },
+  )
   const taskProject = z.tuple([z.uuid(), z.uuid().nullable()])
   ipcMain.handle(
     setTaskProjectChannel,
@@ -679,6 +711,7 @@ function startApplication() {
     title: z.string(),
     note: z.string().nullable(),
     labels: labelIds,
+    pomodoroPlan: pomodoroPlan.nullish(),
   } satisfies Record<keyof DraftChild, z.ZodType>)
   const draftInput = z.strictObject({
     title: z.string(),
@@ -689,6 +722,7 @@ function startApplication() {
     day,
     plannedTime,
     repeat,
+    pomodoroPlan: pomodoroPlan.nullish(),
     children: z.array(draftChild).readonly(),
     newChild: z.string(),
   } satisfies Record<keyof TaskDraft, z.ZodType>)

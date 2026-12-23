@@ -3,11 +3,10 @@ import { sessionTime } from '@steady/task-sync/time-session'
 import type { ShownSession } from '../model/session'
 
 /**
- * The time of a session as «мм:сс»: the work of the stopwatch, what is left of the stage of a pomodoro. It
- * alone renders each second, and reads the clock then, so a late tick loses nothing.
+ * How long ago a session was told, in ms, anew as the time it shows changes. The clock is read then, so a
+ * late tick loses nothing.
  */
-export function SessionTime({ shown, className }: { shown: ShownSession; className?: string }) {
-  const { session, at } = shown
+export function useTicking({ session, at }: ShownSession): number {
   // Before the moment the session was told nothing is added to its time.
   const [now, setNow] = useState(() => performance.now())
   useEffect(() => {
@@ -16,13 +15,22 @@ export function SessionTime({ shown, className }: { shown: ShownSession; classNa
     const timer = setTimeout(() => setNow(performance.now()), changesIn)
     return () => clearTimeout(timer)
   }, [session, at, now])
+  return now - at
+}
+
+/**
+ * The time of a session as «мм:сс»: the work of the stopwatch, what is left of the stage of a pomodoro. It
+ * alone renders each second.
+ */
+export function SessionTime({ shown, className }: { shown: ShownSession; className?: string }) {
+  const passed = useTicking(shown)
   return (
     <span
       role="timer"
-      aria-label={session.pomodoro ? 'Осталось времени' : 'Прошло времени'}
+      aria-label={shown.session.pomodoro ? 'Осталось времени' : 'Прошло времени'}
       className={className}
     >
-      {sessionTime(session, now - at).text}
+      {sessionTime(shown.session, passed).text}
     </span>
   )
 }

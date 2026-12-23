@@ -10,15 +10,12 @@ import { openPackagedApp } from './packaged-app.mjs'
 
 import { expect } from '@playwright/test'
 
-/** The tools have scenarios of their own, `stopwatch` and `pomodoro`; the settings come later. */
+/** The tools have scenarios of their own: `stopwatch`, `pomodoro` and `pomodoro-plan`. */
 async function expectTools(window) {
   const menu = window.getByRole('menu')
   await expect(menu).toBeVisible()
-  for (const tool of ['Помодоро', 'Секундомер'])
+  for (const tool of ['Помодоро', 'Настроить помодоро…', 'Секундомер'])
     await expect(menu.getByRole('menuitem', { name: tool, exact: true })).toBeEnabled()
-  const settings = menu.getByRole('menuitem', { name: 'Настроить помодоро…', exact: true })
-  await expect(settings).toBeDisabled()
-  await expect(settings).toHaveAccessibleDescription('Появится позже')
 }
 
 /** The guest's tasks of Today as the window lists them, with the moments of their marks. */
