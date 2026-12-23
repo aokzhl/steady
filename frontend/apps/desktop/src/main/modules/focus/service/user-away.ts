@@ -3,6 +3,7 @@ import type { App, PowerMonitor } from 'electron'
 /**
  * Pauses the session as the user goes away; nothing goes on by itself after. On macOS Electron tells
  * `suspend` before the Mac falls asleep, `lock-screen` for a locked screen, in either order when both come,
+ * `user-did-resign-active` once another user of the Mac takes it, whether or not the screen is locked,
  * and `shutdown` before it closes the apps. The pause is of the moment of the event: if the Mac sleeps
  * before it is written, it is written on waking.
  */
@@ -12,6 +13,7 @@ export function pauseWhenAway(power: Pick<PowerMonitor, 'on'>, pause: () => Prom
     void pause().catch((error: unknown) => console.error('Steady session', error))
   power.on('suspend', away)
   power.on('lock-screen', away)
+  power.on('user-did-resign-active', away)
   power.on('shutdown', away)
 }
 
