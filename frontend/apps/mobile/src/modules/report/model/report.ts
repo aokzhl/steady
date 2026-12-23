@@ -6,12 +6,12 @@ import { useShownAgain } from '@/shared/lib/shown-again'
 
 /**
  * The report of a period in the space of `owner`, live; null until it is read. While another one is read, the
- * one before stays and is `reading`; `failed` if it cannot be. `shown` tells the period and the tool the report is
- * of, the same while the days of the period go by. `stale` as in `useShownAgain`.
+ * one before stays and is `reading`; `failed` if it cannot be. `shown` tells the period and the filters the report
+ * is of, the same while the days of the period go by. `stale` as in `useShownAgain`.
  */
 export function useReport(
   owner: string,
-  { period, day, tool }: ReportRequest,
+  request: ReportRequest,
   opening: number,
 ): {
   report: TimeReport | null
@@ -20,29 +20,30 @@ export function useReport(
   failed: boolean
   stale: boolean
 } {
-  const of = [owner, period, day, tool, opening].join()
+  // The labels are a new list each time, so the request is compared by what is in it.
+  const asked = JSON.stringify(request)
+  const of = [owner, asked, opening].join()
   const [read, setRead] = useState<{ of: string; shown: string; report: TimeReport } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { stale, renew } = useShownAgain()
-  useEffect(
-    () =>
-      watchSpace(
-        owner,
-        (space, onError) =>
-          space.watchReport(
-            { period, day, tool },
-            (report) => {
-              const shown = [period, reportDays(period, day).from, tool].join()
-              setRead({ of, shown, report })
-              setFailure(null)
-              renew()
-            },
-            onError,
-          ),
-        () => setFailure(of),
-      ),
-    [owner, period, day, tool, of, renew],
-  )
+  useEffect(() => {
+    const { day, ...rest } = JSON.parse(asked) as ReportRequest
+    const shown = JSON.stringify([reportDays(rest.period, day).from, rest])
+    return watchSpace(
+      owner,
+      (space, onError) =>
+        space.watchReport(
+          { day, ...rest },
+          (report) => {
+            setRead({ of, shown, report })
+            setFailure(null)
+            renew()
+          },
+          onError,
+        ),
+      () => setFailure(of),
+    )
+  }, [owner, asked, of, renew])
   return {
     report: read?.report ?? null,
     shown: read?.shown ?? '',
