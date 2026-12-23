@@ -70,9 +70,12 @@ const shelf = (page) => page.getByRole('region', { name: 'Активная се�
 const inShelf = (page, name) => shelf(page).getByRole('button', { name, exact: true })
 const rail = (page, name) =>
   page.getByRole('navigation', { name: 'Разделы Steady' }).getByRole('button', { name })
-/** The seconds a session shows. */
+/** The seconds a session shows, also behind a dialog. */
 async function shownSeconds(page) {
-  const [minutes, seconds] = (await shelf(page).getByRole('timer').textContent()).split(':')
+  const timer = page
+    .getByRole('region', { name: 'Активная сессия фокуса', includeHidden: true })
+    .getByRole('timer', { includeHidden: true })
+  const [minutes, seconds] = (await timer.textContent()).split(':')
   return Number(minutes) * 60 + Number(seconds)
 }
 /** What the session of A showed as A left. */
