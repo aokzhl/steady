@@ -15,11 +15,12 @@ type ProjectWeekProps = {
 
 /** «За неделю: 2 ч 15 мин · 3 полных помодоро» over the list of a project, live, with the way to «Отчёт». */
 export function ProjectWeek({ scope, opening, project, today, onOpen }: ProjectWeekProps) {
-  const { report, reading } = useReport({ scope, opening }, projectWeek(project, today))
+  const { report, reading, failed } = useReport({ scope, opening }, projectWeek(project, today))
+  const week = report && !reading ? projectWeekLabel(report) : '\u00a0'
   return (
     <div className="project-week">
       {/* The place stays while it is read, without the time of the project before. */}
-      <span>{report && !reading ? projectWeekLabel(report) : '\u00a0'}</span>
+      <span>{failed ? 'Не удалось прочитать время' : week}</span>
       <Button type="button" variant="ghost" size="xs" onClick={onOpen}>
         <BarChart3 /> Открыть в отчёте
       </Button>
