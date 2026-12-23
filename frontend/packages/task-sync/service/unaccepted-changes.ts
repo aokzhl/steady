@@ -118,11 +118,12 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
   if (entry.op === UpdateType.PUT && answer.status !== 'conflict') {
     if (answer.status !== 'rejected') return
     // A link has nothing the user typed: refused, as with a label deleted on another device, it
-    // goes away, and so does a day of a series whose creation was undone on another device. Only a
-    // task that stays on this device keeps them.
+    // goes away, and so does a day of a series, or of a subtask of it, whose creation was undone on
+    // another device. Only a task that stays on this device keeps them.
     const task = String(local.task_id)
     const nothingTyped =
-      entry.table === 'task_labels' || (local.period != null && answer.reason === 'refused')
+      entry.table === 'task_labels' ||
+      ((local.period ?? local.parent_occurrence_id) != null && answer.reason === 'refused')
     if (nothingTyped && !(await find(tx, recordId('tasks', task, null)))) return
     await tx.execute(
       `INSERT INTO unaccepted_changes (id, row_table, row_id, reason, local_values)
