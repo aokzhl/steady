@@ -10,6 +10,7 @@ import {
   guestImportWaits,
 } from '@steady/task-sync/guest-import'
 import { observer } from 'mobx-react-lite'
+import { useState } from 'react'
 import { Modal, Text, View } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { Action } from '@/shared/ui/action'
@@ -17,6 +18,7 @@ import { Alert } from '@/shared/ui/alert'
 import { Screen } from '@/shared/ui/screen'
 import { surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import { PageBar } from '@/shared/ui/top-bar'
+import { useNoWindows } from '@/shared/ui/window'
 import { guestImports, type GuestImport } from '../model/guest-import'
 
 /** What is still to move: nothing once the account has it. */
@@ -30,13 +32,19 @@ const failure = ({ step, begun, notLeft }: GuestImport) => {
 }
 
 /**
- * Offers a guest who has signed in to move into the account, over whatever screen is open, and tells how a
+ * Offers a guest who has signed in to move into the account, over whatever screen is open, once no sheet or
+ * menu is, and tells how a
  * move goes. «←» and the system back close it, but not in the middle of a move, which goes on to its end.
  */
 export const GuestImportPage = observer(function GuestImportPage() {
   const colors = useColors()
   const { shown, canMove } = guestImports
-  if (!shown) return null
+  const noWindows = useNoWindows()
+  /** Once it is on screen it stays there. */
+  const [open, setOpen] = useState(false)
+  if (open && !shown) setOpen(false)
+  if (!open && shown && noWindows) setOpen(true)
+  if (!shown || !open) return null
   const { step, begun } = shown
   const moving = step === 'moving'
   const offer = offered(shown)

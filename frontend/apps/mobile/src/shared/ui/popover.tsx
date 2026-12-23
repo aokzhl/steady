@@ -1,8 +1,9 @@
 import { useState, type PropsWithChildren } from 'react'
-import { Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Rect } from './menu'
 import { useColors, useColorTheme } from './theme'
+import { Window } from './window'
 
 /** The room to the edges of the screen and to the button. */
 const margin = 12
@@ -38,7 +39,7 @@ export function Popover({
   )
   const top = anchor ? anchor.y + anchor.height + gap : insets.top
   return (
-    <Modal
+    <Window
       visible
       transparent
       animationType="none"
@@ -75,6 +76,6 @@ export function Popover({
           {children}
         </ScrollView>
       </View>
-    </Modal>
+    </Window>
   )
 }

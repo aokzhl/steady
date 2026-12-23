@@ -3,7 +3,6 @@ import X from 'lucide-react-native/icons/x'
 import { useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,6 +16,7 @@ import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
+import { Window } from './window'
 
 /**
  * A sheet from the bottom of the screen over a dimmed backdrop; a tap on the backdrop or the
@@ -71,7 +71,7 @@ export function Sheet({
   // A header that only names the sheet is drawn as the one of a page.
   const lined = page || action === null
   return (
-    <Modal
+    <Window
       visible
       transparent
       animationType="fade"
@@ -214,6 +214,6 @@ export function Sheet({
           ) : null}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </Window>
   )
 }
