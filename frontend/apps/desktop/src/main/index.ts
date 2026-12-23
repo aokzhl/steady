@@ -21,6 +21,7 @@ import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-s
 import { isTaskList } from '@steady/task-sync/task-list'
 import { isPlan } from '@steady/task-sync/pomodoro'
 import { projectColors } from '@steady/task-sync/project'
+import { reportPeriods, reportViews } from '@steady/task-sync/time-report'
 import { noteLink } from '@steady/task-sync/task-note'
 import { isAdjustment, sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
@@ -35,6 +36,7 @@ import type {
   TaskSearch,
   MovedOccurrence,
   PomodoroPlan,
+  ReportPlace,
   SessionAction,
   SessionTool,
   TaskSchedule,
@@ -479,7 +481,7 @@ function startApplication() {
   })
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
-    module: z.enum(['tasks', 'calendar', 'focus'] satisfies ViewModule[]).exactOptional(),
+    module: z.enum(['tasks', 'calendar', 'focus', 'report'] satisfies ViewModule[]).exactOptional(),
     list: listContext.exactOptional(),
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
@@ -495,6 +497,14 @@ function startApplication() {
       } satisfies Record<keyof CalendarView, z.ZodType>)
       .exactOptional(),
     focusTool: sessionTool.exactOptional(),
+    report: z
+      .strictObject({
+        period: z.enum(reportPeriods),
+        day: z.iso.date().nullable(),
+        view: z.enum(reportViews),
+        tool: sessionTool.nullable(),
+      } satisfies Record<keyof ReportPlace, z.ZodType>)
+      .exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)

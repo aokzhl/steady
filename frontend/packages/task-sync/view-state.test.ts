@@ -26,6 +26,7 @@ const firstView: ViewState = {
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
+  report: { period: 'week', day: null, view: 'summary', tool: null },
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -181,8 +182,29 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     // What a later version with more modules and lists leaves in the file.
     await databases
       .get(tasks)!
-      .execute("UPDATE view_state SET module = 'report', list = 'project:1'")
+      .execute(
+        "UPDATE view_state SET module = 'workouts', report_period = 'year', list = 'project:1'",
+      )
     expect(await tasks.readViewState()).toEqual({ ...firstView, sidebarHidden: true })
+  })
+
+  test('returns to the period, the view and the tool of the report', async () => {
+    const tasks = open(owner)
+    const report = {
+      period: 'month',
+      day: '2026-11-01',
+      view: 'timeline',
+      tool: 'stopwatch',
+    } as const
+    await tasks.saveViewState({ module: 'report', report })
+    await closeAll()
+    const again = open(owner)
+    expect(await again.readViewState()).toEqual({ ...firstView, module: 'report', report })
+    await again.saveViewState({ report: { ...report, day: null, tool: null } })
+    expect((await again.readViewState()).report).toEqual({ ...report, day: null, tool: null })
+    await expect(
+      again.saveViewState({ report: { ...report, day: '2026-02-31' } }),
+    ).rejects.toThrow()
   })
 
   test('is not a change to send', async () => {

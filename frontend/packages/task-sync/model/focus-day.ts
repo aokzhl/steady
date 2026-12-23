@@ -1,88 +1,19 @@
-import { addDays, deviceDayAndTime } from './calendar-day.ts'
 import { dayAndMonth } from './task-row.ts'
-import {
-  activeTimeLabel,
-  type TimeResult,
-  type TimeSegment,
-  type TimeTool,
-} from './time-results.ts'
+import { daysInAnyZone, resultOfDays } from './time-report.ts'
+import { activeTimeLabel, type TimeResult, type TimeTool } from './time-results.ts'
+import { clockAt } from './zone-days.ts'
 
 // What the time tools counted on one day (spec #142, «Итог дня»). Pure: no database, no platform.
-// `@steady/task-sync/focus-day` exports it for every client and for the report (#144).
-
-export { deviceTimeZone } from './calendar-day.ts'
+// `@steady/task-sync/focus-day` exports it for every client.
 
 /** How many results «Последние записи» shows (Q12 (#136)). */
 export const lastResults = 5
 
-const fieldsIn = new Map<string, Intl.DateTimeFormat>()
-/** The fields of the clock in `timeZone`; a zone this device does not know is told as UTC. */
-function clockIn(timeZone: string): Intl.DateTimeFormat {
-  const known = fieldsIn.get(timeZone)
-  if (known) return known
-  let clock: Intl.DateTimeFormat
-  try {
-    clock = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    })
-  } catch {
-    clock = clockIn('UTC')
-  }
-  fieldsIn.set(timeZone, clock)
-  return clock
-}
-
-/** How far the clock of `timeZone` is ahead of UTC at a moment, in ms. */
-function offsetAt(moment: number, timeZone: string): number {
-  const fields = Object.fromEntries(
-    clockIn(timeZone)
-      .formatToParts(moment)
-      .map(({ type, value }) => [type, Number(value)]),
-  ) as Record<'year' | 'month' | 'day' | 'hour' | 'minute' | 'second', number>
-  const { year, month, day, hour, minute, second } = fields
-  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(moment / 1000) * 1000
-}
-
-/** The moment the day (`YYYY-MM-DD`) begins in `timeZone`, in ms. */
-function dayStart(day: string, timeZone: string): number {
-  const midnight = Date.parse(day + 'T00:00:00Z')
-  const first = midnight - offsetAt(midnight, timeZone)
-  const second = midnight - offsetAt(first, timeZone)
-  // Where the clock goes ahead at midnight there is no such time, and the day begins after it.
-  return second === midnight - offsetAt(second, timeZone) ? second : Math.max(first, second)
-}
-
-/** The moments a day begins and ends in `timeZone`, as `TimeResultsFilter` takes them. */
-export const dayBounds = (day: string, timeZone: string): { from: string; until: string } => ({
-  from: new Date(dayStart(day, timeZone)).toISOString(),
-  until: new Date(dayStart(addDays(day, 1), timeZone)).toISOString(),
-})
-
 /**
- * The seconds of work on a day in `timeZone`: a session over midnight gives each day its part, and pauses
- * and breaks give none.
+ * The moments the results of `day` are between, as `TimeResultsFilter` takes them. A session is of the days
+ * of the zone it began in, so there may be more in them than the day has: `focusDay` leaves it out.
  */
-export function workSecondsOnDay(
-  results: readonly { segments: readonly TimeSegment[] }[],
-  day: string,
-  timeZone: string,
-): number {
-  const { from, until } = dayBounds(day, timeZone)
-  const [first, end] = [Date.parse(from), Date.parse(until)]
-  const work = results.flatMap(({ segments }) => segments.filter(({ kind }) => kind === 'work'))
-  const ms = work.reduce((sum, { startedAt, endedAt }) => {
-    const spent = Math.min(end, Date.parse(endedAt)) - Math.max(first, Date.parse(startedAt))
-    return sum + Math.max(0, spent)
-  }, 0)
-  return Math.floor(ms / 1000)
-}
+export const dayBounds = (day: string): { from: string; until: string } => daysInAnyZone(day, day)
 
 /** «Итог дня». */
 export type FocusDay = {
@@ -92,41 +23,42 @@ export type FocusDay = {
   fullPomodoros: number
 }
 
-/** What the saved results have on a day; the session that goes on is not in it (Q12 (#136)). */
+/**
+ * What the saved results have on a day, each by the zone its session began in, as «Отчёт» counts them
+ * (`timeReport`); the session that goes on is not in it (Q12 (#136)).
+ */
 export function focusDay(
-  results: readonly Pick<TimeResult, 'segments' | 'tool' | 'endedAt' | 'fullPomodoros'>[],
+  results: readonly Pick<
+    TimeResult,
+    'segments' | 'tool' | 'endedAt' | 'timeZone' | 'fullPomodoros'
+  >[],
   day: string,
-  timeZone: string,
 ): FocusDay {
-  const { from, until } = dayBounds(day, timeZone)
-  const of = (tool: TimeTool) =>
-    workSecondsOnDay(
-      results.filter((result) => result.tool === tool),
-      day,
-      timeZone,
-    )
-  const ended = results.filter(({ endedAt }) => {
-    const at = Date.parse(endedAt)
-    return at >= Date.parse(from) && at < Date.parse(until)
-  })
-  return {
-    seconds: workSecondsOnDay(results, day, timeZone),
-    byTool: { pomodoro: of('pomodoro'), stopwatch: of('stopwatch'), timer: of('timer') },
-    fullPomodoros: ended.reduce((sum, { fullPomodoros }) => sum + fullPomodoros, 0),
+  const total: FocusDay = {
+    seconds: 0,
+    byTool: { pomodoro: 0, stopwatch: 0, timer: 0 },
+    fullPomodoros: 0,
   }
+  for (const result of results) {
+    const own = resultOfDays(result, day, day)
+    if (!own) continue
+    total.seconds += own.seconds
+    total.byTool[result.tool] += own.seconds
+    total.fullPomodoros += own.fullPomodoros
+  }
+  return total
 }
 
 /** The time of a day in it: «40 мин», and «0 мин» without any. */
 export const dayTimeLabel = (seconds: number): string =>
   seconds === 0 ? '0 мин' : activeTimeLabel({ activeSeconds: seconds })
 
-/** When a session was, by the clock of the device: «11:00–11:15», «18 нояб., 14:00–14:54». */
+/** When a session was, by the clock of the zone it began in: «11:00–11:15», «18 нояб., 14:00–14:54». */
 export function resultSpan(
-  { startedAt, endedAt }: Pick<TimeResult, 'startedAt' | 'endedAt'>,
+  { startedAt, endedAt, timeZone }: Pick<TimeResult, 'startedAt' | 'endedAt' | 'timeZone'>,
   today: string,
 ): string {
-  const [from, until] = [deviceDayAndTime(startedAt), deviceDayAndTime(endedAt)]
-  if (!from || !until) return ''
+  const [from, until] = [clockAt(startedAt, timeZone), clockAt(endedAt, timeZone)]
   const day = from.day === today ? '' : dayAndMonth(from.day, today) + ', '
   return `${day}${from.time}–${until.time}`
 }
