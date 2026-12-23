@@ -41,6 +41,13 @@ export function fakeFocus() {
   const received: TaskChangeOperation[] = []
   const groupsOf = (table: keyof typeof taskTables) =>
     Object.entries(taskTables[table].groups) as [string, { revision: string; columns: string[] }][]
+  /** Deletes a row with the ones that refer to it, as Focus does. */
+  function remove(rowId: string) {
+    rows.delete(rowId)
+    for (const [id, { values }] of rows)
+      if ([values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId))
+        remove(id)
+  }
   function apply(operation: TaskChangeOperation): TaskChangeOutcome {
     const { id, row_id: rowId, table } = operation
     received.push(operation)
@@ -52,12 +59,17 @@ export function fakeFocus() {
         if (!rows.has(task) || !given || given.values.deleted_at)
           return { id, status: 'rejected', reason: 'refused' }
       }
+      const refersTo = ['parent_id', 'task_id', 'parent_occurrence_id'].map(
+        (column) => (operation.data as Row)[column] ?? null,
+      )
+      if (refersTo.some((each) => each !== null && !rows.has(String(each))))
+        return { id, status: 'rejected', reason: 'refused' }
       const revisions = Object.fromEntries(groupsOf(table).map(([, group]) => [group.revision, 1]))
       rows.set(rowId, { table, values: { ...(operation.data as Row), ...revisions } })
       return { id, status: 'applied', revisions: {} }
     }
     if (operation.op === 'delete') {
-      rows.delete(rowId)
+      remove(rowId)
       return { id, status: 'applied', revisions: {} }
     }
     const row = rows.get(rowId)

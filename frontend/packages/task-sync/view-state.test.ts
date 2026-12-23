@@ -23,6 +23,7 @@ const firstView: ViewState = {
   filter: { period: 'all', labels: [], match: 'any' },
   occurrence: null,
   sidebarHidden: false,
+  expanded: [],
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -88,7 +89,8 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
   test('is the same after reopening the file, a change keeps the rest of it', async () => {
     const tasks = open(owner)
     const occurrence = randomUUID()
-    await tasks.saveViewState({ list: 'next7', occurrence, sidebarHidden: true })
+    const expanded = [randomUUID(), randomUUID()]
+    await tasks.saveViewState({ list: 'next7', occurrence, sidebarHidden: true, expanded })
     await closeAll()
     const reopened = open(owner)
     expect(await reopened.readViewState()).toEqual({
@@ -96,6 +98,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       list: 'next7',
       occurrence,
       sidebarHidden: true,
+      expanded,
     })
 
     // The phone saves only the list.
@@ -107,6 +110,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       list: 'completed',
       occurrence: null,
       sidebarHidden: true,
+      expanded,
     })
   })
 

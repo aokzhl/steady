@@ -50,6 +50,7 @@ const guestWriter: ChangeWriter = {
 type GuestRow = {
   id: string
   task_id: string
+  parent_occurrence_id: string | null
   title: string
   priority: string | null
   /** Only in the details. */
@@ -64,7 +65,7 @@ type GuestRow = {
 }
 
 const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
-    SELECT o.id, o.task_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+    SELECT o.id, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       o.scheduled_on, o.planned_time, o.completed, o.completed_at
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
   ) i
@@ -87,6 +88,8 @@ const toItem = (row: GuestRow, catalog: Catalog) => ({
   plannedTime: row.planned_time,
   completedAt: row.completed_at,
   deletedAt: row.deleted_at,
+  parent: null,
+  children: [],
 })
 
 /** A project or a label. */
@@ -148,6 +151,9 @@ export function openGuestTasks({
       query: guestQuery,
       // The guest keeps no changes apart from its rows.
       mayDiffer: '0',
+      withOpenChildren: `SELECT o.parent_occurrence_id FROM task_occurrences o
+        JOIN tasks t ON t.id = o.task_id
+        WHERE o.parent_occurrence_id IS NOT NULL AND o.completed = 0 AND t.deleted_at IS NULL`,
       toOccurrence: toItem,
       catalog: {
         projects: 'SELECT id, name, color, archived, created_at FROM projects',
@@ -173,7 +179,7 @@ export function openGuestTasks({
         revisions: { title: 1, schedule: 1, note: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
-        WHERE t.deleted_at IS NULL) AS present`,
+        WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL) AS present`,
       created: local,
     },
   })

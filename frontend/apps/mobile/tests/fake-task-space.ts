@@ -208,6 +208,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       await write((all) => [...all, task])
       return task
     },
+    // The screens of subtasks come with #213.
+    addChild: () => Promise.reject(new Error('Подзадач на телефоне ещё нет.')),
     undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>
@@ -333,6 +335,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 completedAt: null,
                 deletedAt: null,
                 note: null,
+                parent: null,
+                children: [],
                 ...task,
                 deliveries: {
                   title: delivery,

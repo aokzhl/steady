@@ -24,6 +24,7 @@ import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
   DeletedLabel,
   ListFilter,
+  DraftChild,
   TaskDraft,
   TaskSchedule,
   ViewState,
@@ -45,6 +46,7 @@ import {
   tasksChangedChannel,
   createTaskChannel,
   setTaskCompletedChannel,
+  addChildChannel,
   undoTaskCreationChannel,
   discardRefusedTaskChannel,
   deleteTaskChannel,
@@ -325,6 +327,7 @@ function startApplication() {
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
+    expanded: z.array(z.uuid()).readonly().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)
@@ -340,6 +343,12 @@ function startApplication() {
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)
     return spaces.createTask(account.taskOwner(scope), newTask.parse(input))
+  })
+  // The package tells what to correct in a title.
+  const newChild = z.tuple([z.uuid(), z.string()])
+  ipcMain.handle(addChildChannel, (event, scope: unknown, parent: unknown, title: unknown) => {
+    assertTrustedSender(event)
+    return spaces.addChild(account.taskOwner(scope), ...newChild.parse([parent, title]))
   })
   ipcMain.handle(undoTaskCreationChannel, (event, scope: unknown, task: unknown) => {
     assertTrustedSender(event)
@@ -484,7 +493,13 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.undoDeleteLabel(account.taskOwner(scope), deletedLabel.parse(deleted))
   })
-  // A new field of the draft does not compile without its check here.
+  // A new field of the draft or of its subtasks does not compile without its check here.
+  const draftChild = z.strictObject({
+    id: z.uuid(),
+    title: z.string(),
+    note: z.string().nullable(),
+    labels: labelIds,
+  } satisfies Record<keyof DraftChild, z.ZodType>)
   const draftInput = z.strictObject({
     title: z.string(),
     priority,
@@ -493,6 +508,8 @@ function startApplication() {
     labels: labelIds,
     day,
     plannedTime,
+    children: z.array(draftChild).readonly(),
+    newChild: z.string(),
   } satisfies Record<keyof TaskDraft, z.ZodType>)
   ipcMain.handle(readDraftChannel, (event, scope: unknown) => {
     assertTrustedSender(event)

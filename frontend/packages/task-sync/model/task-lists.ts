@@ -15,7 +15,8 @@ import {
   type Period,
 } from './list-filter.ts'
 import type { TaskPriority } from './task-priority.ts'
-import type { TaskOccurrence } from './task-schema.ts'
+import { hasOpen, progressOf, type SubtaskProgress } from './subtask.ts'
+import type { TaskOccurrence, TaskParent } from './task-schema.ts'
 import { dayLabel, isOverdue } from './task-row.ts'
 
 // The lists of variant A and their rules, the same on every client: which occurrences a list
@@ -75,7 +76,7 @@ export function listKey(list: ListContext): string {
 export type TaskGroup = { kind: 'overdue' } | { kind: 'project'; project: string | null }
 
 /** An occurrence of a list with its group; its fields are always known. */
-export type TaskListItem = TaskOccurrence & {
+export type TaskListItem = Omit<TaskOccurrence, 'children'> & {
   priority: TaskPriority | null
   project: TaskProject | null
   labels: readonly TaskLabel[]
@@ -83,12 +84,23 @@ export type TaskListItem = TaskOccurrence & {
   plannedTime: number | null
   completedAt: string | null
   deletedAt: string | null
+  /** What a subtask belongs to; a list has one apart from its parent only in «Удалённые». */
+  parent: TaskParent | null
+  /** The subtasks to show under the task: all of them, or the ones the filter keeps. */
+  children: readonly TaskListItem[]
+  /** How many of all its subtasks are done; null without subtasks. */
+  progress: SubtaskProgress | null
   group: TaskGroup
   /**
    * The filter keeps not this task but a subtask of it: it only tells where that one belongs, and
-   * is no result, see `foundCount`. Subtasks come with #161.
+   * is no result, see `foundCount`.
    */
   contextOnly: boolean
+  /**
+   * The task is done and the list would not show it but for an open subtask (Q5 (#136) (а)): it is
+   * no result either.
+   */
+  keptForChildren: boolean
 }
 
 /**
@@ -210,32 +222,32 @@ function inPlace(
     const own = listProject(list)
     if (own !== null && project?.id !== own) return false
     // An archived project shows its open tasks, which no shared list does.
-    if (period === 'all' && own !== null) return !occurrence.completed
+    if (period === 'all' && own !== null) return hasOpen(occurrence)
     if (period === 'undated' && (occurrence.scheduledOn ?? null) !== null) return false
     return inPlace(periodList(period), today, occurrence, noFilter)
   }
   if (list === 'deleted') return false
-  if (list === 'completed') return occurrence.completed
+  if (list === 'completed') return !hasOpen(occurrence)
   if (project?.archived) return false
-  if (list === 'all') return !occurrence.completed
-  if (list === 'inbox') return !occurrence.completed && project === null
+  if (list === 'all') return hasOpen(occurrence)
+  if (list === 'inbox') return hasOpen(occurrence) && project === null
   const day = occurrence.scheduledOn ?? null
   if (day === null) return false
   const { from, to, openBefore } = listDays(list, today)
-  return (day >= from && day <= to) || (openBefore !== null && isOverdue(occurrence, openBefore))
+  return (day >= from && day <= to) || (openBefore !== null && isLate(occurrence, openBefore))
 }
+
+/** Whether a day before `today` still has something to do: the task itself or a subtask of it. */
+const isLate = (occurrence: TaskOccurrence, today: string) =>
+  isOverdue({ ...occurrence, completed: !hasOpen(occurrence) }, today)
 
 /** The group of an occurrence in `list`: only Today has «Просроченные». */
 export function groupOf(list: ListContext, today: string, occurrence: TaskOccurrence): TaskGroup {
-  if (list === 'today' && isOverdue(occurrence, today)) return { kind: 'overdue' }
+  if (list === 'today' && isLate(occurrence, today)) return { kind: 'overdue' }
   return { kind: 'project', project: occurrence.project?.id ?? null }
 }
 
-type ListedOccurrence = TaskOccurrence & {
-  createdAt: string | null
-  /** The subtasks with their own labels; none until #161. */
-  children?: readonly { labels: readonly TaskLabel[] }[]
-}
+type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
  * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
@@ -281,9 +293,14 @@ export function asListItem(
   today: string,
   occurrence: TaskOccurrence,
 ): TaskListItem {
+  const { children = [] } = occurrence
   return {
     ...occurrence,
     contextOnly: false,
+    keptForChildren: false,
+    parent: occurrence.parent ?? null,
+    children: children.map((child) => asListItem(list, today, child)),
+    progress: progressOf(children),
     priority: occurrence.priority ?? null,
     project: occurrence.project ?? null,
     labels: occurrence.labels ?? [],
@@ -314,15 +331,29 @@ export function listItems(
         matches(labels) || children.some((child) => matches(child.labels)),
     )
     .sort(orderOf(list, filter))
-    .map(({ createdAt: _createdAt, children: _children, ...occurrence }) => ({
-      ...asListItem(list, today, occurrence),
-      contextOnly: !matches(occurrence.labels),
-    }))
+    .map(({ createdAt: _createdAt, ...occurrence }): TaskListItem => {
+      const item = asListItem(list, today, occurrence)
+      const contextOnly = !matches(item.labels)
+      return {
+        ...item,
+        contextOnly,
+        children: contextOnly
+          ? item.children.filter(({ labels }) => matches(labels))
+          : item.children,
+        keptForChildren:
+          item.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
+      }
+    })
 }
 
-/** How many of the items the list found: a task that is only context is not one of them. */
-export function foundCount(items: readonly Pick<TaskListItem, 'contextOnly'>[]): number {
-  return items.filter(({ contextOnly }) => !contextOnly).length
+/**
+ * How many of the items the list found: a task that is there only for its subtasks is not one of
+ * them, and neither are these.
+ */
+export function foundCount(
+  items: readonly Pick<TaskListItem, 'contextOnly' | 'keptForChildren'>[],
+): number {
+  return items.filter(({ contextOnly, keptForChildren }) => !contextOnly && !keptForChildren).length
 }
 
 /** «1 задача», «3 задачи», «15 задач». */
