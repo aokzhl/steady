@@ -1,0 +1,162 @@
+appId: app.steady.mobile
+# «Без даты» and «На этой неделе · день не выбран» under the day of the calendar: they are in every
+# month, and «Расписание» moves a task from them to a day and back with an undo. Only today is chosen
+# as the day, which is in the grid on any day of a run.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-inbox
+- waitForAnimationToEnd
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Записать идеи
+- tapOn:
+    id: create-task
+- assertVisible: Записать идеи
+- tapOn:
+    id: nav-calendar
+- assertVisible: Задачи на .* нет, .*, сегодня
+
+# The day of a one-off task, «Отменить» and the day again.
+- scrollUntilVisible:
+    element: Без даты, открытых. 1
+    centerElement: true
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Сегодня
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible: Без даты
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Сегодня
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- assertVisible: Перенесено
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: Без даты, открытых. 0
+    centerElement: true
+- assertVisible: Все задачи с датой
+- assertVisible: Записать идеи, Сегодня
+
+# And back to «Без даты».
+- tapOn: Записать идеи, Сегодня
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Убрать дату
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- assertVisible: День убран
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: Без даты, открытых. 1
+    centerElement: true
+
+# A week without a day is of no day of the month.
+- tapOn:
+    id: new-task
+- assertVisible: Входящие · Сегодня
+- waitForAnimationToEnd
+- inputText: Подвести итоги
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: Подвести итоги, Сегодня
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Раз в неделю
+- waitForAnimationToEnd
+- tapOn:
+    id: save-schedule
+- assertVisible: Эта неделя, Раз в неделю
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: На этой неделе · день не выбран, открытых. 1
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: calendar-next
+    direction: UP
+- assertVisible: Задачи на .* нет, .*, сегодня
+
+# The groups are in another month too; a restart keeps the fold.
+- tapOn:
+    id: calendar-next
+- scrollUntilVisible:
+    element: Без даты, открытых. 1
+    centerElement: true
+- tapOn: Без даты, открытых. 1
+- assertNotVisible: Записать идеи
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: На этот день задач нет
+    timeout: 30000
+- scrollUntilVisible:
+    element: Подвести итоги, Эта неделя · день не выбран, Раз в неделю
+    centerElement: true
+- assertNotVisible: Записать идеи
+
+# The week takes a day of its own from here.
+- tapOn: Подвести итоги, Эта неделя · день не выбран, Раз в неделю
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Сегодня
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- assertVisible: Перенесено
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: Недельных дел без дня нет
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: calendar-today
+    direction: UP
+- tapOn:
+    id: calendar-today
+- assertVisible: Задачи на .* 1 задача, .*, сегодня
