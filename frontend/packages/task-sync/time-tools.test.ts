@@ -1,10 +1,28 @@
-import { afterEach, expect, test } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import type { ActiveSession, TaskSpace, TimeResult } from './index.ts'
+import type { ActiveSession, Repeat, TaskOccurrence, TaskSpace, TimeResult } from './index.ts'
+import type * as DerivedId from './model/derived-id.ts'
 import { sessionBusyProblem, sessionOwnerProblem } from './model/time-session.ts'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, accountB, testSpaces } from './tooling/test-spaces.ts'
-import { addSeries, detailsOf, itemsOf, when } from './tooling/watches.ts'
+import { addSeries, detailsOf, when } from './tooling/watches.ts'
+
+// The ids of occurrences this process has made: after `clear`, as after a restart, nothing tells their
+// places until they are made anew.
+const madeIds = vi.hoisted(() => new Set<string>())
+vi.mock('./model/derived-id.ts', async (original) => {
+  const real = await original<typeof DerivedId>()
+  const made = (id: string) => (madeIds.add(id), id)
+  return {
+    ...real,
+    occurrenceId: (...of: Parameters<typeof real.occurrenceId>) => made(real.occurrenceId(...of)),
+    childOccurrenceId: (...of: Parameters<typeof real.childOccurrenceId>) =>
+      made(real.childOccurrenceId(...of)),
+    occurrencePlace: (id: string) => (madeIds.has(id) ? real.occurrencePlace(id) : null),
+    childPlace: (id: string) => (madeIds.has(id) ? real.childPlace(id) : null),
+  }
+})
 
 const today = '2026-12-24'
 const minute = 60_000
@@ -40,7 +58,8 @@ test.each(['guest', accountA])('a stopwatch of %s is saved as it stops', async (
   expect(await sessionOf(tasks)).toEqual({
     id: session,
     tool: 'stopwatch',
-    owner: { task: task.taskId, occurrence: task.id, title: 'Отчёт' },
+    owner: { task: task.taskId, occurrence: task.id },
+    title: 'Отчёт',
     running: true,
     activeMs: 5 * minute,
   })
@@ -57,7 +76,8 @@ test.each(['guest', accountA])('a stopwatch of %s is saved as it stops', async (
   expect(await resultsOf(tasks)).toMatchObject([
     {
       session,
-      owner: { task: task.taskId, occurrence: task.id, title: 'Отчёт за год' },
+      owner: { task: task.taskId, occurrence: task.id },
+      title: 'Отчёт за год',
       activeSeconds: 420,
       endReason: 'stopped',
     },
@@ -184,30 +204,66 @@ test('a running session goes on over a restart of the app', async () => {
   expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 360 }])
 })
 
-test('the day of a series gets its row once, before the result that is of it', async () => {
+// What was done with nothing yet has no row, and Focus finally refuses a result of what it does not know.
+describe.each(['day', 'week'] as const)('a result of the %s of a series', (period) => {
+  const repeat: Repeat = period === 'day' ? { kind: 'daily' } : { kind: 'weekly' }
+  const cases = (['task', 'subtask'] as const).flatMap((of) =>
+    (['stop', 'mark'] as const).map((end) => [of, end] as const),
+  )
+  test.each(cases)('of a %s goes after its rows with a %s, over a restart too', async (of, end) => {
+    const focus = fakeFocus()
+    let mac = device('mac', focus, clocks)
+    const child = { id: randomUUID(), title: 'Шаг', note: null, labels: [] }
+    const series = await addSeries(mac, 'Прогулка', { day: today, repeat, children: [child] })
+    const target = of === 'task' ? series : (await detailsOf(mac, series.id))!.children[0]!
+    const session = await startOn(mac, target.id)
+    await mac.close()
+    // A mark is of an item the user sees, a stop from the shelf needs none.
+    if (end === 'stop') madeIds.clear()
+    mac = device('mac', focus, clocks)
+    pass(2)
+    if (end === 'stop') await mac.stopSession(session)
+    else await mac.setCompleted(target.id, true)
+    await sync(mac, focus)
+    expect(await sessionOf(mac)).toBeNull()
+    const saved = { owner: { task: target.taskId, occurrence: target.id }, activeSeconds: 120 }
+    expect(await resultsOf(mac)).toMatchObject([{ ...saved, refused: null }])
+    expect(focus.rows.get(target.id)?.values).toMatchObject({ task_id: target.taskId })
+    expect(focus.rows.get(session)?.values).toMatchObject({ occurrence_id: target.id })
+  })
+})
+
+test('the time outlives a task that is archived, deleted or gone for good', async () => {
   const focus = fakeFocus()
   const mac = device('mac', focus, clocks)
-  const walk = await addSeries(mac, 'Прогулка', { day: today, repeat: { kind: 'daily' } })
-  for (const minutes of [1, 2]) {
-    const session = await startOn(mac, walk.id)
-    pass(minutes)
+  const phone = device('phone', focus, clocks)
+  const project = await mac.createProject({ name: 'Работа', color: null })
+  const archived = await mac.createTask({ title: 'Отчёт', day: today, project: project.id })
+  const deleted = await mac.createTask({ title: 'Письмо', day: today })
+  const gone = await mac.createTask({ title: 'Черновик', day: today })
+  const save = async (task: TaskOccurrence, meanwhile: () => Promise<unknown>) => {
+    const session = await startOn(mac, task.id)
+    pass(1)
+    await meanwhile()
+    expect(await sessionOf(mac)).toMatchObject({ title: task.title })
     await mac.stopSession(session)
   }
+  await save(archived, () => mac.archiveProject(project.id))
+  await save(deleted, () => mac.deleteTask(deleted.taskId))
+  await save(gone, async () => {
+    await sync(mac, focus)
+    await sync(phone, focus)
+    await phone.undoCreation(gone.taskId)
+    await sync(phone, focus)
+    await sync(mac, focus)
+  })
   await sync(mac, focus)
-  const row = focus.rows.get(walk.id)
-  expect(row?.values).toMatchObject({ period: 'day', source_on: today, completed: false })
-  const sent = focus.received.map(({ table, row_id: id }) => [table, id === walk.id])
-  expect(sent.filter(([table]) => table !== 'tasks')).toEqual([
-    ['task_occurrences', true],
-    ['time_tool_results', false],
-    ['time_tool_results', false],
-  ])
   const saved = await resultsOf(mac)
-  expect(saved.map(({ refused, owner }) => [refused, owner?.occurrence])).toEqual([
-    [null, walk.id],
-    [null, walk.id],
+  expect(saved.map(({ title, owner, refused }) => [title, owner?.task ?? null, refused])).toEqual([
+    ['Черновик', null, null],
+    ['Письмо', deleted.taskId, null],
+    ['Отчёт', archived.taskId, null],
   ])
-  expect((await itemsOf(mac, today, 'today')).map(({ id }) => id)).toEqual([walk.id])
 })
 
 test('a mark of another device leaves the session, and its result is of the same occurrence', async () => {
@@ -240,9 +296,9 @@ test('a task with the session is not taken away for good, and a deleted one keep
   for (const each of [child, task])
     await expect(tasks.undoCreation(each.taskId)).rejects.toThrow(sessionOwnerProblem)
   await tasks.deleteTask(task.taskId)
-  expect(await sessionOf(tasks)).toMatchObject({ id: session, owner: { title: 'Черновик' } })
+  expect(await sessionOf(tasks)).toMatchObject({ id: session, title: 'Черновик' })
   await tasks.stopSession(session)
-  expect(await resultsOf(tasks)).toMatchObject([{ owner: { title: 'Черновик' } }])
+  expect(await resultsOf(tasks)).toMatchObject([{ title: 'Черновик' }])
   // A deleted task begins no session.
   await expect(startOn(tasks, child.id)).rejects.toThrow('Задача удалена')
   expect(await sessionOf(tasks)).toBeNull()
@@ -258,12 +314,12 @@ test('a refused task is discarded only without its session, and its time stays',
   const session = await startOn(mac, task.id)
   await sync(mac, focus)
   pass(2)
-  expect(await sessionOf(mac)).toMatchObject({ owner: { title: 'Отчёт' } })
+  expect(await sessionOf(mac)).toMatchObject({ title: 'Отчёт' })
   await expect(mac.discardRefused(task.taskId)).rejects.toThrow(sessionOwnerProblem)
   await mac.stopSession(session)
   await sync(mac, focus)
   await mac.discardRefused(task.taskId)
   expect(await resultsOf(mac)).toMatchObject([
-    { refused: 'invalid', activeSeconds: 120, owner: { title: 'Отчёт' } },
+    { refused: 'invalid', activeSeconds: 120, title: 'Отчёт' },
   ])
 })

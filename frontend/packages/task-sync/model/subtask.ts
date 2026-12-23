@@ -1,4 +1,3 @@
-import { seriesChildrenProblem } from './task-refusal.ts'
 import type { TaskOccurrence, TaskParent } from './task-schema.ts'
 
 // The rules of subtasks, the same on every client (spec #140, «Подзадача»; Q5 (#136)): what one
@@ -6,8 +5,8 @@ import type { TaskOccurrence, TaskParent } from './task-schema.ts'
 // no platform. `@steady/task-sync/subtask` exports it for every client.
 
 /**
- * A subtask as it shows: in the project and on the day of its parent, which it has none of its own
- * of, and deleted while the parent is.
+ * A subtask as it shows: in the project and on the day of its parent, repeating with it, which it has
+ * none of its own of, and deleted while the parent is.
  */
 export function ofParent<Child extends TaskOccurrence>(child: Child, parent: TaskOccurrence) {
   const { id, taskId, title, completed } = parent
@@ -17,8 +16,9 @@ export function ofParent<Child extends TaskOccurrence>(child: Child, parent: Tas
     project: parent.project ?? null,
     scheduledOn: parent.scheduledOn ?? null,
     plannedTime: parent.plannedTime ?? null,
+    series: parent.series ?? null,
     deletedAt: child.deletedAt ?? deletedAt,
-    parent: { id, taskId, title, completed, deletedAt, repeats: parent.series != null },
+    parent: { id, taskId, title, completed, deletedAt },
   }
 }
 
@@ -27,9 +27,16 @@ type Marked = Pick<TaskOccurrence, 'completed' | 'skipped'>
 /** Whether an occurrence is still to do: neither done nor skipped. */
 export const isOpen = ({ completed, skipped = false }: Marked) => !completed && !skipped
 
-/** Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). */
-export function hasOpen({ children = [], ...task }: Marked & { children?: readonly Marked[] }) {
-  return isOpen(task) || children.some(isOpen)
+/**
+ * Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). A done day of a
+ * series has nothing: the next one has all of its subtasks open again.
+ */
+export function hasOpen({
+  children = [],
+  series = null,
+  ...task
+}: Marked & { children?: readonly Marked[]; series?: object | null | undefined }) {
+  return isOpen(task) || (!series && children.some(isOpen))
 }
 
 /** How many subtasks a task has and how many of them are done. */
@@ -61,8 +68,8 @@ export function pathLabel({
 /**
  * Whether the row of a task shows its subtasks under it: when the user opened it (`expanded` has the
  * ids of such tasks, `ViewState.expanded`), and always when it is there only for them (`fixed`): the
- * filter keeps them alone, or it is done and they are not. Null without an arrow: a task without
- * subtasks, and a deleted one.
+ * filter keeps them alone, or it is done and they are not. A done day of a series is there for itself.
+ * Null without an arrow: a task without subtasks, and a deleted one.
  */
 export function childrenShown(
   item: {
@@ -70,6 +77,7 @@ export function childrenShown(
     contextOnly: boolean
     deletedAt: string | null
     children: readonly Marked[]
+    series?: object | null
   } & Marked,
   expanded: readonly string[],
 ): { open: boolean; fixed: boolean } | null {
@@ -93,16 +101,13 @@ export function withExpanded(
 
 /**
  * Why a deleted task cannot be restored by itself; null when it can. A subtask comes back to its
- * parent, so that one goes first, and until #163 it must not repeat.
+ * parent, so that one goes first.
  */
 export function restoreProblem({
   parent = null,
 }: {
-  parent?: Pick<TaskParent, 'title' | 'deletedAt' | 'repeats'> | null
+  parent?: Pick<TaskParent, 'title' | 'deletedAt'> | null
 }): string | null {
-  if (!parent) return null
-  if (parent.deletedAt !== null) return `Сначала восстановите задачу «${parent.title}».`
-  return parent.repeats
-    ? `Задача «${parent.title}» теперь повторяется. ${seriesChildrenProblem}`
-    : null
+  if (!parent || parent.deletedAt === null) return null
+  return `Сначала восстановите задачу «${parent.title}».`
 }

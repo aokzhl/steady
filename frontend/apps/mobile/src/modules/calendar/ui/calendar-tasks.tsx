@@ -1,9 +1,11 @@
 import type { CalendarGroup, TaskListItem } from '@steady/task-sync'
 import { dayTitle } from '@steady/task-sync/calendar'
+import { taskCountLabel } from '@steady/task-sync/task-list'
 import { dayAndMonth } from '@steady/task-sync/task-row'
-import { memo, useDeferredValue, type ComponentProps, type RefObject } from 'react'
+import { memo, useMemo, useState, type ComponentProps, type RefObject } from 'react'
 import { Text, View, type HostInstance } from 'react-native'
 import { TaskGroup, TaskItem, TaskRows } from '@/modules/tasks'
+import { Action } from '@/shared/ui/action'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import { weekDayNames, weekDayOf } from '../model/week-days'
 
@@ -16,8 +18,8 @@ type RowsProps = Pick<ComponentProps<typeof TaskItem>, 'today' | 'expanded' | 'a
   addedRow: RefObject<HostInstance | null>
 }
 
-/** More rows than a screen has. */
-const firstRows = 20
+/** How many rows a group shows at first, and adds with «Ещё N», as on the Mac. */
+const portion = 50
 
 /** The rows of a day or a group. Each names its project: here no heading tells what a dot means. */
 const Rows = memo(function Rows({ items, empty, added, addedRow, ...row }: RowsProps) {
@@ -120,17 +122,35 @@ export function UndatedTasks({
   onFold: (folded: boolean) => void
 }) {
   const { title, empty } = groups[group]
-  // «Без даты» may have hundreds of tasks: the screen opens with the first and draws the rest after.
-  const items = useDeferredValue(rows.items, rows.items.slice(0, firstRows))
+  const { items, added, actions } = rows
+  const [count, setCount] = useState(portion)
+  // A task just created may be among the ones behind «Ещё N».
+  const addedAt = added === null ? -1 : items.findIndex(({ id }) => id === added)
+  if (addedAt >= count) setCount(addedAt + 1)
+  const shown = useMemo(() => items.slice(0, count), [items, count])
+  const hidden = items.length - shown.length
   return (
     <TaskGroup
       plain
       title={title}
-      open={rows.items.length}
+      open={items.length}
       expanded={!folded}
       onToggle={() => onFold(!folded)}
     >
-      <Rows {...rows} items={items} empty={empty} />
+      <Rows {...rows} items={shown} empty={empty} />
+      {hidden > 0 && (
+        <Action
+          wide
+          label={'Ещё ' + hidden}
+          accessibilityLabel={`Ещё ${taskCountLabel(hidden)}: ${title}`}
+          variant="text"
+          testID={'more-' + group}
+          onPress={() => {
+            actions.moved()
+            setCount(count + portion)
+          }}
+        />
+      )}
     </TaskGroup>
   )
 }

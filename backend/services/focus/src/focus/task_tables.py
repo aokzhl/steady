@@ -14,7 +14,20 @@ from uuid import UUID, uuid5
 from pydantic import AwareDatetime, StringConstraints
 
 from focus.recurrence import MinuteOfDay, Recurrence
-from focus.time_results import Count, EndReason, Plan, Segments, Tool, valid_result
+from focus.time_results import (
+    Caption,
+    Count,
+    EndReason,
+    Id,
+    Moment,
+    OptionalId,
+    Plan,
+    Segments,
+    SessionZone,
+    Tool,
+    required,
+    valid_result,
+)
 
 Row = Mapping[str, Any]
 
@@ -28,7 +41,8 @@ class Column:
     """The type of its value; Pydantic validates it and OpenAPI describes it."""
     _: KW_ONLY
     default: Any | EllipsisType = ...
-    """The value of a `put` without the column; `...` makes the column required."""
+    """The value of a `put` without the column; `...` makes the column required, and a `put` without it
+    ends the whole request with `422`."""
     server: Callable[[Row, datetime], Any] | None = None
     """The value Focus sets when an operation omits the column, from the row and the moment
     of acceptance. Operations of earlier clients stay valid without the column."""
@@ -89,9 +103,9 @@ class SyncedTable:
     """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     computed: Callable[[Row], Row | None] = lambda _row: None
     """The values of the groups of a row that every device computes until one of them changes it, as an
-    occurrence of a series; None for a row that begins with its creation. A `put` of a computed row
-    is a change of these values, made on revision 1: so devices that change one row offline
-    make one row, and what each of them left as computed is not taken for its choice."""
+    occurrence of a series or of a subtask; None for a row that begins with its creation. A `put`
+    of a computed row is a change of these values, made on revision 1: so devices that change one
+    row offline make one row, and what each of them left as computed is not taken for its choice."""
 
     def column(self, name: str) -> Column:
         return next(column for column in self.columns if column.name == name)
@@ -156,11 +170,12 @@ def valid_occurrence(row: Row) -> bool:
 
 
 def computed_occurrence(row: Row) -> Row | None:
-    """Until something is done with an occurrence of a series, no device has a row of it."""
-    if row["period"] is None:
+    """Until something is done with an occurrence of a series, or with the one a subtask has for it, no
+    device has a row of it."""
+    if row["period"] is None and row["parent_occurrence_id"] is None:
         return None
     return {
-        # Nobody chose a day of the week yet.
+        # Nobody chose a day of the week yet, and a subtask is planned with its parent.
         "scheduled_on": row["source_on"] if row["period"] == "day" else None,
         "planned_time": None,
         "completed": False,
@@ -345,21 +360,20 @@ TASK_TABLES = (
     SyncedTable(
         "time_tool_results",
         columns=(
-            Column("session_id", UUID),
-            Column("tool", Tool),
+            Column("session_id", Id, default=required),
+            Column("tool", Tool, default=required),
             # NULL is a session without a task.
-            Column("task_id", UUID | None, default=None),
-            Column("occurrence_id", UUID | None, default=None),
-            Column("task_title", Title | None, default=None),
-            Column("started_at", AwareDatetime),
-            Column("ended_at", AwareDatetime),
-            # The IANA name of the zone the session began in; `valid_result` knows them.
-            Column("time_zone", str),
-            Column("active_seconds", Count),
+            Column("task_id", OptionalId, default=None),
+            Column("occurrence_id", OptionalId, default=None),
+            Column("task_title", Caption, default=None),
+            Column("started_at", Moment, default=required),
+            Column("ended_at", Moment, default=required),
+            Column("time_zone", SessionZone, default=required),
+            Column("active_seconds", Count, default=required),
             Column("full_pomodoros", Count, default=0),
-            Column("end_reason", EndReason),
+            Column("end_reason", EndReason, default=required),
             Column("plan", Plan, default=None),
-            Column("segments", Segments),
+            Column("segments", Segments, default=required),
         ),
         references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
         of_same={"occurrence_id": "task_id"},

@@ -10,8 +10,8 @@ type Place = Pick<ViewState, 'calendar'>
 const placeOf = ({ calendar }: ViewState): Place => ({ calendar })
 const first = placeOf(firstView)
 
-/** The same day of another month, or its last one if it has no such day: from 31 January to 28 February. */
-export function dayInMonth(day: string, month: string): string {
+/** The day of `month` with the same number as `day`, or its last one without such: 28 February for 31 January. */
+function dayInMonth(day: string, month: string): string {
   const last = addDays(shiftMonth(month, 1) + '-01', -1)
   const same = month + day.slice(7)
   return same < last ? same : last
@@ -31,6 +31,8 @@ export function useCalendarPlace(owner: string, today: string, opening: number) 
   useEffect(() => {
     latest.current = place
   }, [place])
+  /** The day the arrows began from, which a shorter month does not change, and where they are now. */
+  const turning = useRef<{ from: string; at: string } | null>(null)
   if (place === null) return null
   const { calendar } = place
   const day = calendar.day ?? today
@@ -48,10 +50,18 @@ export function useCalendarPlace(owner: string, today: string, opening: number) 
     completed: calendar.completed,
     folded: calendar.folded,
     /** Chooses a day; one of another month shows that month. */
-    choose,
-    /** Goes to the month `count` months later, or before for a negative count, and keeps the day. */
+    choose(next: string) {
+      turning.current = null
+      choose(next)
+    },
+    /**
+     * Goes to the month `count` months later, or before for a negative count, and keeps the day: from
+     * 31 December to 28 February and on to 31 March.
+     */
     turn(count: number) {
-      const next = dayInMonth(day, shiftMonth(month, count))
+      const from = turning.current?.at === day ? turning.current.from : day
+      const next = dayInMonth(from, shiftMonth(month, count))
+      turning.current = { from, at: next }
       choose(next)
       return next
     },

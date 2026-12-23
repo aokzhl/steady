@@ -33,8 +33,9 @@ export class AccountSteps {
   done: string | null = null
   /** Why the last action of this step failed. */
   problem: Problem | null = null
-  // The answer to a code was lost, so sso may have accepted it: then only a sign-in can tell.
-  private unanswered = false
+  // The passwords sent with a code whose answers were lost: sso may have taken one of them, and only
+  // a sign-in can tell.
+  private unanswered: string[] = []
   private doubt: 'code' | 'resend' | null = null
 
   constructor() {
@@ -49,7 +50,7 @@ export class AccountSteps {
   }
 
   show(step: AccountStep) {
-    this.unanswered = false
+    this.unanswered = []
     this.doubt = null
     runInAction(() => {
       this.step = step
@@ -62,9 +63,8 @@ export class AccountSteps {
 
   /** Returns to the sign-in after an accepted code, which works once. */
   showSignInAfterCode() {
-    const done = this.doubt
-      ? null
-      : this.step === 'confirm'
+    const done =
+      this.step === 'confirm'
         ? 'Email подтверждён. Войдите в аккаунт.'
         : 'Пароль изменён. Войдите с новым паролем.'
     this.show('signIn')
@@ -162,55 +162,64 @@ export class AccountSteps {
   }
 
   /**
-   * Whether to sign in with the password of `entry` now: sso accepted the code, or may have done so
-   * before. In the second case a refused sign-in goes to `settleDoubt`.
+   * The password to sign in with now, if any: sso accepted the code, or may have done so before. In
+   * the second case it is the first one whose answer was lost, and a sign-in that fails goes to
+   * `settleDoubt`.
    */
   async redeem(entry: CodeEntry) {
     const redeem = this.step === 'resetCode' ? resetPassword : confirmEmail
     this.forgetProblem()
     try {
       const outcome = await redeem(entry)
-      if (outcome === 'accepted') return true
-      if (outcome === 'wrongCode' && this.unanswered) {
+      if (outcome === 'accepted') return entry.password
+      const [earlier] = this.unanswered
+      if (outcome === 'wrongCode' && earlier !== undefined) {
         this.doubt = 'code'
-        return true
+        return earlier
       }
       this.fail(
         'code',
         outcome === 'wrongCode' ? wrongCode : 'Слишком много попыток — запросите новый код',
       )
     } catch {
-      this.unanswered = true
+      if (!this.unanswered.includes(entry.password)) this.unanswered.push(entry.password)
       this.fail('form', 'Не удалось проверить код. Повторите попытку.')
     }
-    return false
+    return null
   }
 
   /**
-   * Whether to try to sign in instead of asking for one more code: an email confirmed by a lost
-   * answer gets no letter.
+   * The password to try to sign in with instead of asking for one more code: an email confirmed by
+   * a lost answer gets no letter.
    */
   signsInBeforeResend() {
-    if (this.step !== 'confirm' || !this.unanswered) return false
+    const [earlier] = this.unanswered
+    if (this.step !== 'confirm' || earlier === undefined) return null
     this.doubt = 'resend'
     this.forgetProblem()
-    return true
+    return earlier
   }
 
   /**
-   * Takes a sign-in that did not follow a doubtful code. False when there was no doubt; otherwise
-   * the step stays and tells of the code, or gets the letter it was asked for.
+   * Takes a sign-in that did not follow a doubtful code, or that the user gave up. False when there
+   * was no doubt. Otherwise the answer is the next password to try, or true: then the step stays and
+   * tells of the code, or gets the letter it was asked for.
    */
   settleDoubt(answer: 'refused' | 'failed', resend: () => void) {
     const { doubt } = this
-    this.doubt = null
     if (!doubt) return false
+    if (answer === 'refused') {
+      this.unanswered.shift()
+      const [next] = this.unanswered
+      if (next !== undefined) return next
+    }
+    this.doubt = null
     if (answer === 'failed') {
       this.fail('form', 'Не удалось проверить код. Повторите попытку.')
+    } else if (doubt === 'code') {
+      this.fail('code', wrongCode)
     } else {
-      this.unanswered = false
-      if (doubt === 'code') this.fail('code', wrongCode)
-      else resend()
+      resend()
     }
     return true
   }

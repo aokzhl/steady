@@ -5,14 +5,15 @@ import { activeSecondsOf, type FinishedSession } from './time-results.ts'
 // leaves when it ends. Pure: no database, no platform, no clock; every moment comes from outside, in ms
 // since 1970 in UTC. `@steady/task-sync/time-session` exports it for every client.
 
+/** An occurrence with its task, by their ids. */
+type OccurrenceOf = { task: string; occurrence: string }
+
 /**
- * What a session is of: an occurrence, with the title of its task when the session began. Without a row the
- * id of one of a series tells nothing after a restart, so the session keeps the day or the week it is of.
+ * What a session is of. Without a row the id of an occurrence tells nothing after a restart, so the session
+ * keeps what it comes from: the one of the parent of a subtask, and the day or the week of a series.
  */
-export type SessionOwner = {
-  task: string
-  occurrence: string
-  title: string
+export type SessionOwner = OccurrenceOf & {
+  parent: OccurrenceOf | null
   source: SeriesSource | null
 }
 
@@ -23,7 +24,10 @@ type Part = { kind: 'work' | 'break'; startedAt: number; endedAt: number }
 export type TimeSession = {
   id: string
   tool: 'stopwatch'
+  /** Null for a session without a task. */
   owner: SessionOwner | null
+  /** The title of its task when it began; null for a session without a task, unless it is called so. */
+  title: string | null
   startedAt: number
   /** The IANA name of the zone it began in. */
   timeZone: string
@@ -33,7 +37,7 @@ export type TimeSession = {
 }
 
 export type SessionCommand =
-  | ({ name: 'start' } & Pick<TimeSession, 'id' | 'tool' | 'owner' | 'timeZone'>)
+  | ({ name: 'start' } & Pick<TimeSession, 'id' | 'tool' | 'owner' | 'title' | 'timeZone'>)
   | { name: 'pause' | 'resume' | 'stop' | 'completeOwner' }
 
 /** Why a second session does not start, for the user. */
@@ -79,7 +83,7 @@ function finished(
     session: session.id,
     tool: session.tool,
     owner: owner && { task: owner.task, occurrence: owner.occurrence },
-    title: owner?.title ?? null,
+    title: session.title,
     startedAt: iso(session.startedAt),
     endedAt: iso(now),
     timeZone: session.timeZone,
@@ -127,8 +131,10 @@ export function applyCommand(
 
 /** The session of a space for a client. */
 export type ActiveSession = Pick<TimeSession, 'id' | 'tool'> & {
-  /** The occurrence it is of, with the title its task has now; null for one without a task. */
-  owner: Omit<SessionOwner, 'source'> | null
+  /** The occurrence it is of; null for one without a task. */
+  owner: OccurrenceOf | null
+  /** The title its task has now, or the last one this device knew; null for a session without any. */
+  title: string | null
   running: boolean
   /**
    * The time of work, in ms, when the space told it. While it runs, a client adds the time since then by
@@ -145,9 +151,13 @@ export function clockText(ms: number): string {
     .join(':')
 }
 
+/** What a session is called: the title of its task, or «Без задачи». */
+export const sessionTitle = ({ title }: Pick<ActiveSession, 'title'>): string =>
+  title ?? 'Без задачи'
+
 /** Why the tools of the other tasks are unavailable: «Уже идёт сессия: Собрать макет». */
-export const busyLabel = ({ owner }: Pick<ActiveSession, 'owner'>): string =>
-  `Уже идёт сессия: ${owner?.title ?? 'Без задачи'}`
+export const busyLabel = (session: Pick<ActiveSession, 'title'>): string =>
+  `Уже идёт сессия: ${sessionTitle(session)}`
 
 /** What the clocks of a device say at one moment, in ms. */
 type Reading = { wall: number; steady: number }

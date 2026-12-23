@@ -1,5 +1,5 @@
-// Repeating tasks (#164) and the move of one day (#165) of an account in the packaged app on the
-// stand. Run by `task-sync-smoke.mjs`.
+// Repeating tasks (#164) with their subtasks (#163) and the move of one day (#165) of an account in
+// the packaged app on the stand. Run by `task-sync-smoke.mjs`.
 import { createHash, randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { createTask, deliveryNote, focusSql, today } from './sync-stand.mjs'
@@ -34,10 +34,12 @@ const daysOf = (title) =>
     WHERE t.title = '${title}' AND o.period = 'day'`)
 
 /** The UUIDv5 of a task and a day of its rule, the only id Focus takes for the occurrence of the day. */
-function occurrenceOf(task, day) {
+const occurrenceOf = (task, day) => pairId(task, 'day/' + day)
+/** The UUIDv5 of `name` for a task: of a subtask and the occurrence of its task, too. */
+function pairId(task, name) {
   const id = createHash('sha1')
     .update(Buffer.from(task.replaceAll('-', ''), 'hex'))
-    .update('day/' + day)
+    .update(name)
     .digest()
     .subarray(0, 16)
   id[6] = (id[6] & 0x0f) | 0x50
@@ -168,7 +170,49 @@ export async function checkRepeats({ openToday, send }) {
   await conflicting.getByRole('button', { name: 'Полистать словарь', exact: true }).click()
   await expect(chip(page)).not.toHaveAccessibleName(/Завтра/)
   expect(daysOf('Полистать словарь')).toBe(`${today} ${tomorrow} 1, ${tomorrow} ${later} 0`)
+
+  // A subtask of a series (#163) marked here for tomorrow without a network and on another device
+  // meanwhile is one mark, and none of today.
+  page = await openToday('online')
   await link(page, 'Сегодня').click()
+  await createDaily(page, 'Собрать сумку')
+  const next = details(page).getByRole('textbox', { name: 'Новая подзадача' })
+  await next.fill('Положить ключи')
+  await next.press('Enter')
+  await expect(next).toHaveValue('')
+  await eventually(() => idOf('Положить ключи')).not.toBe('')
+  const marks = () =>
+    focusSql(`SELECT string_agg(o.completed::int::text, ' ' ORDER BY o.completed)
+      FROM task_occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.title = 'Положить ключи'`)
+  await eventually(marks).toBe('0')
+  const under = () => main(page).getByRole('group', { name: 'Подзадачи: Собрать сумку' })
+  const keys = () => under().getByRole('checkbox', { name: 'Выполнено: Положить ключи' })
+  await main(page).getByRole('button', { name: 'Подзадачи: Собрать сумку', exact: true }).click()
+  await expect(keys()).not.toBeChecked()
+  page = await openToday('offline')
+  await link(page, 'Завтра').click()
+  await keys().click()
+  await expect(keys()).toBeChecked()
+  await expect(under()).toContainText('Ожидает отправки')
+  await send(changeOfDay('Собрать сумку', tomorrow, {}))
+  await send(() => {
+    const parent = occurrenceOf(idOf('Собрать сумку'), tomorrow)
+    const task = idOf('Положить ключи')
+    return {
+      id: randomUUID(),
+      table: 'task_occurrences',
+      op: 'put',
+      row_id: pairId(task, parent),
+      data: { task_id: task, parent_occurrence_id: parent, ...mark },
+    }
+  })
+  page = await openToday('online')
+  await link(page, 'Завтра').click()
+  await expect(under().getByText(/Ожидает|Конфликт/)).toHaveCount(0, arrives)
+  await expect(keys()).toBeChecked()
+  await link(page, 'Сегодня').click()
+  await expect(keys()).not.toBeChecked()
+  expect(marks()).toBe('0 1')
   return page
 }
 

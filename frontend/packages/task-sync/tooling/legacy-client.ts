@@ -240,8 +240,11 @@ export const schemaBeforeWeeks = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
-/** The task schema of 3f5c91a, verbatim for the synced tables: a build from before the time tools (#171). */
-export const schemaBeforeResults = new Schema({
+/**
+ * The task schema of 936ba60, verbatim for the synced tables: the clients from before a repeating task
+ * could have subtasks (#163), which know the rows of both, and before the time tools (#183).
+ */
+export const schemaBeforeSeriesSubtasks = new Schema({
   projects: tablesBeforeSubtasks.projects,
   tasks: tasksOfSeries,
   task_occurrences: new Table(

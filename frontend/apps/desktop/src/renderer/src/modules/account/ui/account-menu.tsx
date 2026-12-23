@@ -36,10 +36,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   const [open, setOpen] = useState(false)
   // Leaving an account waits for a confirmation while its task changes are not sent: by signing
   // out, or from a closed session by signing in to another account.
-  const [unsentWarning, setUnsentWarning] = useState<{
-    note: string
-    leaveBy: 'signOut' | 'signIn'
-  } | null>(null)
+  const [unsentWarning, setUnsentWarning] = useState<
+    | { note: string; leaveBy: 'signOut' }
+    | { note: string; leaveBy: 'signIn'; password: string }
+    | null
+  >(null)
   const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
   const [steps] = useState(() => new AccountSteps())
   const lapsed =
@@ -49,16 +50,18 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   }, [])
   const { state } = currentAccount
   const login = useMutation({
-    mutationFn: () => {
-      const { email, password } = form.getValues()
-      return currentAccount.signIn({ email, password })
-    },
+    mutationFn: (password: string) =>
+      currentAccount.signIn({ email: form.getValues('email'), password }),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
-    onSuccess(answer) {
-      if (answer === 'signedIn') return changeOpen(false)
-      if (steps.settleDoubt('refused', resendCode)) return setUnsentWarning(null)
+    onSuccess(answer, password) {
+      if (answer === 'signedIn') {
+        const earlier = password !== form.getValues('password')
+        changeOpen(false)
+        return currentAccount.tellEarlierPassword(earlier)
+      }
+      if (settleDoubt('refused')) return
       if (answer === 'wrongPassword') return backToSignIn()
       // The password stays in the form: the account gets it together with the code.
       setUnsentWarning(null)
@@ -66,8 +69,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
       codeRequest.mutate(() => steps.confirmBeforeSignIn(form.getValues('email')))
     },
     onError() {
-      if (steps.settleDoubt('failed', resendCode)) return setUnsentWarning(null)
-      backToSignIn()
+      if (!settleDoubt('failed')) backToSignIn()
     },
   })
   // Requests of a registration and a password reset. A step keeps its own failures.
@@ -80,6 +82,17 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   function resendCode() {
     codeRequest.mutate(() => steps.resend(form.getValues('email')))
   }
+  /** Whether the step with the code goes on after a sign-in that was only to tell of the code. */
+  function settleDoubt(answer: 'refused' | 'failed') {
+    const next = steps.settleDoubt(answer, resendCode)
+    if (next === false) return false
+    setUnsentWarning(null)
+    // What this sign-in met is not about the one the user asks for later.
+    login.reset()
+    checkSwitch.reset()
+    if (next !== true) login.mutate(next)
+    return true
+  }
   function backToSignIn() {
     form.resetField('password')
     leaveCodeStep()
@@ -87,6 +100,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   // An accepted code works once, so a sign-in that did not follow it starts over from here. The
   // password is still good when the user only stayed.
   function leaveCodeStep() {
+    if (settleDoubt('failed')) return
     setUnsentWarning(null)
     form.resetField('code')
     if (steps.step !== 'signIn') steps.showSignInAfterCode()
@@ -98,15 +112,15 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   // Before signing in from a closed session, the email and its unsent changes decide whether to
   // warn first.
   const checkSwitch = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (_password: string) =>
       (await mayLeave()) && { note: await currentAccount.signInWarning(form.getValues('email')) },
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    onSuccess(left) {
+    onSuccess(left, password) {
       if (!left) return leaveCodeStep()
-      if (left.note) setUnsentWarning({ note: left.note, leaveBy: 'signIn' })
-      else login.mutate()
+      if (left.note) setUnsentWarning({ note: left.note, leaveBy: 'signIn', password })
+      else login.mutate(password)
     },
     onError: leaveCodeStep,
   })
@@ -142,6 +156,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
       void currentAccount.refresh()
     } else if (!next) {
       setUnsentWarning(null)
+      currentAccount.tellEarlierPassword(false)
       form.reset()
       steps.show('signIn')
       codeRequest.reset()
@@ -164,7 +179,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   const described = !unsentWarning && !showAccount && steps.step !== 'signIn'
   return (
     <Dialog
-      open={open}
+      open={open || currentAccount.earlierPassword}
       onOpenChange={(next) => {
         if (!busy) changeOpen(next)
       }}
@@ -192,7 +207,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
           <>
             <p className="text-sm text-muted-foreground">{unsentWarning.note}</p>
             <div className={actionRow}>
-              <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
+              <Button
+                variant="outline"
+                disabled={signingIn}
+                onClick={() => login.mutate(unsentWarning.password)}
+              >
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
               <Button disabled={signingIn} onClick={leaveCodeStep}>
@@ -219,6 +238,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               <p className="flex items-center gap-2 text-sm">
                 <CircleUserRound className="size-4 text-muted-foreground" aria-hidden />
                 {state.account.email}
+              </p>
+            )}
+            {currentAccount.earlierPassword && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Действует пароль, введённый в первый раз.
               </p>
             )}
             {state.kind === 'unavailable' && (
@@ -252,13 +276,16 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
           <CodeStep
             key={steps.step}
             {...stepProps}
-            onSignIn={() => checkSwitch.mutate()}
+            onSignIn={checkSwitch.mutate}
             signingIn={signingIn}
           />
         ) : steps.step !== 'signIn' ? (
           <RequestCodeStep key={steps.step} {...stepProps} />
         ) : (
-          <form className="grid gap-4" onSubmit={form.handleSubmit(() => checkSwitch.mutate())}>
+          <form
+            className="grid gap-4"
+            onSubmit={form.handleSubmit(({ password }) => checkSwitch.mutate(password))}
+          >
             {lapsed && (
               <p className="text-sm text-muted-foreground">
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.

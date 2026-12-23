@@ -118,6 +118,8 @@ export async function startStand({ log }) {
   say('стенд готов')
   return {
     ca: env.STEADY_API_CA_FILE,
+    /** Mailpit, which gets the letters of sso. */
+    mail: env.STEADY_MAIL_ORIGIN,
     /** The stand addresses for the JS bundle. */
     env: {
       EXPO_PUBLIC_STEADY_SSO_ORIGIN: env.STEADY_SSO_ORIGIN,

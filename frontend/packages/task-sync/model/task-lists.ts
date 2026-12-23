@@ -17,11 +17,14 @@ import {
 import type { TaskPriority } from './task-priority.ts'
 import {
   currentOccurrence,
+  deletedSubtasks,
   isOfWeek,
   nearestOpen,
   occurrencesBetween,
+  passedWeek,
   shownWithin,
   undatedWeek,
+  withSubtasks,
   type Series,
   type SeriesPlace,
 } from './series.ts'
@@ -251,15 +254,18 @@ function inPlace(
     return inPlace(periodList(period), today, occurrence, noFilter)
   }
   if (list === 'deleted') return false
-  // The days of a series are done one by one: subtasks of one of them keep it nowhere (#163).
+  // The days of a series are done one by one, and the next one has its subtasks open again: what was
+  // left of one is no debt and keeps it nowhere (#163).
   if (list === 'completed') return occurrence.series ? occurrence.completed : !hasOpen(occurrence)
   if (project?.archived) return false
   if (list === 'all') return hasOpen(occurrence)
   if (list === 'inbox') return hasOpen(occurrence) && project === null
   const day = occurrence.scheduledOn ?? null
-  // A week whose day is not chosen is in Today on each day of it, see `undatedWeek`.
-  if (day === null)
-    return list === 'today' && isOfWeek(occurrence) && occurrence.series?.on === mondayOf(today)
+  // A week is in Today on each day of it without a chosen one, and after it: see `undatedWeek` and
+  // `passedWeek`.
+  const thisWeek = isOfWeek(occurrence) && occurrence.series?.on === mondayOf(today)
+  if (list === 'today' && thisWeek && (day === null || day < today)) return true
+  if (day === null) return false
   const { from, to, openBefore } = listDays(list, today)
   return (day >= from && day <= to) || (openBefore !== null && isLate(occurrence, openBefore))
 }
@@ -281,16 +287,33 @@ export type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
  * The occurrences of a series that `list` of `today` may show: the ones of its days, else one for the
  * whole series (spec #141, «Списки»). `inList` decides the rest.
  */
-function occurrencesIn(
+const occurrencesIn = (series: Series<ListedOccurrence>, list: TaskList, today: string) =>
+  list === 'deleted'
+    ? deletedIn(series, today)
+    : daysIn(series, list, today).map((occurrence) => withSubtasks(series, occurrence))
+
+/** A deleted series as one row, and the subtasks deleted by themselves, which are in no occurrence. */
+function deletedIn(series: Series<ListedOccurrence>, today: string): ListedOccurrence[] {
+  // The ones of a series that ended are with its last occurrence, which is a one-off task.
+  if (series.ended) return []
+  const current = currentOccurrence(series, today)
+  const own = isDeleted(series.task) ? [withSubtasks(series, current)] : []
+  return [...own, ...deletedSubtasks(series, current)]
+}
+
+function daysIn(
   series: Series<ListedOccurrence>,
   list: TaskList,
   today: string,
 ): ListedOccurrence[] {
-  if (isDeleted(series.task)) return list === 'deleted' ? [currentOccurrence(series, today)] : []
+  if (isDeleted(series.task)) return []
   if (list === 'completed') return series.kept.filter(({ completed }) => completed)
   const { from, to } = listDays(list, today)
   if (list === 'today')
-    return [...occurrencesBetween(series, from, to), undatedWeek(series, today) ?? []].flat()
+    return [
+      ...occurrencesBetween(series, from, to),
+      undatedWeek(series, today) ?? passedWeek(series, today) ?? [],
+    ].flat()
   if (list === 'tomorrow') return occurrencesBetween(series, from, to)
   if (list === 'next7') return shownWithin(series, from, to)
   const nearest = nearestOpen(series, today)
@@ -379,26 +402,34 @@ export function listItems(
   const chosen = chosenLabels(list, filter)
   const matches = ({ labels = [] }: TaskOccurrence) => matchesLabels(labels, chosen, filter.match)
   const place = shownList(list, filter.period)
-  return [...listed, ...series.flatMap((each) => occurrencesIn(each, place, today))]
-    .flatMap((occurrence) => {
-      const { children = [] } = occurrence
-      if (matches(occurrence)) return [{ ...occurrence, contextOnly: false, of: children }]
-      // Only the subtasks the filter keeps decide where their parent is.
-      const kept = children.filter(matches)
-      return kept.length > 0
-        ? [{ ...occurrence, children: kept, contextOnly: true, of: children }]
-        : []
-    })
-    .filter((occurrence) => inPlace(list, today, occurrence, filter))
-    .sort(orderOf(list, filter))
-    .map(({ createdAt: _createdAt, contextOnly, of, ...occurrence }) => ({
-      ...asListItem(list, today, occurrence),
-      contextOnly,
-      // All of them, whatever the filter leaves out.
-      progress: progressOf(of),
-      keptForChildren:
-        occurrence.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
-    }))
+  return (
+    [...listed, ...series.flatMap((each) => occurrencesIn(each, place, today))]
+      .flatMap((occurrence) => {
+        const { children = [] } = occurrence
+        if (matches(occurrence)) return [{ ...occurrence, contextOnly: false, of: children }]
+        // Only the subtasks the filter keeps decide where their parent is.
+        const kept = children.filter(matches)
+        return kept.length > 0
+          ? [{ ...occurrence, children: kept, contextOnly: true, of: children }]
+          : []
+      })
+      .filter((occurrence) => inPlace(list, today, occurrence, filter))
+      // A done day of a series is done for a subtask the filter keeps only if that one is.
+      .filter(
+        ({ contextOnly, series: repeats, children = [] }) =>
+          !(contextOnly && repeats && place === 'completed') ||
+          children.some(({ completed }) => completed),
+      )
+      .sort(orderOf(list, filter))
+      .map(({ createdAt: _createdAt, contextOnly, of, ...occurrence }) => ({
+        ...asListItem(list, today, occurrence),
+        contextOnly,
+        // All of them, whatever the filter leaves out.
+        progress: progressOf(of),
+        keptForChildren:
+          occurrence.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
+      }))
+  )
 }
 
 /**

@@ -3,7 +3,6 @@ import { expect, test } from 'vitest'
 import type { ListContext, Repeat, TaskSpace } from '@steady/task-sync'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { createSubtaskKeeper } from '@steady/task-sync/subtask-keeper'
-import { seriesChildrenProblem } from '@steady/task-sync/task-refusal'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { addSeries, daysOf, detailsOf, itemsOf, outline } from './tooling/watches.ts'
 
@@ -103,12 +102,12 @@ test('the first day of a task made repeating, marked on both devices offline, st
 
 test('a mark and its removal before the first answer are not a conflict with themselves', async () => {
   const { focus, mac, phone, series, both } = await withSeries()
-  focus.online = false
+  // Both would send as soon as the network is back: the mark of the phone has to come first.
   await phone.setCompleted(series.id, true)
+  await sync(phone, focus)
+  focus.online = false
   await mac.setCompleted(series.id, true)
   await mac.setCompleted(series.id, false)
-  focus.online = true
-  await sync(phone, focus)
   await both()
   for (const tasks of [mac, phone])
     expect(await only(tasks, 'today')).toMatchObject({
@@ -287,15 +286,16 @@ test('a task deleted while another device makes it repeat stays deleted as a ser
   expect(await daysIn(mac, 'tomorrow')).toEqual(['2026-12-24'])
 })
 
-test('a subtask added while another device makes the task repeat stays with its day', async () => {
+test('a subtask added while another device makes the task repeat is of the series', async () => {
   const { focus, mac, phone, task, both } = await withTask('2026-12-26')
   focus.online = false
-  // The rule does not give the day of the task, which would leave its occurrence out.
+  // The rule does not give the day of the task, whose row the subtask refers to.
   await mac.setSchedule(task.id, repeated('2026-12-26', weekdays))
   await phone.addChild(task.taskId, { title: 'Взять воду' })
   await both()
   for (const tasks of [mac, phone]) {
-    expect(outline(await itemsOf(tasks, '2026-12-26', 'today'))).toEqual([
+    expect(await itemsOf(tasks, '2026-12-26', 'today')).toEqual([])
+    expect(outline(await itemsOf(tasks, '2026-12-28', 'today'))).toEqual([
       'Прогулка',
       'Прогулка › Взять воду',
     ])
@@ -310,7 +310,7 @@ test('a subtask added while another device makes the task repeat stays with its 
   }
 })
 
-test('the title typed for a subtask waits when another device makes the task repeat', async () => {
+test('the title typed for a subtask goes to the series another device made of the task', async () => {
   const { mac, phone, task, both } = await withTask()
   const keeper = createSubtaskKeeper({
     add: (parent, title) => phone.addChild(parent, { title }).then(() => {}),
@@ -319,7 +319,7 @@ test('the title typed for a subtask waits when another device makes the task rep
   keeper.change(task.taskId, 'Взять воду')
   await mac.setSchedule(task.id, repeated(today, daily))
   await both()
-  await keeper.add(task.taskId).catch(() => {})
-  expect(keeper.state(task.taskId)).toMatchObject({ text: 'Взять воду' })
-  expect(JSON.stringify(keeper.state(task.taskId))).toContain(seriesChildrenProblem)
+  await keeper.add(task.taskId)
+  expect(keeper.state(task.taskId)).toMatchObject({ text: '' })
+  expect((await only(phone, 'today')).children).toMatchObject([{ title: 'Взять воду' }])
 })

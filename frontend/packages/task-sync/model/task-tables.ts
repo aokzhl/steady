@@ -74,7 +74,7 @@ export const taskTables = {
       recurrence: { revision: 'recurrence_revision', columns: ['recurrence'] },
       deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
-    indexes: { series: ['recurrence'] },
+    indexes: { series: ['recurrence'], parent: ['parent_id'] },
   },
   task_occurrences: {
     columns: {
@@ -112,6 +112,8 @@ export const taskTables = {
       parent: ['parent_occurrence_id'],
       task: ['task_id'],
       source: ['period', 'source_on'],
+      // Apart from the ones of subtasks, which a series has many of.
+      own: ['period', 'parent_occurrence_id'],
     },
   },
   labels: {

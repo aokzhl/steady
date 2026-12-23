@@ -66,7 +66,14 @@ async function openMenu(
   saveInput = async (): Promise<string | null> => null,
 ) {
   const close = jest.fn()
-  await render(<AccountMenu close={close} saveInput={saveInput} unsentChanges={unsentChanges} />)
+  await render(
+    <AccountMenu
+      close={close}
+      holdScreen={() => {}}
+      saveInput={saveInput}
+      unsentChanges={unsentChanges}
+    />,
+  )
   expect(await screen.findByText(lapsedNote)).toBeVisible()
   return close
 }

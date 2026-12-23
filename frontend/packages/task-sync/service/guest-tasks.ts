@@ -64,6 +64,7 @@ type GuestRow = {
   recurrence: string | null
   task_id: string
   parent_occurrence_id: string | null
+  parent_id?: string | null
   title: string
   priority: string | null
   /** Only in the details. */
@@ -89,6 +90,13 @@ const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELEC
   ) i
   WHERE ${where}
   ORDER BY ${order}`
+
+const guestSubtasks = (fields?: ItemFields) => `SELECT t.id, 1 AS of_series, NULL AS period,
+      NULL AS source_on, NULL AS recurrence, t.id AS task_id, NULL AS parent_occurrence_id, t.parent_id, t.title, t.priority,
+      t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
+      NULL AS scheduled_on, NULL AS planned_time, 0 AS completed, NULL AS completed_at, NULL AS skipped
+    FROM tasks t WHERE t.parent_id IN (SELECT value FROM json_each(?))
+    ORDER BY t.created_at, t.id`
 
 /** A guest task stays on this device, and so does every field of it. */
 const local: TaskDelivery = { state: 'local' }
@@ -177,12 +185,12 @@ export function openGuestTasks({
     hasActiveSession,
     listing: {
       query: guestQuery,
+      subtasks: guestSubtasks,
       // The guest keeps no changes apart from its rows.
       mayDiffer: '0',
       differing: '',
-      withOpenChildren: `SELECT o.parent_occurrence_id FROM task_occurrences o
-        JOIN tasks t ON t.id = o.task_id
-        WHERE o.parent_occurrence_id > '' AND o.completed = 0 AND t.deleted_at IS NULL`,
+      hasOpenChildren: `EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
+        WHERE o.parent_occurrence_id = i.id AND o.completed = 0 AND t.deleted_at IS NULL)`,
       toOccurrence: toItem,
       catalog: {
         projects: 'SELECT id, name, color, archived, created_at FROM projects',

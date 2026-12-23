@@ -6,9 +6,6 @@ import { sessionBusyProblem, sessionOwnerProblem } from './time-session.ts'
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
-/** Until #163 a task has either subtasks or a repeat; a client tells it in place of the other one. */
-export const seriesChildrenProblem = 'Подзадачи у повторяющейся задачи появятся позже.'
-export const repeatedParentProblem = 'Задача с подзадачами пока не может повторяться.'
 /** For a command that sets the time alone; «Расписание» changes the series from the occurrence on. */
 export const seriesScheduleProblem = 'Время повторяющейся задачи меняется в «Расписании».'
 export const unknownRepeatProblem =
@@ -25,8 +22,6 @@ export const movedElsewhereProblem = 'День уже изменили посл�
 const refusals = [
   taskDeletedProblem,
   projectArchivedProblem,
-  seriesChildrenProblem,
-  repeatedParentProblem,
   seriesScheduleProblem,
   unknownRepeatProblem,
   endedSeriesProblem,

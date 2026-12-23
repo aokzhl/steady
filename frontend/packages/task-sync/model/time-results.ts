@@ -27,7 +27,10 @@ export type FinishedSession = {
   /** The moments the session began and ended, with the pauses in it: ISO 8601 in UTC. */
   startedAt: string
   endedAt: string
-  /** The IANA name of the zone the session began in; its days are the ones of this zone. */
+  /**
+   * The zone the session began in, whose days are its days: the IANA name, or an offset where the device
+   * tells no name. Another device may not know it.
+   */
   timeZone: string
   fullPomodoros: number
   endReason: 'stopped' | 'owner_completed' | 'finished'
@@ -86,6 +89,12 @@ function inOrder({ startedAt, endedAt, segments }: FinishedSession) {
   return { segments: ordered, endedAt: iso(Math.max(last, ms(endedAt))) }
 }
 
+/** The most characters of a title, see `validTitle`. */
+const longestTitle = 500
+/** A title Focus stores: on both sides without spaces around it, and none instead of a blank one. */
+const storedTitle = (title: string | null) =>
+  [...(title ?? '').replaceAll('\0', '').trim()].slice(0, longestTitle).join('').trim() || null
+
 /**
  * A result as `time_tool_results` stores it, without `id` and `owner_id`. Focus takes whatever comes from
  * here: `contracts/examples/time-tool-results.json` is what both agree on.
@@ -98,10 +107,10 @@ export function storedResult(result: FinishedSession): Record<string, StoredValu
     tool: result.tool,
     task_id: owner?.task ?? null,
     occurrence_id: owner?.occurrence ?? null,
-    task_title: result.title,
+    task_title: storedTitle(result.title),
     started_at: result.startedAt,
     ended_at: endedAt,
-    time_zone: result.timeZone || 'UTC',
+    time_zone: /^[\w+:/-]{1,64}$/.test(result.timeZone) ? result.timeZone : 'UTC',
     active_seconds: activeSecondsOf(segments),
     full_pomodoros: result.fullPomodoros,
     end_reason: result.endReason,
@@ -119,19 +128,19 @@ export function storedResult(result: FinishedSession): Record<string, StoredValu
 /** A moment to milliseconds: PowerSync gives microseconds, which not every engine parses. */
 const moment = (value: unknown) => String(value).replace(/(\.\d{3})\d+/, '$1')
 
-/** What a JSON text tells, or `otherwise`: one unreadable result must not take the others along. */
-function parsed<T>(text: string | null, otherwise: T): T {
+/** What a JSON text tells, null if it tells nothing: one unreadable result must not hide the others. */
+function parsed(text: string | null): unknown {
   try {
-    return text === null ? otherwise : (JSON.parse(text) as T)
+    return JSON.parse(text ?? 'null')
   } catch {
-    return otherwise
+    return null
   }
 }
 
 export function readResult(row: TimeResultRow): TimeResult {
   const text = (name: string) => (row[name] ?? null) as string | null
   const task = text('task_id')
-  const segments = parsed<Record<string, string>[]>(text('segments'), [])
+  const segments = parsed(text('segments'))
   return {
     id: row.id,
     session: text('session_id') ?? '',
@@ -144,11 +153,11 @@ export function readResult(row: TimeResultRow): TimeResult {
     activeSeconds: Number(row.active_seconds ?? 0),
     fullPomodoros: Number(row.full_pomodoros ?? 0),
     endReason: text('end_reason') as TimeResult['endReason'],
-    plan: parsed<TimeResult['plan']>(text('plan'), null),
-    segments: segments.map(({ kind, started_at: start, ended_at: end }) => ({
-      kind: kind as TimeSegment['kind'],
-      startedAt: moment(start),
-      endedAt: moment(end),
+    plan: parsed(text('plan')) as TimeResult['plan'],
+    segments: (Array.isArray(segments) ? segments : []).map((segment: Record<string, string>) => ({
+      kind: segment.kind as TimeSegment['kind'],
+      startedAt: moment(segment.started_at),
+      endedAt: moment(segment.ended_at),
     })),
     refused: text('refused') as RefusalReason | null,
   }

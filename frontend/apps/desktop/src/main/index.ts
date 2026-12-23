@@ -101,6 +101,7 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
+  type SessionChange,
 } from '../ipc'
 
 const origins = {

@@ -24,6 +24,8 @@ type RowActions = {
   open: (id: string) => void
   /** Shows the subtasks of a task (`taskId`) under it, or hides them. */
   expand: (taskId: string, shown: boolean) => void
+  /** Other rows came under the finger: a second quick tap must not mark one of them. */
+  moved: () => void
 }
 
 /**
@@ -81,6 +83,7 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
       ),
     open: (id) => open(id),
     expand: (taskId, shown) => latestExpand.current(taskId, shown),
+    moved: moving.moved,
   }))
   return { actions, commands, details, setDetails, open }
 }
