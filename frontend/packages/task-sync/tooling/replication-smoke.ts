@@ -31,6 +31,7 @@ import {
   type ActiveSession,
   type LabelListItem,
   type ListContext,
+  type Profile,
   type ProjectListItem,
   type TaskListItem,
   type TaskOccurrence,
@@ -40,7 +41,7 @@ import {
 } from '../index.ts'
 import { addDays, localDay } from '../model/calendar-day.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
-import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
+import { labelLinkId, occurrenceId, profileId } from '../model/derived-id.ts'
 import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
 import { movedElsewhereProblem } from '../model/task-refusal.ts'
@@ -51,6 +52,7 @@ import {
   openLegacyClient,
   schemaBeforeLabels,
   schemaBeforePomodoroPlans,
+  schemaBeforeProfiles,
   schemaBeforeProjects,
   schemaBeforeRepeats,
   schemaBeforeSubtasks,
@@ -316,6 +318,26 @@ async function waitFor<T>(found: () => Promise<T | undefined | false>): Promise<
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
   throw new Error('Timed out')
+}
+
+/** The profile of the space once it satisfies `expected`. */
+async function profileOf(tasks: TaskSpace, expected: (profile: Profile) => boolean) {
+  let last: Profile | undefined
+  let failure: Error | undefined
+  const stop = tasks.watchProfile(
+    (profile) => (last = profile),
+    (error) => (failure = error),
+  )
+  try {
+    return await waitFor(async () => {
+      if (failure) throw failure
+      return last && expected(last) && last
+    })
+  } catch (error) {
+    throw new Error('No such profile, last: ' + JSON.stringify(last), { cause: error })
+  } finally {
+    stop()
+  }
 }
 
 /** The items of `list` under `filter` for the day of the check once they satisfy `expected`. */
@@ -2379,7 +2401,10 @@ try {
     await untilFirstLoad(macA)
     const [from, into] = [guestFile(), mac.databaseOf(accountA.id)]
     const files = { guest: from, account: into }
-    assert.deepEqual(await guestImportOffer(files), { tasks: 302, results: 1, settings: false })
+    assert.deepEqual(await guestImportOffer(files), {
+      ...{ tasks: 302, deleted: 1, projects: 1, labels: 1 },
+      ...{ results: 1, settings: false },
+    })
     await importGuest({ ...files, owner: accountA.id, newId: randomUUID })
     assert.equal(await guestImportOffer(files), null)
     await from.close()
@@ -2394,15 +2419,12 @@ try {
     const guests = (items: TaskListItem[]) =>
       items.filter(({ title }) => title.startsWith('Гость '))
     for (const tasks of [macA, phoneA]) {
-      const inProject = await listed(
-        tasks,
-        { project: project.id },
-        (items) =>
-          guests(items).length === 300 &&
-          items.every(({ delivery }) => delivery.state === 'confirmed'),
-      )
-      assert.equal(inProject.filter(({ completed }) => completed).length, 100)
-      assert.ok(inProject.every(({ labels }) => labels?.[0]?.id === label.id))
+      const isWhole = (count: number) => (items: TaskListItem[]) =>
+        guests(items).length === count &&
+        items.every(({ delivery }) => delivery.state === 'confirmed')
+      const open = await listed(tasks, { project: project.id }, isWhole(200))
+      const done = await listed(tasks, 'completed', isWhole(100))
+      assert.ok(guests([...open, ...done]).every(({ labels }) => labels?.[0]?.id === label.id))
       const [time] = await resultsOf(tasks, child.taskId, (results) => results.length === 1)
       assert.equal(time!.title, 'Гостевая часть')
       const moved = await details(tasks, ({ completed }) => completed, series.id)
@@ -2417,12 +2439,84 @@ try {
     await delivered(phoneA)
     assert.equal(rowsInFocus(), '304 1 304 101')
   }
+
+  {
+    // The name of the profile (#238). The first names of two devices are one row, and another one is a conflict
+    // that a new name ends.
+    const isKept = (name: string | null, state: string) => (profile: Profile) =>
+      profile.name === name && profile.delivery.state === state
+    await profileOf(macA, isKept(null, 'confirmed'))
+    await link.offline()
+    await phoneA.setProfileName('Аня')
+    await macA.setProfileName('Анна')
+    await delivered(macA)
+    await profileOf(macA, isKept('Анна', 'confirmed'))
+    await profileOf(phoneA, isKept('Аня', 'pending'))
+    await link.online()
+    await profileOf(phoneA, isKept('Аня', 'conflict'))
+    const names = () =>
+      focusSql(`SELECT id || ' ' || display_name FROM profiles WHERE owner_id = '${accountA.id}'`)
+    assert.equal(names(), profileId(accountA.id) + ' Анна')
+    await phoneA.setProfileName('Анна К.')
+    await profileOf(phoneA, isKept('Анна К.', 'confirmed'))
+    await profileOf(macA, isKept('Анна К.', 'confirmed'))
+
+    // B gets no name of A and cannot give A one.
+    const namesOfB = device('names-of-b', stand, dir)
+    assert.equal((await namesOfB.session.signIn(accountB))?.id, accountB.id)
+    const spaceOfB = namesOfB.open(accountB.id)
+    await untilFirstLoad(spaceOfB)
+    await profileOf(spaceOfB, isKept(null, 'confirmed'))
+    const foreign = {
+      id: randomUUID(),
+      table: 'profiles',
+      op: 'put',
+      row_id: profileId(accountA.id),
+      data: { display_name: 'Борис' },
+    } as const
+    assert.deepEqual(await namesOfB.applyTaskChanges([foreign]), [
+      { id: foreign.id, status: 'rejected', reason: 'invalid' },
+    ])
+    await spaceOfB.close()
+
+    // The client of the build before gets no name and works on.
+    const nameless = device('before-profiles', stand, dir)
+    assert.equal((await nameless.session.signIn(accountA))?.id, accountA.id)
+    const beforeProfiles = openLegacyClient({
+      database: new PowerSyncDatabase({
+        schema: schemaBeforeProfiles,
+        database: {
+          dbFilename: `before-profiles-${accountA.id}.sqlite`,
+          dbLocation: dir,
+          implementation: { type: 'node:sqlite' },
+        },
+      }),
+      credentials: async () => {
+        const token = await nameless.syncToken()
+        return token && { endpoint: stand.sync, token: token.token }
+      },
+      applyTaskChanges: nameless.applyTaskChanges,
+      newId: randomUUID,
+      params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
+    })
+    const known = await macA.createTask({ title: 'Для прежней сборки', day })
+    await waitFor(async () => (await beforeProfiles.list(day)).some(({ id }) => id === known.id))
+    assert.equal(await beforeProfiles.unknown('profiles'), 0)
+    await beforeProfiles.mark(known.id, true)
+    await details(macA, ({ completed }) => completed, known.id)
+    await beforeProfiles.close()
+
+    // An empty name takes it away on both.
+    await macA.setProfileName('')
+    await profileOf(phoneA, isKept(null, 'confirmed'))
+    assert.equal(names(), '')
+  }
   await lastBuild.close()
 
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know. A result of the iPhone waited through a restart and through B and came to the open history of the Mac once, and the reports of both devices were the same, with the time of a task that is gone. A guest with 300 tasks moved into A, and the iPhone got each of them once with its marks, its label and its time.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know. A result of the iPhone waited through a restart and through B and came to the open history of the Mac once, and the reports of both devices were the same, with the time of a task that is gone. A guest with 300 tasks moved into A, and the iPhone got each of them once with its marks, its label and its time. The name of the profile travelled as one row, two first names conflicted until a new one, B got none and could give none, and a client from before the names got no row it did not know.',
   )
 } finally {
   link?.stop()

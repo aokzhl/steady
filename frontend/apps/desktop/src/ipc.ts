@@ -11,6 +11,7 @@ import type {
   PeriodTasks,
   PomodoroPlan,
   PomodoroSettings,
+  Profile,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -52,6 +53,7 @@ export type {
   PeriodTasks,
   PomodoroPlan,
   PomodoroSettings,
+  Profile,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -84,6 +86,10 @@ export type {
   ViewState,
 } from '@steady/task-sync'
 
+/** What «Внешний вид» offers. */
+export const themes = ['light', 'dark', 'system'] as const
+export type Theme = (typeof themes)[number]
+
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'
 export const registerChannel = 'account:register'
@@ -93,6 +99,13 @@ export const requestPasswordResetChannel = 'account:requestPasswordReset'
 export const resetPasswordChannel = 'account:resetPassword'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
+export const readThemeChannel = 'settings:readTheme'
+export const chooseThemeChannel = 'settings:chooseTheme'
+/** «Настройки…» of the app menu: main signals it, and a new window asks whether it opened for them. */
+export const settingsAskedChannel = 'settings:asked'
+export const takeSettingsAskChannel = 'settings:takeAsk'
+export const watchProfileChannel = 'tasks:watchProfile'
+export const setProfileNameChannel = 'tasks:setProfileName'
 export const guestImportChannel = 'account:guestImport'
 export const leaveGuestChannel = 'account:leaveGuest'
 export const importGuestChannel = 'account:importGuest'
@@ -382,6 +395,16 @@ export interface DesktopApi {
   changeSession(scope: string, session: string, action: SessionAction): Promise<void>
   /** Writes the session that is `unsaved`. */
   saveSession(scope: string): Promise<void>
+  /** Watches the profile of the space; null reports that it cannot be read. */
+  watchProfile(scope: string, listener: (profile: Profile | null) => void): () => void
+  /** Names it, or takes the name away with an empty one; `basedOn` as in `renameTask`. */
+  setProfileName(scope: string, name: string, basedOn: number | undefined): Promise<void>
+  /** The theme of this Mac, one for the guest and every account. */
+  readTheme(): Promise<Theme>
+  /** Keeps the theme and shows it at once; fails without a change. */
+  chooseTheme(theme: Theme): Promise<void>
+  /** Calls `listener` when «Настройки…» of the app menu is chosen. */
+  onSettingsAsked(listener: () => void): () => void
   /** Watches the settings of the next pomodoros with the count towards the long break. */
   watchPomodoroSettings(
     scope: string,

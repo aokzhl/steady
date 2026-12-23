@@ -7,6 +7,7 @@ import type {
   FirstLoad,
   ListContext,
   ListFilter,
+  ProfileDelivery,
   ProjectDelivery,
   Recurrence,
   TaskDraft,
@@ -35,6 +36,7 @@ import {
   chosenProjectProblem,
   normalProjectName,
 } from '@steady/task-sync/project'
+import { normalProfileName, profileNameProblem } from '@steady/task-sync/profile'
 import { normalNote } from '@steady/task-sync/task-note'
 import { hasOpen, ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
@@ -146,6 +148,8 @@ export const device = {
   calendars: new Map<string, CalendarView>(),
   /** The tool «Фокус» was left at. */
   focusTools: new Map<string, SessionTool>(),
+  /** The names of the profiles by the file. */
+  names: new Map<string, string | null>(),
   /** Where «Отчёт» was left. */
   reports: new Map<string, ReportPlace>(),
   /** What narrowed it. */
@@ -227,6 +231,7 @@ export const device = {
     device.sessions = new Map()
     device.unsaved = new Map()
     device.focusTools = new Map()
+    device.names = new Map()
     device.plan = defaultPlan
     device.holdPlan = false
     device.failPlan = false
@@ -1056,6 +1061,23 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async resetCycle() {
       device.cycles.set(file, 0)
+      space.publish()
+    },
+    watchProfile: (listener, onError) =>
+      watch(
+        () =>
+          listener({
+            name: device.names.get(file) ?? null,
+            delivery: created as ProfileDelivery,
+            revision: 1,
+          }),
+        onError,
+      ),
+    async setProfileName(name) {
+      const problem = profileNameProblem(name)
+      if (problem) throw new Error(problem)
+      await write((all) => all)
+      device.names.set(file, normalProfileName(name))
       space.publish()
     },
     watchPomodoroSettings: (listener, onError) =>

@@ -292,7 +292,7 @@ try {
   })
   // The fixture has no PowerSync: the task of A waits in its file, and leaving A warns of it.
   const warning = reopened.getByRole('dialog')
-  await expect(warning).toContainText('Изменения задач ещё не отправлены.')
+  await expect(warning).toContainText('Изменения ещё не отправлены.')
   leftSeconds = await shownSeconds(reopened)
   await warning.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()

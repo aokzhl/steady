@@ -226,7 +226,8 @@ class AccountChanges:
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
         if not all(check.valid(row) for check in (table, *table.groups)):
             return target.rejected("invalid")
-        only_id = table.row_id(row) if table.row_id else None
+        owned = {**row, "owner_id": self.owner}
+        only_id = table.row_id(owned) if table.row_id else None
         if only_id is not None and target.row_id != only_id:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):

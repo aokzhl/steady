@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Clock3, Play, Settings2, Timer } from 'lucide-react'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
 import { clockText, planLabel, sessionStatus, sessionTitle } from '@steady/task-sync/time-session'
-import { savePomodoroPlan, type PomodoroPlan, type SessionTool } from '@/shared/api'
+import type { PomodoroPlan, SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import type { FocusSession } from '../model/session'
 import { useTaskPlan } from '../model/task-plan'
 import { CycleReset } from './cycle-reset'
 import { FocusDayCards } from './focus-day-cards'
+import { GeneralPlanDialog } from './general-plan'
 import { PlanDialog } from './plan-dialog'
 import { savePlan } from './plan-section'
 import { SaveError, SessionActions } from './session-actions'
@@ -86,11 +87,10 @@ function FocusCard({
   // One that is done or deleted meanwhile is not started.
   const task = tasks.find(({ id }) => id === chosen) ?? null
   const taskPlan = useTaskPlan({ scope, opening }, task?.id ?? null)
-  /** What «Параметры» was opened for, as it was then: of a task, or the general settings with null. */
-  const [configuring, setConfiguring] = useState<{
-    plan: PomodoroPlan
-    task: { id: string; title: string; revision: number } | null
-  } | null>(null)
+  /** What «Параметры» was opened for: the general settings, or the ones of a task as it was then. */
+  const [configuring, setConfiguring] = useState<
+    'general' | { plan: PomodoroPlan; task: string; title: string; revision: number } | null
+  >(null)
   const start = useRef<HTMLButtonElement>(null)
   const handledFocus = useRef(focusRequest)
   useLayoutEffect(() => {
@@ -171,13 +171,14 @@ function FocusCard({
                 aria-disabled={next ? undefined : true}
                 onClick={() =>
                   next &&
-                  setConfiguring({
-                    plan: next,
-                    task:
-                      task && taskPlan
-                        ? { id: taskPlan.task, title: task.title, revision: taskPlan.revision }
-                        : null,
-                  })
+                  setConfiguring(
+                    task && taskPlan
+                      ? {
+                          ...{ plan: next, title: task.title },
+                          ...{ task: taskPlan.task, revision: taskPlan.revision },
+                        }
+                      : 'general',
+                  )
                 }
               >
                 <Settings2 />
@@ -185,34 +186,19 @@ function FocusCard({
               </Button>
             )}
           </div>
-          {configuring && settings && (
+          {configuring === 'general' && settings && (
+            <GeneralPlanDialog
+              scope={scope}
+              settings={settings}
+              onProblem={onProblem}
+              onClose={() => setConfiguring(null)}
+            />
+          )}
+          {configuring && configuring !== 'general' && (
             <PlanDialog
               plan={configuring.plan}
-              title={configuring.task && configuring.task.title}
-              cycle={
-                !configuring.task && (
-                  <div className="cycle-line">
-                    <span>
-                      Сейчас в цикле {Math.min(settings.cycle, settings.plan.longBreakAfter)} из{' '}
-                      {settings.plan.longBreakAfter} полных интервалов
-                    </span>
-                    <CycleReset
-                      scope={scope}
-                      cycle={settings.cycle}
-                      plan={settings.plan}
-                      onProblem={onProblem}
-                    />
-                  </div>
-                )
-              }
-              onSave={(chosen) =>
-                configuring.task
-                  ? savePlan(scope, configuring.task.id, chosen, configuring.task.revision)
-                  : savePomodoroPlan(scope, chosen).then(
-                      () => null,
-                      () => 'Не удалось сохранить параметры помодоро. Повторите попытку.',
-                    )
-              }
+              title={configuring.title}
+              onSave={(chosen) => savePlan(scope, configuring.task, chosen, configuring.revision)}
               onClose={() => setConfiguring(null)}
             />
           )}

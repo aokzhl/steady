@@ -32,6 +32,14 @@ export const adjustSession: DesktopApi['adjustSession'] = (scope, session, minut
 export const changeSession: DesktopApi['changeSession'] = (scope, session, action) =>
   window.steady.changeSession(scope, session, action)
 export const saveSession: DesktopApi['saveSession'] = (scope) => window.steady.saveSession(scope)
+export const watchProfile: DesktopApi['watchProfile'] = (scope, listener) =>
+  window.steady.watchProfile(scope, listener)
+export const setProfileName: DesktopApi['setProfileName'] = (scope, name, basedOn) =>
+  window.steady.setProfileName(scope, name, basedOn)
+export const readTheme: DesktopApi['readTheme'] = () => window.steady.readTheme()
+export const chooseTheme: DesktopApi['chooseTheme'] = (theme) => window.steady.chooseTheme(theme)
+export const onSettingsAsked: DesktopApi['onSettingsAsked'] = (listener) =>
+  window.steady.onSettingsAsked(listener)
 export const watchPomodoroSettings: DesktopApi['watchPomodoroSettings'] = (scope, listener) =>
   window.steady.watchPomodoroSettings(scope, listener)
 export const resetCycle: DesktopApi['resetCycle'] = (scope) => window.steady.resetCycle(scope)
@@ -147,6 +155,8 @@ export type {
   PomodoroLaunch,
   PomodoroPlan,
   PomodoroSettings,
+  Profile,
+  Theme,
   SessionAction,
   SessionTool,
   AccountContext,

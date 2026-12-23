@@ -44,6 +44,10 @@ function pairId(namespace: string, second: string): string {
 /** The id of the row of `task_labels` that gives the task `task` the label `label` (spec #140). */
 export const labelLinkId = (task: string, label: string) => pairId(task, label)
 
+/** The id of the only row of `profiles` of an account; the guest's never leaves its file. */
+export const profileId = (owner: string | null) =>
+  owner === null ? '00000000-0000-4000-8000-000000000238' : pairId(owner, 'profile')
+
 /** A subtask by its task, and the occurrence of its parent that an occurrence of it belongs to. */
 export type ChildPlace = { task: string; parent: string }
 

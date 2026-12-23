@@ -31,7 +31,7 @@ async function signOut(page) {
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
   const warning = step(page, 'Выйти из аккаунта?')
-  await expect(warning).toContainText('Изменения задач ещё не отправлены.')
+  await expect(warning).toContainText('Изменения ещё не отправлены.')
   await warning.getByRole('button', { name: 'Выйти' }).click()
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeEnabled()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -147,7 +147,7 @@ async function resetWithCode(page, fixture, email, oldPassword, password) {
   const other = fixture.accounts[1].email
   await enterResetCode(page, fixture, other, password)
   const leaving = step(page, 'Войти в другой аккаунт?')
-  await expect(leaving).toContainText('Изменения задач ещё не отправлены.')
+  await expect(leaving).toContainText('Изменения ещё не отправлены.')
   await leaving.getByRole('button', { name: 'Отмена' }).click()
   await expect(lapsed).toContainText('Пароль изменён. Войдите с новым паролем.')
   await expect(lapsed.getByLabel('Email')).toHaveValue(other)

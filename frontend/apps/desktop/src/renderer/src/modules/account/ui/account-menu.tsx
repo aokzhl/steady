@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
@@ -32,9 +32,15 @@ type AccountMenuProps = {
   mayLeave: () => Promise<boolean>
   /** What of the space waits to be sent, for the account it belongs to. */
   waiting: ReactNode
+  /** Opens «Настройки» in the place of the dialog. */
+  onSettings: () => void
 }
 
-export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: AccountMenuProps) {
+export const AccountMenu = observer(function AccountMenu({
+  mayLeave,
+  waiting,
+  onSettings,
+}: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   // Leaving an account waits for a confirmation while its task changes are not sent: by signing
   // out, or from a closed session by signing in to another account.
@@ -148,6 +154,29 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
       else logout.mutate()
     },
   })
+  // The dialog opens for it only with something to ask or to tell.
+  const { signOutAsked } = currentAccount
+  const { mutate: leaveAccount } = checkUnsent
+  useEffect(() => {
+    if (!signOutAsked) return
+    currentAccount.askSignOut(false)
+    leaveAccount()
+  }, [signOutAsked, leaveAccount])
+  const toSettings = useRef(false)
+  const settingsButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      className="mr-auto"
+      disabled={login.isPending || logout.isPending || codeRequest.isPending}
+      onClick={() => {
+        toSettings.current = true
+        changeOpen(false)
+      }}
+    >
+      Настройки…
+    </Button>
+  )
   const leaving = logout.isPending || checkUnsent.isPending
   const signingIn = login.isPending || checkSwitch.isPending
   const busy = signingIn || leaving || codeRequest.isPending
@@ -185,7 +214,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
       // The offer to move takes its place, and it comes back after.
       open={
         currentAccount.guestImport === null &&
-        (open || currentAccount.signInAsked || currentAccount.earlierPassword)
+        (open ||
+          currentAccount.signInAsked ||
+          currentAccount.earlierPassword ||
+          unsentWarning !== null ||
+          logout.isError)
       }
       onOpenChange={(next) => {
         if (!busy) changeOpen(next)
@@ -200,6 +233,12 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
       <DialogContent
         {...(described ? {} : { 'aria-describedby': undefined })}
         className="w-[min(24rem,calc(100vw-2rem))] gap-4"
+        onCloseAutoFocus={() => {
+          if (!toSettings.current) return
+          toSettings.current = false
+          // Once the focus is back on the button of the account, where the settings leave it again.
+          setTimeout(onSettings)
+        }}
       >
         <DialogTitle>
           {unsentWarning?.leaveBy === 'signIn'
@@ -272,6 +311,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
             {waiting}
             {leaveError}
             <div className={actionRow}>
+              {settingsButton}
               <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
                 Выйти
               </Button>
@@ -355,6 +395,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
             </div>
+            <div className="flex border-t border-border pt-2">{settingsButton}</div>
           </form>
         )}
         {!unsentWarning && !showAccount && (
