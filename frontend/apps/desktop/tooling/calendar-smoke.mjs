@@ -238,7 +238,7 @@ try {
     'true',
   )
   await expect(details().getByRole('textbox', { name: 'Название задачи' })).toHaveValue('Почта')
-  await elsewhere('deleteTask', added.taskId)
+  await elsewhere('deleteTask', added.taskId, false)
   await rail('Календарь').click()
   await inMain('К месяцу').click()
 
