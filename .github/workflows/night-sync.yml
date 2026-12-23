@@ -33,7 +33,7 @@ jobs:
       - name: Check the account tasks of Steady.app on the stand
         timeout-minutes: 30
         env:
-          # The virtual machine of Docker sees only the home directory of the runner.
+          # The stand mounts files from here, and the virtual machine of Docker sees only the home directory.
           TMPDIR: ${{ runner.temp }}
         run: mise run desktop:sync-smoke
 
