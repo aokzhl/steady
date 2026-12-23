@@ -1,7 +1,7 @@
 import type { Credentials } from '@steady/native-session'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { BackHandler, Keyboard, Text } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
@@ -105,6 +105,7 @@ export const AccountMenu = observer(function AccountMenu({
   saveInput,
   unsentChanges,
   pending,
+  signOutAsked = false,
 }: {
   close: () => void
   /** Set while a swipe from the edge would throw away a started password reset. */
@@ -115,6 +116,8 @@ export const AccountMenu = observer(function AccountMenu({
   unsentChanges: (owner: string) => Promise<number>
   /** What of an account waits to be sent, by its id. */
   pending?: (owner: string) => ReactNode
+  /** Signs out as it opens, with the same questions as «Выйти». */
+  signOutAsked?: boolean
 }) {
   // While confirming: the account that is left, null for the guest, what leaving it loses or leaves
   // behind, and how it is left: by signing out, or by signing in to another account.
@@ -183,6 +186,12 @@ export const AccountMenu = observer(function AccountMenu({
     else store.dismissSignIn()
     return next
   }
+  const asked = useRef(false)
+  useEffect(() => {
+    if (!signOutAsked || asked.current) return
+    asked.current = true
+    void requestSignOut()
+  })
   function giveUpSignIn() {
     setWarning(null)
     if (reset.step !== null) leaveReset(false)

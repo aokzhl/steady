@@ -30,3 +30,16 @@ for (const name of [
 ])
   Reflect.deleteProperty(Intl, name)
 Reflect.deleteProperty(Array.prototype, 'toSorted')
+// What the phone keeps for itself, read at once.
+jest.mock('@op-engineering/op-sqlite', () => {
+  const { phone } = jest.requireActual<typeof import('./fake-phone')>('./fake-phone')
+  return {
+    Storage: class {
+      getItemSync = (key: string) => phone.kept.get(key)
+      setItemSync(key: string, value: string) {
+        if (phone.full) throw new Error('disk is full')
+        phone.kept.set(key, value)
+      }
+    },
+  }
+})

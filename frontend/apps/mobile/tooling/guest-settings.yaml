@@ -1,0 +1,88 @@
+appId: app.steady.mobile
+# «Настройки» behind «Ещё»: the theme holds at once and after a restart, whatever the system has, the name of
+# the guest and the general settings of the pomodoro are kept, and the ways back lead to the module. The
+# screenshots are for comparing with the references of #239.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: nav-more
+- assertVisible:
+    id: nav-report
+- waitForAnimationToEnd
+- takeScreenshot: module-nav-more
+- tapOn:
+    id: nav-settings
+- assertVisible: 'Профиль: Гость'
+- assertVisible: 'Внешний вид: Как в системе'
+- assertVisible: 'Войти: Гость'
+- waitForAnimationToEnd
+- takeScreenshot: settings
+
+- tapOn:
+    id: settings-profile
+- assertVisible: Хранится только на этом телефоне
+- tapOn:
+    id: profile-name
+- waitForAnimationToEnd
+- inputText: Анна
+- takeScreenshot: settings-profile
+- tapOn:
+    id: save-profile
+- assertVisible: 'Профиль: Анна'
+
+- tapOn:
+    id: settings-pomodoro
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-work-more
+- tapOn:
+    id: save-plan
+- assertVisible: 'Параметры помодоро: 4 × 26 мин'
+
+- tapOn:
+    id: settings-appearance
+- waitForAnimationToEnd
+- takeScreenshot: settings-appearance
+- tapOn:
+    id: theme-dark
+- assertVisible:
+    id: theme-dark
+    checked: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-appearance-dark
+- tapOn:
+    id: page-back
+- assertVisible: 'Внешний вид: Тёмная'
+- takeScreenshot: settings-dark
+- tapOn:
+    id: page-back
+- assertVisible:
+    id: focus-dial
+    text: Помодоро, 26:00, .*
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+    timeout: 30000
+- takeScreenshot: restarted-dark
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- assertVisible: 'Профиль: Анна'
+- assertVisible: 'Внешний вид: Тёмная'
+- tapOn:
+    id: settings-appearance
+- tapOn:
+    id: theme-system
+- tapOn:
+    id: nav-tasks
+- assertVisible: Задач пока нет
+- waitForAnimationToEnd
+- takeScreenshot: system-theme

@@ -10,6 +10,9 @@ type Scheduled = {
 
 /** What the phone itself keeps for the app. */
 export const phone = {
+  /** What the app keeps for the phone itself, and whether there is no room for more. */
+  kept: new Map<string, string>(),
+  full: false,
   /** By how much the user moved the clock, in ms. */
   clockMoved: 0,
   /** What the user answers, or answered, to the question about notifications. */
@@ -26,6 +29,8 @@ export const phone = {
   /** Whether the ones shown were taken away. */
   dismissed: 0,
   reset() {
+    phone.kept = new Map()
+    phone.full = false
     phone.clockMoved = 0
     phone.answer = 'granted'
     phone.permission = 'undetermined'

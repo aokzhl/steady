@@ -1,6 +1,7 @@
 export { FocusHistory } from './ui/focus-history'
 export { FocusProvider, overModules, useFocus } from './ui/focus-provider'
 export { FocusScreen } from './ui/focus-screen'
+export { GeneralPlanSheet } from './ui/general-plan-sheet'
 export { FocusOver } from './ui/focus-over'
 export { PendingResults } from './ui/pending-results'
 export { ResultNote } from './ui/result-note'

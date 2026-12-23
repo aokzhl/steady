@@ -1,4 +1,4 @@
-import { router, Stack } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { AccountMenu } from '@/modules/account'
 import { PendingResults } from '@/modules/focus'
@@ -12,6 +12,8 @@ const asked = () =>
 
 export function AccountPage() {
   const [held, setHeld] = useState(false)
+  /** «Выйти» was pressed in the settings. */
+  const { signOut } = useLocalSearchParams<{ signOut?: string }>()
   return (
     <>
       <Stack.Screen options={{ gestureEnabled: !held }} />
@@ -24,6 +26,7 @@ export function AccountPage() {
           return saveUnsavedInput()
         }}
         unsentChanges={unsentAccountChanges}
+        signOutAsked={signOut !== undefined}
         pending={(owner) => <PendingResults owner={owner} />}
       />
     </>

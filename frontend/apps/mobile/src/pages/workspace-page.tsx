@@ -2,6 +2,7 @@ import type { ReportPlace, ViewModule } from '@steady/task-sync'
 import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
+import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
@@ -31,18 +32,23 @@ import { ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
-import { TopBar } from '@/shared/ui/top-bar'
+import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
+import { PageBar, TopBar } from '@/shared/ui/top-bar'
 
 /** The modules the phone has, in the order of the bar (M4 (#136)). */
-const modules: readonly BottomNavItem<ViewModule>[] = [
+const modules: readonly BottomNavItem<Place>[] = [
   { key: 'tasks', label: 'Задачи', icon: ListChecks },
   { key: 'calendar', label: 'Календарь', icon: CalendarDays },
   { key: 'focus', label: 'Фокус', icon: Timer },
 ]
 
+/** «Настройки» are no module: a restart opens the one they were opened from (M12 (#136)). */
+type Place = ViewModule | 'settings'
+
 /** The ones «Ещё» of the bar opens (M4 (#136)). */
-const moreModules: readonly BottomNavItem<ViewModule>[] = [
+const morePlaces: readonly BottomNavItem<Place>[] = [
   { key: 'report', label: 'Отчёт', icon: BarChart3 },
+  { key: 'settings', label: 'Настройки', icon: Settings },
 ]
 
 /**
@@ -61,32 +67,50 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   const tasks = useRestoredTasks()
   const covered = useBottomNavHeight()
   const pathname = usePathname()
-  const module = tasks?.module ?? null
+  const [settings, setSettings] = useState<SettingsPage | null>(null)
+  const last = tasks?.module ?? null
+  /** The module on screen; none under the settings. */
+  const module = settings === null ? last : null
   const showModule = tasks?.showModule
   /** What of the report another module asked for last. */
   const [requested, setRequested] = useState<ReportPlace | null>(null)
   const forgetRequested = useCallback(() => setRequested(null), [])
-  const leaves = module !== null && module !== 'tasks' && pathname === '/'
+  /** «←» of the settings and the system back in them: to their first page, then to the module. */
+  const leaveSettings = useCallback(
+    () => setSettings((page) => (page === null || page === 'main' ? null : 'main')),
+    [],
+  )
+  const leaves = (settings !== null || (last !== null && last !== 'tasks')) && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
   useEffect(() => {
     if (!leaves) return
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      showModule?.('tasks')
+      if (settings !== null) leaveSettings()
+      else showModule?.('tasks')
       return true
     })
     return () => back.remove()
-  }, [leaves, showModule])
+  }, [leaves, settings, leaveSettings, showModule])
   return (
     <ScreenFrame
-      bar={bar}
+      bar={
+        settings === null ? (
+          bar
+        ) : (
+          <PageBar title={settingsTitles[settings]} onBack={leaveSettings} />
+        )
+      }
       nav={
         <BottomNav
           label="Разделы Steady"
           items={modules}
-          more={moreModules}
-          current={module}
+          more={morePlaces}
+          current={settings === null ? last : 'settings'}
           active={pathname === '/'}
-          onChange={(next) => showModule?.(next)}
+          onChange={(next: Place) => {
+            setSettings(next === 'settings' ? 'main' : null)
+            if (next !== 'settings') showModule?.(next)
+          }}
         />
       }
     >
@@ -129,6 +153,17 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           </ReportScreen>
         )}
       </Module>
+      {settings !== null && (
+        <SettingsScreen
+          space={tasks?.space ?? null}
+          page={settings}
+          covered={covered}
+          onPage={setSettings}
+          onAccount={({ signOut } = { signOut: false }) =>
+            router.push(signOut ? '/account?signOut=1' : '/account')
+          }
+        />
+      )}
       <FocusOver place={overModules} />
     </ScreenFrame>
   )
