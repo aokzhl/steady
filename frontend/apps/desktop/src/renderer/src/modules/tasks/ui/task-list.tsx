@@ -21,6 +21,7 @@ import {
   quickAddDay,
   quickAddLabels,
   quickAddProject,
+  rowCompletedAt,
   rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
@@ -300,7 +301,7 @@ function OpenList({ space }: { space: Space }) {
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
-      completedAt={list === 'completed' ? item.completedAt : null}
+      completedAt={rowCompletedAt(list, filter, item)}
       deleted={
         item.deletedAt === null
           ? null
@@ -388,7 +389,7 @@ function OpenList({ space }: { space: Space }) {
               }
               className="task-list"
             >
-              {!failed && noItems && empty !== null && firstLoad !== null && (
+              {!failed && noItems && !space.narrowing && empty !== null && firstLoad !== null && (
                 <EmptyList
                   list={list}
                   project={project}

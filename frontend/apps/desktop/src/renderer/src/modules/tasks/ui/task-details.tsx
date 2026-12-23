@@ -241,6 +241,7 @@ export function TaskDetails({
             value={task.labels}
             labels={labels}
             onChange={(label, given) => void fields.labels.save(label, given)}
+            onOpenChange={(open) => open && hold()}
             disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
           />
         )}
