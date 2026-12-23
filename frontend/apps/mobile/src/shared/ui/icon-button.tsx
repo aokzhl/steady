@@ -1,7 +1,10 @@
 import type { LucideProps } from 'lucide-react-native'
 import type { ComponentType, Ref } from 'react'
 import { Pressable, type HostInstance } from 'react-native'
-import { dimensions, touchTarget, useColors } from './theme'
+import { controlHeight, dimensions, touchSlop, touchTarget, useColors } from './theme'
+
+/** How wide the phone mockups draw the button on a surface; its touch target is larger. */
+const filledWidth = 32
 
 /** A button that shows only an icon; its label is its accessible name. */
 export function IconButton({
@@ -9,6 +12,7 @@ export function IconButton({
   icon: Icon,
   onPress,
   subtle = false,
+  filled = false,
   iconSize = subtle ? dimensions['icon-small'] - 2 : dimensions['icon-control'],
   disabled = false,
   testID,
@@ -19,6 +23,8 @@ export function IconButton({
   onPress: () => void
   /** A smaller, muted icon, as a row's ▶ is drawn. */
   subtle?: boolean
+  /** On a quiet surface, as the buttons beside it are drawn. */
+  filled?: boolean
   iconSize?: number
   disabled?: boolean
   testID?: string
@@ -26,6 +32,7 @@ export function IconButton({
   ref?: Ref<HostInstance>
 }) {
   const colors = useColors()
+  const slop = (touchTarget - filledWidth) / 2
   return (
     <Pressable
       ref={ref}
@@ -35,13 +42,14 @@ export function IconButton({
       disabled={disabled}
       testID={testID}
       onPress={onPress}
+      hitSlop={filled ? { left: slop, right: slop, top: touchSlop, bottom: touchSlop } : undefined}
       style={({ pressed }) => ({
-        width: touchTarget,
-        height: touchTarget,
+        width: filled ? filledWidth : touchTarget,
+        height: filled ? controlHeight : touchTarget,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: 12,
-        backgroundColor: pressed ? colors.accent : 'transparent',
+        backgroundColor: pressed ? colors.accent : filled ? colors.secondary : 'transparent',
         opacity: disabled ? 0.5 : 1,
       })}
     >

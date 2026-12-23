@@ -2,27 +2,34 @@ import type {
   BasedOn,
   Repeat,
   ScheduleRevisions,
-  SeriesPlace,
+  TaskOccurrence,
   TaskSchedule,
 } from '@steady/task-sync'
 import { repeatLabel } from '@steady/task-sync/recurrence'
-import { isGiven } from '@steady/task-sync/series'
+import { isGiven, isOfWeek } from '@steady/task-sync/series'
+import { unknownRepeatProblem } from '@steady/task-sync/task-refusal'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
 import {
   chooseDay,
   chooseRepeat,
   chooseTime,
+  draftOver,
+  isOutsideWeek,
+  openedOver,
   openSchedule,
   readDay,
   sameSchedule,
   schedulePresets,
   scheduleToApply,
+  seriesNotes,
   timePresets,
   toggleWeekDay,
   typeDay,
+  typedDay,
   withRevisions,
   type OpenedSchedule,
   type ScheduleDraft,
+  type ScheduleNote,
 } from '@steady/task-sync/task-schedule'
 import { setStringAsync } from 'expo-clipboard'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -33,7 +40,7 @@ import Copy from 'lucide-react-native/icons/copy'
 import Repeat2 from 'lucide-react-native/icons/repeat-2'
 import X from 'lucide-react-native/icons/x'
 import type { LucideIcon } from 'lucide-react-native'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AccessibilityInfo,
   Platform,
@@ -41,8 +48,10 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type HostInstance,
   type ScrollViewInstance,
 } from 'react-native'
+import { useReveal } from '@/shared/lib/reveal'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -58,7 +67,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { TimeField } from '@/shared/ui/time-field'
-import { MonthGrid } from './month-grid'
+import { MonthGrid, outsideOpacity } from './month-grid'
 import { RepeatOptions } from './repeat-options'
 
 /** A time of day held as minutes since midnight, on today's date, for the time field. */
@@ -76,10 +85,13 @@ function Preset({
   label,
   selected,
   chip = false,
+  dimmed = false,
   onPress,
 }: {
   label: string
   selected: boolean
+  /** It cannot be taken; a tap tells why. */
+  dimmed?: boolean
   /** Small, on a surface of its own. */
   chip?: boolean
   onPress: () => void
@@ -107,6 +119,7 @@ function Preset({
         paddingHorizontal: chip ? spacing['space-3'] : 2,
         borderRadius: chip ? 9 : 10,
         backgroundColor: pressed && !selected ? colors.accent : surface,
+        opacity: dimmed ? outsideOpacity : 1,
       })}
     >
       <Text
@@ -216,28 +229,63 @@ function ScheduleRow({
   )
 }
 
-const movesOnlyThis = 'Перенесёт только это выполнение'
+/** Whether the text of the day field is wrong, which the field tells; a day of the month is told by the notes. */
+const isTypedWrong = ({ problem, typed, schedule }: ScheduleDraft) =>
+  problem !== null && typed !== typedDay(schedule.day)
 
-/** What a new day changes of a repeating task, under the month. */
-function SeriesNote({ moved }: { moved: boolean }) {
+type Notes = ReturnType<typeof seriesNotes>
+
+/**
+ * Tells a screen reader what a choice changed in the notes of a series; Android reads a note itself
+ * when its text changes. `week` is for a new day of a week, whose note always tells where it is now, and
+ * `again` tells also why the same day was not taken once more.
+ */
+function tellNotes(
+  before: Notes,
+  after: Notes,
+  { again, week }: { again: boolean; week: boolean },
+) {
+  for (const key of ['day', 'rule'] as const) {
+    const [was, { text, state }] = [before[key], after[key]]
+    const sameText = was.text === text
+    const chosen = state !== 'told' || (week && key === 'day')
+    const tells = sameText && was.state === state ? again && state === 'wrong' : chosen
+    if (tells && (sameText || Platform.OS === 'ios'))
+      AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true })
+  }
+}
+
+/** What a choice does to the occurrence of a series and to the series, under the month. */
+function SeriesNotes({ notes: { day, rule } }: { notes: Notes }) {
   const colors = useColors()
-  const text = { fontSize: typography.caption.size, lineHeight: 17 } as const
+  const reveal = useReveal()
+  const view = useRef<HostInstance>(null)
+  const isWrong = day.state === 'wrong'
+  useEffect(() => {
+    if (isWrong) reveal(view)
+  }, [isWrong, reveal])
+  const note = ({ text, state }: ScheduleNote, testID: string) => (
+    <Text
+      accessibilityLiveRegion="polite"
+      testID={testID}
+      style={{
+        fontSize: typography.caption.size,
+        lineHeight: 17,
+        color: {
+          told: colors['muted-foreground'],
+          chosen: colors.foreground,
+          wrong: colors.destructive,
+        }[state],
+        fontWeight: state === 'chosen' ? '600' : '400',
+      }}
+    >
+      {text}
+    </Text>
+  )
   return (
-    <View style={{ paddingHorizontal: 10, paddingBottom: spacing['space-2'] }}>
-      <Text
-        accessibilityLiveRegion="polite"
-        testID="series-note"
-        style={{
-          ...text,
-          color: moved ? colors.foreground : colors['muted-foreground'],
-          fontWeight: moved ? '600' : '400',
-        }}
-      >
-        {moved ? movesOnlyThis : 'Новый день перенесёт только это выполнение'}
-      </Text>
-      <Text style={{ ...text, color: colors['muted-foreground'] }}>
-        Время и повтор серии пока изменить нельзя
-      </Text>
+    <View ref={view} style={{ paddingHorizontal: 10, paddingBottom: spacing['space-2'] }}>
+      {note(day, 'series-note')}
+      {note(rule, 'series-rule-note')}
     </View>
   )
 }
@@ -245,13 +293,15 @@ function SeriesNote({ moved }: { moved: boolean }) {
 /**
  * «Расписание»: a day from the presets, the month or typed, and a time and a repeat under the month.
  * Only «Готово» applies them, over the schedule and the `revisions` it was opened with; a failed save
- * keeps it open with what was chosen. For a day of a `series` it chooses another day of this one
- * alone, which always has a day; the time and the repeat of the series do not change yet (#217).
+ * keeps it open with what was chosen. For an occurrence of a `series` another day moves this one alone
+ * and the time and the repeat change the series from it on, which the notes under the month tell. A day
+ * always has a date (Q8 (#136)), a week takes a day of its own or none.
  */
 export function ScheduleSheet({
   schedule,
   revisions,
   series = null,
+  ended = null,
   repeatProblem,
   today,
   save,
@@ -260,8 +310,9 @@ export function ScheduleSheet({
   schedule: TaskSchedule
   /** The revisions of `schedule`; undefined until they are known and for a task not created yet. */
   revisions?: ScheduleRevisions | undefined
-  /** What the task is a day of; null for a one-off task. */
-  series?: SeriesPlace | null
+  /** What the occurrence is of, or was as its series ended; both null for another task and a new one. */
+  series?: TaskOccurrence['series']
+  ended?: TaskOccurrence['ended']
   /** Why the task cannot repeat; null when it can. */
   repeatProblem: string | null
   today: string
@@ -274,10 +325,17 @@ export function ScheduleSheet({
   // The details may be read only after «Расписание» was opened.
   const known = withRevisions(opened, schedule, revisions)
   if (known !== opened) setOpened(known)
-  const [draft, setDraft] = useState(() => openSchedule(schedule, today))
-  const { day } = draft.schedule
-  // The time and the repeat of a series are its own, also when it became one after the sheet was opened.
-  const { plannedTime, repeat = null } = series ? schedule : draft.schedule
+  const current = { schedule, revisions, series, ended }
+  const [kept, setKept] = useState(() => openSchedule(schedule, today, series))
+  /** What was chosen, over what the series is now. */
+  const draft = draftOver(kept, opened, current)
+  /** What it is chosen over. */
+  const over = openedOver(kept, opened, current)
+  const { day, plannedTime, repeat = null } = draft.schedule
+  const isWeek = isOfWeek({ series })
+  /** A repeat of a later version has no name here, and only that version changes it. */
+  const unknown = series !== null && (schedule.repeat ?? null) === null
+  const typedWrong = isTypedWrong(draft)
   /** Which options show under the rows. */
   const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
   const [saving, setSaving] = useState(false)
@@ -288,10 +346,30 @@ export function ScheduleSheet({
   const optionsHeight = useRef(0)
   const isCopied = copied !== null && copied.day === day
 
+  function notesOf(shown: ScheduleDraft): Notes | null {
+    if (!series) return null
+    const { schedule: chosen, problem } = shown
+    const refused = isTypedWrong(shown) ? null : problem
+    const notes = seriesNotes({ series, problem: refused }, chosen, over.schedule, today)
+    return unknown ? { ...notes, rule: { text: unknownRepeatProblem, state: 'told' } } : notes
+  }
+  const notes = notesOf(draft)
+  /** Takes what the user chose; `again` for a day, which may be refused once more. */
+  function change(next: ScheduleDraft, { again = false } = {}) {
+    setOpened(over)
+    setKept(next)
+    const wrong = isTypedWrong(next) && (again || !typedWrong)
+    if (wrong && Platform.OS === 'ios')
+      AccessibilityInfo.announceForAccessibilityWithOptions(next.problem!, { queue: true })
+    const after = notesOf(next)
+    if (notes && after)
+      tellNotes(notes, after, { again, week: isWeek && next.schedule.day !== day })
+  }
+  const choose = (next: string | null) => change(chooseDay(draft, next), { again: true })
   /** The chosen schedule; null shows what is wrong with the typed day. */
   function read() {
     const next = readDay(draft, today)
-    setDraft(next)
+    change(next, { again: true })
     if (next.problem === null) return next.schedule
     scroller.current?.scrollTo({ y: 0 })
     return null
@@ -300,23 +378,14 @@ export function ScheduleSheet({
     const chosen = read()
     if (chosen === null) return
     // Nothing to apply, also over what another device changed meanwhile.
-    if (sameSchedule(chosen, opened.schedule)) return onClose()
+    if (sameSchedule(chosen, over.schedule)) return onClose()
     setSaving(true)
-    const applied = scheduleToApply(chosen, opened, { schedule, series })
+    const applied = scheduleToApply(chosen, over, current)
     const refusal = await save(applied.schedule, applied.basedOn)
     setSaving(false)
     setProblem(refusal)
     if (refusal === null) onClose()
   }
-  /** Takes another day, chosen or typed; one that moves a day of a series is told. */
-  function changeDay(next: ScheduleDraft) {
-    setDraft(next)
-    const moved = next.schedule.day !== day && next.schedule.day !== opened.schedule.day
-    // Android reads the note itself as it changes.
-    if (series && moved && Platform.OS === 'ios')
-      AccessibilityInfo.announceForAccessibilityWithOptions(movesOnlyThis, { queue: true })
-  }
-  const choose = (next: string | null) => changeDay(chooseDay(draft, next))
   function toggle(next: 'time' | 'repeat') {
     optionsHeight.current = 0
     setPanel(panel === next ? null : next)
@@ -357,10 +426,9 @@ export function ScheduleSheet({
       onClose={onClose}
       scroller={scroller}
       action={
-        // A day of a series always has a date (Q8 (#136)).
-        series === null && (
+        (series === null || isWeek) && (
           <IconButton
-            label="Убрать дату"
+            label={isWeek ? 'Убрать день' : 'Убрать дату'}
             icon={X}
             disabled={day === null}
             iconSize={dimensions['icon-small']}
@@ -400,6 +468,7 @@ export function ScheduleSheet({
               key={preset.label}
               label={preset.label}
               selected={preset.day === day}
+              dimmed={isOutsideWeek(preset.day, draft)}
               onPress={() => choose(preset.day)}
             />
           ))}
@@ -410,9 +479,9 @@ export function ScheduleSheet({
             labelHidden
             placeholder="ДД.ММ.ГГГГ"
             value={draft.typed}
-            error={draft.problem ?? undefined}
-            onChangeText={(typed) => setDraft(typeDay(draft, typed))}
-            onBlur={() => changeDay(readDay(draft, today))}
+            error={typedWrong ? draft.problem! : undefined}
+            onChangeText={(typed) => change(typeDay(draft, typed))}
+            onBlur={() => change(readDay(draft, today))}
             keyboardType="numbers-and-punctuation"
             autoCorrect={false}
             returnKeyType="done"
@@ -427,10 +496,11 @@ export function ScheduleSheet({
             selected={day}
             today={today}
             isGiven={(each) => isGiven(each, { series }, { day, repeat })}
+            isWithin={isWeek ? (each) => !isOutsideWeek(each, draft) : null}
             onSelect={choose}
-            onMonthChange={(month) => setDraft({ ...draft, month })}
+            onMonthChange={(month) => change({ ...draft, month })}
           />
-          {series && <SeriesNote moved={day !== opened.schedule.day} />}
+          {notes && <SeriesNotes notes={notes} />}
           <View style={line}>
             <ScheduleRow
               icon={Clock}
@@ -438,22 +508,21 @@ export function ScheduleSheet({
               value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
               expanded={panel === 'time'}
               testID="schedule-time"
-              onPress={series ? null : () => toggle('time')}
+              onPress={unknown ? null : () => toggle('time')}
             />
-            {/* A repeat of a later version has no name here. */}
-            {(series === null || repeat !== null) && (
+            {!unknown && (
               <ScheduleRow
                 icon={Repeat2}
                 label="Повтор"
                 value={repeatLabel(repeat?.kind ?? null)}
                 expanded={panel === 'repeat'}
                 testID="schedule-repeat"
-                onPress={series ? null : () => toggle('repeat')}
+                onPress={() => toggle('repeat')}
               />
             )}
           </View>
           {panel === 'time' &&
-            series === null &&
+            !unknown &&
             options(
               'Время',
               <>
@@ -462,14 +531,14 @@ export function ScheduleSheet({
                   value={plannedTime === null ? null : timeOfDay(plannedTime)}
                   initial={timeOfDay(timePresets[0]!)}
                   valueText={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-                  onChange={(time) => setDraft(chooseTime(draft, minutesOfDay(time), today))}
+                  onChange={(time) => change(chooseTime(draft, minutesOfDay(time), today))}
                   beside={
                     <Action
                       label="Убрать время"
                       variant="text"
                       testID="clear-time"
                       disabled={plannedTime === null}
-                      onPress={() => setDraft(chooseTime(draft, null, today))}
+                      onPress={() => change(chooseTime(draft, null, today))}
                     />
                   }
                 />
@@ -480,21 +549,21 @@ export function ScheduleSheet({
                       chip
                       label={formatPlannedTime(minutes)}
                       selected={minutes === plannedTime}
-                      onPress={() => setDraft(chooseTime(draft, minutes, today))}
+                      onPress={() => change(chooseTime(draft, minutes, today))}
                     />
                   ))}
                 </View>
               </>,
             )}
           {panel === 'repeat' &&
-            series === null &&
+            !unknown &&
             options(
               'Повторение',
               <RepeatOptions
                 repeat={repeat}
                 problem={repeatProblem}
-                onKind={(kind) => setDraft(chooseRepeat(draft, kind, today))}
-                onToggleDay={(weekDay) => setDraft(toggleWeekDay(draft, weekDay))}
+                onKind={(kind) => change(chooseRepeat(draft, kind, today))}
+                onToggleDay={(weekDay) => change(toggleWeekDay(draft, weekDay))}
               />,
             )}
         </View>

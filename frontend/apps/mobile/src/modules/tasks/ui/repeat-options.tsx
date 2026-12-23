@@ -109,6 +109,14 @@ export function RepeatOptions({
         testID="repeat-kind"
         onChange={onKind}
       />
+      {repeat?.kind === 'weekly' && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: colors['muted-foreground'], fontSize: typography.label.size - 1 }}
+        >
+          Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.
+        </Text>
+      )}
       {repeat?.kind === 'days' && <WeekDaySwitches days={repeat.days} onToggle={onToggleDay} />}
       {problem !== null && (
         <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
