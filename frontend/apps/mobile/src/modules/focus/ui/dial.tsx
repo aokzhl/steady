@@ -1,4 +1,4 @@
-import type { PomodoroPlan } from '@steady/task-sync'
+import type { PomodoroPlan, SessionTool } from '@steady/task-sync'
 import { clockText, planLabel, sessionStatus, sessionTime } from '@steady/task-sync/time-session'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { useId } from 'react'
@@ -57,7 +57,7 @@ function Dial({
       <View
         accessible
         accessibilityRole="timer"
-        accessibilityLabel={[name, time, caption].join(', ')}
+        accessibilityLabel={[name, time, caption].filter(Boolean).join(', ')}
         testID="focus-dial"
         style={{
           width: size,
@@ -130,15 +130,15 @@ function Dial({
   )
 }
 
-/** The dial before a session: the time its tool begins with. */
-export function IdleDial({ plan }: { plan: PomodoroPlan | null }) {
+/** The dial before a session: the time its tool begins with. The `plan` is null until it is read. */
+export function IdleDial({ tool, plan }: { tool: SessionTool; plan: PomodoroPlan | null }) {
   const colors = useColors()
   return (
     <Dial
       width={244}
-      name={timeToolName(plan ? 'pomodoro' : 'stopwatch')}
-      time={clockText(plan ? plan.work * minute : 0)}
-      caption={plan ? planLabel(plan) : 'Активное время'}
+      name={timeToolName(tool)}
+      time={tool === 'stopwatch' ? clockText(0) : plan ? clockText(plan.work * minute) : '--:--'}
+      caption={tool === 'stopwatch' ? 'Активное время' : plan ? planLabel(plan) : ''}
       progress={0}
       color={colors.primary}
     />

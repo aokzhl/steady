@@ -20,11 +20,15 @@ import { useFocus } from './focus-provider'
 
 /**
  * Changes what is left of the work interval of a session, also on a pause; nothing in any other stage. The
- * sheet closes with the interval, whose end would leave it nothing to change.
+ * sheet goes with its interval for good: the next one begins without it.
  */
 export function TimeAdjustment({ session }: { session: ShownSession }) {
-  const [open, setOpen] = useState(false)
   if (!canAdjust(session)) return null
+  return <Adjustment key={`${session.id} ${session.pomodoro?.interval}`} session={session} />
+}
+
+function Adjustment({ session }: { session: ShownSession }) {
+  const [open, setOpen] = useState(false)
   return (
     <View style={{ marginVertical: -7 }}>
       <IconButton

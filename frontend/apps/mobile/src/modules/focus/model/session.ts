@@ -70,6 +70,8 @@ type SessionStart = {
   /** The settings of this pomodoro alone, or with `remember` of its task from now on. */
   plan?: PomodoroPlan
   remember?: boolean
+  /** The revision of the settings of the task they were changed from. */
+  basedOn?: number
 }
 
 /** Starts a tool for an occurrence, or without a task; the space refuses a second session. */

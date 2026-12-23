@@ -13,9 +13,13 @@ export type TaskPlan = {
   revision: number
 }
 
-/** The plan of the task of an occurrence, live; null without one, once it is gone and until it is read. */
+/**
+ * The plan of the task of an occurrence, live: undefined without one and until it is read, null once the task
+ * is gone. `failed` tells that it cannot be read.
+ */
 export function useTaskPlan(owner: string | null, occurrence: string | null, opening: number) {
   const [read, setRead] = useState<{ of: string; plan: TaskPlan | null } | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
     if (owner === null || occurrence === null) return
     return watchSpace(
@@ -36,15 +40,26 @@ export function useTaskPlan(owner: string | null, occurrence: string | null, ope
             }),
           onError,
         ),
-      () => {},
+      () => setFailure(occurrence),
     )
   }, [owner, occurrence, opening])
-  return read !== null && read.of === occurrence ? read.plan : null
+  return {
+    task: read !== null && read.of === occurrence ? read.plan : undefined,
+    failed: failure !== null && failure === occurrence,
+  }
 }
 
-/** What the next pomodoro goes by: of a task, or without one the `general` plan. */
-export const planOfNext = (task: TaskPlan | null, general: PomodoroPlan): PomodoroPlan =>
-  task ? effectivePlan(task, general) : general
+/**
+ * What the next pomodoro goes by: of a task, or without one the `general` plan; null while that one is needed
+ * and not read.
+ */
+export const planOfNext = (
+  task: Pick<TaskPlan, 'pomodoroPlan' | 'parentPlan'> | null,
+  general: PomodoroPlan | null,
+): PomodoroPlan | null => {
+  const own = task && (task.pomodoroPlan ?? task.parentPlan)
+  return general && task ? effectivePlan(task, general) : (own ?? general)
+}
 
 /**
  * Saves a plan for the next pomodoros: the one of a task over its `revision`, or without a task the general

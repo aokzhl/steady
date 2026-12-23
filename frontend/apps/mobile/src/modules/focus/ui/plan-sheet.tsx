@@ -190,7 +190,7 @@ export function PlanSheet({
             title="Отдых"
             rows={[row('shortBreak'), row('longBreak'), row('longBreakAfter')]}
           />
-          {title === undefined && cycle !== null && (
+          {title === undefined && cycle !== null && settings && (
             <View style={{ alignItems: 'flex-start' }}>
               <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>
                 Сейчас в цикле {Math.min(settings.cycle, cycle)} из {cycle} полных интервалов
