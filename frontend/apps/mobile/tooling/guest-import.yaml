@@ -125,9 +125,13 @@ tags:
 - launchApp
 - extendedWaitUntil:
     visible:
+      id: focus-dial
+      text: Помодоро, 26:00, .*
+    timeout: 30000
+- scrollUntilVisible:
+    element:
       id: last-result
       text: 'Гостевое письмо, Секундомер · .*'
-    timeout: 30000
 - assertNotVisible: Перенести гостевые данные в аккаунт?
 
 # The guest is left with the session alone.
