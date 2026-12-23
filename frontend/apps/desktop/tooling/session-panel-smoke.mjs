@@ -37,7 +37,8 @@ const seconds = async (place) => {
   const [minutes, rest] = (await place.getByRole('timer').textContent()).split(':').map(Number)
   return minutes * 60 + rest
 }
-const seen = () => page.evaluate(() => document.visibilityState)
+/** Whether the window is there, as the app last told. */
+const seen = () => app.log.findLast((line) => line.startsWith('Steady window is '))
 
 try {
   await open()
@@ -79,11 +80,11 @@ try {
   // The window goes and the session does not; its page is the same one as it comes back.
   await page.evaluate(() => (window.kept = 'kept'))
   app.closeWindow()
-  await expect.poll(seen).toBe('hidden')
+  await expect.poll(seen).toBe('Steady window is hidden')
   const hidden = await seconds(region())
   await expect.poll(() => seconds(region())).toBeLessThan(hidden)
   await inPanel('Открыть Steady').click()
-  await expect.poll(seen).toBe('visible')
+  await expect.poll(seen).toBe('Steady window is shown')
   expect(await page.evaluate(() => window.kept)).toBe('kept')
   await expect(shelf()).toContainText('Интервал 1 из 4')
   await inPanel('Стоп').click()
@@ -94,7 +95,7 @@ try {
   await inPanel('Секундомер').click()
   await expect.poll(() => seconds(region())).toBeGreaterThanOrEqual(1)
   app.closeWindow()
-  await expect.poll(seen).toBe('hidden')
+  await expect.poll(seen).toBe('Steady window is hidden')
   await app.quit()
   await app.quitted
   await open()

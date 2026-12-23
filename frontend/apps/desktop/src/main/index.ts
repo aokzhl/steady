@@ -211,6 +211,9 @@ async function openWindow() {
     window.setOpacity(0)
     window.setIgnoreMouseEvents(true)
     window.showInactive()
+    // A page without throttling is `visible` to itself also in a hidden window.
+    window.on('hide', () => console.error('Steady window is hidden'))
+    window.on('show', () => console.error('Steady window is shown'))
   }
   // The session goes on without the window: only quitting closes it, and asks its page here first.
   window.on('close', (event) => {
