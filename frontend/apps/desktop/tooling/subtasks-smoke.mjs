@@ -73,6 +73,15 @@ async function giveLabel(place, name) {
   await expect(place.getByRole('button', { name: 'Убрать метку ' + name })).toBeVisible()
   await page.keyboard.press('Escape')
 }
+/** «Каждый день» in the open «Расписание», which closes with it. */
+async function chooseDaily() {
+  const schedule = page.getByRole('dialog', { name: 'Расписание' })
+  await schedule.getByRole('button', { name: /^Повтор / }).click()
+  await schedule.getByRole('button', { name: /^Правило повторения: / }).click()
+  await page.getByRole('menuitemradio', { name: 'Каждый день', exact: true }).click()
+  await schedule.getByRole('button', { name: 'Готово' }).click()
+  await expect(schedule).toBeHidden()
+}
 /** The place of the user as the file has it. */
 const storedView = () =>
   page.evaluate(async () => {
@@ -389,6 +398,82 @@ try {
   await expect(row('Макет › Отправить')).toBeVisible()
   await expect(main().getByText('Релиз')).toHaveCount(0)
 
+  // A repeating task has all of its subtasks open again each day. The form gives it both.
+  await link('Сегодня').click()
+  await page.keyboard.press('Meta+n')
+  await form().getByLabel('Название', { exact: true }).fill('Прогулка')
+  await addSubtask('Вода', form())
+  await addSubtask('Плед', form())
+  await form()
+    .getByRole('button', { name: /^Расписание: / })
+    .click()
+  await chooseDaily()
+  await form().getByRole('button', { name: 'Создать задачу' }).click()
+  await expect(section()).toContainText('0/2')
+  await arrow('Прогулка').click()
+  await check('Вода', under('Прогулка')).click()
+  await expect(rowOf('Прогулка')).toContainText('1/2')
+  await link('Завтра').click()
+  // It is opened there too, with the marks of its own day.
+  await expect(rowOf('Прогулка')).toContainText('0/2')
+  await expect(check('Вода', under('Прогулка'))).not.toBeChecked()
+  // Nothing was done with this day yet: a restart still finds the subtask of it in the details.
+  await under('Прогулка').getByRole('button', { name: 'Прогулка › Плед', exact: true }).click()
+  await expect(path()).toHaveText('ПрогулкаПлед')
+  await expect(inherited()).toContainText('Завтра')
+  await expect(inherited()).toContainText('Каждый день')
+  const planned = await under('Прогулка')
+    .locator('[data-task-id]')
+    .filter({ hasText: 'Плед' })
+    .getAttribute('data-task-id')
+  await expect.poll(async () => (await storedView()).occurrence).toBe(planned)
+  await app.close()
+  await open()
+  await expect(path()).toHaveText('ПрогулкаПлед')
+  await childDetails().getByRole('button', { name: 'Выполнить' }).click()
+  await expect(rowOf('Прогулка')).toContainText('1/2')
+  await expect(check('Плед', under('Прогулка'))).toBeChecked()
+
+  // A done day has nothing left to do, whatever is not marked, and takes no new subtask: the next one
+  // does, which the details tell.
+  await link('Сегодня').click()
+  await expect(check('Вода', under('Прогулка'))).toBeChecked()
+  await expect(check('Плед', under('Прогулка'))).not.toBeChecked()
+  await row('Прогулка').click()
+  await check('Прогулка').click()
+  await expect(arrow('Прогулка')).toBeEnabled()
+  await expect(section()).toContainText('у текущего открытого выполнения и следующих')
+  await addSubtask('Мяч')
+  await expect(section()).toContainText('1/2')
+  await link('Завтра').click()
+  await expect(shownUnder('Прогулка')).toHaveText(['Вода', 'Плед', 'Мяч'])
+  await expect(rowOf('Прогулка')).toContainText('1/3')
+  await expect(section()).not.toContainText('у текущего открытого выполнения')
+
+  // A deleted one goes from every day and is one row in «Удалённые».
+  await opener('Вода').click()
+  await childDetails().getByRole('button', { name: 'Удалить подзадачу' }).click()
+  await expect(shownUnder('Прогулка')).toHaveText(['Плед', 'Мяч'])
+  await link('Удалённые').click()
+  await expect(row('Прогулка › Вода')).toHaveCount(1)
+  await restore('Прогулка › Вода').click()
+  await link('Сегодня').click()
+  await expect(check('Вода', under('Прогулка'))).toBeChecked()
+
+  // A task with subtasks repeats too, and its marks stay with this day.
+  await row('Макет').click()
+  await expect(section()).toContainText('2/3')
+  await details()
+    .getByRole('button', { name: /^Расписание: / })
+    .click()
+  await chooseDaily()
+  await expect(
+    details().getByRole('button', { name: 'Расписание: Сегодня, Каждый день' }),
+  ).toBeVisible()
+  await expect(section()).toContainText('2/3')
+  await link('Завтра').click()
+  await expect(rowOf('Макет')).toContainText('0/3')
+
   // Long titles fit the row, the details and the path.
   await link('Входящие').click()
   await row('Макет').click()
@@ -421,7 +506,7 @@ try {
   await app.quit()
   await app.quitted
   console.log(
-    'Steady.app added subtasks in the details and in the form, marked them apart from their task, kept what was typed for them, deleted and restored them with their task and without it, and left nothing of them after an undo.',
+    'Steady.app added subtasks in the details and in the form, marked them apart from their task, kept what was typed for them, deleted and restored them with their task and without it, left nothing of them after an undo, and gave each day of a repeating task its own marks of them.',
   )
 } finally {
   await app?.close()

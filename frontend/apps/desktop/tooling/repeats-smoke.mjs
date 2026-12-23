@@ -82,8 +82,6 @@ const nextSubtask = (place = details()) => place.getByRole('textbox', { name: '�
 const note = (text) => schedule().locator('p[data-state]').filter({ hasText: text })
 const notice = () => page.getByRole('group', { name: 'Уведомление' })
 const undo = () => notice().getByRole('button', { name: 'Отменить' })
-const noSubtasks = 'Подзадачи у повторяющейся задачи появятся позже.'
-const noRepeat = 'Задача с подзадачами пока не может повторяться.'
 
 async function quickAdd(title) {
   const line = page.getByRole('textbox', { name: 'Новая задача' })
@@ -175,8 +173,6 @@ try {
   }
   await expect(rows('Зарядка')).toContainText('Каждый день')
   await expect(details().getByText('· Сегодня')).toBeVisible()
-  await expect(details().getByText(noSubtasks)).toBeVisible()
-  await expect(nextSubtask()).toHaveCount(0)
   await expect(count('Все задачи')).toHaveText('1')
   await expect(count('Завтра')).toHaveText('1')
 
@@ -201,7 +197,6 @@ try {
   await isNotMarked(dayIn(2).iso)
   await inSchedule('Готово').click()
   await chipReads('Сегодня, По дням недели', form())
-  await expect(form().getByText(noSubtasks)).toBeVisible()
   await form().getByRole('button', { name: 'Создать задачу' }).click()
   // It begins today and is first due tomorrow.
   await expect(details().getByRole('textbox', { name: 'Название задачи' })).toHaveValue('Бассейн')
@@ -209,8 +204,7 @@ try {
   await expect.poll(() => days('next7', 'Бассейн')).toEqual([tomorrow])
   await expect.poll(() => days('today', 'Бассейн')).toEqual([])
 
-  // The draft keeps its repeat through closing the form and a restart, and a repeat chosen before a
-  // subtask came can be removed. Created by weekdays, it is there on each of them.
+  // The draft keeps its repeat through closing the form and a restart. Created by weekdays, it is there on each of them.
   await page.keyboard.press('Meta+n')
   await form().getByLabel('Название', { exact: true }).fill('Планёрка')
   await chip(form()).click()
@@ -369,8 +363,7 @@ try {
   await inSchedule('Готово').click()
   await expect(chip()).toHaveAccessibleName(/ · 09:00, По будням$/)
 
-  // Until #163 a task has either subtasks or a repeat. A title typed for a subtask stays with the
-  // reason when another device makes the task repeat.
+  // A title typed for a subtask stays when another device makes the task repeat, and is one of the series.
   await quickAdd('Макет')
   await row('Макет').click()
   await expect.poll(() => days('today', 'Макет')).toEqual([today])
@@ -385,29 +378,13 @@ try {
     plannedTime: null,
     repeat: { kind: 'daily' },
   })
-  await expect(details().getByRole('alert')).toHaveText(noSubtasks)
+  await chipReads('Сегодня, Каждый день')
   await expect(nextSubtask()).toHaveValue('Черновик')
-  await details().getByRole('button', { name: 'Не добавлять' }).click()
-  await expect(nextSubtask()).toHaveCount(0)
-  await expect(details().getByText(noSubtasks)).toBeVisible()
-  await quickAdd('Релиз')
-  await row('Релиз').click()
-  await nextSubtask().fill('Письмо')
   await nextSubtask().press('Enter')
-  await expect(details().getByRole('button', { name: 'Открыть подзадачу Письмо' })).toBeVisible()
-  await chip().click()
-  await repeatRow().click()
-  await expect(kind()).toHaveAccessibleDescription(noRepeat)
-  await kind().click()
-  for (const name of ['Каждый день', 'По будням', 'По дням недели', 'Раз в неделю'])
-    await expect(kindItem(name)).toBeDisabled()
-  await expect(kindItem('Не повторять')).toBeEnabled()
-  // One Escape closes the menu, the next one «Расписание».
-  await page.keyboard.press('Escape')
-  await expect(kindItem('Не повторять')).toHaveCount(0)
-  await expect(schedule()).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(schedule()).toBeHidden()
+  await expect(details().getByRole('button', { name: 'Открыть подзадачу Черновик' })).toBeVisible()
+  await link('Завтра').click()
+  await expect(rows('Макет')).toContainText('0/1')
+  await link('Сегодня').click()
 
   // A failed write keeps «Расписание» with the choice.
   await quickAdd('Чтение')
