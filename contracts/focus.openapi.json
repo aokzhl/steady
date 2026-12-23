@@ -364,6 +364,175 @@
         "title": "LabelsPutData",
         "type": "object"
       },
+      "ProfilesDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "profiles",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "ProfilesDelete",
+        "type": "object"
+      },
+      "ProfilesExpected": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "exclusiveMinimum": 0.0,
+            "title": "Display Name",
+            "type": "integer"
+          }
+        },
+        "title": "ProfilesExpected",
+        "type": "object"
+      },
+      "ProfilesPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProfilesPatchData"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ProfilesExpected",
+            "description": "Revision of each changed group the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "profiles",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "ProfilesPatch",
+        "type": "object"
+      },
+      "ProfilesPatchData": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "ProfilesPatchData",
+        "type": "object"
+      },
+      "ProfilesPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProfilesPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "profiles",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "ProfilesPut",
+        "type": "object"
+      },
+      "ProfilesPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "ProfilesPutData",
+        "type": "object"
+      },
       "ProjectsDelete": {
         "additionalProperties": false,
         "properties": {
@@ -691,6 +860,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/TimeToolResultsDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/ProfilesPut"
+                },
+                {
+                  "$ref": "#/components/schemas/ProfilesPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/ProfilesDelete"
                 }
               ]
             },

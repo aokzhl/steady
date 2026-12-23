@@ -92,8 +92,8 @@ class SyncedTable:
     """The ones of `references` that take only a row with the same value of a column both tables have,
     as an occurrence of the task the row is of."""
     row_id: Callable[[Row], UUID | None] | None = None
-    """The only id a row can have, when it comes from its data; another one is `invalid`. None
-    lets a row have any."""
+    """The only id a row can have, when it comes from its data and its `owner_id`; another one is
+    `invalid`. None lets a row have any."""
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of different groups and fixed columns make sense together; otherwise
     `invalid`."""
@@ -136,6 +136,13 @@ LabelName = Annotated[
     str,
     StringConstraints(
         strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]*$"
+    ),
+]
+# What the user calls themselves; an empty name is NULL.
+DisplayName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=48, pattern=r"^[^\x00]*$"
     ),
 ]
 # The colours of the design tokens `project-*`, without the prefix.
@@ -382,5 +389,14 @@ TASK_TABLES = (
         references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
         of_same={"occurrence_id": "task_id"},
         valid=valid_result,
+    ),
+    # What an account is called on its devices, one row for each of them. Every device computes it without
+    # a name, so the first names of two devices are two changes of one row.
+    SyncedTable(
+        "profiles",
+        columns=(Column("display_name", DisplayName | None, default=None),),
+        groups=(Group("display_name", "display_name_revision", ("display_name",)),),
+        row_id=lambda row: uuid5(row["owner_id"], "profile"),
+        computed=lambda _row: {"display_name": None},
     ),
 )
