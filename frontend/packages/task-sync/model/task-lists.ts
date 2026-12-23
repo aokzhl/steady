@@ -324,27 +324,27 @@ export function listItems(
   filter: ListFilter = noFilter,
 ): TaskListItem[] {
   const chosen = chosenLabels(list, filter)
-  const matches = (labels: readonly TaskLabel[] = []) => matchesLabels(labels, chosen, filter.match)
+  const matches = ({ labels = [] }: TaskOccurrence) => matchesLabels(labels, chosen, filter.match)
   return listed
-    .filter((occurrence) => inPlace(list, today, occurrence, filter))
-    .filter(
-      ({ labels, children = [] }) =>
-        matches(labels) || children.some((child) => matches(child.labels)),
-    )
-    .sort(orderOf(list, filter))
-    .map(({ createdAt: _createdAt, ...occurrence }): TaskListItem => {
-      const item = asListItem(list, today, occurrence)
-      const contextOnly = !matches(item.labels)
-      return {
-        ...item,
-        contextOnly,
-        children: contextOnly
-          ? item.children.filter(({ labels }) => matches(labels))
-          : item.children,
-        keptForChildren:
-          item.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
-      }
+    .flatMap((occurrence) => {
+      const { children = [] } = occurrence
+      if (matches(occurrence)) return [{ ...occurrence, contextOnly: false, of: children }]
+      // Only the subtasks the filter keeps decide where their parent is.
+      const kept = children.filter(matches)
+      return kept.length > 0
+        ? [{ ...occurrence, children: kept, contextOnly: true, of: children }]
+        : []
     })
+    .filter((occurrence) => inPlace(list, today, occurrence, filter))
+    .sort(orderOf(list, filter))
+    .map(({ createdAt: _createdAt, contextOnly, of, ...occurrence }) => ({
+      ...asListItem(list, today, occurrence),
+      contextOnly,
+      // All of them, whatever the filter leaves out.
+      progress: progressOf(of),
+      keptForChildren:
+        occurrence.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
+    }))
 }
 
 /**

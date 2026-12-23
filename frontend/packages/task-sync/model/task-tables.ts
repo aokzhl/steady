@@ -113,7 +113,7 @@ export const taskTables = {
       },
     },
   },
-  // One row for each label of a task, with an id made of the pair: see `label-link.ts`.
+  // One row for each label of a task, with an id made of the pair: see `derived-id.ts`.
   task_labels: {
     columns: { task_id: 'text', label_id: 'text' },
     groups: {},

@@ -59,8 +59,9 @@ class SyncedTable:
     undeleted: Mapping[str, str] = field(default_factory=dict)
     """The ones of `references` that take only a row that is not deleted, with the column of its
     deletion."""
-    row_id: Callable[[Row], UUID] | None = None
-    """The only id a row can have, when it comes from its data; another one is `invalid`."""
+    row_id: Callable[[Row], UUID | None] | None = None
+    """The only id a row can have, when it comes from its data; another one is `invalid`. None
+    lets a row have any."""
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of different groups and fixed columns make sense together; otherwise
     `invalid`."""
@@ -205,6 +206,12 @@ TASK_TABLES = (
         valid=lambda row: (
             row["parent_occurrence_id"] is None
             or (row["scheduled_on"] is None and row["planned_time"] is None)
+        ),
+        # Its id comes from the pair, so two devices that make the subtask of one occurrence make
+        # one row.
+        row_id=lambda row: (
+            row["parent_occurrence_id"]
+            and uuid5(row["task_id"], str(row["parent_occurrence_id"]))
         ),
         # The parent of the occurrence is one of the parent of the task; both or none have it.
         agrees="(SELECT parent_id FROM tasks WHERE id = :task_id) IS NOT DISTINCT FROM"

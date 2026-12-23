@@ -30,7 +30,7 @@ import {
   type TaskOccurrence,
 } from '../index.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
-import { labelLinkId } from '../model/label-link.ts'
+import { labelLinkId } from '../model/derived-id.ts'
 import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
 import { listKey } from '../model/task-lists.ts'
@@ -269,6 +269,8 @@ function addTask(owner: string, title: string): TaskOccurrence {
     plannedTime: null,
     completedAt: null,
     deletedAt: null,
+    parent: null,
+    children: [],
   }
 }
 

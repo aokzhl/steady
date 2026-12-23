@@ -275,12 +275,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         stored(),
         (taskId) => {
           const task = tasks().find((each) => each.taskId === taskId)
-          return searchKey(task ? task.title + ' ' + (task.note ?? '') : '')
+          return { title: searchKey(task?.title ?? ''), note: searchKey(task?.note ?? '') }
         },
       )
       await device.searching
       return answer
     },
+    watchSearched: (listener, onError) => watch(listener, onError),
     undoCreation: removed,
     discardRefused: removed,
     setCompleted: (id, completed) =>

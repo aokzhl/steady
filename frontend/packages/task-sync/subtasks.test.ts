@@ -12,6 +12,7 @@ import {
 import { isEmptyDraft, newDraft, withTypedChild } from '@steady/task-sync/task-draft'
 import { foundCount, listSections } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { childOccurrenceId } from './model/derived-id.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { countsOf, detailsOf, itemsOf, outline, ticking, when } from './tooling/watches.ts'
 
@@ -39,6 +40,8 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
       scheduledOn: today,
       parent: { id: parent.id, taskId: parent.taskId, title: 'Макет' },
     })
+    // The occurrence of a step is one, whatever device makes it: its id is of the pair.
+    expect(draft.id).toBe(childOccurrenceId(draft.taskId, parent.id))
     await tasks.setCompleted(draft.id, true)
     await tasks.setNote(draft.taskId, 'Две версии')
 
@@ -188,6 +191,27 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
       completed: false,
       progress: { done: 2, total: 2 },
     })
+  })
+
+  test('that a filter keeps decide where their done parent is', async () => {
+    const tasks = open(owner, ticking())
+    const urgent = await tasks.createLabel({ name: 'важное' })
+    const { parent, draft } = await parentWithTwo(tasks)
+    await tasks.setTaskLabel(draft.taskId, urgent.id, true)
+    await tasks.setCompleted(draft.id, true)
+    const labelled = { label: urgent.id }
+    const completed = { ...noFilter, period: 'completed' } as const
+    // While the parent is open its done subtask is where the parent is, not in «Выполненные».
+    expect(await outlineOf(tasks, today, labelled)).toEqual(['Макет', 'Макет › Черновик'])
+    expect(await outlineOf(tasks, today, labelled, completed)).toEqual([])
+    // Once it is done, only the subtask the filter keeps counts, not the open one it leaves out.
+    await tasks.setCompleted(parent.id, true)
+    expect(await outlineOf(tasks, today, labelled)).toEqual([])
+    const [done] = await itemsOf(tasks, today, labelled, completed)
+    expect(done).toMatchObject({ contextOnly: true, progress: { done: 1, total: 2 } })
+    expect(outline([done!])).toEqual(['Макет', 'Макет › Черновик'])
+    // Without the filter it is still in its list for the open one.
+    expect(await outlineOf(tasks, today, 'all')).toHaveLength(3)
   })
 
   test('go to «Удалённые» with their parent and come back with it, but for the ones deleted before', async () => {
