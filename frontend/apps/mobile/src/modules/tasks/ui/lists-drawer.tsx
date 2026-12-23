@@ -86,7 +86,8 @@ function ProjectItem({
         ref={row}
         label={project.name}
         glyph={<ProjectDot color={project.color} />}
-        count={project.open}
+        // The tasks of the archive wait for nobody.
+        count={project.archived ? 0 : project.open}
         countLabel="открытых"
         selected={selected}
         problem={projectDeliveryNote(project.delivery)}
@@ -133,6 +134,8 @@ function Projects({
   const { names, projectChanges, project: opened } = space
   const [archiveShown, setArchiveShown] = useState(opened?.archived ?? false)
   const projects = space.projects ?? []
+  const { problem } = projectChanges
+  const failed = projects.find(({ id }) => id === problem?.project)
   // A name typed while another device archived the project stays where the user types it.
   const active = projects.filter(
     ({ id, archived }) => !archived || names.edits[id]?.place === 'drawer',
@@ -173,7 +176,7 @@ function Projects({
           </View>
         )}
       </DrawerHeading>
-      {projectChanges.problem !== null && <Alert>{projectChanges.problem}</Alert>}
+      {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
       {active.map(item)}
       {archived.length > 0 && (
         <DrawerItem
@@ -221,7 +224,7 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       // The back first gives up the name being typed.
       onBack={() => {
-        if (!space?.names.cancelAt('drawer')) onClose()
+        if (!space?.names.cancelInDrawer()) onClose()
       }}
     >
       {openLists.map((list) => item(list, counts?.[list] ?? 0))}

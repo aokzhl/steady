@@ -18,7 +18,8 @@ export const titleWriteFailed = 'Не удалось сохранить назв
  * The title of a task being edited over its live `title` of the revision `revision`.
  * `blocked` tells why the task takes no title now, as a deleted one: another try does not help until
  * it is restored. `save` keeps the typed text and tells why it could not, null if nothing is left to
- * keep; the text stays until it is kept or discarded. The app leaving the foreground saves too: the system may unload it there.
+ * keep; the text stays until it is kept or discarded. The app leaving the foreground saves too: the
+ * system may unload it there.
  */
 export function useTitleEdit(
   title: string,

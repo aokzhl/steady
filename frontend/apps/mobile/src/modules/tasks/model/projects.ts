@@ -1,9 +1,10 @@
 import type { ProjectColor, ProjectListItem } from '@steady/task-sync'
 import { activeSessionProblem } from '@steady/task-sync/project'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { tasksFor } from '../service/task-spaces'
 import { command, watchSpace } from './space-access'
+import { rowsMove } from './task-list'
 import { saveWaitingNotes } from './task-note'
 
 /**
@@ -47,22 +48,35 @@ export function useProjectChanges(owner: string) {
     },
     ...command,
   })
+  /** A second quick tap would restore the project that moved to the place of the first. */
+  const restorableFrom = useRef(-Infinity)
   return {
     setColor: (project: string, color: ProjectColor | null) =>
       mutate({ kind: 'color', project, color }),
     archive: (project: string) => mutate({ kind: 'archive', project }),
     /** Brings a project back from the archive with its tasks; tells whether it is written. */
-    restore: (project: string) =>
-      mutateAsync({ kind: 'restore', project }).then(
-        () => true,
-        () => false,
-      ),
+    async restore(project: string) {
+      if (Date.now() < restorableFrom.current) return false
+      restorableFrom.current = Infinity
+      try {
+        await mutateAsync({ kind: 'restore', project })
+        restorableFrom.current = Date.now() + rowsMove
+        return true
+      } catch {
+        restorableFrom.current = -Infinity
+        return false
+      }
+    },
     restoring: isPending && variables.kind === 'restore',
-    /** Why the last change was not made, for the user. */
+    /** Why the last change was not made, for the user, and of which project it was. */
     problem: !isError
       ? null
-      : error.message === activeSessionProblem
-        ? activeSessionProblem
-        : failures[variables.kind],
+      : {
+          project: variables.project,
+          text:
+            error.message === activeSessionProblem
+              ? activeSessionProblem
+              : failures[variables.kind],
+        },
   }
 }

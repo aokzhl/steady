@@ -4,8 +4,8 @@ import { View } from 'react-native'
 import { useColors } from '@/shared/ui/theme'
 
 /**
- * The dot of a project in its colour, a ring without one; `inbox` is the muted one of «Входящие». The name of the project always stands
- * beside it, so screen readers pass it by.
+ * The dot of a project in its colour, a ring without one; `inbox` is the muted one of «Входящие».
+ * The name of the project always stands beside it, so screen readers pass it by.
  */
 export function ProjectDot({
   color,

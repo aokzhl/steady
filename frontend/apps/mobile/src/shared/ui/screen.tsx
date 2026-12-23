@@ -134,7 +134,9 @@ export function ScreenHeading({
           </Text>
         </View>
       ) : null}
-      {field ?? (
+      {field ? (
+        <View style={{ marginTop: spacing['space-1'] }}>{field}</View>
+      ) : (
         <Text
           accessibilityRole="header"
           maxFontSizeMultiplier={1.5}

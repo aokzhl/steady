@@ -41,9 +41,9 @@ import { ToolMenu } from './tool-menu'
 
 export const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
-// Why nothing of a task can be kept: another device took it away while the user typed.
+// Why nothing the user typed can be kept, as once another device took the task away.
 const taskDeleted = 'Задача удалена на другом устройстве.'
-const projectArchived = 'Проект отправлен в архив на другом устройстве.'
+const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
 
 type DetailsProps = {
   space: Space
@@ -297,6 +297,7 @@ function OpenDetails({
   const editor = useNoteEditor(note)
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
+  const failedChange = space.projectChanges.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
@@ -564,8 +565,8 @@ function OpenDetails({
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
       )}
       {restore.isError && restore.variables === task.taskId && <Alert>{notRestored}</Alert>}
-      {archived && space.projectChanges.problem !== null && (
-        <Alert>{space.projectChanges.problem}</Alert>
+      {archived && failedChange?.project === task.project?.id && (
+        <Alert>{failedChange!.text}</Alert>
       )}
       {scheduling && blocked === null && (
         <ScheduleSheet

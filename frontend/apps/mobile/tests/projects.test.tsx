@@ -1,6 +1,9 @@
-import { act, fireEvent, screen, within } from '@testing-library/react-native'
-import { Alert, AppState, type AppStateStatus } from 'react-native'
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { Alert, AppState, BackHandler, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
+import { saveTypedNames } from '@/modules/tasks'
+import { ProjectDot } from '@/modules/tasks/ui/project-dot'
+import { noteInput } from './fake-note-editor'
 import { device, type fakeSpace } from './fake-task-space'
 import { aProject, openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
 
@@ -400,7 +403,8 @@ test('an archived project leaves the lists and is read and restored in its own',
   const archive = () => screen.getByRole('button', { name: 'Архив проектов, проектов: 1' })
   expect(archive()).toBeCollapsed()
   await act(() => fireEvent.press(archive()))
-  expect(screen.getByRole('button', { name: 'Студия, открытых: 1' })).toBeVisible()
+  // Its tasks wait for nobody, so it has no count.
+  expect(screen.getByRole('button', { name: 'Студия' })).toBeVisible()
   await press('Восстановить: Студия')
   expect(screen.queryByRole('button', { name: /^Архив проектов/ })).toBeNull()
   await press(/^Сегодня/)
@@ -468,7 +472,9 @@ test('what was typed in a task another device archived with its project is kept 
   await press('Макет, Сегодня')
   await type('Название задачи', 'Макет лендинга')
   await otherDevice(() => archive('Студия', true))
-  expect(screen.getByText('Проект отправлен в архив на другом устройстве.')).toBeVisible()
+  expect(
+    screen.getByText('Проект задачи в архиве. Восстановите его, чтобы сохранить.'),
+  ).toBeVisible()
   expect(screen.getByText('Не сохранено: Макет лендинга')).toBeVisible()
   await press('Назад')
   const answers = alert.mock.lastCall![2]!
@@ -477,4 +483,169 @@ test('what was typed in a task another device archived with its project is kept 
   expect(stored()).toMatchObject([{ title: 'Макет лендинга' }])
   expect(device.projects.get('guest')).toMatchObject([{ archived: false }])
   expect(header('Детали задачи')).toBeNull()
+})
+
+test('a note typed while another device archived the project is saved once it is back', async () => {
+  await openLists([{ title: 'Макет', project: studio, scheduledOn: today() }], [studio])
+  await press('Макет, Сегодня')
+  await act(async () => void fireEvent.press(screen.getByText('Добавить заметку')))
+  await act(() => fireEvent.changeText(noteInput(), 'Две версии'))
+  await otherDevice(() => archive('Студия', true))
+  expect(screen.getByText('Две версии')).toBeVisible()
+  expect(stored()[0]!.note ?? null).toBeNull()
+
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  await press('Назад')
+  expect(alert.mock.lastCall![0]).toBe('Заметка не сохранена')
+  const answers = alert.mock.lastCall![2]!
+  await act(async () => answers.find(({ text }) => text === 'Восстановить проект')!.onPress!())
+  expect(stored()).toMatchObject([{ note: 'Две версии' }])
+  expect(device.projects.get('guest')).toMatchObject([{ archived: false }])
+})
+
+test('a new project and a new name show wherever the project is named', async () => {
+  await openLists([{ title: 'Макет', project: studio, scheduledOn: today() }], [studio])
+  await openDrawer()
+  await press('Новый проект')
+  await type(newName, 'Ремонт')
+  await submit(newName)
+  await act(() => fireEvent(screen.getAllByTestId('project')[0]!, 'longPress'))
+  await choose('Переименовать')
+  await type(name, 'Студия дизайна')
+  await submit(name)
+  await press(/^Следующие 7 дней/)
+
+  await press('Макет, Сегодня, Студия дизайна')
+  await press('Проект: Студия дизайна')
+  expect(screen.getAllByRole('radio').map((choice) => choice.props.accessibilityLabel)).toEqual([
+    'Входящие',
+    'Студия дизайна',
+    'Ремонт',
+  ])
+  expect(stored()).toMatchObject([{ project: { id: 'Студия' } }])
+})
+
+test('a project without a colour has a neutral ring for a dot', async () => {
+  await render(<ProjectDot color={null} />)
+  const ring = screen.root!.props.style
+  expect(ring).toMatchObject({ backgroundColor: 'transparent', borderWidth: 1.5 })
+  await render(<ProjectDot color="studio" />)
+  expect(screen.root!.props.style).toMatchObject({ borderWidth: 0 })
+  expect(screen.root!.props.style.backgroundColor).not.toBe('transparent')
+})
+
+test('a second quick tap does not restore the project that took the place of the first', async () => {
+  const now = jest.spyOn(Date, 'now')
+  await openLists(
+    [],
+    [aProject('Первый', { archived: true }), aProject('Второй', { archived: true })],
+  )
+  const active = () =>
+    device.projects.get('guest')!.flatMap(({ name, archived }) => (archived ? [] : [name]))
+  await openDrawer()
+  await press(/^Архив проектов/)
+  now.mockReturnValue(10_000)
+  await press('Восстановить: Первый')
+  now.mockReturnValue(10_400)
+  await press('Восстановить: Второй')
+  expect(active()).toEqual(['Первый'])
+  now.mockReturnValue(10_600)
+  await press('Восстановить: Второй')
+  expect(active()).toEqual(['Первый', 'Второй'])
+})
+
+test('the system back in the heading gives up the name of its own project', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  const backs: Parameters<typeof BackHandler.addEventListener>[1][] = []
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, listener) => {
+    backs.push(listener)
+    return { remove: () => void backs.splice(backs.indexOf(listener), 1) }
+  })
+  await openLists([], [studio, personal])
+  const rename = async (project: string, to: string) => {
+    await showList(project)
+    await press('Меню проекта ' + project)
+    await choose('Переименовать')
+    await type(name, to)
+  }
+  await rename('Личное', 'Дом')
+  // The other project keeps a name that could not be written, and is the last one tried.
+  device.failWrites = true
+  await rename('Студия', 'Студия дизайна')
+  await showList('Личное')
+  expect(screen.getByLabelText(name)).toHaveDisplayValue('Дом')
+
+  let handled: unknown
+  await act(async () => void (handled = backs.at(-1)!(undefined!)))
+  expect(handled).toBe(true)
+  expect(screen.queryByLabelText(name)).toBeNull()
+  expect(header('Личное')).toBeVisible()
+  // Without a name to give up the back belongs to the system.
+  expect(backs).toEqual([])
+  await showList('Студия')
+  expect(screen.getByLabelText(name)).toHaveDisplayValue('Студия дизайна')
+})
+
+test('a change that failed is told at its project alone, and by its name in the drawer', async () => {
+  await openLists([{ title: 'Лекция', project: studio }], [studio, personal])
+  await showList(/^Студия/)
+  device.failWrites = true
+  await press('Меню проекта Студия')
+  await choose('В архив')
+  const failed = 'Не удалось отправить проект в архив. Повторите попытку.'
+  expect(await screen.findByText(failed)).toBeVisible()
+  await openDrawer()
+  expect(screen.getByText('«Студия». ' + failed)).toBeVisible()
+  await press('Личное')
+  expect(header('Личное')).toBeVisible()
+  expect(screen.queryByText(failed)).toBeNull()
+})
+
+test('leaving an emptied name gives the renaming up, and only «Готово» tells what is missing', async () => {
+  await openLists([], [studio])
+  await showList('Студия')
+  await press('Меню проекта Студия')
+  await choose('Переименовать')
+  await type(name, ' ')
+  await submit(name)
+  expect(screen.getByText('Введите название проекта.')).toBeVisible()
+  await leave(name)
+  expect(screen.queryByLabelText(name)).toBeNull()
+  expect(header('Студия')).toBeVisible()
+  expect(names()).toEqual(['Студия'])
+})
+
+test('«Отмена» does not take back a name that is being written', async () => {
+  await openLists()
+  await openDrawer()
+  await press('Новый проект')
+  await type(newName, 'Ремонт')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await submit(newName)
+  await press('Отмена')
+  expect(screen.getByLabelText(newName)).toHaveDisplayValue('Ремонт')
+  await act(async () => written())
+  expect(names()).toEqual(['Ремонт'])
+  expect(screen.queryByLabelText(newName)).toBeNull()
+})
+
+test('leaving the account saves the typed names or tells that one is not saved', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await openLists([], [studio])
+  await showList('Студия')
+  await press('Меню проекта Студия')
+  await choose('Переименовать')
+  await type(name, 'Студия дизайна')
+  const save = async () => {
+    let saved: boolean | undefined
+    await act(async () => void (saved = await saveTypedNames()))
+    return saved
+  }
+  device.failWrites = true
+  expect(await save()).toBe(false)
+  device.failWrites = false
+  expect(await save()).toBe(true)
+  expect(names()).toEqual(['Студия дизайна'])
+  expect(await save()).toBe(true)
 })

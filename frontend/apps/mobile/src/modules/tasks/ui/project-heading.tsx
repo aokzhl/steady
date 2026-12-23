@@ -62,11 +62,13 @@ export function ProjectHeading({ space }: { space: Space }) {
   const menu = useMenuAnchor(trigger)
   const { project, names, projectChanges, projects, unreadable } = space
   const editing = project !== null && names.edits[project.id]?.place === 'heading'
-  const { cancelAt } = names
   useEffect(() => {
     if (!editing) return
     // The system back gives up the name instead of leaving the app.
-    const back = BackHandler.addEventListener('hardwareBackPress', () => cancelAt('heading'))
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      names.cancel(project.id)
+      return true
+    })
     return () => back.remove()
   })
   // The name is read a moment after the list is known.
@@ -98,7 +100,9 @@ export function ProjectHeading({ space }: { space: Space }) {
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {projectChanges.problem !== null && <Alert>{projectChanges.problem}</Alert>}
+        {projectChanges.problem?.project === project.id && (
+          <Alert>{projectChanges.problem.text}</Alert>
+        )}
       </ScreenHeading>
       {menu.open && (
         <ProjectMenu
@@ -138,7 +142,8 @@ export function ArchiveBanner({ space }: { space: Space }) {
         style={{
           flexGrow: 1,
           flexShrink: 1,
-          flexBasis: 160,
+          // Beside the button the text would be a narrow column.
+          flexBasis: 220,
           color: colors['muted-foreground'],
           fontSize: typography.label.size - 1,
           lineHeight: typography.label.lineHeight,

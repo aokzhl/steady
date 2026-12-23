@@ -40,8 +40,7 @@ export type Space = {
   projectChanges: ReturnType<typeof useProjectChanges>
   /**
    * Shows a task just added, in the list of its project or «Входящие» if the current list has no
-   * place for it, and offers to
-   * undo it.
+   * place for it, and offers to undo it.
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
