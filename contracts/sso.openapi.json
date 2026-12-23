@@ -415,7 +415,7 @@
                 }
               }
             },
-            "description": "Mail unavailable"
+            "description": "Mail is off or failed, or sso is too busy."
           }
         },
         "summary": "Register"
@@ -477,7 +477,7 @@
                 }
               }
             },
-            "description": "Mail unavailable"
+            "description": "Mail is off or failed, or sso is too busy."
           }
         },
         "summary": "Confirm Email"
@@ -538,7 +538,7 @@
                 }
               }
             },
-            "description": "Mail unavailable"
+            "description": "Mail is off or failed, or sso is too busy."
           }
         },
         "summary": "Resend Confirmation Code"
@@ -627,7 +627,7 @@
                 }
               }
             },
-            "description": "Mail unavailable"
+            "description": "Mail is off or failed, or sso is too busy."
           }
         },
         "summary": "Request Password Reset"
@@ -689,7 +689,7 @@
                 }
               }
             },
-            "description": "Mail unavailable"
+            "description": "Mail is off or failed, or sso is too busy."
           }
         },
         "summary": "Reset Password"

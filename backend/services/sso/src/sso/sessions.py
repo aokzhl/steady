@@ -18,6 +18,7 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from sso.accounts import EmailNotConfirmed, authenticate
+from sso.hashing import hashing
 from sso.models import Account, DeviceSession, SpentRefreshToken
 
 router = APIRouter()
@@ -202,9 +203,9 @@ def start_session(form: SignIn, request: Request) -> Tokens:
         503: {"model": ErrorDetail},
     },
 )
-def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
+async def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return start_session(form, request)
+    return await hashing(request).run(start_session, form, request)
 
 
 class NativeRefresh(BaseModel):

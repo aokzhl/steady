@@ -33,6 +33,7 @@ from sso.email_codes import (
     redeem_code,
     request_code,
 )
+from sso.hashing import hashing
 from sso.letters import account_exists_letter, confirmation_letter, reset_letter
 from sso.mail import Letter, Outbox
 from sso.models import Account, DeviceSession, EmailCode, Registration
@@ -77,7 +78,7 @@ class RedeemedCode(BaseModel):
     password: NewPassword
 
 
-def outbox(request: Request) -> Outbox:
+async def outbox(request: Request) -> Outbox:
     ready = request.app.state.outbox
     if ready is None:
         raise HTTPException(503, "Mail unavailable", headers=NO_STORE)
@@ -86,7 +87,10 @@ def outbox(request: Request) -> Outbox:
 
 OutboxDependency = Annotated[Outbox, Depends(outbox)]
 unavailable: dict[int | str, dict[str, Any]] = {
-    503: {"model": ErrorDetail, "description": "Mail unavailable"}
+    503: {
+        "model": ErrorDetail,
+        "description": "Mail is off or failed, or sso is too busy.",
+    }
 }
 code_requested: dict[int | str, dict[str, Any]] = {
     202: {"description": "The same answer whether or not the email has an account."},
@@ -181,7 +185,7 @@ async def register(
     Send a code to a new email. The owner of an existing account gets a letter saying so, and
     nothing changes for the account.
     """
-    letter = await run_in_threadpool(registration_letter, form, request)
+    letter = await hashing(request).run(registration_letter, form, request)
     # Every registration sends a letter, so its failure does not tell whether an account exists.
     delivery = asyncio.wrap_future(outbox.send(letter))
     try:
@@ -214,10 +218,13 @@ def registration_letter(form: NewAccount, request: Request) -> Letter:
 
 
 def mark_undelivered(request: Request, letter_id: UUID) -> None:
+    """The next code need not wait, and the one nobody was told about cannot be guessed."""
     engine: Engine = request.app.state.database
     with engine.begin() as connection:
         connection.execute(
-            update(EmailCode).where(EmailCode.id == letter_id).values(undelivered=True)
+            update(EmailCode)
+            .where(EmailCode.id == letter_id)
+            .values(undelivered=True, digest=None)
         )
 
 
@@ -283,12 +290,12 @@ def answer_before_sending(outbox: Outbox, letter: Letter | None) -> Response:
     responses=code_redeemed,
     dependencies=[Depends(outbox)],
 )
-def confirm_email(form: RedeemedCode, request: Request) -> Response:
+async def confirm_email(form: RedeemedCode, request: Request) -> Response:
     """
     Finish a registration. The account gets the password given here: someone else may have
     registered the email in between with a password of their own.
     """
-    return set_password(form, request, "confirm_email")
+    return await set_password(form, request, "confirm_email")
 
 
 @router.post(
@@ -299,14 +306,33 @@ def confirm_email(form: RedeemedCode, request: Request) -> Response:
     responses=code_redeemed,
     dependencies=[Depends(outbox)],
 )
-def reset_password(form: RedeemedCode, request: Request) -> Response:
+async def reset_password(form: RedeemedCode, request: Request) -> Response:
     """Set a new password, confirm the email and close every device session of the account."""
-    return set_password(form, request, "reset_password")
+    return await set_password(form, request, "reset_password")
 
 
-def set_password(form: RedeemedCode, request: Request, purpose: Purpose) -> Response:
-    # Before the transaction, which must not hold a connection and the email meanwhile.
-    password_hash = hash_password(form.password.get_secret_value())
+async def set_password(
+    form: RedeemedCode, request: Request, purpose: Purpose
+) -> Response:
+    # A wrong code is refused without hashing: the answer itself tells that it is wrong, and a
+    # flood of guesses costs no more than a query.
+    await run_in_threadpool(redeem, form, request, purpose)
+    await hashing(request).run(redeem_with_password, form, request, purpose)
+    return Response(status_code=204, headers=NO_STORE)
+
+
+def redeem_with_password(form: RedeemedCode, request: Request, purpose: Purpose):
+    # Hash before the transaction, which would hold a connection and the email meanwhile.
+    redeem(form, request, purpose, hash_password(form.password.get_secret_value()))
+
+
+def redeem(
+    form: RedeemedCode,
+    request: Request,
+    purpose: Purpose,
+    password_hash: str | None = None,
+) -> None:
+    """Refuses a wrong code. A right one is spent only together with the password."""
     engine: Engine = request.app.state.database
     with Session(engine) as db, db.begin():
         lock_email(db, form.email)
@@ -321,12 +347,11 @@ def set_password(form: RedeemedCode, request: Request, purpose: Purpose) -> Resp
             )
         except TooManyAttempts:
             raise HTTPException(429, "Too many attempts", headers=NO_STORE) from None
-        if redeemed:
+        if redeemed and password_hash:
             own_account(db, form.email, password_hash)
     # Commit the failed attempt before signaling the refusal to the caller.
     if not redeemed:
         raise HTTPException(400, "Wrong or expired code", headers=NO_STORE)
-    return Response(status_code=204, headers=NO_STORE)
 
 
 def own_account(db: Session, email: str, password_hash: str) -> None:

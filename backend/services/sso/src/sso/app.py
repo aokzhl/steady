@@ -15,6 +15,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from sso.database import database_url as configured_database_url
 from sso.database import open_database
+from sso.hashing import HashingRequests
 from sso.mail import MailTransport, Outbox, configured_transport
 from sso.registration import router as registration_router
 from sso.sessions import SigningKey
@@ -55,6 +56,7 @@ def create_app(
             if app.state.signer
             else secrets.token_bytes(32)
         )
+        app.state.hashing = HashingRequests()
         transport = mail or configured_transport()
         app.state.outbox = Outbox(transport) if transport else None
         engine = open_database(database_url or configured_database_url())

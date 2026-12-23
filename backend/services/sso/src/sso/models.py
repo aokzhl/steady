@@ -82,5 +82,5 @@ class EmailCode(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     attempts: Mapped[int] = mapped_column(server_default="0")
-    # The mail service refused the letter: the next code need not wait a minute.
+    # The letter was not sent: the next one need not wait a minute, and the code is void.
     undelivered: Mapped[bool] = mapped_column(server_default=false())

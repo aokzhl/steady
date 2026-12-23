@@ -448,7 +448,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Mail unavailable */
+            /** @description Mail is off or failed, or sso is too busy. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -506,7 +506,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Mail unavailable */
+            /** @description Mail is off or failed, or sso is too busy. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -557,7 +557,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Mail unavailable */
+            /** @description Mail is off or failed, or sso is too busy. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -637,7 +637,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Mail unavailable */
+            /** @description Mail is off or failed, or sso is too busy. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -695,7 +695,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Mail unavailable */
+            /** @description Mail is off or failed, or sso is too busy. */
             503: {
                 headers: {
                     [name: string]: unknown;
