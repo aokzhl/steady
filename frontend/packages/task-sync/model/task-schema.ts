@@ -59,6 +59,12 @@ const viewStateTable = new Table(
     sidebar_hidden: column.integer,
     // The ids of the tasks whose subtasks show, as a JSON array.
     expanded: column.text,
+    // The month (`YYYY-MM`) and the open day of the calendar, null for the one of today and for none.
+    calendar_month: column.text,
+    calendar_day: column.text,
+    calendar_completed: column.integer,
+    // The groups beside the month that are folded, as a JSON array.
+    calendar_folded: column.text,
   },
   { localOnly: true },
 )

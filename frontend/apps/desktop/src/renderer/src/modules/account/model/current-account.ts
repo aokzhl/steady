@@ -46,11 +46,15 @@ class CurrentAccount {
     await this.refresh()
   }
 
-  async signIn(credentials: Credentials): Promise<boolean> {
+  async signIn(
+    credentials: Credentials,
+  ): Promise<'signedIn' | 'wrongPassword' | 'emailNotConfirmed'> {
     try {
-      if (!(await signIn(credentials))) return false
+      const answer = await signIn(credentials)
+      if (answer === null) return 'wrongPassword'
+      if (answer === 'emailNotConfirmed') return answer
       await this.changed()
-      return true
+      return 'signedIn'
     } catch (error) {
       this.read = null
       await this.refresh()

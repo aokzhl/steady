@@ -20,12 +20,13 @@ import {
   isDeleted,
   listCounts,
   listItems,
+  type ListedOccurrence,
 } from '@steady/task-sync/task-list'
 import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
-import { ofParent, restoreProblem } from '@steady/task-sync/subtask'
+import { hasOpen, ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
 import {
   changedRule,
@@ -46,6 +47,7 @@ import {
   occurrencesBetween,
   placeOf,
   repeatOf,
+  undatedWeek,
   withoutLast,
   withSubtasks,
   type Series,
@@ -54,12 +56,13 @@ import { withTypedChild } from '@steady/task-sync/task-draft'
 import {
   endedSeriesProblem,
   movedElsewhereProblem,
+  movedMeanwhileProblem,
   seriesDayProblem,
   skipProblem,
   unknownRepeatProblem,
   weekDayProblem,
 } from '@steady/task-sync/task-refusal'
-import { isOutsideWeek } from '@steady/task-sync/task-schedule'
+import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
 import { firstView } from '@steady/task-sync/view-state'
 
 /**
@@ -538,6 +541,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.schedules.push({ ...written, basedOn })
       return next
     },
+    async moveTask({ occurrence, from, to }) {
+      const task = occurrenceOf(occurrence)
+      if (!task || (task.scheduledOn ?? null) !== from) throw new Error(movedMeanwhileProblem)
+      if (to === null && task.series?.period === 'day') throw new Error(seriesDayProblem)
+      if (to !== null && isOutsideWeek(to, { series: task.series ?? null }))
+        throw new Error(weekDayProblem)
+      const moved = moveOf(task, to)
+      await update(occurrence, {
+        scheduledOn: to,
+        ...(moved.plannedTime === undefined ? {} : { plannedTime: null }),
+      })
+      return moved
+    },
     async undoMove({ occurrence, from, to }) {
       if ((occurrenceOf(occurrence)?.scheduledOn ?? null) !== to)
         throw new Error(movedElsewhereProblem)
@@ -714,7 +730,21 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             occurrencesBetween(each, from, through).map((day) => withSubtasks(each, day)),
           ),
         ]
-        listener(planned.sort(compareListed).map((each) => asListItem('all', today, each)))
+        const shown = (items: ListedOccurrence[]) =>
+          items.sort(compareListed).map((each) => asListItem('all', today, each))
+        const isUndated = (task: ListedOccurrence) =>
+          !task.scheduledOn && !isDeleted(task) && !isArchived(task) && hasOpen(task)
+        listener({
+          planned: shown(planned),
+          undated: shown(tasks.filter(isUndated)),
+          week: shown(
+            series
+              .flatMap((each) =>
+                [undatedWeek(each, today) ?? []].flat().map((day) => withSubtasks(each, day)),
+              )
+              .filter(isUndated),
+          ),
+        })
       }, onError),
     watchCounts: (today, listener, onError) =>
       watch(() => {

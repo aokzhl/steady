@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 
 import type { ListContext, Repeat, TaskListItem, TaskSpace } from '@steady/task-sync'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { isInCalendar } from '@steady/task-sync/calendar'
 import { newSubtaskNote } from '@steady/task-sync/series'
 import { childrenShown, pathLabel } from '@steady/task-sync/subtask'
 import { newDraft } from '@steady/task-sync/task-draft'
@@ -328,6 +329,8 @@ describe.each(['guest', accountA])('the subtasks of a series of %s', (owner) => 
     const done = await only(tasks, 'completed')
     expect(done).toMatchObject({ completed: true, keptForChildren: false })
     expect(childrenShown(done, [])).toEqual({ open: false, fixed: false })
+    // The calendar takes it for a done one too.
+    expect(isInCalendar(done, false)).toBe(false)
     expect(marksOf(done)).toEqual(['Вода', 'Плед'])
     expect((await only(tasks, 'all')).scheduledOn).toBe(thursday)
   })

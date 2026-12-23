@@ -2,17 +2,27 @@ import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
-import { CircleUserRound, LogIn } from 'lucide-react'
+import { CircleUserRound, LogIn, X } from 'lucide-react'
 import { signOutWarning } from '@steady/task-sync/delivery-note'
-import type { Credentials } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
+import { AccountSteps, type AccountStep } from '../model/account-steps'
 import { currentAccount } from '../model/current-account'
+import { Alert, EmailField, Field, type AccountInput } from './account-fields'
+import { CodeStep, RequestCodeStep } from './registration-steps'
 
 // The dialog's actions, the main one last as macOS places it.
 const actionRow = 'flex flex-wrap justify-end gap-2'
+
+const stepTitles: Record<AccountStep, string> = {
+  signIn: 'Вход в Steady',
+  signUp: 'Регистрация',
+  confirm: 'Подтвердите email',
+  reset: 'Восстановление пароля',
+  resetCode: 'Восстановление пароля',
+}
 
 type AccountMenuProps = {
   /**
@@ -30,7 +40,8 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     note: string
     leaveBy: 'signOut' | 'signIn'
   } | null>(null)
-  const form = useForm<Credentials>({ defaultValues: { email: '', password: '' } })
+  const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
+  const [steps] = useState(() => new AccountSteps())
   const lapsed =
     currentAccount.state.kind === 'signInRequired' ? currentAccount.state.account : null
   useEffect(() => {
@@ -38,23 +49,52 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   }, [])
   const { state } = currentAccount
   const login = useMutation({
-    mutationFn: () => currentAccount.signIn(form.getValues()),
+    mutationFn: () => {
+      const { email, password } = form.getValues()
+      return currentAccount.signIn({ email, password })
+    },
     retry: false,
     gcTime: 0,
     networkMode: 'always',
-    onSuccess(signedIn) {
-      if (signedIn) {
-        changeOpen(false)
-      } else {
-        setUnsentWarning(null)
-        form.resetField('password')
-      }
+    onSuccess(answer) {
+      if (answer === 'signedIn') return changeOpen(false)
+      if (steps.settleDoubt('refused', resendCode)) return setUnsentWarning(null)
+      if (answer === 'wrongPassword') return backToSignIn()
+      // The password stays in the form: the account gets it together with the code.
+      setUnsentWarning(null)
+      form.resetField('code')
+      codeRequest.mutate(() => steps.confirmBeforeSignIn(form.getValues('email')))
     },
     onError() {
-      setUnsentWarning(null)
-      form.resetField('password')
+      if (steps.settleDoubt('failed', resendCode)) return setUnsentWarning(null)
+      backToSignIn()
     },
   })
+  // Requests of a registration and a password reset. A step keeps its own failures.
+  const codeRequest = useMutation({
+    mutationFn: (action: () => Promise<void>) => action(),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  })
+  function resendCode() {
+    codeRequest.mutate(() => steps.resend(form.getValues('email')))
+  }
+  function backToSignIn() {
+    form.resetField('password')
+    leaveCodeStep()
+  }
+  // An accepted code works once, so a sign-in that did not follow it starts over from here. The
+  // password is still good when the user only stayed.
+  function leaveCodeStep() {
+    setUnsentWarning(null)
+    form.resetField('code')
+    if (steps.step !== 'signIn') steps.showSignInAfterCode()
+  }
+  function showStep(step: AccountStep) {
+    login.reset()
+    steps.show(step)
+  }
   // Before signing in from a closed session, the email and its unsent changes decide whether to
   // warn first.
   const checkSwitch = useMutation({
@@ -64,10 +104,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     retry: false,
     gcTime: 0,
     onSuccess(left) {
-      if (!left) return
+      if (!left) return leaveCodeStep()
       if (left.note) setUnsentWarning({ note: left.note, leaveBy: 'signIn' })
       else login.mutate()
     },
+    onError: leaveCodeStep,
   })
   const logout = useMutation({
     mutationFn: () => currentAccount.signOut(),
@@ -93,6 +134,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   })
   const leaving = logout.isPending || checkUnsent.isPending
   const signingIn = login.isPending || checkSwitch.isPending
+  const busy = signingIn || leaving || codeRequest.isPending
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -101,6 +143,8 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     } else if (!next) {
       setUnsentWarning(null)
       form.reset()
+      steps.show('signIn')
+      codeRequest.reset()
       login.reset()
       checkSwitch.reset()
       logout.reset()
@@ -108,15 +152,21 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     }
   }
   const leaveError = logout.isError && (
-    <p role="alert" className="text-sm text-destructive">
-      Не удалось сохранить выход на устройстве. Повторите попытку.
-    </p>
+    <Alert>Не удалось сохранить выход на устройстве. Повторите попытку.</Alert>
   )
+  const stepProps = {
+    steps,
+    form,
+    run: codeRequest.mutate,
+    pending: codeRequest.isPending,
+  }
+  const waitsForCode = steps.step === 'confirm' || steps.step === 'resetCode'
+  const described = !unsentWarning && !showAccount && steps.step !== 'signIn'
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!signingIn && !leaving) changeOpen(next)
+        if (!busy) changeOpen(next)
       }}
     >
       <DialogTrigger asChild>
@@ -125,7 +175,10 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
           {showAccount ? 'Аккаунт' : 'Войти'}
         </Button>
       </DialogTrigger>
-      <DialogContent aria-describedby={undefined} className="w-[min(24rem,calc(100vw-2rem))] gap-4">
+      <DialogContent
+        {...(described ? {} : { 'aria-describedby': undefined })}
+        className="w-[min(24rem,calc(100vw-2rem))] gap-4"
+      >
         <DialogTitle>
           {unsentWarning?.leaveBy === 'signIn'
             ? 'Войти в другой аккаунт?'
@@ -133,7 +186,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               ? 'Выйти из аккаунта?'
               : showAccount
                 ? 'Аккаунт Steady'
-                : 'Вход в Steady'}
+                : stepTitles[steps.step]}
         </DialogTitle>
         {unsentWarning?.leaveBy === 'signIn' ? (
           <>
@@ -142,7 +195,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               <Button variant="outline" disabled={signingIn} onClick={() => login.mutate()}>
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
-              <Button disabled={signingIn} onClick={() => setUnsentWarning(null)}>
+              <Button disabled={signingIn} onClick={leaveCodeStep}>
                 Отмена
               </Button>
             </div>
@@ -170,11 +223,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
             )}
             {state.kind === 'unavailable' && (
               <div className="grid gap-2">
-                <p role="alert" className="text-sm text-destructive">
+                <Alert>
                   {state.scope
                     ? 'Не удалось проверить аккаунт в Focus.'
                     : 'Не удалось открыть локальный контекст аккаунта.'}
-                </p>
+                </Alert>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -195,6 +248,15 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
               </DialogClose>
             </div>
           </>
+        ) : waitsForCode ? (
+          <CodeStep
+            key={steps.step}
+            {...stepProps}
+            onSignIn={() => checkSwitch.mutate()}
+            signingIn={signingIn}
+          />
+        ) : steps.step !== 'signIn' ? (
+          <RequestCodeStep key={steps.step} {...stepProps} />
         ) : (
           <form className="grid gap-4" onSubmit={form.handleSubmit(() => checkSwitch.mutate())}>
             {lapsed && (
@@ -202,23 +264,9 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
               </p>
             )}
-            <div className="grid gap-2">
-              <label htmlFor="account-email" className="text-sm font-medium">
-                Email
-              </label>
-              <Input
-                id="account-email"
-                type="email"
-                autoComplete="username"
-                required
-                maxLength={320}
-                {...form.register('email')}
-              />
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor="account-password" className="text-sm font-medium">
-                Пароль
-              </label>
+            {steps.done && <p className="text-sm text-muted-foreground">{steps.done}</p>}
+            <EmailField form={form} />
+            <Field id="account-password" label="Пароль">
               <Input
                 id="account-password"
                 type="password"
@@ -227,34 +275,65 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
                 maxLength={1024}
                 {...form.register('password')}
               />
-            </div>
-            {login.isSuccess && !login.data && (
-              <p role="alert" className="text-sm text-destructive">
-                Проверьте email и пароль.
-              </p>
-            )}
-            {login.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                Не удалось войти. Повторите попытку.
-              </p>
+            </Field>
+            {login.data === 'wrongPassword' && <Alert>Проверьте email и пароль.</Alert>}
+            {(login.isError || checkSwitch.isError) && (
+              <Alert>Не удалось войти. Повторите попытку.</Alert>
             )}
             {leaveError}
-            <div className={actionRow}>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="-mt-2 h-auto justify-self-start px-0"
+              disabled={busy}
+              onClick={() => {
+                // The password that did not come to mind is not the new one.
+                form.resetField('password')
+                showStep('reset')
+              }}
+            >
+              Забыли пароль?
+            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto"
+                disabled={busy}
+                onClick={() => showStep('signUp')}
+              >
+                Создать аккаунт
+              </Button>
               {lapsed && (
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={leaving || signingIn}
+                  disabled={busy}
                   onClick={() => checkUnsent.mutate()}
                 >
                   Выйти
                 </Button>
               )}
-              <Button type="submit" disabled={signingIn}>
+              <Button type="submit" disabled={busy}>
                 {login.isPending ? 'Входим…' : 'Войти'}
               </Button>
             </div>
           </form>
+        )}
+        {!unsentWarning && !showAccount && (
+          // Last, so that the first field gets the focus.
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Закрыть"
+              disabled={busy}
+              className="absolute top-2 right-2 text-muted-foreground"
+            >
+              <X />
+            </Button>
+          </DialogClose>
         )}
       </DialogContent>
     </Dialog>

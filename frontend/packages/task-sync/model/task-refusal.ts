@@ -13,6 +13,8 @@ export const endedSeriesProblem =
 export const seriesDayProblem = 'У дня повторяющейся задачи всегда есть дата.'
 export const weekDayProblem = 'Недельное дело можно перенести только на день его недели (пн–вс)'
 export const skipProblem = 'Пропустить можно только неделю дела «Раз в неделю».'
+/** For a move of what the user no longer sees as it is. */
+export const movedMeanwhileProblem = 'Задачу изменили. Перенесите её ещё раз.'
 export const movedElsewhereProblem = 'День уже изменили после переноса.'
 
 const refusals = [
@@ -24,6 +26,7 @@ const refusals = [
   seriesDayProblem,
   weekDayProblem,
   skipProblem,
+  movedMeanwhileProblem,
   movedElsewhereProblem,
 ]
 

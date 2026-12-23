@@ -3,9 +3,15 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   accountContextChannel,
   signInChannel,
+  registerChannel,
+  resendConfirmationCodeChannel,
+  confirmEmailChannel,
+  requestPasswordResetChannel,
+  resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
   watchTaskListChannel,
+  watchPeriodChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
@@ -23,6 +29,7 @@ import {
   setTaskCompletedChannel,
   setTaskSkippedChannel,
   setTaskScheduleChannel,
+  moveTaskChannel,
   undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -96,9 +103,12 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskSkippedChannel, scope, occurrence, skipped),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
+  moveTask: (scope, move) => ipcRenderer.invoke(moveTaskChannel, scope, move),
   undoTaskMove: (scope, moved) => ipcRenderer.invoke(undoTaskMoveChannel, scope, moved),
   watchTaskList: (scope, list, today, listener, filter) =>
     watch(watchTaskListChannel, [scope, list, today, filter], listener),
+  watchPeriod: (scope, period, today, listener) =>
+    watch(watchPeriodChannel, [scope, period, today], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
@@ -145,6 +155,11 @@ const api: DesktopApi = {
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
+  register: (credentials) => ipcRenderer.invoke(registerChannel, credentials),
+  resendConfirmationCode: (email) => ipcRenderer.invoke(resendConfirmationCodeChannel, email),
+  confirmEmail: (entry) => ipcRenderer.invoke(confirmEmailChannel, entry),
+  requestPasswordReset: (email) => ipcRenderer.invoke(requestPasswordResetChannel, email),
+  resetPassword: (entry) => ipcRenderer.invoke(resetPasswordChannel, entry),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),
 }

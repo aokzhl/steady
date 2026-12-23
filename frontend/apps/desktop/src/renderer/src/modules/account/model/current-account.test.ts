@@ -93,7 +93,7 @@ test('signing in to another account from a closed session first warns that its c
   const signedIn = { kind: 'signedIn', account: accountB, scope: 'scope-b' } as const
   vi.mocked(signIn).mockResolvedValue(accountB)
   vi.mocked(getAccountContext).mockResolvedValue(signedIn)
-  expect(await currentAccount.signIn({ email: accountB.email, password: 'test' })).toBe(true)
+  expect(await currentAccount.signIn({ email: accountB.email, password: 'test' })).toBe('signedIn')
   expect(currentAccount.state).toEqual(signedIn)
   // A signed-in account has no closed session to leave.
   expect(await currentAccount.signInWarning(accountA.email)).toBeNull()

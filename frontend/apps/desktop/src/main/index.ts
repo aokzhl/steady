@@ -23,6 +23,8 @@ import { noteLink } from '@steady/task-sync/task-note'
 import { taskPriorities } from '@steady/task-sync/task-priority'
 import type {
   BasedOn,
+  CalendarGroup,
+  CalendarView,
   DeletedLabel,
   ListFilter,
   DraftChild,
@@ -30,15 +32,23 @@ import type {
   TaskSearch,
   MovedOccurrence,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '@steady/task-sync'
 import { z } from 'zod'
 import {
   accountContextChannel,
   signInChannel,
+  registerChannel,
+  resendConfirmationCodeChannel,
+  confirmEmailChannel,
+  requestPasswordResetChannel,
+  resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
+  newPasswordProblem,
   watchTaskListChannel,
+  watchPeriodChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   searchTasksChannel,
@@ -58,6 +68,7 @@ import {
   deleteTaskChannel,
   restoreTaskChannel,
   setTaskScheduleChannel,
+  moveTaskChannel,
   undoTaskMoveChannel,
   watchTaskChannel,
   renameTaskChannel,
@@ -230,10 +241,13 @@ function startApplication() {
     return flushed
   }
   void flushRevocations()
-  const credentials = z.object({
-    email: z.string().min(1).max(320),
-    password: z.string().min(1).max(1024),
+  const email = z.string().min(1).max(320)
+  const credentials = z.object({ email, password: z.string().min(1).max(1024) })
+  const newCredentials = z.object({
+    email,
+    password: z.string().refine((password) => newPasswordProblem(password) === null),
   })
+  const codeEntry = newCredentials.extend({ code: z.string().regex(/^\d{6}$/) })
   ipcMain.handle(accountContextChannel, (event) => {
     assertTrustedSender(event)
     return account.getAccountContext()
@@ -259,6 +273,23 @@ function startApplication() {
       const sender = event.sender
       spaces.watchList(owner, name, narrowed, day, watch, (items) => {
         if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
+      })
+    },
+  )
+  const periodRequest = z.tuple([
+    z.strictObject({ from: z.iso.date(), through: z.iso.date() }),
+    z.iso.date(),
+    z.uuid(),
+  ])
+  ipcMain.handle(
+    watchPeriodChannel,
+    (event, scope: unknown, period: unknown, today: unknown, id: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      const [days, day, watch] = periodRequest.parse([period, today, id])
+      const sender = event.sender
+      spaces.watchPeriod(owner, days, day, watch, (tasks) => {
+        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, tasks)
       })
     },
   )
@@ -349,12 +380,21 @@ function startApplication() {
   })
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
-    module: z.literal('tasks').exactOptional(),
+    module: z.enum(['tasks', 'calendar'] satisfies ViewModule[]).exactOptional(),
     list: listContext.exactOptional(),
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
     expanded: z.array(z.uuid()).readonly().exactOptional(),
+    // The package tells whether the month is one.
+    calendar: z
+      .strictObject({
+        month: z.string().max(7).nullable(),
+        day: z.iso.date().nullable(),
+        completed: z.boolean(),
+        folded: z.array(z.enum(['undated', 'week'] satisfies CalendarGroup[])).readonly(),
+      } satisfies Record<keyof CalendarView, z.ZodType>)
+      .exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)
@@ -450,7 +490,13 @@ function startApplication() {
     occurrence: z.uuid(),
     from: day,
     to: day,
+    plannedTime: plannedTime.exactOptional(),
   } satisfies Record<keyof MovedOccurrence, z.ZodType>)
+  ipcMain.handle(moveTaskChannel, (event, scope: unknown, move: unknown) => {
+    assertTrustedSender(event)
+    const change = movedOccurrence.omit({ plannedTime: true }).parse(move)
+    return spaces.moveTask(account.taskOwner(scope), change)
+  })
   ipcMain.handle(undoTaskMoveChannel, (event, scope: unknown, moved: unknown) => {
     assertTrustedSender(event)
     return spaces.undoMove(account.taskOwner(scope), movedOccurrence.parse(moved))
@@ -627,9 +673,28 @@ function startApplication() {
     const signedIn = await account.signIn(parsed.data)
     // Signing in closes the guest's space, and signing in to B over the lapsed session of A
     // closes the space of A with its queue.
-    if (signedIn) await spaces.keepOnly(signedIn.id)
+    if (signedIn && signedIn !== 'emailNotConfirmed') await spaces.keepOnly(signedIn.id)
     return signedIn
   })
+  /** Handles one step of a registration or a password reset, which leaves the session as it is. */
+  function handleAccountStep<T>(
+    channel: string,
+    schema: z.ZodType<T>,
+    step: (input: T) => Promise<unknown>,
+  ) {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      assertTrustedSender(event)
+      const parsed = schema.safeParse(input)
+      // The error goes to the log, so it does not name the input.
+      if (!parsed.success) throw new Error('Проверьте введённые данные.')
+      return step(parsed.data)
+    })
+  }
+  handleAccountStep(registerChannel, newCredentials, account.register)
+  handleAccountStep(resendConfirmationCodeChannel, email, account.resendConfirmationCode)
+  handleAccountStep(confirmEmailChannel, codeEntry, account.confirmEmail)
+  handleAccountStep(requestPasswordResetChannel, email, account.requestPasswordReset)
+  handleAccountStep(resetPasswordChannel, codeEntry, account.resetPassword)
   ipcMain.handle(signOutChannel, async (event) => {
     assertTrustedSender(event)
     // The account's space closes without clearing: its queue waits for the next sign-in to the

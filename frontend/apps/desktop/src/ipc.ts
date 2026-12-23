@@ -6,6 +6,7 @@ import type {
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -24,14 +25,18 @@ import type {
 } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
+export { newPasswordProblem } from '@steady/native-session'
 export type {
   BasedOn,
+  CalendarGroup,
+  CalendarView,
   DeletedLabel,
   DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -52,16 +57,23 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '@steady/task-sync'
 
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'
+export const registerChannel = 'account:register'
+export const resendConfirmationCodeChannel = 'account:resendConfirmationCode'
+export const confirmEmailChannel = 'account:confirmEmail'
+export const requestPasswordResetChannel = 'account:requestPasswordReset'
+export const resetPasswordChannel = 'account:resetPassword'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
 // Task channels take the scope of the account context; main opens the space of its guest or
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
+export const watchPeriodChannel = 'tasks:watchPeriod'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchProjectsChannel = 'tasks:watchProjects'
@@ -80,6 +92,7 @@ export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskScheduleChannel = 'tasks:setSchedule'
+export const moveTaskChannel = 'tasks:move'
 export const undoTaskMoveChannel = 'tasks:undoMove'
 export const setTaskSkippedChannel = 'tasks:setSkipped'
 export const renameTaskChannel = 'tasks:rename'
@@ -120,6 +133,17 @@ export type AccountContext =
   | { kind: 'signInRequired'; account: Account; scope: string }
   | { kind: 'unavailable'; account: Account | null; scope: string | null }
 
+/** What sso answers to a request for a letter with a code, whether or not the email is known. */
+export type CodeRequestOutcome =
+  | { status: 'sent' }
+  /** The email had a code less than a minute ago, or too many of them within an hour. */
+  | { status: 'wait'; seconds: number }
+  | { status: 'invalidEmail' }
+
+/** A code from a letter with the password the account gets. */
+export type CodeEntry = Credentials & { code: string }
+export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
+
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
   /**
@@ -132,6 +156,16 @@ export interface DesktopApi {
     today: string,
     listener: (items: TaskListItem[] | null) => void,
     filter?: ListFilter,
+  ): () => void
+  /**
+   * Watches the tasks of the calendar for the days from `from` to `through`, 42 at most, with the ones
+   * without a day for the local day `today`, as `watchTaskList`.
+   */
+  watchPeriod(
+    scope: string,
+    period: { from: string; through: string },
+    today: string,
+    listener: (tasks: PeriodTasks | null) => void,
   ): () => void
   /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
   watchTaskCounts(
@@ -209,7 +243,15 @@ export interface DesktopApi {
     basedOn: BasedOn,
   ): Promise<TaskOccurrence | null>
   /**
-   * Returns an occurrence of a series to the day it had before a move. The result is the occurrence to go
+   * Moves an occurrence from the day `from` the user sees it on to `to`, null for none, and changes nothing
+   * else of it. The result is for `undoTaskMove`.
+   */
+  moveTask(
+    scope: string,
+    move: Pick<MovedOccurrence, 'occurrence' | 'from' | 'to'>,
+  ): Promise<MovedOccurrence>
+  /**
+   * Returns an occurrence to the day it had before a move. The result is the occurrence to go
    * on with, as in `setTaskSchedule`.
    */
   undoTaskMove(scope: string, moved: MovedOccurrence): Promise<TaskOccurrence | null>
@@ -283,7 +325,19 @@ export interface DesktopApi {
    * leaves them on this device until the next sign-in to that account; 0 for a guest.
    */
   readUnsentTaskChanges(): Promise<number>
-  signIn(credentials: Credentials): Promise<Account | null>
+  /** Null refuses the email or the password. */
+  signIn(credentials: Credentials): Promise<Account | 'emailNotConfirmed' | null>
+  /**
+   * Sends a code to a new email. Like the other requests for a code it rejects when the letter could
+   * not be sent.
+   */
+  register(credentials: Credentials): Promise<CodeRequestOutcome>
+  resendConfirmationCode(email: string): Promise<CodeRequestOutcome>
+  /** Finishes a registration; the sign-in follows on its own. */
+  confirmEmail(entry: CodeEntry): Promise<CodeOutcome>
+  requestPasswordReset(email: string): Promise<CodeRequestOutcome>
+  /** Sets the new password and closes every session of the account; the sign-in follows. */
+  resetPassword(entry: CodeEntry): Promise<CodeOutcome>
   signOut(): Promise<void>
   flushRevocations(): Promise<void>
 }

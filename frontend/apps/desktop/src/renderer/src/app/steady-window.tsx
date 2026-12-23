@@ -1,0 +1,107 @@
+import { useLayoutEffect } from 'react'
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
+import { Activity, CalendarDays, ListChecks, type LucideIcon } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import { AccountMenu, currentAccount } from '@/modules/account'
+import { TaskSearch } from '@/modules/search'
+import {
+  NewTaskButton,
+  SidebarToggle,
+  TaskSidebar,
+  TasksProvider,
+  TasksWindow,
+  useRestoredTasks,
+  useSearchPlace,
+} from '@/modules/tasks'
+import type { ViewModule } from '@/shared/api'
+import { mayLeave } from '@/shared/lib/unsaved-input'
+
+/** The modules with a page, in the order of the rail. */
+const modules: readonly {
+  module: ViewModule
+  path: '/' | '/calendar'
+  label: string
+  Icon: LucideIcon
+}[] = [
+  { module: 'tasks', path: '/', label: 'Задачи', Icon: ListChecks },
+  { module: 'calendar', path: '/calendar', label: 'Календарь', Icon: CalendarDays },
+]
+
+/**
+ * The window of variant A around the page of the open module: the title bar with the sidebar toggle, the
+ * account and the search, the module rail and the sidebar with the lists. The tasks of the window are
+ * open once for all of the pages.
+ */
+export const SteadyWindow = observer(function SteadyWindow() {
+  const { state } = currentAccount
+  const checking = state.kind === 'checking'
+  return (
+    <TasksProvider scope={checking ? null : state.scope} checking={checking}>
+      <TasksWindow>
+        <header className="titlebar">
+          <div className="brand">
+            <span className="brand-icon" aria-hidden>
+              <Activity />
+            </span>
+            <span>Steady</span>
+          </div>
+          <div className="top-actions">
+            <SidebarToggle />
+            <AccountMenu mayLeave={() => mayLeave('space')} />
+            <PlacedSearch />
+            <NewTaskButton />
+          </div>
+        </header>
+        <ModuleRail />
+        <TaskSidebar />
+        <ModulePage />
+      </TasksWindow>
+    </TasksProvider>
+  )
+})
+
+/**
+ * The search of the tasks, which begins where the user is in them. Another account opens its own:
+ * nothing found in the previous one stays.
+ */
+function PlacedSearch() {
+  const place = useSearchPlace()
+  return <TaskSearch key={place?.scope ?? 'none'} place={place} />
+}
+
+function ModuleRail() {
+  const tasks = useRestoredTasks()
+  return (
+    <nav aria-label="Разделы Steady" className="rail">
+      {modules.map(({ module, label, Icon }) => (
+        <button
+          key={module}
+          type="button"
+          className="module-button"
+          aria-label={label}
+          title={label}
+          aria-current={module === tasks?.module ? 'page' : undefined}
+          onClick={() => tasks?.showModule(module)}
+        >
+          <Icon aria-hidden />
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+/**
+ * The page of the module the user is in. The space keeps the module with the rest of their place, and the
+ * router follows it: also as another account opens at its own.
+ */
+function ModulePage() {
+  const open = useRestoredTasks()?.module ?? 'tasks'
+  const { path } = modules.find(({ module }) => module === open)!
+  const shown = useLocation({ select: ({ pathname }) => pathname })
+  const navigate = useNavigate()
+  useLayoutEffect(() => {
+    if (shown !== path) void navigate({ to: path, replace: true })
+  }, [shown, path, navigate])
+  // The page of before knows nothing of this place.
+  return shown === path ? <Outlet /> : <main className="workspace" />
+}

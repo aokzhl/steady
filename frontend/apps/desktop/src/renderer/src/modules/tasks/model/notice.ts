@@ -2,12 +2,11 @@ import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 
-/** What a command just did, with the way to undo it. */
+/** What a command just did, with the way to undo it, or why it did nothing. */
 export type Notice = {
   label: string
-  /** What to tell when it could not be undone. */
-  failure: string
-  undo: () => Promise<void>
+  /** The way back, and what to tell when it did not work; null without one. */
+  undo: { run: () => Promise<void>; failure: string } | null
   /**
    * Where the focus is after the command, so that the notice is next to it in the page and the
    * keyboard reaches «Отменить»: at the list by default, else in the sidebar or at the quick add.
@@ -15,6 +14,8 @@ export type Notice = {
   near?: 'sidebar' | 'line'
   /** The id of the task the undo leaves nothing of, with its subtasks. */
   takes?: string
+  /** The occurrence that was just moved to another day. */
+  moved?: string
 }
 
 /** How long a notice stays, in ms, as in the design. */
@@ -29,7 +30,7 @@ export function useNotice() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [held, setHeld] = useState(false)
   const undoing = useMutation({
-    mutationFn: ({ undo }: Notice) => undo(),
+    mutationFn: async ({ undo }: Notice) => undo?.run(),
     onSuccess: (_result, undone) => setNotice((shown) => (shown === undone ? null : shown)),
     retry: false,
     gcTime: 0,
@@ -58,7 +59,7 @@ export function useNotice() {
   return {
     notice,
     /** Why it could not be undone, in the words of the space if it refused; null until then. */
-    failure: own && undoing.isError ? (refusal ?? notice.failure) : null,
+    failure: own && undoing.isError ? (refusal ?? notice.undo?.failure ?? null) : null,
     /** Whether the space refused the undo: another try would be refused as well. */
     refused: refusal !== null,
     pending,

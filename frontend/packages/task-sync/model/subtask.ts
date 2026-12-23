@@ -27,9 +27,16 @@ type Marked = Pick<TaskOccurrence, 'completed' | 'skipped'>
 /** Whether an occurrence is still to do: neither done nor skipped. */
 export const isOpen = ({ completed, skipped = false }: Marked) => !completed && !skipped
 
-/** Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). */
-export function hasOpen({ children = [], ...task }: Marked & { children?: readonly Marked[] }) {
-  return isOpen(task) || children.some(isOpen)
+/**
+ * Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). A done day of a
+ * series has nothing: the next one has all of its subtasks open again.
+ */
+export function hasOpen({
+  children = [],
+  series = null,
+  ...task
+}: Marked & { children?: readonly Marked[]; series?: object | null | undefined }) {
+  return isOpen(task) || (!series && children.some(isOpen))
 }
 
 /** How many subtasks a task has and how many of them are done. */
@@ -75,7 +82,7 @@ export function childrenShown(
   expanded: readonly string[],
 ): { open: boolean; fixed: boolean } | null {
   if (item.children.length === 0 || item.deletedAt !== null) return null
-  const fixed = item.contextOnly || (item.completed && !item.series && hasOpen(item))
+  const fixed = item.contextOnly || (item.completed && hasOpen(item))
   return { open: fixed || expanded.includes(item.taskId), fixed }
 }
 

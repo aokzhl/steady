@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The HTTPS stand: sso, Focus, PostgreSQL, a real PowerSync Service and accounts A and B. Run from
+# The HTTPS stand: sso, Focus, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
-#   auth     session contracts and token lifetimes of sso and Focus
+#   auth     registration, password reset, session contracts and token lifetimes of sso and Focus
 #   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
 #            it name the scenarios of `task-sync-smoke.mjs` to run instead of all
@@ -27,6 +27,7 @@ id=$(uuidgen | tr '[:upper:]' '[:lower:]')
 network="steady-sync-$id"
 postgres="steady-sync-pg-$id"
 powersync="steady-sync-ps-$id"
+mailpit="steady-sync-mail-$id"
 pids=()
 cleanup() {
   local status=$?
@@ -39,7 +40,7 @@ cleanup() {
     docker logs "$powersync" >"$scratch/powersync.log" 2>&1 || true
     echo "Logs kept in $scratch" >&2
   fi
-  docker rm -f "$powersync" "$postgres" >/dev/null 2>&1 || true
+  docker rm -f "$powersync" "$postgres" "$mailpit" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   [[ ${STEADY_KEEP_LOGS:-0} == 1 ]] || rm -rf "$scratch"
 }
@@ -68,6 +69,16 @@ for check in sso:focus sso:postgres sso:template1 focus:sso focus:postgres focus
     echo "The $role role reached the $db database: $denial" >&2
     exit 1
   fi
+done
+# Catches the letters of sso. The checks read them at STEADY_MAIL_ORIGIN/api/v1/.
+docker run -d --rm --name "$mailpit" -p 127.0.0.1::1025 -p 127.0.0.1::8025 \
+  axllent/mailpit:v1.35.1 >/dev/null
+SSO_SMTP_URL="smtp://$(docker port "$mailpit" 1025/tcp)"
+STEADY_MAIL_ORIGIN="http://$(docker port "$mailpit" 8025/tcp)"
+export SSO_MAIL_TRANSPORT=smtp SSO_MAIL_FROM='Steady <no-reply@steady.test>' SSO_SMTP_URL STEADY_MAIL_ORIGIN
+for ((i=0; i<50; i++)); do
+  curl --silent --fail "$STEADY_MAIL_ORIGIN/readyz" >/dev/null && break
+  sleep 0.1
 done
 pg=$(docker port "$postgres" 5432/tcp)
 export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@$pg/sso"
@@ -175,6 +186,7 @@ while (($#)); do
   case $check in
     auth)
       python3 tooling/session-contract-smoke.py
+      python3 tooling/registration-smoke.py
       PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
         -m pytest -q tooling/test_session_expiry.py
       PYTHONPATH="$root/backend/services/focus/src" "$root/backend/services/focus/.venv/bin/python" \

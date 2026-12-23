@@ -10,6 +10,8 @@ export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
 export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
   window.steady.watchTaskList(scope, list, today, listener, filter)
+export const watchPeriod: DesktopApi['watchPeriod'] = (scope, period, today, listener) =>
+  window.steady.watchPeriod(scope, period, today, listener)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
@@ -45,6 +47,7 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   schedule,
   basedOn,
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
+export const moveTask: DesktopApi['moveTask'] = (scope, move) => window.steady.moveTask(scope, move)
 export const undoTaskMove: DesktopApi['undoTaskMove'] = (scope, moved) =>
   window.steady.undoTaskMove(scope, moved)
 export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
@@ -100,12 +103,26 @@ export const answerLeave: DesktopApi['answerLeave'] = (leave) => window.steady.a
 export const readUnsentTaskChanges: DesktopApi['readUnsentTaskChanges'] = () =>
   window.steady.readUnsentTaskChanges()
 export const signIn: DesktopApi['signIn'] = (credentials) => window.steady.signIn(credentials)
+export const register: DesktopApi['register'] = (credentials) => window.steady.register(credentials)
+export const resendConfirmationCode: DesktopApi['resendConfirmationCode'] = (email) =>
+  window.steady.resendConfirmationCode(email)
+export const confirmEmail: DesktopApi['confirmEmail'] = (entry) => window.steady.confirmEmail(entry)
+export const requestPasswordReset: DesktopApi['requestPasswordReset'] = (email) =>
+  window.steady.requestPasswordReset(email)
+export const resetPassword: DesktopApi['resetPassword'] = (entry) =>
+  window.steady.resetPassword(entry)
 export const signOut: DesktopApi['signOut'] = () => window.steady.signOut()
 export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
+export { newPasswordProblem } from '../../../../ipc'
 export type {
   AccountContext,
   BasedOn,
+  CalendarGroup,
+  CalendarView,
+  CodeEntry,
+  CodeOutcome,
+  CodeRequestOutcome,
   Credentials,
   DeletedLabel,
   DraftChild,
@@ -113,6 +130,7 @@ export type {
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -132,5 +150,6 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '../../../../ipc'
