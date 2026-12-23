@@ -12,10 +12,6 @@ import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { NotSaved } from './not-saved'
 
-/** What to correct in a subtask of the draft before the task can be created. */
-export const draftSubtaskProblem = ({ title, note }: DraftChild) =>
-  titleProblem(title) ?? noteProblem(note ?? '')
-
 /**
  * A subtask of the form «Новая задача» with its own title, labels and note. Everything goes into the
  * draft as it is typed; an emptied title gives way to the one it opened with.

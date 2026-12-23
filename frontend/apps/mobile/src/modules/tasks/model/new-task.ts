@@ -1,14 +1,15 @@
 import type { DraftChild, ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
-import { isEmptyDraft, newDraft, withTypedChild } from '@steady/task-sync/task-draft'
-import { titleProblem } from '@steady/task-sync/task-title'
+import {
+  isEmptyDraft,
+  newChildProblem,
+  newDraft,
+  withTypedChild,
+} from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
-
-/** What to correct in a title typed for the next subtask; an empty one is none. */
-const typedProblem = (text: string) => (text.trim() === '' ? null : titleProblem(text))
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is
@@ -113,7 +114,7 @@ export function useNewTaskForm(
       if (latest.current) change({ labels: labelled(latest.current.labels, label, assigned) })
     },
     /** What to correct in the title of the next subtask, once it was to be added. */
-    childProblem: childTried && form !== null ? typedProblem(form.newChild) : null,
+    childProblem: childTried && form !== null ? newChildProblem(form.newChild) : null,
     typeChild(newChild: string) {
       setChildTried(false)
       change({ newChild })

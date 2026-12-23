@@ -8,6 +8,7 @@ import {
   quickAddProject,
 } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
+import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { useRef, useState } from 'react'
@@ -30,7 +31,7 @@ import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/
 import { useNewTaskForm } from '../model/new-task'
 import { useNoteEditor } from '../model/note-editor'
 import { useCreateTask } from '../model/task-list'
-import { DraftSubtaskSheet, draftSubtaskProblem } from './draft-subtask-sheet'
+import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { NotSaved } from './not-saved'
@@ -175,7 +176,7 @@ function NewTaskSheet({
     if (noteProblem(note) !== null) return setWrongNote(true)
     if (!draft) return createQuickly()
     if (!form.addChild()) return subtaskField.current?.focus()
-    const wrong = draft.children.find((each) => draftSubtaskProblem(each) !== null)
+    const wrong = draft.children.find((each) => draftChildProblem(each) !== null)
     if (wrong) {
       setWrongChild(true)
       return openChild(wrong.id)
@@ -312,7 +313,7 @@ function NewTaskSheet({
           items={draft.children.map((each) => ({
             id: each.id,
             title: each.title,
-            problem: wrongChild ? draftSubtaskProblem(each) : null,
+            problem: wrongChild ? draftChildProblem(each) : null,
           }))}
           progress={draft.children.length === 0 ? null : { done: 0, total: draft.children.length }}
           field={subtaskField}

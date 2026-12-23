@@ -520,3 +520,100 @@ test('a subtask of the form is corrected before the task is created, and can be 
   await press('Создать задачу')
   expect(stored()).toHaveLength(1)
 })
+
+/** Opens the details of a subtask from the open details of its task. */
+const openChild = (title: string) =>
+  act(async () => void fireEvent.press(sheet('task-details').getByText(title)))
+
+test('a slow deletion of a subtask does not close another one opened meanwhile', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await openChild('Референсы')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Удалить подзадачу')
+  device.writing = Promise.resolve()
+  await back('child-details')
+  await openChild('Черновик')
+  await act(() => fireEvent.changeText(childTitle(), 'Эскиз'))
+  await act(async () => written())
+  expect(childrenOf('Макет')).toHaveLength(2)
+  expect(task('Референсы')!.deletedAt).not.toBeUndefined()
+  expect(childTitle()).toHaveDisplayValue('Эскиз')
+})
+
+test('a failed restoration of the task is told in the details of its subtask', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await openChild('Черновик')
+  await act(() => fireEvent.changeText(childTitle(), 'Эскиз'))
+  await otherDevice(() => {
+    task('Макет')!.deletedAt = new Date().toISOString()
+  })
+  await back('child-details')
+  device.failWrites = true
+  await answer('Восстановить')
+  expect(
+    await sheet('child-details').findByText('Не удалось восстановить задачу. Повторите попытку.'),
+  ).toBeVisible()
+  expect(screen.getByText('Не сохранено: Эскиз')).toBeVisible()
+})
+
+test('a failed mark of a subtask is told in «Подзадачи» and not at another one', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  device.failWrites = true
+  await tap('Черновик')
+  const failure = 'Не удалось изменить отметку. Повторите попытку.'
+  expect(await sheet('task-details').findByText(failure)).toBeVisible()
+  await openChild('Референсы')
+  expect(sheet('child-details').queryByText(failure)).toBeNull()
+  await back('child-details')
+  await openChild('Черновик')
+  expect(sheet('child-details').getByText(failure)).toBeVisible()
+})
+
+test('the sheet of a draft subtask tells that the draft was not written', async () => {
+  await openLists()
+  await openForm()
+  await type('Черновик')
+  await submit()
+  timeIs(Date.now() + 1000)
+  await press('Черновик')
+  const subtask = () => sheet('draft-subtask')
+  device.failWrites = true
+  await act(() => fireEvent.changeText(childTitle(), 'Эскиз'))
+  expect(await subtask().findByText('Не сохранено · Повторить')).toBeVisible()
+  device.failWrites = false
+  await act(async () => {
+    fireEvent.press(subtask().getByRole('button', { name: 'Не сохранено. Повторить' }))
+  })
+  expect(subtask().queryByText('Не сохранено · Повторить')).toBeNull()
+  expect(draft()!.children).toEqual([expect.objectContaining({ title: 'Эскиз' })])
+})
+
+test('what was typed for a task that is gone for good is not held any more', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await openLists([{ title: 'Макет', scheduledOn: today() }])
+  await press('Макет, Сегодня')
+  await type('Черновик')
+  // Focus refuses the task meanwhile.
+  await otherDevice(() => {
+    stored()[0]!.delivery = { state: 'rejected', reason: 'refused' }
+  })
+  await press('Удалить задачу')
+  await answer('Удалить')
+  expect(stored()).toEqual([])
+  expect(await saveUnsavedInput()).toBeNull()
+})
+
+test('the subtasks move to another day with their task', async () => {
+  await openLists(layout())
+  await press('Подзадачи: Макет')
+  await otherDevice(() => {
+    stored()[0]!.scheduledOn = '2026-12-01'
+  })
+  await showList(/^Все задачи/)
+  await press('Макет › Черновик')
+  expect(screen.getByLabelText('Расписание: 1 дек.')).toBeVisible()
+})

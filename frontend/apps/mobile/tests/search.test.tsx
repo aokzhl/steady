@@ -195,3 +195,85 @@ test('a search that fails can be tried again', async () => {
   await press('Повторить')
   expect(found()).toHaveLength(2)
 })
+
+test('an older answer does not hide that the last search failed', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await openStudio()
+  await press('Поиск')
+  let answer = () => {}
+  device.searching = new Promise((resolve) => (answer = resolve))
+  await look('лен')
+  device.failSearch = true
+  await look('ленд')
+  const failure = 'Не удалось найти задачи. Повторите попытку.'
+  expect(screen.getByText(failure)).toBeVisible()
+  await act(async () => answer())
+  expect(screen.getByText(failure)).toBeVisible()
+})
+
+test('a found task of a folded group is there once its details are closed', async () => {
+  await openStudio()
+  await press('Студия, открытых: 1')
+  expect(screen.queryByRole('button', { name: /^Лендинг студии, Сегодня/ })).toBeNull()
+  await press('Поиск')
+  await press(/^Лендинг студии, Студия/)
+  await press('Назад')
+  expect(screen.getByRole('button', { name: /^Лендинг студии, Сегодня/ })).toBeVisible()
+})
+
+test('a result of an archived project opens over the list of the project', async () => {
+  const old = aProject('Старое', { archived: true })
+  await openLists([{ title: 'Макет', project: old }], [old])
+  await press('Поиск')
+  expect(found()).toEqual([])
+  await widen()
+  wait()
+  await press(/^Макет/)
+  expect(title).toThrow()
+  expect(screen.getByRole('header', { name: 'Детали задачи' })).toBeVisible()
+  await press('Назад')
+  expect(device.places.get('guest')).toEqual({ project: 'Старое' })
+})
+
+test('the period of the open project narrows the search too', async () => {
+  await openLists(
+    [
+      { title: 'Лендинг', project: studio, scheduledOn: today() },
+      { title: 'Лендинг без даты', project: studio },
+    ],
+    [studio],
+  )
+  await showList(/^Студия/)
+  await act(async () => void fireEvent.press(screen.getByRole('radio', { name: 'Сегодня' })))
+  await press('Поиск')
+  await look('лендинг')
+  expect(found()).toEqual(['Лендинг'])
+  await widen()
+  expect(found()).toEqual(['Лендинг', 'Лендинг без даты'])
+})
+
+test('a list that another device takes away gives way to the next one in the open search', async () => {
+  await openStudio()
+  await showList('дизайн')
+  await press('Поиск')
+  await look('лендинг')
+  expect(found()).toEqual(['Макет лендинга'])
+  await act(async () => {
+    device.labels.set('guest', [])
+    device.spaces.at(-1)!.publish()
+  })
+  expect(searchIsOpen()).toBe(true)
+  expect(field()).toHaveDisplayValue('лендинг')
+  expect(found()).toEqual(['Лендинг студии', 'Макет лендинга', 'Лендинг студии › Собрать черновик'])
+})
+
+test('the search does not come back by itself with a file that can be read again', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await openStudio()
+  await press('Поиск')
+  await act(async () => device.spaces.at(-1)!.fail())
+  expect(searchIsOpen()).toBe(false)
+  await press('Повторить')
+  expect(screen.getByRole('button', { name: 'Поиск' })).toBeVisible()
+  expect(searchIsOpen()).toBe(false)
+})
