@@ -1,7 +1,19 @@
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Schema } from '@powersync/common'
+import { PowerSyncDatabase } from '@powersync/node'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import type { ActiveSession, PeriodTasks, Repeat, TaskSpace, TimeResult } from './index.ts'
+import {
+  taskSchema,
+  type ActiveSession,
+  type PeriodTasks,
+  type Repeat,
+  type TaskSpace,
+  type TimeResult,
+} from './index.ts'
 import {
   isSessionAt,
   isSessionOf,
@@ -9,6 +21,7 @@ import {
   sessionSkipProblem,
   sessionTitle,
 } from './model/time-session.ts'
+import { schemaBeforePomodoroPlans } from './tooling/legacy-client.ts'
 import { databases, device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, detailsOf, itemsOf, when } from './tooling/watches.ts'
@@ -240,6 +253,58 @@ describe('a day of a series with work', () => {
     expect(await resultsOf(tasks)).toMatchObject([{ owner: { occurrence: item!.id } }])
   })
 
+  test.each(['task', 'subtask'] as const)(
+    'is kept as well when the session of a %s went to it',
+    async (of) => {
+      const tasks = open()
+      const missed = await tasks.createTask({ title: 'Отчёт', day: '2026-12-21' })
+      const child = await tasks.addChild(missed.taskId, { title: 'Черновик' })
+      const id = await startOn(tasks, of === 'task' ? missed.id : child.id)
+      pass(2)
+      const next = await tasks.setSchedule(missed.id, {
+        day: '2026-12-21',
+        plannedTime: null,
+        repeat: { kind: 'daily' },
+      })
+      expect(next?.scheduledOn).toBe(today)
+      expect(
+        await tasks.setSchedule(next!.id, { day: today, plannedTime: null, repeat: only([1]) }),
+      ).toBeNull()
+      expect(await calendarOf(tasks, today)).toEqual([next!.id])
+      const working = (await sessionOf(tasks))!
+      expect((working.parent ?? working.owner!).occurrence).toBe(next!.id)
+      await tasks.stopSession(id)
+      expect(await calendarOf(tasks, today)).toEqual([next!.id])
+      expect(await resultsOf(tasks)).toMatchObject([
+        { activeSeconds: 120, owner: { occurrence: working.owner!.occurrence } },
+      ])
+    },
+  )
+
+  test('stays for a result Focus refused, which this device keeps', async () => {
+    const focus = fakeFocus()
+    const mac = device('mac', focus, clocks)
+    await addSeries(mac, 'Прогулка', { day: today, repeat: { kind: 'daily' } })
+    await sync(mac, focus)
+    const [planned] = await calendarOf(mac, tomorrow)
+    const id = await startOn(mac, planned!)
+    pass(3)
+    focus.respond = (operations) =>
+      operations.some(({ table }) => table === 'time_tool_results')
+        ? operations.map((operation) =>
+            operation.table === 'time_tool_results'
+              ? { id: operation.id, status: 'rejected' as const, reason: 'invalid' as const }
+              : focus.apply(operation),
+          )
+        : null
+    await mac.stopSession(id)
+    await sync(mac, focus)
+    expect(await resultsOf(mac)).toMatchObject([{ refused: 'invalid' }])
+    const [item] = await itemsOf(mac, today, 'today')
+    await mac.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1]) })
+    expect(await calendarOf(mac, tomorrow)).toEqual([planned])
+  })
+
   test('stays on another device once its result comes', async () => {
     const focus = fakeFocus()
     const mac = device('mac', focus, clocks)
@@ -290,3 +355,29 @@ test.each(['week', 'subtask'] as const)(
     expect(await resultsOf(tasks)).toMatchObject([{ owner: { occurrence: target.id } }])
   },
 )
+
+test('a file of an earlier version gets the index its lists read the results by', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'steady-results-index-'))
+  const indexes = async (schema: Schema) => {
+    const database = new PowerSyncDatabase({
+      schema,
+      database: {
+        dbFilename: 'tasks.sqlite',
+        dbLocation: dir,
+        implementation: { type: 'node:sqlite' },
+      },
+    })
+    await database.waitForReady()
+    const names = await database.getAll<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%time_tool_results__occurrence'",
+    )
+    await database.close()
+    return names.length
+  }
+  try {
+    expect(await indexes(schemaBeforePomodoroPlans)).toBe(0)
+    expect(await indexes(taskSchema)).toBe(1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

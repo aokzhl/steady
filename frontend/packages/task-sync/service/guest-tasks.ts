@@ -21,7 +21,7 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
-import { isWorked } from './delivery.ts'
+import { hasResult } from './delivery.ts'
 import { guestResults } from './time-results.ts'
 
 export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
@@ -86,7 +86,7 @@ const guestQuery = (
   where: string,
   order: string,
   fields?: ItemFields,
-) => `SELECT i.*, ${isWorked} FROM (
+) => `SELECT i.*, ${hasResult} AS worked FROM (
     SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, t.pomodoro_plan, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       o.scheduled_on, o.planned_time, o.completed, o.completed_at, o.skipped
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id

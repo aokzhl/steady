@@ -901,16 +901,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         open: shown !== undefined && !shown.completed && !shown.skipped && !isDeleted(shown),
       }
     },
-    async keep(tx, { occurrence, parent }) {
-      if (parent) await keepRow(tx, parent.occurrence)
-      await keepRow(tx, occurrence)
-    },
+    keep: keepOwner,
     async resultOf(tx, session) {
-      const { task, occurrence, parent } = session
+      const { task, occurrence } = session
       const [shown] = await shownOwner(tx, session)
       if (shown) {
-        if (parent) await keepRow(tx, parent.occurrence)
-        await keepRow(tx, occurrence)
+        await keepOwner(tx, session)
         return { owner: { task, occurrence }, title: shown.title }
       }
       const [left] = await shownTask(tx, task)
@@ -2018,18 +2014,30 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       source: place && { period: place.period, on: place.on },
     }
   }
+  /** Gives the occurrence of a session and its parent their rows, if they have none yet. */
+  async function keepOwner(tx: Transaction, { occurrence, parent }: SessionOwner) {
+    if (parent) await keepRow(tx, parent.occurrence)
+    await keepRow(tx, occurrence)
+  }
   /** Gives the session of `occurrence`, or of a subtask of it, to the same one of `next`. */
   async function handSessionOver(tx: Transaction, occurrence: string, next: TaskOccurrence) {
     if (next.id === occurrence) return
     const owner = (await readSession(tx))?.owner
-    if (owner?.occurrence === occurrence) await timeTools.setOwner(tx, sessionOwner(next))
-    else if (owner?.parent?.occurrence === occurrence)
-      await timeTools.setOwner(tx, {
-        ...sessionOwner(next),
-        task: owner.task,
-        occurrence: childOccurrenceId(owner.task, next.id),
-        parent: { task: next.taskId, occurrence: next.id },
-      })
+    const given: SessionOwner | null =
+      owner?.occurrence === occurrence
+        ? sessionOwner(next)
+        : owner?.parent?.occurrence === occurrence
+          ? {
+              ...sessionOwner(next),
+              task: owner.task,
+              occurrence: childOccurrenceId(owner.task, next.id),
+              parent: { task: next.taskId, occurrence: next.id },
+            }
+          : null
+    if (!given) return
+    await timeTools.setOwner(tx, given)
+    // It stays on its day from now on, as one a session began with.
+    await keepOwner(tx, given)
   }
   /**
    * Whether the mark of `shown` ends the session: it is what the session is of, or what the lists show in
