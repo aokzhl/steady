@@ -78,7 +78,7 @@ try {
 
   // The window goes and the session does not; its page is the same one as it comes back.
   await page.evaluate(() => (window.kept = 'kept'))
-  await page.evaluate(() => window.close())
+  app.closeWindow()
   await expect.poll(seen).toBe('hidden')
   const hidden = await seconds(region())
   await expect.poll(() => seconds(region())).toBeLessThan(hidden)
@@ -93,7 +93,7 @@ try {
   // With the window closed the app quits all the same, and the session is there on a pause.
   await inPanel('Секундомер').click()
   await expect.poll(() => seconds(region())).toBeGreaterThanOrEqual(1)
-  await page.evaluate(() => window.close())
+  app.closeWindow()
   await expect.poll(seen).toBe('hidden')
   await app.quit()
   await app.quitted

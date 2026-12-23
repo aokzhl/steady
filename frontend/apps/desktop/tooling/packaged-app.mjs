@@ -165,11 +165,13 @@ export async function openPackagedApp(scratch, env) {
      * for each run: the next signal ends the process at once.
      */
     const quit = () => electronApp.kill()
+    /** Closes the window as ⌘W or its red button do. */
+    const closeWindow = () => electronApp.kill('SIGUSR2')
     /** Ends the app at once, as a crash does: it saves nothing more. */
     const crash = () => electronApp.kill('SIGKILL')
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, panel, close, quit, crash, quitted, log }
+    return { window, panel, close, closeWindow, quit, crash, quitted, log }
   } catch (error) {
     await close()
     throw error

@@ -995,6 +995,8 @@ function startApplication() {
   // Timers stop while the Mac sleeps: the window looks at the current day again on waking.
   powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
+  // The checks close the window as ⌘W does: a page that closes itself is gone without the window being asked.
+  if (background) process.on('SIGUSR2', () => mainWindow?.close())
   app.on('activate', () => {
     if (!mainWindow?.isVisible()) showWindow()
   })
