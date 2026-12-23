@@ -232,6 +232,23 @@ test('a second quick tap on «＋» does not mark the subtask that came to its p
   expect(task('Черновик')!.completed).toBe(true)
 })
 
+test('leaving the field adds the title, also one the keyboard gives a moment later', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }])
+  await press('Макет, Сегодня')
+  await act(() => fireEvent(typed(), 'focus'))
+  await type('Референсы')
+  expect(childrenOf('Макет')).toEqual([])
+  await act(async () => void fireEvent(typed(), 'blur'))
+  expect(childrenOf('Макет')).toEqual(['Референсы'])
+  await act(async () => void fireEvent.changeText(typed(), 'Черновик'))
+  expect(childrenOf('Макет')).toEqual(['Референсы', 'Черновик'])
+  expect(typed()).toHaveDisplayValue('')
+  // Typing in the field again waits for its end.
+  await act(() => fireEvent(typed(), 'focus'))
+  await type('Отправить')
+  expect(childrenOf('Макет')).toHaveLength(2)
+})
+
 test('a subtask that could not be added stays typed, and closing asks about it', async () => {
   await openLists([{ title: 'Макет', scheduledOn: today() }])
   jest.spyOn(console, 'error').mockImplementation(() => {})

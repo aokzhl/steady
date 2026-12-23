@@ -141,6 +141,8 @@ function NewSubtask({
 }) {
   const colors = useColors()
   const row = useRef<HostInstance>(null)
+  /** The user has left the field. */
+  const left = useRef(false)
   const reveal = useReveal()
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => {
@@ -189,10 +191,20 @@ function NewSubtask({
           editable={!disabled}
           returnKeyType="done"
           submitBehavior="submit"
-          onChangeText={onChange}
+          onFocus={() => {
+            left.current = false
+          }}
+          onChangeText={(typed) => {
+            onChange(typed)
+            // The keyboard of Android may give its text only after the field lost the focus.
+            if (left.current) onAdd()
+          }}
           onSubmitEditing={onAdd}
           // Leaving the field adds what is typed, as «Готово» does.
-          onBlur={onAdd}
+          onBlur={() => {
+            left.current = true
+            onAdd()
+          }}
           testID="new-subtask"
           style={{ minHeight: touchTarget, paddingHorizontal: 6 }}
         />
