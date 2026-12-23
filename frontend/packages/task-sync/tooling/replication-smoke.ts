@@ -2401,7 +2401,10 @@ try {
     await untilFirstLoad(macA)
     const [from, into] = [guestFile(), mac.databaseOf(accountA.id)]
     const files = { guest: from, account: into }
-    assert.deepEqual(await guestImportOffer(files), { tasks: 302, results: 1, settings: false })
+    assert.deepEqual(await guestImportOffer(files), {
+      ...{ tasks: 302, deleted: 1, projects: 1, labels: 1 },
+      ...{ results: 1, settings: false },
+    })
     await importGuest({ ...files, owner: accountA.id, newId: randomUUID })
     assert.equal(await guestImportOffer(files), null)
     await from.close()

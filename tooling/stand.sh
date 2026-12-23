@@ -180,21 +180,30 @@ case $1 in
   auth | sync | desktop) ;;
   *) "$@"; exit ;;
 esac
+# The others run after a failure too, so that one run tells everything there is to fix.
+failed=()
 while (($#)); do
   check=$1
   shift
   case $check in
     auth)
-      python3 tooling/session-contract-smoke.py
-      python3 tooling/registration-smoke.py
+      python3 tooling/session-contract-smoke.py || failed+=(session-contract)
+      python3 tooling/registration-smoke.py || failed+=(registration)
       PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
-        -m pytest -q tooling/test_session_expiry.py
+        -m pytest -q tooling/test_session_expiry.py || failed+=(session-expiry)
       PYTHONPATH="$root/backend/services/focus/src" "$root/backend/services/focus/.venv/bin/python" \
-        -m pytest -q tooling/test_access_token_expiry.py
+        -m pytest -q tooling/test_access_token_expiry.py || failed+=(access-token-expiry)
       ;;
     sync)
-      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts)
+      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts) || failed+=(sync)
       ;;
-    desktop) (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs "$@"); break ;;
+    desktop)
+      (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs "$@") || failed+=(desktop)
+      break
+      ;;
   esac
 done
+if ((${#failed[@]})); then
+  echo "Не прошли на стенде: ${failed[*]}." >&2
+  exit 1
+fi
