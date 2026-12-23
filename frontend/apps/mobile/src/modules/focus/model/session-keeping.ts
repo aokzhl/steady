@@ -11,20 +11,19 @@ function comingEnds(owner: string, session: ShownSession): ComingEnd[] {
   const ends = tasksFor(owner).stageEnds(plannedEnds)
   const passed = steadyNow() - session.toldAt
   const first = session.pomodoro.leftMs - passed
-  // Their moments go by the clock of the phone, which may be moved; only what is between them counts.
+  // The first one is when the time on screen runs out, whatever the user did with the clock of the phone.
   return ends.map(({ at, ...end }) => ({ ...end, after: first + at - ends[0]!.at }))
 }
 
 /**
  * Keeps the session of `owner` right while the app is away, where its timers do not run (M2 (#136)): a
  * checkpoint as it leaves, the stages that ended meanwhile as it is back, and the notifications of the
- * ends to come, which `cycle` changes too: after enough full pomodoros the break is the long one. An
- * undefined `session` is not read yet, so what the system has planned stays.
+ * ends to come. The space tells the session anew with whatever changes those. An undefined `session` is
+ * not read yet, so what the system has planned stays.
  */
 export function useSessionKeeping(
   owner: string | null,
   session: ShownSession | null | undefined,
-  cycle: number,
 ): void {
   useEffect(() => {
     if (owner === null) return
@@ -53,8 +52,7 @@ export function useSessionKeeping(
       if (state === 'active') plan()
     })
     return () => appState.remove()
-    // `stageEnds` counts with the cycle.
-  }, [owner, session, cycle])
+  }, [owner, session])
 
   // The session of a space that is left is put on a pause, see `task-spaces.ts`.
   useEffect(() => {
