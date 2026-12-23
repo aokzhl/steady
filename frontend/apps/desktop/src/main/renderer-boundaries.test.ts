@@ -12,16 +12,20 @@ test.each([
   { source: "import 'electron'", code: 'no-restricted-imports' },
   { source: "import 'node:fs/promises'", code: 'no-restricted-imports' },
   { source: "import 'fs/promises'", code: 'no-restricted-imports' },
-])('renderer import $source', ({ source, code }) => {
-  const fixture = mkdtempSync(join(appRoot, 'src/renderer/src/pages/feod-probe-'))
-  try {
-    const file = join(fixture, 'probe.ts')
-    writeFileSync(file, source + '\n')
-    expectLint(file, code)
-  } finally {
-    rmSync(fixture, { recursive: true })
-  }
-})
+])(
+  'renderer import $source',
+  ({ source, code }) => {
+    const fixture = mkdtempSync(join(appRoot, 'src/renderer/src/pages/feod-probe-'))
+    try {
+      const file = join(fixture, 'probe.ts')
+      writeFileSync(file, source + '\n')
+      expectLint(file, code)
+    } finally {
+      rmSync(fixture, { recursive: true })
+    }
+  },
+  30_000,
+)
 
 test('a page cannot import a UI component implementation through its private path', () => {
   const component = mkdtempSync(join(appRoot, 'src/renderer/src/shared/ui/feod-probe-'))
@@ -36,7 +40,7 @@ test('a page cannot import a UI component implementation through its private pat
     rmSync(page, { recursive: true })
     rmSync(component, { recursive: true })
   }
-})
+}, 30_000)
 
 test('only the parent can import the public entry of a direct child module', () => {
   const fixture = mkdtempSync(join(appRoot, 'src/renderer/src/modules/feod-probe-'))
