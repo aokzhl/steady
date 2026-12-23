@@ -189,17 +189,19 @@ class AccountChanges:
 
     def refers_to_own(self, table: SyncedTable, values: Mapping[str, Any]) -> bool:
         """Whether every row `values` refer to is of the account. A missing row, a row of another
-        account and a deleted one, where that matters, give the same refusal."""
+        account, a deleted one and one of another task, where that matters, give the same refusal."""
 
         def condition(name: str) -> str:
-            deletion = table.undeleted.get(name)
+            shared, deletion = table.of_same.get(name), table.undeleted.get(name)
+            same = f" AND {shared} = :{shared}" if shared else ""
             # The lock makes a deletion of the row that runs meanwhile finish first.
-            return f" AND {deletion} IS NULL FOR SHARE" if deletion else ""
+            return same + (f" AND {deletion} IS NULL FOR SHARE" if deletion else "")
 
         return all(
             self.run(
                 f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner"
                 + condition(name),
+                **{column: values[column] for column in table.of_same.values()},
                 id=values[name],
             ).first()
             for name, referenced in table.references.items()
@@ -286,10 +288,11 @@ class AccountChanges:
         table = target.table
         columns = [column.name for column in table.columns]
         columns += [group.revision for group in table.groups]
+        columns += ["version"] if table.groups else []
         # Locking the row makes concurrent changes of one entity check and write in turn.
         return (
             self.run(
-                f"SELECT owner_id, version, {', '.join(columns)} FROM {table.name}"
+                f"SELECT owner_id, {', '.join(columns)} FROM {table.name}"
                 f" WHERE id = :row_id {'AND owner_id = :owner' if owned else ''}"
                 " FOR UPDATE",
                 row_id=target.row_id,

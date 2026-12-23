@@ -61,6 +61,11 @@ sync_config:
         queries:
           - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period = 'week' AND connection.parameter('weeks') = '1'
           - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period IS NULL AND skipped = true AND connection.parameter('weeks') = '1'
+      # The results of the time tools go only to clients that have a table for them; an earlier one would
+      # keep the rows aside for nothing.
+      time_results:
+        auto_subscribe: true
+        query: SELECT id, owner_id, session_id, tool, task_id, occurrence_id, task_title, started_at, ended_at, time_zone, active_seconds, full_pomodoros, end_reason, plan, segments FROM time_tool_results WHERE owner_id = auth.user_id() AND connection.parameter('time_results') = '1'
 
 telemetry:
   disable_telemetry_sharing: true

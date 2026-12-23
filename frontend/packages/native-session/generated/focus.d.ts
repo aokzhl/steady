@@ -388,7 +388,7 @@ export interface components {
          */
         TaskChanges: {
             /** Operations */
-            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"] | components["schemas"]["LabelsPut"] | components["schemas"]["LabelsPatch"] | components["schemas"]["LabelsDelete"] | components["schemas"]["TaskLabelsPut"] | components["schemas"]["TaskLabelsPatch"] | components["schemas"]["TaskLabelsDelete"])[];
+            operations: (components["schemas"]["ProjectsPut"] | components["schemas"]["ProjectsPatch"] | components["schemas"]["ProjectsDelete"] | components["schemas"]["TasksPut"] | components["schemas"]["TasksPatch"] | components["schemas"]["TasksDelete"] | components["schemas"]["TaskOccurrencesPut"] | components["schemas"]["TaskOccurrencesPatch"] | components["schemas"]["TaskOccurrencesDelete"] | components["schemas"]["LabelsPut"] | components["schemas"]["LabelsPatch"] | components["schemas"]["LabelsDelete"] | components["schemas"]["TaskLabelsPut"] | components["schemas"]["TaskLabelsPatch"] | components["schemas"]["TaskLabelsDelete"] | components["schemas"]["TimeToolResultsPut"] | components["schemas"]["TimeToolResultsPatch"] | components["schemas"]["TimeToolResultsDelete"])[];
         };
         /** TaskChangesResult */
         TaskChangesResult: {
@@ -747,6 +747,143 @@ export interface components {
             recurrence?: string | null;
             /** Title */
             title: string;
+        };
+        /** TimeToolResultsDelete */
+        TimeToolResultsDelete: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "delete";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "time_tool_results";
+        };
+        /** TimeToolResultsPatch */
+        TimeToolResultsPatch: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Expected
+             * @description Revision of each changed group the change was made on.
+             */
+            expected: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "patch";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "time_tool_results";
+        };
+        /** TimeToolResultsPut */
+        TimeToolResultsPut: {
+            data: components["schemas"]["TimeToolResultsPutData"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client UUID of the operation.
+             */
+            id: string;
+            /**
+             * Op
+             * @constant
+             */
+            op: "put";
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Table
+             * @constant
+             */
+            table: "time_tool_results";
+        };
+        /** TimeToolResultsPutData */
+        TimeToolResultsPutData: {
+            /** Active Seconds */
+            active_seconds: number;
+            /**
+             * End Reason
+             * @enum {string}
+             */
+            end_reason: "stopped" | "owner_completed" | "finished";
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /**
+             * Full Pomodoros
+             * @default 0
+             */
+            full_pomodoros: number;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /**
+             * Plan
+             * @description The settings a pomodoro was started with, a JSON object Focus only keeps; null for the other tools.
+             */
+            plan?: string | null;
+            /**
+             * Segments
+             * @description The work and the breaks as JSON, in order and apart from each other; a pause is what is between them: `[{"kind":"work","started_at":"2026-12-24T09:00:00.000Z","ended_at":"2026-12-24T09:25:00.000Z"}]`.
+             */
+            segments: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Title */
+            task_title?: string | null;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "pomodoro" | "stopwatch" | "timer";
         };
         /** UnavailableStatus */
         UnavailableStatus: {
