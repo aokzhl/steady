@@ -157,7 +157,8 @@ export async function checkAccount({ accountA }) {
     await expect(history(page)).toHaveText([/^Помодоро/])
     await expectPlan(page, 50)
     const ownerOf = (title) =>
-      focusSql(`SELECT count(*) || ' ' || min(owner_id::text) FROM tasks WHERE title = '${title}'`)
+      focusSql(`SELECT count(*) || ' ' || COALESCE(min(owner_id::text), '') FROM tasks
+        WHERE title = '${title}'`)
     await eventually(() => ownerOf(report).split(' ')[0]).toBe('1')
     const idC = ownerOf(report).split(' ')[1]
     expect(idC).not.toBe(accountA.id)
