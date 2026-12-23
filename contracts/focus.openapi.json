@@ -127,6 +127,243 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "LabelsDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "LabelsDelete",
+        "type": "object"
+      },
+      "LabelsExpected": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "exclusiveMinimum": 0.0,
+            "title": "Color",
+            "type": "integer"
+          },
+          "deleted": {
+            "exclusiveMinimum": 0.0,
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "name": {
+            "exclusiveMinimum": 0.0,
+            "title": "Name",
+            "type": "integer"
+          }
+        },
+        "title": "LabelsExpected",
+        "type": "object"
+      },
+      "LabelsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LabelsPatchData"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/LabelsExpected",
+            "description": "Revision of each changed group the change was made on."
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "LabelsPatch",
+        "type": "object"
+      },
+      "LabelsPatchData": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "studio",
+                  "personal",
+                  "learning",
+                  "violet",
+                  "rose",
+                  "teal",
+                  "amber"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "LabelsPatchData",
+        "type": "object"
+      },
+      "LabelsPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LabelsPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "LabelsPut",
+        "type": "object"
+      },
+      "LabelsPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "studio",
+                  "personal",
+                  "learning",
+                  "violet",
+                  "rose",
+                  "teal",
+                  "amber"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "LabelsPutData",
+        "type": "object"
+      },
       "ProjectsDelete": {
         "additionalProperties": false,
         "properties": {
@@ -427,6 +664,24 @@
                 },
                 {
                   "$ref": "#/components/schemas/TaskOccurrencesDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/LabelsPut"
+                },
+                {
+                  "$ref": "#/components/schemas/LabelsPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/LabelsDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskLabelsPut"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskLabelsPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskLabelsDelete"
                 }
               ]
             },
@@ -474,6 +729,155 @@
           "outcomes"
         ],
         "title": "TaskChangesResult",
+        "type": "object"
+      },
+      "TaskLabelsDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "TaskLabelsDelete",
+        "type": "object"
+      },
+      "TaskLabelsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision of each changed group the change was made on.",
+            "title": "Expected"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "TaskLabelsPatch",
+        "type": "object"
+      },
+      "TaskLabelsPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskLabelsPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "task_labels",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "TaskLabelsPut",
+        "type": "object"
+      },
+      "TaskLabelsPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "label_id": {
+            "format": "uuid",
+            "title": "Label Id",
+            "type": "string"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "label_id"
+        ],
+        "title": "TaskLabelsPutData",
         "type": "object"
       },
       "TaskOccurrencesDelete": {

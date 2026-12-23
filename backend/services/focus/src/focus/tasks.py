@@ -162,15 +162,15 @@ class AccountChanges:
         target = Target(operation.id, table, operation.row_id)
         if operation.op == "put":
             return self.put(target, operation.data)
+        if operation.op == "delete" and table.delete:
+            return self.delete(target)
         if not table.groups:
-            # An insert-only table takes no change of its rows.
+            # The rows of such a table are never changed.
             return target.rejected("invalid")
         if operation.op == "patch":
             data = operation.data
             changed = {name: getattr(data, name) for name in data.model_fields_set}
             return self.patch(target, changed, operation.expected.model_dump())
-        if table.delete:
-            return self.delete(target)
         return target.rejected("refused")
 
     def fill_server_values(
@@ -186,11 +186,18 @@ class AccountChanges:
                 row[name] = table.column(name).server(row, self.now)  # ty: ignore[not-callable]
 
     def refers_to_own(self, table: SyncedTable, values: Mapping[str, Any]) -> bool:
-        """Whether every row `values` refer to is of the account. A missing row and a row of
-        another account give the same refusal."""
+        """Whether every row `values` refer to is of the account. A missing row, a row of another
+        account and a deleted one, where that matters, give the same refusal."""
+
+        def condition(name: str) -> str:
+            deletion = table.undeleted.get(name)
+            # The lock makes a deletion of the row that runs meanwhile finish first.
+            return f" AND {deletion} IS NULL FOR SHARE" if deletion else ""
+
         return all(
             self.run(
-                f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner",
+                f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner"
+                + condition(name),
                 id=values[name],
             ).first()
             for name, referenced in table.references.items()
@@ -206,6 +213,8 @@ class AccountChanges:
         }
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
         if not all(group.valid(row) for group in table.groups):
+            return target.rejected("invalid")
+        if table.row_id is not None and target.row_id != table.row_id(row):
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
