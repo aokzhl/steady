@@ -120,7 +120,13 @@ try {
   await page.keyboard.press('Enter')
   await expect(gridDay(dayIn(1).iso)).toHaveAccessibleName(/, выбрано$/)
   await expect(typedDay()).toHaveValue(dayIn(1).typed)
-  for (const stop of [timeRow(), inSchedule('Скопировать дату'), inSchedule('Отмена'), done()]) {
+  for (const stop of [
+    timeRow(),
+    schedule().getByRole('button', { name: /^Повтор/ }),
+    inSchedule('Скопировать дату'),
+    inSchedule('Отмена'),
+    done(),
+  ]) {
     await page.keyboard.press('Tab')
     await expect(stop).toBeFocused()
   }

@@ -270,6 +270,7 @@ const item = (title: string, of: TaskProject | null, overdue = false): TaskListI
   delivery: { state: 'local' },
   scheduledOn: overdue ? '2026-12-20' : today,
   plannedTime: null,
+  series: null,
   completedAt: null,
   deletedAt: null,
   labels: [],

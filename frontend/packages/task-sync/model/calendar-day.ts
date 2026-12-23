@@ -26,6 +26,10 @@ export function deviceDayAndTime(moment: string): { day: string; time: string } 
   return { day, time: hours.padStart(2, '0') + ':' + minutes }
 }
 
+/** The name of the time zone of the device, `Asia/Almaty`; null where it is not known. */
+export const deviceTimeZone = (): string | null =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone || null
+
 /** The calendar day `count` days after `day` (before it for a negative count). */
 export function addDays(day: string, count: number): string {
   const [year, month, date] = day.split('-').map(Number)

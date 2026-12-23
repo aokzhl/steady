@@ -1,7 +1,9 @@
 import { useId, useSyncExternalStore, type ReactNode, type Ref } from 'react'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, Repeat2 } from 'lucide-react'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatName } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
-import type { TaskSchedule } from '@/shared/api'
+import type { TaskOccurrence, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
@@ -28,6 +30,10 @@ function useDocked() {
 
 type SchedulePickerProps = {
   schedule: TaskSchedule
+  /** What the occurrence of a repeating task is of: then a new day moves it alone. */
+  series?: TaskOccurrence['series']
+  /** Why the task takes no repeat; null when it does. */
+  noRepeat: string | null
   /** The revision of `schedule`; undefined until it is known, and for a task not created yet. */
   revision?: number | undefined
   /** The current local day, which the planned day reads relative to. */
@@ -55,11 +61,13 @@ function focusDay(event: Event) {
 }
 
 /**
- * The schedule chip of the details and the new task with «Расписание»: the day and the time of a
- * one-off task, chosen as a draft that «Готово» applies.
+ * The schedule chip of the details and the new task with «Расписание»: the day, the time and the
+ * repeat of a task, chosen as a draft that «Готово» applies.
  */
 export function SchedulePicker({
   schedule,
+  series = null,
+  noRepeat,
   revision,
   today,
   onSave,
@@ -71,6 +79,10 @@ export function SchedulePicker({
   const isDocked = useDocked()
   const heading = useId()
   const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today })
+  const repeats = series !== null || schedule.repeat != null
+  const repeat = series
+    ? repeatName({ series })
+    : schedule.repeat && repeatLabel(schedule.repeat.kind)
   const chip = (
     <Button
       ref={chipRef}
@@ -78,16 +90,19 @@ export function SchedulePicker({
       variant="secondary"
       size="sm"
       className="w-fit min-w-0 gap-2 text-xs"
-      aria-label={'Расписание: ' + label}
+      aria-label={['Расписание: ' + label, repeat].filter(Boolean).join(', ')}
     >
       <CalendarDays />
       <span className="truncate">{label}</span>
+      {repeats && <Repeat2 className="size-3.5 text-muted-foreground" />}
     </Button>
   )
   const form = (title: ReactNode) => (
     <ScheduleForm
       title={title}
       schedule={schedule}
+      series={series}
+      noRepeat={noRepeat}
       revision={revision}
       today={today}
       error={error}

@@ -21,6 +21,7 @@ import {
   type TaskListCounts,
   type TaskListItem,
   type TaskPriority,
+  type MovedOccurrence,
   type TaskSchedule,
   type TaskSearch,
   type TaskSpace,
@@ -226,6 +227,9 @@ export function createTaskSpaces({
     },
     setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn?: number) {
       return open(owner).setSchedule(occurrence, schedule, basedOn)
+    },
+    undoMove(owner: TaskOwner, moved: MovedOccurrence) {
+      return open(owner).undoMove(moved)
     },
     rename(owner: TaskOwner, task: string, title: string, basedOn?: number) {
       return open(owner).renameTask(task, title, basedOn)

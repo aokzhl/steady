@@ -43,6 +43,8 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
   schedule,
   basedOn,
 ) => window.steady.setTaskSchedule(scope, occurrence, schedule, basedOn)
+export const undoTaskMove: DesktopApi['undoTaskMove'] = (scope, moved) =>
+  window.steady.undoTaskMove(scope, moved)
 export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
   window.steady.watchProjects(scope, listener)
 export const searchTasks: DesktopApi['searchTasks'] = (scope, search) =>
@@ -107,6 +109,9 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
+  Repeat,
+  RepeatKind,
   Period,
   TaskDetails,
   TaskDraft,

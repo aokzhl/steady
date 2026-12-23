@@ -12,8 +12,8 @@ from tokens import headers
 from focus.app import create_app
 from focus.task_tables import TASK_TABLES, Column, Group, SyncedTable
 
-# Stand-ins for the tables of later slices: notes of a task that can be deleted and whose
-# repeated creation merges, and results that are only ever inserted.
+# Stand-ins for the tables of later slices: notes of a task that can be deleted and that every
+# device has empty until one of them writes it, and results that are only ever inserted.
 NOTES = SyncedTable(
     "registry_test_notes",
     columns=(
@@ -23,7 +23,7 @@ NOTES = SyncedTable(
     groups=(Group("body", "body_revision", ("body",)),),
     references={"task_id": "tasks"},
     delete=True,
-    merge=True,
+    computed=lambda _row: {"body": ""},
 )
 RESULTS = SyncedTable(
     "registry_test_results",
@@ -108,13 +108,14 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
                 "priority": 1,
                 "note": 1,
                 "project": 1,
+                "recurrence": 1,
                 "deleted": 1,
             },
         },
         {"status": "applied", "revisions": {"body": 1}},
         {"status": "applied", "revisions": {"body": 2}},
     ]
-    # The merge policy applies a repeated creation as a change from its first revision.
+    # A repeated creation is a change of what every device computed, its first revision.
     assert answers(
         focus,
         account,

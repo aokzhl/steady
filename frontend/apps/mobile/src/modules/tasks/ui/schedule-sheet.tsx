@@ -1,16 +1,22 @@
-import type { TaskSchedule } from '@steady/task-sync'
+import type { Repeat, SeriesPlace, TaskSchedule } from '@steady/task-sync'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { isGiven } from '@steady/task-sync/series'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
 import {
   chooseDay,
+  chooseRepeat,
   chooseTime,
   openSchedule,
   readDay,
   sameSchedule,
   schedulePresets,
+  scheduleToApply,
   timePresets,
+  toggleWeekDay,
   typeDay,
   withRevision,
   type OpenedSchedule,
+  type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
 import { setStringAsync } from 'expo-clipboard'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -18,9 +24,19 @@ import Check from 'lucide-react-native/icons/check'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import Clock from 'lucide-react-native/icons/clock'
 import Copy from 'lucide-react-native/icons/copy'
+import Repeat2 from 'lucide-react-native/icons/repeat-2'
 import X from 'lucide-react-native/icons/x'
-import { useRef, useState } from 'react'
-import { AccessibilityInfo, Pressable, Text, View, type ScrollViewInstance } from 'react-native'
+import type { LucideIcon } from 'lucide-react-native'
+import { useRef, useState, type ReactNode } from 'react'
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -37,6 +53,7 @@ import {
 } from '@/shared/ui/theme'
 import { TimeField } from '@/shared/ui/time-field'
 import { MonthGrid } from './month-grid'
+import { RepeatOptions } from './repeat-options'
 
 /** A time of day held as minutes since midnight, on today's date, for the time field. */
 function timeOfDay(minutes: number) {
@@ -114,14 +131,122 @@ function useCopiedDay() {
   }
 }
 
+/** «Время» or «Повтор» with its value, which opens its options; one that cannot change only reads. */
+function ScheduleRow({
+  icon: Icon,
+  label,
+  value,
+  expanded,
+  onPress,
+  testID,
+}: {
+  icon: LucideIcon
+  label: string
+  value: string
+  expanded: boolean
+  /** Null for a value that cannot be changed. */
+  onPress: (() => void) | null
+  testID: string
+}) {
+  const colors = useColors()
+  // Beside its name the largest text would have room for a few letters.
+  const stacked = useWindowDimensions().fontScale > 1.6
+  const row = {
+    minHeight: touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing['space-2'],
+    paddingHorizontal: spacing['space-4'],
+  } as const
+  const content = (
+    <>
+      <Icon size={dimensions['icon-small']} color={colors.foreground} />
+      <View style={{ flex: 1, flexDirection: stacked ? 'column' : 'row', alignItems: 'baseline' }}>
+        <Text
+          style={{
+            flexGrow: 1,
+            color: colors.foreground,
+            fontSize: typography.body.size + 1,
+            fontWeight: '500',
+          }}
+        >
+          {label}
+        </Text>
+        <Text
+          style={{
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size,
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {value}
+        </Text>
+      </View>
+    </>
+  )
+  // «Время, не задано», «Время, 09:00»
+  const name = `${label}, ${value.toLowerCase()}`
+  if (onPress === null)
+    return (
+      <View accessible accessibilityLabel={name} testID={testID} style={row}>
+        {content}
+      </View>
+    )
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      accessibilityState={{ expanded }}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...row,
+        backgroundColor: pressed ? colors.accent : 'transparent',
+      })}
+    >
+      {content}
+      <ChevronDown size={dimensions['icon-small'] - 2} color={colors['muted-foreground']} />
+    </Pressable>
+  )
+}
+
+const movesOnlyThis = 'Перенесёт только это выполнение'
+
+/** What a new day changes of a repeating task, under the month. */
+function SeriesNote({ moved }: { moved: boolean }) {
+  const colors = useColors()
+  const text = { fontSize: typography.caption.size, lineHeight: 17 } as const
+  return (
+    <View style={{ paddingHorizontal: 10, paddingBottom: spacing['space-2'] }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        testID="series-note"
+        style={{
+          ...text,
+          color: moved ? colors.foreground : colors['muted-foreground'],
+          fontWeight: moved ? '600' : '400',
+        }}
+      >
+        {moved ? movesOnlyThis : 'Новый день перенесёт только это выполнение'}
+      </Text>
+      <Text style={{ ...text, color: colors['muted-foreground'] }}>
+        Время и повтор серии пока изменить нельзя
+      </Text>
+    </View>
+  )
+}
+
 /**
- * «Расписание» of a one-off task: a day from the presets, the month or typed, and a time under the
- * month. Only «Готово» applies them, over the schedule and the `revision` it was opened with; a
- * failed save keeps it open with what was chosen.
+ * «Расписание»: a day from the presets, the month or typed, and a time and a repeat under the month.
+ * Only «Готово» applies them, over the schedule and the `revision` it was opened with; a failed save
+ * keeps it open with what was chosen. For a day of a `series` it chooses another day of this one
+ * alone, which always has a day; the time and the repeat of the series do not change yet (#217).
  */
 export function ScheduleSheet({
   schedule,
   revision,
+  series = null,
+  repeatProblem,
   today,
   save,
   onClose,
@@ -129,8 +254,13 @@ export function ScheduleSheet({
   schedule: TaskSchedule
   /** The revision of `schedule`; undefined until it is known and for a task not created yet. */
   revision?: number | undefined
+  /** What the task is a day of; null for a one-off task. */
+  series?: SeriesPlace | null
+  /** Why the task cannot repeat; null when it can. */
+  repeatProblem: string | null
   today: string
-  save: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<boolean>
+  /** Applies the schedule; tells why it could not, or null. */
+  save: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<string | null>
   onClose: () => void
 }) {
   const colors = useColors()
@@ -139,13 +269,16 @@ export function ScheduleSheet({
   const known = withRevision(opened, schedule, revision)
   if (known !== opened) setOpened(known)
   const [draft, setDraft] = useState(() => openSchedule(schedule, today))
-  const { day, plannedTime } = draft.schedule
-  const [timing, setTiming] = useState(false)
+  const { day } = draft.schedule
+  // The time and the repeat of a series are its own, also when it became one after the sheet was opened.
+  const { plannedTime, repeat = null } = series ? schedule : draft.schedule
+  /** Which options show under the rows. */
+  const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const { copied, copy } = useCopiedDay()
   const scroller = useRef<ScrollViewInstance>(null)
-  /** How high the options of the time were, to bring them into view as they grow. */
+  /** How high the options were, to bring them into view as they grow. */
   const optionsHeight = useRef(0)
   const isCopied = copied !== null && copied.day === day
 
@@ -163,10 +296,52 @@ export function ScheduleSheet({
     // Nothing to apply, also over what another device changed meanwhile.
     if (sameSchedule(chosen, opened.schedule)) return onClose()
     setSaving(true)
-    const saved = await save(chosen, opened.revision)
+    const applied = scheduleToApply(chosen, opened.schedule, { schedule, series })
+    const refusal = await save(applied, opened.revision)
     setSaving(false)
-    setFailed(!saved)
-    if (saved) onClose()
+    setProblem(refusal)
+    if (refusal === null) onClose()
+  }
+  /** Takes another day, chosen or typed; one that moves a day of a series is told. */
+  function changeDay(next: ScheduleDraft) {
+    setDraft(next)
+    const moved = next.schedule.day !== day && next.schedule.day !== opened.schedule.day
+    // Android reads the note itself as it changes.
+    if (series && moved && Platform.OS === 'ios')
+      AccessibilityInfo.announceForAccessibilityWithOptions(movesOnlyThis, { queue: true })
+  }
+  const choose = (next: string | null) => changeDay(chooseDay(draft, next))
+  function toggle(next: 'time' | 'repeat') {
+    optionsHeight.current = 0
+    setPanel(panel === next ? null : next)
+  }
+  function options(title: string, content: ReactNode) {
+    return (
+      <View
+        onLayout={({ nativeEvent: { layout } }) => {
+          if (layout.height > optionsHeight.current) scroller.current?.scrollToEnd()
+          optionsHeight.current = layout.height
+        }}
+        style={{
+          gap: spacing['space-2'],
+          paddingTop: spacing['space-2'],
+          paddingHorizontal: 9,
+          ...line,
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: colors.foreground,
+            fontSize: typography.label.size - 1,
+            fontWeight: '600',
+          }}
+        >
+          {title}
+        </Text>
+        {content}
+      </View>
+    )
   }
   const line = { borderTopWidth: 1, borderTopColor: colors.border }
   return (
@@ -176,14 +351,17 @@ export function ScheduleSheet({
       onClose={onClose}
       scroller={scroller}
       action={
-        <IconButton
-          label="Убрать дату"
-          icon={X}
-          disabled={day === null}
-          iconSize={dimensions['icon-small']}
-          testID="clear-day"
-          onPress={() => setDraft(chooseDay(draft, null))}
-        />
+        // A day of a series always has a date (Q8 (#136)).
+        series === null && (
+          <IconButton
+            label="Убрать дату"
+            icon={X}
+            disabled={day === null}
+            iconSize={dimensions['icon-small']}
+            testID="clear-day"
+            onPress={() => choose(null)}
+          />
+        )
       }
       footer={
         <>
@@ -216,7 +394,7 @@ export function ScheduleSheet({
               key={preset.label}
               label={preset.label}
               selected={preset.day === day}
-              onPress={() => setDraft(chooseDay(draft, preset.day))}
+              onPress={() => choose(preset.day)}
             />
           ))}
         </View>
@@ -228,7 +406,7 @@ export function ScheduleSheet({
             value={draft.typed}
             error={draft.problem ?? undefined}
             onChangeText={(typed) => setDraft(typeDay(draft, typed))}
-            onBlur={() => setDraft(readDay(draft, today))}
+            onBlur={() => changeDay(readDay(draft, today))}
             keyboardType="numbers-and-punctuation"
             autoCorrect={false}
             returnKeyType="done"
@@ -242,116 +420,100 @@ export function ScheduleSheet({
             month={draft.month}
             selected={day}
             today={today}
-            onSelect={(day) => setDraft(chooseDay(draft, day))}
+            isGiven={(each) => isGiven(each, { series }, { day, repeat })}
+            onSelect={choose}
             onMonthChange={(month) => setDraft({ ...draft, month })}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Время, ${plannedTime === null ? 'не задано' : formatPlannedTime(plannedTime)}`}
-            accessibilityState={{ expanded: timing }}
-            testID="schedule-time"
-            onPress={() => {
-              optionsHeight.current = 0
-              setTiming(!timing)
-            }}
-            style={({ pressed }) => ({
-              minHeight: touchTarget,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: spacing['space-2'],
-              paddingHorizontal: spacing['space-4'],
-              backgroundColor: pressed ? colors.accent : 'transparent',
-              ...line,
-            })}
-          >
-            <Clock size={dimensions['icon-small']} color={colors.foreground} />
-            <Text
-              style={{
-                flex: 1,
-                color: colors.foreground,
-                fontSize: typography.body.size + 1,
-                fontWeight: '500',
-              }}
-            >
-              Время
-            </Text>
-            <Text
-              style={{
-                color: colors['muted-foreground'],
-                fontSize: typography.label.size,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-            </Text>
-            <ChevronDown size={dimensions['icon-small'] - 2} color={colors['muted-foreground']} />
-          </Pressable>
-          {timing && (
-            <View
-              onLayout={({ nativeEvent: { layout } }) => {
-                if (layout.height > optionsHeight.current) scroller.current?.scrollToEnd()
-                optionsHeight.current = layout.height
-              }}
-              style={{
-                gap: spacing['space-2'],
-                paddingTop: spacing['space-2'],
-                paddingHorizontal: 9,
-                ...line,
-              }}
-            >
-              <Text
-                accessibilityRole="header"
-                style={{
-                  color: colors.foreground,
-                  fontSize: typography.label.size - 1,
-                  fontWeight: '600',
-                }}
-              >
-                Время
-              </Text>
-              <TimeField
-                label="Плановое время"
-                value={plannedTime === null ? null : timeOfDay(plannedTime)}
-                initial={timeOfDay(timePresets[0]!)}
-                valueText={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-                onChange={(time) => setDraft(chooseTime(draft, minutesOfDay(time), today))}
-                beside={
-                  <Action
-                    label="Убрать время"
-                    variant="text"
-                    testID="clear-time"
-                    disabled={plannedTime === null}
-                    onPress={() => setDraft(chooseTime(draft, null, today))}
-                  />
-                }
+          {series && <SeriesNote moved={day !== opened.schedule.day} />}
+          <View style={line}>
+            <ScheduleRow
+              icon={Clock}
+              label="Время"
+              value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+              expanded={panel === 'time'}
+              testID="schedule-time"
+              onPress={series ? null : () => toggle('time')}
+            />
+            {/* A repeat of a later version has no name here. */}
+            {(series === null || repeat !== null) && (
+              <ScheduleRow
+                icon={Repeat2}
+                label="Повтор"
+                value={repeatLabel(repeat?.kind ?? null)}
+                expanded={panel === 'repeat'}
+                testID="schedule-repeat"
+                onPress={series ? null : () => toggle('repeat')}
               />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {timePresets.map((minutes) => (
-                  <Preset
-                    key={minutes}
-                    chip
-                    label={formatPlannedTime(minutes)}
-                    selected={minutes === plannedTime}
-                    onPress={() => setDraft(chooseTime(draft, minutes, today))}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
+            )}
+          </View>
+          {panel === 'time' &&
+            series === null &&
+            options(
+              'Время',
+              <>
+                <TimeField
+                  label="Плановое время"
+                  value={plannedTime === null ? null : timeOfDay(plannedTime)}
+                  initial={timeOfDay(timePresets[0]!)}
+                  valueText={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+                  onChange={(time) => setDraft(chooseTime(draft, minutesOfDay(time), today))}
+                  beside={
+                    <Action
+                      label="Убрать время"
+                      variant="text"
+                      testID="clear-time"
+                      disabled={plannedTime === null}
+                      onPress={() => setDraft(chooseTime(draft, null, today))}
+                    />
+                  }
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {timePresets.map((minutes) => (
+                    <Preset
+                      key={minutes}
+                      chip
+                      label={formatPlannedTime(minutes)}
+                      selected={minutes === plannedTime}
+                      onPress={() => setDraft(chooseTime(draft, minutes, today))}
+                    />
+                  ))}
+                </View>
+              </>,
+            )}
+          {panel === 'repeat' &&
+            series === null &&
+            options(
+              'Повторение',
+              <RepeatOptions
+                repeat={repeat}
+                problem={repeatProblem}
+                onKind={(kind) => setDraft(chooseRepeat(draft, kind, today))}
+                onToggleDay={(weekDay) => setDraft(toggleWeekDay(draft, weekDay))}
+              />,
+            )}
         </View>
       </View>
       {isCopied && copied.failed && <Alert>Не удалось скопировать дату</Alert>}
-      {failed && <Alert>Не удалось сохранить задачу. Повторите попытку.</Alert>}
+      {problem !== null && <Alert>{problem}</Alert>}
     </Sheet>
   )
 }
 
+/** «↻» of a task that repeats. */
+export function RepeatMark({ size }: { size: number }) {
+  const colors = useColors()
+  return <Repeat2 size={size} color={colors['muted-foreground']} />
+}
+
+/** The day and the time of a task, with the mark of its `repeat`, which open «Расписание». */
 export function ScheduleChip({
   label,
+  repeat,
   disabled = false,
   onPress,
 }: {
   label: string
+  repeat: Repeat | null
   disabled?: boolean
   onPress: () => void
 }) {
@@ -359,7 +521,7 @@ export function ScheduleChip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={repeat ? `${label}, ${repeatLabel(repeat.kind)}` : label}
       accessibilityHint="Открывает расписание"
       accessibilityState={{ disabled }}
       testID="schedule-chip"
@@ -388,6 +550,7 @@ export function ScheduleChip({
       >
         {label}
       </Text>
+      {repeat && <RepeatMark size={14} />}
     </Pressable>
   )
 }

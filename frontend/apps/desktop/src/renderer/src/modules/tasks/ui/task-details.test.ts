@@ -23,6 +23,7 @@ const refused: TaskListItem = {
   contextOnly: false,
   keptForChildren: false,
   parent: null,
+  series: null,
   children: [],
   progress: null,
   project: { id: 'studio', name: 'Студия', color: null, archived: true, createdAt: null },
@@ -34,6 +35,7 @@ const refused: TaskListItem = {
 }
 const every = (state: Details['delivery']): Details['deliveries'] => ({
   title: state,
+  recurrence: state,
   schedule: state,
   priority: state,
   labels: state,
@@ -54,7 +56,7 @@ function buttons(deliveries: Details['deliveries']) {
       fields: {
         deliveries,
         title: { revision: 1, save, onEdit: vi.fn() },
-        schedule: { revision: 1, save, failed: false },
+        schedule: { revision: 1, save, failure: null },
         priority: { save, failed: false },
         project: { save, failed: false },
         labels: { save, failed: false },

@@ -6,6 +6,7 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import ListChecks from 'lucide-react-native/icons/list-checks'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import type {
+  SeriesPlace,
   SubtaskProgress,
   TaskDelivery,
   TaskLabel,
@@ -15,6 +16,7 @@ import type {
   TaskProject,
 } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { repeatName } from '@steady/task-sync/series'
 import { rowLabels } from '@steady/task-sync/label'
 import { projectLabel } from '@steady/task-sync/project'
 import { pathLabel, restoreProblem, subtaskProgress } from '@steady/task-sync/subtask'
@@ -34,6 +36,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { PriorityMark } from './priority'
+import { RepeatMark } from './schedule-sheet'
 import { ToolMenu } from './tool-menu'
 
 /** How much of a task shows that is in the list only to tell where its subtask belongs. */
@@ -69,6 +72,8 @@ type TaskRowProps = {
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
+  /** What the row is a day of; null for a one-off task. */
+  series?: SeriesPlace | null
   /** The moment of the mark, which a row of «Выполненные» shows instead of its planned day. */
   completedAt?: string | null
   /**
@@ -103,6 +108,7 @@ export function TaskRow({
   day,
   today,
   minutes = null,
+  series = null,
   completedAt = null,
   deleted = null,
   delivery,
@@ -122,8 +128,10 @@ export function TaskRow({
     minutes,
     completedAt,
     deletedAt: deleted?.at ?? null,
+    series,
     ...delivered,
   })
+  const repeat = repeatName({ series })
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
   const scheduleColor = meta.overdue ? colors.destructive : colors['muted-foreground']
@@ -165,6 +173,7 @@ export function TaskRow({
             <Text style={[caption, { color: scheduleColor }]}>{meta.schedule}</Text>
           </View>
         )}
+        {repeat && <RepeatMark size={12} />}
         {done && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-1'] }}>
             <ListChecks size={12} color={colors['muted-foreground']} />
@@ -239,6 +248,7 @@ export function TaskRow({
         accessibilityLabel={[
           pathLabel({ parent, title }),
           meta.schedule,
+          repeat,
           done && done.label,
           project && projectLabel(project),
           rowLabels(labels).label,
