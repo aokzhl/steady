@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { activeSessionProblem } from '@steady/task-sync/project'
+import { takesTasks } from '@steady/task-sync/project'
 import {
   archiveProject,
   createProject,
@@ -11,6 +11,7 @@ import {
   type ProjectColor,
   type ProjectListItem,
 } from '@/shared/api'
+import { commandFailure } from './command-failure'
 import { createNameEditor } from './name-editor'
 
 type Change = { failure: string; send: () => Promise<void> }
@@ -68,18 +69,15 @@ export function useProjects(scope: string, opening: number) {
     all: projects,
     active: projects?.filter((project) => !project.archived) ?? [],
     archived: projects?.filter((project) => project.archived) ?? [],
+    /** The ones to offer for a task. */
+    offered: projects?.filter(takesTasks) ?? [],
     find: (id: string | null) => projects?.find((project) => project.id === id) ?? null,
     /** The name being typed, and how to change it. */
     edit,
     names,
     ...commands,
     /** What to tell about the last command if it failed. */
-    failure: change.isError
-      ? // The refusal itself says what to do first; Electron puts its own words before it.
-        change.error.message.includes(activeSessionProblem)
-        ? activeSessionProblem
-        : change.variables.failure
-      : null,
+    failure: change.isError ? commandFailure(change.error, change.variables.failure) : null,
   }
 }
 

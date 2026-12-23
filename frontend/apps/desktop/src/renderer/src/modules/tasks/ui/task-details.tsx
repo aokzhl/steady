@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import { CalendarDays, Check, Folder, LayoutGrid, RotateCcw, Trash2 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
@@ -88,7 +88,7 @@ function deliveryNotes(deliveries: Details['deliveries'] | null) {
 /**
  * The inspector of the selected task, guest or account: always docked beside the list in a wide
  * window, in place of the list below 1080 px while open. Every change is saved at once. A deleted
- * task can only be read and restored, one of an archived project only read (Q6 (#136)).
+ * task can only be read and restored, one of an archived project only read (Q6 (#136)), and removed from this Mac if Focus refused it.
  */
 export function TaskDetails({
   task,
@@ -114,17 +114,25 @@ export function TaskDetails({
   const blocked = deleted ? taskDeleted : archived ? projectArchived : null
   const chip = useRef<HTMLButtonElement>(null)
   const restoreButton = useRef<HTMLButtonElement>(null)
+  const readOnlyFields = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (takeFocus(focusRequest)) (chip.current ?? restoreButton.current)?.focus()
+    if (takeFocus(focusRequest))
+      (chip.current ?? restoreButton.current ?? readOnlyFields.current)?.focus()
   }, [focusRequest, takeFocus])
-  // The button of a restored task gives way to its fields, and the focus on it goes to them.
+  // The button of a restored task gives way to its fields, and the focus on it goes to them. In an
+  // archived project they can only be read.
   const restoring = useRef(false)
   useEffect(() => {
     if (deleted || !restoring.current) return
     restoring.current = false
-    chip.current?.focus()
+    ;(chip.current ?? readOnlyFields.current)?.focus()
   }, [deleted])
   const notes = deliveryNotes(deliveries)
+  /** Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
+  const discardable = deliveries !== null && awaitsChoice(deliveries.deleted)
+  const discardTask = (
+    <DiscardTask discard={discard.run} failure={discard.failed ? notDeleted : null} />
+  )
   const scheduleError = schedule.failed && (
     <p role="alert" className="text-sm text-destructive">
       {notSaved}
@@ -187,7 +195,7 @@ export function TaskDetails({
           />
         )}
         {archived && task.project && (
-          <ReadOnlyFields task={task} project={task.project} today={today} />
+          <ReadOnlyFields ref={readOnlyFields} task={task} project={task.project} today={today} />
         )}
         {notes.others.map((note) => (
           <p key={note} className="detail-note">
@@ -233,7 +241,9 @@ export function TaskDetails({
             <RotateCcw /> Восстановить
           </Button>
         </div>
-      ) : archived ? null : (
+      ) : archived ? (
+        discardable && <div className="detail-actions">{discardTask}</div>
+      ) : (
         <div className="detail-actions">
           <TimeToolsMenu title={title} variant="details" />
           <Button
@@ -253,8 +263,8 @@ export function TaskDetails({
               </>
             )}
           </Button>
-          {deliveries !== null && awaitsChoice(deliveries.deleted) ? (
-            <DiscardTask discard={discard.run} failure={discard.failed ? notDeleted : null} />
+          {discardable ? (
+            discardTask
           ) : (
             <Button
               variant="ghost"
@@ -274,18 +284,20 @@ export function TaskDetails({
   )
 }
 
-/** What a task of an archived project shows in place of its fields. */
+/** What a task of an archived project shows in place of its fields; it takes the focus for them. */
 function ReadOnlyFields({
+  ref,
   task,
   project,
   today,
 }: {
+  ref: Ref<HTMLElement>
   task: TaskListItem
   project: TaskProject
   today: string
 }) {
   return (
-    <section aria-label="Только просмотр" className="read-only-fields">
+    <section ref={ref} tabIndex={-1} aria-label="Только просмотр" className="read-only-fields">
       <div>
         <span>
           <CalendarDays aria-hidden /> Расписание

@@ -84,7 +84,7 @@ function DraftFields({
   const draft = useWatch({ control, compute: (values) => values })
   const problem = formState.errors.title
   const badNote = noteProblem(draft.note)
-  // The project may have gone to the archive since it was chosen, here or on another device.
+  // The project may have gone to the archive since it was chosen, or Focus may have refused it.
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
@@ -144,7 +144,7 @@ function DraftFields({
         <div className="grid gap-1.5">
           <ProjectPicker
             value={projects.find(draft.project)}
-            offered={projects.active}
+            offered={projects.offered}
             onChange={(project) => {
               setValue('project', project?.id ?? null)
               changed()

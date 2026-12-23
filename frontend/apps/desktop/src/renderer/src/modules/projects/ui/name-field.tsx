@@ -15,8 +15,8 @@ type NameFieldProps = {
 }
 
 /**
- * The name of a project typed in its place: Enter or leaving the field saves it, Escape gives it
- * up. A name that is not valid or could not be written stays with the reason.
+ * The name of a project typed in its place: Enter or leaving the field for another place of
+ * the window saves it, Escape gives it up. A name that is not valid or could not be written stays with the reason.
  */
 export function NameField({
   edit: { name, problem, saving },
@@ -43,7 +43,10 @@ export function NameField({
         value={name}
         readOnly={saving}
         onChange={(event) => names.change(event.target.value)}
-        onBlur={() => void names.save(false)}
+        onBlur={() => {
+          // Another app takes the focus from the window, not the user from the name.
+          if (document.hasFocus()) void names.save(false)
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {

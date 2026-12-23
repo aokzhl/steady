@@ -15,8 +15,11 @@ type ProjectsSectionProps = {
   onOpen: (project: string) => void
 }
 
-/** What takes the focus once it shows: a project by its id, «＋» or «Архив проектов». */
-type FocusTarget = string | 'add' | 'archive'
+/**
+ * What takes the focus once it shows: a project by its id, «＋» or «Архив проектов». A restored
+ * project is waited for among the others: its archived row is there until the new list comes.
+ */
+type FocusTarget = { at: string; restored?: true }
 
 /**
  * «Проекты» of the sidebar: every project with its open tasks and its menu, «＋» with the field for a
@@ -31,8 +34,8 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
   // What had the focus went away with the change: it goes to where the project is now.
   useLayoutEffect(() => {
     if (focus === null) return
-    const target = section.current?.querySelector<HTMLElement>(`[data-focus="${focus}"]`)
-    if (!target) return
+    const target = section.current?.querySelector<HTMLElement>(`[data-focus="${focus.at}"]`)
+    if (!target || (focus.restored && target.closest('[data-archived]'))) return
     target.focus()
     setFocus(null)
   }, [focus, active, archived, edit])
@@ -45,7 +48,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
         names={names}
         label="Название проекта"
         className="side-edit"
-        onClosed={() => setFocus(project.id)}
+        onClosed={() => setFocus({ at: project.id })}
       >
         <ProjectDot project={project} />
       </NameField>
@@ -56,8 +59,8 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
         current={project.id === current}
         onOpen={onOpen}
         projects={projects}
-        onArchived={() => setFocus('archive')}
-        onRestored={() => setFocus(project.id)}
+        onArchived={() => setFocus({ at: 'archive' })}
+        onRestored={() => setFocus({ at: project.id, restored: true })}
       />
     )
   return (
@@ -71,7 +74,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
             label="Название нового проекта"
             placeholder="Название"
             className="side-heading-edit"
-            onClosed={() => setFocus('add')}
+            onClosed={() => setFocus({ at: 'add' })}
           />
         ) : (
           <Button
