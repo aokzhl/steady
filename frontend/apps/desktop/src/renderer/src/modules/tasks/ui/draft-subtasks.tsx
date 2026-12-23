@@ -23,8 +23,8 @@ type DraftSubtasksProps = {
   /** Makes what is typed one more subtask. */
   onAdd: () => void
   labels: Labels
-  /** The pomodoro settings they go by without their own. */
-  plan: PomodoroPlan
+  /** The pomodoro settings they go by without their own; null until they are read. */
+  plan: PomodoroPlan | null
   /** While the task is being created. */
   readOnly: boolean
 }
@@ -128,18 +128,20 @@ export function DraftSubtasks({
                       readOnly={readOnly}
                       onChange={(note) => change(key, () => ({ note: normalNote(note) }))}
                     />
-                    <PlanSection
-                      heading="Инструменты подзадачи"
-                      plan={subtask.pomodoroPlan ?? null}
-                      inherited={plan}
-                      ofParent
-                      title={title}
-                      disabled={readOnly}
-                      onChange={async (pomodoroPlan) => {
-                        change(key, () => ({ pomodoroPlan }))
-                        return true
-                      }}
-                    />
+                    {plan && (
+                      <PlanSection
+                        heading="Инструменты подзадачи"
+                        plan={subtask.pomodoroPlan ?? null}
+                        inherited={plan}
+                        ofParent
+                        title={title}
+                        disabled={readOnly}
+                        onChange={async (pomodoroPlan) => {
+                          change(key, () => ({ pomodoroPlan }))
+                          return true
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </li>

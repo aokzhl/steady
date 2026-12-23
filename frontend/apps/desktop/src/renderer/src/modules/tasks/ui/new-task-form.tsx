@@ -10,7 +10,6 @@ import {
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { defaultPlan } from '@steady/task-sync/time-session'
 import { PlanSection, usePomodoroSettings } from '@/modules/focus'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectPicker, type Projects } from '@/modules/projects'
@@ -109,7 +108,8 @@ function DraftFields({
   // The project may have gone to the archive since it was chosen, or Focus may have refused it.
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
-  const general = usePomodoroSettings(space)?.plan ?? defaultPlan
+  /** Null until they are read: nothing takes others for them. */
+  const general = usePomodoroSettings(space)?.plan ?? null
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
     <form
@@ -223,17 +223,19 @@ function DraftFields({
             changed()
           }}
         />
-        <PlanSection
-          plan={draft.pomodoroPlan ?? null}
-          inherited={general}
-          title={draft.title.trim() || 'Новая задача'}
-          disabled={create.isPending}
-          onChange={async (plan) => {
-            setValue('pomodoroPlan', plan)
-            changed()
-            return true
-          }}
-        />
+        {general && (
+          <PlanSection
+            plan={draft.pomodoroPlan ?? null}
+            inherited={general}
+            title={draft.title.trim() || 'Новая задача'}
+            disabled={create.isPending}
+            onChange={async (plan) => {
+              setValue('pomodoroPlan', plan)
+              changed()
+              return true
+            }}
+          />
+        )}
         {failed ? (
           <div className="draft-unsaved">
             <p role="alert" className="text-sm text-destructive">

@@ -235,7 +235,7 @@ export function createTaskSpaces({
       owner: TaskOwner,
       tool: SessionTool,
       occurrence: string | null,
-      launch: { plan: PomodoroPlan; remember: boolean } | null,
+      launch: { plan: PomodoroPlan; remember: boolean; basedOn: number } | null,
     ) {
       return open(owner).startSession({ tool, occurrence, ...launch })
     },

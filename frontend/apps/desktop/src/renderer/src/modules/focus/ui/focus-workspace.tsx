@@ -1,14 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Clock3, Play, Settings2, Timer } from 'lucide-react'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
-import {
-  clockText,
-  defaultPlan,
-  planLabel,
-  sessionStatus,
-  sessionTitle,
-} from '@steady/task-sync/time-session'
-import { savePomodoroPlan, type SessionTool } from '@/shared/api'
+import { clockText, planLabel, sessionStatus, sessionTitle } from '@steady/task-sync/time-session'
+import { savePomodoroPlan, type PomodoroPlan, type SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -90,7 +84,11 @@ function FocusCard({
   // One that is done or deleted meanwhile is not started.
   const task = tasks.find(({ id }) => id === chosen) ?? null
   const taskPlan = useTaskPlan({ scope, opening }, task?.id ?? null)
-  const [configuring, setConfiguring] = useState(false)
+  /** What «Параметры» was opened for, as it was then: of a task, or the general settings with null. */
+  const [configuring, setConfiguring] = useState<{
+    plan: PomodoroPlan
+    task: { id: string; title: string; revision: number } | null
+  } | null>(null)
   const start = useRef<HTMLButtonElement>(null)
   const handledFocus = useRef(focusRequest)
   useLayoutEffect(() => {
@@ -103,14 +101,15 @@ function FocusCard({
 
   const session = shown?.session ?? null
   const current = session?.tool ?? tool
-  const general = settings?.plan ?? defaultPlan
-  /** What the session goes by, or the next pomodoro of the chosen task. */
-  const plan = session?.pomodoro?.plan ?? (taskPlan ? effectivePlan(taskPlan, general) : general)
+  /** What the session goes by, or the next pomodoro of the chosen task; null until it is read. */
+  const next =
+    settings && (task ? taskPlan && effectivePlan(taskPlan, settings.plan) : settings.plan)
+  const plan = session?.pomodoro?.plan ?? next
   const atWork = !session || session.pomodoro?.stage === 'work'
   const status = session
     ? sessionStatus(session)
     : current === 'pomodoro'
-      ? planLabel(plan)
+      ? plan && planLabel(plan)
       : 'Учёт активного времени'
   return (
     <div className="focus-card">
@@ -128,11 +127,12 @@ function FocusCard({
         </div>
       ) : (
         <span className="focus-clock">
-          {clockText(current === 'pomodoro' ? plan.work * 60_000 : 0)}
+          {/* The place stays while the settings are read. */}
+          {current === 'stopwatch' ? clockText(0) : plan ? clockText(plan.work * 60_000) : '\u00a0'}
         </span>
       )}
-      <p className="focus-status">{status}</p>
-      {current === 'pomodoro' && atWork && plan.intervals > 1 && settings && (
+      <p className="focus-status">{status ?? '\u00a0'}</p>
+      {current === 'pomodoro' && atWork && plan && plan.intervals > 1 && settings && (
         <CycleReset scope={scope} cycle={settings.cycle} plan={plan} onProblem={onProblem} />
       )}
       {shown && <SaveError focus={focus} shown={shown} />}
@@ -161,13 +161,22 @@ function FocusCard({
               <Play />
               Начать
             </Button>
-            {current === 'pomodoro' && settings && (
+            {current === 'pomodoro' && (
               <Button
                 type="button"
                 variant="secondary"
-                // The settings of the task are being read.
-                aria-disabled={task && !taskPlan ? true : undefined}
-                onClick={() => setConfiguring(!task || taskPlan !== null)}
+                // They are being read.
+                aria-disabled={next ? undefined : true}
+                onClick={() =>
+                  next &&
+                  setConfiguring({
+                    plan: next,
+                    task:
+                      task && taskPlan
+                        ? { id: taskPlan.task, title: task.title, revision: taskPlan.revision }
+                        : null,
+                  })
+                }
               >
                 <Settings2 />
                 Параметры
@@ -176,10 +185,10 @@ function FocusCard({
           </div>
           {configuring && settings && (
             <PlanDialog
-              plan={plan}
-              title={task && task.title}
+              plan={configuring.plan}
+              title={configuring.task && configuring.task.title}
               cycle={
-                !task && (
+                !configuring.task && (
                   <div className="cycle-line">
                     <span>
                       Сейчас в цикле {Math.min(settings.cycle, settings.plan.longBreakAfter)} из{' '}
@@ -195,14 +204,14 @@ function FocusCard({
                 )
               }
               onSave={(chosen) =>
-                task && taskPlan
-                  ? savePlan(scope, taskPlan, chosen)
+                configuring.task
+                  ? savePlan(scope, configuring.task.id, chosen, configuring.task.revision)
                   : savePomodoroPlan(scope, chosen).then(
                       () => null,
                       () => 'Не удалось сохранить параметры помодоро. Повторите попытку.',
                     )
               }
-              onClose={() => setConfiguring(false)}
+              onClose={() => setConfiguring(null)}
             />
           )}
         </>

@@ -173,6 +173,8 @@ export type PomodoroLaunch = {
   plan: PomodoroPlan
   /** «Запомнить параметры для этой задачи». */
   remember: boolean
+  /** With `remember`, the revision the settings were opened with, as in `renameTask`. */
+  basedOn: number
 }
 
 export interface DesktopApi {

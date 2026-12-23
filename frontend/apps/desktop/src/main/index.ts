@@ -397,7 +397,13 @@ function startApplication() {
   const sessionStart = z.tuple([
     sessionTool,
     z.uuid().nullable(),
-    z.strictObject({ plan: pomodoroPlan, remember: z.boolean() }).nullable(),
+    z
+      .strictObject({
+        plan: pomodoroPlan,
+        remember: z.boolean(),
+        basedOn: z.int().positive(),
+      })
+      .nullable(),
   ])
   ipcMain.handle(
     startSessionChannel,
