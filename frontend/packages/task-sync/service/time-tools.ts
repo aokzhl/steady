@@ -151,6 +151,7 @@ export function openTimeTools({
   execute,
   ownerOf,
   ownerNow,
+  keep: keepOwner,
   planOf,
   setPlan,
   resultOf,
@@ -172,11 +173,19 @@ export function openTimeTools({
   execute: (sql: string, params: unknown[]) => Promise<unknown>
   /** The occurrence a session begins with, with its title; refused if it takes no changes. */
   ownerOf: (tx: Transaction, occurrence: string) => Promise<{ owner: SessionOwner; title: string }>
-  /** The title the task of a session has now, null if it is gone, and whether it is still to be done. */
+  /**
+   * The title the task of a session has now, null if it is gone, with the one of its parent, and whether it
+   * is still to be done.
+   */
   ownerNow: (
     tx: Pick<Transaction, 'getAll'>,
     owner: SessionOwner,
-  ) => Promise<{ title: string | null; open: boolean }>
+  ) => Promise<{ title: string | null; parentTitle: string | null; open: boolean }>
+  /**
+   * Gives the occurrence a session begins with its row, if it has none yet: a day of a series stays then as
+   * it is for the session and its result (#170).
+   */
+  keep: (tx: Transaction, owner: SessionOwner) => Promise<void>
   /** The plan a task gives the pomodoro of an occurrence, its own or the one of its parent; null for none. */
   planOf: (tx: Transaction, occurrence: string) => Promise<PomodoroPlan | null>
   /** Gives a task, by its id, a plan of its own. */
@@ -408,6 +417,7 @@ export function openTimeTools({
           if (unsaved || (await readSession(tx))) throw new Error(sessionBusyProblem)
           const of =
             occurrence === null ? { owner: null, title: null } : await ownerOf(tx, occurrence)
+          if (of.owner) await keepOwner(tx, of.owner)
           const start = {
             name: 'start',
             id: newId(),
@@ -477,8 +487,15 @@ export function openTimeTools({
     read: clock.read,
     /** The task of the session, by its id. */
     task: () => current()?.owner?.task ?? null,
-    /** Runs a transaction that may end the session with `completeOwner`. */
+    /** Runs a transaction that may end the session with `completeOwner` or `stop`. */
     inTurn,
+    /** Ends the session with the deletion of its task that the transaction `tx` makes. */
+    stop: (tx: Transaction, reading: Reading) => carryOut(tx, { name: 'stop' }, reading),
+    /** The occurrence of the session, and whether it is of a series; null without a task. */
+    at() {
+      const owner = current()?.owner
+      return owner ? { occurrence: owner.occurrence, ofSeries: owner.source !== null } : null
+    },
     /** Ends the session with the mark of its task that the transaction `tx` makes. */
     completeOwner: (tx: Transaction, reading: Reading) =>
       carryOut(tx, { name: 'completeOwner' }, reading),
@@ -550,20 +567,27 @@ export function openTimeTools({
     async readTitle(tx: Pick<Transaction, 'getAll'>) {
       const session = current()
       const owner = await readOwner(tx, session)
-      return { of: session?.id ?? null, title: owner?.title ?? session?.title ?? null }
+      return {
+        of: session?.id ?? null,
+        title: owner?.title ?? session?.title ?? null,
+        parentTitle: owner?.parentTitle ?? null,
+      }
     },
     /** The session as it is at this moment, with the title that was read; undefined for another one. */
     shown({
       of,
-      title,
+      ...titles
     }: {
       of: string | null
       title: string | null
+      parentTitle: string | null
     }): ActiveSession | null | undefined {
       const session = current()
       if ((session?.id ?? null) !== of) return undefined
       const at = session?.running ? clock.at(clock.read()) : 0
-      return session && shownSession(session, { title, at, unsaved: unsaved !== null, adjustment })
+      return (
+        session && shownSession(session, { ...titles, at, unsaved: unsaved !== null, adjustment })
+      )
     },
     /**
      * What a change of tells something new: all of the session but its time, and what `stageEnds` goes by.

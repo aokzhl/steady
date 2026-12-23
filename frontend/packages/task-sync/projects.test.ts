@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
+import type { ActiveSession } from '@steady/task-sync'
 import type {
   ListContext,
   ProjectListItem,
@@ -29,6 +30,7 @@ import {
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { readProjectColor } from './model/project-values.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { when } from './tooling/watches.ts'
 
 const today = '2026-12-23'
 const { open, closeAll } = testSpaces()
@@ -200,25 +202,29 @@ describe.each(['guest', accountA])('the projects of %s', (owner) => {
     await reopened.setCompleted(open1.id, true)
   })
 
-  test('stay out of the archive while one of their tasks has an active session', async () => {
-    const asked: string[] = []
-    let active = true
-    const tasks = open(owner, {
-      hasActiveSession: async (project) => {
-        asked.push(project)
-        return active
-      },
-    })
-    const project = await tasks.createProject({ name: 'Студия' })
-    await expect(tasks.archiveProject(project.id)).rejects.toThrow(
-      'В проекте идёт сессия. Сначала закончите её.',
-    )
-    expect(await projectsOf(tasks)).toMatchObject([{ archived: false }])
-    active = false
-    await tasks.archiveProject(project.id)
-    expect(asked).toEqual([project.id, project.id])
-    expect(await projectsOf(tasks)).toMatchObject([{ archived: true }])
-  })
+  test.each(['task', 'subtask'] as const)(
+    'stay out of the archive while the session is of a %s of it, also on a pause',
+    async (of) => {
+      const tasks = open(owner)
+      const project = await tasks.createProject({ name: 'Студия' })
+      const other = await tasks.createProject({ name: 'Личное' })
+      const task = await tasks.createTask({ title: 'Макет', day: today, project: project.id })
+      const child = await tasks.addChild(task.taskId, { title: 'Черновик' })
+      await tasks.startSession({
+        tool: 'stopwatch',
+        occurrence: of === 'task' ? task.id : child.id,
+      })
+      await tasks.suspendSession()
+      await expect(tasks.archiveProject(project.id)).rejects.toThrow(
+        'В проекте идёт сессия. Сначала закончите её.',
+      )
+      await tasks.archiveProject(other.id)
+      const session = await when<ActiveSession | null>((...on) => tasks.watchSession(...on))
+      await tasks.stopSession(session!.id)
+      await tasks.archiveProject(project.id)
+      expect(await projectsOf(tasks)).toMatchObject([{ archived: true }, { archived: true }])
+    },
+  )
 
   test('are chosen in the draft, which keeps its text when the project was archived since', async () => {
     const tasks = open(owner)

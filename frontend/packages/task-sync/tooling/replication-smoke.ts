@@ -2120,6 +2120,17 @@ try {
     const [ofDay] = await resultsOf(phoneA, reading.taskId, (results) => results.length === 1)
     assert.equal(ofDay!.owner?.occurrence, reading.id)
     assert.equal(ofDay!.refused, null)
+    // With its work the day stays on both devices, also once the series does not give it (#170).
+    const mondays = { kind: 'days', days: [1] } as const
+    await macA.setSchedule(reading.id, { day, plannedTime: null, repeat: mondays })
+    for (const tasks of [macA, phoneA])
+      await periodOf(
+        tasks,
+        reading.taskId,
+        (items) =>
+          items.some(({ id }) => id === reading.id) &&
+          items.every(({ scheduledOn }) => scheduledOn !== nextDay),
+      )
     const resultsInFocus = () =>
       focusSql(`SELECT string_agg(task_title || ' ' || end_reason || ' ' || active_seconds, ', ' ORDER BY ended_at)
       FROM time_tool_results WHERE owner_id = '${accountA.id}'`)

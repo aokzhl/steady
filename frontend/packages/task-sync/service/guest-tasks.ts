@@ -2,7 +2,6 @@ import type { CommonPowerSyncDatabase } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import { readPlan } from '../model/pomodoro.ts'
-import type { HasActiveSession } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { placeOf, type SeriesPlace } from '../model/series.ts'
 import { readPriority } from '../model/task-priority.ts'
@@ -22,6 +21,7 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
+import { isWorked } from './delivery.ts'
 import { guestResults } from './time-results.ts'
 
 export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
@@ -35,8 +35,6 @@ export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
   monotonic?: () => number
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
-  /** See `HasActiveSession`. */
-  hasActiveSession?: HasActiveSession
 }
 
 /** The guest writes rows as they are: nothing is recorded for Focus. */
@@ -80,9 +78,15 @@ type GuestRow = {
   completed: number
   completed_at: string | null
   skipped: number | null
+  /** Not of the subtasks apart from their occurrences. */
+  worked?: number
 }
 
-const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
+const guestQuery = (
+  where: string,
+  order: string,
+  fields?: ItemFields,
+) => `SELECT i.*, ${isWorked} FROM (
     SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, t.pomodoro_plan, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
       o.scheduled_on, o.planned_time, o.completed, o.completed_at, o.skipped
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
@@ -116,6 +120,7 @@ const itemOf = (row: GuestRow, catalog: Catalog) => ({
   labels: catalog.labelsOf(row.task_id),
   completed: row.completed === 1,
   skipped: row.skipped === 1,
+  ...(row.worked === 1 ? { worked: true } : {}),
   delivery: local,
   scheduledOn: row.scheduled_on,
   plannedTime: row.planned_time,
@@ -177,7 +182,6 @@ export function openGuestTasks({
   overRestart,
   after,
   timeZone,
-  hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
   const core = openTaskSpace<GuestRow, EntityRow>({
     database,
@@ -189,7 +193,6 @@ export function openGuestTasks({
     after,
     timeZone,
     writer: guestWriter,
-    hasActiveSession,
     listing: {
       query: guestQuery,
       subtasks: guestSubtasks,
