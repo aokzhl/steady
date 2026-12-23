@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import { AccountMenu, currentAccount } from '@/modules/account'
+import { AccountMenu, currentAccount, GuestImportDialog } from '@/modules/account'
 import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import {
@@ -59,6 +59,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
         <TaskSidebar />
         <ModulePage />
         <PlacedShelf />
+        <PlacedImport />
       </TasksWindow>
     </TasksProvider>
   )
@@ -88,6 +89,12 @@ const PlacedResults = observer(function PlacedResults() {
     )
   )
 })
+
+/** The offer to a guest who has signed in. */
+function PlacedImport() {
+  const space = useRestoredTasks()?.space
+  return <GuestImportDialog onClosed={() => space?.focusList()} />
+}
 
 /** The session of the open space, under every module. */
 function PlacedShelf() {

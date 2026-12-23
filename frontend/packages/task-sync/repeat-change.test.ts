@@ -45,6 +45,22 @@ describe.each(['guest', accountA])('a series of %s changed from an occurrence on
     expect(await between(open(owner, { now }))).toEqual(expected)
   })
 
+  test('goes on after its end from a day moved before, and the day it ended with stays', async () => {
+    const tasks = open(owner, { now })
+    await addSeries(tasks, 'Прогулка', { day: monday, repeat: weekdays })
+    const moved = await at(tasks, '2026-12-28')
+    await tasks.setSchedule(moved.id, plan('2026-12-31', weekdays))
+    await tasks.setSchedule((await at(tasks, thursday)).id, plan(thursday, null))
+    expect(await between(tasks)).toEqual([monday, tuesday, wednesday, thursday, '2026-12-31'])
+    await tasks.setSchedule(moved.id, plan('2026-12-31', daily))
+    // Thursday was still to do: it does not go because the series goes on.
+    expect((await between(tasks)).slice(0, 5)).toEqual([
+      ...[monday, tuesday, wednesday, thursday, '2026-12-29'],
+    ])
+    const rule = (await ruleOf(tasks)) as { last?: string }[]
+    expect(rule.slice(0, -1).filter(({ last }) => last)).toEqual([])
+  })
+
   test('keeps the done and the moved ones where the new rule gives no day', async () => {
     const tasks = open(owner, { now })
     await addSeries(tasks, 'Прогулка', { day: monday, repeat: daily })
@@ -367,3 +383,57 @@ test('the month marks the days as the series will be', async () => {
   expect(marked(mondayAndWednesday)).toEqual([monday, tuesday, wednesday])
   expect(marked(null)).toEqual([monday, tuesday])
 })
+
+/** What `focus/recurrence.py` asks of a rule. */
+function isValid(rule: { from: string; kind: string; time?: number; last?: string }[]) {
+  return rule.every(({ from, kind, time, last }, index) => {
+    const next = rule[index + 1]
+    if (next && (from >= next.from || last)) return false
+    return kind === 'none' ? last !== undefined || time === undefined : last === undefined
+  })
+}
+
+test('whatever is changed in a series, Focus takes its rule and no task to do is lost', async () => {
+  const repeats = [daily, weekdays, mondayAndWednesday, { kind: 'weekly' }, null, null] as const
+  /** The same numbers each time. */
+  const random = (seed: number) => () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+    return seed / 2_147_483_648
+  }
+  let resumed = 0
+  for (let seed = 1; seed <= 25; seed += 1) {
+    const next = random(seed)
+    const pick = <T>(from: readonly T[]) => from[Math.floor(next() * from.length)]!
+    const tasks = open('guest', { now })
+    const { taskId } = await addSeries(tasks, 'Прогулка', {
+      day: wednesday,
+      repeat: pick(repeats.slice(0, 4))!,
+    })
+    for (let step = 0; step < 5; step += 1) {
+      const all = [
+        ...(await periodOf(tasks, wednesday, '2027-01-08')),
+        ...(await itemsOf(tasks, wednesday, 'all')),
+      ].filter((item) => item.taskId === taskId)
+      if (all.length === 0) break
+      const item = pick(all)
+      const ended = all.filter((each) => each.ended && !each.completed && each.id !== item.id)
+      const change = plan(`2026-12-${23 + Math.floor(next() * 8)}`, pick(repeats))
+      const refusal = await tasks.setSchedule(item.id, change).then(
+        () => null,
+        (error: Error) => error,
+      )
+      const rule = (await ruleOf(tasks)) as Parameters<typeof isValid>[0]
+      expect([seed, step, isValid(rule), rule]).toEqual([seed, step, true, rule])
+      if (refusal || !change.repeat) continue
+      for (const { id } of ended) {
+        resumed += 1
+        expect([seed, step, (await detailsOf(tasks, id)) !== null]).toEqual([seed, step, true])
+      }
+    }
+    await tasks.deleteTask(taskId)
+    await databaseOf(tasks).execute('DELETE FROM tasks')
+    await databaseOf(tasks).execute('DELETE FROM task_occurrences')
+    await closeAll()
+  }
+  expect(resumed).toBeGreaterThan(0)
+}, 60_000)

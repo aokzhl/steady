@@ -17,6 +17,8 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkAccount } from './account-sync.mjs'
+import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
@@ -33,17 +35,7 @@ const unsentWarning = 'Изменения задач ещё не отправл�
 
 // The features of an account, in the order of the whole run. Names in the arguments run only them.
 const scenarios = {
-  editing: (device) =>
-    checkTaskEditing({
-      ...device,
-      async signOut(page) {
-        await page.getByRole('button', { name: 'Аккаунт' }).click()
-        await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
-        await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
-      },
-      signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
-      today,
-    }),
+  editing: (device) => checkTaskEditing({ ...device, today }),
   planning: checkTaskPlanning,
   removal: checkTaskRemoval,
   projects: checkProjects,
@@ -53,6 +45,8 @@ const scenarios = {
   series: checkSeries,
   stopwatch: checkStopwatch,
   'pomodoro-plan': checkPomodoroPlan,
+  'guest-import': checkGuestImport,
+  account: checkAccount,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))
@@ -63,7 +57,9 @@ if (unknown.length > 0) {
   process.exit(2)
 }
 
-const scratch = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
+const newScratch = () => mkdtemp(join(tmpdir(), 'steady-task-sync-'))
+let scratch = await newScratch()
+const scratches = [scratch]
 let app
 let link
 
@@ -161,19 +157,53 @@ const device = {
   },
   changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   send: sendFromAnotherDevice,
+  async signOut(page) {
+    await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+    await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  },
+  signIn: (page) => signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD')),
+  accountA: { ...accountA, password: env('STEADY_TEST_PASSWORD') },
   accountB: accountB.id,
 }
 
-async function runNamed() {
-  const page = await openToday({ ...process.env })
-  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
-  for (const name of named) {
-    await scenarios[name](device)
+const failed = []
+/** Runs one part. The others run after its failure too, so that one run tells everything there is to fix. */
+async function runPart(name, check) {
+  try {
+    await check()
     console.log(`${name}: passed`)
+  } catch (error) {
+    console.error(error)
+    console.error(`Не прошёл сценарий «${name}».`)
+    failed.push(name)
+    // It may have left the profile and the account of the window anyhow.
+    await app?.close()
+    scratch = await newScratch()
+    scratches.push(scratch)
+    await openSignedIn()
   }
 }
 
+async function openSignedIn() {
+  const page = await openToday({ ...process.env })
+  await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
+}
+
+async function runNamed() {
+  await openSignedIn()
+  for (const name of named) await runPart(name, () => scenarios[name](device))
+}
+
 async function runAll() {
+  await runPart('base', runBase)
+  // The features of A one after another: each leaves the app signed in to A.
+  if (failed.length === 0) await openToday({ ...process.env })
+  for (const [name, check] of Object.entries(scenarios)) await runPart(name, () => check(device))
+  if (!failed.includes('base')) await runPart('sign-out', runSignOut)
+}
+
+async function runBase() {
   addTask(accountA.id, 'Задача A с Focus')
   addTask(accountB.id, 'Задача B с Focus')
   let page = await openToday({ ...process.env })
@@ -326,7 +356,7 @@ async function runAll() {
   await page.waitForTimeout(3000)
   expect(completedInFocus('Вторая задача A')).toBe('t')
   // B has nothing unsent, so its sign-out asks nothing.
-  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await menu.getByRole('button', { name: 'Выйти' }).click()
   await expect(menu).toBeHidden()
   await signInToday(page, accountA.email, env('STEADY_TEST_PASSWORD'))
@@ -352,17 +382,18 @@ async function runAll() {
   await expect(completion(page, 'Создано на Mac')).toBeDisabled()
   expect(completedInFocus('Создано на Mac')).toBe('f')
   await app.close()
+}
 
-  // The features of A one after another: each leaves the app signed in to A.
-  for (const check of Object.values(scenarios)) await check(device)
+async function runSignOut() {
+  // A profile of its own after a failure has to get the tasks first.
+  await expect(accountList(app.window).getByText('Задача A с Focus')).toBeVisible()
   await app.close()
-
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
   // A, and the unmark stays with A until the next sign-in to A, which sends it.
-  page = await openToday(offlineEnv)
+  let page = await openToday(offlineEnv)
   await completion(page, 'Задача A с Focus').uncheck()
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveText('Ожидает отправки')
-  await page.getByRole('button', { name: 'Аккаунт' }).click()
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
   await expect(page.getByRole('dialog')).toContainText(unsentWarning)
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
@@ -378,6 +409,9 @@ async function runAll() {
   await expect.poll(() => completedInFocus('Задача A с Focus'), { timeout: 30_000 }).toBe('f')
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
+}
+
+function tellAll() {
   console.log(
     'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, kept a project with its tasks through an offline rename, the archive and a conflict of two names, kept subtasks with their parent through marks, a deletion and additions of two devices, searched the tasks of its account alone, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
@@ -385,8 +419,13 @@ async function runAll() {
 
 try {
   await (named.length > 0 ? runNamed() : runAll())
+  if (failed.length === 0 && named.length === 0) tellAll()
 } finally {
   await app?.close()
   link?.stop()
-  await rm(scratch, { recursive: true, force: true })
+  await Promise.all(scratches.map((path) => rm(path, { recursive: true, force: true })))
+  if (failed.length > 0) {
+    console.error(`Не прошли: ${failed.join(', ')}.`)
+    process.exitCode = 1
+  }
 }

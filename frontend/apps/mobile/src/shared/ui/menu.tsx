@@ -4,7 +4,6 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import { useState, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from 'react'
 import {
-  Modal,
   Pressable,
   ScrollView,
   Text,
@@ -22,6 +21,7 @@ import {
   typography,
   useColors,
 } from './theme'
+import { Window } from './window'
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -148,7 +148,7 @@ export function Menu({
   onClose: () => void
 }>) {
   return (
-    <Modal
+    <Window
       visible
       transparent
       animationType="none"
@@ -176,7 +176,7 @@ export function Menu({
           {submenu.children}
         </Panel>
       )}
-    </Modal>
+    </Window>
   )
 }
 

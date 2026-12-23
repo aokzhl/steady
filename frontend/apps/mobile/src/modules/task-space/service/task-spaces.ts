@@ -1,4 +1,17 @@
-import { openAccountTasks, openGuestTasks, type TaskSpace } from '@steady/task-sync'
+import type { PowerSyncDatabase } from '@powersync/react-native'
+import {
+  finishGuestImport,
+  guestImportStatus,
+  importGuest,
+  openAccountTasks,
+  openGuestTasks,
+  readGuestImport,
+  settleGuestImport,
+  untilFirstLoad,
+  type AccountFile,
+  type GuestImportStatus,
+  type TaskSpace,
+} from '@steady/task-sync'
 import { randomUUID } from 'expo-crypto'
 import { reaction } from 'mobx'
 import { accountStore, taskSyncSession } from '@/modules/account'
@@ -10,30 +23,51 @@ import { openAccountTaskDatabase, openGuestTaskDatabase } from '../api/task-data
 type TaskOwner = 'guest' | (string & {})
 
 let followed: TaskOwner | null = null
-let current: { owner: TaskOwner; tasks: TaskSpace } | null = null
+let current: { owner: TaskOwner; tasks: TaskSpace; database: PowerSyncDatabase } | null = null
 /** Whose file `reopenTasks` is waiting for; nothing may open it meanwhile. */
 let reopening: TaskOwner | null = null
+
+/** The spaces that close and the work on the file of the guest without its space, one after another. */
+let last: Promise<unknown> = Promise.resolve()
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const next = last.catch(() => {}).then(work)
+  last = next.catch(() => {})
+  return next
+}
 
 /** Closes the open space; the files stay: an account's with its upload queue for its next sign-in. */
 function close() {
   const closing = current
   current = null
-  void closing?.tasks.close().catch((error: unknown) => console.error('Steady task space', error))
+  if (!closing) return
+  void inTurn(() => closing.tasks.close()).catch((error: unknown) =>
+    console.error('Steady task space', error),
+  )
 }
 
 /**
- * Closes the open space as its user leaves it for another one: whoever has its session next finds it on a
+ * Closes the open space as its user leaves it for another one, once a move of the guest into it has ended:
+ * whoever has its session next finds it on a
  * pause, with the time until now. A pause that cannot be written holds nobody back.
  */
 function leave() {
   const left = current
   if (!left) return
   current = null
-  void left.tasks
+  // The pause is at this moment, however long the closing waits.
+  const paused = left.tasks
     .suspendSession()
     .catch((error: unknown) => console.error('Steady session', error))
-    .then(() => left.tasks.close())
-    .catch((error: unknown) => console.error('Steady task space', error))
+  void inTurn(async () => {
+    await paused
+    await left.tasks.close()
+  }).catch((error: unknown) => console.error('Steady task space', error))
+}
+
+/** Opens the file of an account for a moment, without its space; one that was not there is empty. */
+async function accountFile(account: string): Promise<AccountFile> {
+  const database = openAccountTaskDatabase(account)
+  return { database, close: () => database.close() }
 }
 
 /**
@@ -49,17 +83,25 @@ const session = { overRestart: 'goOn', monotonic: steadyNow } as const
 function open(owner: TaskOwner) {
   if (current?.owner === owner) return current.tasks
   leave()
+  const before = last
+  const database = owner === 'guest' ? openGuestTaskDatabase() : openAccountTaskDatabase(owner)
   const tasks =
     owner === 'guest'
-      ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID, ...session })
+      ? openGuestTasks({
+          database,
+          newId: randomUUID,
+          // The space of the account may still be closing.
+          accountFile: (account) => before.then(() => accountFile(account)),
+          ...session,
+        })
       : openAccountTasks({
-          database: openAccountTaskDatabase(owner),
+          database,
           owner,
           newId: randomUUID,
           ...session,
           ...taskSyncSession,
         })
-  current = { owner, tasks }
+  current = { owner, tasks, database }
   return tasks
 }
 
@@ -79,12 +121,53 @@ export async function reopenTasks(owner: TaskOwner) {
   // The new space opens the file only after the old one has let it go.
   reopening = owner
   try {
-    await failed.close()
+    await inTurn(() => failed.close())
   } finally {
     reopening = null
   }
   tasksFor(owner)
 }
+
+/**
+ * Works with the file of the guest while the space of the account `owner` is open. A move into another
+ * account that was interrupted is settled first: this one gets nothing of it.
+ */
+function withGuest<T>(
+  owner: string,
+  work: (files: { guest: PowerSyncDatabase; account: PowerSyncDatabase }) => Promise<T>,
+): Promise<T> {
+  tasksFor(owner)
+  const account = current!.database
+  return inTurn(async () => {
+    const guest = openGuestTaskDatabase()
+    try {
+      const mark = await readGuestImport(guest)
+      if (mark && mark.account !== owner) await settleGuestImport(guest, accountFile)
+      return await work({ guest, account })
+    } finally {
+      await guest.close()
+    }
+  })
+}
+
+/** What the guest could bring into the account `owner`, and whether a move into it has not ended. */
+export const readGuestMove = async (owner: string): Promise<GuestImportStatus> =>
+  withGuest(owner, guestImportStatus)
+
+/** Moves what the guest has into the account `owner`, which the user agreed to, or goes on with that. */
+export async function moveGuest(owner: string): Promise<void> {
+  const tasks = tasksFor(owner)
+  await withGuest(owner, (files) =>
+    importGuest({ ...files, owner, newId: randomUUID, ready: () => untilFirstLoad(tasks) }),
+  )
+}
+
+/** Takes the consent back after a failure; what the account already has goes from the guest all the same. */
+export const leaveGuestData = async (owner: string): Promise<void> =>
+  withGuest(owner, finishGuestImport)
+
+/** Settles once nothing works with the file of the guest: an account is not left in the middle of a move. */
+export const guestMoveEnds = (): Promise<unknown> => last
 
 /** Changes of the signed-in or lapsed account that Focus has not accepted yet. */
 export function unsentAccountChanges(owner: string) {

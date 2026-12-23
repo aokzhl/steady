@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
-import { typeUnsavedDraft, unsaved, whileLocked } from './guest-fixtures.mjs'
+import { leaveGuestData, typeUnsavedDraft, unsaved, whileLocked } from './guest-fixtures.mjs'
 
 const step = (page, title) => page.getByRole('dialog', { name: title, exact: true })
 const wrong = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
@@ -188,6 +188,7 @@ async function stayAfterCode(page, fixture, profile, email, password) {
     await expect(unsaved(page)).toBeVisible()
   })
   await unsaved(page).getByRole('button', { name: 'Повторить' }).click()
+  await leaveGuestData(page)
   await expectSignedIn(page, email)
 }
 

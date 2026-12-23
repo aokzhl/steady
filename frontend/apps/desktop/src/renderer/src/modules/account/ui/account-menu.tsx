@@ -182,7 +182,11 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: 
   const described = !unsentWarning && !showAccount && steps.step !== 'signIn'
   return (
     <Dialog
-      open={open || currentAccount.signInAsked || currentAccount.earlierPassword}
+      // The offer to move takes its place, and it comes back after.
+      open={
+        currentAccount.guestImport === null &&
+        (open || currentAccount.signInAsked || currentAccount.earlierPassword)
+      }
       onOpenChange={(next) => {
         if (!busy) changeOpen(next)
       }}

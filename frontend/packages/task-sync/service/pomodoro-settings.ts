@@ -60,6 +60,31 @@ async function store(tx: Transaction, values: Partial<SettingsRow>) {
   )
 }
 
+const planColumns = [
+  'work',
+  'short_break',
+  'long_break',
+  'intervals',
+  'long_break_after',
+  'auto_break',
+  'auto_next',
+] as const
+
+/** The plan the user chose for the space; null while it goes by the defaults, whatever the count is. */
+export async function ownPomodoroPlan(
+  tx: Pick<Transaction, 'getOptional'>,
+): Promise<PomodoroPlan | null> {
+  const row = await tx.getOptional<SettingsRow>(pomodoroSettingsQuery + ' WHERE id = ?', [
+    settingsRow,
+  ])
+  const isChosen = planColumns.some((name) => (row?.[name] ?? null) !== null)
+  return isChosen ? (await readPomodoroSettings(tx)).plan : null
+}
+
+/** Goes by the defaults again; the count goes on. */
+export const resetGeneralPlan = (tx: Transaction) =>
+  store(tx, Object.fromEntries(planColumns.map((name) => [name, null])))
+
 /** Keeps the count of full pomodoros and nothing else. */
 export const storeCycle = (tx: Transaction, cycle: number) => store(tx, { cycle })
 

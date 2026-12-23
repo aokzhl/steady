@@ -15,7 +15,12 @@ import { PowerSyncDatabase } from '@powersync/node'
 import { createNativeSession, type SessionApi, type SessionState } from '@steady/native-session'
 
 import {
+  guestImportOffer,
+  guestTaskSchema,
+  importGuest,
   openAccountTasks,
+  openGuestTasks,
+  untilFirstLoad,
   type AccountTasks,
   type TaskSpace,
   type SyncToken,
@@ -180,6 +185,7 @@ function openToday(tasks: TaskSpace) {
 /** A device with its own session and one task file per account, like the Mac and the iPhone. */
 function device(name: string, origins: Origins, dir: string) {
   const http = httpApi(origins)
+  const databases = new Map<string, PowerSyncDatabase>()
   let saved: SessionState = { tokens: null, pendingRevocations: [] }
   const session = createNativeSession({
     api: http.session,
@@ -191,17 +197,21 @@ function device(name: string, origins: Origins, dir: string) {
     applyTaskChanges: (operations: TaskChangeOperation[]) =>
       session.authorized((access) => http.applyTaskChanges(access, operations)),
     syncToken: () => session.authorized(http.syncToken),
-    open: (account: string) =>
-      openToday(
+    /** The file of the open space of an account. */
+    databaseOf: (account: string) => databases.get(account)!,
+    open(account: string) {
+      const database = new PowerSyncDatabase({
+        schema: taskSchema,
+        database: {
+          dbFilename: `${name}-${account}.sqlite`,
+          dbLocation: dir,
+          implementation: { type: 'node:sqlite' },
+        },
+      })
+      databases.set(account, database)
+      return openToday(
         openAccountTasks({
-          database: new PowerSyncDatabase({
-            schema: taskSchema,
-            database: {
-              dbFilename: `${name}-${account}.sqlite`,
-              dbLocation: dir,
-              implementation: { type: 'node:sqlite' },
-            },
-          }),
+          database,
           owner: account,
           endpoint: origins.sync,
           newId: randomUUID,
@@ -209,7 +219,8 @@ function device(name: string, origins: Origins, dir: string) {
           authorized: session.authorized,
           applyTaskChanges: http.applyTaskChanges,
         }),
-      ),
+      )
+    },
   }
 }
 
@@ -2325,12 +2336,93 @@ try {
     )
     await beforePlans.close()
   }
+
+  {
+    // A guest moves into A (#192, #193): 300 tasks go to Focus in several requests, each row once, and the
+    // iPhone gets them with their marks, the days of a series and the time.
+    const guestFile = () =>
+      new PowerSyncDatabase({
+        schema: guestTaskSchema,
+        database: {
+          dbFilename: 'guest.sqlite',
+          dbLocation: dir,
+          implementation: { type: 'node:sqlite' },
+        },
+      })
+    const guest = openGuestTasks({ database: guestFile(), newId: randomUUID })
+    const project = await guest.createProject({ name: 'Гостевой проект' })
+    const label = await guest.createLabel({ name: 'гостевая' })
+    for (let count = 0; count < 300; count += 1) {
+      const task = await guest.createTask({
+        ...{ title: 'Гость ' + count, day, project: project.id, labels: [label.id] },
+      })
+      if (count % 3 === 0) await guest.setCompleted(task.id, true)
+    }
+    const parent = await guest.createTask({ title: 'Гостевой родитель', day })
+    const child = await guest.addChild(parent.taskId, { title: 'Гостевая часть' })
+    await guest.setCompleted(child.id, true)
+    await guest.stopSession(await work(guest, child.id))
+    const deleted = await guest.createTask({ title: 'Гостевая удалённая', day })
+    await guest.deleteTask(deleted.taskId)
+    const daily = { kind: 'daily' } as const
+    await guest.saveDraft({
+      ...newDraft('today', day),
+      title: 'Гостевая серия',
+      day,
+      repeat: daily,
+    })
+    const series = await guest.createTaskFromDraft()
+    await guest.setSchedule(series.id, { day: addDays(day, 1), plannedTime: null, repeat: null })
+    await guest.setCompleted(series.id, true)
+    await guest.close()
+
+    await untilFirstLoad(macA)
+    const [from, into] = [guestFile(), mac.databaseOf(accountA.id)]
+    const files = { guest: from, account: into }
+    assert.deepEqual(await guestImportOffer(files), {
+      ...{ tasks: 302, deleted: 1, projects: 1, labels: 1 },
+      ...{ results: 1, settings: false },
+    })
+    await importGuest({ ...files, owner: accountA.id, newId: randomUUID })
+    assert.equal(await guestImportOffer(files), null)
+    await from.close()
+    await delivered(macA)
+    const rowsInFocus = () =>
+      focusSql(`SELECT
+        (SELECT count(*) || ' ' || count(*) FILTER (WHERE deleted_at IS NOT NULL) FROM tasks
+          WHERE title LIKE 'Гост%' AND owner_id = '${accountA.id}') || ' ' ||
+        (SELECT count(*) || ' ' || count(*) FILTER (WHERE completed) FROM task_occurrences o
+          WHERE owner_id = '${accountA.id}' AND task_id IN (SELECT id FROM tasks WHERE title LIKE 'Гост%'))`)
+    assert.equal(rowsInFocus(), '304 1 304 102')
+    const guests = (items: TaskListItem[]) =>
+      items.filter(({ title }) => title.startsWith('Гость '))
+    for (const tasks of [macA, phoneA]) {
+      const isWhole = (count: number) => (items: TaskListItem[]) =>
+        guests(items).length === count &&
+        guests(items).every(({ delivery }) => delivery.state === 'confirmed')
+      const open = await listed(tasks, { project: project.id }, isWhole(200))
+      const done = await listed(tasks, 'completed', isWhole(100))
+      assert.ok(guests([...open, ...done]).every(({ labels }) => labels?.[0]?.id === label.id))
+      const [time] = await resultsOf(tasks, child.taskId, (results) => results.length === 1)
+      assert.equal(time!.title, 'Гостевая часть')
+      const moved = await details(tasks, ({ completed }) => completed, series.id)
+      assert.equal(moved.scheduledOn, addDays(day, 1))
+      const { state } = moved.deliveries.completed
+      assert.deepEqual([state, moved.deliveries.schedule.state], ['confirmed', 'confirmed'])
+      await listed(tasks, 'deleted', (items) => items.some(({ id }) => id === deleted.id))
+    }
+    // The next change of what has moved is one more, not a conflict.
+    await phoneA.setCompleted(series.id, false)
+    await details(macA, ({ completed }) => !completed, series.id)
+    await delivered(phoneA)
+    assert.equal(rowsInFocus(), '304 1 304 101')
+  }
   await lastBuild.close()
 
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know. A result of the iPhone waited through a restart and through B and came to the open history of the Mac once, and the reports of both devices were the same, with the time of a task that is gone.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know. A result of the iPhone waited through a restart and through B and came to the open history of the Mac once, and the reports of both devices were the same, with the time of a task that is gone. A guest with 300 tasks moved into A, and the iPhone got each of them once with its marks, its label and its time.',
   )
 } finally {
   link?.stop()
