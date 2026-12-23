@@ -13,11 +13,14 @@ import {
   powerMonitor,
   shell,
   type IpcMainInvokeEvent,
+  type WebContents,
 } from 'electron'
 
 import { createDesktopSession } from './modules/account'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
+import { closing, createSessionSurfaces, handlePanelChannels } from './modules/session-surfaces'
+import { createTrustedSenders } from './trusted-senders'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
@@ -160,6 +163,9 @@ const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 const rendererUrl = devUrl
   ? new URL(devUrl).href
   : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+const panelUrl = devUrl
+  ? new URL('panel.html', devUrl).href
+  : pathToFileURL(join(__dirname, '../renderer/panel.html')).href
 const rendererOrigin = devUrl ? new URL(devUrl).origin : 'file://'
 
 let mainWindow: BrowserWindow | null = null
@@ -206,11 +212,13 @@ async function openWindow() {
     window.setIgnoreMouseEvents(true)
     window.showInactive()
   }
-  // Quitting closes the window first, so both ask the page here and wait for its answer.
+  // The session goes on without the window: only quitting closes it, and asks its page here first.
   window.on('close', (event) => {
-    if (!unsavedInput || leaving) return
+    const next = closing({ quitting, unsaved: unsavedInput, leaving })
+    if (next === 'close') return
     event.preventDefault()
-    if (window.isMinimized()) window.restore()
+    if (next === 'hide') return hideWindow(window)
+    showWindow()
     window.webContents.send(leaveRequestedChannel)
   })
   window.on('closed', () => {
@@ -236,6 +244,21 @@ async function openWindow() {
   await window.loadURL(rendererUrl)
 }
 
+function hideWindow(window: BrowserWindow) {
+  if (!window.isFullScreen()) return window.hide()
+  // A window hidden in full screen leaves an empty desktop behind.
+  window.once('leave-full-screen', () => window.hide())
+  window.setFullScreen(false)
+}
+
+/** Shows the window as it was left, or a new one. Nothing takes the focus in the checks. */
+function showWindow() {
+  if (!mainWindow) return startWindow()
+  if (background) return mainWindow.showInactive()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+}
+
 function startWindow() {
   void openWindow().catch((error: unknown) => {
     console.error(error)
@@ -243,18 +266,18 @@ function startWindow() {
   })
 }
 
-function assertTrustedSender(event: IpcMainInvokeEvent) {
-  const frame = event.senderFrame
-  if (
-    !frame ||
-    event.sender !== mainWindow?.webContents ||
-    frame !== mainWindow.webContents.mainFrame ||
-    frame.origin !== rendererOrigin ||
-    frame.url !== rendererUrl
-  ) {
-    throw new Error('Unrecognized request sender')
-  }
-}
+/** The page of the panel of the session, once it is made. */
+let panelContents: () => WebContents | null = () => null
+const assertSender = createTrustedSenders({
+  window: {
+    contents: () => mainWindow?.webContents ?? null,
+    url: rendererUrl,
+    origin: rendererOrigin,
+  },
+  panel: { contents: () => panelContents(), url: panelUrl, origin: rendererOrigin },
+})
+/** Lets only the window to the tasks and the account. */
+const assertTrustedSender = (event: IpcMainInvokeEvent) => assertSender(event, 'window')
 
 function startApplication() {
   const caFile = process.env.STEADY_API_CA_FILE
@@ -266,6 +289,20 @@ function startApplication() {
   const theme = createThemeSetting(profile, nativeTheme)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   endPageWatches = spaces.unwatchAll
+  const surfaces = createSessionSurfaces({
+    session: spaces.session,
+    url: panelUrl,
+    preload: join(__dirname, '../preload/panel.js'),
+    background,
+    isQuitting: () => quitting,
+  })
+  panelContents = surfaces.contents
+  handlePanelChannels(ipcMain, {
+    session: spaces.session,
+    surfaces,
+    openSteady: showWindow,
+    assertPanel: (event) => assertSender(event, 'panel'),
+  })
   closeBeforeQuit(app, spaces.close)
   pauseWhenAway(powerMonitor, spaces.suspendSession)
   let retry: NodeJS.Timeout | undefined
@@ -494,7 +531,7 @@ function startApplication() {
           settingsAsked = true
           return startWindow()
         }
-        if (mainWindow.isMinimized()) mainWindow.restore()
+        showWindow()
         // The page asks for it once it is there.
         if (mainWindow.webContents.isLoading()) settingsAsked = true
         else mainWindow.webContents.send(settingsAskedChannel)
@@ -873,9 +910,9 @@ function startApplication() {
   ipcMain.handle(answerLeaveChannel, (event, leave: unknown) => {
     assertTrustedSender(event)
     leaving = z.boolean().parse(leave)
-    if (!leaving) quitting = false
-    else if (quitting) app.quit()
-    else mainWindow?.close()
+    // It is asked only as the app quits.
+    if (leaving) app.quit()
+    else quitting = false
   })
   ipcMain.handle(openLinkChannel, async (event, address: unknown) => {
     assertTrustedSender(event)
@@ -959,19 +996,14 @@ function startApplication() {
   powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
   app.on('activate', () => {
-    if (!mainWindow) startWindow()
+    if (!mainWindow?.isVisible()) showWindow()
   })
 }
 
 // Two processes sharing a profile must never exchange the same one-use refresh token.
 if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      if (!background) mainWindow.focus()
-    } else if (app.isReady()) {
-      startWindow()
-    }
+    if (app.isReady()) showWindow()
   })
   void app.whenReady().then(startApplication)
 } else {

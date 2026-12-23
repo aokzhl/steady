@@ -1,0 +1,209 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import {
+  Activity,
+  ArrowUpRight,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  Coffee,
+  Pause,
+  Settings2,
+  Timer,
+} from 'lucide-react'
+import { AdjustmentForm, SessionActions, SessionTime, type ShownSession } from '@/modules/focus'
+import { panelApi } from '@/shared/panel-api'
+import { Button } from '@/shared/ui/button'
+
+import { useOpenSession, type OpenSession } from '../model/open-session'
+import { panelView } from '../model/panel'
+
+const stageIcons = { work: Timer, break: Coffee, stopwatch: Clock3, pause: Pause }
+
+/**
+ * The session outside the window of Steady, under its icon in the menu bar: the same one with the same commands.
+ * Escape closes it.
+ */
+export function SessionPanel() {
+  const session = useOpenSession()
+  const { open, shown } = session
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const element = panel.current!
+    // The window is as high as the panel, whatever is in it.
+    const observer = new ResizeObserver(() => void panelApi.resize(element.offsetHeight))
+    observer.observe(element)
+    // It takes the keys as it opens: Tab goes to the first action.
+    const focused = () => {
+      if (document.activeElement === document.body) element.focus()
+    }
+    window.addEventListener('focus', focused)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('focus', focused)
+    }
+  }, [])
+  const takeFocus = () => panel.current?.focus()
+  return (
+    <main
+      ref={panel}
+      tabIndex={-1}
+      role="region"
+      aria-label="Сессия фокуса"
+      className="session-panel"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) void panelApi.close()
+      }}
+    >
+      {shown ? (
+        // Another session has nothing of this one.
+        <Session key={shown.session.id} session={session} shown={shown} onStopped={takeFocus} />
+      ) : (
+        <Tools session={session} known={open !== null} offered={open === true} />
+      )}
+      <div className="session-panel-line" />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="w-full justify-start"
+        onClick={() => void panelApi.openSteady()}
+      >
+        <Activity /> Открыть Steady <ArrowUpRight className="ml-auto" />
+      </Button>
+    </main>
+  )
+}
+
+type SessionProps = { session: OpenSession; shown: ShownSession; onStopped: () => void }
+
+function Session({ session, shown, onStopped }: SessionProps) {
+  const { parent, title, stage, actions, adjusts, unsaved } = panelView(shown.session)
+  const [adjusting, setAdjusting] = useState(false)
+  const adjust = useRef<HTMLButtonElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const StageIcon = stageIcons[stage.icon]
+  const isOpen = adjusting && adjusts
+  function openForm(takesFocus: boolean) {
+    setAdjusting(true)
+    if (takesFocus) setTimeout(() => field.current?.select())
+  }
+  return (
+    <div
+      className="contents"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !isOpen) return
+        // The first one is of the form, the next one of the panel.
+        event.preventDefault()
+        setAdjusting(false)
+        setTimeout(() => adjust.current?.focus())
+      }}
+    >
+      <div className="session-panel-owner">
+        {parent !== null && (
+          <small>
+            <span className="truncate">{parent}</span>
+            <ChevronRight aria-hidden />
+          </small>
+        )}
+        <strong title={title}>{title}</strong>
+      </div>
+      <p className="session-panel-stage">
+        <StageIcon aria-hidden /> {stage.text}
+      </p>
+      {/* With the keyboard the button beside the actions does the same. */}
+      <div
+        className="session-panel-time"
+        data-adjusts={adjusts || undefined}
+        onMouseEnter={() => adjusts && openForm(false)}
+        onClick={() => adjusts && openForm(true)}
+      >
+        <SessionTime shown={shown} />
+      </div>
+      {isOpen && (
+        <AdjustmentForm
+          key={shown.session.pomodoro?.interval}
+          focus={session}
+          shown={shown}
+          field={field}
+          onApply={() => {
+            setAdjusting(false)
+            setTimeout(() => adjust.current?.focus())
+          }}
+        />
+      )}
+      {unsaved && (
+        <div role="alert" className="session-panel-error">
+          <CircleAlert aria-hidden />
+          <span>Не удалось сохранить сессию. Повторите попытку.</span>
+        </div>
+      )}
+      <div className="session-panel-actions">
+        {unsaved && (
+          <Button type="button" size="sm" onClick={() => void session.save()}>
+            Повторить сохранение
+          </Button>
+        )}
+        <SessionActions focus={session} shown={shown} only={actions} onStopped={onStopped} />
+        {adjusts && !isOpen && (
+          <Button
+            ref={adjust}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="ml-auto text-muted-foreground"
+            aria-label="Изменить оставшееся время"
+            onClick={() => openForm(true)}
+          >
+            <Settings2 />
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+type ToolsProps = {
+  session: OpenSession
+  /** Whether it is known that there is no session. */
+  known: boolean
+  /** Whether a space is open to start a tool in. */
+  offered: boolean
+}
+
+function Tools({ session, known, offered }: ToolsProps) {
+  const [problem, setProblem] = useState<string | null>(null)
+  const start = async (tool: 'pomodoro' | 'stopwatch') => setProblem(await session.start(tool))
+  return (
+    <>
+      <p className="session-panel-stage">
+        {!known ? '\u00a0' : offered ? 'Сессии нет' : 'Чтобы начать, откройте Steady'}
+      </p>
+      {offered && (
+        <div className="session-panel-actions session-panel-tools">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void start('pomodoro')}
+          >
+            <Timer /> Помодоро
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void start('stopwatch')}
+          >
+            <Clock3 /> Секундомер
+          </Button>
+        </div>
+      )}
+      {problem && (
+        <div role="alert" className="session-panel-error">
+          <CircleAlert aria-hidden />
+          <span>{problem}</span>
+        </div>
+      )}
+    </>
+  )
+}

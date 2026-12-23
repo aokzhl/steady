@@ -17,7 +17,8 @@ import {
 /** A session with the moment the window got it, by `performance.now()`, which the user cannot move. */
 export type ShownSession = { session: ActiveSession; at: number }
 
-const notStarted: Record<SessionTool, string> = {
+/** Why a tool did not start. */
+export const notStarted: Record<SessionTool, string> = {
   pomodoro: 'Не удалось запустить помодоро. Повторите попытку.',
   stopwatch: 'Не удалось запустить секундомер. Повторите попытку.',
 }

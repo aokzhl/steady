@@ -16,8 +16,10 @@ const icons: Record<SessionAction, LucideIcon> = {
 }
 
 type SessionActionsProps = {
-  focus: FocusSession
+  focus: Pick<FocusSession, 'change' | 'save'>
   shown: ShownSession
+  /** Only these of its actions. */
+  only?: readonly SessionAction[]
   /** In the shelf there are only the main action and «Стоп». */
   compact?: boolean
   /** Takes the focus, which goes with the buttons of a session that ended. */
@@ -25,9 +27,15 @@ type SessionActionsProps = {
 }
 
 /** What there is to do with the session. Each button keeps its place and the focus as its action changes. */
-export function SessionActions({ focus, shown, compact = false, onStopped }: SessionActionsProps) {
+export function SessionActions({
+  focus,
+  shown,
+  only,
+  compact = false,
+  onStopped,
+}: SessionActionsProps) {
   const { session } = shown
-  const actions = sessionActions(session)
+  const actions = only ?? sessionActions(session)
   const shownActions = compact
     ? actions.filter((action, index) => index === 0 || action === 'stop')
     : actions
@@ -67,7 +75,7 @@ export function SaveError({
   focus,
   shown,
   compact = false,
-}: Omit<SessionActionsProps, 'onStopped'>) {
+}: Omit<SessionActionsProps, 'onStopped' | 'only'>) {
   if (!shown.session.unsaved) return null
   return (
     <div role="alert" className="save-error" data-compact={compact || undefined}>

@@ -2708,3 +2708,110 @@
 .settings-line > span {
   min-width: 0;
 }
+
+/* The panel of the session under the icon of the menu bar (#179): only it is seen of its window. */
+.panel-window,
+.panel-window body {
+  overflow: hidden;
+  background: transparent;
+}
+.session-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: 312px;
+  margin: 6px 24px 24px;
+  padding: 14px;
+  border: 1px solid var(--shell-edge);
+  border-radius: 14px;
+  outline: none;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--shadow-color) 22%, transparent);
+}
+.session-panel-owner {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.session-panel-owner small {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.session-panel-owner small svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.session-panel-owner strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 640;
+}
+.session-panel-stage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.session-panel-stage svg {
+  width: 14px;
+  height: 14px;
+}
+.session-panel-time {
+  justify-self: start;
+  margin: -2px 0 -4px;
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+}
+.session-panel-time[data-adjusts] {
+  cursor: pointer;
+}
+.session-panel .time-adjustment {
+  padding: 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--secondary) 70%, transparent);
+}
+.session-panel-actions,
+.session-panel-actions .focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.session-panel-tools button {
+  flex: 1;
+}
+.session-panel-line {
+  height: 1px;
+  margin: 2px -4px;
+  background: var(--border);
+}
+.session-panel-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+  font-size: 12px;
+  font-weight: 550;
+}
+.session-panel-error svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
