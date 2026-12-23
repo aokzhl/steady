@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkLabels } from './labels-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 import { checkTaskPlanning } from './task-planning-sync.mjs'
@@ -316,6 +317,7 @@ try {
   await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
   await checkTaskRemoval(device)
   await checkProjects({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
+  await checkLabels({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
   await app.close()
 
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
