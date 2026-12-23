@@ -185,7 +185,31 @@ test('an early break keeps the rest of the interval and moves the notification',
   expect(planned()).toEqual([[14, 'Пора начать короткий отдых.']])
 })
 
+test('the first notification is planned once the user agrees, with what is left by then', async () => {
+  let answer = () => {}
+  phone.deciding = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  await pass(10_000)
+  expect([phone.asked, phone.scheduled]).toEqual([1, []])
+  await act(async () => answer())
+  expect(phone.scheduled).toHaveLength(1)
+  expect(phone.scheduled[0]!.at - Date.now()).toBe(25 * minute - 10_000)
+})
+
+test.each(['Пауза', 'Стоп'])('an answer after «%s» brings no earlier plan back', async (name) => {
+  let answer = () => {}
+  phone.deciding = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  await pass(minute)
+  await press(name)
+  await act(async () => answer())
+  expect([phone.permission, phone.scheduled]).toEqual(['granted', []])
+})
+
 test('without the permission a pomodoro goes on, and nobody is asked twice', async () => {
+  const failed = jest.spyOn(console, 'error')
   phone.answer = 'denied'
   await open()
   await press('Начать')
@@ -195,6 +219,21 @@ test('without the permission a pomodoro goes on, and nobody is asked twice', asy
   await press('Продолжить')
   expect(dial()).toBe('Помодоро, 24:00, Интервал 1 из 4')
   expect([phone.asked, phone.scheduled]).toEqual([1, []])
+  expect(failed).not.toHaveBeenCalled()
+})
+
+test('a slow answer about the permission holds back neither a notification nor a pause', async () => {
+  phone.permission = 'granted'
+  let answer = () => {}
+  phone.answering = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  expect(planned()).toEqual([[25, 'Пора начать короткий отдых.']])
+  await pass(minute)
+  await press('Пауза')
+  expect(phone.scheduled).toEqual([])
+  await act(async () => answer())
+  expect(phone.scheduled).toEqual([])
 })
 
 test('locked, the stages end at their own ends, and the system tells of them', async () => {
