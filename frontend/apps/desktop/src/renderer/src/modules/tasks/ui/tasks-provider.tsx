@@ -235,6 +235,13 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const foundOpened = useCallback(() => setFound(null), [])
   const [listFocus, setListFocus] = useState(0)
   const focusList = useCallback(() => setListFocus((request) => request + 1), [])
+  const { tellCreated, tellMoved, ...commands } = useTaskCommands({
+    scope,
+    selection,
+    notes,
+    subtasks,
+    notice,
+  })
   const { selected, fields } = useSelectedTask({
     scope,
     list,
@@ -244,6 +251,12 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
     notes,
     subtasks,
     onTitleEdit: setTitleEdit,
+    onReplaced(next) {
+      selection.create(asListItem(list, today, next))
+      move({ occurrence: next.id })
+      setFound(next.id)
+    },
+    onMoved: tellMoved,
   })
   // The first task shown in place of one the list does not have is selected: neither a task that
   // comes before it now nor the return of the previous one changes the open details. A place that
@@ -253,13 +266,6 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   useEffect(() => {
     if (replaced) move({ occurrence: selectedId })
   }, [replaced, selectedId, move])
-  const { tellCreated, ...commands } = useTaskCommands({
-    scope,
-    selection,
-    notes,
-    subtasks,
-    notice,
-  })
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {

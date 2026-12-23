@@ -12,7 +12,7 @@ import {
   type TaskChangeOutcome,
   type TaskSpace,
 } from '../index.ts'
-import { labelLinkId } from '../model/derived-id.ts'
+import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { taskTables } from '../model/task-tables.ts'
 import { accountA } from './test-spaces.ts'
 
@@ -48,6 +48,39 @@ export function fakeFocus() {
       if ([values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId))
         remove(id)
   }
+  /**
+   * The first change of a day of a series, as Focus takes it: a change of what every device computed,
+   * by the groups that differ from that.
+   */
+  function change(operation: TaskChangeOperation, data: Row, revisions: Row): TaskChangeOutcome {
+    const { id, row_id: rowId, table } = operation
+    if (rowId !== occurrenceId(String(data.task_id), 'day', String(data.source_on)))
+      return { id, status: 'rejected', reason: 'invalid' }
+    const computed: Row = { scheduled_on: data.source_on!, completed: false }
+    const { values } = rows.get(rowId) ?? { values: { ...data, ...computed, ...revisions } }
+    rows.set(rowId, { table, values })
+    const groups = groupsOf(table).map(([name, { revision, columns }]) => {
+      const [told] = columns as [string]
+      return { name, revision, columns, given: data[told], differs: data[told] !== computed[told] }
+    })
+    for (const { name, revision, columns, given, differs } of groups) {
+      if (!differs || values[columns[0]!] === given) continue
+      if (Number(values[revision]) !== 1)
+        return {
+          id,
+          status: 'conflict',
+          confirmed: Object.fromEntries(columns.map((c) => [c, values[c] ?? null])),
+          revisions: { [name]: Number(values[revision]) },
+        }
+      for (const column of columns) values[column] = data[column] ?? null
+      values[revision] = 2
+    }
+    return {
+      id,
+      status: 'applied',
+      revisions: Object.fromEntries(groups.map((g) => [g.name, Number(values[g.revision])])),
+    }
+  }
   function apply(operation: TaskChangeOperation): TaskChangeOutcome {
     const { id, row_id: rowId, table } = operation
     received.push(operation)
@@ -65,7 +98,9 @@ export function fakeFocus() {
       if (refersTo.some((each) => each !== null && !rows.has(String(each))))
         return { id, status: 'rejected', reason: 'refused' }
       const revisions = Object.fromEntries(groupsOf(table).map(([, group]) => [group.revision, 1]))
-      rows.set(rowId, { table, values: { ...(operation.data as Row), ...revisions } })
+      const data = operation.data as Row
+      if (data.period != null) return change(operation, data, revisions)
+      rows.set(rowId, { table, values: { ...data, ...revisions } })
       return { id, status: 'applied', revisions: {} }
     }
     if (operation.op === 'delete') {

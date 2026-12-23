@@ -112,12 +112,18 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
   // creation was undone, and nothing of it is kept.
   if (!row) return
   const local = { ...storedValues(spec, row), ...sent }
-  if (entry.op === UpdateType.PUT) {
+  // The creation of a day of a series is a change of the day (Focus, `computed`), so it can conflict.
+  const changed =
+    answer.status === 'conflict' ? Object.keys(answer.revisions) : groupsOf(spec, Object.keys(sent))
+  if (entry.op === UpdateType.PUT && answer.status !== 'conflict') {
     if (answer.status !== 'rejected') return
     // A link has nothing the user typed: refused, as with a label deleted on another device, it
-    // goes away. Only a task that stays on this device keeps its labels.
+    // goes away, and so does a day of a series whose creation was undone on another device. Only a
+    // task that stays on this device keeps them.
     const task = String(local.task_id)
-    if (entry.table === 'task_labels' && !(await find(tx, recordId('tasks', task, null)))) return
+    const nothingTyped =
+      entry.table === 'task_labels' || (local.period != null && answer.reason === 'refused')
+    if (nothingTyped && !(await find(tx, recordId('tasks', task, null)))) return
     await tx.execute(
       `INSERT INTO unaccepted_changes (id, row_table, row_id, reason, local_values)
        VALUES (?, ?, ?, ?, ?)`,
@@ -131,7 +137,7 @@ export async function keepUnaccepted(tx: Transaction, entry: CrudEntry, answer: 
     )
     return
   }
-  for (const group of groupsOf(spec, Object.keys(sent))) {
+  for (const group of changed) {
     if (spec.groups[group]!.yields) continue
     const id = recordId(entry.table, entry.id, group)
     const columns = spec.groups[group]!.columns

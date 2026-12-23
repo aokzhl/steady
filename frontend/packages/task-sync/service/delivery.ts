@@ -2,6 +2,7 @@ import { awaitsChoice } from '../model/delivery-note.ts'
 import type { LabelDelivery } from '../model/label.ts'
 import type { ProjectDelivery } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
+import { placeOf } from '../model/series.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'
@@ -17,7 +18,8 @@ const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_tab
  * did not accept, all of the occurrence and its task. A refused creation has no synced rows after the next checkpoint, so it comes
  * from its kept copy alone. `where` and `order` work on the items `i`. The queue is
  * read once for all of them: the operations for the labels of a task carry its id, see
- * `ChangeMetadata`. A list has the note only of a
+ * `ChangeMetadata`. A repeating task is an item of its own (`of_series`), with the id of the task: its days are computed
+ * from it. A list has the note only of a
  * task that keeps a change of it: whether that still conflicts depends on what Focus holds.
  */
 export const listQuery = (
@@ -29,13 +31,15 @@ export const listQuery = (
       json_extract(json_extract(data, '$.metadata'), '$.task') AS task
     FROM ps_crud
   ), items AS (
-    SELECT o.id, o.task_id, o.parent_occurrence_id, t.title, t.priority,
+    SELECT o.id, 0 AS of_series, o.task_id, o.parent_occurrence_id, o.period, o.source_on, t.recurrence, t.recurrence_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
       t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
-    SELECT u.row_id, json_extract(u.local_values, '$.task_id'), ${keptParent},
+    SELECT u.row_id, 0, json_extract(u.local_values, '$.task_id'), ${keptParent},
+      json_extract(u.local_values, '$.period'), json_extract(u.local_values, '$.source_on'),
+      IIF(t.id IS NULL, json_extract(k.local_values, '$.recurrence'), t.recurrence), t.recurrence_revision,
       COALESCE(t.title, json_extract(k.local_values, '$.title')),
       IIF(t.id IS NULL, json_extract(k.local_values, '$.priority'), t.priority),
       ${fields?.note ? "IIF(t.id IS NULL, json_extract(k.local_values, '$.note'), t.note)" : keptNote},
@@ -51,6 +55,23 @@ export const listQuery = (
       AND k.row_id = json_extract(u.local_values, '$.task_id')
     WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL
       AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.id = u.row_id)
+    UNION ALL
+    SELECT t.id, 1, t.id, NULL, NULL, NULL, t.recurrence, t.recurrence_revision, t.title, t.priority,
+      ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, NULL,
+      NULL, 0, NULL, NULL, NULL,
+      t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
+    FROM tasks t WHERE t.recurrence > ''
+      OR t.id IN (SELECT row_id FROM unaccepted_changes WHERE row_table = 'tasks' AND field_group = 'recurrence')
+    UNION ALL
+    SELECT k.row_id, 1, k.row_id, NULL, NULL, NULL, json_extract(k.local_values, '$.recurrence'), NULL,
+      json_extract(k.local_values, '$.title'), json_extract(k.local_values, '$.priority'),
+      ${fields?.note ? "json_extract(k.local_values, '$.note')" : 'NULL'}, NULL, json_extract(k.local_values, '$.project_id'),
+      json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL,
+      NULL, NULL, NULL, NULL
+    FROM unaccepted_changes k
+    WHERE k.row_table = 'tasks' AND k.field_group IS NULL
+      AND json_extract(k.local_values, '$.recurrence') > ''
+      AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = k.row_id)
   )
   SELECT i.*,
     i.id IN (SELECT id FROM queue) OR i.task_id IN (SELECT id FROM queue)
@@ -82,7 +103,7 @@ const keptParent = `(SELECT p.id FROM
 /** See `Listing.withOpenChildren`: a kept change may tell another completion than the synced row. */
 export const withOpenChildren = `SELECT o.parent_occurrence_id FROM task_occurrences o
       JOIN tasks t ON t.id = o.task_id
-      WHERE o.parent_occurrence_id IS NOT NULL AND (o.completed = 0 AND t.deleted_at IS NULL
+      WHERE o.parent_occurrence_id > '' AND (o.completed = 0 AND t.deleted_at IS NULL
         OR EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (o.id, o.task_id)))
     UNION ALL
     SELECT json_extract(local_values, '$.parent_occurrence_id') FROM unaccepted_changes
@@ -92,6 +113,14 @@ export const withOpenChildren = `SELECT o.parent_occurrence_id FROM task_occurre
 export const keptChange =
   'EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.row_id IN (i.id, i.task_id))'
 
+const notDeleted = `IIF(d.id IS NULL, t.deleted_at,
+        json_extract(d.local_values, '$.deleted_at')) IS NULL`
+
+/** See `Listing.differing`. */
+export const keptItems = `UNION ALL SELECT row_id FROM unaccepted_changes
+      UNION ALL SELECT id FROM task_occurrences
+        WHERE task_id IN (SELECT row_id FROM unaccepted_changes)`
+
 /**
  * Whether `listQuery` has any item that is not deleted on this device, a refused creation
  * included.
@@ -100,12 +129,22 @@ export const anyTask = `SELECT EXISTS (SELECT 1 FROM task_occurrences o
       JOIN tasks t ON t.id = o.task_id
       LEFT JOIN unaccepted_changes d ON d.row_table = 'tasks' AND d.row_id = t.id
         AND d.field_group = 'deleted'
-      WHERE o.parent_occurrence_id IS NULL AND IIF(d.id IS NULL, t.deleted_at, json_extract(d.local_values, '$.deleted_at')) IS NULL)
-    OR EXISTS (SELECT 1 FROM unaccepted_changes u
-      WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL) AS present`
+      WHERE o.parent_occurrence_id IS NULL AND ${notDeleted})
+    OR EXISTS (SELECT 1 FROM tasks t
+      LEFT JOIN unaccepted_changes d ON d.row_table = 'tasks' AND d.row_id = t.id
+        AND d.field_group = 'deleted'
+      WHERE t.recurrence > '' AND ${notDeleted})
+    OR EXISTS (SELECT 1 FROM unaccepted_changes u WHERE u.field_group IS NULL
+      AND (u.row_table = 'task_occurrences'
+        OR (u.row_table = 'tasks' AND json_extract(u.local_values, '$.recurrence') > ''))) AS present`
 
 export type DayRow = {
   id: string
+  of_series: number
+  period: string | null
+  source_on: string | null
+  recurrence: string | null
+  recurrence_revision: number | null
   task_id: string
   parent_occurrence_id: string | null
   title: string
@@ -140,6 +179,7 @@ const fields = [
   ['tasks', 'priority'],
   ['tasks', 'note'],
   ['tasks', 'project'],
+  ['tasks', 'recurrence'],
   ['tasks', 'deleted'],
   ['task_occurrences', 'schedule'],
   ['task_occurrences', 'completed'],
@@ -194,11 +234,13 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       priority: row.priority,
       note: row.note,
       project_id: row.project_id,
+      recurrence: row.recurrence,
       deleted_at: row.deleted_at,
       title_revision: row.title_revision,
       priority_revision: row.priority_revision,
       note_revision: row.note_revision,
       project_revision: row.project_revision,
+      recurrence_revision: row.recurrence_revision,
       deleted_revision: row.deleted_revision,
     },
     task_occurrences: {
@@ -228,8 +270,10 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       if (table === change.row_table && (change.field_group ?? field) === field)
         unaccepted.set(field, unacceptedDelivery(change, field, own))
   }
-  // A created occurrence has no revision until a checkpoint brings the one Focus gave it.
-  const synced = row.completed_revision !== null
+  // A created row has no revision until a checkpoint brings the one Focus gave it. The days of a series
+  // that this device computes wait for nothing but their task.
+  const taskSynced = (row.title_revision ?? row.completed_revision) !== null
+  const synced = row.of_series === 1 ? taskSynced : row.completed_revision !== null
   const waiting: TaskDelivery = {
     state: signInRequired ? 'signInRequired' : 'pending',
   }
@@ -239,7 +283,8 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     if (kept) return kept
     const id = table === 'tasks' ? row.task_id : row.id
     const changed = waits(changes, { table, id, group: field }, rows[table]!)
-    return !synced || changed ? waiting : { state: 'confirmed' }
+    const created = table === 'tasks' ? !taskSynced : !synced
+    return created || changed ? waiting : { state: 'confirmed' }
   }
   // Focus refuses the labels of a task it does not have.
   const creationRefused = kept.some(
@@ -249,7 +294,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     ...Object.fromEntries(fields.map(([table, field]) => [field, deliveryOf(table, field)])),
     labels: creationRefused
       ? deliveryOf('tasks', 'title')
-      : !synced || row.labels_queued === 1
+      : !taskSynced || row.labels_queued === 1
         ? waiting
         : { state: 'confirmed' },
   } as TaskDetails['deliveries']
@@ -259,7 +304,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     'tasks' | 'task_occurrences',
     Values
   >
-  return {
+  return placeOf(task.recurrence, row.source_on, {
     id: row.id,
     taskId: row.task_id,
     title: String(task.title ?? ''),
@@ -270,6 +315,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     completed: occurrence.completed === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
     plannedTime: (occurrence.planned_time as number | null) ?? null,
+    series: null,
     completedAt: (occurrence.completed_at as string | null) ?? null,
     deletedAt: (task.deleted_at as string | null) ?? null,
     parent: null,
@@ -281,7 +327,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       schedule: revisionOf(row.schedule_revision),
       note: revisionOf(row.note_revision),
     },
-  }
+  })
 }
 
 /** How a kept change of `field` reads; `synced` is its row as the last checkpoint left it. */

@@ -1,6 +1,7 @@
 import { readIds } from './stored-ids.ts'
 import { quickAddDay, quickAddLabels, quickAddProject, type ListContext } from './task-lists.ts'
 import { noteProblem } from './task-note.ts'
+import { readRepeat, sameRepeat, type Repeat } from './recurrence.ts'
 import { readPriority, type TaskPriority } from './task-priority.ts'
 import type { StoredValue } from './task-tables.ts'
 import { normalTitle, titleProblem } from './task-title.ts'
@@ -8,7 +9,7 @@ import { normalTitle, titleProblem } from './task-title.ts'
 /**
  * The unfinished «Новая задача» of a space: one draft, on this device only (spec #3, decision 1).
  * It holds what the user entered as entered, so it may have no valid title yet. The
- * repeat and the pomodoro settings of later slices are new columns of `task_draft`,
+ * pomodoro settings of a later slice are new columns of `task_draft`,
  * which read as null in earlier files. Pure: no database, no platform.
  * `@steady/task-sync/task-draft` exports it for every client.
  */
@@ -25,6 +26,8 @@ export type TaskDraft = {
   day: string | null
   /** Minutes since midnight; null is no time, the only value without a day. */
   plannedTime: number | null
+  /** How the task repeats from its day on; null is a one-off task, the only value without a day. */
+  repeat: Repeat | null
   /** The subtasks in their order. */
   children: readonly DraftChild[]
   /** The title being typed for the next one, see `withTypedChild`; the task gets it as the last. */
@@ -73,6 +76,7 @@ export function newDraft(list: ListContext, today: string): TaskDraft {
     labels: quickAddLabels(list),
     day: quickAddDay(list, today),
     plannedTime: null,
+    repeat: null,
     children: [],
     newChild: '',
   }
@@ -88,6 +92,7 @@ export function isEmptyDraft(draft: TaskDraft): boolean {
     draft.priority === null &&
     !draft.note?.trim() &&
     draft.plannedTime === null &&
+    !draft.repeat &&
     draft.children.length === 0 &&
     draft.newChild.trim() === ''
   )
@@ -103,6 +108,7 @@ export function sameDraft(a: TaskDraft, b: TaskDraft): boolean {
     a.labels.join() === b.labels.join() &&
     a.day === b.day &&
     a.plannedTime === b.plannedTime &&
+    sameRepeat(a.repeat, b.repeat) &&
     a.newChild === b.newChild &&
     storedChildren(a.children) === storedChildren(b.children)
   )
@@ -117,6 +123,7 @@ export type StoredDraft = {
   labels: string | null
   scheduled_on: string | null
   planned_time: number | null
+  repeat: string | null
   children: string | null
   new_child: string | null
 }
@@ -137,6 +144,7 @@ export function readDraft(row: StoredDraft): TaskDraft {
     labels: readIds(row.labels),
     day: row.scheduled_on,
     plannedTime: row.planned_time,
+    repeat: row.repeat === null ? null : readRepeat(JSON.parse(row.repeat)),
     children: readChildren(row.children),
     newChild: row.new_child ?? '',
   }
@@ -151,6 +159,7 @@ export function storedDraft(draft: TaskDraft): Record<keyof StoredDraft, StoredV
     labels: JSON.stringify(draft.labels),
     scheduled_on: draft.day,
     planned_time: draft.plannedTime,
+    repeat: draft.repeat ? JSON.stringify(draft.repeat) : null,
     children: storedChildren(draft.children),
     new_child: draft.newChild,
   }

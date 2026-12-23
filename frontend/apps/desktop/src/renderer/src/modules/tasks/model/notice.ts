@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 
 /** What a command just did, with the way to undo it. */
 export type Notice = {
@@ -12,6 +13,8 @@ export type Notice = {
    * keyboard reaches «Отменить»: at the list by default, else in the sidebar or at the quick add.
    */
   near?: 'sidebar' | 'line'
+  /** The id of the task the undo leaves nothing of, with its subtasks. */
+  takes?: string
 }
 
 /** How long a notice stays, in ms, as in the design. */
@@ -41,20 +44,23 @@ export function useNotice() {
     return () => clearTimeout(timer)
   }, [notice, held, pending])
   const { mutateAsync } = undoing
-  /** Undoes what the notice tells; true once it is undone. */
+  /** Undoes what the notice tells; true once there is nothing to press any more, undone or refused. */
   const undo = useCallback(async () => {
     if (notice === null || pending) return false
     try {
       await mutateAsync(notice)
       return true
-    } catch {
-      return false
+    } catch (error) {
+      return refusalOf(error) !== null
     }
   }, [notice, pending, mutateAsync])
+  const refusal = own && undoing.isError ? refusalOf(undoing.error) : null
   return {
     notice,
-    /** Whether it could not be undone. */
-    failed: own && undoing.isError,
+    /** Why it could not be undone, in the words of the space if it refused; null until then. */
+    failure: own && undoing.isError ? (refusal ?? notice.failure) : null,
+    /** Whether the space refused the undo: another try would be refused as well. */
+    refused: refusal !== null,
     pending,
     show: setNotice,
     /** Keeps the notice while the focus is on it. */

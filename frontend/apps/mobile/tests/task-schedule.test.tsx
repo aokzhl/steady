@@ -243,7 +243,9 @@ test('a schedule is based on the revision «Расписание» was opened wi
   })
   expect(day('Завтра')).toBeSelected()
   await press('Готово')
-  expect(device.schedules).toEqual([{ day: '2026-12-23', plannedTime: null, basedOn: 4 }])
+  expect(device.schedules).toEqual([
+    { day: '2026-12-23', plannedTime: null, repeat: null, basedOn: 4 },
+  ])
 })
 
 test.each([
@@ -262,7 +264,9 @@ test.each([
     device.spaces.at(-1)!.publish()
   })
   await press('Готово')
-  expect(device.schedules).toEqual([{ day: '2026-12-23', plannedTime: null, basedOn }])
+  expect(device.schedules).toEqual([
+    { day: '2026-12-23', plannedTime: null, repeat: null, basedOn },
+  ])
 })
 
 test('«Расписание» of a task another device deletes does not come back with the task', async () => {

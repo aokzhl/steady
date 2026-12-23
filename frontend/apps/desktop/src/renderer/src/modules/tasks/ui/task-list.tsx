@@ -287,9 +287,18 @@ function OpenList({ space }: { space: Space }) {
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
-  const near = space.notice.notice?.near
+  const { near, takes } = space.notice.notice ?? {}
+  /** The undo takes the task of the details away, so there is nothing to go back to in them. */
+  const detailsGo =
+    takes !== undefined && (selected?.taskId === takes || selected?.parent?.taskId === takes)
   const notice = !(near === 'sidebar' && !sidebarHidden) && (
-    <AppNotice notice={space.notice} focusList={focusList} />
+    <AppNotice
+      notice={space.notice}
+      // The details stay where they took the place of the list.
+      focusBack={
+        details.inDetails && selectedId && !detailsGo ? () => openDetails(selectedId) : focusList
+      }
+    />
   )
   function closeForm() {
     formClosed.current = true
@@ -365,6 +374,7 @@ function OpenList({ space }: { space: Space }) {
       day={item.scheduledOn}
       today={day}
       minutes={item.plannedTime}
+      series={item.series}
       completedAt={rowCompletedAt(list, filter, item)}
       deleted={
         item.deletedAt === null
@@ -509,7 +519,7 @@ function OpenList({ space }: { space: Space }) {
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           openSubtask={openTask}
           openParent={parent && (() => openTask(parent))}
-          markFailed={notSaved.completed ?? null}
+          markFailed={notSaved.completed?.id ?? null}
           remove={{
             run() {
               // A second press of the same button is not for the task that has come under it.

@@ -4,6 +4,7 @@ import type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -29,6 +30,9 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  MovedOccurrence,
+  Repeat,
+  RepeatKind,
   Period,
   TaskDetails,
   TaskDraft,
@@ -79,6 +83,7 @@ export const deleteTaskChannel = 'tasks:delete'
 export const restoreTaskChannel = 'tasks:restore'
 export const setTaskCompletedChannel = 'tasks:setCompleted'
 export const setTaskScheduleChannel = 'tasks:setSchedule'
+export const undoTaskMoveChannel = 'tasks:undoMove'
 export const renameTaskChannel = 'tasks:rename'
 export const setTaskPriorityChannel = 'tasks:setPriority'
 export const setTaskNoteChannel = 'tasks:setNote'
@@ -204,14 +209,18 @@ export interface DesktopApi {
   /**
    * Plans a task occurrence for a day or without a date, with a time or without one; the live lists
    * show it at once. `basedOn` is the revision of the schedule the change began on, from
-   * `TaskDetails.revisions`.
+   * `TaskDetails.revisions`. With a repeat a one-off task becomes a series, and the result is the
+   * occurrence to go on with if the lists show this one no more; an occurrence of a series is moved
+   * alone.
    */
   setTaskSchedule(
     scope: string,
     occurrence: string,
     schedule: TaskSchedule,
     basedOn: number | undefined,
-  ): Promise<void>
+  ): Promise<TaskOccurrence | null>
+  /** Returns an occurrence of a series to the day it had before a move. */
+  undoTaskMove(scope: string, moved: MovedOccurrence): Promise<void>
   /**
    * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
    * the revision of the title the edit began on, from `TaskDetails.revisions`.

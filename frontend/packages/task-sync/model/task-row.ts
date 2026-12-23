@@ -59,14 +59,20 @@ function completionMoment(completedAt: string | null, today: string): string | n
 }
 
 /**
- * Whether an occurrence is overdue: open and not deleted, with a day before `today`. Every
- * occurrence is one-off until repeats (#141), whose occurrences will not be.
+ * Whether an occurrence is overdue: open and not deleted, with a day before `today`. A missed day of a
+ * repeating task is not: it is no debt (spec #141).
  */
 export function isOverdue(
-  occurrence: { scheduledOn?: string | null; completed: boolean; deletedAt?: string | null },
+  occurrence: {
+    scheduledOn?: string | null
+    completed: boolean
+    deletedAt?: string | null
+    series?: object | null
+  },
   today: string,
 ): boolean {
   const day = occurrence.scheduledOn ?? null
+  if (occurrence.series) return false
   if (occurrence.completed || (occurrence.deletedAt ?? null) !== null) return false
   return day !== null && day < today
 }
@@ -130,6 +136,8 @@ type RowDay = {
   completedAt?: string | null
   /** The moment of the deletion; the day of a deleted task is not overdue. */
   deletedAt?: string | null
+  /** `TaskOccurrence.series`: a day of a repeating task is not overdue either. */
+  series?: object | null
 }
 
 type RowTime = {
@@ -150,12 +158,19 @@ export function taskRowMeta(input: RowTime & Partial<RowDay>): TaskRowMeta {
   const note = noteOf(delivery)
   if (input.today === undefined || input.day === undefined)
     return { schedule: scheduled(todayLabel, minutes, ', '), overdue: false, note }
-  const { day, today, completed = false, completedAt = null, deletedAt = null } = input
+  const {
+    day,
+    today,
+    completed = false,
+    completedAt = null,
+    deletedAt = null,
+    series = null,
+  } = input
   const moment = completionMoment(completedAt, today)
   if (moment !== null) return { schedule: moment, overdue: false, note }
   return {
     schedule: day === null ? null : scheduled(dayLabel(day, today), minutes, ', '),
-    overdue: isOverdue({ scheduledOn: day, completed, deletedAt }, today),
+    overdue: isOverdue({ scheduledOn: day, completed, deletedAt, series }, today),
     note,
   }
 }

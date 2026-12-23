@@ -8,6 +8,8 @@ export type Notice = {
   label: string
   /** What to tell when it could not be undone. */
   failure: string
+  /** Why it cannot be undone at all, told instead of `failure`; null when trying again may help. */
+  refusal?: (error: unknown) => string | null
   undo: () => Promise<void>
 }
 
@@ -44,7 +46,7 @@ export function useNotice() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [inSheet, setInSheet] = useState(false)
   const reader = useScreenReader()
-  const { mutate, variables, isPending, isError, submittedAt } = useMutation({
+  const { mutate, variables, isPending, isError, error, submittedAt } = useMutation({
     mutationFn: ({ undo }: Notice) => undo(),
     onSuccess: (_result, undone) => setNotice((shown) => (shown === undone ? null : shown)),
     retry: false,
@@ -55,7 +57,8 @@ export function useNotice() {
   const own = notice !== null && variables === notice
   const pending = own && isPending
   const failed = own && isError
-  const text = notice && (failed ? notice.failure : notice.label)
+  const refusal = failed ? (notice.refusal?.(error) ?? null) : null
+  const text = notice && (refusal ?? (failed ? notice.failure : notice.label))
   // A try can fail before the notice was ever drawn as pending; each one is told and timed anew.
   const attempt = own ? submittedAt : 0
   useEffect(() => {
@@ -72,6 +75,8 @@ export function useNotice() {
     /** What the notice says now; null without one. */
     text,
     failed,
+    /** Nothing is left to undo, so the notice has no button. */
+    refused: refusal !== null,
     pending,
     show: setNotice,
     undo: useCallback(() => {
@@ -95,7 +100,7 @@ export function NoticeBar({
   sheet?: boolean
 }) {
   const colors = useColors()
-  const { text, failed, pending, undo, inSheet, setInSheet } = notice
+  const { text, failed, refused, pending, undo, inSheet, setInSheet } = notice
   // Beside «Отменить» the largest text would have room for a letter in a line.
   const stacked = useWindowDimensions().fontScale > 1.6
   useEffect(() => {
@@ -123,24 +128,26 @@ export function NoticeBar({
       }}
     >
       <Text style={[font, { flexShrink: 1 }]}>{text}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: pending }}
-        testID="notice-undo"
-        disabled={pending}
-        onPress={undo}
-        hitSlop={(touchTarget - undoHeight) / 2}
-        style={({ pressed }) => ({
-          minHeight: undoHeight,
-          justifyContent: 'center',
-          paddingHorizontal: spacing['space-2'],
-          borderRadius: 8,
-          backgroundColor: pressed ? colors.accent : 'transparent',
-          opacity: pending ? 0.5 : 1,
-        })}
-      >
-        <Text style={[font, { fontWeight: '500' }]}>{failed ? 'Повторить' : 'Отменить'}</Text>
-      </Pressable>
+      {!refused && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: pending }}
+          testID="notice-undo"
+          disabled={pending}
+          onPress={undo}
+          hitSlop={(touchTarget - undoHeight) / 2}
+          style={({ pressed }) => ({
+            minHeight: undoHeight,
+            justifyContent: 'center',
+            paddingHorizontal: spacing['space-2'],
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.accent : 'transparent',
+            opacity: pending ? 0.5 : 1,
+          })}
+        >
+          <Text style={[font, { fontWeight: '500' }]}>{failed ? 'Повторить' : 'Отменить'}</Text>
+        </Pressable>
+      )}
     </View>
   )
 }

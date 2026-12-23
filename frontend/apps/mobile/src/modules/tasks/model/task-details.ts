@@ -1,7 +1,10 @@
-import type { TaskDetails, TaskPriority, TaskSchedule } from '@steady/task-sync'
+import type { TaskDetails, TaskOccurrence, TaskPriority, TaskSchedule } from '@steady/task-sync'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { command, tasksFor, watchSpace } from '@/modules/task-space'
+
+const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 
 /**
  * One occurrence with the fields of its task in the space of `owner`, live whatever list shows it:
@@ -63,9 +66,18 @@ export function useTaskChanges(
     /** Tells whether the local file holds the title, typed over the revision `basedOn`. */
     rename: (value: string, basedOn: number | undefined) =>
       written(title.mutateAsync({ value, basedOn })),
-    /** Tells whether the local file holds the day and the time, chosen over `basedOn`. */
-    saveSchedule: (value: TaskSchedule, basedOn: number | undefined) =>
-      written(schedule.mutateAsync({ value, basedOn })),
+    /**
+     * Writes the day, the time and the repeat, chosen over `basedOn`: why they could not be, or null,
+     * and the occurrence to go on with where a new series leaves this one out of the lists.
+     */
+    saveSchedule: (
+      value: TaskSchedule,
+      basedOn: number | undefined,
+    ): Promise<{ problem: string | null; next: TaskOccurrence | null }> =>
+      schedule.mutateAsync({ value, basedOn }).then(
+        (next) => ({ problem: null, next }),
+        (error: unknown) => ({ problem: refusalOf(error) ?? notSaved, next: null }),
+      ),
     priority,
     /** Moves the task to a project by its id, or to «Без проекта» with null. */
     project,

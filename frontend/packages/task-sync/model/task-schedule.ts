@@ -1,4 +1,5 @@
 import { addDays, isCalendarDay } from './calendar-day.ts'
+import { sameRepeat, weekDay, type Repeat, type RepeatKind } from './recurrence.ts'
 
 // The rules of «Расписание» of a one-off task, the same on every client (spec #139): the presets,
 // the typed day, the month to choose from, and a time that needs a day. A day is copied as it is
@@ -10,7 +11,15 @@ export type TaskSchedule = {
   day: string | null
   /** Minutes since midnight; null is no time, the only value without a day. */
   plannedTime: number | null
+  /**
+   * How a task repeats from its day on; null is not at all, the only value without a day. Where it is
+   * left out, as by a client that does not show it, nothing is said about it.
+   */
+  repeat?: Repeat | null | undefined
 }
+
+/** A day of a series moved from `from` to `to`, for `TaskSpace.undoMove`. */
+export type MovedOccurrence = { occurrence: string; from: string; to: string }
 
 /** What to tell about text that `enteredDay` does not read. */
 export const dayProblem = 'Не удалось разобрать дату. Пример: 24.12.2026'
@@ -67,23 +76,63 @@ export function monthDays(day: string): string[] {
   return Array.from({ length: 42 }, (_, index) => addDays(first, index - fromMonday))
 }
 
-/** The schedule moved to `day`; no date takes the time away too. */
-export function withDay({ plannedTime }: TaskSchedule, day: string | null): TaskSchedule {
-  return { day, plannedTime: day === null ? null : plannedTime }
+/** The schedule moved to `day`; no date takes the time and the repeat away too. */
+export function withDay({ plannedTime, repeat }: TaskSchedule, day: string | null): TaskSchedule {
+  return day === null
+    ? { day, plannedTime: null, ...(repeat === undefined ? {} : { repeat: null }) }
+    : { day, plannedTime, ...(repeat === undefined ? {} : { repeat }) }
 }
 
 /** The schedule with the time `minutes`, null to remove it; without a date it takes today. */
 export function withTime(
-  { day }: TaskSchedule,
+  schedule: TaskSchedule,
   minutes: number | null,
   today: string,
 ): TaskSchedule {
-  return { day: minutes === null ? day : (day ?? today), plannedTime: minutes }
+  const day = minutes === null ? schedule.day : (schedule.day ?? today)
+  return { ...schedule, day, plannedTime: minutes }
+}
+
+/** The schedule with a repeat, null to remove it; without a date the series begins today. */
+export function withRepeat(
+  schedule: TaskSchedule,
+  repeat: Repeat | null,
+  today: string,
+): TaskSchedule {
+  const day = repeat === null ? schedule.day : (schedule.day ?? today)
+  // A client that says nothing about it still says nothing.
+  return repeat === null && schedule.repeat === undefined
+    ? { ...schedule, day }
+    : { ...schedule, day, repeat }
 }
 
 /** Whether two schedules are the same: then there is nothing to apply. */
 export const sameSchedule = (a: TaskSchedule, b: TaskSchedule) =>
-  a.day === b.day && a.plannedTime === b.plannedTime
+  a.day === b.day &&
+  a.plannedTime === b.plannedTime &&
+  sameRepeat(a.repeat ?? null, b.repeat ?? null)
+
+/**
+ * What «Готово» applies of the `chosen` schedule. Another device may have made the task repeat while
+ * «Расписание» was open, `opened` on a one-off one: the time and the repeat the user left as they were
+ * are no choice against that, so they are the ones of the series, `current`, and a new day still moves
+ * this one alone.
+ */
+export function scheduleToApply(
+  chosen: TaskSchedule,
+  opened: TaskSchedule,
+  current: { schedule: TaskSchedule; series: object | null },
+): TaskSchedule {
+  if (current.series === null) return chosen
+  const { plannedTime, repeat = null } = current.schedule
+  return {
+    day: chosen.day,
+    plannedTime: chosen.plannedTime === opened.plannedTime ? plannedTime : chosen.plannedTime,
+    repeat: sameRepeat(chosen.repeat ?? null, opened.repeat ?? null)
+      ? repeat
+      : (chosen.repeat ?? null),
+  }
+}
 
 /** What «Расписание» was opened on, which `TaskSpace.setSchedule` takes as `basedOn`. */
 export type OpenedSchedule = {
@@ -146,6 +195,10 @@ export function chooseDay(draft: ScheduleDraft, day: string | null): ScheduleDra
   return moved(draft, withDay(draft.schedule, day), true)
 }
 
+/** A time and a repeat need a day: without one it is today. */
+const withNeededDay = (schedule: TaskSchedule, today: string) =>
+  withRepeat(withTime(schedule, schedule.plannedTime, today), schedule.repeat ?? null, today)
+
 /** Takes the text of the day field, which `readDay` reads once it is whole. */
 export function typeDay(draft: ScheduleDraft, typed: string): ScheduleDraft {
   return { ...draft, typed, problem: null }
@@ -158,8 +211,7 @@ export function typeDay(draft: ScheduleDraft, typed: string): ScheduleDraft {
 export function readDay(draft: ScheduleDraft, today: string): ScheduleDraft {
   const { schedule, typed } = draft
   // A time chosen beside a text that was not a day still needs one.
-  if (typed === typedDay(schedule.day))
-    return moved(draft, withTime(schedule, schedule.plannedTime, today))
+  if (typed === typedDay(schedule.day)) return moved(draft, withNeededDay(schedule, today))
   const day = enteredDay(typed, today)
   return day === null
     ? { ...draft, problem: dayProblem }
@@ -170,13 +222,43 @@ export function readDay(draft: ScheduleDraft, today: string): ScheduleDraft {
  * Takes a time, null to remove it; without a date it takes today. Beside a text that is not a day it
  * waits for the day.
  */
-export function chooseTime(
+export const chooseTime = (draft: ScheduleDraft, minutes: number | null, today: string) =>
+  chosen(draft, (schedule) => ({ ...schedule, plannedTime: minutes }), today)
+
+/**
+ * Takes a kind of repeat, null to remove it; without a date the series begins today, and beside a text
+ * that is not a day it waits as a time does. «По дням недели» begins with the days of the kind before
+ * it: Monday to Friday, or the day of the week of the date.
+ */
+export function chooseRepeat(
   draft: ScheduleDraft,
-  minutes: number | null,
+  kind: RepeatKind | null,
   today: string,
 ): ScheduleDraft {
   const read = readDay(draft, today)
-  return read.problem === null
-    ? moved(read, withTime(read.schedule, minutes, today))
-    : { ...read, schedule: { ...read.schedule, plannedTime: minutes } }
+  const before = read.schedule.repeat ?? null
+  if (kind === (before?.kind ?? null)) return read
+  const days = before?.kind === 'weekdays' ? [1, 2, 3, 4, 5] : [weekDay(read.schedule.day ?? today)]
+  const repeat = kind === 'days' ? { kind, days } : kind && { kind }
+  return chosen(read, (schedule) => ({ ...schedule, repeat }), today)
+}
+
+/** Takes a day of the week for «По дням недели», or takes it away; the last one stays. */
+export function toggleWeekDay(draft: ScheduleDraft, day: number): ScheduleDraft {
+  const { repeat } = draft.schedule
+  if (repeat?.kind !== 'days') return draft
+  const others = repeat.days.filter((other) => other !== day)
+  if (others.length === 0) return draft
+  const days = repeat.days.includes(day) ? others : [...others, day].sort((a, b) => a - b)
+  return { ...draft, schedule: { ...draft.schedule, repeat: { ...repeat, days } } }
+}
+
+function chosen(
+  draft: ScheduleDraft,
+  take: (schedule: TaskSchedule) => TaskSchedule,
+  today: string,
+): ScheduleDraft {
+  const read = readDay(draft, today)
+  const schedule = take(read.schedule)
+  return read.problem === null ? moved(read, withNeededDay(schedule, today)) : { ...read, schedule }
 }
