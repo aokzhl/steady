@@ -8,6 +8,8 @@ type CheckboxProps = {
   checked: boolean
   onCheckedChange: (checked: boolean) => void
   disabled?: boolean
+  /** How wide its column is, where the mockups draw something beside it. */
+  width?: number | undefined
   testID?: string
 }
 
@@ -38,7 +40,14 @@ export function CheckboxSquare({ checked }: { checked: boolean }) {
  * iOS, so this one draws the token square itself. Its column is as wide as the mockups draw it,
  * and its touch target still reaches the platform's.
  */
-export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: CheckboxProps) {
+export function Checkbox({
+  label,
+  checked,
+  onCheckedChange,
+  disabled,
+  width = controlHeight,
+  testID,
+}: CheckboxProps) {
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -49,7 +58,7 @@ export function Checkbox({ label, checked, onCheckedChange, disabled, testID }: 
       onPress={() => onCheckedChange(!checked)}
       hitSlop={touchSlop}
       style={{
-        width: controlHeight,
+        width,
         minHeight: controlHeight,
         alignItems: 'center',
         justifyContent: 'center',

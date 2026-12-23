@@ -23,10 +23,13 @@ export function saveWaitingNotes(owner: string) {
   for (const key of unsaved.keys()) if (key.startsWith(owner + '/')) void saveWaiting(key)
 }
 
-/** Brings a deleted task back with the note that could not be written while it was deleted. */
+/**
+ * Brings a deleted task back with the notes that could not be written while it was deleted: its own
+ * and the ones of its subtasks.
+ */
 export async function restoreTask(owner: string, taskId: string) {
   await tasksFor(owner).restoreTask(taskId)
-  void saveWaiting(keyOf(owner, taskId))
+  saveWaitingNotes(owner)
 }
 
 /** A note that the user edits, whoever keeps it. */

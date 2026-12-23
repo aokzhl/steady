@@ -51,6 +51,8 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
+/** The user takes longer than the rows need to come to rest after one of them left. */
+const wait = () => jest.setSystemTime(Date.now() + 1000)
 const heading = () =>
   screen.getByRole('header', {
     name: /^(Все задачи|Сегодня|Завтра|Следующие 7 дней|Входящие|Выполненные)$/,
@@ -140,6 +142,7 @@ test('Today keeps open tasks of past days in «Просроченные» until 
   await tick('Отправить прототип')
   expect(screen.queryByText('Отправить прототип')).toBeNull()
   expect(screen.getByRole('button', { name: 'Просроченные, открытых: 1' })).toBeVisible()
+  wait()
   await tick('Разобрать ответы')
   expect(screen.queryByText('Просроченные')).toBeNull()
   expect(rows()).toHaveLength(4)
@@ -276,8 +279,10 @@ test('«Выполненные» lists the last marked first, and unmarking retu
   expect(screen.queryByRole('button', { name: 'Новая задача' })).toBeNull()
 
   await tick('Без даты, выполнено')
+  wait()
   await tick('Сегодняшнее, выполнено')
   expect(rows()).toEqual(['Давно сделанное, выполнено'])
+  wait()
   await tick('Давно сделанное, выполнено')
   expect(screen.getByText('Нет выполненных задач')).toBeVisible()
   await showList('Входящие, открытых: 3')

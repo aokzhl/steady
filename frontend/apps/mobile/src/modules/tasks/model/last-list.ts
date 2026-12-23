@@ -1,16 +1,17 @@
 import type { ListContext, ListFilter, ViewState } from '@steady/task-sync'
 import { noFilter, openedFilter } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
+import { withExpanded } from '@steady/task-sync/subtask'
 import { firstView } from '@steady/task-sync/view-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tasksFor } from '@/modules/task-space'
 
-/** The open list and what narrows it, as the user chose it. */
-export type Place = Pick<ViewState, 'list' | 'filter'>
+/** The open list, what narrows it, as the user chose it, and the tasks whose subtasks show. */
+export type Place = Pick<ViewState, 'list' | 'filter' | 'expanded'>
 
 const readPlace = async (owner: string): Promise<Place> => {
-  const { list, filter } = await tasksFor(owner).readViewState()
-  return { list, filter }
+  const { list, filter, expanded } = await tasksFor(owner).readViewState()
+  return { list, filter, expanded }
 }
 const keepPlace = async (owner: string, place: Place) => tasksFor(owner).saveViewState(place)
 
@@ -18,8 +19,8 @@ const keepPlace = async (owner: string, place: Place) => tasksFor(owner).saveVie
 const report = (error: unknown) => console.error('Steady last list', error)
 
 /**
- * The list on screen in the space of `owner` with its filter: the ones the user left it at, read
- * once, then every one they choose, kept at once. Null until they are read. A place that cannot be
+ * The list on screen in the space of `owner` with its filter and the subtasks it shows: as the user
+ * left them, read once, then as they choose, kept at once. Null until they are read. A place that cannot be
  * read or kept does not get in the way: Today opens, and what was not kept goes along with the next
  * choice or `restore`.
  */
@@ -50,7 +51,7 @@ export function useLastList(owner: string) {
     } catch (error) {
       report(error)
       // The screen tells that the file cannot be read; «Повторить» restores the list as well.
-      setPlace((shown) => shown ?? { list: firstView.list, filter: noFilter })
+      setPlace((shown) => shown ?? { list: firstView.list, filter: noFilter, expanded: [] })
     }
   }, [owner, save])
 
@@ -72,11 +73,16 @@ export function useLastList(owner: string) {
         // The context of a project may be a new object of the list on screen, which is watched already.
         list: place !== null && listKey(place.list) === listKey(list) ? place.list : list,
         filter: filter ?? openedFilter(list, place?.filter ?? noFilter),
+        expanded: place?.expanded ?? [],
       })
     },
     /** Narrows the list on screen. */
     narrow(filter: ListFilter) {
       if (place !== null) keep({ ...place, filter })
+    },
+    /** Shows the subtasks of a task (`taskId`) under it, or hides them, in every list. */
+    expand(task: string, shown: boolean) {
+      if (place !== null) keep({ ...place, expanded: withExpanded(place.expanded, task, shown) })
     },
   }
 }
