@@ -17,6 +17,8 @@ type LabelsSectionProps = {
   labels: Labels
   /** The label whose list is open; null for another list. */
   current: string | null
+  /** What marks it for assistive technologies: `page` while it is on screen, not the calendar. */
+  mark: 'page' | 'true'
   onOpen: (label: string) => void
   /** Deletes a label; true once it is gone. */
   onDelete: (label: LabelListItem) => Promise<boolean>
@@ -28,7 +30,14 @@ type LabelsSectionProps = {
 }
 
 /** «Метки» of the sidebar: every label with its menu, and «＋» with the field for a new one. */
-export function LabelsSection({ labels, current, onOpen, onDelete, notice }: LabelsSectionProps) {
+export function LabelsSection({
+  labels,
+  current,
+  mark,
+  onOpen,
+  onDelete,
+  notice,
+}: LabelsSectionProps) {
   const id = useId()
   const { names } = labels
   const { edit, lost } = useTypedName(names)
@@ -97,7 +106,7 @@ export function LabelsSection({ labels, current, onOpen, onDelete, notice }: Lab
             <LabelRow
               key={label.id}
               label={label}
-              current={label.id === current}
+              current={label.id === current ? mark : undefined}
               onOpen={() => onOpen(label.id)}
               onRename={() =>
                 void names.start(
@@ -117,7 +126,7 @@ export function LabelsSection({ labels, current, onOpen, onDelete, notice }: Lab
 
 type LabelRowProps = {
   label: LabelListItem
-  current: boolean
+  current: LabelsSectionProps['mark'] | undefined
   onOpen: () => void
   onRename: () => void
   onDelete: () => void
@@ -144,7 +153,7 @@ function LabelRow({ label, current, onOpen, onRename, onDelete }: LabelRowProps)
       <button
         type="button"
         className="side-link"
-        aria-current={current ? 'page' : undefined}
+        aria-current={current}
         aria-label={label.name}
         aria-describedby={note ? id : undefined}
         data-focus={label.id}

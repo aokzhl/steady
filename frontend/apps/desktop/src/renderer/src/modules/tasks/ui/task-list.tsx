@@ -1,7 +1,5 @@
 import {
-  Fragment,
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,12 +7,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { useForm, type UseFormReturn } from 'react-hook-form'
 import { CircleAlert, Hash, Plus, X } from 'lucide-react'
 import {
   foundCount,
   hasQuickAdd,
-  isArchived,
   listLabel,
   listProject,
   listSections,
@@ -26,31 +22,21 @@ import {
   rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { isOfWeek } from '@steady/task-sync/series'
-import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
-import { useCommandKey } from '@/shared/lib/shortcut'
 import { Button } from '@/shared/ui/button'
-import { AppNotice, NoticeStatus } from './app-notice'
-import { parentOf } from '../model/selection'
-import { useDetailsFocus } from './details-focus'
+import { NoticeStatus } from './app-notice'
 import { EmptyList } from './empty-list'
 import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
-import { NewTaskForm } from './new-task-form'
-import { NoDetails, notRestored, TaskDetails } from './task-details'
-import { SubtaskRow } from './subtask-row'
+import { ListedTask } from './listed-task'
+import { NoDetails, notRestored } from './task-details'
 import { markNotSaved, skipNotSaved } from './subtasks'
-import { TaskRow } from './task-row'
+import { DeskInspector, useTaskDesk } from './task-desk'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 type Space = NonNullable<ReturnType<typeof useTasks>['space']>
-type Draft = { title: string }
-
-/** How long after a deletion another press of its button counts as the same one, in ms. */
-const repeatedPress = 500
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -66,12 +52,11 @@ const regionNames: Record<TaskList, string> = {
 /**
  * The quick add line: Enter adds the task with the day of the list and Escape clears the line. The
  * new task is selected, in «Входящие» if the list does not show it, and the line keeps the focus.
- * The typed title in `draft` outlives the line, which «Выполненные» and «Удалённые» do not have.
  */
-function QuickAdd({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
+function QuickAdd({ space }: { space: Space }) {
   const { list, today, visit } = useTasks()
   const { create } = space
-  const { register, handleSubmit, getValues, reset, formState } = draft
+  const { register, handleSubmit, getValues, reset, formState } = space.quickAdd
   const id = useId()
   const form = useRef<HTMLFormElement>(null)
   // The label of the list goes to the new task until the user takes it away, which holds for this
@@ -193,7 +178,7 @@ function TaskGroup({
 }
 
 /** The space could not be opened or read; «Повторить» opens it anew. */
-function ReadError({ space, draft }: { space: Space; draft: UseFormReturn<Draft> }) {
+export function ReadError({ space }: { space: Space }) {
   return (
     <div className="empty-state read-error">
       <CircleAlert aria-hidden />
@@ -205,7 +190,7 @@ function ReadError({ space, draft }: { space: Space; draft: UseFormReturn<Draft>
         // The button keeps the focus while the space opens, for another try.
         aria-disabled={space.reopen.isPending}
         onClick={() => {
-          if (!space.reopen.isPending) space.retry(draft.getValues('title').trim() !== '')
+          if (!space.reopen.isPending) space.retry(space.quickAdd.getValues('title').trim() !== '')
         }}
       >
         Повторить
@@ -233,22 +218,16 @@ export function TaskWorkspace() {
 }
 
 function OpenList({ space }: { space: Space }) {
-  const { list, filter, sidebarHidden, visit, expanded, expand } = useTasks()
-  const draft = useForm<Draft>({ defaultValues: { title: '' } })
-  const { items, day, failed, empty, firstLoad, notSaved, selected, select, newTask } = space
-  const { focusList, listFocus } = space
-  const details = useDetailsFocus(selected?.id ?? null, visit, focusList)
+  const { list, filter } = useTasks()
+  const { items, day, failed, empty, firstLoad, notSaved, focusList, listFocus } = space
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
-  /** The visit the form was opened or used in: choosing a list below 1080 px shows the list. */
-  const [formVisit, setFormVisit] = useState(visit)
-  const formClosed = useRef(false)
-  const openForm = () =>
-    space.afterTitle(() => {
-      setFormVisit(visit)
-      newTask.open()
-    })
-  useCommandKey('n', openForm)
+  const desk = useTaskDesk(
+    space,
+    items,
+    useCallback(() => addButton.current, []),
+  )
+  const { details, notice } = desk
   const region = useRef<HTMLElement>(null)
   // The list may be back only now, if the details took its place.
   const handledFocus = useRef(listFocus)
@@ -266,141 +245,19 @@ function OpenList({ space }: { space: Space }) {
     if (!noItems || !focusInList.current || document.activeElement !== document.body) return
     region.current?.focus({ preventScroll: true })
   }, [noItems])
-  // A task found by the search opens once its list shows it.
-  const { found, foundOpened } = space
-  const revealed = useRef(true)
-  const { open: openDetails } = details
-  const selectedId = selected?.id
-  useEffect(() => {
-    if (found === null || found !== selectedId) return
-    openDetails(found)
-    foundOpened()
-    revealed.current = false
-  }, [found, selectedId, openDetails, foundOpened])
-  // Its row may be far down the list, which may also come later than the details.
-  const { trigger } = details
-  useLayoutEffect(() => {
-    if (revealed.current || !trigger.current) return
-    revealed.current = true
-    trigger.current.scrollIntoView({ block: 'nearest' })
-  })
   const { project, projects, labels } = space
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
-  const { near, takes } = space.notice.notice ?? {}
-  /** The undo takes the task of the details away, so there is nothing to go back to in them. */
-  const detailsGo =
-    takes !== undefined && (selected?.taskId === takes || selected?.parent?.taskId === takes)
-  const notice = !(near === 'sidebar' && !sidebarHidden) && (
-    <AppNotice
-      notice={space.notice}
-      // The details stay where they took the place of the list.
-      focusBack={
-        details.inDetails && selectedId && !detailsGo ? () => openDetails(selectedId) : focusList
-      }
-    />
-  )
-  function closeForm() {
-    formClosed.current = true
-    details.close()
-    newTask.close()
-  }
-  // The form gives the focus back to the row of the task selected before it.
-  useLayoutEffect(() => {
-    if (newTask.shown || !formClosed.current) return
-    formClosed.current = false
-    const back = details.trigger.current ?? addButton.current
-    back?.focus()
-  }, [newTask.shown, details.trigger])
-  /** Opens the details of a task or of a subtask, which then shows under its task. */
-  const openTask = (item: TaskListItem) =>
-    space.afterTitle(() => {
-      newTask.close()
-      select(item)
-      details.open(item.id)
-    })
-  /** The task of the selected subtask: from the list if that has it. */
-  const parentRow = items?.find(({ id }) => id === selected?.parent?.id) ?? null
-  const parent = parentRow ?? (selected && parentOf(selected))
-  // Without its own row a subtask has the one of its task to go back to.
-  const hasRow =
-    parentRow === null ||
-    (childrenShown(parentRow, expanded)?.open &&
-      parentRow.children.some(({ id }) => id === selected?.id))
-  const focusRow = hasRow ? selected?.id : parentRow.id
-  /** The task whose button took the place of the one of its subtask just deleted, and when. */
-  const uncovered = useRef<{ id: string; at: number } | null>(null)
-  const detailsOf = (item: TaskListItem) => ({
-    ref: item.id === focusRow ? details.trigger : null,
-    selected: item.id === selected?.id,
-    open: () => openTask(item),
-  })
-  const row = (item: TaskListItem) => {
-    const subtasks = childrenShown(item, expanded)
-    return (
-      <Fragment key={item.id}>
-        {taskRow(item, subtasks)}
-        {subtasks?.open && (
-          <div role="group" aria-label={'Подзадачи: ' + item.title}>
-            {item.children.map((child) => (
-              <SubtaskRow
-                key={child.id}
-                data-task-id={child.id}
-                subtask={child}
-                readOnly={isArchived(child)}
-                onCompletedChange={(completed) => void space.setCompleted(child.id, completed)}
-                details={detailsOf(child)}
-              />
-            ))}
-          </div>
-        )}
-      </Fragment>
-    )
-  }
-  const taskRow = (item: TaskListItem, subtasks: ReturnType<typeof childrenShown>) => (
-    <TaskRow
-      data-task-id={item.id}
-      // A deleted subtask is a row of its own, with its path.
-      title={pathLabel(item)}
-      progress={item.progress}
-      subtasks={subtasks && { ...subtasks, onToggle: () => expand(item.taskId, !subtasks.open) }}
-      contextOnly={item.contextOnly}
-      priority={item.priority}
-      project={rowProject(list, item)}
-      labels={item.labels}
-      readOnly={isArchived(item)}
-      completed={item.completed}
-      onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
-      skip={
-        isOfWeek(item)
-          ? {
-              on: item.skipped,
-              set: (skipped) =>
-                void (skipped ? space.skipFromRow(item) : space.setSkipped(item.id, false)),
-              onLeave: space.leavesSkipped(item) ? focusList : null,
-            }
-          : null
-      }
-      day={item.scheduledOn}
+  const near = space.notice.notice?.near
+  const row = (item: TaskListItem) => (
+    <ListedTask
+      key={item.id}
+      item={item}
+      desk={desk}
       today={day}
-      minutes={item.plannedTime}
-      series={item.series}
+      project={rowProject(list, item)}
       completedAt={rowCompletedAt(list, filter, item)}
-      deleted={
-        item.deletedAt === null
-          ? null
-          : {
-              at: item.deletedAt,
-              problem: restoreProblem(item),
-              restore: async () => {
-                // The row goes away with its button.
-                if (await space.restore.run(item)) focusList()
-              },
-            }
-      }
-      delivery={item.delivery}
-      details={detailsOf(item)}
     />
   )
   return (
@@ -408,7 +265,7 @@ function OpenList({ space }: { space: Space }) {
       <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
         <ListHeading
-          addTask={{ ref: addButton, open: openForm }}
+          addTask={{ ref: addButton, open: () => space.openForm() }}
           onArchived={() => setArchivedHere(true)}
         />
         <div className="desk-content">
@@ -421,7 +278,7 @@ function OpenList({ space }: { space: Space }) {
               onRestored={focusList}
             />
           )}
-          {hasQuickAdd(list, project) && <QuickAdd space={space} draft={draft} />}
+          {hasQuickAdd(list, project) && <QuickAdd space={space} />}
           {!details.inDetails && near === 'line' && notice}
           <ListFilters
             list={list}
@@ -432,7 +289,7 @@ function OpenList({ space }: { space: Space }) {
             count={failed || !items ? null : foundCount(items)}
           />
           {!details.inDetails && near !== 'line' && notice}
-          {failed && <ReadError space={space} draft={draft} />}
+          {failed && <ReadError space={space} />}
           {projects.failure !== null && (
             <p role="alert" className="mb-4 text-sm text-destructive">
               {projects.failure}
@@ -506,84 +363,7 @@ function OpenList({ space }: { space: Space }) {
           )}
         </div>
       </main>
-      {details.inDetails && notice}
-      {newTask.shown ? (
-        <NewTaskForm
-          newTask={newTask}
-          projects={projects}
-          labels={labels}
-          today={day}
-          open={formVisit === visit}
-          onClose={closeForm}
-          onCreated={(task) => {
-            newTask.close()
-            space.created(task)
-            details.open(task.id)
-          }}
-        />
-      ) : selected && space.fields ? (
-        <TaskDetails
-          key={selected.id}
-          task={selected}
-          today={day}
-          fields={space.fields}
-          projects={projects.offered}
-          labels={labels}
-          open={details.inDetails}
-          focusRequest={details.focusRequest}
-          takeFocus={details.takeFocus}
-          setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
-          setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
-          openSubtask={openTask}
-          openParent={parent && (() => openTask(parent))}
-          markFailed={notSaved.completed?.id ?? null}
-          skipFailure={
-            notSaved.skipped?.id === selected.id ? skipNotSaved(notSaved.skipped.refusal) : null
-          }
-          remove={{
-            run() {
-              // A second press of the same button is not for the task that has come under it.
-              const last = uncovered.current
-              if (last?.id === selected.id && performance.now() - last.at < repeatedPress) return
-              space.afterTitle(async () => {
-                if (!(await space.remove.run(selected))) return
-                if (parent) {
-                  uncovered.current = { id: parent.id, at: performance.now() }
-                  // Under a filter that kept the subtask alone the list loses the task too.
-                  select(parent, true)
-                }
-                details.close()
-                focusList()
-              })
-            },
-            failed: space.remove.failed === selected.id,
-          }}
-          discard={{
-            async run() {
-              if (!(await space.discard.run(selected))) return false
-              if (parent) select(parent, true)
-              details.close()
-              focusList()
-              return true
-            },
-            failed: space.discard.failed === selected.id,
-          }}
-          restore={{
-            run: () => void space.restore.run(selected),
-            failed: space.restore.failed === selected.id,
-          }}
-          onEnter={() => {
-            details.enter()
-            // The user's choice also while the stored place is not known, when the first task is
-            // only shown.
-            select(selected)
-          }}
-          onExit={details.exit}
-          onLeave={() => space.afterTitle(details.leave)}
-        />
-      ) : (
-        <NoDetails choose={!failed && items !== null} />
-      )}
+      <DeskInspector desk={desk} today={day} docked={{ choose: !failed && items !== null }} />
     </>
   )
 }

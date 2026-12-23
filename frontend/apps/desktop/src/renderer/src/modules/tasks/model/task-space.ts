@@ -249,6 +249,8 @@ export function useTaskSpace(
     /** The day the items were read for, which their days read relative to. */
     day: items && listed ? listed.day : today,
     failed,
+    /** Tells that a watch of the space sent what it shows, with every change saved until then. */
+    changesListed,
     empty,
     firstLoad,
     reopen,

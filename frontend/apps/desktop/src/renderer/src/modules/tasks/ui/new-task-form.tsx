@@ -62,7 +62,7 @@ export function NewTaskForm({
       {newTask.unreadable && (
         <div className="empty-state read-error">
           <h2 role="alert">Не удалось открыть черновик</h2>
-          <Button type="button" variant="secondary" size="sm" onClick={newTask.open}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => newTask.open()}>
             Повторить
           </Button>
         </div>

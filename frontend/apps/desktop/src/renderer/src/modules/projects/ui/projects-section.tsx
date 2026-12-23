@@ -12,6 +12,8 @@ type ProjectsSectionProps = {
   projects: Projects
   /** The project whose list is open; null for a shared list. */
   current: string | null
+  /** What marks it for assistive technologies: `page` while it is on screen, not the calendar. */
+  mark: 'page' | 'true'
   onOpen: (project: string) => void
 }
 
@@ -25,7 +27,7 @@ type FocusTarget = { at: string; restored?: true }
  * «Проекты» of the sidebar: every project with its open tasks and its menu, «＋» with the field for a
  * new one, and the archived ones folded at the end, each with «Восстановить».
  */
-export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionProps) {
+export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSectionProps) {
   const id = useId()
   const { active, archived, names } = projects
   const { edit, lost } = useTypedName(names)
@@ -57,7 +59,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
       <ProjectRow
         key={project.id}
         project={project}
-        current={project.id === current}
+        current={project.id === current ? mark : undefined}
         onOpen={onOpen}
         projects={projects}
         onArchived={() => setFocus({ at: 'archive' })}
@@ -116,7 +118,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
 
 type ProjectRowProps = {
   project: ProjectListItem
-  current: boolean
+  current: ProjectsSectionProps['mark'] | undefined
   onOpen: (project: string) => void
   projects: Projects
   onArchived: () => void
@@ -141,7 +143,7 @@ function ProjectRow({
     <button
       type="button"
       className="side-link"
-      aria-current={current ? 'page' : undefined}
+      aria-current={current}
       aria-labelledby={id + 'name'}
       aria-describedby={
         [counted && id + 'count', note && id + 'note'].filter(Boolean).join(' ') || undefined
