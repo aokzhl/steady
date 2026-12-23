@@ -395,6 +395,8 @@ export type ActiveSession = Pick<TimeSession, 'id' | 'tool'> & {
   owner: OccurrenceOf | null
   /** The task its owner is a subtask of; null for any other session. */
   parent: (OccurrenceOf & { title: string }) | null
+  /** The project its task is in, by its id: it does not go to the archive meanwhile. Null for none. */
+  project: string | null
   /** The title its task has now, or the last one this device knew; null for a session without any. */
   title: string | null
   running: boolean
@@ -427,6 +429,7 @@ export function shownSession(
   {
     title,
     parentTitle = null,
+    project = null,
     at,
     unsaved,
     adjustment = firstAdjustment,
@@ -434,6 +437,7 @@ export function shownSession(
     title: string | null
     /** The title the task of a subtask has now. */
     parentTitle?: string | null
+    project?: string | null
     at: number
     unsaved: boolean
     adjustment?: number
@@ -446,6 +450,7 @@ export function shownSession(
     tool,
     owner: owner && { task: owner.task, occurrence: owner.occurrence },
     parent: owner?.parent && parentTitle !== null ? { ...owner.parent, title: parentTitle } : null,
+    project,
     title,
     running: running !== null,
     activeMs: activeMs(session, at),

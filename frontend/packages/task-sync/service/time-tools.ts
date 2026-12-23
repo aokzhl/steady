@@ -174,13 +174,18 @@ export function openTimeTools({
   /** The occurrence a session begins with, with its title; refused if it takes no changes. */
   ownerOf: (tx: Transaction, occurrence: string) => Promise<{ owner: SessionOwner; title: string }>
   /**
-   * The title the task of a session has now, null if it is gone, with the one of its parent, and whether it
-   * is still to be done.
+   * The title the task of a session has now, null if it is gone, with the one of its parent, the project
+   * it is in, and whether it is still to be done.
    */
   ownerNow: (
     tx: Pick<Transaction, 'getAll'>,
     owner: SessionOwner,
-  ) => Promise<{ title: string | null; parentTitle: string | null; open: boolean }>
+  ) => Promise<{
+    title: string | null
+    parentTitle: string | null
+    project: string | null
+    open: boolean
+  }>
   /**
    * Gives the occurrence a session begins with its row, if it has none yet: a day of a series stays then as
    * it is for the session and its result (#170).
@@ -571,6 +576,7 @@ export function openTimeTools({
         of: session?.id ?? null,
         title: owner?.title ?? session?.title ?? null,
         parentTitle: owner?.parentTitle ?? null,
+        project: owner?.project ?? null,
       }
     },
     /** The session as it is at this moment, with the title that was read; undefined for another one. */
@@ -581,6 +587,7 @@ export function openTimeTools({
       of: string | null
       title: string | null
       parentTitle: string | null
+      project: string | null
     }): ActiveSession | null | undefined {
       const session = current()
       if ((session?.id ?? null) !== of) return undefined

@@ -897,6 +897,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return {
         title: shown?.title ?? null,
         parentTitle: shown?.parent?.title ?? null,
+        project: shown?.project?.id ?? null,
         open: shown !== undefined && !shown.completed && !shown.skipped && !isDeleted(shown),
       }
     },

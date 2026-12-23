@@ -215,6 +215,9 @@ describe.each(['guest', accountA])('the projects of %s', (owner) => {
         occurrence: of === 'task' ? task.id : child.id,
       })
       await tasks.suspendSession()
+      expect(await when<ActiveSession | null>((...on) => tasks.watchSession(...on))).toMatchObject({
+        project: project.id,
+      })
       await expect(tasks.archiveProject(project.id)).rejects.toThrow(
         'В проекте идёт сессия. Сначала закончите её.',
       )

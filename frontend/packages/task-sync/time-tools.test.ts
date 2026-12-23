@@ -61,6 +61,7 @@ test.each(['guest', accountA])('a stopwatch of %s is saved as it stops', async (
     tool: 'stopwatch',
     owner: { task: task.taskId, occurrence: task.id },
     parent: null,
+    project: null,
     title: 'Отчёт',
     running: true,
     activeMs: 5 * minute,
