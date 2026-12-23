@@ -1092,6 +1092,18 @@
             ],
             "title": "Parent Occurrence Id"
           },
+          "period": {
+            "anyOf": [
+              {
+                "const": "day",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
           "planned_time": {
             "anyOf": [
               {
@@ -1117,10 +1129,36 @@
             ],
             "title": "Scheduled On"
           },
+          "source_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source On"
+          },
           "task_id": {
             "format": "uuid",
             "title": "Task Id",
             "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           }
         },
         "required": [
@@ -1184,6 +1222,11 @@
           "project": {
             "exclusiveMinimum": 0.0,
             "title": "Project",
+            "type": "integer"
+          },
+          "recurrence": {
+            "exclusiveMinimum": 0.0,
+            "title": "Recurrence",
             "type": "integer"
           },
           "title": {
@@ -1295,6 +1338,19 @@
               }
             ],
             "title": "Project Id"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays` or `days`; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out.",
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
           },
           "title": {
             "maxLength": 500,
@@ -1419,6 +1475,19 @@
               }
             ],
             "title": "Project Id"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "description": "The segments of the repeat as JSON, by the day each begins on: `[{\"from\":\"2026-12-24\",\"kind\":\"days\",\"days\":[1,4],\"time\":540}]`. `kind` is `daily`, `weekdays` or `days`; `days` are the days of the week from 1, Monday; `time` is in minutes since midnight and may be left out.",
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
           },
           "title": {
             "maxLength": 500,

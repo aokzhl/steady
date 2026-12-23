@@ -286,6 +286,7 @@ def test_the_title_and_the_priority_change_by_their_own_revisions(focus, rows, k
         "priority": 1,
         "note": 1,
         "project": 1,
+        "recurrence": 1,
         "deleted": 1,
     }
     stored = "SELECT title, priority FROM tasks WHERE id = :id"
@@ -500,7 +501,14 @@ def test_a_task_without_a_day_and_one_with_a_time_keep_their_schedule(
     timed["data"] = {"task_id": task, "scheduled_on": "2026-12-10", "planned_time": 540}
     response = send(focus, account, [*operations, timed])
     assert [outcome["revisions"] for outcome in response.json()["outcomes"]] == [
-        {"title": 1, "priority": 1, "note": 1, "project": 1, "deleted": 1},
+        {
+            "title": 1,
+            "priority": 1,
+            "note": 1,
+            "project": 1,
+            "recurrence": 1,
+            "deleted": 1,
+        },
         {"schedule": 1, "completed": 1},
         {"schedule": 1, "completed": 1},
     ]
@@ -817,7 +825,7 @@ def test_the_sync_stream_selects_the_published_columns(rows):
         )
     for columns, table, _ in queries:
         assert set(columns.split(", ")) == published[table]
-    # A deleted task and a subtask go only to the clients that say they know about them.
+    # A deleted task, a subtask and a series go only to the clients that say they know about them.
     assert sorted((table, where) for _, table, where in queries) == [
         ("labels", ""),
         ("projects", ""),
@@ -826,17 +834,31 @@ def test_the_sync_stream_selects_the_published_columns(rows):
             "task_occurrences",
             " AND parent_occurrence_id IS NOT NULL AND connection.parameter('subtasks') = '1'",
         ),
-        ("task_occurrences", " AND parent_occurrence_id IS NULL"),
+        (
+            "task_occurrences",
+            " AND parent_occurrence_id IS NULL AND period IS NULL",
+        ),
+        (
+            "task_occurrences",
+            " AND period IS NOT NULL AND connection.parameter('series') = '1'",
+        ),
         (
             "tasks",
             " AND parent_id IS NOT NULL AND connection.parameter('subtasks') = '1'",
         ),
         (
             "tasks",
-            " AND parent_id IS NULL AND deleted_at IS NOT NULL"
+            " AND parent_id IS NULL AND recurrence IS NULL AND deleted_at IS NOT NULL"
             " AND connection.parameter('deleted_tasks') = '1'",
         ),
-        ("tasks", " AND parent_id IS NULL AND deleted_at IS NULL"),
+        (
+            "tasks",
+            " AND parent_id IS NULL AND recurrence IS NULL AND deleted_at IS NULL",
+        ),
+        (
+            "tasks",
+            " AND recurrence IS NOT NULL AND connection.parameter('series') = '1'",
+        ),
     ]
 
 

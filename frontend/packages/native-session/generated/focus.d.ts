@@ -596,15 +596,21 @@ export interface components {
             completed_at?: string | null;
             /** Parent Occurrence Id */
             parent_occurrence_id?: string | null;
+            /** Period */
+            period?: "day" | null;
             /** Planned Time */
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /** Source On */
+            source_on?: string | null;
             /**
              * Task Id
              * Format: uuid
              */
             task_id: string;
+            /** Time Zone */
+            time_zone?: string | null;
         };
         /** TasksDelete */
         TasksDelete: {
@@ -640,6 +646,8 @@ export interface components {
             priority?: number;
             /** Project */
             project?: number;
+            /** Recurrence */
+            recurrence?: number;
             /** Title */
             title?: number;
         };
@@ -680,6 +688,8 @@ export interface components {
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */
             project_id?: string | null;
+            /** Recurrence */
+            recurrence?: string | null;
             /** Title */
             title?: string;
         };
@@ -725,6 +735,8 @@ export interface components {
             priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
             /** Project Id */
             project_id?: string | null;
+            /** Recurrence */
+            recurrence?: string | null;
             /** Title */
             title: string;
         };
