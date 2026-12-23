@@ -297,6 +297,7 @@ function startApplication() {
     url: panelUrl,
     preload: join(__dirname, '../preload/panel.js'),
     background,
+    screens: process.env.STEADY_SCREENS_FILE,
     isQuitting: () => quitting,
   })
   panelContents = surfaces.contents

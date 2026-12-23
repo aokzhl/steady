@@ -1,142 +1,156 @@
+import { readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 
-import { BrowserWindow, screen, Tray } from 'electron'
-import { sessionTime } from '@steady/task-sync/time-session'
+import { BrowserWindow, powerMonitor, screen, Tray } from 'electron'
 
-import {
-  panelSessionChannel,
-  type ActiveSession,
-  type SessionAction,
-  type SessionTool,
-  type SurfaceSession,
-} from '../../../../panel-ipc'
-import { boundsUnder, type Area } from '../model/place'
+import { panelPlaceChannel, panelSessionChannel } from '../../../../panel-ipc'
+import { probeScreens } from '../api/screens-probe'
+import type { KnownDisplay } from '../model/plan'
+import { createSurfaces, type OpenSession, type PanelWindow, type SurfacesPorts } from './surfaces'
 import { trayIcon } from './tray-icon'
 
-/** The session of the space that is open, whoever it is of. */
-export type OpenSession = {
-  /** Calls `listener` with it now, after each change and as another space opens; null while none is. */
-  follow: (listener: (read: { session: ActiveSession | null } | null) => void) => void
-  start: (tool: SessionTool) => Promise<void>
-  change: (session: string, action: SessionAction) => Promise<void>
-  adjust: (session: string, minutes: number) => Promise<void>
-  save: () => Promise<void>
-}
-
-type SurfacePorts = {
+type SessionSurfacesPorts = {
   session: Pick<OpenSession, 'follow'>
   /** The page of the panel and its preload. */
   url: string
   preload: string
-  /** Checks drive the panel over CDP: it is never seen, takes no clicks and has no icon. */
+  /**
+   * Checks drive the panel over CDP: it is never seen, takes no clicks, has no icon and does not look at the pointer
+   * and the screens of the Mac somebody works at.
+   */
   background: boolean
+  /** In the checks alone: a file with the screens to take, `{ displays, probe }`; none have a notch without it. */
+  screens: string | undefined
   /** Whether the app quits, so its windows close. */
   isQuitting: () => boolean
 }
 
-/** A press on the icon takes the focus from the open panel first, which hides it: it is not to open again. */
-const samePress = 300
-
-/**
- * The session outside the window: the icon of Steady in the menu bar with the time, and the panel it opens. They
- * have no state of the session of their own. The panel never makes Steady the active app.
- */
+/** The session outside the window, see `createSurfaces`, with what of Electron it needs. */
 export function createSessionSurfaces({
   session,
   url,
   preload,
   background,
+  screens,
   isQuitting,
-}: SurfacePorts) {
-  let told: { session: ActiveSession | null; at: number } | null = null
-  let ticking: NodeJS.Timeout | undefined
-  /** Where the panel is, for a height it tells later. */
-  let icon: Area | null = null
-  let height = 246
-  let hiddenAt = -Infinity
-
-  const panel = new BrowserWindow({
-    ...{ type: 'panel', title: 'Steady', show: false, width: 360, height: 276 },
-    ...{ frame: false, transparent: true, hasShadow: false, resizable: false, movable: false },
-    ...{ minimizable: false, maximizable: false, fullscreenable: false },
-    ...{ skipTaskbar: true, hiddenInMissionControl: true, enableLargerThanScreen: true },
+}: SessionSurfacesPorts) {
+  const window = new BrowserWindow({
+    type: 'panel',
+    title: 'Steady',
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hiddenInMissionControl: true,
+    // Else macOS moves it from over the menu bar.
+    enableLargerThanScreen: true,
+    // The first press on a window without the keys is a press all the same.
+    acceptFirstMouse: true,
     webPreferences: {
       preload,
-      ...{ contextIsolation: true, sandbox: true, nodeIntegration: false },
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
       backgroundThrottling: !background,
     },
   })
-  panel.setAlwaysOnTop(true, 'status')
-  panel.webContents.on('will-navigate', (event) => event.preventDefault())
-  panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.setAlwaysOnTop(true, 'status')
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const load = () =>
-    panel.loadURL(url).catch((error: unknown) => console.error('Steady panel', error))
-  panel.webContents.on('render-process-gone', (_event, details) => {
+    window.loadURL(url).catch((error: unknown) => console.error('Steady panel', error))
+  if (background) {
+    window.setOpacity(0)
+    window.setIgnoreMouseEvents(true)
+    window.showInactive()
+  }
+
+  const send = (channel: string, value: unknown) => {
+    if (!window.isDestroyed()) window.webContents.send(channel, value)
+  }
+  const panel: PanelWindow = {
+    setBounds: (bounds) => window.isDestroyed() || window.setBounds(bounds),
+    show(takesKeys) {
+      if (background || window.isDestroyed()) return
+      // A window of this type takes the keys without the app becoming active.
+      if (takesKeys) window.show()
+      else if (!window.isVisible()) window.showInactive()
+    },
+    hide() {
+      // The checks find it by its page, which has to stay as it was.
+      if (!background && !window.isDestroyed()) window.hide()
+    },
+    isVisible: () => !window.isDestroyed() && window.isVisible(),
+    hasKeys: () => !background && !window.isDestroyed() && window.isFocused(),
+    tell: (place) => send(panelPlaceChannel, place),
+    tellSession: (read) => send(panelSessionChannel, read),
+  }
+
+  const surfaces = createSurfaces({
+    session,
+    panel,
+    now: () => performance.now(),
+    screenOf: (area) => screen.getDisplayMatching(area).bounds,
+    ...(background ? checkedScreens(screens) : realScreens()),
+  })
+  void load()
+  if (!background) window.on('blur', surfaces.lostKeys)
+  if (!background) powerMonitor.on('resume', surfaces.refresh)
+  window.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || isQuitting()) return
     console.error('Steady panel stopped', details)
-    hide()
+    surfaces.dismiss()
     void load()
   })
-  panel.on('close', (event) => {
+  window.on('close', (event) => {
     if (isQuitting()) return
     event.preventDefault()
-    hide()
+    surfaces.dismiss()
   })
-  if (background) {
-    panel.setOpacity(0)
-    panel.setIgnoreMouseEvents(true)
-    panel.showInactive()
-  } else {
-    panel.on('blur', hide)
-  }
-  void load()
+  window.on('closed', surfaces.stop)
 
-  const tray = background ? null : new Tray(trayIcon())
-  tray?.setToolTip('Steady')
-  tray?.on('click', (_event, bounds) => {
-    if (panel.isVisible()) return hide()
-    if (performance.now() - hiddenAt < samePress) return
-    icon = bounds
-    place()
-    // A window of this type takes the keys without the app becoming active.
-    panel.show()
-  })
+  return { ...surfaces, contents: () => (window.isDestroyed() ? null : window.webContents) }
+}
 
-  function hide() {
-    // The checks find it by its page, which has to stay as it was.
-    if (background || !panel.isVisible()) return
-    panel.hide()
-    hiddenAt = performance.now()
-  }
-  function place() {
-    if (!icon) return
-    panel.setBounds(boundsUnder(icon, height, screen.getDisplayMatching(icon).bounds))
-  }
+type Screens = Pick<SurfacesPorts, 'displays' | 'onDisplays' | 'probe' | 'pointer' | 'addIcon'>
 
-  function showTime() {
-    clearTimeout(ticking)
-    if (!tray || tray.isDestroyed()) return
-    if (!told?.session) return tray.setTitle('')
-    const { text, changesIn } = sessionTime(told.session, performance.now() - told.at)
-    tray.setTitle(text, { fontType: 'monospacedDigit' })
-    if (changesIn !== null) ticking = setTimeout(showTime, changesIn)
-  }
-  const read = (): SurfaceSession | null =>
-    told && { session: told.session, passed: performance.now() - told.at }
+const realScreens = (): Screens => ({
+  displays: () =>
+    screen.getAllDisplays().map(({ id, internal, bounds }) => ({ id, internal, bounds })),
+  onDisplays(changed) {
+    screen.on('display-added', changed)
+    screen.on('display-removed', changed)
+    screen.on('display-metrics-changed', changed)
+  },
+  probe: probeScreens,
+  pointer: () => screen.getCursorScreenPoint(),
+  addIcon(press) {
+    const tray = new Tray(trayIcon())
+    tray.setToolTip('Steady')
+    tray.on('click', (_event, bounds) => press(bounds))
+    return {
+      setTime: (time) => tray.isDestroyed() || tray.setTitle(time, { fontType: 'monospacedDigit' }),
+      remove: () => tray.destroy(),
+    }
+  },
+})
 
-  session.follow((next) => {
-    told = next && { session: next.session, at: performance.now() }
-    showTime()
-    if (!panel.isDestroyed()) panel.webContents.send(panelSessionChannel, read())
-  })
-
+/** The screens a check gives in a file, and nothing in the menu bar of the developer. */
+function checkedScreens(file: string | undefined): Screens {
+  const given = file
+    ? (JSON.parse(readFileSync(file, 'utf8')) as { displays: KnownDisplay[]; probe: unknown })
+    : { displays: [], probe: [] }
   return {
-    read,
-    hide,
-    resize(next: number) {
-      height = next
-      place()
-    },
-    contents: () => (panel.isDestroyed() ? null : panel.webContents),
+    displays: () => given.displays,
+    onDisplays: () => {},
+    probe: async () => JSON.stringify(given.probe),
+    pointer: null,
+    addIcon: () => ({ setTime: () => {}, remove: () => {} }),
   }
 }

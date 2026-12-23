@@ -7,18 +7,22 @@ import {
   panelChangeChannel,
   panelCloseChannel,
   panelOpenSteadyChannel,
+  panelPointChannel,
+  panelPressChannel,
   panelReadChannel,
+  panelReadPlaceChannel,
   panelSaveChannel,
   panelSizeChannel,
   panelStartChannel,
+  type PanelSize,
   type SessionAction,
   type SessionTool,
 } from '../../../../panel-ipc'
-import type { createSessionSurfaces, OpenSession } from './session-surfaces'
+import type { OpenSession, Surfaces } from './surfaces'
 
 type PanelPorts = {
   session: Omit<OpenSession, 'follow'>
-  surfaces: Pick<ReturnType<typeof createSessionSurfaces>, 'read' | 'hide' | 'resize'>
+  surfaces: Pick<Surfaces, 'read' | 'place' | 'dismiss' | 'resize' | 'point' | 'press'>
   openSteady: () => void
   /** Refuses whoever is not the panel. */
   assertPanel: (event: IpcMainInvokeEvent) => void
@@ -27,7 +31,11 @@ type PanelPorts = {
 const tool = z.enum(['pomodoro', 'stopwatch'] satisfies SessionTool[])
 const change = z.tuple([z.uuid(), z.enum(Object.keys(sessionActionLabels) as SessionAction[])])
 const adjustment = z.tuple([z.uuid(), z.number().refine(isAdjustment)])
-const height = z.number().min(40).max(1000)
+const size = z.strictObject({
+  at: z.enum(['icon', 'notch']),
+  open: z.boolean(),
+  height: z.number().min(1).max(1000),
+} satisfies Record<keyof PanelSize, z.ZodType>)
 
 /** Answers the panel of the session: its commands go to the session of the space that is open. */
 export function handlePanelChannels(
@@ -44,10 +52,13 @@ export function handlePanelChannels(
   handle(panelChangeChannel, (id, action) => session.change(...change.parse([id, action])))
   handle(panelAdjustChannel, (id, minutes) => session.adjust(...adjustment.parse([id, minutes])))
   handle(panelSaveChannel, () => session.save())
-  handle(panelSizeChannel, (next) => surfaces.resize(height.parse(next)))
-  handle(panelCloseChannel, surfaces.hide)
+  handle(panelReadPlaceChannel, surfaces.place)
+  handle(panelSizeChannel, (next) => surfaces.resize(size.parse(next)))
+  handle(panelPointChannel, (inside) => surfaces.point(z.boolean().parse(inside)))
+  handle(panelPressChannel, surfaces.press)
+  handle(panelCloseChannel, surfaces.dismiss)
   handle(panelOpenSteadyChannel, () => {
-    surfaces.hide()
+    surfaces.dismiss()
     openSteady()
   })
 }

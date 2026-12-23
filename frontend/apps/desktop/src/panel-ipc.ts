@@ -11,6 +11,11 @@ export const panelChangeChannel = 'sessionSurface:change'
 export const panelAdjustChannel = 'sessionSurface:adjust'
 export const panelSaveChannel = 'sessionSurface:save'
 export const panelSizeChannel = 'sessionSurface:size'
+/** Where the panel is: read once by a new page, then told. */
+export const panelReadPlaceChannel = 'sessionSurface:readPlace'
+export const panelPlaceChannel = 'sessionSurface:place'
+export const panelPointChannel = 'sessionSurface:point'
+export const panelPressChannel = 'sessionSurface:press'
 export const panelCloseChannel = 'sessionSurface:close'
 export const panelOpenSteadyChannel = 'sessionSurface:openSteady'
 
@@ -21,6 +26,14 @@ export type SurfaceSession = {
   /** How long ago the session was told, in ms: its time has gone on since. */
   passed: number
 }
+
+/** Where the one panel is, and whether it is open: under the icon of the menu bar, or at the notch. */
+export type PanelPlace =
+  | { at: 'icon'; open: boolean }
+  /** Closed, it is as high as the notch, with the ears of a session beside it. */
+  | { at: 'notch'; open: boolean; notch: { width: number; height: number } }
+/** How high the panel is for a place it was told, in CSS pixels. */
+export type PanelSize = Pick<PanelPlace, 'at' | 'open'> & { height: number }
 
 export type PanelApi = {
   /**
@@ -33,8 +46,14 @@ export type PanelApi = {
   change(session: string, action: SessionAction): Promise<void>
   adjust(session: string, minutes: number): Promise<void>
   save(): Promise<void>
-  /** Tells how high the panel is, in CSS pixels: its window follows. */
-  resize(height: number): Promise<void>
+  /** Calls `listener` with where the panel is, now and as it opens, closes or moves. */
+  watchPlace(listener: (place: PanelPlace) => void): () => void
+  /** Tells how high the panel is: its window follows. */
+  resize(size: PanelSize): Promise<void>
+  /** The pointer came to the panel at the notch, or left it. */
+  point(inside: boolean): Promise<void>
+  /** The panel at the notch was pressed: it opens and takes the keys. */
+  press(): Promise<void>
   close(): Promise<void>
   /** Shows the window of Steady and makes the app active, which nothing else of the panel does. */
   openSteady(): Promise<void>
