@@ -113,6 +113,7 @@ export function ReportCard({
             options={views}
             value={view}
             testID="report-view"
+            maxTextScale={1.6}
             onChange={onView}
           />
         </View>

@@ -168,6 +168,7 @@ function ShownReport({
           />
           <Text
             testID="report-range"
+            maxFontSizeMultiplier={1.6}
             accessibilityLiveRegion="polite"
             style={{
               color: colors['muted-foreground'],
@@ -205,6 +206,7 @@ function ShownReport({
           options={periods}
           value={period}
           testID="report-period"
+          maxTextScale={1.6}
           onChange={(next) => onMove({ period: next, day: keptReportDay(next, day, today) })}
         />
         <View style={{ flexGrow: 1, minWidth: 176, maxWidth: 260 }}>

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { reaction } from 'mobx'
+import { Text } from 'react-native'
 import { AccountMenu, accountStore } from '@/modules/account'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -170,4 +171,17 @@ test('sign-out without network warns about unsent changes without an account che
   await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
   expect(accountStore.workspaceOwner).toBe('guest')
   expect(close).toHaveBeenCalled()
+})
+
+test('the account shows what of it waits to be sent', async () => {
+  await render(
+    <AccountMenu
+      close={() => {}}
+      holdScreen={() => {}}
+      saveInput={async () => null}
+      unsentChanges={async () => 0}
+      pending={(owner) => <Text>{'Ожидает: ' + owner}</Text>}
+    />,
+  )
+  expect(await screen.findByText('Ожидает: ' + accountA.id)).toBeVisible()
 })
