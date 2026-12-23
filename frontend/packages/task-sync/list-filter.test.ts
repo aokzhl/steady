@@ -18,6 +18,7 @@ import {
   listHeading,
   listItems,
   listSections,
+  rowCompletedAt,
   rowProject,
   taskCountLabel,
 } from '@steady/task-sync/task-list'
@@ -277,6 +278,16 @@ test('adding a task gives up only the filters that would hide it', () => {
   ])
   // Without the label of the list the task goes to «Входящие».
   expect(after(withDesign, { period: 'undated' }, task('Без метки'))).toEqual(['inbox', noFilter])
+})
+
+test('a completed task shows the moment of its mark where the marks order the list', () => {
+  const done = listItems(inStudio, today, tasks, { ...noFilter, period: 'completed' })[0]!
+  expect(rowCompletedAt('completed', noFilter, done)).toBe('2026-12-22T10:00:00Z')
+  expect(rowCompletedAt(inStudio, { ...noFilter, period: 'completed' }, done)).toBe(
+    '2026-12-22T10:00:00Z',
+  )
+  expect(rowCompletedAt(inStudio, { ...noFilter, period: 'today' }, done)).toBeNull()
+  expect(rowCompletedAt('today', noFilter, done)).toBeNull()
 })
 
 test('the list of a label names the projects of its tasks, the one of a project does not', () => {

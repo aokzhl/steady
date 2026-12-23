@@ -3,10 +3,12 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect } from '@playwright/test'
+import { expect as playwrightExpect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 
+// CI machines are slow, and several checks may share one.
+const expect = playwrightExpect.configure({ timeout: 15_000 })
 const scratch = await mkdtemp(join(tmpdir(), 'steady-labels-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
 const services = await unavailableServices()
@@ -25,6 +27,23 @@ async function open() {
   page.setDefaultTimeout(15_000)
   await page.setViewportSize({ width: 1280, height: 820 })
   await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
+  await page.evaluate(() => {
+    const { steady } = window
+    const first = (watch) =>
+      new Promise((resolve) => {
+        const stop = watch((value) => {
+          resolve(value)
+          queueMicrotask(() => stop())
+        })
+      })
+    /** The open task `title` and every label, as the storage has them now. */
+    window.stored = async (title) => {
+      const { scope } = await steady.getAccountContext()
+      const tasks = await first((on) => steady.watchTaskList(scope, 'all', '2026-01-01', on))
+      const labels = await first((on) => steady.watchLabels(scope, on))
+      return { task: tasks.find((task) => task.title === title), labels }
+    }
+  })
 }
 async function reopen() {
   await app.close()
@@ -59,6 +78,46 @@ async function quickAdd(title) {
   await line().press('Enter')
   await expect(line()).toHaveValue('')
 }
+/** Gives a task a label or takes it away as another device would: the window sees only the result. */
+const elsewhere = (title, label, given) =>
+  page.evaluate(
+    async ([title, label, given]) => {
+      const { steady } = window
+      const { scope } = await steady.getAccountContext()
+      const { task, labels } = await window.stored(title)
+      const { id } = labels.find(({ name }) => name === label)
+      await steady.setTaskLabel(scope, task.taskId, id, given)
+    },
+    [title, label, given],
+  )
+/** The labels of a task in the storage, whatever the window shows. */
+const storedLabels = (title) =>
+  page.evaluate(async (title) => {
+    const { task } = await window.stored(title)
+    return task.labels.map(({ name }) => name)
+  }, title)
+/** Presses Enter twice, the second time sooner than the first press can be written. */
+const pressEnterTwice = () =>
+  page.evaluate(async () => {
+    const press = () =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+    press()
+    await Promise.resolve()
+    press()
+  })
+/** Presses Enter and types `text` in place of the old one, sooner than the press can be written. */
+const pressEnterAndType = (text) =>
+  page.evaluate(async (text) => {
+    const field = document.activeElement
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+    await Promise.resolve()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text)
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  }, text)
 /** Renames a label in the sidebar from its menu. */
 async function rename(name, next) {
   await menu(name).focus()
@@ -205,6 +264,33 @@ try {
   await expect(rowOf('Собрать макет')).toBeVisible()
   await page.keyboard.press('Escape')
 
+  // Another device takes the task out of the open list while a label is being typed: the choice stays.
+  await link('Входящие').click()
+  await link('дизайн').click()
+  await row('Собрать макет').click()
+  await give(details()).click()
+  await search().fill('недописанная')
+  await elsewhere('Собрать макет', 'дизайн', false)
+  await expect(rowOf('Собрать макет')).toHaveCount(0)
+  await expect(search()).toHaveValue('недописанная')
+  // The task is not of the list, and two quick presses still give a label and take it away.
+  await search().fill('дизайн')
+  await pressEnterTwice()
+  // A later command waits for both to be written.
+  await elsewhere('Собрать макет', 'важное', true)
+  expect(await storedLabels('Собрать макет')).toEqual(['важное', 'чтение'])
+  await expect(given(details())).toHaveText(['важное', 'чтение'])
+  await page.keyboard.press('Enter')
+  await expect(rowOf('Собрать макет')).toBeVisible()
+  // The next name typed while a label is being created stays in the field.
+  await search().fill('первая')
+  await pressEnterAndType('вторая')
+  await expect(given(details())).toHaveText(['дизайн', 'важное', 'чтение', 'первая'])
+  await expect(search()).toHaveValue('вторая')
+  await page.keyboard.press('Escape')
+  await details().getByRole('button', { name: 'Убрать метку первая' }).click()
+  await expect(given(details())).toHaveCount(3)
+
   // A name is changed in place and reads everywhere; the one of another label is refused.
   await rename('дизайн', 'ВАЖНОЕ')
   await expect(labels().getByRole('alert')).toHaveText('Метка «важное» уже есть.')
@@ -253,13 +339,21 @@ try {
   await page.keyboard.press('ArrowDown')
   await expect(item('Удалить')).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(notice()).toContainText('Метка удалена')
   await expect(add()).toBeFocused()
+  await page.keyboard.press('Tab')
+  // The notice stays while the focus is on it.
+  const undo = () => notice().getByRole('button', { name: 'Отменить' })
+  await expect(undo()).toBeFocused()
+  await expect(notice()).toContainText('Метка удалена')
   await expect(link('макеты')).toHaveCount(0)
   await expect(heading()).toHaveText('Все задачи')
   await expect(tags('Собрать макет')).toHaveText(['важное', 'чтение'])
-  await page.keyboard.press('Tab')
-  await expect(notice().getByRole('button', { name: 'Отменить' })).toBeFocused()
+  // An undo that could not be written says so and can be repeated.
+  await whileLocked(guestFile, async () => {
+    await page.keyboard.press('Enter')
+    await expect(notice()).toHaveText('Не удалось вернуть метку.Повторить', { timeout: 60_000 })
+  })
+  await expect(notice().getByRole('button', { name: 'Повторить' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(link('макеты')).toBeVisible()
   await expect(add()).toBeFocused()

@@ -29,7 +29,7 @@ type ListFiltersProps = {
   /** Every label of the space; without any there is no choice of them. */
   labels: readonly TaskLabel[]
   onChange: (filter: ListFilter) => void
-  /** How many tasks the list found; null until it is known. */
+  /** How many tasks the list found; null while it is not known. */
   count: number | null
 }
 
@@ -72,11 +72,10 @@ export function ListFilters({ list, project, filter, labels, onChange, count }: 
           onChange={(match) => onChange({ ...filter, match })}
         />
       )}
-      {count !== null && (
-        <small aria-live="polite" className="filter-count">
-          {taskCountLabel(count)}
-        </small>
-      )}
+      {/* Always there, so that a screen reader follows its changes. */}
+      <small aria-live="polite" className="filter-count">
+        {count !== null && taskCountLabel(count)}
+      </small>
     </div>
   )
 }

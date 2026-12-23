@@ -3,7 +3,7 @@ import { ChevronRight, CircleAlert, Ellipsis, Plus, RotateCcw } from 'lucide-rea
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import { LostName, NameField } from '@/shared/ui/name-field'
+import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
 import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
@@ -27,7 +27,8 @@ type FocusTarget = { at: string; restored?: true }
  */
 export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionProps) {
   const id = useId()
-  const { active, archived, edit, names } = projects
+  const { active, archived, names } = projects
+  const { edit, lost } = useTypedName(names)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const section = useRef<HTMLElement>(null)
   const [focus, setFocus] = useState<FocusTarget | null>(null)
@@ -91,7 +92,7 @@ export function ProjectsSection({ projects, current, onOpen }: ProjectsSectionPr
           </Button>
         )}
       </div>
-      {projects.lost && <LostName lost={projects.lost} onDismiss={names.dismissLost} />}
+      {lost && <LostName lost={lost} onDismiss={names.dismissLost} />}
       {active.map(row)}
       {archived.length > 0 && (
         <>
