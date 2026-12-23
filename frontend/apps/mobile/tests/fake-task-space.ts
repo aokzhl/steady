@@ -902,7 +902,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const session = device.unsaved.get(file) ?? device.sessions.get(file) ?? null
         const shown = session && { ...session, title: titleOf(session) }
         // A change of something else tells nothing new of it.
-        const next = JSON.stringify([shown, unsaved])
+        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0])
         if (next === told) return
         told = next
         listener(shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved }))

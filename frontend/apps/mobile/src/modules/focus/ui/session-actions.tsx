@@ -82,6 +82,8 @@ export function SessionActions({
             icon={icons[action]}
             variant={index === 0 && action !== 'stop' ? 'filled' : 'text'}
             pill={panel}
+            // So «Начать отдых», «К работе» and «Стоп» stand in one row.
+            room={index === 0 ? 'normal' : 'narrow'}
             // The main action pauses and goes on, whatever it is called now.
             testID={
               action === 'stop' ? 'stop-session' : index === 0 ? 'toggle-session' : 'change-stage'
