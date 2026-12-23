@@ -86,6 +86,21 @@ test('one day marked on both devices offline is one occurrence without a conflic
     })
 })
 
+test('the first day of a task made repeating, marked on both devices offline, stays one', async () => {
+  const { focus, mac, phone, task, both, occurrences } = await withTask()
+  await mac.setSchedule(task.id, repeated(today, daily))
+  await both()
+  focus.online = false
+  for (const tasks of [mac, phone]) await tasks.setCompleted((await only(tasks, 'today')).id, true)
+  await both()
+  expect(occurrences()).toHaveLength(1)
+  for (const tasks of [mac, phone])
+    expect(await only(tasks, 'today')).toMatchObject({
+      completed: true,
+      delivery: { state: 'confirmed' },
+    })
+})
+
 test('a mark and its removal before the first answer are not a conflict with themselves', async () => {
   const { focus, mac, phone, series, both } = await withSeries()
   focus.online = false
