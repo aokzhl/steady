@@ -1,7 +1,12 @@
 import Plus from 'lucide-react-native/icons/plus'
 import type { ProjectListItem, TaskDraft } from '@steady/task-sync'
 import { chosenProjectProblem } from '@steady/task-sync/project'
-import { hasQuickAdd, quickAddContext, quickAddProject } from '@steady/task-sync/task-list'
+import {
+  hasQuickAdd,
+  quickAddContext,
+  quickAddLabels,
+  quickAddProject,
+} from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -15,6 +20,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { LabelChips, LabelsField } from '@/modules/labels'
 import { ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
@@ -94,7 +100,7 @@ function DraftFields({
 
 /**
  * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
- * day and the project of the list. «Подробнее» turns the same sheet into the full form with
+ * day, the project and the label of the list; the label can be taken away. «Подробнее» turns the same sheet into the full form with
  * that title, and «Продолжить черновик» with the draft of the space, which stays as it was left
  * (M9 (#136)). A task the list does not show opens the list of its project, «Входящие» without one.
  */
@@ -114,6 +120,8 @@ function NewTaskSheet({
   const colors = useColors()
   const field = useRef<TextInputInstance>(null)
   const [title, setTitle] = useState(firstTitle)
+  /** The labels of a task added with its title only, by their ids. */
+  const [quickLabels, setQuickLabels] = useState<readonly string[]>(() => quickAddLabels(list))
   /** What to correct in the title the user tried to create a task with. */
   const [problem, setProblem] = useState<string | null>(null)
   const quick = useCreateTask(space.owner, list, today, space.showAdded)
@@ -131,6 +139,9 @@ function NewTaskSheet({
   /** What to correct in the note the user tried to create a task with. */
   const [wrongNote, setWrongNote] = useState(false)
   const typed = draft?.title ?? title
+  /** The labels by their ids, in order; one deleted meanwhile is none. */
+  const labelsOf = (ids: readonly string[]) =>
+    (space.labels.all ?? []).filter(({ id }) => ids.includes(id))
   const projects = space.projects.all
   /** Another device may archive the chosen project; what is typed waits for another one. */
   const projectProblem =
@@ -152,7 +163,7 @@ function NewTaskSheet({
     if (invalid !== null || projectProblem !== null) return
     if (noteProblem(note) !== null) return setWrongNote(true)
     if (draft) form.create.mutate()
-    else quick.mutate(title, { onSuccess: onClose })
+    else quick.mutate({ title, labels: quickLabels }, { onSuccess: onClose })
   }
 
   /** Closes the sheet once the draft is saved or the input that could not be is given up. */
@@ -185,10 +196,17 @@ function NewTaskSheet({
     }, 250)
   }
 
+  /** Another control of the form is used, so the user is done with its fields. */
+  function leaveFields() {
+    // The editor of the note does not hear `Keyboard.dismiss`.
+    void editor.leave()
+    Keyboard.dismiss()
+  }
+
   function askToDiscard() {
     SystemDialog.alert(
       'Удалить черновик?',
-      'Название, расписание, приоритет, проект и заметка новой задачи будут удалены.',
+      'Название, расписание, приоритет, проект, метки и заметка новой задачи будут удалены.',
       [
         { text: 'Оставить', style: 'cancel' },
         {
@@ -256,11 +274,7 @@ function NewTaskSheet({
           projects={projects ?? []}
           projectProblem={projectProblem}
           disabled={creating}
-          onLeave={() => {
-            // The editor of the note does not hear `Keyboard.dismiss`.
-            void editor.leave()
-            Keyboard.dismiss()
-          }}
+          onLeave={leaveFields}
           onChange={form.change}
         />
       )}
@@ -271,6 +285,15 @@ function NewTaskSheet({
           // The draft is written with every change, in an instant; the form tells its failure below.
           status={note !== '' && !form.failed ? 'saved' : null}
           problem={wrongNote ? noteProblem(note) : null}
+        />
+      )}
+      {draft && (
+        <LabelsField
+          value={labelsOf(draft.labels)}
+          labels={space.labels}
+          disabled={creating}
+          onOpen={leaveFields}
+          onSet={({ id }, assigned) => form.setLabel(id, assigned)}
         />
       )}
       {draft && form.failed && (
@@ -294,6 +317,13 @@ function NewTaskSheet({
       {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
       {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
       {!draft && projectProblem !== null && <Alert>{projectProblem}</Alert>}
+      {!draft && quickLabels.length > 0 && (
+        <LabelChips
+          labels={labelsOf(quickLabels)}
+          disabled={creating}
+          onRemove={({ id }) => setQuickLabels((labels) => labels.filter((label) => label !== id))}
+        />
+      )}
       {!draft && (
         <View
           style={{
@@ -324,7 +354,10 @@ function NewTaskSheet({
                 disabled={creating}
                 onPress={() => {
                   quick.reset()
-                  form.open(title, { onSuccess: (stored) => stored && onSetAside(title) })
+                  form.open(
+                    { title, labels: quickLabels },
+                    { onSuccess: (stored) => stored && onSetAside(title) },
+                  )
                   field.current?.focus()
                 }}
               />

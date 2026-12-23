@@ -118,7 +118,7 @@ export function useTaskCounts(owner: string | null, today: string, opening: numb
 }
 
 /**
- * Creates a task with the day and the project of `list` in the space of `owner`. `onCreated` hears of
+ * Creates a task with the day and the project of `list` and the chosen labels in the space of `owner`. `onCreated` hears of
  * it even if the form was closed while the task was being written.
  */
 export function useCreateTask(
@@ -128,11 +128,12 @@ export function useCreateTask(
   onCreated: (task: TaskOccurrence) => void,
 ) {
   return useMutation({
-    mutationFn: (title: string) =>
+    mutationFn: ({ title, labels }: { title: string; labels: readonly string[] }) =>
       tasksFor(owner).createTask({
         title,
         day: quickAddDay(list, today),
         project: quickAddProject(list),
+        labels,
       }),
     onSuccess: onCreated,
     ...command,

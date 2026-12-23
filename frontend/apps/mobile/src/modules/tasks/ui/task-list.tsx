@@ -1,18 +1,22 @@
-import type { ListContext, TaskList, TaskProject } from '@steady/task-sync'
+import type { ListContext, TaskList } from '@steady/task-sync'
 import {
   emptyListTitle,
   firstLoadTitle,
   hasQuickAdd,
   isArchived,
+  listHeading,
   listKey,
+  listLabel,
   listSections,
   listTitle,
   quickAddDay,
   rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
+import { noFilter } from '@steady/task-sync/list-filter'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
+import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
@@ -35,8 +39,12 @@ const sharedRegions: Record<TaskList, string> = {
   deleted: 'Удалённые задачи',
 }
 
-const regionName = (list: ListContext, project: TaskProject | null) =>
-  typeof list === 'string' ? sharedRegions[list] : `Задачи проекта «${project?.name ?? ''}»`
+function regionName(list: ListContext, { project, label }: Space) {
+  if (typeof list === 'string') return sharedRegions[list]
+  return listLabel(list) === null
+    ? `Задачи проекта «${project?.name ?? ''}»`
+    : `Задачи с меткой «${label?.name ?? ''}»`
+}
 
 /**
  * What a list without tasks tells: that they are still to come from Focus, or what it lacks and
@@ -57,13 +65,25 @@ function emptyList(
 }
 
 /**
- * The current day above the title of the list, or the heading of its project; nothing until the
- * current list is known.
+ * The current day above the title of the list, or the heading of its project or label; nothing until
+ * the current list is known.
  */
 export function ListHeading() {
   const tasks = useRestoredTasks()
   if (!tasks) return null
   const { list, today, space } = tasks
+  const caption = dateCaption(today)
+  if (listLabel(list) !== null)
+    return (
+      space?.label && (
+        <LabelHeading
+          label={space.label}
+          labels={space.labels}
+          caption={caption}
+          title={listHeading(list, noFilter, { labels: space.labels.all ?? [] }).title}
+        />
+      )
+    )
   if (typeof list !== 'string')
     return (
       space && (
@@ -74,7 +94,7 @@ export function ListHeading() {
         />
       )
     )
-  return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
+  return <ScreenHeading caption={caption} title={listTitle(list)} />
 }
 
 /** The current list of the guest or an account; nothing until both are known. */
@@ -143,6 +163,7 @@ function OpenList({ space }: { space: Space }) {
         }
         delivery={item.delivery}
         project={rowProject(list, item)}
+        labels={item.labels}
         // A deleted task of an archived project can still be brought back.
         readOnly={isArchived(item)}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
@@ -159,7 +180,7 @@ function OpenList({ space }: { space: Space }) {
         <EmptyList {...emptyList(list, project, today, space.storage)} />
       )}
       {!unreadable && sections.length > 0 && (
-        <View accessibilityLabel={regionName(list, project)} style={{ gap: spacing['space-3'] }}>
+        <View accessibilityLabel={regionName(list, space)} style={{ gap: spacing['space-3'] }}>
           {sections.map((section) =>
             section.title === null ? (
               <TaskRows key={section.key}>{rows(section)}</TaskRows>

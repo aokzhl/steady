@@ -3,12 +3,14 @@ import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
-import type { TaskDelivery, TaskPriority, TaskProject } from '@steady/task-sync'
+import type { TaskDelivery, TaskLabel, TaskPriority, TaskProject } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { rowLabels } from '@steady/task-sync/label'
 import { projectLabel } from '@steady/task-sync/project'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { LabelBadges } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -45,6 +47,7 @@ type TaskRowProps = {
   delivery?: TaskDelivery
   /** The project the row names; null where the list or its group tells it. */
   project?: TaskProject | null
+  labels: readonly TaskLabel[]
   /** The task can only be read, as one of an archived project: it has no mark to change and no ▶. */
   readOnly?: boolean
   onCompletedChange: (completed: boolean) => void
@@ -67,6 +70,7 @@ export function TaskRow({
   deleted = null,
   delivery,
   project = null,
+  labels,
   readOnly = false,
   onCompletedChange,
   onOpen,
@@ -136,6 +140,7 @@ export function TaskRow({
             </Text>
           </View>
         )}
+        <LabelBadges labels={labels} />
         {meta.note && (
           <Text
             style={[
@@ -174,7 +179,12 @@ export function TaskRow({
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[title, meta.schedule, project && projectLabel(project)]
+        accessibilityLabel={[
+          title,
+          meta.schedule,
+          project && projectLabel(project),
+          rowLabels(labels).label,
+        ]
           .filter((part) => part !== null)
           .join(', ')}
         accessibilityHint="Открывает детали задачи"

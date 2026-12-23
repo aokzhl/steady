@@ -1,8 +1,9 @@
-import type { ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-sync'
-import { listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
+import type { LabelListItem, ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-sync'
+import { listAfterAdding, listKey, listLabel, listProject } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { tasksFor } from '@/modules/task-space'
+import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
@@ -33,6 +34,9 @@ export type Space = {
   projects: Projects
   /** The project whose list is open; null for a shared list and until it is known. */
   project: ProjectListItem | null
+  labels: Labels
+  /** The label whose list is open; null for another list and until it is known. */
+  label: LabelListItem | null
   /**
    * Shows a task just added, in the list of its project or «Входящие» if the current list has no
    * place for it, and offers to undo it.
@@ -111,14 +115,29 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const notice = useNotice()
   const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
   const project = projects.find(listProject(list))
+  const labels = useLabels(owner, opening, (deleted) =>
+    notice.show({
+      label: 'Метка удалена',
+      failure: 'Не удалось вернуть метку.',
+      undo: async () => tasksFor(owner).undoDeleteLabel(deleted),
+    }),
+  )
+  const label = labels.find(listLabel(list))
   /** The project of the list is none of this space, as one whose creation the server refused. */
   const unknownProject =
     listProject(list) !== null &&
     projects.all !== null &&
     project === null &&
     storage?.firstLoad === 'loaded'
+  /** The label of the list was deleted, here or on another device. */
+  const unknownLabel =
+    listLabel(list) !== null &&
+    labels.all !== null &&
+    label === null &&
+    storage?.firstLoad === 'loaded'
   useEffect(() => {
     if (unknownProject) show(firstView.list)
+    if (unknownLabel) show('all')
   })
   // A task may be written after its sheet was closed and another list opened.
   const current = useRef(list)
@@ -136,6 +155,8 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     added,
     projects,
     project,
+    labels,
+    label,
     showAdded(task, { details } = { details: false }) {
       const shown = current.current ?? list
       const next = listAfterAdding(shown, today, task)

@@ -2,7 +2,7 @@ import type { ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
 
 /**
@@ -27,6 +27,8 @@ export function useNewTaskForm(
   const [hasDraft, setHasDraft] = useState<boolean | null>(null)
   /** The input of the open form. */
   const [form, setForm] = useState<TaskDraft | null>(null)
+  /** The same for a change that began before the last one, as a label that was being created. */
+  const latest = useRef<TaskDraft | null>(null)
 
   useEffect(() => {
     let active = true
@@ -43,26 +45,41 @@ export function useNewTaskForm(
     }
   }, [keeper])
 
-  function show(draft: TaskDraft) {
+  function open(draft: TaskDraft) {
+    latest.current = draft
     setForm(draft)
+  }
+  function show(draft: TaskDraft) {
+    open(draft)
     keeper.change(draft)
   }
 
   const opening = useMutation({
-    mutationFn: async (_title: string) => keeper.read(),
-    onSuccess(stored, title) {
+    mutationFn: async (_typed: Pick<TaskDraft, 'title' | 'labels'>) => keeper.read(),
+    onSuccess(stored, typed) {
       // The stored draft stays as it is, whatever was typed before.
-      if (stored) setForm(stored)
-      else show({ ...newDraft(list, today), title })
+      if (stored) open(stored)
+      else show({ ...newDraft(list, today), ...typed })
     },
     ...command,
   })
-  const create = useMutation({ mutationFn: keeper.create, onSuccess: onCreated, ...command })
+  const create = useMutation({
+    mutationFn: keeper.create,
+    onSuccess(task) {
+      // What still comes for the form, as a label that was being created, begins no other draft.
+      latest.current = null
+      onCreated(task)
+    },
+    ...command,
+  })
+  function change(change: Partial<TaskDraft>) {
+    if (latest.current) show({ ...latest.current, ...change })
+  }
 
   return {
     /** Whether the space has a draft to continue; null until it is known. */
     hasDraft,
-    /** Opens the form with the stored draft, which it answers with, or, without one, with `title`. */
+    /** Opens the form with the stored draft, which it answers with, or, without one, with the input. */
     open: opening.mutate,
     /** The stored draft could not be read, so the form stays closed. */
     unreadable: opening.isError,
@@ -70,8 +87,11 @@ export function useNewTaskForm(
     draft: form,
     /** Whether the form holds nothing but a day and a project, so there is no draft to delete. */
     empty: form !== null && isEmptyDraft(form),
-    change(change: Partial<TaskDraft>) {
-      if (form) show({ ...form, ...change })
+    change,
+    /** Gives the task a label by its id, or takes it away. */
+    setLabel(label: string, assigned: boolean) {
+      const others = latest.current?.labels.filter((other) => other !== label)
+      if (others) change({ labels: assigned ? [...others, label] : others })
     },
     /** The last input could not be saved; `save` tries again and tells whether the file holds it. */
     failed,

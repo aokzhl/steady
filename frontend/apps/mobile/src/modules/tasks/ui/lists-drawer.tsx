@@ -1,5 +1,5 @@
 import type { ListContext, TaskList } from '@steady/task-sync'
-import { listProject, listTitle } from '@steady/task-sync/task-list'
+import { listLabel, listProject, listTitle } from '@steady/task-sync/task-list'
 import type { LucideIcon } from 'lucide-react-native'
 import Archive from 'lucide-react-native/icons/archive'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -10,6 +10,7 @@ import Layers from 'lucide-react-native/icons/layers'
 import Menu from 'lucide-react-native/icons/menu'
 import Trash from 'lucide-react-native/icons/trash-2'
 import { useState } from 'react'
+import { LabelsSection } from '@/modules/labels'
 import { ProjectsSection } from '@/modules/projects'
 import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
@@ -33,8 +34,8 @@ const icons: Record<TaskList, LucideIcon> = {
 const title = 'Списки и проекты'
 
 /**
- * The lists, the open ones with the number of their tasks, and the projects; choosing one shows it
- * and closes the drawer.
+ * The lists, the open ones with the number of their tasks, the projects and the labels; choosing one
+ * shows it and closes the drawer.
  */
 function ListsDrawer({ onClose }: { onClose: () => void }) {
   const { space, today, list: current, showList } = useTasks()
@@ -62,8 +63,10 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       // The back first gives up the name being typed.
       onBack={() => {
-        if (!space?.projects.names.cancelInDrawer()) onClose()
+        const typed = space && [space.labels.names, space.projects.names]
+        if (!typed?.some((names) => names.cancelInDrawer())) onClose()
       }}
+      {...(space && { notice: space.notice })}
     >
       {openLists.map((list) => item(list, counts?.[list] ?? 0))}
       {space && (
@@ -72,6 +75,13 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
           current={listProject(current)}
           disabled={space.unreadable}
           onShow={(project) => show({ project })}
+        />
+      )}
+      {space && (
+        <LabelsSection
+          labels={space.labels}
+          current={listLabel(current)}
+          onShow={(label) => show({ label })}
         />
       )}
       <DrawerDivider />
