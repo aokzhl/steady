@@ -1,4 +1,9 @@
-import { AccountVerificationUnavailable, createNativeSession } from '@steady/native-session'
+import {
+  AccountVerificationUnavailable,
+  createNativeSession,
+  EmailNotConfirmed,
+  type Credentials,
+} from '@steady/native-session'
 import { createSessionApi, ServiceUnavailable } from '../api/session-api'
 import { createAccountVault } from './account-vault'
 
@@ -26,6 +31,20 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
   })
   return {
     ...session,
+    /** Errors lose their class on the way to the renderer, so this one becomes an answer. */
+    async signIn(credentials: Credentials) {
+      try {
+        return await session.signIn(credentials)
+      } catch (error) {
+        if (error instanceof EmailNotConfirmed) return 'emailNotConfirmed' as const
+        throw error
+      }
+    },
+    register: http.register,
+    resendConfirmationCode: http.resendConfirmationCode,
+    confirmEmail: http.confirmEmail,
+    requestPasswordReset: http.requestPasswordReset,
+    resetPassword: http.resetPassword,
     /**
      * Signs out and forgets the account. `closeTasks` runs once commands of the old scope are
      * refused, so none of them can reopen the account's tasks before the session ends.

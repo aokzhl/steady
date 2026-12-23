@@ -3,6 +3,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   accountContextChannel,
   signInChannel,
+  registerChannel,
+  resendConfirmationCodeChannel,
+  confirmEmailChannel,
+  requestPasswordResetChannel,
+  resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
   watchTaskListChannel,
@@ -145,6 +150,11 @@ const api: DesktopApi = {
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),
+  register: (credentials) => ipcRenderer.invoke(registerChannel, credentials),
+  resendConfirmationCode: (email) => ipcRenderer.invoke(resendConfirmationCodeChannel, email),
+  confirmEmail: (entry) => ipcRenderer.invoke(confirmEmailChannel, entry),
+  requestPasswordReset: (email) => ipcRenderer.invoke(requestPasswordResetChannel, email),
+  resetPassword: (entry) => ipcRenderer.invoke(resetPasswordChannel, entry),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),
 }

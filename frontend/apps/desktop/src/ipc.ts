@@ -24,6 +24,7 @@ import type {
 } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
+export { newPasswordProblem } from '@steady/native-session'
 export type {
   BasedOn,
   DeletedLabel,
@@ -57,6 +58,11 @@ export type {
 
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'
+export const registerChannel = 'account:register'
+export const resendConfirmationCodeChannel = 'account:resendConfirmationCode'
+export const confirmEmailChannel = 'account:confirmEmail'
+export const requestPasswordResetChannel = 'account:requestPasswordReset'
+export const resetPasswordChannel = 'account:resetPassword'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
 // Task channels take the scope of the account context; main opens the space of its guest or
@@ -119,6 +125,17 @@ export type AccountContext =
   /** sso closed the device session: the account keeps its local tasks until a new sign-in. */
   | { kind: 'signInRequired'; account: Account; scope: string }
   | { kind: 'unavailable'; account: Account | null; scope: string | null }
+
+/** What sso answers to a request for a letter with a code, whether or not the email is known. */
+export type CodeRequestOutcome =
+  | { status: 'sent' }
+  /** The email had a code less than a minute ago, or too many of them within an hour. */
+  | { status: 'wait'; seconds: number }
+  | { status: 'invalidEmail' }
+
+/** A code from a letter with the password the account gets. */
+export type CodeEntry = Credentials & { code: string }
+export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
 
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
@@ -283,7 +300,19 @@ export interface DesktopApi {
    * leaves them on this device until the next sign-in to that account; 0 for a guest.
    */
   readUnsentTaskChanges(): Promise<number>
-  signIn(credentials: Credentials): Promise<Account | null>
+  /** Null refuses the email or the password. */
+  signIn(credentials: Credentials): Promise<Account | 'emailNotConfirmed' | null>
+  /**
+   * Sends a code to a new email. Like the other requests for a code it rejects when the letter could
+   * not be sent.
+   */
+  register(credentials: Credentials): Promise<CodeRequestOutcome>
+  resendConfirmationCode(email: string): Promise<CodeRequestOutcome>
+  /** Finishes a registration; the sign-in follows on its own. */
+  confirmEmail(entry: CodeEntry): Promise<CodeOutcome>
+  requestPasswordReset(email: string): Promise<CodeRequestOutcome>
+  /** Sets the new password and closes every session of the account; the sign-in follows. */
+  resetPassword(entry: CodeEntry): Promise<CodeOutcome>
   signOut(): Promise<void>
   flushRevocations(): Promise<void>
 }

@@ -28,6 +28,7 @@ mise run backend:dev
 | Сервис | Локальный адрес проверки | Порт Compose |
 | --- | --- | --- |
 | sso | `http://127.0.0.1:8001/health/ready` | `STEADY_SSO_PORT` |
+| Mailpit, письма sso | `http://127.0.0.1:8025` | `STEADY_MAIL_PORT` |
 | Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` |
 | PowerSync | `http://127.0.0.1:8003/probes/readiness` | `STEADY_SYNC_PORT` |
 
