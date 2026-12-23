@@ -23,6 +23,7 @@ appId: app.steady.mobile
     id: new-task
 - assertVisible: Входящие · 15 .*
 - waitForAnimationToEnd
+- takeScreenshot: calendar-create
 - inputText: Прогулка
 - tapOn:
     id: create-task
@@ -69,6 +70,7 @@ appId: app.steady.mobile
     id: calendar-completed
 - assertVisible: Прогулка, выполнено
 - assertVisible: Задачи на 16 .* 1 задача, .*
+- takeScreenshot: calendar-month
 
 # «Сегодня» comes back, and the next month has the series too.
 - tapOn:

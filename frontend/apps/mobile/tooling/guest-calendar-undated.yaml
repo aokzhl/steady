@@ -27,6 +27,7 @@ appId: app.steady.mobile
 - scrollUntilVisible:
     element: Без даты, открытых. 1
     centerElement: true
+- takeScreenshot: calendar-undated
 - tapOn:
     id: task-title
 - assertVisible: Детали задачи
