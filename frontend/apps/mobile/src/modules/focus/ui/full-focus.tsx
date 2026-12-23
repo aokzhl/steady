@@ -92,6 +92,7 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
           <Text
             testID="session-title"
             numberOfLines={3}
+            maxFontSizeMultiplier={1.8}
             style={{
               maxWidth: '90%',
               textAlign: 'center',

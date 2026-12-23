@@ -64,7 +64,7 @@ export function FocusProvider({
   const read = useSession(owner, opening)
   const session = read ?? null
   const settings = usePomodoroSettings(owner, opening)
-  useSessionKeeping(owner, read, settings.cycle)
+  useSessionKeeping(owner, read)
   const [full, setFull] = useState<Full | null>(null)
   if (full?.session === next && isOfTask(session)) setFull({ ...full, session: session.id })
   return (
