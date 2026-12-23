@@ -22,6 +22,7 @@ export {
   importGuest,
   readGuestImport,
   settleGuestImport,
+  untilFirstLoad,
   type AccountFile,
   type GuestImportMark,
 } from './service/guest-import.ts'

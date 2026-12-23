@@ -11,6 +11,7 @@ import {
   type SyncedTableName,
 } from '../model/task-tables.ts'
 import { accountWriter } from './account-tasks.ts'
+import type { TaskSpace } from './task-space.ts'
 import { ownPomodoroPlan, resetGeneralPlan, storeGeneralPlan } from './pomodoro-settings.ts'
 
 // The move of what a guest has into an account, by their consent (spec #145). It works with the two open
@@ -371,4 +372,24 @@ export async function settleGuestImport(
   } finally {
     await file?.close()
   }
+}
+
+/** How long a move waits for the tasks of the account, in ms. */
+const firstLoadWait = 5000
+
+/**
+ * Settles once the tasks of the account have reached the device, or cannot now: before a move its labels have to
+ * be known, so that the ones of the same name are not made twice. It does not wait for long.
+ */
+export function untilFirstLoad(account: Pick<TaskSpace, 'watchFirstLoad'>): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+      // The watch may tell before it gives its end.
+      queueMicrotask(() => stop())
+    }
+    const timer = setTimeout(done, firstLoadWait)
+    const stop = account.watchFirstLoad((load) => load !== 'loading' && done(), done)
+  })
 }
