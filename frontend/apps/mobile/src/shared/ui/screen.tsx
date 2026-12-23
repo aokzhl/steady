@@ -168,7 +168,7 @@ export function ScreenContent({
 /**
  * The heading of a screen: a caption such as the date above the large title. `mark` stands before
  * the caption, `narrowed` after the title in smaller letters, `field` in place of both while the
- * title is edited, `action` at the end, and the children under it all. `centred` puts the text in the
+ * title is edited, `details` under it, `action` at the end, and the children under it all. `centred` puts the text in the
  * middle.
  */
 export function ScreenHeading({
@@ -177,6 +177,7 @@ export function ScreenHeading({
   title,
   narrowed = [],
   field,
+  details,
   action,
   centred = false,
   children,
@@ -188,6 +189,7 @@ export function ScreenHeading({
   /** What narrows the list the title names. */
   narrowed?: readonly string[]
   field?: ReactNode
+  details?: ReactNode
   action?: ReactNode
 }>) {
   const colors = useColors()
@@ -242,6 +244,7 @@ export function ScreenHeading({
           )}
         </Text>
       )}
+      {details}
     </>
   )
   return (

@@ -1,22 +1,23 @@
-import type { ReportPlace, SessionTool, ViewState } from '@steady/task-sync'
-import { reportRangeLabel } from '@steady/task-sync/time-report'
-import { timeToolName } from '@steady/task-sync/time-results'
+import type { ReportPlace, ViewState } from '@steady/task-sync'
+import { noReportFilter, reportRangeLabel, workingReport } from '@steady/task-sync/time-report'
 import { firstView } from '@steady/task-sync/view-state'
 import ChevronLeft from 'lucide-react-native/icons/chevron-left'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import { useEffect, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { PendingResults } from '@/modules/focus'
+import type { Labels } from '@/modules/labels'
+import type { Projects } from '@/modules/projects'
 import { useLastPlace } from '@/modules/task-space'
 import { whileStale } from '@/shared/lib/shown-again'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
 import { ScreenContent, ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { Segments } from '@/shared/ui/segments'
-import { Select } from '@/shared/ui/select'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
 import { keptReportDay, nextReport, shownReport, useReport } from '../model/report'
 import { ReportCard, ReportError } from './report-card'
+import { ReportFilters } from './report-filters'
 
 type Place = Pick<ViewState, 'report'>
 const placeOf = ({ report }: ViewState): Place => ({ report })
@@ -27,8 +28,15 @@ const periods = [
   { value: 'week', name: 'Неделя' },
   { value: 'month', name: 'Месяц' },
 ] as const
-const tools: readonly (SessionTool | null)[] = [null, 'pomodoro', 'stopwatch']
-const toolLabel = (tool: SessionTool | null) => (tool ? timeToolName(tool) : 'Все инструменты')
+
+type Space = {
+  owner: string
+  opening: number
+  /** Opens the file anew. */
+  retry: () => void
+  projects: Projects
+  labels: Labels
+}
 
 /**
  * «Отчёт»: what the time tools counted in a day, a week or a month. `space` is null while there are no tasks
@@ -43,9 +51,9 @@ export function ReportScreen({
   onSignIn,
   children,
 }: {
-  space: { owner: string; opening: number; retry: () => void } | null
-  /** The place another module led to, until `onFollowed`. */
-  requested: ReportPlace | null
+  space: Space | null
+  /** What of the place another module led to, until `onFollowed`; the rest stays as it was. */
+  requested: Partial<ReportPlace> | null
   onFollowed: () => void
   today: string
   covered: number
@@ -57,7 +65,7 @@ export function ReportScreen({
       {space ? (
         <Report
           key={space.owner}
-          {...space}
+          space={space}
           requested={requested}
           onFollowed={onFollowed}
           today={today}
@@ -76,46 +84,40 @@ export function ReportScreen({
 }
 
 function Report({
-  owner,
-  opening,
-  retry,
+  space,
   requested,
   onFollowed,
   today,
   onSignIn,
   children,
 }: {
-  owner: string
-  opening: number
-  retry: () => void
-  /** The place another module led to, until `onFollowed`. */
-  requested: ReportPlace | null
+  space: Space
+  requested: Partial<ReportPlace> | null
   onFollowed: () => void
   today: string
   onSignIn: () => void
   children?: ReactNode
 }) {
+  const { owner, opening } = space
   const { place, keep, restore } = useLastPlace(owner, placeOf, first)
   const { toStart } = useScreenScroll()
   // The file could not be read before it was opened anew.
   useEffect(() => void restore(), [restore, opening])
   useEffect(() => {
-    if (requested === null) return
-    keep({ report: requested })
+    if (requested === null || place === null) return
+    keep({ report: { ...place.report, ...requested } })
     toStart()
     // It is for once: the effects run again each time the module is shown.
     onFollowed()
-  }, [requested, keep, toStart, onFollowed])
+  }, [requested, place, keep, toStart, onFollowed])
   if (place === null) return null
   return (
     <ShownReport
-      owner={owner}
-      opening={opening}
+      space={space}
       place={place.report}
       today={today}
       onMove={(change) => keep({ report: { ...place.report, ...change } })}
       onSignIn={onSignIn}
-      onRetry={retry}
     >
       {children}
     </ShownReport>
@@ -123,29 +125,30 @@ function Report({
 }
 
 function ShownReport({
-  owner,
-  opening,
-  place,
+  space: { owner, opening, retry, projects, labels },
+  place: kept,
   today,
   onMove,
   onSignIn,
-  onRetry,
   children,
 }: {
-  owner: string
-  opening: number
+  space: Space
   place: ReportPlace
   today: string
   onMove: (change: Partial<ReportPlace>) => void
   onSignIn: () => void
-  /** Opens the file anew. */
-  onRetry: () => void
   children?: ReactNode
 }) {
   const colors = useColors()
-  const { period, view, tool } = place
+  // Until the projects and the labels are read none of the chosen ones is taken for a deleted one.
+  const place = projects.all && labels.all ? workingReport(kept, projects.all, labels.all) : kept
+  const { period, view, group, tool, project, match } = place
   const { day, current } = shownReport(place, today)
-  const { report, shown, reading, failed, stale } = useReport(owner, { period, day, tool }, opening)
+  const { report, shown, reading, failed, stale } = useReport(
+    owner,
+    { period, day, tool, project, labels: place.labels, match },
+    opening,
+  )
   const go = (count: 1 | -1) => onMove({ day: nextReport({ period, day }, count, today) })
   return (
     <>
@@ -209,32 +212,30 @@ function ShownReport({
           maxTextScale={1.6}
           onChange={(next) => onMove({ period: next, day: keptReportDay(next, day, today) })}
         />
-        <View style={{ flexGrow: 1, minWidth: 176, maxWidth: 260 }}>
-          <Select
-            label="Инструмент отчёта"
-            hint="Открывает список инструментов"
-            value={tool}
-            valueText={toolLabel(tool)}
-            choices={tools.map((each) => ({ value: each, label: toolLabel(each) }))}
-            testID="report-tool"
-            onChange={(next) => onMove({ tool: next })}
-          />
-        </View>
+        <ReportFilters
+          place={place}
+          kept={kept}
+          projects={projects}
+          labels={labels}
+          onChange={onMove}
+        />
       </View>
       {failed ? (
-        <ReportError onRetry={onRetry} />
+        <ReportError onRetry={retry} />
       ) : (
         report && (
           <View style={whileStale(stale)}>
             <ReportCard
-              // Another view or period begins with its first rows.
-              key={view + ' ' + shown}
+              // Another view, grouping or period begins with its first rows.
+              key={[view, group, shown].join(' ')}
               report={report}
               reading={reading}
               view={view}
+              group={group}
               today={today}
               onView={(next) => onMove({ view: next })}
-              onAllTools={() => onMove({ tool: null })}
+              onGroup={(next) => onMove({ group: next })}
+              onReset={() => onMove(noReportFilter)}
             />
           </View>
         )

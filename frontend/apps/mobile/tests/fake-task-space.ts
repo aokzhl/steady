@@ -994,33 +994,28 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         if (device.failDay)
           return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
         const results = device.results.get(file) ?? []
-        const all = shown().flatMap((task) => [
-          { ...task, parentTitle: null as string | null },
-          ...(task.children ?? []).map((child) => ({ ...child, parentTitle: task.title })),
-        ])
+        const all = shown().map(({ project, labels, parent, ...task }) => ({
+          ...task,
+          above: parent ? { task: parent.taskId, title: parent.title } : null,
+          project: project?.id ?? null,
+          labels: (labels ?? []).map(({ id }) => id),
+        }))
         listener(
           timeReport(request, {
             results,
-            marks: all.flatMap(({ id, title, parentTitle, completed, completedAt }) =>
+            marks: all.flatMap(({ completed, completedAt, above, ...task }) =>
               completed && completedAt
-                ? {
-                    ...{ id, title, parent: parentTitle, completedAt },
-                    ...{ timeZone: null, project: null, labels: [] },
-                  }
+                ? { ...task, parent: above?.title ?? null, completedAt, timeZone: null }
                 : [],
             ),
             tasks: new Map(
-              all.map(({ taskId, title, parentTitle }) => [
+              all.map(({ taskId, title, above, project, labels }) => [
                 taskId,
-                {
-                  title,
-                  parent: parentTitle === null ? null : { task: parentTitle, title: parentTitle },
-                  ...{ project: null, labels: [] },
-                },
+                { title, parent: above, project, labels },
               ]),
             ),
-            projects: new Map(),
-            labels: new Set(),
+            projects: new Map((device.projects.get(file) ?? []).map((each) => [each.id, each])),
+            labels: new Set((device.labels.get(file) ?? []).map(({ id }) => id)),
             hasHistory: results.length > 0,
             timeZone: deviceZone(),
           }),
