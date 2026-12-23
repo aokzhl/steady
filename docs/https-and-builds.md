@@ -37,15 +37,16 @@
 
 Compose и стенд отправляют письма в Mailpit. В Compose они видны на `http://127.0.0.1:8025`, порт меняет `STEADY_MAIL_PORT`. Команде, запущенной на стенде, адрес Mailpit передаёт `STEADY_MAIL_ORIGIN`, письма читаются через `/api/v1/search` и `/api/v1/message/<ID>`.
 
-В production почту включает #191. `.railway/railway.ts` владеет переменными сервисов, поэтому порядок такой: сначала человек задаёт `SSO_RESEND_API_KEY` и `SSO_MAIL_FROM` в панели Railway, затем PR добавляет в `env` сервиса sso три строки и включает отправку:
+В production почту включает #191. `.railway/railway.ts` владеет переменными сервисов, поэтому порядок такой: сначала человек задаёт `SSO_RESEND_API_KEY` и `SSO_MAIL_FROM` в панели Railway, затем PR добавляет в `env` сервиса sso четыре строки и включает отправку:
 
 ```ts
 SSO_MAIL_TRANSPORT: "resend",
 SSO_MAIL_FROM: preserve(),
 SSO_RESEND_API_KEY: preserve(),
+RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "25",
 ```
 
-Тогда же задайте сервису sso `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, около 25: при остановке sso досылает письма, на запросы которых уже ответил. Если не дать ему времени, выкладка потеряет их.
+Последняя строка даёт sso время при остановке дослать письма, на запросы которых он уже ответил. Без неё выкладка может их потерять.
 
 ### Откат sso
 
