@@ -158,6 +158,23 @@ describe('a series changed from an occurrence', () => {
     expect(button('Сегодня')).toBeVisible()
   })
 
+  test('«Отменить» goes on with the next day where the new repeat leaves the old one out', async () => {
+    await openWalk()
+    await press('Завтра')
+    await press('Повтор, каждый день')
+    await press('Правило повторения: Каждый день')
+    await choose('По дням недели')
+    // From the day of the week of the date, Wednesday, on to Thursday.
+    await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'четверг' })))
+    await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'среда' })))
+    await press('Готово')
+    expect(button('Завтра, По дням недели')).toBeVisible()
+    await press('Отменить')
+    expect(isOpen('Детали задачи')).toBe(true)
+    expect(button('24 дек., По дням недели')).toBeVisible()
+    expect(screen.getByTestId('series-place')).toHaveTextContent('· 24 дек.')
+  })
+
   test('what the user left as it was follows another device, and what it shows can be changed', async () => {
     device.ruleRevision = 4
     await openWalk()
@@ -301,6 +318,7 @@ describe('«Раз в неделю»', () => {
     expect(screen.queryByRole('button', { name: 'Убрать день' })).toBeNull()
     const told = 'День не выбран: дело видно в «Сегодня» всю неделю. Доступны дни 21–27 дек.'
     expect(screen.getByText(told)).toBeVisible()
+    expect(button('Через неделю, вне недели дела')).toBeVisible()
     const outside = 'понедельник, 28 декабря 2026 г., вне недели дела'
     await press(outside)
     expect(screen.getAllByText(weekNote)).toHaveLength(1)
@@ -385,6 +403,31 @@ describe('«Раз в неделю»', () => {
     expect(button('Пропустить')).toBeVisible()
     await press('Выполнить')
     expect(screen.queryByRole('button', { name: 'Пропустить' })).toBeNull()
+  })
+
+  test('the buttons of a week give up room and then icons to stay on one line', async () => {
+    await openWeekDetails()
+    const layout = (id: string, box: { x: number; width: number }) =>
+      act(() =>
+        fireEvent(screen.getByTestId(id), 'layout', {
+          nativeEvent: { layout: { y: 0, height: 44, ...box } },
+        }),
+      )
+    const row = () => screen.getByTestId('fitted-row')
+    const icons = () => row().queryAll((each) => each.type === 'RNSVGSvgView').length
+    expect(icons()).toBe(4)
+    await layout('fitted-row-end', { x: 308, width: 44 })
+    await layout('fitted-row', { x: 0, width: 288 })
+    expect(row()).toHaveStyle({ gap: 4, flexWrap: 'nowrap' })
+    expect(icons()).toBe(4)
+    await layout('fitted-row-end', { x: 280, width: 44 })
+    // ▶ and the deletion have nothing but their icons.
+    expect(icons()).toBe(2)
+    expect(row()).toHaveStyle({ flexWrap: 'wrap' })
+    // A wider window has room for all of it again.
+    await layout('fitted-row', { x: 0, width: 370 })
+    expect(row()).toHaveStyle({ gap: 8 })
+    expect(icons()).toBe(4)
   })
 
   test('a skip that cannot be written tells it, in the details and in the list', async () => {

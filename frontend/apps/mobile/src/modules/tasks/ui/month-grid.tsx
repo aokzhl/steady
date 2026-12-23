@@ -29,6 +29,8 @@ const dayHeight = 36
 const largestScale = 1.6
 /** How faint a day is that a week cannot be moved to; a tap still tells why. */
 export const outsideOpacity = 0.35
+/** What a screen reader hears after its name. */
+export const outsideLabel = 'вне недели дела'
 
 /** «четверг, 24 декабря 2026 г.» */
 function spokenDay(day: string) {
@@ -148,7 +150,7 @@ export function MonthGrid({
                   spokenDay(day) +
                   (current ? ', сегодня' : '') +
                   (given ? ', ' + givenDayLabel : '') +
-                  (within === false ? ', вне недели дела' : '')
+                  (within === false ? ', ' + outsideLabel : '')
                 }
                 accessibilityState={{ selected: chosen }}
                 testID={'day-' + day}

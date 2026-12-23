@@ -313,7 +313,10 @@ function OpenList({ space }: { space: Space }) {
           // Another task may be open by the time this one is written.
           onClose={() => setDetails((shown) => (shown === details ? null : shown))}
           held={details.held}
-          onGoOn={(id) => setDetails((shown) => (shown === details ? { ...shown, id } : shown))}
+          onGoOn={(from, id) =>
+            // They may show another task by now.
+            setDetails((shown) => (shown?.id === from ? { ...shown, id } : shown))
+          }
           onOpenParent={({ id }) => open(id, true)}
         />
       )}
