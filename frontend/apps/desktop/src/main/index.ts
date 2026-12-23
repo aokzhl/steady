@@ -26,6 +26,7 @@ import type {
   ListFilter,
   DraftChild,
   TaskDraft,
+  TaskSearch,
   TaskSchedule,
   ViewState,
 } from '@steady/task-sync'
@@ -38,6 +39,8 @@ import {
   watchTaskListChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
+  searchTasksChannel,
+  watchSearchedChannel,
   watchFirstLoadChannel,
   watchProjectsChannel,
   watchLabelsChannel,
@@ -281,6 +284,26 @@ function startApplication() {
     const sender = event.sender
     spaces.watchLabels(owner, watch, (labels) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, labels)
+    })
+  })
+  const taskSearch = z.strictObject({
+    query: z.string(),
+    list: listContext,
+    filter: listFilter,
+    today: z.iso.date(),
+    everywhere: z.boolean(),
+  } satisfies Record<keyof TaskSearch, z.ZodType>)
+  ipcMain.handle(searchTasksChannel, (event, scope: unknown, search: unknown) => {
+    assertTrustedSender(event)
+    return spaces.searchTasks(account.taskOwner(scope), taskSearch.parse(search))
+  })
+  ipcMain.handle(watchSearchedChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchSearched(owner, watch, (changed) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, changed)
     })
   })
   ipcMain.handle(watchTasksEmptyChannel, (event, scope: unknown, id: unknown) => {

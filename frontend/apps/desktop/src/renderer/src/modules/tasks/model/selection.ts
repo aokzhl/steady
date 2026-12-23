@@ -4,7 +4,7 @@ import type { TaskListItem } from '@/shared/api'
 const none: ReadonlySet<string> = new Set()
 
 /**
- * Which task the details show, given the last selected `occurrence` and the `items` of the list.
+ * Which task or subtask the details show, given the last selected `occurrence` and the `items` of the list.
  * The list decides: without the selected task the first one takes its place. A task the user still
  * works with stands in for its row while the list does not show it: one whose title is being
  * edited (`editing`), one just created, and one that is held. So does the selected one while the
@@ -22,7 +22,8 @@ export function useSelection(
   const [created, setCreated] = useState<string | null>(null)
   const [held, setHeld] = useState(none)
   const [removed, setRemoved] = useState<string | null>(null)
-  const listed = items?.find((item) => item.id === occurrence) ?? null
+  const listed =
+    items?.flatMap((item) => [item, ...item.children]).find(({ id }) => id === occurrence) ?? null
   if (listed && last !== listed) setLast(listed)
   // From now on a created task is like any other of its list.
   if (listed && created !== null) setCreated(null)

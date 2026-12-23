@@ -22,6 +22,7 @@ import {
   type TaskListItem,
   type TaskPriority,
   type TaskSchedule,
+  type TaskSearch,
   type TaskSpace,
   type TaskSyncPorts,
   type FirstLoad,
@@ -159,6 +160,15 @@ export function createTaskSpaces({
     /** Watches every label under the renderer's watch `id`. */
     watchLabels(owner: TaskOwner, id: string, send: (labels: LabelListItem[] | null) => void) {
       watch(id, send, (listener, onError) => open(owner).watchLabels(listener, onError))
+    },
+    /** Tells under the renderer's watch `id` that what the search looks through changed. */
+    watchSearched(owner: TaskOwner, id: string, send: (changed: true | null) => void) {
+      watch<true>(id, send, (listener, onError) =>
+        open(owner).watchSearched(() => listener(true), onError),
+      )
+    },
+    searchTasks(owner: TaskOwner, search: TaskSearch) {
+      return open(owner).searchTasks(search)
     },
     /** Watches whether the space has no task at all under the renderer's watch `id`. */
     watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
