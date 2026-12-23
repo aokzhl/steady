@@ -1,3 +1,4 @@
+import { counted } from './counted.ts'
 import type { RefusalReason, TaskDelivery } from './task-schema.ts'
 import type { StoredValue } from './task-tables.ts'
 
@@ -66,17 +67,12 @@ export type ResultsQueue = {
   refused: number
 }
 
+const waitingResults = counted('результат ожидает', 'результата ожидают', 'результатов ожидают')
+
 /** «2 результата ожидают отправки»; null while none do. */
 export function resultsQueueLabel({ waiting }: Pick<ResultsQueue, 'waiting'>): string | null {
   if (waiting === 0) return null
-  const form = new Intl.PluralRules('ru').select(waiting)
-  const words =
-    form === 'one'
-      ? 'результат ожидает'
-      : form === 'few'
-        ? 'результата ожидают'
-        : 'результатов ожидают'
-  return `${waiting} ${words} отправки`
+  return `${waitingResults(waiting)} отправки`
 }
 
 /** Which results `TaskSpace.watchTimeResults` gives; without a part, whatever it is. */

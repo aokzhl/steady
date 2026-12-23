@@ -384,7 +384,7 @@ try {
   await type('!')
   await page.evaluate(async (id) => {
     const { scope } = await window.steady.getAccountContext()
-    await window.steady.deleteTask(scope, id)
+    await window.steady.deleteTask(scope, id, false)
   }, taskId)
   await expect(section().getByText('Задача удалена на другом устройстве.')).toBeVisible()
   await expect(note()).toContainText('экрана!')
