@@ -5,9 +5,8 @@ import type {
   TaskOccurrence,
   TaskSchedule,
 } from '@steady/task-sync'
-import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatLabel, ruleOn } from '@steady/task-sync/recurrence'
 import { isGiven, isOfWeek } from '@steady/task-sync/series'
-import { unknownRepeatProblem } from '@steady/task-sync/task-refusal'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
 import {
   chooseDay,
@@ -154,7 +153,7 @@ function useCopiedDay() {
   }
 }
 
-/** «Время» or «Повтор» with its value, which opens its options; one that cannot change only reads. */
+/** «Время» or «Повтор» with its value, which opens its options. */
 function ScheduleRow({
   icon: Icon,
   label,
@@ -165,10 +164,10 @@ function ScheduleRow({
 }: {
   icon: LucideIcon
   label: string
-  value: string
+  /** Null for a repeat this version cannot name. */
+  value: string | null
   expanded: boolean
-  /** Null for a value that cannot be changed. */
-  onPress: (() => void) | null
+  onPress: () => void
   testID: string
 }) {
   const colors = useColors()
@@ -207,13 +206,7 @@ function ScheduleRow({
     </>
   )
   // «Время, не задано», «Время, 09:00»
-  const name = `${label}, ${value.toLowerCase()}`
-  if (onPress === null)
-    return (
-      <View accessible accessibilityLabel={name} testID={testID} style={row}>
-        {content}
-      </View>
-    )
+  const name = value === null ? label : `${label}, ${value.toLowerCase()}`
   return (
     <Pressable
       accessibilityRole="button"
@@ -337,8 +330,8 @@ export function ScheduleSheet({
   const over = openedOver(kept, opened, current)
   const { day, plannedTime, repeat = null } = draft.schedule
   const isWeek = isOfWeek({ series })
-  /** A repeat of a later version has no name here, and only that version changes it. */
-  const unknown = series !== null && (schedule.repeat ?? null) === null
+  /** A repeat of a later version has no name here. */
+  const isNamed = repeat !== null || series === null || !ruleOn(series.rule, series).unread
   const typedWrong = isTypedWrong(draft)
   /** Which options show under the rows. */
   const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
@@ -354,8 +347,7 @@ export function ScheduleSheet({
     if (!series) return null
     const { schedule: chosen, problem } = shown
     const refused = isTypedWrong(shown) ? null : problem
-    const notes = seriesNotes({ series, problem: refused }, chosen, over.schedule, today)
-    return unknown ? { ...notes, rule: { text: unknownRepeatProblem, state: 'told' } } : notes
+    return seriesNotes({ series, problem: refused }, chosen, over.schedule, today)
   }
   const notes = notesOf(draft)
   /** Takes what the user chose; `again` for a day, which may be refused once more. */
@@ -382,7 +374,7 @@ export function ScheduleSheet({
     const chosen = read()
     if (chosen === null) return
     // Nothing to apply, also over what another device changed meanwhile.
-    if (sameSchedule(chosen, over.schedule)) return onClose()
+    if (sameSchedule(chosen, series || ended ? schedule : opened.schedule)) return onClose()
     setSaving(true)
     const applied = scheduleToApply(chosen, over, current)
     const refusal = await save(applied.schedule, applied.basedOn)
@@ -529,21 +521,18 @@ export function ScheduleSheet({
               value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
               expanded={panel === 'time'}
               testID="schedule-time"
-              onPress={unknown ? null : () => toggle('time')}
+              onPress={() => toggle('time')}
             />
-            {!unknown && (
-              <ScheduleRow
-                icon={Repeat2}
-                label="Повтор"
-                value={repeatLabel(repeat?.kind ?? null)}
-                expanded={panel === 'repeat'}
-                testID="schedule-repeat"
-                onPress={() => toggle('repeat')}
-              />
-            )}
+            <ScheduleRow
+              icon={Repeat2}
+              label="Повтор"
+              value={isNamed ? repeatLabel(repeat?.kind ?? null) : null}
+              expanded={panel === 'repeat'}
+              testID="schedule-repeat"
+              onPress={() => toggle('repeat')}
+            />
           </View>
           {panel === 'time' &&
-            !unknown &&
             options(
               'Время',
               <>
@@ -577,7 +566,6 @@ export function ScheduleSheet({
               </>,
             )}
           {panel === 'repeat' &&
-            !unknown &&
             options(
               'Повторение',
               <RepeatOptions

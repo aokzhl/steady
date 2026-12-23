@@ -49,6 +49,7 @@ import {
 } from '@steady/task-sync/series'
 import { withTypedChild } from '@steady/task-sync/task-draft'
 import {
+  endedSeriesProblem,
   movedElsewhereProblem,
   repeatedParentProblem,
   seriesChildrenProblem,
@@ -367,7 +368,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     const current = repeatOf(occurrence)
     const next = repeat === undefined ? current : repeat
     const changes = plannedTime !== (occurrence.plannedTime ?? null) || !sameRepeat(next, current)
-    if (changes && !next && !current) throw new Error(unknownRepeatProblem)
+    if (changes && !next && !current)
+      throw new Error(
+        ruleOn(series.rule, series).unread ? unknownRepeatProblem : endedSeriesProblem,
+      )
     if (changes)
       await updateRule(
         taskId,

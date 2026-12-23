@@ -191,6 +191,50 @@ describe('a series changed from an occurrence', () => {
     ])
   })
 
+  test('the day chosen again is a choice another device does not change', async () => {
+    await openWalk()
+    await press('Завтра')
+    await press('Готово')
+    await press('Завтра, Каждый день')
+    const moveTo = (scheduledOn: string) =>
+      elsewhere(([series, moved]) => [series!, { ...moved!, scheduledOn }])
+    await moveTo('2026-12-25')
+    expect(field()).toHaveDisplayValue('25.12.2026')
+    await press('Сегодня')
+    await press('пятница, 25 декабря 2026 г., день повтора')
+    await moveTo('2026-12-29')
+    expect(field()).toHaveDisplayValue('25.12.2026')
+    await press('Готово')
+    expect(button('25 дек., Каждый день')).toBeVisible()
+  })
+
+  test('a done day after the end of its series takes a repeat, and a time only with it', async () => {
+    const rule = [...daily, { from: '2026-12-20', repeat: null, time: null, last: 'day' as const }]
+    await openLists([
+      { title: 'Прогулка', taskId, rule },
+      {
+        title: 'Прогулка',
+        taskId,
+        completed: true,
+        scheduledOn: today,
+        series: { period: 'day', on: today, rule },
+      },
+    ])
+    await press('Прогулка, Сегодня')
+    await press('Сегодня')
+    await press('Время, не задано')
+    await press('09:00')
+    await press('Готово')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Серия закончилась раньше этого дня. Чтобы изменить время, выберите повтор.',
+    )
+    await press('Повтор, не повторять')
+    await press('Правило повторения: Не повторять')
+    await choose('Каждый день')
+    await press('Готово')
+    expect(button('Сегодня · 09:00, Каждый день')).toBeVisible()
+  })
+
   test('a series another device ended meanwhile is a one-off task in the open sheet', async () => {
     await openWalk()
     await elsewhere((tasks) =>

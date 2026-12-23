@@ -303,8 +303,8 @@ test('a day of a task another device made repeat meanwhile still moves alone', a
   expect(button('Завтра · 09:00, Каждый день')).toBeVisible()
 })
 
-test('a repeat of a later version is not named', async () => {
-  const rule = [{ from: today, repeat: null, time: null }]
+test('a repeat of a later version is not named, and its time needs that version', async () => {
+  const rule = [{ from: today, repeat: null, time: null, unread: { from: today, kind: 'yearly' } }]
   await openLists([
     { title: 'Прогулка', taskId, rule },
     {
@@ -318,14 +318,13 @@ test('a repeat of a later version is not named', async () => {
   expect(rows()).toEqual(['Прогулка, Сегодня'])
   await press('Прогулка, Сегодня')
   await press('Сегодня')
-  expect(screen.getByLabelText('Время, не задано')).toBeVisible()
-  expect(screen.queryByLabelText(/^Повтор, /)).toBeNull()
-  expect(screen.queryByRole('button', { name: /^Время/ })).toBeNull()
-  expect(
-    screen.getByText(
-      'Этот повтор задан в новой версии Steady. Обновите приложение, чтобы изменить время.',
-    ),
-  ).toBeVisible()
+  expect(button('Повтор')).toBeVisible()
+  await press('Время, не задано')
+  await press('09:00')
+  await press('Готово')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Этот повтор задан в новой версии Steady. Обновите приложение, чтобы изменить время.',
+  )
 })
 
 test('another day typed for a day of a series is told too', async () => {
