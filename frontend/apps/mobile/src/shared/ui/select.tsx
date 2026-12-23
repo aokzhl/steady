@@ -1,6 +1,6 @@
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import { useRef, type ReactNode } from 'react'
-import { Pressable, Text, type HostInstance } from 'react-native'
+import { Pressable, Text, useWindowDimensions, type HostInstance } from 'react-native'
 import { Menu, MenuChoice, useMenuAnchor } from './menu'
 import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
 
@@ -37,6 +37,8 @@ export function Select<Value extends string | null>({
   const colors = useColors()
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
+  // The largest text has room for a word or two in a line.
+  const lines = useWindowDimensions().fontScale > 1.6 ? 2 : 1
   return (
     <>
       <Pressable
@@ -67,7 +69,7 @@ export function Select<Value extends string | null>({
       >
         {icon}
         <Text
-          numberOfLines={1}
+          numberOfLines={lines}
           style={{ flex: 1, color: colors.foreground, fontSize: typography.body.size + 1 }}
         >
           {valueText}
