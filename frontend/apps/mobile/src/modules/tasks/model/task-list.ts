@@ -8,12 +8,8 @@ import type {
 import { quickAddDay, quickAddProject } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { reopenTasks, tasksFor } from '../service/task-spaces'
-import { command, watchSpace } from './space-access'
+import { command, reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
 import { restoreTask } from './task-note'
-
-/** How long after a restored row left the next one may be under the same finger, in ms. */
-export const rowsMove = 500
 
 /** What the file of an owner holds as a whole. */
 export type TaskStorage = {

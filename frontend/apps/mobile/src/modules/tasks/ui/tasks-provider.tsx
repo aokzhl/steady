@@ -2,15 +2,13 @@ import type { ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-
 import { listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { TypedName } from '@/shared/lib/typed-name'
+import { tasksFor } from '@/modules/task-space'
+import { useProjects, type Projects } from '@/modules/projects'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
-import { useProjectNames } from '../model/project-names'
-import { useProjectChanges, useProjects } from '../model/projects'
 import { useStorage, type TaskStorage } from '../model/task-list'
-import { restoreTask } from '../model/task-note'
+import { restoreTask, saveWaitingNotes } from '../model/task-note'
 import { useToday } from '../model/today'
-import { tasksFor } from '../service/task-spaces'
 
 type AddedTask = {
   id: string
@@ -32,13 +30,9 @@ export type Space = {
   retrying: boolean
   /** The task just added, until its list has brought it into view or opened its details. */
   added: AddedTask | null
-  /** Every project, the archived ones too; null until they are read. */
-  projects: readonly ProjectListItem[] | null
+  projects: Projects
   /** The project whose list is open; null for a shared list and until it is known. */
   project: ProjectListItem | null
-  /** The name of a project the user is typing. */
-  names: TypedName
-  projectChanges: ReturnType<typeof useProjectChanges>
   /**
    * Shows a task just added, in the list of its project or «Входящие» if the current list has no
    * place for it, and offers to undo it.
@@ -115,14 +109,12 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
   const notice = useNotice()
-  const projects = useProjects(owner, opening)
-  const names = useProjectNames(owner)
-  const projectChanges = useProjectChanges(owner)
-  const project = projects?.find(({ id }) => id === listProject(list)) ?? null
+  const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
+  const project = projects.find(listProject(list))
   /** The project of the list is none of this space, as one whose creation the server refused. */
   const unknownProject =
     listProject(list) !== null &&
-    projects !== null &&
+    projects.all !== null &&
     project === null &&
     storage?.firstLoad === 'loaded'
   useEffect(() => {
@@ -144,8 +136,6 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     added,
     projects,
     project,
-    names,
-    projectChanges,
     showAdded(task, { details } = { details: false }) {
       const shown = current.current ?? list
       const next = listAfterAdding(shown, today, task)

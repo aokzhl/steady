@@ -2,7 +2,7 @@ import type { ListContext } from '@steady/task-sync'
 import { listKey } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { tasksFor } from '../service/task-spaces'
+import { tasksFor } from '@/modules/task-space'
 
 const readList = async (owner: string) => (await tasksFor(owner).readViewState()).list
 const keepList = async (owner: string, list: ListContext) => tasksFor(owner).saveViewState({ list })

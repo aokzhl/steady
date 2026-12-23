@@ -11,14 +11,15 @@ import {
   rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
+import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
+import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import { rowsMove, useTaskList, type TaskStorage } from '../model/task-list'
-import { ArchiveBanner, ProjectHeading } from './project-heading'
+import { useTaskList, type TaskStorage } from '../model/task-list'
 import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
@@ -63,7 +64,16 @@ export function ListHeading() {
   const tasks = useRestoredTasks()
   if (!tasks) return null
   const { list, today, space } = tasks
-  if (typeof list !== 'string') return space && <ProjectHeading space={space} />
+  if (typeof list !== 'string')
+    return (
+      space && (
+        <ProjectHeading
+          project={space.project}
+          projects={space.projects}
+          unreadable={space.unreadable}
+        />
+      )
+    )
   return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
 }
 
@@ -88,12 +98,14 @@ function OpenList({ space }: { space: Space }) {
     today,
     space.opening,
   )
-  const restoredAt = useRef(-Infinity)
-  /** A second quick tap would restore the row that moved to the place of the first. */
-  function restoreRow(taskId: string) {
-    if (restore.isPending || Date.now() - restoredAt.current < rowsMove) return
-    restore.mutate(taskId, { onSuccess: () => (restoredAt.current = Date.now()) })
-  }
+  const onMovingRow = useMovingRows()
+  const restoreRow = (taskId: string) =>
+    void onMovingRow(() =>
+      restore.mutateAsync(taskId).then(
+        () => true,
+        () => false,
+      ),
+    )
   const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
@@ -139,7 +151,7 @@ function OpenList({ space }: { space: Space }) {
     ))
   return (
     <>
-      <ArchiveBanner space={space} />
+      <ArchiveBanner project={project} projects={space.projects} />
       {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
       {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}

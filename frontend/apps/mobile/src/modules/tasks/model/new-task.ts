@@ -3,8 +3,7 @@ import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { tasksFor } from '../service/task-spaces'
-import { command } from './space-access'
+import { command, tasksFor } from '@/modules/task-space'
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is

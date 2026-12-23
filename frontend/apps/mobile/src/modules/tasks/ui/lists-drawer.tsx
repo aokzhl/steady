@@ -1,32 +1,20 @@
-import type { ListContext, ProjectListItem, TaskList } from '@steady/task-sync'
-import { projectDeliveryNote } from '@steady/task-sync/project'
-import { listKey, listTitle } from '@steady/task-sync/task-list'
+import type { ListContext, TaskList } from '@steady/task-sync'
+import { listProject, listTitle } from '@steady/task-sync/task-list'
 import type { LucideIcon } from 'lucide-react-native'
 import Archive from 'lucide-react-native/icons/archive'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import CalendarRange from 'lucide-react-native/icons/calendar-range'
 import CircleDot from 'lucide-react-native/icons/circle-dot'
-import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import Inbox from 'lucide-react-native/icons/inbox'
 import Layers from 'lucide-react-native/icons/layers'
 import Menu from 'lucide-react-native/icons/menu'
-import Plus from 'lucide-react-native/icons/plus'
-import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import Trash from 'lucide-react-native/icons/trash-2'
-import { useRef, useState } from 'react'
-import { useWindowDimensions, View, type HostInstance } from 'react-native'
-import { useNamedAt } from '@/shared/lib/typed-name'
-import { Alert } from '@/shared/ui/alert'
-import { Drawer, DrawerDivider, DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
-import { IconButton } from '@/shared/ui/icon-button'
-import { useMenuAnchor } from '@/shared/ui/menu'
-import { NameField } from '@/shared/ui/name-field'
-import { spacing, touchTarget } from '@/shared/ui/theme'
+import { useState } from 'react'
+import { ProjectsSection } from '@/modules/projects'
+import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { useTaskCounts } from '../model/task-list'
-import { ProjectDot } from './project-dot'
-import { ProjectMenu, projectMenuLabel } from './project-menu'
-import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
 const openLists = ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const satisfies TaskList[]
@@ -43,161 +31,6 @@ const icons: Record<TaskList, LucideIcon> = {
 }
 
 const title = 'Списки и проекты'
-
-/** A project in the drawer: its dot, name and open tasks; a long press opens its menu. */
-function ProjectItem({
-  project,
-  space,
-  selected,
-  onOpen,
-}: {
-  project: ProjectListItem
-  space: Space
-  selected: boolean
-  onOpen: () => void
-}) {
-  const row = useRef<HostInstance>(null)
-  const menu = useMenuAnchor(row)
-  const { names, projectChanges } = space
-  if (useNamedAt(names, 'drawer') === project.id)
-    return (
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: spacing['space-2'],
-          paddingLeft: spacing['space-3'],
-          paddingRight: spacing['space-1'],
-        }}
-      >
-        <ProjectDot color={project.color} />
-        <NameField
-          names={names}
-          id={project.id}
-          place="drawer"
-          label="Название проекта"
-          height={36}
-        />
-      </View>
-    )
-  return (
-    <>
-      <DrawerItem
-        ref={row}
-        label={project.name}
-        glyph={<ProjectDot color={project.color} />}
-        // The tasks of the archive wait for nobody.
-        count={project.archived ? 0 : project.open}
-        countLabel="открытых"
-        selected={selected}
-        problem={projectDeliveryNote(project.delivery)}
-        testID="project"
-        onPress={onOpen}
-        {...(project.archived
-          ? {
-              end: (
-                <IconButton
-                  label={'Восстановить: ' + project.name}
-                  icon={RotateCcw}
-                  subtle
-                  testID="restore-project"
-                  disabled={projectChanges.restoring}
-                  onPress={() => void projectChanges.restore(project.id)}
-                />
-              ),
-            }
-          : { menu: { label: projectMenuLabel(project), open: menu.open, show: menu.show } })}
-      />
-      {menu.open && (
-        <ProjectMenu
-          project={project}
-          anchor={menu.anchor}
-          changes={projectChanges}
-          onRename={() => void names.begin(project, 'drawer')}
-          onClose={menu.close}
-        />
-      )}
-    </>
-  )
-}
-
-/** «Проекты» with «＋», and «Архив проектов» at their end once there is one. */
-function Projects({
-  space,
-  current,
-  onShow,
-}: {
-  space: Space
-  current: ListContext
-  onShow: (list: ListContext) => void
-}) {
-  const { names, projectChanges, project: opened } = space
-  const [archiveShown, setArchiveShown] = useState(opened?.archived ?? false)
-  const projects = space.projects ?? []
-  const { problem } = projectChanges
-  const failed = projects.find(({ id }) => id === problem?.project)
-  // A name typed while another device archived the project stays where the user types it.
-  const named = useNamedAt(names, 'drawer')
-  const active = projects.filter(({ id, archived }) => !archived || id === named)
-  const archived = projects.filter((project) => !active.includes(project))
-  // Beside the heading the largest text would have room for a few letters.
-  const stacked = useWindowDimensions().fontScale > 1.6
-  const newName = named === null && (
-    <NameField
-      names={names}
-      id={null}
-      place="drawer"
-      label="Название нового проекта"
-      placeholder="Название"
-      height={34}
-    />
-  )
-  const item = (project: ProjectListItem) => (
-    <ProjectItem
-      key={project.id}
-      project={project}
-      space={space}
-      selected={listKey(current) === listKey({ project: project.id })}
-      onOpen={() => onShow({ project: project.id })}
-    />
-  )
-  return (
-    <>
-      <DrawerHeading title="Проекты">
-        {newName ? (
-          !stacked && newName
-        ) : (
-          <View style={{ marginVertical: (34 - touchTarget) / 2 }}>
-            <IconButton
-              label="Новый проект"
-              icon={Plus}
-              subtle
-              iconSize={17}
-              testID="new-project"
-              disabled={space.unreadable}
-              onPress={() => void names.begin(null, 'drawer')}
-            />
-          </View>
-        )}
-      </DrawerHeading>
-      {stacked && newName}
-      {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
-      {active.map(item)}
-      {archived.length > 0 && (
-        <DrawerItem
-          label="Архив проектов"
-          icon={ChevronRight}
-          count={archived.length}
-          countLabel="проектов"
-          expanded={archiveShown}
-          testID="project-archive"
-          onPress={() => setArchiveShown((shown) => !shown)}
-        />
-      )}
-      {archiveShown && archived.map(item)}
-    </>
-  )
-}
 
 /**
  * The lists, the open ones with the number of their tasks, and the projects; choosing one shows it
@@ -229,11 +62,18 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       // The back first gives up the name being typed.
       onBack={() => {
-        if (!space?.names.cancelInDrawer()) onClose()
+        if (!space?.projects.names.cancelInDrawer()) onClose()
       }}
     >
       {openLists.map((list) => item(list, counts?.[list] ?? 0))}
-      {space && <Projects space={space} current={current} onShow={show} />}
+      {space && (
+        <ProjectsSection
+          projects={space.projects}
+          current={listProject(current)}
+          disabled={space.unreadable}
+          onShow={(project) => show({ project })}
+        />
+      )}
       <DrawerDivider />
       {archiveLists.map((list) => item(list, 0))}
     </Drawer>

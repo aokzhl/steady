@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { Alert, AppState, BackHandler, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { ProjectDot } from '@/modules/tasks/ui/project-dot'
+import { ProjectDot } from '@/modules/projects'
 import { saveUnsavedInput } from '@/shared/lib/unsaved-input'
 import { noteInput } from './fake-note-editor'
 import { device, type fakeSpace } from './fake-task-space'

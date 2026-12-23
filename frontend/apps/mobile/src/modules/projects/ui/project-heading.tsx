@@ -1,3 +1,4 @@
+import type { ProjectListItem } from '@steady/task-sync'
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
@@ -18,9 +19,9 @@ import {
   typography,
   useColors,
 } from '@/shared/ui/theme'
+import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu, projectMenuLabel } from './project-menu'
-import type { Space } from './tasks-provider'
 
 /** «⋯» at the end of the heading. */
 function MenuButton({
@@ -57,11 +58,22 @@ function MenuButton({
   )
 }
 
-/** The heading of the list of a project: its dot, its name, which is renamed in place, and «⋯». */
-export function ProjectHeading({ space }: { space: Space }) {
+/**
+ * The heading of the list of `project`: its dot, its name, which is renamed in place, and «⋯». The
+ * project is null until it is known, or for good when the file is `unreadable`.
+ */
+export function ProjectHeading({
+  project,
+  projects,
+  unreadable,
+}: {
+  project: ProjectListItem | null
+  projects: Projects
+  unreadable: boolean
+}) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
-  const { project, names, projectChanges, projects, unreadable } = space
+  const { names, problem } = projects
   const editing = useNamedAt(names, 'heading') === project?.id && project !== null
   useEffect(() => {
     if (!editing) return
@@ -73,7 +85,7 @@ export function ProjectHeading({ space }: { space: Space }) {
     return () => back.remove()
   }, [editing, names])
   // The name is read a moment after the list is known.
-  if (project === null) return projects || unreadable ? <ScreenHeading title="Проект" /> : null
+  if (project === null) return projects.all || unreadable ? <ScreenHeading title="Проект" /> : null
   const refusal = projectDeliveryNote(project.delivery)
   return (
     <>
@@ -101,15 +113,13 @@ export function ProjectHeading({ space }: { space: Space }) {
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {projectChanges.problem?.project === project.id && (
-          <Alert>{projectChanges.problem.text}</Alert>
-        )}
+        {problem?.project === project.id && <Alert>{problem.text}</Alert>}
       </ScreenHeading>
       {menu.open && (
         <ProjectMenu
           project={project}
           anchor={menu.anchor}
-          changes={projectChanges}
+          projects={projects}
           onRename={() => void names.begin(project, 'heading')}
           onClose={menu.close}
         />
@@ -119,9 +129,14 @@ export function ProjectHeading({ space }: { space: Space }) {
 }
 
 /** Over the tasks of an archived project: that they can only be read, and the way back. */
-export function ArchiveBanner({ space }: { space: Space }) {
+export function ArchiveBanner({
+  project,
+  projects,
+}: {
+  project: ProjectListItem | null
+  projects: Projects
+}) {
   const colors = useColors()
-  const { project, projectChanges } = space
   if (!project?.archived) return null
   return (
     <View
@@ -154,8 +169,8 @@ export function ArchiveBanner({ space }: { space: Space }) {
         icon={RotateCcw}
         variant="secondary"
         testID="restore-open-project"
-        disabled={projectChanges.restoring}
-        onPress={() => void projectChanges.restore(project.id)}
+        disabled={projects.restoring}
+        onPress={() => void projects.restore(project.id)}
       />
     </View>
   )

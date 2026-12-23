@@ -19,6 +19,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -33,8 +34,6 @@ import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
-import { ProjectDot } from './project-dot'
-import { ProjectPicker } from './project-picker'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
@@ -297,7 +296,7 @@ function OpenDetails({
   const editor = useNoteEditor(note)
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
-  const failedChange = space.projectChanges.problem
+  const failedChange = space.projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
@@ -355,7 +354,7 @@ function OpenDetails({
       // The sheet tells about it.
       return false
     }
-    if (project && archived && !(await space.projectChanges.restore(task.project!.id))) return false
+    if (project && archived && !(await space.projects.restore(task.project!.id))) return false
     await edit.save()
     await note.save()
     return true
@@ -537,7 +536,7 @@ function OpenDetails({
       {blocked === null && (
         <ProjectPicker
           value={task.project?.id ?? null}
-          projects={space.projects ?? []}
+          projects={space.projects.all ?? []}
           disabled={refused}
           onOpen={leaveFields}
           onChange={(value) => {

@@ -1,8 +1,7 @@
 import type { TaskDetails, TaskPriority, TaskSchedule } from '@steady/task-sync'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { tasksFor } from '../service/task-spaces'
-import { command, watchSpace } from './space-access'
+import { command, tasksFor, watchSpace } from '@/modules/task-space'
 
 /**
  * One occurrence with the fields of its task in the space of `owner`, live whatever list shows it:

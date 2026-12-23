@@ -9,6 +9,7 @@ import { projectLabel } from '@steady/task-sync/project'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
@@ -20,7 +21,6 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { PriorityMark } from './priority'
-import { ProjectDot } from './project-dot'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {

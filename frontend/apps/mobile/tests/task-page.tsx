@@ -2,7 +2,7 @@ import type { TaskOccurrence, TaskProject } from '@steady/task-sync'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
-import { followWorkspaceTasks } from '@/modules/tasks'
+import { followWorkspaceTasks } from '@/modules/task-space'
 import { TasksPage } from '@/pages/tasks-page'
 import { device } from './fake-task-space'
 

@@ -1,5 +1,5 @@
 import Plus from 'lucide-react-native/icons/plus'
-import type { TaskDraft } from '@steady/task-sync'
+import type { ProjectListItem, TaskDraft } from '@steady/task-sync'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import { hasQuickAdd, quickAddContext, quickAddProject } from '@steady/task-sync/task-list'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
@@ -15,6 +15,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
@@ -26,7 +27,6 @@ import { useCreateTask } from '../model/task-list'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
-import { ProjectPicker } from './project-picker'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 
@@ -42,7 +42,7 @@ function DraftFields({
   onChange,
 }: {
   draft: TaskDraft
-  projects: NonNullable<Space['projects']>
+  projects: readonly ProjectListItem[]
   projectProblem: string | null
   disabled: boolean
   /** The user is done with the fields of the form. */
@@ -131,7 +131,7 @@ function NewTaskSheet({
   /** What to correct in the note the user tried to create a task with. */
   const [wrongNote, setWrongNote] = useState(false)
   const typed = draft?.title ?? title
-  const { projects } = space
+  const projects = space.projects.all
   /** Another device may archive the chosen project; what is typed waits for another one. */
   const projectProblem =
     projects && chosenProjectProblem(draft ? draft.project : quickAddProject(list), projects)

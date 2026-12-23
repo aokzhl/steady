@@ -1,6 +1,6 @@
 import { projectNameProblem } from '@steady/task-sync/project'
+import { tasksFor } from '@/modules/task-space'
 import { useTypedName } from '@/shared/lib/typed-name'
-import { tasksFor } from '../service/task-spaces'
 
 /** The name of a project of `owner` being typed: of a new one, or of one that is renamed. */
 export const useProjectNames = (owner: string) =>
