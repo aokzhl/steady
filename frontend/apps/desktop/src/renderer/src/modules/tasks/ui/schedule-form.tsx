@@ -23,6 +23,7 @@ import {
   typedDay,
   withRevisions,
   type OpenedSchedule,
+  type ScheduleNote,
   type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
 import type { BasedOn, ScheduleRevisions, TaskOccurrence, TaskSchedule } from '@/shared/api'
@@ -83,6 +84,8 @@ export function ScheduleForm({
   const { typed, problem } = draft
   const { day, plannedTime, repeat = null } = draft.schedule
   const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
+  /** How many times a day outside the week was asked for: a screen reader hears each of them. */
+  const [refusals, setRefusals] = useState(0)
   const timeField = useRef<HTMLInputElement>(null)
   const dayField = useRef<HTMLInputElement>(null)
   const id = useId()
@@ -91,6 +94,9 @@ export function ScheduleForm({
   const isOutside = notes?.day.state === 'wrong'
   /** The field has a text to correct; after a day pressed in the month it has the one still chosen. */
   const wrongText = problem !== null && typed !== typedDay(day)
+  /** What a screen reader hears of a note: only what a choice changes, and a refusal each time. */
+  const told = ({ text, state }: ScheduleNote) =>
+    state === 'told' ? '' : text + (state === 'wrong' && refusals % 2 === 0 ? '\u00a0' : '')
   // A repeat of a later version has no name here.
   const repeatValue =
     repeat || !series || repeatOf({ series }) ? repeatLabel(repeat?.kind ?? null) : null
@@ -99,6 +105,11 @@ export function ScheduleForm({
   function take(next: ScheduleDraft) {
     if (next.schedule.plannedTime === null && timeField.current) timeField.current.value = ''
     setDraft(next)
+  }
+  /** Takes a day from the presets or the month; one outside the week only tells why. */
+  function choose(day: string) {
+    if (isOutsideWeek(day, draft)) setRefusals(refusals + 1)
+    take(chooseDay(draft, day))
   }
   /** The schedule with the typed day; null if that is not a day it takes, which the draft tells. */
   function read() {
@@ -170,7 +181,9 @@ export function ScheduleForm({
                 variant={preset.day === day ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-pressed={preset.day === day}
-                onClick={() => take(chooseDay(draft, preset.day))}
+                aria-disabled={isOutsideWeek(preset.day, draft) || undefined}
+                className="aria-disabled:opacity-50"
+                onClick={() => choose(preset.day)}
               >
                 {preset.label}
               </Button>
@@ -208,7 +221,7 @@ export function ScheduleForm({
           <Calendar
             className="schedule-calendar"
             selected={day === null ? undefined : dateOf(day)}
-            onSelect={(date) => take(chooseDay(draft, localDay(date)))}
+            onSelect={(date) => choose(localDay(date))}
             today={dateOf(today)}
             month={dateOf(draft.month)}
             onMonthChange={(month) => setDraft({ ...draft, month: localDay(month) })}
@@ -224,13 +237,15 @@ export function ScheduleForm({
           />
           {notes && (
             <div className="schedule-note">
-              {/* Read as they change: a day chosen and a repeat are far from them. */}
-              <p role="status" id={isOutside ? id : undefined} data-state={notes.day.state}>
+              <p id={isOutside ? id : undefined} data-state={notes.day.state}>
                 {notes.day.text}
               </p>
-              <p role="status" data-state={notes.rule.state}>
-                {notes.rule.text}
-              </p>
+              <p data-state={notes.rule.state}>{notes.rule.text}</p>
+              {/* Their words may stay the same as something is chosen, which a status would not tell. */}
+              <div className="sr-only">
+                <p role="status">{told(notes.day)}</p>
+                <p role="status">{told(notes.rule)}</p>
+              </div>
             </div>
           )}
           <div className="schedule-controls">

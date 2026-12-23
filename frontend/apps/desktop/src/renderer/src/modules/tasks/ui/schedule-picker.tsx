@@ -1,7 +1,7 @@
 import { useId, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { CalendarDays, Repeat2 } from 'lucide-react'
 import { repeatLabel } from '@steady/task-sync/recurrence'
-import { repeatName } from '@steady/task-sync/series'
+import { plannedFor, repeatName } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import type { BasedOn, ScheduleRevisions, TaskOccurrence, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -81,7 +81,9 @@ export function SchedulePicker({
 }: SchedulePickerProps) {
   const isDocked = useDocked()
   const heading = useId()
-  const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today, series })
+  // A task not created yet tells the week it will be of.
+  const planned = series ? { day: schedule.day, series } : plannedFor(schedule)
+  const label = scheduleChipLabel(schedule.plannedTime, { ...planned, today })
   const repeats = series !== null || schedule.repeat != null
   const repeat = series
     ? repeatName({ series })

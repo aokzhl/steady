@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
-import { sameRepeat } from '@steady/task-sync/recurrence'
-import { repeatOf } from '@steady/task-sync/series'
+import { storedRule } from '@steady/task-sync/recurrence'
 import { asListItem } from '@steady/task-sync/task-list'
 import type {
   BasedOn,
@@ -83,6 +82,10 @@ type SelectedTaskProps = {
 
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 
+/** The whole rule of a series, also of one that ended; its later changes are not in the fields. */
+const ruleOf = ({ series, ended }: TaskListItem | TaskDetails) =>
+  storedRule((series ?? ended)?.rule ?? [])
+
 /** The task the details show with its fields, both null without one. */
 export function useSelectedTask({
   scope,
@@ -117,7 +120,7 @@ export function useSelectedTask({
   const sameSchedule =
     details?.scheduledOn === selected.scheduledOn &&
     details.plannedTime === selected.plannedTime &&
-    sameRepeat(repeatOf(details), repeatOf(selected))
+    ruleOf(details) === ruleOf(selected)
   return {
     selected,
     fields: {
