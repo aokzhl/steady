@@ -184,6 +184,25 @@ export async function startAndroid({ build }) {
     },
     theme: setTheme,
     textSize: setTextSize,
+    /** Runs SQL in the file of the guest while the app is open, as the app: root would leave it its files. */
+    async guestSql(sql) {
+      await device(['root'])
+      await device(['wait-for-device'])
+      const script = `set -e
+        file=$(find /data/data/${appId} -path '*/guest/tasks.sqlite')
+        test -n "$file"
+        su $(stat -c %u "$file") sqlite3 -bail -cmd '.timeout 5000' "$file" "$(cat <<'SQL'
+${sql}
+SQL
+)"
+        `
+      try {
+        await shell('sh', { input: script })
+      } finally {
+        await device(['unroot'])
+        await device(['wait-for-device'])
+      }
+    },
     async screenshot(file) {
       const taken = '/data/local/tmp/shot.png'
       await shell(`screencap -p ${taken}`)

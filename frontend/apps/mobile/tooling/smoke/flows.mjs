@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
-import { run } from './host.mjs'
+import { run, until } from './host.mjs'
 
 const directory = resolve(import.meta.dirname, '..')
 const partial = 'look-until-'
@@ -16,6 +16,7 @@ export function readFlow(file) {
     account: tagged('account'),
     sso: tagged('sso'),
     themes: tagged('themes'),
+    shortPomodoro: tagged('short-pomodoro'),
     query: file.replace(/\.yaml$/, '.sql'),
   }
 }
@@ -41,6 +42,27 @@ export function flowUntil(flow, screenshot) {
   const file = join(dirname(flow.file), `${partial}${screenshot}.yaml`)
   writeFileSync(file, text.slice(0, last.index) + last[0] + '\n')
   return { ...flow, file }
+}
+
+/**
+ * Makes the work intervals of the guest a minute long, the shortest there is, in the file the app has just
+ * created. The app hears of it only as it starts anew, which the flow does itself.
+ */
+export function shortenPomodoro(device) {
+  let problem
+  const settings = `INSERT OR REPLACE INTO ps_data_local__pomodoro_settings (id, data)
+    VALUES ('settings', '{"work":1}');`
+  const written = () =>
+    device.guestSql(settings).then(
+      () => true,
+      (error) => void (problem = error),
+    )
+  return until(written, {
+    timeout: 60_000,
+    failure: 'Файл гостя не принял параметры помодоро.',
+  }).catch((error) => {
+    throw new Error([error.message, problem?.message].join('\n'))
+  })
 }
 
 export function emptyDirectory(path) {

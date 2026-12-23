@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
-import { emptyDirectory, knownFlows, maestro } from './smoke/flows.mjs'
+import { emptyDirectory, knownFlows, maestro, shortenPomodoro } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
@@ -92,6 +92,7 @@ async function flows() {
         try {
           await device.reset({ theme, ca: flow.sso && stub.ca })
           await device.open()
+          if (flow.shortPomodoro) await shortenPomodoro(device)
           await maestro({ device, flow, output })
           say(`${name} прошёл`)
         } catch (error) {

@@ -104,6 +104,12 @@ export async function startIos({ build }) {
       const key = 'expo\\.devlauncher\\.recentlyopenedapps'
       return succeeds('plutil', ['-extract', key, 'xml1', '-o', '-', preferences])
     },
+    /** Runs SQL in the file of the guest while the app is open. */
+    async guestSql(sql) {
+      const container = (await simctl('get_app_container', id, appId, 'data')).trim()
+      const file = join(container, 'Library/guest/tasks.sqlite')
+      await run('sqlite3', ['-bail', '-cmd', '.timeout 5000', file, sql])
+    },
     async stop() {
       if (id) await shutDown(lock, id)
       release()

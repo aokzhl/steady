@@ -1,0 +1,69 @@
+appId: app.steady.mobile
+tags:
+  - themes
+  - short-pomodoro
+# An interval of a minute that ends without the app: the system tells of its end, and the pomodoro waits
+# for the break. Then the break is left for the next interval, and the full pomodoro is in the day.
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-focus
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 01:00, 4 × 1 мин · отдых 5 / 15 мин'
+- tapOn:
+    id: start-session
+- tapOn:
+    text: Allow|Разрешить
+    optional: true
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 00:\d\d, Интервал 1 из 4'
+- pressKey: Home
+- extendedWaitUntil:
+    visible: '.*Интервал закончен.*'
+    timeout: 90000
+- takeScreenshot: notification
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+      text: Помодоро, 05:00, Короткий отдых
+    timeout: 30000
+- assertVisible: Начать отдых
+- assertVisible:
+    id: session-indicator
+    text: Помодоро · Короткий отдых, 05:00, ожидание
+- waitForAnimationToEnd
+- takeScreenshot: focus-page-waiting
+- tapOn: Начать отдых
+- assertVisible:
+    id: session-indicator
+    text: 'Помодоро · Короткий отдых, 0[45]:\d\d, идёт'
+- tapOn: К работе
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, .*, Интервал 2 из 4'
+- tapOn:
+    id: stop-session
+- assertVisible: 'Сбросить цикл: 1 из 4'
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Без задачи, Помодоро · .*, 1 мин'
+- assertVisible: 'Полные помодоро: 1'
+- takeScreenshot: focus-day-pomodoro
+- scrollUntilVisible:
+    element:
+      id: reset-cycle
+    direction: UP
+- swipe:
+    direction: DOWN
+- tapOn:
+    id: reset-cycle
+- assertVisible: 'Сбросить цикл: 0 из 4'
