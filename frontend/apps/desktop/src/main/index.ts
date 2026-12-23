@@ -119,7 +119,8 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
-  guestImportOfferChannel,
+  guestImportChannel,
+  leaveGuestChannel,
   importGuestChannel,
 } from '../ipc'
 
@@ -827,9 +828,13 @@ function startApplication() {
     if (owner === 'guest') throw new Error('Переносить данные гостя некуда.')
     return owner
   }
-  ipcMain.handle(guestImportOfferChannel, (event, scope: unknown) => {
+  ipcMain.handle(guestImportChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
-    return spaces.guestImportOffer(accountOwner(scope))
+    return spaces.guestImport(accountOwner(scope))
+  })
+  ipcMain.handle(leaveGuestChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    return spaces.leaveGuest(accountOwner(scope))
   })
   ipcMain.handle(importGuestChannel, (event, scope: unknown) => {
     assertTrustedSender(event)

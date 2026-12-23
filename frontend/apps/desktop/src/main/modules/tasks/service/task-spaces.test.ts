@@ -79,20 +79,20 @@ test('the guest moves into the account they chose, and nothing without their con
   const spaces = launch()
   await add(spaces, 'guest', 'Гостевая')
   await spaces.keepOnly(accountA)
-  expect(await spaces.guestImportOffer(accountA)).toEqual({ tasks: 1, results: 0, settings: false })
+  expect(await spaces.guestImport(accountA)).toMatchObject({ begun: null, offer: { tasks: 1 } })
   // «Оставить в гостевом режиме» changes nothing, and the next sign-in offers it again.
   expect(await titlesOf(spaces, accountA)).toEqual([])
   expect(await spaces.unsentChanges(accountA)).toBe(0)
   await spaces.close()
   expect(await titlesOf(spaces, 'guest')).toEqual(['Гостевая'])
   await spaces.keepOnly(accountA)
-  expect(await spaces.guestImportOffer(accountA)).not.toBeNull()
+  expect((await spaces.guestImport(accountA))!.offer).not.toBeNull()
 
   await spaces.importGuest(accountA)
   expect(await titlesOf(spaces, accountA)).toEqual(['Гостевая'])
   // It waits to be sent as any other change, so a sign-out warns of it.
   expect(await spaces.unsentChanges(accountA)).toBe(2)
-  expect(await spaces.guestImportOffer(accountA)).toBeNull()
+  expect(await spaces.guestImport(accountA)).toEqual({ begun: null, offer: null })
   await spaces.close()
   expect(await titlesOf(spaces, 'guest')).toEqual([])
   expect(await titlesOf(spaces, accountB)).toEqual([])
@@ -150,14 +150,14 @@ test('a move broken off by the end of the app is ended before the guest sees the
   await add(spaces, 'guest', 'Новая')
   expect(await titlesOf(spaces, accountA)).toEqual(['Гостевая'])
   // B gets nothing of the move into A, only what the guest has now.
-  expect(await spaces.guestImportOffer(accountB)).toMatchObject({ tasks: 1 })
+  expect(await spaces.guestImport(accountB)).toMatchObject({ begun: null, offer: { tasks: 1 } })
 }, 30_000)
 
 test('the next launch in the account ends it as well, and B is not offered what went to A', async () => {
   await breakOff()
   let spaces = launch()
   expect(await titlesOf(spaces, accountB)).toEqual([])
-  expect(await spaces.guestImportOffer(accountB)).toBeNull()
+  expect(await spaces.guestImport(accountB)).toEqual({ begun: null, offer: null })
   await quit(spaces)
   expect(change('guest', 'SELECT id FROM ps_data_local__tasks')).toEqual([])
 
@@ -165,6 +165,7 @@ test('the next launch in the account ends it as well, and B is not offered what 
   await breakOff()
   spaces = launch()
   expect(await titlesOf(spaces, accountA)).toEqual(['Гостевая'])
+  expect(await spaces.guestImport(accountA)).toEqual({ begun: null, offer: null })
   await quit(spaces)
   expect(change('guest', 'SELECT id FROM ps_data_local__tasks')).toEqual([])
 }, 30_000)
@@ -184,3 +185,45 @@ test('the tasks of the guest wait while the file of the account cannot be read',
   expect(await titlesOf(spaces, accountA)).toEqual(['Гостевая'])
   logged.mockRestore()
 }, 60_000)
+
+/** The consent of a guest as the app ends before the account has taken anything. */
+async function agreeAndEnd() {
+  const spaces = launch()
+  await add(spaces, 'guest', 'Гостевая')
+  await quit(spaces)
+  change(
+    'guest',
+    "UPDATE ps_data_local__tasks SET data = json_set(data, '$.owner_id', ?)",
+    accountA,
+  )
+  change(
+    'guest',
+    'INSERT INTO ps_data_local__guest_imports (id, data) VALUES (?, ?)',
+    ...['consent', JSON.stringify({ account: accountA })],
+  )
+}
+
+test('a consent outlives the app: the same account goes on, and any other one starts anew', async () => {
+  await agreeAndEnd()
+  let spaces = launch()
+  expect(await titlesOf(spaces, accountA)).toEqual([])
+  expect(await spaces.guestImport(accountA)).toMatchObject({ begun: 'agreed', offer: { tasks: 1 } })
+  await spaces.importGuest(accountA)
+  expect(await titlesOf(spaces, accountA)).toEqual(['Гостевая'])
+  await quit(spaces)
+
+  await rm(profile, { recursive: true })
+  await agreeAndEnd()
+  spaces = launch()
+  expect(await spaces.guestImport(accountB)).toMatchObject({ begun: null, offer: { tasks: 1 } })
+  expect(await spaces.guestImport(accountA)).toMatchObject({ begun: null, offer: { tasks: 1 } })
+  await quit(spaces)
+
+  // «Оставить в гостевом режиме» after a failure.
+  await rm(profile, { recursive: true })
+  await agreeAndEnd()
+  spaces = launch()
+  await spaces.leaveGuest(accountA)
+  expect(await spaces.guestImport(accountA)).toMatchObject({ begun: null, offer: { tasks: 1 } })
+  expect(await titlesOf(spaces, 'guest')).toEqual(['Гостевая'])
+}, 30_000)

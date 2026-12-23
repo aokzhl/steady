@@ -8,7 +8,7 @@ import { PowerSyncDatabase } from '@powersync/node'
 import type { Schema } from '@powersync/common'
 import {
   finishGuestImport,
-  guestImportOffer,
+  guestImportStatus,
   guestTaskSchema,
   importGuest,
   openAccountTasks,
@@ -18,7 +18,7 @@ import {
   taskSchema,
   untilFirstLoad,
   type AccountFile,
-  type GuestImportOffer,
+  type GuestImportStatus,
   type ActiveSession,
   type TaskDetails,
   type TaskDraft,
@@ -132,7 +132,7 @@ export function createTaskSpaces({
 
   /**
    * Works with the file of the guest while the space of the account `owner` is open; null when the guest has
-   * none. A move that was interrupted is settled first, whatever account it was into.
+   * none. A move into another account that was interrupted is settled first: this one gets nothing of it.
    */
   function withGuest<T>(
     owner: TaskOwner,
@@ -146,8 +146,7 @@ export function createTaskSpaces({
       const guest = file.database as PowerSyncDatabase
       try {
         const mark = await readGuestImport(guest)
-        if (mark?.account === owner) await finishGuestImport({ guest, account })
-        else if (mark) await settleGuestImport(guest, accountFile)
+        if (mark && mark.account !== owner) await settleGuestImport(guest, accountFile)
         return await work({ guest, account })
       } finally {
         await file.close()
@@ -155,8 +154,6 @@ export function createTaskSpaces({
     })
   }
 
-  /** Whether a move interrupted by the end of the app was looked for. */
-  let isSettled = false
   function open(owner: TaskOwner) {
     if (current?.owner === owner) return current.tasks
     void close().catch((error: unknown) => console.error('Steady task space close', error))
@@ -184,13 +181,6 @@ export function createTaskSpaces({
             ...session,
           })
     current = { owner, tasks, database: opened, workers }
-    if (owner !== 'guest' && !isSettled) {
-      isSettled = true
-      // Otherwise it is settled before the guest or the next offer.
-      withGuest(owner, async () => {}).catch((error: unknown) =>
-        console.error('Steady guest import', error),
-      )
-    }
     return tasks
   }
 
@@ -489,17 +479,38 @@ export function createTaskSpaces({
     unsentChanges(owner: TaskOwner) {
       return open(owner).unsentChanges()
     },
-    /** What the guest has to bring into the account `owner`; null for nothing. */
-    guestImportOffer(owner: TaskOwner): Promise<GuestImportOffer | null> {
-      return withGuest(owner, guestImportOffer)
+    /**
+     * What the guest has for the account `owner`, and a move into it that has not ended; null without a guest.
+     * The copy of what the account already has goes at once, and only if it cannot the user hears of it.
+     */
+    guestImport(owner: TaskOwner): Promise<GuestImportStatus | null> {
+      return withGuest(owner, async (files) => {
+        const status = await guestImportStatus(files)
+        if (status.begun !== 'taken') return status
+        try {
+          await finishGuestImport(files)
+        } catch (error) {
+          console.error('Steady guest import', error)
+          return status
+        }
+        return guestImportStatus(files)
+      })
     },
     /** Moves what the guest has into the account `owner`, which the user has agreed to. */
     async importGuest(owner: TaskOwner) {
       const tasks = open(owner)
-      await withGuest(owner, async (files) => {
-        await untilFirstLoad(tasks)
-        await importGuest({ ...files, owner, newId: randomUUID })
-      })
+      await withGuest(owner, (files) =>
+        importGuest({
+          ...files,
+          owner,
+          newId: randomUUID,
+          ready: () => untilFirstLoad(tasks),
+        }),
+      )
+    },
+    /** Takes the consent back after a failure; what the account already has goes from the guest all the same. */
+    async leaveGuest(owner: TaskOwner) {
+      await withGuest(owner, finishGuestImport)
     },
     /** Closes the open space unless it belongs to `owner`, as after signing in. */
     async keepOnly(owner: TaskOwner) {

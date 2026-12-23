@@ -54,8 +54,9 @@ export async function signInToday(page, email, password) {
   await form.getByRole('button', { name: 'Войти' }).click()
   await expect(form).toBeHidden()
   const { scope } = await contextOf()
-  const offers = (scope) => window.steady.readGuestImportOffer(scope)
-  if (kind === 'guest' && (await page.evaluate(offers, scope))) await leaveGuestData(page)
+  const read = (scope) => window.steady.readGuestImport(scope)
+  const guest = kind === 'guest' && (await page.evaluate(read, scope))
+  if (guest && guest.offer) await leaveGuestData(page)
   return page.getByRole('region', { name: 'Задачи на сегодня' })
 }
 
