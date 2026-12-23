@@ -14,7 +14,7 @@ import {
   type TaskListSection,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
@@ -69,15 +69,21 @@ function emptyList(
 
 /**
  * The current day above the title of the list, or the heading of its project or label, with what
- * narrows it; nothing until the current list is known.
+ * narrows it; nothing until the current list is known. `projectSummary` stands under the name of a project.
  */
-export function ListHeading() {
+export function ListHeading({ projectSummary }: { projectSummary?: ReactNode }) {
   const tasks = useRestoredTasks()
   if (!tasks) return null
-  return <OpenListHeading {...tasks} />
+  return <OpenListHeading {...tasks} projectSummary={projectSummary} />
 }
 
-function OpenListHeading({ list, filter, today, space }: ReturnType<typeof useTasks>) {
+function OpenListHeading({
+  list,
+  filter,
+  today,
+  space,
+  projectSummary,
+}: ReturnType<typeof useTasks> & { projectSummary: ReactNode }) {
   const caption = dateCaption(today)
   const { title, narrowed } = listHeading(list, filter, {
     project: space?.project ?? null,
@@ -102,6 +108,7 @@ function OpenListHeading({ list, filter, today, space }: ReturnType<typeof useTa
           project={space.project}
           projects={space.projects}
           narrowed={narrowed}
+          summary={projectSummary}
           unreadable={space.unreadable}
         />
       )

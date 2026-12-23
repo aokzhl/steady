@@ -2,7 +2,7 @@ import type { ProjectListItem } from '@steady/task-sync'
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { useNamedAt } from '@/shared/lib/typed-name'
@@ -23,12 +23,15 @@ export function ProjectHeading({
   project,
   projects,
   narrowed,
+  summary,
   unreadable,
 }: {
   project: ProjectListItem | null
   projects: Projects
   /** What narrows the list. */
   narrowed: readonly string[]
+  /** The time the project took, under its name. */
+  summary?: ReactNode
   unreadable: boolean
 }) {
   const trigger = useRef<HostInstance>(null)
@@ -45,6 +48,7 @@ export function ProjectHeading({
         caption={project.archived ? 'Проект · в архиве' : 'Проект'}
         title={project.name}
         narrowed={narrowed}
+        details={summary}
         field={
           editing ? (
             <NameField

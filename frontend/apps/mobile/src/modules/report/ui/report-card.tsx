@@ -1,9 +1,11 @@
-import type { ReportPlace, TimeReport } from '@steady/task-sync'
+import type { ReportGroup, ReportGroupRow, ReportPlace, TimeReport } from '@steady/task-sync'
 import {
   byToolLabel,
   durationLabel,
   emptyReport,
   markLabel,
+  reportGroupNames,
+  reportGroups,
   reportNotes,
   sessionLabel,
   sessionRestLabel,
@@ -15,8 +17,9 @@ import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import History from 'lucide-react-native/icons/history'
 import SearchX from 'lucide-react-native/icons/search-x'
 import { useState, type PropsWithChildren, type ReactNode } from 'react'
-import { Text, useWindowDimensions, View } from 'react-native'
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { ResultNote } from '@/modules/focus'
+import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Segments } from '@/shared/ui/segments'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
@@ -25,6 +28,8 @@ const views = [
   { value: 'summary', name: 'Сводка' },
   { value: 'timeline', name: 'Хронология' },
 ] as const
+
+const groupings = reportGroups.map((value) => ({ value, name: reportGroupNames[value] }))
 
 /** How many rows are drawn at a time. */
 const portion = 60
@@ -53,18 +58,23 @@ export function ReportCard({
   report,
   reading,
   view,
+  group,
   today,
   onView,
-  onAllTools,
+  onGroup,
+  onReset,
 }: {
   report: TimeReport
   /** Whether it is still the one of the period before. */
   reading: boolean
   view: ReportPlace['view']
+  /** What «Сводка» sums the time up by. */
+  group: ReportGroup
   today: string
   onView: (view: ReportPlace['view']) => void
-  /** «Сбросить фильтр»: every tool counts again. */
-  onAllTools: () => void
+  onGroup: (group: ReportGroup) => void
+  /** «Сбросить фильтры»: everything counts again. */
+  onReset: () => void
 }) {
   const colors = useColors()
   const empty = emptyReport(report, view)
@@ -107,7 +117,7 @@ export function ReportCard({
             </Text>
           </View>
         </View>
-        <View style={{ alignSelf: 'flex-start' }}>
+        <View style={{ alignItems: 'flex-start' }}>
           <Segments
             label="Вид отчёта"
             options={views}
@@ -116,20 +126,38 @@ export function ReportCard({
             maxTextScale={1.6}
             onChange={onView}
           />
+          {view === 'summary' && (
+            // A larger text scrolls out under the edges of the card.
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ alignSelf: 'stretch', flexGrow: 0, marginHorizontal: -spacing['space-4'] }}
+              contentContainerStyle={{ paddingHorizontal: spacing['space-4'] }}
+            >
+              <Segments
+                label="Группировка"
+                options={groupings}
+                value={group}
+                testID="report-group"
+                maxTextScale={1.6}
+                onChange={onGroup}
+              />
+            </ScrollView>
+          )}
         </View>
         {empty ? (
           <Note kind={empty}>
             {empty === 'filter' && (
               <Action
-                label="Сбросить фильтр"
+                label="Сбросить фильтры"
                 variant="secondary"
-                testID="all-tools"
-                onPress={onAllTools}
+                testID="reset-report"
+                onPress={onReset}
               />
             )}
           </Note>
         ) : view === 'summary' ? (
-          <Summary report={report} />
+          <Summary rows={report.groups[group]} group={group} />
         ) : (
           <Timeline report={report} today={today} />
         )}
@@ -184,21 +212,26 @@ function Note({ kind, children }: { kind: keyof typeof reportNotes; children?: R
   )
 }
 
-/** The title of a task, with the one of its parent before it, and its time at the end. */
+/**
+ * The title of a task, with the one of its parent before it, and its time at the end; `mark` stands before it
+ * all. A subtask under its task is `small`.
+ */
 function TitleLine({
   title,
   parent,
   time,
-  done = false,
+  mark = null,
+  small = false,
 }: {
   title: string | null
   parent: string | null
   time?: string
-  done?: boolean
+  mark?: ReactNode
+  small?: boolean
 }) {
   const colors = useColors()
   const large = useWindowDimensions().fontScale > 1.3
-  const text = { fontSize: 15, lineHeight: 21 } as const
+  const text = small ? { fontSize: 13, lineHeight: 18 } : { fontSize: 15, lineHeight: 21 }
   return (
     <View
       style={{
@@ -206,7 +239,7 @@ function TitleLine({
         gap: large ? 0 : 10,
       }}
     >
-      {done && <Check size={16} color={colors.primary} style={{ marginTop: 3 }} />}
+      {mark && <View style={{ height: text.lineHeight, justifyContent: 'center' }}>{mark}</View>}
       <Text style={[text, large ? null : { flex: 1 }, { color: colors.foreground }]}>
         {parent !== null && (
           <Text style={{ color: colors['muted-foreground'] }}>{parent + ' › '}</Text>
@@ -219,7 +252,7 @@ function TitleLine({
             text,
             {
               color: colors.foreground,
-              fontWeight: '600',
+              fontWeight: small ? '400' : '600',
               textAlign: large ? 'left' : 'right',
               maxWidth: large ? '100%' : '42%',
               fontVariant: ['tabular-nums'],
@@ -276,49 +309,79 @@ function Rows<Item>({
 const nameOf = ({ title, parent }: { title: string | null; parent: string | null }) =>
   (parent === null ? '' : parent + ' › ') + (title ?? 'Без задачи')
 
-function Summary({ report }: { report: TimeReport }) {
+function Summary({ rows, group }: { rows: readonly ReportGroupRow[]; group: ReportGroup }) {
+  return <Rows items={rows}>{(row) => <SummaryRow key={row.key} row={row} group={group} />}</Rows>
+}
+
+/** A task with its subtasks, a project or a tool: its time, the tools of it and its part of the period. */
+function SummaryRow({ row, group }: { row: ReportGroupRow; group: ReportGroup }) {
   const colors = useColors()
+  // The row of a tool is named after it already.
+  const byTool = group === 'tools' ? null : byToolLabel(row.byTool)
   return (
-    <Rows items={report.rows}>
-      {(row) => (
+    <View style={{ gap: spacing['space-2'] }}>
+      <View
+        accessible
+        accessibilityLabel={[row.title, durationLabel(row.seconds), byTool]
+          .filter((part) => part !== null)
+          .join(', ')}
+        testID="report-row"
+        style={{ gap: 3 }}
+      >
+        <TitleLine
+          title={row.title}
+          parent={null}
+          time={durationLabel(row.seconds)}
+          mark={row.project && <ProjectDot color={row.project.color} />}
+        />
+        {byTool !== null && <Detail>{byTool}</Detail>}
         <View
-          key={row.task ?? 'title ' + row.title}
-          accessible
-          accessibilityLabel={[
-            nameOf(row),
-            durationLabel(row.seconds),
-            byToolLabel(row.byTool),
-          ].join(', ')}
-          testID="report-row"
-          style={{ gap: 3 }}
+          style={{
+            height: 4,
+            marginTop: 3,
+            overflow: 'hidden',
+            borderRadius: 2,
+            backgroundColor: colors.secondary,
+          }}
         >
-          <TitleLine {...row} time={durationLabel(row.seconds)} />
-          <Detail>{byToolLabel(row.byTool)}</Detail>
           <View
             style={{
-              height: 4,
-              marginTop: 3,
-              overflow: 'hidden',
+              width: `${row.share * 100}%`,
+              height: '100%',
               borderRadius: 2,
-              backgroundColor: colors.secondary,
+              backgroundColor: colors.primary,
             }}
-          >
-            <View
-              style={{
-                width: `${row.share * 100}%`,
-                height: '100%',
-                borderRadius: 2,
-                backgroundColor: colors.primary,
-              }}
-            />
-          </View>
+          />
         </View>
-      )}
-    </Rows>
+      </View>
+      {row.children.map((child) => (
+        <View
+          key={child.task ?? 'title ' + child.title}
+          accessible
+          accessibilityLabel={[
+            nameOf({ title: child.title, parent: row.title }),
+            durationLabel(child.seconds),
+            byToolLabel(child.byTool),
+          ].join(', ')}
+          testID="report-subtask"
+          style={{
+            gap: 2,
+            marginLeft: 18,
+            paddingLeft: 10,
+            borderLeftWidth: 2,
+            borderLeftColor: colors.border,
+          }}
+        >
+          <TitleLine title={child.title} parent={null} time={durationLabel(child.seconds)} small />
+          <Detail>{byToolLabel(child.byTool)}</Detail>
+        </View>
+      ))}
+    </View>
   )
 }
 
 function Timeline({ report, today }: { report: TimeReport; today: string }) {
+  const colors = useColors()
   return (
     <Rows items={report.timeline}>
       {(entry) => {
@@ -332,7 +395,11 @@ function Timeline({ report, today }: { report: TimeReport; today: string }) {
               testID="report-mark"
               style={{ gap: 3 }}
             >
-              <TitleLine title={entry.title} parent={entry.parent} done />
+              <TitleLine
+                title={entry.title}
+                parent={entry.parent}
+                mark={<Check size={16} color={colors.primary} />}
+              />
               <Detail>{when}</Detail>
             </View>
           )
