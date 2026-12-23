@@ -6,6 +6,7 @@ import type {
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   TaskDetails,
   TaskDraft,
   ListContext,
@@ -26,12 +27,15 @@ import type {
 export type { Account, Credentials } from '@steady/native-session'
 export type {
   BasedOn,
+  CalendarGroup,
+  CalendarView,
   DeletedLabel,
   DraftChild,
   FirstLoad,
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -52,6 +56,7 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '@steady/task-sync'
 
@@ -62,6 +67,7 @@ export const flushRevocationsChannel = 'account:flushRevocations'
 // Task channels take the scope of the account context; main opens the space of its guest or
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
+export const watchPeriodChannel = 'tasks:watchPeriod'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchProjectsChannel = 'tasks:watchProjects'
@@ -132,6 +138,16 @@ export interface DesktopApi {
     today: string,
     listener: (items: TaskListItem[] | null) => void,
     filter?: ListFilter,
+  ): () => void
+  /**
+   * Watches the tasks of the calendar for the days from `from` to `through`, 42 at most, with the ones
+   * without a day for the local day `today`, as `watchTaskList`.
+   */
+  watchPeriod(
+    scope: string,
+    period: { from: string; through: string },
+    today: string,
+    listener: (tasks: PeriodTasks | null) => void,
   ): () => void
   /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
   watchTaskCounts(
@@ -209,7 +225,7 @@ export interface DesktopApi {
     basedOn: BasedOn,
   ): Promise<TaskOccurrence | null>
   /**
-   * Returns an occurrence of a series to the day it had before a move. The result is the occurrence to go
+   * Returns an occurrence to the day it had before a move. The result is the occurrence to go
    * on with, as in `setTaskSchedule`.
    */
   undoTaskMove(scope: string, moved: MovedOccurrence): Promise<TaskOccurrence | null>

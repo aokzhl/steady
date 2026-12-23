@@ -6,6 +6,7 @@ import {
   signOutChannel,
   flushRevocationsChannel,
   watchTaskListChannel,
+  watchPeriodChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
@@ -99,6 +100,8 @@ const api: DesktopApi = {
   undoTaskMove: (scope, moved) => ipcRenderer.invoke(undoTaskMoveChannel, scope, moved),
   watchTaskList: (scope, list, today, listener, filter) =>
     watch(watchTaskListChannel, [scope, list, today, filter], listener),
+  watchPeriod: (scope, period, today, listener) =>
+    watch(watchPeriodChannel, [scope, period, today], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),

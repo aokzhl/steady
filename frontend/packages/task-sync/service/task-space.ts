@@ -64,10 +64,12 @@ import {
   isShown,
   longestPeriod,
   occurrencesBetween,
+  undatedWeek,
   withoutLast,
   type Series,
   type SeriesPlace,
 } from '../model/series.ts'
+import type { PeriodTasks } from '../model/calendar.ts'
 import { validLine } from '../model/text-line.ts'
 import {
   readDraft,
@@ -105,7 +107,7 @@ import {
   type MovedOccurrence,
   type TaskSchedule,
 } from '../model/task-schedule.ts'
-import { ofParent, restoreProblem } from '../model/subtask.ts'
+import { hasOpen, ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
@@ -373,8 +375,8 @@ export type TaskSpace = {
     basedOn?: BasedOn,
   ): Promise<TaskOccurrence | null>
   /**
-   * Undoes a move of an occurrence of a series: a new change that returns the day it had before. On the
-   * day of its rule it follows the rule again. Refused if the occurrence is not on the day of the move
+   * Undoes a move of an occurrence: a new change that returns the day it had before, and the time a
+   * one-off task lost with its date. One of a series on the day of its rule follows the rule again. Refused if the occurrence is not on the day of the move
    * any more, such as another device chose. Returns the occurrence to show instead, as `setSchedule`: the
    * rule may have changed with the move or since, and give the day no more. Else null.
    */
@@ -514,14 +516,15 @@ export type TaskSpace = {
    */
   watchSearched(listener: () => void, onError?: (error: Error) => void): () => void
   /**
-   * Calls `listener` with the occurrences planned for the days from `from` to `through`, 42 at most, in
-   * the order of the lists, live: the ones of one-off tasks, and every day the series give, done or
-   * missed too. The open ones of archived projects are left out, as in the shared lists.
+   * Calls `listener` with the tasks of the calendar for the days from `from` to `through`, 42 at most,
+   * live, see `PeriodTasks`: the occurrences planned for them, of one-off tasks and every day the series
+   * give, done or missed too, and the tasks without a day, whatever the period. The open ones of archived
+   * projects are left out, as in the shared lists.
    */
   watchPeriod(
     period: { from: string; through: string },
     today: string,
-    listener: (items: TaskListItem[]) => void,
+    listener: (tasks: PeriodTasks) => void,
     onError?: (error: Error) => void,
   ): () => void
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
@@ -596,23 +599,24 @@ const listCondition = (
       UNION ALL SELECT id FROM task_occurrences WHERE period IN ('day', 'week') AND source_on BETWEEN ? AND ?
       UNION ALL SELECT id FROM task_occurrences WHERE scheduled_on BETWEEN ? AND ?
       UNION ALL SELECT id FROM task_occurrences WHERE ? AND completed = 1
+      UNION ALL SELECT id FROM task_occurrences WHERE period = 'week' AND source_on = ?
       UNION ALL SELECT o.id FROM tasks t JOIN task_occurrences o ON o.task_id = t.id
         WHERE t.recurrence > '' AND ${isLast('t.recurrence', 'o.source_on')}
       UNION ALL SELECT id FROM tasks WHERE recurrence > '' ${differing}) AND (
-    (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL)))
-    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1) OR ${isLast('i.recurrence', 'i.source_on')}))
+    (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR (? AND i.scheduled_on IS NULL) OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL)))
+    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1) OR i.source_on = ? OR ${isLast('i.recurrence', 'i.source_on')}))
     OR ${mayDiffer})`
 /** Items whose `column` is among the ids of a JSON array. */
 const among = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
 // No day is before '', so an empty bound keeps no overdue occurrences.
 function listParams(days: ListDays) {
-  const { from, to, openBefore, open, completed, deleted } = days
+  const { from, to, openBefore, open, undated, completed, deleted, week } = days
   const flag = (value: boolean) => (value ? 1 : 0)
   const series = Object.values(seriesDays(days))
-  const ofSeries = [...series, ...series, flag(completed)]
+  const ofSeries = [...series, ...series, flag(completed), week]
   return [
     ...ofSeries,
-    ...[from, to, flag(open), openBefore ?? '', flag(completed), flag(deleted)],
+    ...[from, to, flag(open), flag(undated), openBefore ?? '', flag(completed), flag(deleted)],
     ...ofSeries,
   ]
 }
@@ -850,16 +854,22 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         return goesOnWith(tx, occurrence, { past: false })
       })
     },
-    async undoMove({ occurrence, from, to }) {
+    async undoMove({ occurrence, from, to, plannedTime = null }) {
       assertOpen()
       if (from !== null) assertDay(from)
+      assertPlannedTime(plannedTime)
       await opening
       return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown, 'schedule')
-        const place = shown.series ?? shown.ended
-        if (!place || (shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
+        if ((shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
+        if (!shown.series && !shown.ended) {
+          const time = to === null ? plannedTime : (shown.plannedTime ?? null)
+          const before = { day: from, plannedTime: from === null ? null : time }
+          await changeSchedule(tx, occurrence, before)
+          return null
+        }
         await moveOccurrence(tx, occurrence, from)
         return goesOnWith(tx, occurrence, { past: true })
       })
@@ -1091,15 +1101,31 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       for (const day of [from, through, today]) assertDay(day)
       if (through < from || through >= addDays(from, longestPeriod))
         throw new Error('Период должен быть не длиннее шести недель.')
+      const days = { ...listDays('today', from), to: through, openBefore: null, undated: true }
+      const shownItems = (occurrences: ListedOccurrence[]) =>
+        occurrences
+          .sort(compareListed)
+          .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown))
       return watchFamily(
-        listCondition(listing),
-        listParams({ ...listDays('today', from), to: through, openBefore: null }),
+        listCondition(listing, `(i.completed = 0 OR i.id IN (${listing.withOpenChildren}))`),
+        listParams({ ...days, week: mondayOf(today) }),
         { children: true },
-        (family, catalog) =>
-          plannedBetween(listed(family, catalog), from, through)
-            .filter((shown) => shown.completed || !isArchived(shown))
-            .sort(compareListed)
-            .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown)),
+        (family, catalog) => {
+          const { tasks, series } = listed(family, catalog)
+          const without = ({ scheduledOn = null, deletedAt = null, ...shown }: ListedOccurrence) =>
+            scheduledOn === null && deletedAt === null && hasOpen(shown) && !isArchived(shown)
+          return {
+            planned: shownItems(
+              plannedBetween({ tasks, series }, from, through).filter(
+                (shown) => shown.completed || !isArchived(shown),
+              ),
+            ),
+            undated: shownItems(tasks.filter(without)),
+            week: shownItems(
+              series.flatMap((each) => undatedWeek(each, today) ?? []).filter(without),
+            ),
+          }
+        },
         listener,
         onError,
       )

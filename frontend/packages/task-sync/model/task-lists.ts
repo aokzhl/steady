@@ -158,7 +158,8 @@ function matchesLabels(
 /**
  * The one-off occurrences a list stores for `today`, by their stored day and completion: the days from
  * `from` to `to`, and the open occurrences of the days before `openBefore` if set; `open` takes
- * every open occurrence and `completed` every completed one, with a day or without. None of them
+ * every open occurrence and `completed` every completed one, with a day or without; `undated` the open
+ * ones without a day. None of them
  * is deleted; `deleted` takes every deleted one. The shown values decide with `inList`. See
  * `seriesDays` for the series.
  */
@@ -167,8 +168,11 @@ export type ListDays = {
   to: string
   openBefore: string | null
   open: boolean
+  undated: boolean
   completed: boolean
   deleted: boolean
+  /** The Monday of a week whose rows are read besides the ones of the days; null for none. */
+  week: string | null
 }
 
 export function listDays(
@@ -184,8 +188,10 @@ export function listDays(
     to: today,
     openBefore: null,
     open: false,
+    undated: false,
     completed: false,
     deleted: false,
+    week: null,
   }
   if (list === 'today') return { ...day, openBefore: today }
   if (list === 'tomorrow') return { ...day, from: addDays(today, 1), to: addDays(today, 1) }

@@ -1427,8 +1427,8 @@ try {
       const stop = tasks.watchPeriod(
         { from: d12, through: '2026-12-20' },
         day,
-        (items) => {
-          const found = items.find(
+        ({ planned }) => {
+          const found = planned.find(
             (item) => item.taskId === walk.taskId && item.series?.on === source,
           )
           if (!found) return
@@ -1467,9 +1467,9 @@ try {
       const stop = tasks.watchPeriod(
         { from: d12, through: d14 },
         day,
-        (items) => {
+        ({ planned }) => {
           setTimeout(() => stop())
-          resolve(items.filter(({ taskId }) => taskId === walk.taskId))
+          resolve(planned.filter(({ taskId }) => taskId === walk.taskId))
         },
         reject,
       )
@@ -1600,8 +1600,8 @@ try {
       const stop = tasks.watchPeriod(
         { from: day, through: '2026-12-20' },
         day,
-        (items) => {
-          const own = items.filter(({ taskId }) => taskId === task)
+        ({ planned }) => {
+          const own = planned.filter(({ taskId }) => taskId === task)
           if (!expected(own)) return
           clearTimeout(timer)
           setTimeout(() => stop())

@@ -2,6 +2,7 @@ import type {
   ListContext,
   ListFilter,
   Repeat,
+  PeriodTasks,
   TaskDetails,
   TaskDraft,
   TaskListCounts,
@@ -47,8 +48,11 @@ export const outline = (items: readonly TaskListItem[]) =>
     ...item.children.map((child) => item.title + ' › ' + child.title),
   ])
 
-export const periodOf = (tasks: TaskSpace, from: string, through: string) =>
-  when<TaskListItem[]>((...on) => tasks.watchPeriod({ from, through }, from, ...on))
+export const periodOf = async (tasks: TaskSpace, from: string, through: string) =>
+  (await calendarOf(tasks, from, through, from)).planned
+
+export const calendarOf = (tasks: TaskSpace, from: string, through: string, today: string) =>
+  when<PeriodTasks>((...on) => tasks.watchPeriod({ from, through }, today, ...on))
 
 /** Creates a repeating task through the draft, as the form does. */
 export async function addSeries(

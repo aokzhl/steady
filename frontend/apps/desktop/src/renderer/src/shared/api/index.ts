@@ -10,6 +10,8 @@ export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
 export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
   window.steady.watchTaskList(scope, list, today, listener, filter)
+export const watchPeriod: DesktopApi['watchPeriod'] = (scope, period, today, listener) =>
+  window.steady.watchPeriod(scope, period, today, listener)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
@@ -106,6 +108,8 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export type {
   AccountContext,
   BasedOn,
+  CalendarGroup,
+  CalendarView,
   Credentials,
   DeletedLabel,
   DraftChild,
@@ -113,6 +117,7 @@ export type {
   LabelListItem,
   ListFilter,
   MovedOccurrence,
+  PeriodTasks,
   Repeat,
   RepeatKind,
   ScheduleRevisions,
@@ -132,5 +137,6 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ViewModule,
   ViewState,
 } from '../../../../ipc'
