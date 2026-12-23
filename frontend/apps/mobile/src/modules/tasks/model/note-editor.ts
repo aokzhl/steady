@@ -229,8 +229,8 @@ export function useNoteEditor(edited: EditedNote) {
   const caret = useRef<number | null>(null)
   /** The address field gives the focus back, during which the editor may lose it once more. */
   const returning = useRef(false)
-  /** When the address field gave the keyboard back to the note. */
-  const linkedAt = useRef(-Infinity)
+  /** Removes the address field if it does not tell in time that the note has taken its focus. */
+  const linkCloses = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** Ends the editing unless the keyboard returns. */
   const away = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [opened, setOpened] = useState<{ html: string } | null>(null)
@@ -295,16 +295,8 @@ export function useNoteEditor(edited: EditedNote) {
       void latest.current.save()
       void actions.current.read().then(() => latest.current.save())
     }
-    let asked: ReturnType<typeof setTimeout> | undefined
     let revealed = !android
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
-      if (android && Date.now() - linkedAt.current < keyboardReturns) {
-        // The keyboard of the address field goes away, which a slow phone tells even after the note
-        // has got its own. The user did not hide it, so the note asks for it again.
-        clearTimeout(asked)
-        asked = setTimeout(() => editor.current?.focus(), 300)
-        return
-      }
       setKeyboardHidden(true)
       save()
       clearTimeout(away.current)
@@ -332,8 +324,8 @@ export function useNoteEditor(edited: EditedNote) {
       shown.remove()
       app.remove()
       clearTimeout(asking)
-      clearTimeout(asked)
       clearTimeout(away.current)
+      clearTimeout(linkCloses.current)
       reader.close()
     }
   }, [editing, reader])
@@ -356,6 +348,12 @@ export function useNoteEditor(edited: EditedNote) {
     },
     [marker, reader],
   )
+
+  function closeLink() {
+    clearTimeout(linkCloses.current)
+    setLink(null)
+    setTimeout(() => (returning.current = false), 300)
+  }
 
   return {
     editor,
@@ -387,19 +385,20 @@ export function useNoteEditor(edited: EditedNote) {
     },
     startLink: () =>
       setLink((format.link ? linkAtCaret.current : null) ?? { ...selection.current, url: '' }),
+    /**
+     * The note takes the focus back from the address field, which stays until `linkLeft`: a field
+     * that goes away with the focus hides the keyboard, and on Android it may not come back.
+     */
     endLink() {
       returning.current = true
-      linkedAt.current = Date.now()
       clearTimeout(away.current)
       setKeyboardHidden(false)
-      setLink(null)
       editor.current?.focus()
-      setTimeout(() => {
-        returning.current = false
-        // On Android the address field takes the keyboard away with it.
-        if (Platform.OS === 'android') editor.current?.focus()
-      }, 300)
+      clearTimeout(linkCloses.current)
+      linkCloses.current = setTimeout(closeLink, 1000)
     },
+    /** The address field has lost the focus to the note. */
+    linkLeft: closeLink,
     /** The editor lost the focus. */
     blurred() {
       if (!linking && !returning.current) void leave()

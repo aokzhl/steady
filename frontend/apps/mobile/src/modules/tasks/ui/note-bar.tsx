@@ -53,6 +53,7 @@ function LinkBar({ editor: note, link }: { editor: NoteEditor; link: LinkInput }
   /** The bar gives the keyboard back to the note itself. */
   const done = useRef(false)
   function end(change: (instance: EnrichedTextInputInstance) => void) {
+    if (done.current) return
     done.current = true
     const instance = note.editor.current
     note.endLink()
@@ -84,8 +85,9 @@ function LinkBar({ editor: note, link }: { editor: NoteEditor; link: LinkInput }
         submitBehavior="submit"
         onSubmitEditing={apply}
         onBlur={() => {
+          if (done.current) note.linkLeft()
           // The user went on to another field.
-          if (!done.current) void note.leave()
+          else void note.leave()
         }}
         testID="note-link"
         style={{ minHeight: controlHeight, borderRadius: 10 }}

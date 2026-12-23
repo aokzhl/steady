@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
-import { Alert, AppState, Keyboard, Linking, Platform, type AppStateStatus } from 'react-native'
+import { Alert, AppState, Keyboard, Linking, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { noteEditor, noteInput } from './fake-note-editor'
 import { device, fakeSpace } from './fake-task-space'
@@ -73,6 +73,8 @@ const appBecomes = (state: AppStateStatus) =>
   act(async () => {
     for (const listener of [...appStateListeners]) listener(state)
   })
+/** The note takes the focus from the address of a link, as the phone tells. */
+const addressLeft = () => act(async () => fireEvent(screen.getByLabelText('Адрес ссылки'), 'blur'))
 /** The user taps `text` of the note. */
 const tap = (text: string | RegExp) =>
   act(async () => {
@@ -166,40 +168,32 @@ test('the bar goes with the keyboard, and the note stays open while the keyboard
   expect(screen.getByText('Собрать цифры')).toBeVisible()
 })
 
-test('a note stays open after a link when Android tells late that the address keyboard is gone', async () => {
-  const os = Platform.OS
-  Platform.OS = 'android'
-  try {
-    await openTask()
-    await tap('Добавить заметку')
-    const keyboard = (event: string) => act(async () => keyboardListeners.get(event)!())
-    const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
-    await keyboard('keyboardDidShow')
-    await typeNote('Бриф: ')
+test('the address field stays until the note has its focus: going away earlier, it hides the keyboard', async () => {
+  await openTask()
+  await tap('Добавить заметку')
+  await typeNote('Бриф: ')
+  const address = () => screen.queryByLabelText('Адрес ссылки')
+  const addLink = async () => {
     await press('Ссылка')
-    // The note's keyboard gives way to the one of the address.
-    await keyboard('keyboardDidHide')
-    await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'example.com/m'))
-    await wait(1000)
-    await press('Добавить')
-    // As logged on an emulator without a GPU.
-    await wait(900)
-    await keyboard('keyboardDidHide')
-    await wait(900)
-    await keyboard('keyboardDidShow')
-    await wait(700)
+    await act(() => fireEvent.changeText(address()!, 'example.com/m'))
     noteEditor.reset()
-    await keyboard('keyboardDidHide')
-    await wait(5000)
-    expect(isEditing()).toBe(true)
-    expect(noteEditor.commands).toEqual([['focus']])
-    // From now on the keyboard goes away because the user hides it.
-    await keyboard('keyboardDidHide')
-    await wait(5000)
-    expect(screen.queryByLabelText('Заметка')).toBeNull()
-  } finally {
-    Platform.OS = os
+    await press('Добавить')
   }
+  await addLink()
+  expect(noteEditor.commands[0]).toEqual(['focus'])
+  expect(address()).toBeVisible()
+  // A second tap on the button adds no second link.
+  await press('Добавить')
+  expect(noteEditor.commands.filter(([name]) => name === 'setLink')).toHaveLength(1)
+  await addressLeft()
+  expect(address()).toBeNull()
+  expect(isEditing()).toBe(true)
+
+  // It also goes away if it tells nothing.
+  await addLink()
+  await pause()
+  expect(address()).toBeNull()
+  expect(isEditing()).toBe(true)
 })
 
 test('a note is shown with its format, and a link opens in the browser', async () => {
@@ -260,6 +254,7 @@ test('«Ссылка» asks for the address, which the selected text or the addr
   expect(screen.getByRole('alert', { name: 'Введите адрес сайта или почты.' })).toBeVisible()
   await act(() => fireEvent.changeText(screen.getByLabelText('Адрес ссылки'), 'example.com/m'))
   await press('Добавить')
+  await addressLeft()
   expect(isEditing()).toBe(true)
   expect(noteEditor.commands).toEqual([
     ['focus'],
