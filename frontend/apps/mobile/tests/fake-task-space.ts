@@ -15,10 +15,15 @@ import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
+import { ofParent, restoreProblem } from '@steady/task-sync/subtask'
+import { withTypedChild } from '@steady/task-sync/task-draft'
 import { firstView } from '@steady/task-sync/view-state'
 
-/** A task of a file; its note, which only the details show, comes with it. */
-type StoredTask = TaskOccurrence & { note?: string | null }
+/**
+ * A task of a file; its note, which only the details show, comes with it, and a subtask has the
+ * `taskId` of its parent.
+ */
+type StoredTask = TaskOccurrence & { note?: string | null; parentId?: string }
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
 
@@ -46,6 +51,8 @@ export const device = {
   places: new Map<string, ListContext>(),
   /** What narrowed it. */
   filters: new Map<string, ListFilter>(),
+  /** The tasks whose subtasks show in the lists of each file. */
+  expanded: new Map<string, readonly string[]>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -82,6 +89,7 @@ export const device = {
     device.firstLoad = 'loaded'
     device.places = new Map()
     device.filters = new Map()
+    device.expanded = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
@@ -114,8 +122,24 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       ...(task.project ? { project: projectOf(task.project.id) } : {}),
       ...(task.labels ? { labels: labelsOf(task.labels.map(({ id }) => id)) } : {}),
     }))
-  const stored = () =>
-    tasks().map((task, index) => ({ ...task, createdAt: String(index).padStart(6, '0') }))
+  /** The tasks with what shows around them: a subtask as its parent has it, a task with its subtasks. */
+  const shown = () => {
+    const all = tasks()
+    return all.map((task, index) => {
+      const parent = all.find(({ taskId }) => taskId === task.parentId)
+      const children = all.filter((each) => each.parentId === task.taskId && !isDeleted(each))
+      return {
+        ...(parent
+          ? ofParent(task, parent)
+          : { ...task, children: children.map((child) => ofParent(child, task)) }),
+        createdAt: String(index).padStart(6, '0'),
+      }
+    })
+  }
+  const deletedAlone = (task: TaskOccurrence) =>
+    isDeleted(tasks().find(({ id }) => id === task.id) ?? task)
+  /** The rows of the lists: a subtask has one of its own only once it was deleted by itself. */
+  const stored = () => shown().filter((task) => !task.parent || deletedAlone(task))
   const space = {
     file,
     closed: false,
@@ -149,8 +173,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   }
   /** As in the package, a deleted task and one of an archived project take only a restoration. */
   const changed = (task: StoredTask, patch: Partial<StoredTask>) => {
-    if (isDeleted(task) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
-    if (isArchived(task) && patch.deletedAt !== null) throw new Error('Проект в архиве.')
+    const seen = shown().find(({ id }) => id === task.id) ?? task
+    if (isDeleted(seen) && !('deletedAt' in patch)) throw new Error('Задача удалена.')
+    if (isArchived(seen) && patch.deletedAt !== null) throw new Error('Проект в архиве.')
+    if (patch.deletedAt === null && restoreProblem(seen)) throw new Error(restoreProblem(seen)!)
+    if (seen.parent && ['project', 'priority', 'scheduledOn'].some((field) => field in patch))
+      throw new Error('Это задаёт родитель.')
     return { ...task, ...patch }
   }
   const update = (id: string, patch: Partial<StoredTask>) =>
@@ -186,9 +214,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       labels = [],
       plannedTime = null,
     }: Partial<TaskDraft> = {},
+    after = 0,
   ): StoredTask => ({
-    id: `${file}#${tasks().length + 1}`,
-    taskId: `${file}#task-${tasks().length + 1}`,
+    id: `${file}#${tasks().length + after + 1}`,
+    taskId: `${file}#task-${tasks().length + after + 1}`,
     title: title.trim(),
     priority,
     project: takingTasks(project),
@@ -202,16 +231,25 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   })
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
+  /** The task is gone for good with its subtasks. */
+  const removed = (taskId: string) =>
+    write((all) => all.filter((task) => task.taskId !== taskId && task.parentId !== taskId))
   return {
     async createTask({ title, day, project = null, labels = [] }) {
       const task = newTask(title, day, { project, labels })
       await write((all) => [...all, task])
       return task
     },
-    // The screens of subtasks come with #213.
-    addChild: () => Promise.reject(new Error('Подзадач на телефоне ещё нет.')),
-    undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
-    discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
+    async addChild(parentId, { title }) {
+      const parent = shown().find(({ taskId }) => taskId === parentId)
+      if (!parent || parent.parent) throw new Error('Подзадачи есть только у задачи.')
+      changed(parent, {})
+      const child = { ...newTask(title, null), parentId }
+      await write((all) => [...all, child])
+      return ofParent(child, parent)
+    },
+    undoCreation: removed,
+    discardRefused: removed,
     setCompleted: (id, completed) =>
       update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     async setNote(taskId, note, basedOn) {
@@ -322,7 +360,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchTask: (id, listener, onError) =>
       watch(() => {
         if (device.holdDetails) return
-        const task = tasks().find((stored) => stored.id === id)
+        const task = shown().find((stored) => stored.id === id)
         const { delivery } = task ?? {}
         listener(
           task && delivery
@@ -361,7 +399,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       watch(
         () =>
           listener(
-            tasks().filter(
+            stored().filter(
               (task) => task.scheduledOn === day && !isDeleted(task) && !isArchived(task),
             ),
           ),
@@ -384,13 +422,15 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         ...firstView,
         list: device.places.get(file) ?? firstView.list,
         filter: device.filters.get(file) ?? firstView.filter,
+        expanded: device.expanded.get(file) ?? firstView.expanded,
       }
     },
-    async saveViewState({ list, filter }) {
+    async saveViewState({ list, filter, expanded }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (list !== undefined) device.places.set(file, list)
       if (filter !== undefined) device.filters.set(file, filter)
+      if (expanded !== undefined) device.expanded.set(file, expanded)
     },
     async readDraft() {
       assertOpened()
@@ -405,10 +445,15 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.drafts.delete(file)
     },
     async createTaskFromDraft() {
-      const draft = device.drafts.get(file)
-      if (!draft) throw new Error('Черновика нет.')
+      const entered = device.drafts.get(file)
+      if (!entered) throw new Error('Черновика нет.')
+      const draft = withTypedChild(entered, '')
       const task = newTask(draft.title, draft.day, draft)
-      await write((all) => [...all, task])
+      const children = draft.children.map(({ title, note, labels }, index) => ({
+        ...newTask(title, null, { note, labels }, index + 1),
+        parentId: task.taskId,
+      }))
+      await write((all) => [...all, task, ...children])
       device.drafts.delete(file)
       return task
     },
