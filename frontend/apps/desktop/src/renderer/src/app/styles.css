@@ -608,6 +608,7 @@
 .calendar-layout {
   display: grid;
   flex: 1 0 auto;
+  grid-template-rows: 1fr auto;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
@@ -705,6 +706,130 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The previews are dragged, and the day or the group that takes one stands out. */
+:is(.month-task, .calendar-side-task)[draggable='true'] {
+  cursor: grab;
+}
+:is(.month-task, .calendar-side-task)[data-dragged] {
+  opacity: 0.45;
+}
+:is(.month-day, .calendar-group)[data-over] {
+  box-shadow: inset 0 0 0 2px var(--ring);
+  background: color-mix(in srgb, var(--accent) 60%, var(--workspace));
+}
+.month-day[data-over] {
+  border-radius: 4px;
+}
+.month-day[data-refused] > :is(*, .month-day-heading) {
+  opacity: 0.35;
+}
+:is(.month-task, .month-more, .calendar-side-task)[data-moved] {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+  background: var(--accent);
+}
+/* The groups without a day: beside the month, scrolling apart from it, or under it. */
+.calendar-side {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.calendar-group {
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--workspace);
+}
+.calendar-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 620;
+  text-align: left;
+}
+.calendar-group-heading:hover {
+  background: color-mix(in srgb, var(--secondary) 70%, transparent);
+}
+:is(.calendar-group-heading, .calendar-side-task):focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+  outline-offset: -1px;
+}
+.calendar-group-heading svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  transition: transform var(--motion-quick);
+}
+.calendar-group-heading[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.calendar-group-heading small {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-group-items {
+  display: grid;
+  gap: 2px;
+  max-height: 162px;
+  padding: 0 2px 2px;
+  overflow: hidden auto;
+}
+.calendar-side-task {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--secondary) 55%, transparent);
+  font-size: 11.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+.calendar-side-task:hover,
+.calendar-side-task[aria-current] {
+  background: var(--accent);
+}
+.calendar-side-task > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.calendar-side-task time {
+  color: var(--muted-foreground);
+}
+.calendar-group-empty {
+  padding: 4px 7px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+@container calendar-page (width > 900px) {
+  .calendar-layout {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 266px;
+  }
+  /* Its tasks never make the month higher. */
+  .calendar-side {
+    contain: size;
+    overflow: hidden auto;
+  }
+  .calendar-group-items {
+    max-height: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-group-heading svg {
+    transition: none;
+  }
+}
 /* The time leaves its place to the title; a screen reader still tells it. */
 @container month-day (width < 78px) {
   .month-task time {
@@ -726,6 +851,10 @@
 @media (height >= 720px) {
   .calendar-page {
     padding-bottom: 64px;
+  }
+  /* Two lines of previews at least; the groups under the month scroll with it. */
+  .month-week:not(.month-weekdays) {
+    flex-basis: 84px;
   }
 }
 

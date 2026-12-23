@@ -25,8 +25,10 @@ import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { emptyMonthNote, shownMonth } from '../model/month'
+import { useTaskDrag } from '../model/task-drag'
 import { DayList } from './day-list'
 import { MonthGrid } from './month-grid'
+import { UndatedTasks } from './undated-tasks'
 
 type Space = NonNullable<ReturnType<typeof useTasks>['space']>
 
@@ -71,7 +73,20 @@ function OpenCalendar({ space }: { space: Space }) {
     const inside = current instanceof HTMLElement && region.current?.contains(current)
     return inside ? current : region.current
   }, [])
-  const desk = useTaskDesk(space, day === null ? null : itemsOf(day), formBack)
+  const desk = useTaskDesk(
+    space,
+    day === null ? (items?.planned ?? null) : itemsOf(day),
+    formBack,
+    {
+      // The month has previews of the tasks alone.
+      childRows: day !== null,
+    },
+  )
+  const drag = useTaskDrag({
+    today,
+    onMove: (item, day) => void space.moveTask(item, day),
+    onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
+  })
   const handledFocus = useRef(listFocus)
   useLayoutEffect(() => {
     if (handledFocus.current === listFocus) return
@@ -106,8 +121,12 @@ function OpenCalendar({ space }: { space: Space }) {
       : null
   const alerts = [
     notSaved.completed && markNotSaved,
+    // The details tell it at the field while they are open.
+    notSaved.schedule &&
+      !(desk.details.inDetails && notSaved.schedule.id === space.selected?.id) &&
+      (notSaved.schedule.refusal ?? 'Не удалось перенести задачу. Повторите попытку.'),
     notSaved.skipped && skipNotSaved(notSaved.skipped.refusal),
-  ].filter(Boolean)
+  ].filter((alert) => typeof alert === 'string')
   return (
     <>
       <NoticeStatus notice={space.notice} />
@@ -140,15 +159,17 @@ function OpenCalendar({ space }: { space: Space }) {
               </p>
             ))}
             {day === null ? (
-              <div className="calendar-layout">
+              <div className="calendar-layout" {...drag.targets}>
                 <MonthGrid
                   month={month}
                   days={days}
                   today={today}
                   itemsOf={itemsOf}
                   desk={desk}
+                  drag={drag}
                   onOpenDay={openDay}
                 />
+                <UndatedTasks items={items} desk={desk} drag={drag} />
               </div>
             ) : (
               <DayList

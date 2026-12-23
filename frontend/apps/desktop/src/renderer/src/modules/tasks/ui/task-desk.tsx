@@ -21,12 +21,13 @@ export type TaskDesk = ReturnType<typeof useTaskDesk>
  * What every place with tasks shares, the open list and the calendar: the details or the new task
  * beside its `items`, the notice with «Отменить» and where the focus goes back to. `DeskInspector`
  * shows the first two. `formBack` is what takes the focus once the form is closed, if the row of the
- * selected task does not.
+ * selected task does not. Without `childRows` the place shows no subtasks under their tasks.
  */
 export function useTaskDesk(
   space: Space,
   items: readonly TaskListItem[] | null,
   formBack: () => HTMLElement | null,
+  { childRows = true }: { childRows?: boolean } = {},
 ) {
   const { sidebarHidden, visit, expanded } = useTasks()
   const { selected, select, newTask, focusList } = space
@@ -84,12 +85,14 @@ export function useTaskDesk(
       details.open(item.id)
     })
   /** The task of the selected subtask: from the list if that has it. */
-  const parentRow = items?.find(({ id }) => id === selected?.parent?.id) ?? null
+  const parentId = selected?.parent?.id
+  const parentRow = (parentId !== undefined && items?.find(({ id }) => id === parentId)) || null
   const parent = parentRow ?? (selected && parentOf(selected))
   // Without its own row a subtask has the one of its task to go back to.
   const hasRow =
     parentRow === null ||
-    (childrenShown(parentRow, expanded)?.open &&
+    (childRows &&
+      childrenShown(parentRow, expanded)?.open &&
       parentRow.children.some(({ id }) => id === selected?.id))
   const focusRow = hasRow ? selected?.id : parentRow.id
   return {
