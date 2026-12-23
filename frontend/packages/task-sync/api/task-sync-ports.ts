@@ -3,6 +3,8 @@ import type { components } from '@steady/native-session/focus'
 
 import type { HasActiveSession } from '../model/project.ts'
 import type { RefusalReason } from '../model/task-schema.ts'
+import type { OverRestart } from '../model/time-session.ts'
+import type { After } from '../service/time-tools.ts'
 
 type FocusSchemas = components['schemas']
 
@@ -57,6 +59,13 @@ export type TaskSyncPorts = {
    * while the device sleeps: a running session is measured by it. Without it, by `now`.
    */
   monotonic?: () => number
+  /**
+   * What becomes of a running session while the app does not run: a pause from the last checkpoint on by
+   * default, as on the Mac, or it goes on, as on the phone; see `afterRestart`.
+   */
+  overRestart?: OverRestart
+  /** Runs the checkpoints of a running session; a timer by default, tests replace it. */
+  after?: After
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
   /** See `HasActiveSession`. */

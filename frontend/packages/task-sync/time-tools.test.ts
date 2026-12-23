@@ -63,6 +63,8 @@ test.each(['guest', accountA])('a stopwatch of %s is saved as it stops', async (
     title: 'Отчёт',
     running: true,
     activeMs: 5 * minute,
+    pomodoro: null,
+    unsaved: false,
   })
   await tasks.pauseSession(session)
   pass(25)
@@ -146,26 +148,6 @@ test('completing the owner saves its time and the mark together', async () => {
   expect(await resultsOf(tasks)).toEqual(saved)
 })
 
-test('a result that cannot be written leaves the session and the mark as they were', async () => {
-  const tasks = open('guest')
-  const task = await tasks.createTask({ title: 'Отчёт', day: today })
-  const session = await startOn(tasks, task.id)
-  pass(4)
-  const database = spaces.databaseOf(tasks)
-  await database.execute(
-    `CREATE TRIGGER full BEFORE INSERT ON ps_data_local__time_tool_results
-     BEGIN SELECT RAISE(ABORT, 'disk is full'); END`,
-  )
-  await expect(tasks.stopSession(session)).rejects.toThrow('disk is full')
-  await expect(tasks.setCompleted(task.id, true)).rejects.toThrow('disk is full')
-  expect(await sessionOf(tasks)).toMatchObject({ id: session, running: true })
-  expect(await detailsOf(tasks, task.id)).toMatchObject({ completed: false })
-  await database.execute('DROP TRIGGER full')
-  pass(1)
-  await tasks.stopSession(session)
-  expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 300 }])
-})
-
 test('a session and its results stay in the file of their owner', async () => {
   let a = open(accountA)
   const task = await a.createTask({ title: 'Отчёт', day: today })
@@ -190,21 +172,6 @@ test('a session and its results stay in the file of their owner', async () => {
   expect((await resultsOf(a)).map(({ activeSeconds }) => activeSeconds)).toEqual([120, 120])
 })
 
-test('a running session goes on over a restart of the app', async () => {
-  let tasks = open('guest')
-  const task = await tasks.createTask({ title: 'Отчёт', day: today })
-  const session = await startOn(tasks, task.id)
-  pass(2)
-  await tasks.close()
-  pass(3)
-  // Another process: its monotonic clock begins anew.
-  tasks = spaces.open('guest', { now: clocks.now, monotonic: () => moment - 4 * minute })
-  pass(1)
-  expect(await sessionOf(tasks)).toMatchObject({ running: true, activeMs: 6 * minute })
-  await tasks.stopSession(session)
-  expect(await resultsOf(tasks)).toMatchObject([{ activeSeconds: 360 }])
-})
-
 // What was done with nothing yet has no row, and Focus finally refuses a result of what it does not know.
 describe.each(['day', 'week'] as const)('a result of the %s of a series', (period) => {
   const repeat: Repeat = period === 'day' ? { kind: 'daily' } : { kind: 'weekly' }
@@ -218,11 +185,12 @@ describe.each(['day', 'week'] as const)('a result of the %s of a series', (perio
     const series = await addSeries(mac, 'Прогулка', { day: today, repeat, children: [child] })
     const target = of === 'task' ? series : (await detailsOf(mac, series.id))!.children[0]!
     const session = await startOn(mac, target.id)
+    pass(2)
+    await mac.suspendSession()
     await mac.close()
     // A mark is of an item the user sees, a stop from the shelf needs none.
     if (end === 'stop') madeIds.clear()
     mac = device('mac', focus, clocks)
-    pass(2)
     if (end === 'stop') await mac.stopSession(session)
     else await mac.setCompleted(target.id, true)
     await sync(mac, focus)

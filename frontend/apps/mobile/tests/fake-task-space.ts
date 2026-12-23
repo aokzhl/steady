@@ -67,12 +67,15 @@ import {
 } from '@steady/task-sync/task-refusal'
 import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
 import {
-  activeMs,
   applyCommand,
   sessionBusyProblem,
   sessionOwnerProblem,
   type SessionCommand,
   type TimeSession,
+  defaultPlan,
+  shownSession,
+  stageEnds,
+  type SessionAction,
 } from '@steady/task-sync/time-session'
 import { activeSecondsOf } from '@steady/task-sync/time-results'
 import { firstView } from '@steady/task-sync/view-state'
@@ -125,6 +128,8 @@ export const device = {
   expanded: new Map<string, readonly string[]>(),
   /** The session of each file. */
   sessions: new Map<string, TimeSession>(),
+  /** The full pomodoros towards the long break. */
+  cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
   results: new Map<string, TimeResult[]>(),
   /** The draft of «Новая задача» of each file. */
@@ -177,6 +182,7 @@ export const device = {
     device.filters = new Map()
     device.expanded = new Map()
     device.sessions = new Map()
+    device.cycles = new Map()
     device.results = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
@@ -488,7 +494,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   /** As in the package: a command changes the session and saves what it leaves at once. */
   function carryOut(command: SessionCommand, at: number) {
     const before = device.sessions.get(file) ?? null
-    const { session, result } = applyCommand(before, command, at)
+    const cycle = device.cycles.get(file) ?? 0
+    const { session, result, ...left } = applyCommand(before, command, at, cycle)
+    device.cycles.set(file, left.cycle)
     if (session) device.sessions.set(file, session)
     else device.sessions.delete(file)
     if (result)
@@ -506,7 +514,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
   /** Changes the session with this id; the time counts until the command, however long it is written. */
-  async function changeSession(id: string, name: 'pause' | 'resume' | 'stop') {
+  async function changeSession(id: string, name: SessionAction) {
     const at = Date.now()
     await write((all) => all)
     if (device.sessions.get(file)?.id !== id) return
@@ -837,14 +845,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         if (JSON.stringify(shown) === told) return
         told = JSON.stringify(shown)
         listener(
-          shown && {
-            id: shown.id,
-            tool: shown.tool,
-            owner: shown.owner,
-            title: shown.title,
-            running: shown.running !== null,
-            activeMs: activeMs(shown, Date.now()),
-          },
+          shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved: false }),
         )
       }, onError)
     },
@@ -868,9 +869,29 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const owner = task && { task: task.taskId, occurrence: task.id, parent: null, source: null }
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
-      carryOut({ name: 'start', id, tool, owner, title, timeZone: 'Asia/Almaty' }, at)
+      const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
+      carryOut(tool === 'pomodoro' ? { ...start, tool, plan: defaultPlan } : { ...start, tool }, at)
       space.publish()
     },
+    changeSession,
+    // Nothing fails to be written here, and the app is not suspended by the space.
+    async saveSession() {},
+    async suspendSession() {},
+    async checkpointSession() {
+      if (!device.sessions.has(file)) return
+      carryOut({ name: 'settle' }, Date.now())
+      space.publish()
+    },
+    stageEnds(most) {
+      const session = device.sessions.get(file)
+      return session ? stageEnds(session, device.cycles.get(file) ?? 0, most) : []
+    },
+    async resetCycle() {
+      device.cycles.set(file, 0)
+      space.publish()
+    },
+    watchPomodoroSettings: (listener, onError) =>
+      watch(() => listener({ plan: defaultPlan, cycle: device.cycles.get(file) ?? 0 }), onError),
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),

@@ -1,5 +1,6 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
+import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { HasActiveSession } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { placeOf, type SeriesPlace } from '../model/series.ts'
@@ -22,7 +23,7 @@ import {
 } from './task-space.ts'
 import { guestResults } from './time-results.ts'
 
-export type GuestTaskPorts = {
+export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
   /** The guest's own database file, opened with `guestTaskSchema` and never connected. */
   database: CommonPowerSyncDatabase
   /** A new random UUID for rows. */
@@ -171,6 +172,8 @@ export function openGuestTasks({
   newId,
   now,
   monotonic,
+  overRestart,
+  after,
   timeZone,
   hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
@@ -180,6 +183,8 @@ export function openGuestTasks({
     newId,
     now: now ?? (() => new Date()),
     monotonic,
+    overRestart,
+    after,
     timeZone,
     writer: guestWriter,
     hasActiveSession,

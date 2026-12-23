@@ -45,10 +45,7 @@ export function testSpaces() {
     closeAll,
     databaseOf: (tasks: TaskSpace) => databases.get(tasks)!,
     /** Opens the space of `guest` or of an account. */
-    open(
-      owner: string,
-      ports: Pick<GuestTaskPorts, 'now' | 'monotonic' | 'hasActiveSession'> = {},
-    ) {
+    open(owner: string, ports: Omit<GuestTaskPorts, 'database' | 'newId'> = {}) {
       const database = new PowerSyncDatabase({
         schema: owner === 'guest' ? guestTaskSchema : taskSchema,
         database: {
