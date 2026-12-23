@@ -85,9 +85,9 @@ class SyncedTable:
     """Whether a client may delete its rows for good, as undoing a creation does (#153)."""
     computed: Callable[[Row], Row | None] = lambda _row: None
     """The values of the groups of a row that every device computes until one of them changes it, as an
-    occurrence of a series; None for a row that begins with its creation. A `put` of a computed row
-    is a change of these values, made on revision 1: so devices that change one row offline
-    make one row, and what each of them left as computed is not taken for its choice."""
+    occurrence of a series or of a subtask; None for a row that begins with its creation. A `put`
+    of a computed row is a change of these values, made on revision 1: so devices that change one
+    row offline make one row, and what each of them left as computed is not taken for its choice."""
 
     def column(self, name: str) -> Column:
         return next(column for column in self.columns if column.name == name)
@@ -152,11 +152,12 @@ def valid_occurrence(row: Row) -> bool:
 
 
 def computed_occurrence(row: Row) -> Row | None:
-    """Until something is done with an occurrence of a series, no device has a row of it."""
-    if row["period"] is None:
+    """Until something is done with an occurrence of a series, or with the one a subtask has for it, no
+    device has a row of it."""
+    if row["period"] is None and row["parent_occurrence_id"] is None:
         return None
     return {
-        # Nobody chose a day of the week yet.
+        # Nobody chose a day of the week yet, and a subtask is planned with its parent.
         "scheduled_on": row["source_on"] if row["period"] == "day" else None,
         "planned_time": None,
         "completed": False,
