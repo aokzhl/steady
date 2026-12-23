@@ -19,7 +19,8 @@ esac
 root=$(pwd)
 image=journeyapps/powersync-service:1.29.1
 umask 077
-scratch=$(mktemp -d)
+# Bare mktemp ignores TMPDIR on macOS, and Docker in CI sees only the home directory.
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/steady-stand.XXXXXX")
 id=$(uuidgen | tr '[:upper:]' '[:lower:]')
 network="steady-sync-$id"
 postgres="steady-sync-pg-$id"

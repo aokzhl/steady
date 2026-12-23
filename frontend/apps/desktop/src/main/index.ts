@@ -304,7 +304,7 @@ function startApplication() {
   const newTask = z.strictObject({
     title: z.string(),
     day: z.iso.date().nullable(),
-    project: z.uuid().nullable(),
+    project: z.uuid().nullable().default(null),
   })
   ipcMain.handle(createTaskChannel, (event, scope: unknown, input: unknown) => {
     assertTrustedSender(event)

@@ -3,7 +3,9 @@ import { CalendarDays, RotateCcw } from 'lucide-react'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { priorityFlagLabel, priorityLabel } from '@steady/task-sync/task-priority'
 import { completionLabel, taskRowMeta } from '@steady/task-sync/task-row'
-import type { TaskOccurrence, TaskPriority } from '@/shared/api'
+import { projectLabel } from '@steady/task-sync/project'
+import { ProjectDot } from '@/modules/projects'
+import type { TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
@@ -13,6 +15,10 @@ type TaskRowProps = {
   title: string
   /** The priority of the task; its flag shows only when it has one. */
   priority?: TaskPriority | null
+  /** The project the row names; null where the list or its group already does. */
+  project?: TaskProject | null
+  /** Whether the task can only be read, as in an archived project. */
+  readOnly?: boolean
   completed: boolean
   onCompletedChange: (completed: boolean) => void
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
@@ -41,6 +47,8 @@ type TaskRowProps = {
 export function TaskRow({
   title,
   priority = null,
+  project = null,
+  readOnly = false,
   completed,
   onCompletedChange,
   day,
@@ -81,6 +89,12 @@ export function TaskRow({
             {meta.schedule}
           </span>
         )}
+        {project && (
+          <span className="task-project">
+            <ProjectDot project={project} />
+            {projectLabel(project)}
+          </span>
+        )}
         {meta.note && delivery && (
           <span
             id={id + 'note'}
@@ -109,7 +123,7 @@ export function TaskRow({
         <Checkbox
           aria-label={completionLabel(title)}
           checked={completed}
-          disabled={unaccepted}
+          disabled={unaccepted || readOnly}
           aria-describedby={meta.note ? id + 'note' : undefined}
           onCheckedChange={(checked) => onCompletedChange(checked === true)}
         />
@@ -142,7 +156,7 @@ export function TaskRow({
       )}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && !deleted && <TimeToolsMenu title={title} variant="row" />}
+      {!completed && !deleted && !readOnly && <TimeToolsMenu title={title} variant="row" />}
       {completed && !deleted && priority && <span aria-hidden className="task-tools-gap" />}
     </div>
   )

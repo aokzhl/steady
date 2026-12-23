@@ -46,10 +46,10 @@ mise run check               # линт, типы, тесты сервисов �
 mise run verify              # то же, что CI: check, JS-бандл iOS и stand:smoke
 mise run stand:smoke         # auth:smoke и sync:smoke на одном стенде в Docker
 mise run desktop:smoke       # упакованный Steady.app с HTTP-заглушками, как в CI
-mise run desktop:sync-smoke  # упакованный Steady.app на стенде с PowerSync
+mise run desktop:sync-smoke  # упакованный Steady.app на стенде с PowerSync, в CI идёт ночью
 ```
 
-`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
+`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, `--except` – все, кроме названных, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
 
 Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso и Focus не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
 
@@ -116,7 +116,7 @@ GitHub Actions прогоняет все сценарии гостя в рели
 | Платформа | Когда | Устройство |
 | --- | --- | --- |
 | Android | Каждую ночь | Эмулятор Android 15 (API 35), Linux с KVM |
-| iPhone | Каждую ночь. Если за 15 минут не нашлось раннера macOS, прогон отменяется до следующей ночи | Симулятор последней iOS из Xcode раннера |
+| iPhone | Только вручную: свободного раннера macOS обычно нет. Полный прогон – `mobile:smoke ios` на Mac перед выпуском | Симулятор последней iOS из Xcode раннера |
 
 - Вручную, только чтобы разобрать ошибку, которая есть лишь в CI: `gh workflow run phone.yml -f platform=android --ref main` (`ios`, `both`); другая ветка в `--ref` проверит её, а `-f flows="guest-note guest-today"` прогонит только названные сценарии.
 - Если прогон в `main` упал, workflow открывает issue «Падает прогон телефона в CI» со ссылкой на него и закрывает её после зелёного. Снимки и логи любого прогона лежат в его артефакте `phone-<платформа>`.

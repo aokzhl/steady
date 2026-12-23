@@ -21,6 +21,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       desktop: ${{ steps.diff.outputs.desktop }}
+      images: ${{ steps.diff.outputs.images }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -43,8 +44,14 @@ jobs:
           if printf '%s\n' "$files" | grep -E '^(frontend/|mise\.toml$|\.github/workflows/check\.yml$)' | grep -qvE '^frontend/apps/(mobile|web)/'; then
             desktop=true
           fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          images="$(printf '%s\n' "$files" |
+            grep -oE '^(backend/services/(sso|focus)|infra/(postgres|powersync))/' | sort -u |
+            jq -Rnc '[inputs | rtrimstr("/")]')"
+          {
+            echo "images=$images"
+            echo "code=$code"
+            echo "desktop=$desktop"
+          } >> "$GITHUB_OUTPUT"
 
   code:
     needs: changes
@@ -85,8 +92,26 @@ jobs:
       - run: mise run stand:smoke
 
   # The required check: code and stand passed, or the changes need neither.
+  # Railway builds these images from main right after a merge, so a broken one would stop the release.
+  images:
+    needs: changes
+    if: needs.changes.outputs.images != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.changes.outputs.images) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build "$FOLDER"
+        env:
+          FOLDER: ${{ matrix.folder }}
+
   check:
-    needs: [changes, code, stand]
+    needs: [changes, code, stand, images]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -99,7 +124,8 @@ jobs:
             case $result in success | skipped) ;; *) exit 1 ;; esac
           done
 
-  desktop:
+  # Two machines share the scenarios, which take most of the time.
+  mac:
     needs: changes
     # A draft waits for its last push: macOS runners can take minutes to come.
     if: needs.changes.outputs.desktop == 'true' && !github.event.pull_request.draft
@@ -107,6 +133,14 @@ jobs:
     # The arm64 app of the developers is checked by desktop:smoke before a pull request.
     runs-on: macos-15-intel
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            scenarios: base auth task-editing task-schedule
+          - part: 2
+            scenarios: --except base auth task-editing task-schedule
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -118,7 +152,10 @@ jobs:
       - run: mise exec -- pnpm --dir frontend --filter '@steady/desktop...' install --frozen-lockfile
       - run: mise run desktop:package
       - name: Launch the packaged app
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
         run: |
+          read -ra scenarios <<< "$SCENARIOS"
           bundle_dir=frontend/apps/desktop/release/mac
           if [ "$(uname -m)" = arm64 ]; then
             bundle_dir="$bundle_dir-arm64"
@@ -128,15 +165,31 @@ jobs:
           mkdir "$RUNNER_TEMP/steady-app"
           tar -xzf "$RUNNER_TEMP/Steady-macOS.tar.gz" -C "$RUNNER_TEMP/steady-app"
           STEADY_DESKTOP_BUNDLE="$RUNNER_TEMP/steady-app/Steady.app" \
-            mise exec -- pnpm --dir frontend/apps/desktop smoke
+            mise exec -- pnpm --dir frontend/apps/desktop smoke "${scenarios[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
-          name: desktop-smoke
+          name: desktop-smoke-${{ matrix.part }}
           path: frontend/apps/desktop/test-results/smoke
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() && matrix.part == 1 }}
         with:
           name: Steady-macOS
           path: ${{ runner.temp }}/Steady-macOS.tar.gz
           compression-level: 0
+
+  # The check that main requires.
+  desktop:
+    needs: [changes, mac]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case $result in success | skipped) ;; *) exit 1 ;; esac
+          done

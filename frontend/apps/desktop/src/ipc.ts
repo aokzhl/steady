@@ -130,11 +130,11 @@ export interface DesktopApi {
   onSystemResumed(listener: () => void): () => void
   /**
    * Creates a one-off task on `day`, or without a date with null, in the project `project`, or
-   * without one with null. It is listed at once; an account task is delivered later.
+   * without one by default. It is listed at once; an account task is delivered later.
    */
   createTask(
     scope: string,
-    input: { title: string; day: string | null; project: string | null },
+    input: { title: string; day: string | null; project?: string | null },
   ): Promise<TaskOccurrence>
   /** Undoes the creation of a task, by the id of the task: nothing of it stays. */
   undoTaskCreation(scope: string, task: string): Promise<void>

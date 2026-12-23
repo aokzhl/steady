@@ -88,36 +88,37 @@ type TaskNoteProps = {
   readOnly: boolean
   /** The user changes the note. */
   onEdit: () => void
-  /** Whether the task is deleted: without a note there is nothing to read. */
-  deleted: boolean
+  /**
+   * Why the task takes no changes, as while it is deleted; without a note there is nothing to read
+   * then. Null while it can be changed.
+   */
+  blocked: string | null
 }
 
-const taskDeleted = 'Задача удалена на другом устройстве.'
-
 /**
- * The note of the task in its details, which saves itself while the user types. What a deletion on
- * another device met stays there to be copied, and a restoration saves it.
+ * The note of the task in its details, which saves itself while the user types. What a deletion or
+ * the archive on another device met stays there to be copied, and a restoration saves it.
  */
-export function TaskNote({ notes, task, stored, onEdit, readOnly, deleted }: TaskNoteProps) {
+export function TaskNote({ notes, task, stored, onEdit, readOnly, blocked }: TaskNoteProps) {
   const keeper = notes.of(task)
   const { note, status, problem } = useSyncExternalStore(keeper.subscribe, keeper.state)
   useEffect(() => notes.show(task), [notes, task])
   useEffect(() => {
     if (stored) keeper.receive(stored.note, stored.revision)
   }, [keeper, stored])
-  const met = deleted && status !== 'saved'
+  const met = blocked !== null && status !== 'saved'
   const wasMet = useRef(false)
   useEffect(() => {
-    if (wasMet.current && !deleted) void keeper.save()
+    if (wasMet.current && blocked === null) void keeper.save()
     wasMet.current = met
-  }, [met, deleted, keeper])
+  }, [met, blocked, keeper])
   if (!stored && status === 'saved') return null
-  if (deleted && note === '') return null
+  if (blocked !== null && note === '') return null
   return (
     <NoteField
       note={note}
       status={status}
-      problem={met && status === 'failed' ? taskDeleted : problem}
+      problem={met && status === 'failed' ? blocked : problem}
       onChange={(next) => {
         onEdit()
         keeper.change(next)

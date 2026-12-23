@@ -17,6 +17,7 @@ import {
   startDeviceLink,
   today,
 } from './sync-stand.mjs'
+import { checkProjects } from './projects-sync.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 import { checkTaskPlanning } from './task-planning-sync.mjs'
 import { checkTaskRemoval } from './task-removal-sync.mjs'
@@ -40,7 +41,10 @@ const storedInFocus = (title) =>
   focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
-/** Sends an operation to Focus with a session of A of its own, as a second device would. */
+/**
+ * Sends an operation to Focus with a session of A of its own, as a second device would. A function
+ * makes the operation after the sign-in: the app may change the revision it names meanwhile.
+ */
 async function sendFromAnotherDevice(operation) {
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
     method: 'POST',
@@ -51,7 +55,9 @@ async function sendFromAnotherDevice(operation) {
   const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
-    body: JSON.stringify({ operations: [operation] }),
+    body: JSON.stringify({
+      operations: [typeof operation === 'function' ? operation() : operation],
+    }),
   })
   expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
 }
@@ -295,7 +301,7 @@ try {
       await app.close()
       return openToday(network === 'online' ? { ...process.env } : offlineEnv)
     },
-    changeTask: (task, data) => sendFromAnotherDevice(taskPatch(task, data)),
+    changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   }
   await checkTaskEditing({
     ...device,
@@ -309,6 +315,7 @@ try {
   })
   await checkTaskPlanning({ ...device, send: sendFromAnotherDevice })
   await checkTaskRemoval(device)
+  await checkProjects({ ...device, send: sendFromAnotherDevice, accountB: accountB.id })
   await app.close()
 
   // Signing out without a network with an unmark that waits: after the warning the Mac leaves
@@ -333,7 +340,7 @@ try {
   await expect(deliveryNote(page, 'Задача A с Focus')).toHaveCount(0, { timeout: 30_000 })
   await expect(completion(page, 'Задача A с Focus')).not.toBeChecked()
   console.log(
-    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, and delivered tasks and marks to Focus, also after signing in to the account again.',
+    'The packaged app received account tasks and marks live, kept them per account and offline, showed «Ожидает отправки» and «Войдите для синхронизации» until delivery and a conflict with its local value, warned before signing out or signing in to another account from a closed session with unsent changes, edited the title and the priority of an account task with a conflict, created a task from the draft of the account, undid a creation, deleted and restored a task with a conflict, kept a project with its tasks through an offline rename, the archive and a conflict of two names, and delivered tasks and marks to Focus, also after signing in to the account again.',
   )
 } finally {
   await app?.close()

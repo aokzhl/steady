@@ -139,7 +139,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
   /** The project a task goes to; an archived one takes none. */
   function takingTasks(project: string | null) {
-    const problem = chosenProjectProblem(project, projects())
+    const delivery = created as ProjectDelivery
+    const known = projects().map((each) => ({ ...each, delivery }))
+    const problem = chosenProjectProblem(project, known)
     if (problem) throw new Error(problem)
     return projectOf(project)
   }
