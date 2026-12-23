@@ -422,6 +422,9 @@ function resultsOf(
     )
   })
 }
+/** Without how far each got on its way: a device that made one waits for the answer, the other has it. */
+const counted = (results: TimeResult[]) =>
+  results.map(({ delivery: _delivery, ...result }) => result)
 const sessionOf = (tasks: TaskSpace) =>
   new Promise<ActiveSession | null>((resolve, reject) => {
     const stop = tasks.watchSession((session) => {
@@ -2116,7 +2119,7 @@ try {
     await macA.stopSession(onMac)
     await shownTask(phoneA, worked.id, () => true)
     const [fromMac1] = await resultsOf(phoneA, worked.taskId, (results) => results.length === 1)
-    assert.deepEqual(await resultsOf(macA, worked.taskId), [fromMac1])
+    assert.deepEqual(counted(await resultsOf(macA, worked.taskId)), counted([fromMac1!]))
     // The iPhone works offline and completes the task: the result and the mark leave together.
     await link.offline()
     const onPhone = await work(phoneA, worked.id)
@@ -2132,7 +2135,8 @@ try {
     assert.equal(await sessionOf(phoneA), null)
     await link.online()
     await shownTask(macA, worked.id, ({ completed }) => completed)
-    assert.deepEqual(await resultsOf(macA, worked.taskId, (results) => results.length === 2), saved)
+    const arrived = await resultsOf(macA, worked.taskId, (results) => results.length === 2)
+    assert.deepEqual(counted(arrived), counted(saved))
     await delivered(phoneA)
     // The day of a series nothing was done with gets its row before the result of it.
     const daily = { kind: 'daily' } as const
