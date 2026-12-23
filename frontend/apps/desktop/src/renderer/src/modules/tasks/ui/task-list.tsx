@@ -256,12 +256,15 @@ function OpenList({ space }: { space: Space }) {
     handledFocus.current = listFocus
     ;(region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
-  /** Whether the focus is in the list. A row that goes away with it gives it to the list. */
+  /**
+   * Whether the focus is in the list. The last row that goes away with it gives it to the list; while
+   * others remain, the browser goes on with Tab from the place of the row.
+   */
   const focusInList = useRef(false)
   useLayoutEffect(() => {
-    if (!focusInList.current || document.activeElement !== document.body) return
+    if (!noItems || !focusInList.current || document.activeElement !== document.body) return
     region.current?.focus({ preventScroll: true })
-  }, [items])
+  }, [noItems])
   // A task found by the search opens once its list shows it.
   const { found, foundOpened } = space
   const revealed = useRef(true)
