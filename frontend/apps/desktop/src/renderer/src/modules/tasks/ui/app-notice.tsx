@@ -26,7 +26,7 @@ export function NoticeStatus({ notice: { notice, failure } }: Pick<AppNoticeProp
  * «Отменить» before the notice goes away. `NoticeStatus` tells it to a screen reader.
  */
 export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
-  const { notice, failure, pending, hold, undo } = shown
+  const { notice, failure, refused, pending, hold, undo } = shown
   /** The field the user came to «Отменить» from. */
   const field = useRef<HTMLInputElement>(null)
   // Taken away with the focus on it, it gets no blur.
@@ -44,21 +44,23 @@ export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
         onBlur={() => hold(false)}
       >
         <span>{failure ?? notice.label}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          // It keeps the focus while the undo runs, for another try.
-          aria-disabled={pending || undefined}
-          onClick={async () => {
-            if (!(await undo())) return
-            hold(false)
-            if (field.current?.isConnected) field.current.focus()
-            else focusBack()
-          }}
-        >
-          {failure === null ? 'Отменить' : 'Повторить'}
-        </Button>
+        {!refused && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            // It keeps the focus while the undo runs, for another try.
+            aria-disabled={pending || undefined}
+            onClick={async () => {
+              if (!(await undo())) return
+              hold(false)
+              if (field.current?.isConnected) field.current.focus()
+              else focusBack()
+            }}
+          >
+            {failure === null ? 'Отменить' : 'Повторить'}
+          </Button>
+        )}
       </div>
     )
   )

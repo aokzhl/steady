@@ -112,6 +112,28 @@ export const sameSchedule = (a: TaskSchedule, b: TaskSchedule) =>
   a.plannedTime === b.plannedTime &&
   sameRepeat(a.repeat ?? null, b.repeat ?? null)
 
+/**
+ * What «Готово» applies of the `chosen` schedule. Another device may have made the task repeat while
+ * «Расписание» was open, `opened` on a one-off one: the time and the repeat the user left as they were
+ * are no choice against that, so they are the ones of the series, `current`, and a new day still moves
+ * this one alone.
+ */
+export function scheduleToApply(
+  chosen: TaskSchedule,
+  opened: TaskSchedule,
+  current: { schedule: TaskSchedule; series: object | null },
+): TaskSchedule {
+  if (current.series === null) return chosen
+  const { plannedTime, repeat = null } = current.schedule
+  return {
+    day: chosen.day,
+    plannedTime: chosen.plannedTime === opened.plannedTime ? plannedTime : chosen.plannedTime,
+    repeat: sameRepeat(chosen.repeat ?? null, opened.repeat ?? null)
+      ? repeat
+      : (chosen.repeat ?? null),
+  }
+}
+
 /** What «Расписание» was opened on, which `TaskSpace.setSchedule` takes as `basedOn`. */
 export type OpenedSchedule = {
   schedule: TaskSchedule

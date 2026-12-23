@@ -8,8 +8,7 @@ import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask
 import { rowLabels } from '@steady/task-sync/label'
 import { RowLabels } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
-import { repeatLabel } from '@steady/task-sync/recurrence'
-import { repeatOf } from '@steady/task-sync/series'
+import { repeatName } from '@steady/task-sync/series'
 import type { TaskLabel, TaskOccurrence, TaskPriority, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -119,7 +118,7 @@ export function TaskRow({
         {series && (
           <span className="task-repeat">
             <Repeat2 aria-hidden />
-            <span className="sr-only">{repeatLabel(repeatOf({ series })?.kind ?? null)}</span>
+            <span className="sr-only">{repeatName({ series })}</span>
           </span>
         )}
         {project && (

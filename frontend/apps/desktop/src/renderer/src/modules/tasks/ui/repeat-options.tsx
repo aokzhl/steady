@@ -19,7 +19,7 @@ type RepeatOptionsProps = {
   onKind: (kind: RepeatKind | null) => void
   /** Takes a day of the week for «По дням недели», or takes it away. */
   onWeekDay: (day: number) => void
-  /** Why the task takes no repeat; null when it does. */
+  /** Why the task takes no repeat, which leaves «Не повторять» alone; null when it does. */
   problem: string | null
 }
 
@@ -39,7 +39,6 @@ export function RepeatOptions({ repeat, onKind, onWeekDay, problem }: RepeatOpti
             aria-label={'Правило повторения: ' + repeatLabel(kind)}
             aria-describedby={problem ? id + 'problem' : undefined}
             className="repeat-kind"
-            disabled={problem !== null}
           >
             {repeatLabel(kind)}
             <ChevronDown aria-hidden className="ml-auto opacity-50" />
@@ -53,7 +52,13 @@ export function RepeatOptions({ repeat, onKind, onWeekDay, problem }: RepeatOpti
             }
           >
             {repeatChoices.map((choice) => (
-              <DropdownMenuRadioItem key={choice ?? none} mark="check" value={choice ?? none}>
+              <DropdownMenuRadioItem
+                key={choice ?? none}
+                mark="check"
+                value={choice ?? none}
+                // A repeat chosen before the reason came can still be removed.
+                disabled={problem !== null && choice !== null}
+              >
                 {repeatLabel(choice)}
               </DropdownMenuRadioItem>
             ))}

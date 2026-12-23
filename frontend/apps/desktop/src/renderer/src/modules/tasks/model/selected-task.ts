@@ -132,11 +132,12 @@ export function useSelectedTask({
             onMoved({ occurrence: id, from: scheduledOn, to: day })
           return saved
         },
-        failure: space.notSaved.schedule === id ? (space.refusal ?? notSaved) : null,
+        failure:
+          space.notSaved.schedule?.id === id ? (space.notSaved.schedule.refusal ?? notSaved) : null,
       },
       priority: {
         save: (priority) => space.savePriority(taskId, priority),
-        failed: space.notSaved.priority === taskId,
+        failed: space.notSaved.priority?.id === taskId,
       },
       project: {
         save(project) {
@@ -144,7 +145,7 @@ export function useSelectedTask({
           hold(id)
           return space.saveProject(taskId, project)
         },
-        failed: space.notSaved.project === taskId,
+        failed: space.notSaved.project?.id === taskId,
       },
       labels: {
         save(label, given) {
@@ -152,7 +153,7 @@ export function useSelectedTask({
           hold(id)
           return space.saveLabel(taskId, label, given)
         },
-        failed: space.notSaved.labels === taskId,
+        failed: space.notSaved.labels?.id === taskId,
       },
       subtasks: {
         typed: subtasks.typed,
