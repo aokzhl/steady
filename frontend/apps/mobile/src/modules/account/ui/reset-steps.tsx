@@ -67,6 +67,8 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   const { reset, form, signIn, signingIn } = props
   const { problem, pending, email, sent } = reset
   const colors = useColors()
+  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
+  const [codes, startCode] = useState(0)
   const entered = signingIn || pending === 'redeem'
   const busy = entered || pending !== null
   useEffect(() => {
@@ -80,7 +82,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   async function resend() {
     if (!(await reset.requestCode(email))) return
     form.resetField('code')
-    form.setFocus('code')
+    startCode((count) => count + 1)
   }
   const address = <Text style={{ color: colors.foreground, fontWeight: '600' }}>{email}</Text>
   return (
@@ -91,6 +93,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
         {address}.
       </Lead>
       <CodeField
+        key={codes}
         form={form}
         testID="reset-code"
         autoFocus

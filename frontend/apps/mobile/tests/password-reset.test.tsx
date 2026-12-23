@@ -117,14 +117,14 @@ test('a forgotten password is replaced by a code from the letter and signs in', 
   await type('sign-in-password', 'not this one')
   await press('forgot-password')
   expect(screen.getByRole('header', { name: 'Восстановление пароля' })).toBeVisible()
-  expect(screen.getByTestId('reset-email')).toHaveProp('value', accountB.email)
+  expect(screen.getByTestId('reset-email')).toHaveDisplayValue(accountB.email)
   expect(holdScreen).toHaveBeenLastCalledWith(true)
   await press('request-code')
   expect(sentTo('/password-resets')).toEqual([{ email: accountB.email }])
   expect(screen.getByText(codeSent)).toBeVisible()
   expect(announced).toHaveBeenCalledWith(codeSent, { queue: true })
   // The password that did not come to mind is not offered as the new one.
-  expect(screen.getByTestId('new-password')).toHaveProp('value', '')
+  expect(screen.getByTestId('new-password')).toHaveDisplayValue('')
 
   // A code pasted from the letter comes with spaces.
   await changePassword(' 246 810 ')
@@ -143,6 +143,31 @@ test('an incomplete code and a short password are told under their fields', asyn
   expect(screen.getByText('Введите код из 6 цифр')).toBeVisible()
   expect(screen.getByText('Пароль короче 8 символов.')).toBeVisible()
   expect(sentTo('/password-resets/confirmation')).toEqual([])
+  // The next digit is no mistake yet, and neither is a password still being typed.
+  await type('reset-code', '24681')
+  await type('new-password', 'shorter')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('what is typed faster than the screen answers is neither lost nor written back', async () => {
+  answers['/password-resets/confirmation'] = [() => answer(400)]
+  await openAccount()
+  await getCode()
+  await changePassword('111111')
+  expect(screen.getByText(wrongCode)).toBeVisible()
+  const field = screen.getByTestId('reset-code')
+  // A slow phone sends a text that the screen has not seen between two others.
+  await act(() => {
+    for (const text of ['2', '24', '246', '24', '246', '2468', '24681', '246810'])
+      fireEvent.changeText(field, text)
+  })
+  expect(screen.queryByText(wrongCode)).toBeNull()
+  // The same field, and no text of React in it that could take the place of a newer one.
+  expect(screen.getByTestId('reset-code')).toBe(field)
+  expect(field.props.value).toBeUndefined()
+  expect(field.props.defaultValue).toBe('')
+  await press('change-password')
+  expect(sentTo('/password-resets/confirmation').at(-1)).toMatchObject({ code: '246810' })
 })
 
 test('a request that failed keeps the step and never says the code was sent', async () => {
@@ -203,7 +228,7 @@ test('one more code waits for its minute, also while the app is away, and is tol
   await press('resend-code')
   expect(screen.getByText('Слишком много запросов. Повторите через 55 мин.')).toBeVisible()
   expect(screen.queryByTestId('resend-code')).toBeNull()
-  expect(screen.getByTestId('reset-code')).toHaveProp('value', '111111')
+  expect(screen.getByTestId('reset-code')).toHaveDisplayValue('111111')
   await wait(3240)
   expect(screen.getByText('Отправить код ещё раз через 1:00')).toBeVisible()
   announced.mockClear()
@@ -213,8 +238,8 @@ test('one more code waits for its minute, also while the app is away, and is tol
   announced.mockClear()
   await press('resend-code')
   expect(announced).toHaveBeenCalledWith(codeSent, { queue: true })
-  expect(screen.getByTestId('reset-code')).toHaveProp('value', '')
-  expect(screen.getByTestId('new-password')).toHaveProp('value', newPassword)
+  expect(screen.getByTestId('reset-code')).toHaveDisplayValue('')
+  expect(screen.getByTestId('new-password')).toHaveDisplayValue(newPassword)
   expect(screen.getByText('Отправить код ещё раз через 1:00')).toBeVisible()
 })
 
@@ -331,7 +356,7 @@ test('the system back leaves one step at a time and an answer that came late is 
   // The same email within the minute needs no second letter.
   await press('request-code')
   expect(sentTo('/password-resets')).toHaveLength(1)
-  expect(screen.getByTestId('new-password')).toHaveProp('value', newPassword)
+  expect(screen.getByTestId('new-password')).toHaveDisplayValue(newPassword)
   await act(() => void back())
 
   const late = Promise.withResolvers<Response>()
@@ -341,7 +366,7 @@ test('the system back leaves one step at a time and an answer that came late is 
   await act(() => void back())
   await act(async () => late.resolve(answer(202)))
   expect(screen.getByRole('header', { name: 'Вход в Steady' })).toBeVisible()
-  expect(screen.getByTestId('sign-in-password')).toHaveProp('value', '')
+  expect(screen.getByTestId('sign-in-password')).toHaveDisplayValue('')
   expect(close).not.toHaveBeenCalled()
   listen.mockRestore()
 })

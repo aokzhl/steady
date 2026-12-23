@@ -1,5 +1,12 @@
 import { newPasswordProblem } from '@steady/native-session'
-import { useCallback, useEffect, useRef, type ComponentProps, type PropsWithChildren } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type PropsWithChildren,
+} from 'react'
 import { Controller, type RegisterOptions, type UseFormReturn } from 'react-hook-form'
 import {
   Keyboard,
@@ -47,7 +54,10 @@ export function ErrorNote({ message }: { message: string }) {
   ) : null
 }
 
-type AccountFieldProps = Omit<ComponentProps<typeof TextField>, 'value' | 'ref' | 'onBlur'> & {
+type AccountFieldProps = Omit<
+  ComponentProps<typeof TextField>,
+  'value' | 'defaultValue' | 'ref' | 'onBlur'
+> & {
   form: AccountForm
   name: keyof AccountInput
   rules: RegisterOptions<AccountInput>
@@ -55,7 +65,11 @@ type AccountFieldProps = Omit<ComponentProps<typeof TextField>, 'value' | 'ref' 
   clean?: (text: string) => string
 }
 
-/** A field of the account screen, which stays clear of the keyboard while it has the focus. */
+/**
+ * A field of the account screen, which stays clear of the keyboard while it has the focus. Nothing
+ * writes back into it: on a slow Android phone that put the cursor before digits typed meanwhile, and
+ * nobody sees such a mistake in a password.
+ */
 function AccountField({
   form,
   name,
@@ -70,6 +84,7 @@ function AccountField({
   const part = useRef<HostInstance>(null)
   const input = useRef<TextInputInstance>(null)
   const focused = useRef(false)
+  const [initial] = useState(() => form.getValues(name))
   const reveal = useReveal()
   const show = useCallback(() => {
     if (focused.current && Keyboard.isVisible()) reveal(part)
@@ -97,10 +112,11 @@ function AccountField({
               input.current = instance
               field.ref(instance)
             }}
-            value={field.value}
+            defaultValue={initial}
             error={fieldState.error?.message ?? error}
             onChangeText={(text) => {
               field.onChange(clean(text))
+              if (fieldState.error) form.clearErrors(name)
               onChangeText?.(text)
             }}
             onFocus={(event) => {
@@ -200,8 +216,8 @@ export function CodeField(props: FieldProps) {
       name="code"
       label="Код"
       rules={{ validate: (code) => code.length === 6 || 'Введите код из 6 цифр' }}
-      // A code pasted from the letter may come with spaces.
-      clean={(text) => text.replace(/\D/g, '').slice(0, 6)}
+      // A code pasted from the letter may come with spaces, which stay in the field alone.
+      clean={(text) => text.replace(/\D/g, '')}
       keyboardType="number-pad"
       autoComplete="one-time-code"
       // Six digits of the largest text would not fit the narrowest screen.

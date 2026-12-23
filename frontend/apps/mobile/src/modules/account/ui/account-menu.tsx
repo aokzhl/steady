@@ -121,7 +121,11 @@ export const AccountMenu = observer(function AccountMenu({
     | null
   >(null)
   const [checking, setChecking] = useState(false)
-  const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
+  const form = useForm<AccountInput>({
+    defaultValues: { email: '', password: '', code: '' },
+    // Typing takes the error away; a half of the code is not wrong yet.
+    reValidateMode: 'onSubmit',
+  })
   const [reset] = useState(() => new PasswordReset())
   const [earlierPassword, setEarlierPassword] = useState(false)
   const resetting = reset.step !== null
