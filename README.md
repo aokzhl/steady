@@ -119,7 +119,7 @@ GitHub Actions прогоняет все сценарии гостя в рели
 | Android | Каждую ночь | Эмулятор Android 15 (API 35), Linux с KVM |
 | iPhone | Только вручную: свободного раннера macOS обычно нет. Полный прогон – `mobile:smoke ios` на Mac перед выпуском | Симулятор последней iOS из Xcode раннера |
 
-- Вручную, только чтобы разобрать ошибку, которая есть лишь в CI: `gh workflow run phone.yml -f platform=android --ref main` (`ios`, `both`); другая ветка в `--ref` проверит её, а `-f flows="guest-note guest-today"` прогонит только названные сценарии.
+- Вручную, только чтобы разобрать ошибку, которая есть лишь в CI: `gh workflow run phone.yml -f platform=android --ref main` (`ios`, `both`); другая ветка в `--ref` проверит её, а `-f flows="guest-note guest-today"` прогонит только названные сценарии. `-f flows="light guest-labels"` прогонит их в одной теме; без темы сценарии с тегом `themes` идут в обеих.
 - Если прогон в `main` упал, workflow открывает issue «Падает прогон телефона в CI» со ссылкой на него и закрывает её после зелёного. Снимки и логи любого прогона лежат в его артефакте `phone-<платформа>`.
 - Нативная часть берётся из кэша, пока не изменился Expo Fingerprint, и в неё вкладывается свежий JavaScript (`@expo/repack-app`). Шаги прогона выполняет `frontend/apps/mobile/tooling/release-smoke.mjs`.
 - Перед `inputText` в сценарии ставьте `waitForAnimationToEnd`: на медленном эмуляторе текст, введённый во время появления формы, теряется.
