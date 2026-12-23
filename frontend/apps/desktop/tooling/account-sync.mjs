@@ -82,6 +82,8 @@ async function signOut(page, { warned = false } = {}) {
 }
 /** The minutes the next pomodoro of the open space takes, as «Фокус» shows them. */
 async function expectPlan(page, minutes) {
+  // The place of the account is read first.
+  await expect(rail(page, 'Задачи')).toHaveAttribute('aria-current', 'page')
   await rail(page, 'Фокус').click()
   await main(page).getByRole('radio', { name: 'Помодоро', exact: true }).check({ force: true })
   await expect(main(page)).toContainText(`4 × ${minutes} мин`)

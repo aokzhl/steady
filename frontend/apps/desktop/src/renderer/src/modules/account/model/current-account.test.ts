@@ -137,7 +137,10 @@ async function enter(context = contextOf('signedIn')) {
   await see(guest)
   vi.mocked(signIn).mockReset().mockResolvedValue(account)
   vi.mocked(getAccountContext).mockResolvedValue(context)
-  return currentAccount.signIn({ email: account.email, password: 'test' })
+  const answer = await currentAccount.signIn({ email: account.email, password: 'test' })
+  // The sign-in does not wait for what the guest has.
+  if (context.kind === 'signedIn') await vi.waitFor(() => expect(step()).not.toBeNull())
+  return answer
 }
 const step = () => currentAccount.guestImport?.step ?? null
 

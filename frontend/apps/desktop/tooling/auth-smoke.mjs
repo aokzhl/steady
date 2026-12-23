@@ -171,6 +171,7 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
   // The guest moves into A: a file that cannot be written fails it, and the repeat ends it.
+  await expect(guestImport(guest)).toContainText('1 задача')
   await whileLocked(taskFile('guest'), async () => {
     await guestImport(guest).getByRole('button', { name: 'Перенести', exact: true }).click()
     await expect(guestImport(guest).getByRole('alert')).toHaveText(
