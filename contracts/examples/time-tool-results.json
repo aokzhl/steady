@@ -1,0 +1,675 @@
+[
+  {
+    "about": "seven minutes of work with a pause in them",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a session without a task has a title too",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": "Разбор почты",
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": "Разбор почты",
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a title nobody could store is cut or left out",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": "  яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя",
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": "яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя",
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a blank title is none",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": " \u0000 ",
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "the parts of a second are counted together, not cut off in each part",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:01:00.000Z",
+          "endedAt": "2026-12-24T09:01:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:02:00.000Z",
+          "endedAt": "2026-12-24T09:02:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:03:00.000Z",
+          "endedAt": "2026-12-24T09:03:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:04:00.000Z",
+          "endedAt": "2026-12-24T09:04:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:05:00.000Z",
+          "endedAt": "2026-12-24T09:05:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:06:00.000Z",
+          "endedAt": "2026-12-24T09:06:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:07:00.000Z",
+          "endedAt": "2026-12-24T09:07:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:08:00.000Z",
+          "endedAt": "2026-12-24T09:08:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:09:00.000Z",
+          "endedAt": "2026-12-24T09:09:10.400Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:10:00.000Z",
+          "endedAt": "2026-12-24T09:10:10.400Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 104,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:01:00.000Z\",\"ended_at\":\"2026-12-24T09:01:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:02:00.000Z\",\"ended_at\":\"2026-12-24T09:02:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:03:00.000Z\",\"ended_at\":\"2026-12-24T09:03:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:04:00.000Z\",\"ended_at\":\"2026-12-24T09:04:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:05:00.000Z\",\"ended_at\":\"2026-12-24T09:05:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:06:00.000Z\",\"ended_at\":\"2026-12-24T09:06:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:07:00.000Z\",\"ended_at\":\"2026-12-24T09:07:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:08:00.000Z\",\"ended_at\":\"2026-12-24T09:08:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:09:00.000Z\",\"ended_at\":\"2026-12-24T09:09:10.400Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:10:00.000Z\",\"ended_at\":\"2026-12-24T09:10:10.400Z\"}]"
+    }
+  },
+  {
+    "about": "the clock went back 10 ms between two parts",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:01:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:04:59.990Z",
+          "endedAt": "2026-12-24T09:07:59.980Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 419,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:01:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:05:00.000Z\",\"ended_at\":\"2026-12-24T09:07:59.990Z\"}]"
+    }
+  },
+  {
+    "about": "the clock went back an hour before the session ended",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T08:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:00.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "the clock went back before the first part",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T08:59:59.500Z",
+          "endedAt": "2026-12-24T09:00:59.500Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 60,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:01:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a part with an end before its start took no time",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:05:00.000Z",
+          "endedAt": "2026-12-24T09:04:59.990Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 120,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:05:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a device that does not tell its zone",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "UTC",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a zone with no name",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "GMT+05:00",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "GMT+05:00",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a zone nobody could store",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Алматы",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "UTC",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a zone the server does not know",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Atlantis",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Atlantis",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "an old name of a zone",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:32:10.000Z",
+      "timeZone": "Asia/Calcutta",
+      "fullPomodoros": 0,
+      "endReason": "stopped",
+      "plan": null,
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:05:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:32:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "stopwatch",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:32:10.000Z",
+      "time_zone": "Asia/Calcutta",
+      "active_seconds": 420,
+      "full_pomodoros": 0,
+      "end_reason": "stopped",
+      "plan": null,
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:05:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:32:00.000Z\"}]"
+    }
+  },
+  {
+    "about": "a pomodoro with a break",
+    "finished": {
+      "session": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "pomodoro",
+      "owner": null,
+      "title": null,
+      "startedAt": "2026-12-24T09:00:00.000Z",
+      "endedAt": "2026-12-24T09:55:00.000Z",
+      "timeZone": "Asia/Almaty",
+      "fullPomodoros": 2,
+      "endReason": "finished",
+      "plan": {
+        "work": 25,
+        "shortBreak": 5
+      },
+      "segments": [
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:00:00.000Z",
+          "endedAt": "2026-12-24T09:25:00.000Z"
+        },
+        {
+          "kind": "break",
+          "startedAt": "2026-12-24T09:25:00.000Z",
+          "endedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "kind": "work",
+          "startedAt": "2026-12-24T09:30:00.000Z",
+          "endedAt": "2026-12-24T09:55:00.000Z"
+        }
+      ]
+    },
+    "stored": {
+      "session_id": "5d4f6a4e-3a0c-4a57-9b0e-0d6c4f0f7a01",
+      "tool": "pomodoro",
+      "task_id": null,
+      "occurrence_id": null,
+      "task_title": null,
+      "started_at": "2026-12-24T09:00:00.000Z",
+      "ended_at": "2026-12-24T09:55:00.000Z",
+      "time_zone": "Asia/Almaty",
+      "active_seconds": 3000,
+      "full_pomodoros": 2,
+      "end_reason": "finished",
+      "plan": "{\"work\":25,\"shortBreak\":5}",
+      "segments": "[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:25:00.000Z\"},{\"kind\":\"break\",\"started_at\":\"2026-12-24T09:25:00.000Z\",\"ended_at\":\"2026-12-24T09:30:00.000Z\"},{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:30:00.000Z\",\"ended_at\":\"2026-12-24T09:55:00.000Z\"}]"
+    }
+  }
+]

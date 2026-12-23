@@ -867,6 +867,7 @@ def test_the_sync_stream_selects_the_published_columns(rows):
             "tasks",
             " AND recurrence IS NOT NULL AND connection.parameter('series') = '1'",
         ),
+        ("time_tool_results", " AND connection.parameter('time_results') = '1'"),
     ]
 
 

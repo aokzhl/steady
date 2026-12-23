@@ -3,6 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
+import { sessionOwnerProblem } from '../model/time-session.ts'
 import {
   anyTask,
   keptChange,
@@ -32,6 +33,8 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
+import { accountResults } from './time-results.ts'
+import { readSession } from './time-tools.ts'
 import {
   dropSettled,
   dropSettledIn,
@@ -163,6 +166,7 @@ async function discardRefused(tx: Transaction, task: string) {
     [task],
   )
   if (!refused) throw new Error(notRefused)
+  const owner = (await readSession(tx))?.owner
   const parts = await tx.getAll<{ id: string }>(
     `WITH gone (id) AS (
        SELECT ? UNION SELECT id FROM tasks WHERE parent_id = ?
@@ -177,6 +181,7 @@ async function discardRefused(tx: Transaction, task: string) {
        AND json_extract(local_values, '$.task_id') IN (SELECT id FROM gone)`,
     [task, task, task],
   )
+  if (parts.some(({ id }) => id === owner?.task)) throw new Error(sessionOwnerProblem)
   for (const { id } of parts) {
     await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
     await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
@@ -228,10 +233,14 @@ export type { TaskSpace }
  * Writes of an account: every write carries a new operation for Focus in `_metadata`, which
  * PowerSync puts into the upload queue.
  */
-function accountWriter(newId: () => string): ChangeWriter {
+export function accountWriter(newId: () => string): ChangeWriter {
   return {
     insert: (tx, table, values) =>
-      insertRow(tx, table, { ...values, _metadata: JSON.stringify(metadataOf(newId(), values)) }),
+      insertRow(tx, table, {
+        ...values,
+        // A result waits by itself: its task has nothing to send.
+        _metadata: JSON.stringify(metadataOf(newId(), table === 'time_tool_results' ? {} : values)),
+      }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
     remove: (tx, table, rowId, onlyWith) =>
       removeRow(tx, { table, rowId, operation: newId(), onlyWith }),
@@ -255,6 +264,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     owner,
     newId,
     now,
+    monotonic: ports.monotonic,
     writer: accountWriter(newId),
     hasActiveSession: ports.hasActiveSession,
     timeZone: ports.timeZone,
@@ -279,6 +289,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       toLabel: (row) => toListedLabel(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
+      results: accountResults,
     },
     ready: upgraded,
   })
@@ -356,7 +367,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       {
         ...ports.syncDelays,
         // The Sync Streams of these names give their rows only to clients that ask so.
-        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1' },
+        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))

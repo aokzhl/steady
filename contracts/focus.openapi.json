@@ -682,6 +682,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/TaskLabelsDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/TimeToolResultsPut"
+                },
+                {
+                  "$ref": "#/components/schemas/TimeToolResultsPatch"
+                },
+                {
+                  "$ref": "#/components/schemas/TimeToolResultsDelete"
                 }
               ]
             },
@@ -1513,6 +1522,248 @@
           "title"
         ],
         "title": "TasksPutData",
+        "type": "object"
+      },
+      "TimeToolResultsDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "time_tool_results",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id"
+        ],
+        "title": "TimeToolResultsDelete",
+        "type": "object"
+      },
+      "TimeToolResultsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision of each changed group the change was made on.",
+            "title": "Expected"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "patch",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "time_tool_results",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data",
+          "expected"
+        ],
+        "title": "TimeToolResultsPatch",
+        "type": "object"
+      },
+      "TimeToolResultsPut": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeToolResultsPutData"
+          },
+          "id": {
+            "description": "Client UUID of the operation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "put",
+            "title": "Op",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "table": {
+            "const": "time_tool_results",
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "table",
+          "op",
+          "row_id",
+          "data"
+        ],
+        "title": "TimeToolResultsPut",
+        "type": "object"
+      },
+      "TimeToolResultsPutData": {
+        "additionalProperties": false,
+        "properties": {
+          "active_seconds": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Active Seconds",
+            "type": "integer"
+          },
+          "end_reason": {
+            "enum": [
+              "stopped",
+              "owner_completed",
+              "finished"
+            ],
+            "title": "End Reason",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "full_pomodoros": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Full Pomodoros",
+            "type": "integer"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The settings a pomodoro was started with, a JSON object Focus only keeps; null for the other tools.",
+            "title": "Plan"
+          },
+          "segments": {
+            "description": "The work and the breaks as JSON, in order and apart from each other; a pause is what is between them: `[{\"kind\":\"work\",\"started_at\":\"2026-12-24T09:00:00.000Z\",\"ended_at\":\"2026-12-24T09:25:00.000Z\"}]`.",
+            "title": "Segments",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          },
+          "time_zone": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_+:/-]+$",
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "pomodoro",
+              "stopwatch",
+              "timer"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "title": "TimeToolResultsPutData",
         "type": "object"
       },
       "UnavailableStatus": {

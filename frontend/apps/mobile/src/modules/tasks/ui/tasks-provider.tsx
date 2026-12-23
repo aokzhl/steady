@@ -10,12 +10,14 @@ import type {
 } from '@steady/task-sync'
 import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import {
+  asListItem,
   filterAfterAdding,
   listAfterAdding,
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
 import { refusalOf } from '@steady/task-sync/task-refusal'
+import { homeOf } from '@steady/task-sync/task-search'
 import { movedLabel } from '@steady/task-sync/task-schedule'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -26,6 +28,7 @@ import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
 import { useStorage, type TaskStorage } from '../model/task-list'
 import { useSubtaskTitles } from '../model/subtasks'
+import { readTask } from '../model/task-details'
 import { forgetNotes, restoreTask, saveWaitingNotes } from '../model/task-note'
 import { useToday } from '../model/today'
 
@@ -74,6 +77,11 @@ export type Space = {
    */
   showFound: (result: SearchResult) => void
   clearFound: () => void
+  /**
+   * Shows an occurrence with its details open, by its id, in the tasks: over the list on screen if it is
+   * there, else over the one that has it.
+   */
+  showOccurrence: (id: string) => Promise<void>
   /** Tells that the user moved a task to «Удалённые» and offers to bring it back. */
   tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
   /**
@@ -227,6 +235,19 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     current.current = place
   }, [place])
   if (place === null || list === null) return <TasksContext value={null}>{children}</TasksContext>
+  /** Opens the details of a result in `module`, in the tasks over the list that has it. */
+  const showFound = ({ item, opens }: SearchResult, module?: ViewModule) => {
+    const shown = current.current ?? place
+    const target = module ?? shown.module
+    if (target === 'tasks')
+      show(opens ?? shown.list, {
+        module: target,
+        ...(opens === null ? { filter: shown.filter } : {}),
+        // The row of a subtask is there once its task shows it.
+        ...(item.parent ? { parent: item.parent.taskId } : {}),
+      })
+    setFound({ id: item.id, module: target })
+  }
   /** Gives up what is typed for a task that is gone for good. */
   function forget(taskId: string) {
     subtaskTitles.drop([taskId])
@@ -236,6 +257,8 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     notice.show({
       label: 'Задача создана',
       failure: 'Не удалось отменить добавление.',
+      // A task with a session stays until the session is over.
+      refusal: refusalOf,
       undo: async () => {
         await tasksFor(owner).undoCreation(taskId)
         forget(taskId)
@@ -270,17 +293,24 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     tellAdded,
     clearAdded: () => setAdded(null),
     found,
-    showFound({ item, opens }) {
-      const shown = current.current ?? place
-      if (shown.module === 'tasks')
-        show(opens ?? shown.list, {
-          ...(opens === null ? { filter: shown.filter } : {}),
-          // The row of a subtask is there once its task shows it.
-          ...(item.parent ? { parent: item.parent.taskId } : {}),
-        })
-      setFound({ id: item.id, module: shown.module })
-    },
+    showFound: (result) => showFound(result),
     clearFound: () => setFound(null),
+    async showOccurrence(id) {
+      const read = await readTask(owner, id)
+      if (read === null)
+        return notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+      const item = asListItem('all', today, read)
+      const { list, filter } = current.current ?? place
+      const here = await tasksFor(owner).searchTasks({
+        query: item.title,
+        list,
+        filter,
+        today,
+        everywhere: false,
+      })
+      const isHere = here.results.some((result) => result.item.id === id)
+      showFound({ item, opens: isHere ? null : homeOf(item) }, 'tasks')
+    },
     tellDeleted: ({ taskId, parent }) =>
       notice.show({
         label: `${parent ? 'Подзадача' : 'Задача'} перемещена в «Удалённые»`,

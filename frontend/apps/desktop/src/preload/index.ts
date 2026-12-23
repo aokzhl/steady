@@ -59,6 +59,10 @@ import {
   reopenTasksChannel,
   readViewStateChannel,
   saveViewStateChannel,
+  watchSessionChannel,
+  startStopwatchChannel,
+  changeSessionChannel,
+  watchTimeResultsChannel,
   unsentTaskChangesChannel,
   type DesktopApi,
 } from '../ipc'
@@ -152,6 +156,13 @@ const api: DesktopApi = {
   reopenTasks: (scope) => ipcRenderer.invoke(reopenTasksChannel, scope),
   readViewState: (scope) => ipcRenderer.invoke(readViewStateChannel, scope),
   saveViewState: (scope, change) => ipcRenderer.invoke(saveViewStateChannel, scope, change),
+  watchSession: (scope, listener) => watch(watchSessionChannel, [scope], listener),
+  startStopwatch: (scope, occurrence) =>
+    ipcRenderer.invoke(startStopwatchChannel, scope, occurrence),
+  changeSession: (scope, session, change) =>
+    ipcRenderer.invoke(changeSessionChannel, scope, session, change),
+  watchTimeResults: (scope, filter, listener) =>
+    watch(watchTimeResultsChannel, [scope, filter], listener),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),

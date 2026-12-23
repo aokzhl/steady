@@ -23,6 +23,14 @@ export const readViewState: DesktopApi['readViewState'] = (scope) =>
   window.steady.readViewState(scope)
 export const saveViewState: DesktopApi['saveViewState'] = (scope, change) =>
   window.steady.saveViewState(scope, change)
+export const watchSession: DesktopApi['watchSession'] = (scope, listener) =>
+  window.steady.watchSession(scope, listener)
+export const startStopwatch: DesktopApi['startStopwatch'] = (scope, occurrence) =>
+  window.steady.startStopwatch(scope, occurrence)
+export const changeSession: DesktopApi['changeSession'] = (scope, session, change) =>
+  window.steady.changeSession(scope, session, change)
+export const watchTimeResults: DesktopApi['watchTimeResults'] = (scope, filter, listener) =>
+  window.steady.watchTimeResults(scope, filter, listener)
 export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
@@ -116,6 +124,8 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
 export { newPasswordProblem } from '../../../../ipc'
 export type {
+  ActiveSession,
+  SessionChange,
   AccountContext,
   BasedOn,
   CalendarGroup,
@@ -150,6 +160,7 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  TimeResult,
   ViewModule,
   ViewState,
 } from '../../../../ipc'

@@ -340,7 +340,7 @@ export function passedWeek<Occurrence extends TaskOccurrence>(
 }
 
 /** The last day an occurrence can still be done on without being missed. */
-const until = ({ scheduledOn = null, series }: TaskOccurrence) => {
+export const until = ({ scheduledOn = null, series }: TaskOccurrence) => {
   const day = scheduledOn ?? ''
   const end = series?.period === 'week' ? addDays(series.on, 6) : ''
   return day > end ? day : end

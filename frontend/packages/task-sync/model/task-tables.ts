@@ -142,6 +142,33 @@ export const taskTables = {
     groups: {},
     indexes: { task: ['task_id'], label: ['label_id'] },
   },
+  // What the time tools counted, see `time-results.ts`: a row is only ever created.
+  time_tool_results: {
+    columns: {
+      session_id: 'text',
+      // `TimeTool`.
+      tool: 'text',
+      // The task and its occurrence; null without a task.
+      task_id: 'text',
+      occurrence_id: 'text',
+      // The last title of the task this device knew.
+      task_title: 'text',
+      // ISO 8601 UTC moments.
+      started_at: 'text',
+      ended_at: 'text',
+      // The IANA name of the zone the session began in.
+      time_zone: 'text',
+      active_seconds: 'integer',
+      full_pomodoros: 'integer',
+      end_reason: 'text',
+      // The settings a pomodoro was started with as a JSON object; null for another tool.
+      plan: 'text',
+      // The work and the breaks as a JSON array.
+      segments: 'text',
+    },
+    groups: {},
+    indexes: { task: ['task_id'], ended: ['ended_at'] },
+  },
 } as const satisfies Record<string, SyncedTableSpec>
 
 export type SyncedTableName = keyof typeof taskTables

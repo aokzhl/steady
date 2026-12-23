@@ -183,32 +183,34 @@ export const schemaBeforeRepeats = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
+const tasksOfSeries = new Table(
+  {
+    owner_id: column.text,
+    title: column.text,
+    priority: column.text,
+    note: column.text,
+    project_id: column.text,
+    parent_id: column.text,
+    recurrence: column.text,
+    created_at: column.text,
+    deleted_at: column.text,
+    title_revision: column.integer,
+    priority_revision: column.integer,
+    note_revision: column.integer,
+    project_revision: column.integer,
+    recurrence_revision: column.integer,
+    deleted_revision: column.integer,
+  },
+  { indexes: { series: ['recurrence'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of c3cbad0, verbatim for the synced tables: the clients from before a series could
  * change (#166) and be once a week (#167), which know the days of repeating tasks.
  */
 export const schemaBeforeWeeks = new Schema({
   projects: tablesBeforeSubtasks.projects,
-  tasks: new Table(
-    {
-      owner_id: column.text,
-      title: column.text,
-      priority: column.text,
-      note: column.text,
-      project_id: column.text,
-      parent_id: column.text,
-      recurrence: column.text,
-      created_at: column.text,
-      deleted_at: column.text,
-      title_revision: column.integer,
-      priority_revision: column.integer,
-      note_revision: column.integer,
-      project_revision: column.integer,
-      recurrence_revision: column.integer,
-      deleted_revision: column.integer,
-    },
-    { indexes: { series: ['recurrence'] }, trackMetadata: true },
-  ),
+  tasks: tasksOfSeries,
   task_occurrences: new Table(
     {
       owner_id: column.text,
@@ -240,30 +242,11 @@ export const schemaBeforeWeeks = new Schema({
 
 /**
  * The task schema of 936ba60, verbatim for the synced tables: the clients from before a repeating task
- * could have subtasks (#163), which know the rows of both.
+ * could have subtasks (#163), which know the rows of both, and before the time tools (#183).
  */
 export const schemaBeforeSeriesSubtasks = new Schema({
   projects: tablesBeforeSubtasks.projects,
-  tasks: new Table(
-    {
-      owner_id: column.text,
-      title: column.text,
-      priority: column.text,
-      note: column.text,
-      project_id: column.text,
-      parent_id: column.text,
-      recurrence: column.text,
-      created_at: column.text,
-      deleted_at: column.text,
-      title_revision: column.integer,
-      priority_revision: column.integer,
-      note_revision: column.integer,
-      project_revision: column.integer,
-      recurrence_revision: column.integer,
-      deleted_revision: column.integer,
-    },
-    { indexes: { series: ['recurrence'] }, trackMetadata: true },
-  ),
+  tasks: tasksOfSeries,
   task_occurrences: new Table(
     {
       owner_id: column.text,
@@ -452,6 +435,14 @@ export function openLegacyClient({
         ])
       })
     },
+    /** The rows the Sync Streams give this client for a table it does not have. */
+    unknown: async (table: string) =>
+      (
+        await database.get<{ count: number }>(
+          'SELECT count(*) AS count FROM ps_untyped WHERE type = ?',
+          [table],
+        )
+      ).count,
     unsent: async () => (await database.getUploadQueueStats()).count,
     close: () => database.close(),
   }

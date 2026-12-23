@@ -362,6 +362,8 @@ try {
   await expect.poll(() => stored(doctor)).toEqual([null, null, null])
   await undo()
   await expect.poll(() => stored(doctor)).toEqual([near, 780, null])
+  // The next one goes up to its place.
+  await expect(undated().getByRole('button', { name: 'Врач' })).toHaveCount(0)
   await drop(undated().getByRole('button', { name: 'Идея' }), cell(far))
   await expect.poll(() => stored(idea.id)).toEqual([far, null, null])
 

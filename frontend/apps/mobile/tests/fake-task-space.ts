@@ -12,6 +12,7 @@ import type {
   TaskProject,
   TaskSchedule,
   TaskSpace,
+  TimeResult,
   ViewModule,
 } from '@steady/task-sync'
 import {
@@ -65,6 +66,15 @@ import {
   weekDayProblem,
 } from '@steady/task-sync/task-refusal'
 import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
+import {
+  activeMs,
+  applyCommand,
+  sessionBusyProblem,
+  sessionOwnerProblem,
+  type SessionCommand,
+  type TimeSession,
+} from '@steady/task-sync/time-session'
+import { activeSecondsOf } from '@steady/task-sync/time-results'
 import { firstView } from '@steady/task-sync/view-state'
 
 /**
@@ -113,6 +123,10 @@ export const device = {
   filters: new Map<string, ListFilter>(),
   /** The tasks whose subtasks show in the lists of each file. */
   expanded: new Map<string, readonly string[]>(),
+  /** The session of each file. */
+  sessions: new Map<string, TimeSession>(),
+  /** The results of the time tools of each file, in the order they were saved. */
+  results: new Map<string, TimeResult[]>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -162,6 +176,8 @@ export const device = {
     device.calendars = new Map()
     device.filters = new Map()
     device.expanded = new Map()
+    device.sessions = new Map()
+    device.results = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
@@ -469,6 +485,34 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     )
     return goesOnWith(id, { past: false })
   }
+  /** As in the package: a command changes the session and saves what it leaves at once. */
+  function carryOut(command: SessionCommand, at: number) {
+    const before = device.sessions.get(file) ?? null
+    const { session, result } = applyCommand(before, command, at)
+    if (session) device.sessions.set(file, session)
+    else device.sessions.delete(file)
+    if (result)
+      device.results.set(file, [
+        ...(device.results.get(file) ?? []),
+        {
+          ...result,
+          title: titleOf(before!),
+          id: result.session,
+          activeSeconds: activeSecondsOf(result.segments),
+          refused: null,
+        },
+      ])
+  }
+  const titleOf = ({ owner, title }: TimeSession) =>
+    (owner && occurrenceOf(owner.occurrence)?.title) ?? title
+  /** Changes the session with this id; the time counts until the command, however long it is written. */
+  async function changeSession(id: string, name: 'pause' | 'resume' | 'stop') {
+    const at = Date.now()
+    await write((all) => all)
+    if (device.sessions.get(file)?.id !== id) return
+    carryOut({ name }, at)
+    space.publish()
+  }
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   /** The task is gone for good with its subtasks. */
@@ -517,14 +561,28 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       return answer
     },
     watchSearched: (listener, onError) => watch(listener, onError),
-    undoCreation: removed,
+    async undoCreation(taskId) {
+      const working = device.sessions.get(file)?.owner?.task
+      if (
+        tasks().some(
+          (task) => task.taskId === working && [task.taskId, task.parentId].includes(taskId),
+        )
+      )
+        throw new Error(sessionOwnerProblem)
+      await removed(taskId)
+    },
     discardRefused: removed,
-    setCompleted: (id, completed) =>
-      updateOccurrence(id, {
+    async setCompleted(id, completed) {
+      const at = Date.now()
+      await updateOccurrence(id, {
         completed,
         completedAt: completed ? new Date().toISOString() : null,
         skipped: false,
-      }),
+      })
+      if (!completed || device.sessions.get(file)?.owner?.occurrence !== id) return
+      carryOut({ name: 'completeOwner' }, at)
+      space.publish()
+    },
     async setSkipped(id, skipped) {
       if (occurrenceOf(id)?.series?.period !== 'week') throw new Error(skipProblem)
       await updateOccurrence(id, {
@@ -770,6 +828,52 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),
+    watchSession(listener, onError) {
+      let told: string | undefined
+      return watch(() => {
+        const session = device.sessions.get(file) ?? null
+        const shown = session && { ...session, title: titleOf(session) }
+        // A change of something else tells nothing new of it.
+        if (JSON.stringify(shown) === told) return
+        told = JSON.stringify(shown)
+        listener(
+          shown && {
+            id: shown.id,
+            tool: shown.tool,
+            owner: shown.owner,
+            title: shown.title,
+            running: shown.running !== null,
+            activeMs: activeMs(shown, Date.now()),
+          },
+        )
+      }, onError)
+    },
+    watchTimeResults: ({ task, limit }, listener, onError) =>
+      watch(
+        () =>
+          listener(
+            (device.results.get(file) ?? [])
+              .filter(({ owner }) => task === undefined || owner?.task === task)
+              .reverse()
+              .slice(0, limit),
+          ),
+        onError,
+      ),
+    async startSession({ tool, occurrence }) {
+      const at = Date.now()
+      await write((all) => all)
+      if (device.sessions.has(file)) throw new Error(sessionBusyProblem)
+      if (occurrence !== null) await updateOccurrence(occurrence, {})
+      const task = occurrence === null ? null : occurrenceOf(occurrence)!
+      const owner = task && { task: task.taskId, occurrence: task.id, parent: null, source: null }
+      const id = `session-${(device.results.get(file) ?? []).length + 1}`
+      const title = task?.title ?? null
+      carryOut({ name: 'start', id, tool, owner, title, timeZone: 'Asia/Almaty' }, at)
+      space.publish()
+    },
+    pauseSession: (id) => changeSession(id, 'pause'),
+    resumeSession: (id) => changeSession(id, 'resume'),
+    stopSession: (id) => changeSession(id, 'stop'),
     async readViewState() {
       assertOpened()
       return {

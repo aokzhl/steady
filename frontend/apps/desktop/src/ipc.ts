@@ -1,5 +1,6 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  ActiveSession,
   BasedOn,
   DeletedLabel,
   FirstLoad,
@@ -21,12 +22,15 @@ import type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  TimeResult,
+  TimeResultsFilter,
   ViewState,
 } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
 export { newPasswordProblem } from '@steady/native-session'
 export type {
+  ActiveSession,
   BasedOn,
   CalendarGroup,
   CalendarView,
@@ -57,6 +61,8 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  TimeResult,
+  TimeResultsFilter,
   ViewModule,
   ViewState,
 } from '@steady/task-sync'
@@ -116,6 +122,10 @@ export const createTaskFromDraftChannel = 'tasks:createFromDraft'
 export const reopenTasksChannel = 'tasks:reopen'
 export const readViewStateChannel = 'tasks:readViewState'
 export const saveViewStateChannel = 'tasks:saveViewState'
+export const watchSessionChannel = 'focus:watchSession'
+export const startStopwatchChannel = 'focus:startStopwatch'
+export const changeSessionChannel = 'focus:changeSession'
+export const watchTimeResultsChannel = 'focus:watchTimeResults'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
 export const systemResumedChannel = 'system:resumed'
@@ -143,6 +153,9 @@ export type CodeRequestOutcome =
 /** A code from a letter with the password the account gets. */
 export type CodeEntry = Credentials & { code: string }
 export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
+
+/** What the shelf does with the session. */
+export type SessionChange = 'pause' | 'resume' | 'stop'
 
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
@@ -303,6 +316,24 @@ export interface DesktopApi {
   /** Deletes a label by its id with its links; the result undoes it. */
   deleteLabel(scope: string, label: string): Promise<DeletedLabel>
   undoDeleteLabel(scope: string, deleted: DeletedLabel): Promise<void>
+  /**
+   * Watches the session of a time tool of the space of `scope`, `session` null without one; null reports
+   * that it cannot be read. Its time is the one of the moment main sends it.
+   */
+  watchSession(
+    scope: string,
+    listener: (read: { session: ActiveSession | null } | null) => void,
+  ): () => void
+  /** Starts the stopwatch for an occurrence; refused while the space has a session. */
+  startStopwatch(scope: string, occurrence: string): Promise<void>
+  /** Changes the session with the id `session`; one that has ended stays as it is. */
+  changeSession(scope: string, session: string, change: SessionChange): Promise<void>
+  /** Watches the results of the time tools of `filter`, the last ones first; null reports a failure. */
+  watchTimeResults(
+    scope: string,
+    filter: TimeResultsFilter,
+    listener: (results: TimeResult[] | null) => void,
+  ): () => void
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
   readDraft(scope: string): Promise<TaskDraft | null>
   saveDraft(scope: string, draft: TaskDraft): Promise<void>

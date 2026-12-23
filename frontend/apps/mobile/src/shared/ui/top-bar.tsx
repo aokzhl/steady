@@ -70,17 +70,32 @@ function Brand() {
   )
 }
 
+/** The room of the menu button and of the two buttons at the end; what is between them gets the rest. */
+const startRoom = touchTarget + (android ? spacing['space-2'] : 0)
+const endRoom = 2 * touchTarget + (android ? 0 : spacing['space-2'])
+
 /**
  * The top bar of the main screen: the given menu button, the Steady logo and, on the right, the
  * given action. The logo is centred on iOS and follows the menu on Android, as the mockups place
- * it.
+ * it. `centre` takes its place on both, in the middle of the bar as far as the buttons leave it.
  */
-export function TopBar({ menu, action }: { menu?: ReactNode; action?: ReactNode }) {
+export function TopBar({
+  menu,
+  action,
+  centre = null,
+}: {
+  menu?: ReactNode
+  action?: ReactNode
+  centre?: ReactNode
+}) {
+  // As wide as the end, so that the middle is in the middle; a phone 320 pt wide has no room for it.
+  const even = useWindowDimensions().width >= 360
   return (
     <Bar>
       <View
         style={{
           flex: 1,
+          minWidth: centre !== null && even ? endRoom : startRoom,
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing['space-2'],
@@ -88,12 +103,13 @@ export function TopBar({ menu, action }: { menu?: ReactNode; action?: ReactNode 
         }}
       >
         {menu}
-        {android && <Brand />}
+        {android && centre === null && <Brand />}
       </View>
-      {!android && <Brand />}
+      {centre ?? (!android && <Brand />)}
       <View
         style={{
           flex: 1,
+          minWidth: endRoom,
           flexDirection: 'row',
           justifyContent: 'flex-end',
           gap: android ? 0 : spacing['space-2'],

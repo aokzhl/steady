@@ -21,6 +21,7 @@ import { checkLabels } from './labels-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
 import { checkRepeats } from './repeats-sync.mjs'
 import { checkSeries } from './series-sync.mjs'
+import { checkStopwatch } from './stopwatch-sync.mjs'
 import { checkSubtasks } from './subtasks-sync.mjs'
 import { checkTaskEditing, taskPatch } from './task-editing-sync.mjs'
 import { checkTaskPlanning } from './task-planning-sync.mjs'
@@ -49,6 +50,7 @@ const scenarios = {
   subtasks: checkSubtasks,
   repeats: checkRepeats,
   series: checkSeries,
+  stopwatch: checkStopwatch,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))

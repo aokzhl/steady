@@ -31,6 +31,8 @@ export type ActionProps = {
   centered?: boolean
   /** Less room around the label, in a row crowded with buttons. */
   room?: 'normal' | 'narrow' | 'least'
+  /** Round ends, as the buttons of the session panel are drawn. */
+  pill?: boolean
   /** Stretches the button across its row instead of hugging its label. */
   wide?: boolean
   /** The pressable view, for a menu that opens beside the button. */
@@ -55,6 +57,7 @@ export function Action({
   disabled = false,
   centered = false,
   room = 'normal',
+  pill = false,
   wide = false,
   ref,
 }: ActionProps) {
@@ -88,7 +91,7 @@ export function Action({
         gap: spacing['space-2'],
         paddingHorizontal: link ? 0 : spacing[quiet ? 'space-1' : rooms[room]],
         paddingVertical: link ? 0 : spacing['space-2'],
-        borderRadius: dimensions['surface-radius'] - 2,
+        borderRadius: pill ? controlHeight : dimensions['surface-radius'] - 2,
         backgroundColor: surface.background,
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
       })}

@@ -60,9 +60,13 @@ export function searchKey(text: string): string {
 /** What is searched of a task, as `searchKey` makes it. */
 export type SearchedText = { title: string; note: string }
 
-/** The list that shows a task whatever is open: the one of its project while that is archived. */
-function homeOf(item: TaskListItem): ListContext {
-  if (!hasOpen(item)) return 'completed'
+/**
+ * The list that shows a task whatever is open: the one of its project while that is archived. A subtask
+ * is in the one of its task.
+ */
+export function homeOf(item: TaskListItem): ListContext {
+  if (isDeleted(item)) return 'deleted'
+  if (!hasOpen(item) && item.parent?.completed !== false) return 'completed'
   return item.project && isArchived(item) ? { project: item.project.id } : 'all'
 }
 

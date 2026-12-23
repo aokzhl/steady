@@ -23,7 +23,7 @@ import {
   useColors,
 } from './theme'
 
-type Rect = { x: number; y: number; width: number; height: number }
+export type Rect = { x: number; y: number; width: number; height: number }
 
 /** Whether the menu of `trigger` is open, and where the trigger sits in the window. */
 export function useMenuAnchor(trigger: RefObject<HostInstance | null>) {
@@ -226,6 +226,7 @@ export function MenuAction({
   icon: Icon,
   destructive = false,
   expanded,
+  testID,
   onPress,
   ref,
 }: {
@@ -233,6 +234,7 @@ export function MenuAction({
   icon: LucideIcon
   destructive?: boolean
   expanded?: boolean
+  testID?: string
   onPress: () => void
   /** The pressable view, to open a submenu beside it. */
   ref?: Ref<HostInstance>
@@ -244,6 +246,7 @@ export function MenuAction({
       accessibilityRole="menuitem"
       accessibilityLabel={label}
       {...(expanded === undefined ? {} : { accessibilityState: { expanded } })}
+      testID={testID}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: touchTarget,
@@ -277,14 +280,14 @@ export function MenuAction({
   )
 }
 
-/** A menu item that is not available yet, with a caption that says when. */
+/** A menu item that is not available: dimmed, or not yet, with a caption that says when. */
 export function MenuItem({
   label,
   caption,
   icon: Icon,
 }: {
   label: string
-  caption: string
+  caption?: string
   icon: LucideIcon
 }) {
   const colors = useColors()
@@ -292,19 +295,22 @@ export function MenuItem({
     <View
       accessible
       accessibilityRole="menuitem"
-      accessibilityLabel={`${label}, ${caption.toLowerCase()}`}
+      accessibilityLabel={caption ? `${label}, ${caption.toLowerCase()}` : label}
       accessibilityState={{ disabled: true }}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing['space-2'],
+        minHeight: caption ? undefined : touchTarget,
         paddingHorizontal: spacing['space-2'],
         paddingVertical: 6,
+        opacity: caption ? 1 : 0.5,
       }}
     >
       <Icon size={dimensions['icon-small']} color={colors['muted-foreground']} />
       <View style={{ flex: 1 }}>
         <Text
+          maxFontSizeMultiplier={maxTextScale}
           style={{
             color: colors['popover-foreground'],
             fontSize: typography.body.size + 1,
@@ -313,15 +319,18 @@ export function MenuItem({
         >
           {label}
         </Text>
-        <Text
-          style={{
-            color: colors['muted-foreground'],
-            fontSize: typography.caption.size,
-            lineHeight: typography.caption.lineHeight,
-          }}
-        >
-          {caption}
-        </Text>
+        {caption && (
+          <Text
+            maxFontSizeMultiplier={maxTextScale}
+            style={{
+              color: colors['muted-foreground'],
+              fontSize: typography.caption.size,
+              lineHeight: typography.caption.lineHeight,
+            }}
+          >
+            {caption}
+          </Text>
+        )}
       </View>
     </View>
   )
@@ -439,6 +448,27 @@ export function MenuCheck({
         {label}
       </Text>
     </Pressable>
+  )
+}
+
+/** What a menu tells about its items, over them; a `strong` part stands out. */
+export function MenuNote({ children, strong }: { children: string; strong: string }) {
+  const colors = useColors()
+  return (
+    <Text
+      maxFontSizeMultiplier={maxTextScale}
+      style={{
+        paddingTop: 6,
+        paddingBottom: 7,
+        paddingHorizontal: spacing['space-2'],
+        color: colors['muted-foreground'],
+        fontSize: typography.caption.size,
+        lineHeight: typography.caption.lineHeight,
+      }}
+    >
+      {children}
+      <Text style={{ color: colors['popover-foreground'], fontWeight: '600' }}>{strong}</Text>
+    </Text>
   )
 }
 

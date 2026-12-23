@@ -14,6 +14,20 @@ from uuid import UUID, uuid5
 from pydantic import AwareDatetime, StringConstraints
 
 from focus.recurrence import MinuteOfDay, Recurrence
+from focus.time_results import (
+    Caption,
+    Count,
+    EndReason,
+    Id,
+    Moment,
+    OptionalId,
+    Plan,
+    Segments,
+    SessionZone,
+    Tool,
+    required,
+    valid_result,
+)
 
 Row = Mapping[str, Any]
 
@@ -27,7 +41,8 @@ class Column:
     """The type of its value; Pydantic validates it and OpenAPI describes it."""
     _: KW_ONLY
     default: Any | EllipsisType = ...
-    """The value of a `put` without the column; `...` makes the column required."""
+    """The value of a `put` without the column; `...` makes the column required, and a `put` without it
+    ends the whole request with `422`."""
     server: Callable[[Row, datetime], Any] | None = None
     """The value Focus sets when an operation omits the column, from the row and the moment
     of acceptance. Operations of earlier clients stay valid without the column."""
@@ -60,7 +75,7 @@ class Group:
 
 @dataclass(frozen=True)
 class SyncedTable:
-    """A table of account rows: every row has `id`, `owner_id` and `version`."""
+    """A table of account rows: every row has `id` and `owner_id`, and `version` if it has groups."""
 
     name: str
     columns: tuple[Column, ...]
@@ -72,6 +87,9 @@ class SyncedTable:
     undeleted: Mapping[str, str] = field(default_factory=dict)
     """The ones of `references` that take only a row that is not deleted, with the column of its
     deletion."""
+    of_same: Mapping[str, str] = field(default_factory=dict)
+    """The ones of `references` that take only a row with the same value of a column both tables have,
+    as an occurrence of the task the row is of."""
     row_id: Callable[[Row], UUID | None] | None = None
     """The only id a row can have, when it comes from its data; another one is `invalid`. None
     lets a row have any."""
@@ -337,5 +355,28 @@ TASK_TABLES = (
         undeleted={"label_id": "deleted_at"},
         row_id=lambda row: uuid5(row["task_id"], str(row["label_id"])),
         delete=True,
+    ),
+    # What the time tools counted: only ever inserted, and it outlives its task (spec #142, «Данные»).
+    SyncedTable(
+        "time_tool_results",
+        columns=(
+            Column("session_id", Id, default=required),
+            Column("tool", Tool, default=required),
+            # NULL is a session without a task.
+            Column("task_id", OptionalId, default=None),
+            Column("occurrence_id", OptionalId, default=None),
+            Column("task_title", Caption, default=None),
+            Column("started_at", Moment, default=required),
+            Column("ended_at", Moment, default=required),
+            Column("time_zone", SessionZone, default=required),
+            Column("active_seconds", Count, default=required),
+            Column("full_pomodoros", Count, default=0),
+            Column("end_reason", EndReason, default=required),
+            Column("plan", Plan, default=None),
+            Column("segments", Segments, default=required),
+        ),
+        references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
+        of_same={"occurrence_id": "task_id"},
+        valid=valid_result,
     ),
 )

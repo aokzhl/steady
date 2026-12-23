@@ -80,6 +80,7 @@ function buttons(deliveries: Details['deliveries']) {
       remove: command,
       discard: { run: save, failed: false },
       restore: command,
+      history: null,
       onEnter: vi.fn(),
       onExit: vi.fn(),
       onLeave: vi.fn(),

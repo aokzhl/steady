@@ -25,6 +25,8 @@ import { PriorityFlag } from './priority-picker'
 import { TimeToolsMenu } from './time-tools-menu'
 
 type TaskRowProps = {
+  /** Its id, for the time tools. */
+  occurrence: string
   title: string
   /** The priority of the task; its flag shows only when it has one. */
   priority?: TaskPriority | null
@@ -79,6 +81,7 @@ type TaskRowProps = {
  * the flag of its priority and ▶ with the time tools. Guest and account tasks share it.
  */
 export function TaskRow({
+  occurrence,
   title,
   priority = null,
   project = null,
@@ -288,6 +291,7 @@ export function TaskRow({
           column of the others. */}
       {!completed && !skipped && !deleted && !readOnly && !contextOnly && (
         <TimeToolsMenu
+          occurrence={occurrence}
           title={title}
           variant="row"
           skip={

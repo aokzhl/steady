@@ -20,6 +20,7 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
+import { guestResults } from './time-results.ts'
 
 export type GuestTaskPorts = {
   /** The guest's own database file, opened with `guestTaskSchema` and never connected. */
@@ -28,6 +29,8 @@ export type GuestTaskPorts = {
   newId: () => string
   /** The current moment, for the moments of creation and completion; the clock by default. */
   now?: () => Date
+  /** See `TaskSyncPorts.monotonic`. */
+  monotonic?: () => number
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
   /** See `HasActiveSession`. */
@@ -167,6 +170,7 @@ export function openGuestTasks({
   database,
   newId,
   now,
+  monotonic,
   timeZone,
   hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
@@ -175,6 +179,7 @@ export function openGuestTasks({
     owner: null,
     newId,
     now: now ?? (() => new Date()),
+    monotonic,
     timeZone,
     writer: guestWriter,
     hasActiveSession,
@@ -215,6 +220,7 @@ export function openGuestTasks({
         WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)
         OR EXISTS (SELECT 1 FROM tasks WHERE recurrence > '' AND deleted_at IS NULL) AS present`,
       created: local,
+      results: guestResults,
     },
   })
   return {

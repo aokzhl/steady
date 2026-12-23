@@ -11,6 +11,7 @@ import {
   type TaskChangeOperation,
   type TaskChangeOutcome,
   type TaskSpace,
+  type TaskSyncPorts,
 } from '../index.ts'
 import { childOccurrenceId, labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
@@ -42,11 +43,14 @@ export function fakeFocus() {
   const received: TaskChangeOperation[] = []
   const groupsOf = (table: keyof typeof taskTables) =>
     Object.entries(taskTables[table].groups) as [string, { revision: string; columns: string[] }][]
-  /** Deletes a row with the ones that refer to it, as Focus does. */
+  /** Deletes a row with the ones that refer to it, as Focus does; a result outlives its task. */
   function remove(rowId: string) {
     rows.delete(rowId)
-    for (const [id, { values }] of rows)
-      if ([values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId))
+    for (const [id, { table, values }] of rows)
+      if (
+        table !== 'time_tool_results' &&
+        [values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId)
+      )
         remove(id)
   }
   /**
@@ -119,7 +123,7 @@ export function fakeFocus() {
         if (!rows.has(task) || !given || given.values.deleted_at)
           return { id, status: 'rejected', reason: 'refused' }
       }
-      const refersTo = ['parent_id', 'task_id', 'parent_occurrence_id'].map(
+      const refersTo = ['parent_id', 'task_id', 'parent_occurrence_id', 'occurrence_id'].map(
         (column) => (operation.data as Row)[column] ?? null,
       )
       if (refersTo.some((each) => each !== null && !rows.has(String(each))))
@@ -163,15 +167,24 @@ export function fakeFocus() {
     received,
     apply,
     online: true,
-    respond: null as null | ((operations: TaskChangeOperation[]) => 'invalid' | null),
+    /** Whether the session of the account is open, so its access token can be renewed. */
+    signedIn: true,
+    /** Answers instead of `apply`; null leaves the request to it. */
+    respond: null as
+      | null
+      | ((operations: TaskChangeOperation[]) => TaskChangeOutcome[] | 'invalid' | null),
   }
 }
 export type Focus = ReturnType<typeof fakeFocus>
 
-const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
+export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 
 /** One device of the account with a file of its own. */
-export function device(name: string, focus: Focus) {
+export function device(
+  name: string,
+  focus: Focus,
+  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic'> = {},
+) {
   const database = new PowerSyncDatabase({
     schema: taskSchema,
     database: {
@@ -186,11 +199,12 @@ export function device(name: string, focus: Focus) {
     endpoint: 'https://steady.test/sync',
     issueSyncToken: async () => null,
     newId: randomUUID,
-    authorized: (request) => request(access),
+    authorized: async (request) => (focus.signedIn ? request(access) : null),
     async applyTaskChanges(_access, operations) {
       if (!focus.online) throw new Error('offline')
       return focus.respond?.(operations) ?? operations.map(focus.apply)
     },
+    ...clocks,
     syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),

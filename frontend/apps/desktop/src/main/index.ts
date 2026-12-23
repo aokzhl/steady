@@ -57,6 +57,10 @@ import {
   watchProjectsChannel,
   watchLabelsChannel,
   systemResumedChannel,
+  watchSessionChannel,
+  startStopwatchChannel,
+  changeSessionChannel,
+  watchTimeResultsChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
@@ -97,6 +101,7 @@ import {
   readViewStateChannel,
   saveViewStateChannel,
   unsentTaskChangesChannel,
+  type SessionChange,
 } from '../ipc'
 
 const origins = {
@@ -366,6 +371,46 @@ function startApplication() {
     const sender = event.sender
     spaces.watchTask(owner, shown, watch, (details) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, details)
+    })
+  })
+  ipcMain.handle(watchSessionChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchSession(owner, watch, (read) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, read)
+    })
+  })
+  ipcMain.handle(startStopwatchChannel, (event, scope: unknown, occurrence: unknown) => {
+    assertTrustedSender(event)
+    return spaces.startStopwatch(account.taskOwner(scope), z.uuid().parse(occurrence))
+  })
+  const sessionChange = z.tuple([
+    z.uuid(),
+    z.enum(['pause', 'resume', 'stop'] satisfies SessionChange[]),
+  ])
+  ipcMain.handle(
+    changeSessionChannel,
+    (event, scope: unknown, session: unknown, change: unknown) => {
+      assertTrustedSender(event)
+      const owner = account.taskOwner(scope)
+      return spaces.changeSession(owner, ...sessionChange.parse([session, change]))
+    },
+  )
+  const resultsFilter = z.strictObject({
+    task: z.uuid().optional(),
+    from: z.iso.datetime().optional(),
+    until: z.iso.datetime().optional(),
+    limit: z.int().min(1).max(1000).optional(),
+  })
+  ipcMain.handle(watchTimeResultsChannel, (event, scope: unknown, filter: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([resultsFilter, z.uuid()]).parse([filter, id])
+    const sender = event.sender
+    spaces.watchTimeResults(owner, shown, watch, (results) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, results)
     })
   })
   ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {

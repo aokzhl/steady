@@ -157,6 +157,15 @@ function useListedChanges() {
  * Every field of the occurrence `id`, how far each got on its way to Focus and their revisions,
  * live, for its details. Null until it is known. A new `opening` of the space watches it anew.
  */
+/** The occurrence `id` as it is now; null if it is gone or cannot be read. */
+export const readTask = (scope: string, id: string) =>
+  new Promise<TaskDetails | null>((resolve) => {
+    const stop = watchTask(scope, id, (details) => {
+      stop()
+      resolve(details)
+    })
+  })
+
 export function useSelectedDetails(scope: string, id: string | null, opening: number) {
   const [details, setDetails] = useState<TaskDetails | null>(null)
   useEffect(() => {
