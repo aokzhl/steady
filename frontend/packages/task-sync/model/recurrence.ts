@@ -200,6 +200,33 @@ const segmentsAfter = (rule: Recurrence, source: SeriesSource) =>
   rule.filter(({ from }) => from > changeStart(rule, source))
 
 /**
+ * The rule with only its last segment ending the series: Focus takes no other. An end the series went on after
+ * gives its occurrence as the days around it do, so that a task still to do does not go with it: the
+ * segment repeats for this day, or for this week, alone.
+ */
+const withOneEnd = (rule: Recurrence): Recurrence =>
+  rule.flatMap((segment, index): RuleSegment[] => {
+    const next = rule[index + 1]
+    if (!segment.last || !next) return [segment]
+    const { from, time, last } = segment
+    const over = last === 'week' ? addDays(mondayOf(from), 7) : addDays(from, 1)
+    return [
+      { from, repeat: { kind: last === 'week' ? 'weekly' : 'daily' }, time },
+      ...(over < next.from ? [{ from: over, repeat: null, time: null }] : []),
+    ]
+  })
+
+/**
+ * The text of a rule as Focus takes it: one an earlier version left with an end in the middle is written anew,
+ * see `withOneEnd`. Any other text stays as it is.
+ */
+export function soundRule(text: string): string {
+  const rule = readRule(text)
+  const isSound = !rule || !rule.slice(0, -1).some(({ last }) => last)
+  return isSound ? text : storedRule(joined(withOneEnd(rule)))
+}
+
+/**
  * The rule changed from the occurrence of `source` on (#166): what it gave before stays, the later
  * changes go. A repeat of null ends the series with this occurrence. Another time alone does not begin a
  * series again that ends or pauses later: that stays, with what comes after it.
@@ -213,11 +240,13 @@ export function changedRule(
   const after = segmentsAfter(rule, source)
   const stop = after.findIndex((segment) => segment.repeat === null)
   const sameRepeats = repeat !== null && sameRepeat(repeat, ruleOn(rule, source).repeat)
-  return joined([
-    ...rule.filter((segment) => segment.from < from),
-    { from, repeat, time, ...(repeat ? {} : { last: source.period }) },
-    ...(sameRepeats && stop >= 0 ? after.slice(stop) : []),
-  ])
+  return joined(
+    withOneEnd([
+      ...rule.filter((segment) => segment.from < from),
+      { from, repeat, time, ...(repeat ? {} : { last: source.period }) },
+      ...(sameRepeats && stop >= 0 ? after.slice(stop) : []),
+    ]),
+  )
 }
 
 /**
@@ -247,11 +276,13 @@ export function resumedRule(
   { repeat, time }: Pick<RuleSegment, 'repeat' | 'time'>,
 ): Recurrence {
   const end = rule.at(-1)?.from ?? day
-  return joined([
-    ...rule.slice(0, -1),
-    ...(day > end ? [{ from: end, repeat: null, time: null }] : []),
-    { from: day > end ? day : end, repeat, time },
-  ])
+  return joined(
+    withOneEnd([
+      ...rule.slice(0, -1),
+      ...(day > end ? [{ from: end, repeat: null, time: null }] : []),
+      { from: day > end ? day : end, repeat, time },
+    ]),
+  )
 }
 
 /** The rule of a series that begins on `from`. */

@@ -92,6 +92,15 @@ export async function typeUnsavedDraft(page, title) {
   await expect(page.getByRole('alert')).toHaveText('Не сохранено')
 }
 
+export const guestImport = (page) =>
+  page.getByRole('dialog', { name: 'Перенести гостевые данные в аккаунт?' })
+
+/** «Оставить в гостевом режиме», once the guest who has signed in is offered to move. */
+export async function leaveGuestData(page) {
+  await guestImport(page).getByRole('button', { name: 'Оставить в гостевом режиме' }).click()
+  await expect(guestImport(page)).toHaveCount(0)
+}
+
 /** Whether the content of `locator` fits its width, as long titles must. */
 export function fitsWidth(locator) {
   return locator.evaluate((element) => element.scrollWidth <= element.clientWidth)

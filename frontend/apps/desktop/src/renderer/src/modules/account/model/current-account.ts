@@ -2,15 +2,25 @@ import { makeObservable, observable, observableRef, runInAction } from 'mobx'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import {
   getAccountContext,
+  importGuest,
+  leaveGuest,
+  readGuestImport,
   readUnsentTaskChanges,
   signIn,
   signOut,
   type AccountContext,
   type Credentials,
+  type GuestImportStatus,
 } from '@/shared/api'
 
 type AccountState = AccountContext | { kind: 'checking' }
 const unavailable = { kind: 'unavailable', account: null, scope: null } as const
+
+/** The dialog of the move of a guest into the account; see `guestImportStatus`. */
+export type GuestImport = GuestImportStatus & {
+  /** `asks` waits for the consent, `unread` could not tell what there is to move. */
+  step: 'asks' | 'moving' | 'failed' | 'unread'
+}
 
 class CurrentAccount {
   state: AccountState = { kind: 'checking' }
@@ -21,6 +31,16 @@ class CurrentAccount {
   earlierPassword = false
   /** The user asked for the sign-in elsewhere in the window, as next to what waits for it. */
   signInAsked = false
+  /**
+   * What the guest who has signed in could bring into the account, or a move that goes on; null for neither. A
+   * refusal is not remembered: the next sign-in of the guest offers it again (Q20 (#136)).
+   */
+  guestImport: GuestImport | null = null
+  /** The guest has signed in and was not asked yet: the account may take a while to be confirmed. */
+  private asksGuest = false
+  /** The scope that was looked at for a move that has not ended. */
+  private lookedAt: string | null = null
+  private looking: Promise<void> = Promise.resolve()
   private read: Promise<AccountContext> | null = null
 
   constructor() {
@@ -28,6 +48,7 @@ class CurrentAccount {
       state: observableRef,
       earlierPassword: observable,
       signInAsked: observable,
+      guestImport: observableRef,
     })
   }
 
@@ -45,10 +66,91 @@ class CurrentAccount {
     })
   }
 
+  private setGuestImport(next: GuestImport | null) {
+    runInAction(() => {
+      this.guestImport = next
+    })
+  }
+
+  /** The scope of an account, whose tasks are open whether or not Focus has just confirmed it. */
+  private get accountScope() {
+    const { state } = this
+    return state.kind === 'checking' || state.kind === 'guest' ? null : state.scope
+  }
+
+  /**
+   * Offers a guest who has signed in to move, once the account is confirmed, and goes on with a move they
+   * agreed to before, which the end of the app may have broken off.
+   */
+  private async lookForGuest() {
+    const scope = this.accountScope
+    if (!scope) return
+    const asks = this.asksGuest && this.state.kind === 'signedIn'
+    if (this.lookedAt === scope && !asks) return
+    this.lookedAt = scope
+    let status: GuestImportStatus | null
+    try {
+      status = await readGuestImport(scope)
+    } catch (error) {
+      console.error('Steady guest import', error)
+      if (this.accountScope === scope)
+        this.setGuestImport({ step: 'unread', begun: null, offer: null })
+      return
+    }
+    if (this.accountScope !== scope) return
+    if (asks) this.asksGuest = false
+    if (status?.begun) {
+      this.setGuestImport({ ...status, step: 'moving' })
+      // The window goes on meanwhile.
+      void this.importGuestData()
+    } else this.setGuestImport(asks && status?.offer ? { ...status, step: 'asks' } : null)
+  }
+
+  /** «Оставить в гостевом режиме», or the end of a dialog with nothing left to choose. */
+  async leaveGuestData() {
+    const [shown, scope] = [this.guestImport, this.accountScope]
+    this.asksGuest = false
+    // The consent was kept with the first try.
+    if (shown?.step === 'failed' && shown.begun !== 'taken' && scope) {
+      try {
+        await leaveGuest(scope)
+      } catch (error) {
+        console.error('Steady guest import', error)
+        return
+      }
+    }
+    this.setGuestImport(null)
+  }
+
+  /** «Перенести», and «Повторить» after a failure of it or of the reading before. */
+  async importGuestData() {
+    const [shown, scope] = [this.guestImport, this.accountScope]
+    if (!shown || !scope) return
+    if (shown.step === 'unread') {
+      this.lookedAt = null
+      return this.lookForGuest()
+    }
+    this.setGuestImport({ ...shown, step: 'moving' })
+    try {
+      await importGuest(scope)
+      this.setGuestImport(null)
+    } catch (error) {
+      console.error('Steady guest import', error)
+      // Whether the account has everything already decides what is left to choose.
+      const status = await readGuestImport(scope).catch(() => null)
+      this.setGuestImport({ ...shown, begun: status?.begun ?? shown.begun, step: 'failed' })
+    }
+  }
+
   private setState(state: AccountState) {
     runInAction(() => {
       this.state = state
     })
+    if (state.kind === 'guest') {
+      this.lookedAt = null
+      this.setGuestImport(null)
+    }
+    this.looking = this.lookForGuest()
   }
 
   async refresh() {
@@ -74,11 +176,15 @@ class CurrentAccount {
   async signIn(
     credentials: Credentials,
   ): Promise<'signedIn' | 'wrongPassword' | 'emailNotConfirmed'> {
+    const wasGuest = this.state.kind === 'guest'
     try {
       const answer = await signIn(credentials)
       if (answer === null) return 'wrongPassword'
       if (answer === 'emailNotConfirmed') return answer
+      if (wasGuest) this.asksGuest = true
       await this.changed()
+      // The offer takes the place of the sign-in.
+      await this.looking
       return 'signedIn'
     } catch (error) {
       this.read = null

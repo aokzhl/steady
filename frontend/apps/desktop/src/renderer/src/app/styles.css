@@ -1823,6 +1823,30 @@
 .report-empty[data-error] :is(svg, strong) {
   color: var(--destructive);
 }
+/* What a guest moves into the account. */
+.import-list {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--border);
+  font-size: 13px;
+}
+.import-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--card);
+}
+.import-list span {
+  color: var(--muted-foreground);
+}
+.import-list strong {
+  font-weight: 600;
+}
 /* What waits to be sent, in «Отчёт» and in the dialog of the account. */
 .results-waiting {
   display: flex;

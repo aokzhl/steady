@@ -133,6 +133,24 @@ const pomodoroSettingsTable = new Table(
   { localOnly: true },
 )
 
+/**
+ * The moves of a guest into an account (spec #145), local, never sent; see `service/guest-import.ts`. The file of
+ * the guest has the one that goes on, with the id of its account, and the file of the account the last one
+ * it took.
+ */
+const guestImportsTable = new Table(
+  {
+    account: column.text,
+    /** The ids of the rows the account took, by the tables, as JSON. */
+    taken: column.text,
+    /** Whether the general pomodoro settings came too. */
+    settings: column.integer,
+    /** Counts the writes that make the ones before them sure to be on the disk. */
+    checks: column.integer,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -171,6 +189,7 @@ export const taskSchema = new Schema({
   task_draft: taskDraftTable,
   time_session: timeSessionTable,
   pomodoro_settings: pomodoroSettingsTable,
+  guest_imports: guestImportsTable,
 })
 
 /**
@@ -186,6 +205,7 @@ export const guestTaskSchema = new Schema({
   task_draft: taskDraftTable,
   time_session: timeSessionTable,
   pomodoro_settings: pomodoroSettingsTable,
+  guest_imports: guestImportsTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */

@@ -34,6 +34,7 @@ if (unknown.length > 0) {
   process.exit(2)
 }
 const chosen = except ? scenarios.filter((name) => !named.includes(name)) : named
+const failed = []
 for (const name of chosen.length > 0 ? chosen : scenarios) {
   const file = name === 'base' ? 'smoke.mjs' : name + '-smoke.mjs'
   const check = spawnSync(process.execPath, [join(import.meta.dirname, file)], {
@@ -41,6 +42,11 @@ for (const name of chosen.length > 0 ? chosen : scenarios) {
   })
   if (check.status !== 0) {
     console.error(`Не прошёл сценарий «${name}».`)
-    process.exit(check.status ?? 1)
+    failed.push(name)
   }
+}
+// The others run all the same, so that one run tells everything there is to fix.
+if (failed.length > 0) {
+  console.error(`Не прошли: ${failed.join(', ')}.`)
+  process.exit(1)
 }

@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { verifyRegistration } from './auth-registration.mjs'
-import { newTitle, typeUnsavedDraft, unsaved, whileLocked } from './guest-fixtures.mjs'
+import {
+  guestImport,
+  leaveGuestData,
+  newTitle,
+  typeUnsavedDraft,
+  unsaved,
+  whileLocked,
+} from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 import { startSessionFixture } from './session-fixture.mjs'
 
@@ -32,7 +39,7 @@ async function verifyAccount(page, expected) {
 
 async function signIn(page, address, { tryWrongPassword = false } = {}) {
   await page.getByRole('button', { name: 'Войти' }).click()
-  const form = page.getByRole('dialog')
+  const form = page.getByRole('dialog', { name: 'Вход в Steady' })
   await form.getByLabel('Email').fill(address)
   if (tryWrongPassword) {
     await form.getByLabel('Пароль').fill(testPassword + '-incorrect')
@@ -58,6 +65,18 @@ async function expectAccountTasks(page) {
 const accountTask = 'Задача аккаунта A'
 
 const guestDraft = 'Черновик гостя'
+
+const shelf = (page) => page.getByRole('region', { name: 'Активная сессия фокуса' })
+const inShelf = (page, name) => shelf(page).getByRole('button', { name, exact: true })
+const rail = (page, name) =>
+  page.getByRole('navigation', { name: 'Разделы Steady' }).getByRole('button', { name })
+/** The seconds a session shows. */
+async function shownSeconds(page) {
+  const [minutes, seconds] = (await shelf(page).getByRole('timer').textContent()).split(':')
+  return Number(minutes) * 60 + Number(seconds)
+}
+/** What the session of A showed as A left. */
+let leftSeconds = 0
 const taskFile = (...space) => join(scratch, 'profile', ...space, 'tasks.sqlite')
 
 // Signing in closes the guest's space: the draft it could not save asks first.
@@ -76,6 +95,10 @@ async function verifySignInKeepsDraft(page, email, password) {
     await expect(unsaved(page)).toBeVisible()
   })
   await unsaved(page).getByRole('button', { name: 'Повторить' }).click()
+  // Nothing goes into the account without consent.
+  await expect(guestImport(page)).toContainText(email)
+  await expect(guestImport(page).getByRole('listitem')).toHaveText(['Задачи 1 задача'])
+  await leaveGuestData(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await readAccount(page)).email).toBe(email)
 }
@@ -104,6 +127,8 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const [accountA, accountB] = fixture.accounts
   await expect.poll(() => fixture.logoutAttempts).toContain(latestA)
   await signIn(reopened, accountB.email, { tryWrongPassword: true })
+  // A refusal is not remembered (Q20 (#136)).
+  await leaveGuestData(reopened)
   // Commands of the scope of A no longer reach any task space.
   await expect(
     reopened.evaluate(
@@ -113,6 +138,8 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   ).rejects.toThrow()
   await expectAccountTasks(reopened)
   await expect(reopened.getByText(accountTask)).toHaveCount(0)
+  // Neither the session of A nor the one of the guest is in B.
+  await expect(shelf(reopened)).toHaveCount(0)
   // B starts in Today: neither the place of A nor the guest's shows.
   await expectList(reopened, 'Сегодня')
   await verifyAccount(reopened, accountB)
@@ -140,7 +167,26 @@ async function verifyDeferredLogout(env, reopened, latestA, scopeA) {
   const guest = await openToday(env)
   await expect.poll(() => fixture.revoked).toEqual([latestA, latestB])
   await signIn(guest, accountA.email)
+  // The guest moves into A: a file that cannot be written fails it, and the repeat ends it.
+  await whileLocked(taskFile('guest'), async () => {
+    await guestImport(guest).getByRole('button', { name: 'Перенести', exact: true }).click()
+    await expect(guestImport(guest).getByRole('alert')).toHaveText(
+      'Не удалось перенести данные. Повторите попытку.',
+      { timeout: 60_000 },
+    )
+  })
+  await guestImport(guest).getByRole('button', { name: 'Повторить' }).click()
+  await expect(guestImport(guest)).toHaveCount(0, { timeout: 30_000 })
+  await openList(guest, 'Выполненные')
+  await expect(guestCompletion(guest)).toBeChecked()
+  await openList(guest, 'Все задачи')
   await expectAccountTasks(guest)
+  // The session of A waited on a pause all the time and goes on from there.
+  await expect(inShelf(guest, 'Продолжить')).toBeVisible()
+  await expect(shelf(guest)).toContainText(accountTask)
+  expect(Math.abs((await shownSeconds(guest)) - leftSeconds)).toBeLessThanOrEqual(1)
+  await inShelf(guest, 'Продолжить').click()
+  await expect.poll(() => shownSeconds(guest)).toBeGreaterThan(leftSeconds + 1)
   // A keeps its place and its task, which waits in its file for delivery, across the other
   // sign-ins.
   await expectList(guest, 'Все задачи')
@@ -230,6 +276,10 @@ try {
   expect(latestA).toBeTruthy()
   await expectAccountTasks(reopened)
   await reopened.getByRole('button', { name: 'Готово' }).click()
+  // The stopwatch of A is on as A leaves (#194).
+  await reopened.getByRole('button', { name: 'Инструменты времени: ' + accountTask }).click()
+  await reopened.getByRole('menuitem', { name: 'Секундомер', exact: true }).click()
+  await expect.poll(() => shownSeconds(reopened)).toBeGreaterThanOrEqual(2)
   await whileLocked(taskFile('accounts', accountA.id), async () => {
     await typeUnsavedDraft(reopened, 'Черновик A')
     await reopened.getByRole('button', { name: 'Аккаунт', exact: true }).click()
@@ -239,6 +289,7 @@ try {
   // The fixture has no PowerSync: the task of A waits in its file, and leaving A warns of it.
   const warning = reopened.getByRole('dialog')
   await expect(warning).toContainText('Изменения задач ещё не отправлены.')
+  leftSeconds = await shownSeconds(reopened)
   await warning.getByRole('button', { name: 'Выйти' }).click()
   await expect(reopened.getByRole('button', { name: 'Войти' })).toBeVisible()
   expect(await readAccount(reopened)).toBe('guest')
@@ -250,6 +301,12 @@ try {
   await reopened.keyboard.press('Meta+n')
   await expect(newTitle(reopened)).toHaveValue(guestDraft)
   await newTitle(reopened).press('Escape')
+  // The guest does not see the session of A and starts their own.
+  await expect(shelf(reopened)).toHaveCount(0)
+  await rail(reopened, 'Фокус').click()
+  await reopened.getByRole('radio', { name: 'Секундомер', exact: true }).check({ force: true })
+  await reopened.getByRole('button', { name: 'Начать', exact: true }).click()
+  await expect(shelf(reopened)).toContainText('Без задачи')
   await verifyDeferredLogout(env, reopened, latestA, scopeA)
   await app.close()
   app = undefined
