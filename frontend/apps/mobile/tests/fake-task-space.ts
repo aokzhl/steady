@@ -1,5 +1,7 @@
 import type {
   PomodoroPlan,
+  ReportPlace,
+  ResultsQueue,
   BasedOn,
   CalendarView,
   FirstLoad,
@@ -71,6 +73,7 @@ import {
   weekDayProblem,
 } from '@steady/task-sync/task-refusal'
 import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
+import { timeReport } from '@steady/task-sync/time-report'
 import {
   applyCommand,
   sessionBusyProblem,
@@ -140,6 +143,8 @@ export const device = {
   calendars: new Map<string, CalendarView>(),
   /** The tool «Фокус» was left at. */
   focusTools: new Map<string, SessionTool>(),
+  /** Where «Отчёт» was left. */
+  reports: new Map<string, ReportPlace>(),
   /** What narrowed it. */
   filters: new Map<string, ListFilter>(),
   /** The tasks whose subtasks show in the lists of each file. */
@@ -161,6 +166,10 @@ export const device = {
   cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
   results: new Map<string, TimeResult[]>(),
+  /** What they wait for in every space. */
+  resultsQueue: { waiting: 0, signInRequired: false, refused: 0 } as ResultsQueue,
+  /** How many times «Повторить» was asked for. */
+  sentNow: 0,
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -222,6 +231,9 @@ export const device = {
     device.plans = []
     device.cycles = new Map()
     device.results = new Map()
+    device.resultsQueue = { waiting: 0, signInRequired: false, refused: 0 }
+    device.sentNow = 0
+    device.reports = new Map()
     device.drafts = new Map()
     device.titleRevision = 1
     device.renames = []
@@ -555,6 +567,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           id: result.session,
           activeSeconds: activeSecondsOf(result.segments),
           refused: null,
+          delivery: { state: 'local' },
         },
       ])
   }
@@ -968,6 +981,35 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             .slice(0, limit),
         )
       }, onError),
+    watchReport: (request, listener, onError) =>
+      watch(() => {
+        if (device.failDay)
+          return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
+        const results = device.results.get(file) ?? []
+        const all = shown().flatMap((task) => [
+          { ...task, parentTitle: null as string | null },
+          ...(task.children ?? []).map((child) => ({ ...child, parentTitle: task.title })),
+        ])
+        listener(
+          timeReport(request, {
+            results,
+            marks: all.flatMap(({ id, title, parentTitle, completed, completedAt }) =>
+              completed && completedAt
+                ? { id, title, parent: parentTitle, completedAt, timeZone: null }
+                : [],
+            ),
+            titles: new Map(
+              all.map(({ taskId, title, parentTitle }) => [taskId, { title, parent: parentTitle }]),
+            ),
+            hasHistory: results.length > 0,
+            timeZone: 'Asia/Almaty',
+          }),
+        )
+      }, onError),
+    watchResultsQueue: (listener, onError) => watch(() => listener(device.resultsQueue), onError),
+    sendNow() {
+      device.sentNow += 1
+    },
     async startSession({ tool, occurrence, plan, remember, basedOn }) {
       const at = Date.now()
       await write((all) => all)
@@ -1030,17 +1072,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         module: device.modules.get(file) ?? firstView.module,
         calendar: device.calendars.get(file) ?? firstView.calendar,
         focusTool: device.focusTools.get(file) ?? firstView.focusTool,
+        report: device.reports.get(file) ?? firstView.report,
         list: device.places.get(file) ?? firstView.list,
         filter: device.filters.get(file) ?? firstView.filter,
         expanded: device.expanded.get(file) ?? firstView.expanded,
       }
     },
-    async saveViewState({ module, list, filter, expanded, calendar, focusTool }) {
+    async saveViewState({ module, list, filter, expanded, calendar, focusTool, report }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (module !== undefined) device.modules.set(file, module)
       if (calendar !== undefined) device.calendars.set(file, calendar)
       if (focusTool !== undefined) device.focusTools.set(file, focusTool)
+      if (report !== undefined) device.reports.set(file, report)
       if (list !== undefined) device.places.set(file, list)
       if (filter !== undefined) device.filters.set(file, filter)
       if (expanded !== undefined) device.expanded.set(file, expanded)

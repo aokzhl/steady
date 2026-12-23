@@ -46,6 +46,8 @@ type FocusWorkspaceProps = {
   /** Tells what did not work. */
   onProblem: (problem: string) => void
   /** Opens the space anew after it could not be read. */
+  /** Opens «Хронология» of today. */
+  onTimeline: () => void
   onRetry: () => void
 }
 
@@ -56,12 +58,12 @@ const tools: readonly { value: SessionTool; name: string; Icon: typeof Timer }[]
 
 /** «Фокус»: a tool to start with a task or without one, or the session that goes on, and the day. */
 export function FocusWorkspace(props: FocusWorkspaceProps) {
-  const { scope, opening, today, onRetry } = props
+  const { scope, opening, today, onTimeline, onRetry } = props
   const day = useFocusDay({ scope, opening }, today)
   return (
     <>
       <FocusCard {...props} />
-      <FocusDayCards {...day} today={today} onRetry={onRetry} />
+      <FocusDayCards {...day} today={today} onTimeline={onTimeline} onRetry={onRetry} />
     </>
   )
 }

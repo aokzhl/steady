@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
@@ -30,9 +30,11 @@ type AccountMenuProps = {
    * what they entered, or asks them about it. It comes first, as what it saves may wait to be sent.
    */
   mayLeave: () => Promise<boolean>
+  /** What of the space waits to be sent, for the account it belongs to. */
+  waiting: ReactNode
 }
 
-export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMenuProps) {
+export const AccountMenu = observer(function AccountMenu({ mayLeave, waiting }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   // Leaving an account waits for a confirmation while its task changes are not sent: by signing
   // out, or from a closed session by signing in to another account.
@@ -157,6 +159,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
     } else if (!next) {
       setUnsentWarning(null)
       currentAccount.tellEarlierPassword(false)
+      currentAccount.askSignIn(false)
       form.reset()
       steps.show('signIn')
       codeRequest.reset()
@@ -179,7 +182,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
   const described = !unsentWarning && !showAccount && steps.step !== 'signIn'
   return (
     <Dialog
-      open={open || currentAccount.earlierPassword}
+      open={open || currentAccount.signInAsked || currentAccount.earlierPassword}
       onOpenChange={(next) => {
         if (!busy) changeOpen(next)
       }}
@@ -262,6 +265,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
                 </Button>
               </div>
             )}
+            {waiting}
             {leaveError}
             <div className={actionRow}>
               <Button variant="outline" disabled={leaving} onClick={() => checkUnsent.mutate()}>
@@ -291,6 +295,7 @@ export const AccountMenu = observer(function AccountMenu({ mayLeave }: AccountMe
                 Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
               </p>
             )}
+            {lapsed && waiting}
             {steps.done && <p className="text-sm text-muted-foreground">{steps.done}</p>}
             <EmailField form={form} />
             <Field id="account-password" label="Пароль">

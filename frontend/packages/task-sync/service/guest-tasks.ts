@@ -22,6 +22,7 @@ import {
   type Values,
 } from './task-space.ts'
 import { hasResult } from './delivery.ts'
+import { readResult } from '../model/time-results.ts'
 import { guestResults } from './time-results.ts'
 
 export type GuestTaskPorts = Pick<TaskSyncPorts, 'overRestart' | 'after'> & {
@@ -234,6 +235,10 @@ export function openGuestTasks({
         OR EXISTS (SELECT 1 FROM tasks WHERE recurrence > '' AND deleted_at IS NULL) AS present`,
       created: local,
       results: guestResults,
+      toResult: (row) => readResult(row),
+      titles: 'SELECT id, title, parent_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+      resultsQueue: null,
+      toResultsQueue: (counts) => ({ ...counts, signInRequired: false }),
     },
   })
   return {
@@ -242,6 +247,8 @@ export function openGuestTasks({
       core.assertOpen()
       throw new Error(notRefused)
     },
+    // The guest sends nothing.
+    sendNow() {},
     async unsentChanges() {
       core.assertOpen()
       return 0

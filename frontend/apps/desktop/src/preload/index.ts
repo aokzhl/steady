@@ -69,6 +69,9 @@ import {
   watchPomodoroSettingsChannel,
   resetCycleChannel,
   watchTimeResultsChannel,
+  watchReportChannel,
+  watchResultsQueueChannel,
+  sendNowChannel,
   unsentTaskChangesChannel,
   type DesktopApi,
 } from '../ipc'
@@ -179,6 +182,9 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setPomodoroPlanChannel, scope, task, plan, basedOn),
   watchTimeResults: (scope, filter, listener) =>
     watch(watchTimeResultsChannel, [scope, filter], listener),
+  watchReport: (scope, request, listener) => watch(watchReportChannel, [scope, request], listener),
+  watchResultsQueue: (scope, listener) => watch(watchResultsQueueChannel, [scope], listener),
+  sendNow: (scope) => ipcRenderer.invoke(sendNowChannel, scope),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),

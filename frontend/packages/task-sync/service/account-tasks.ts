@@ -16,6 +16,7 @@ import {
   toDetails,
   toListedLabel,
   toListedProject,
+  taskTitles,
   type DayRow,
   type EntityRow,
 } from './delivery.ts'
@@ -33,7 +34,8 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
-import { accountResults } from './time-results.ts'
+import { readResult } from '../model/time-results.ts'
+import { accountQueue, accountResults } from './time-results.ts'
 import { readSession } from './time-tools.ts'
 import {
   dropSettled,
@@ -293,6 +295,13 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       anyTask,
       created: { state: 'pending' },
       results: accountResults,
+      toResult: (row) => readResult(row, signInRequired),
+      titles: taskTitles,
+      resultsQueue: accountQueue,
+      toResultsQueue: (counts) => ({
+        ...counts,
+        signInRequired: signInRequired && counts.waiting > 0,
+      }),
     },
     ready: upgraded,
   })
@@ -381,6 +390,10 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       assertOpen()
       await upgraded
       await database.writeTransaction((tx) => discardRefused(tx, task))
+    },
+    sendNow() {
+      assertOpen()
+      pause?.abort()
     },
     async unsentChanges() {
       assertOpen()

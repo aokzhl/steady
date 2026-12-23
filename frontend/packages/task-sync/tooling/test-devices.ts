@@ -183,7 +183,7 @@ export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 export function device(
   name: string,
   focus: Focus,
-  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic' | 'after'> = {},
+  ports: Pick<TaskSyncPorts, 'now' | 'monotonic' | 'after' | 'sleep'> = {},
 ) {
   const database = new PowerSyncDatabase({
     schema: taskSchema,
@@ -204,10 +204,10 @@ export function device(
       if (!focus.online) throw new Error('offline')
       return focus.respond?.(operations) ?? operations.map(focus.apply)
     },
-    ...clocks,
     syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
+    ...ports,
   })
   databases.set(tasks, database)
   opened.push(tasks)

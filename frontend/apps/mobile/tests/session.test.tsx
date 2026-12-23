@@ -269,6 +269,7 @@ test('the history has the last four results, the latest first, and tells of a re
       endReason: 'stopped',
       activeSeconds: minutes * 60,
       refused: minutes === 5 ? 'refused' : null,
+      delivery: minutes === 5 ? { state: 'rejected', reason: 'refused' } : { state: 'local' },
     })),
   )
   await press(/^Собрать макет, /)

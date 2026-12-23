@@ -29,6 +29,8 @@ import {
   type ProjectListItem,
   type TaskListItem,
   type TaskOccurrence,
+  type ResultsQueue,
+  type TimeReport,
   type TimeResult,
 } from '../index.ts'
 import { addDays, localDay } from '../model/calendar-day.ts'
@@ -420,12 +422,35 @@ function resultsOf(
     )
   })
 }
+/** Without how far each got on its way: a device that made one waits for the answer, the other has it. */
+const counted = (results: TimeResult[]) =>
+  results.map(({ delivery: _delivery, ...result }) => result)
 const sessionOf = (tasks: TaskSpace) =>
   new Promise<ActiveSession | null>((resolve, reject) => {
     const stop = tasks.watchSession((session) => {
       stop()
       resolve(session)
     }, reject)
+  })
+const resultsQueue = (tasks: TaskSpace) =>
+  new Promise<ResultsQueue>((resolve, reject) => {
+    const stop = tasks.watchResultsQueue((queue) => {
+      setTimeout(() => stop())
+      resolve(queue)
+    }, reject)
+  })
+/** «Отчёт» of this month. */
+const monthReport = (tasks: TaskSpace) =>
+  new Promise<TimeReport>((resolve, reject) => {
+    const today = new Date().toISOString().slice(0, 10)
+    const stop = tasks.watchReport(
+      { period: 'month', day: today, tool: null },
+      (report) => {
+        setTimeout(() => stop())
+        resolve(report)
+      },
+      reject,
+    )
   })
 /** Works on an occurrence with the stopwatch for a second or a little more. */
 async function work(tasks: TaskSpace, occurrence: string): Promise<string> {
@@ -2094,7 +2119,7 @@ try {
     await macA.stopSession(onMac)
     await shownTask(phoneA, worked.id, () => true)
     const [fromMac1] = await resultsOf(phoneA, worked.taskId, (results) => results.length === 1)
-    assert.deepEqual(await resultsOf(macA, worked.taskId), [fromMac1])
+    assert.deepEqual(counted(await resultsOf(macA, worked.taskId)), counted([fromMac1!]))
     // The iPhone works offline and completes the task: the result and the mark leave together.
     await link.offline()
     const onPhone = await work(phoneA, worked.id)
@@ -2110,7 +2135,8 @@ try {
     assert.equal(await sessionOf(phoneA), null)
     await link.online()
     await shownTask(macA, worked.id, ({ completed }) => completed)
-    assert.deepEqual(await resultsOf(macA, worked.taskId, (results) => results.length === 2), saved)
+    const arrived = await resultsOf(macA, worked.taskId, (results) => results.length === 2)
+    assert.deepEqual(counted(arrived), counted(saved))
     await delivered(phoneA)
     // The day of a series nothing was done with gets its row before the result of it.
     const daily = { kind: 'daily' } as const
@@ -2198,6 +2224,64 @@ try {
     await shownTask(macA, worked.id, ({ completed }) => !completed)
     assert.equal((await resultsOf(macA, worked.taskId)).length, 2)
 
+    // The history of the account on its devices (#184): what the iPhone counts without a network waits there
+    // through a restart and through B, and the open history of the Mac gets it after the return to A.
+    await link.offline()
+    const waiting = await work(phoneA, worked.id)
+    await phoneA.stopSession(waiting)
+    await phoneA.close()
+    phoneA = phone.open(accountA.id)
+    const states = async (tasks: TaskSpace, count: number) =>
+      (await resultsOf(tasks, worked.taskId, (results) => results.length === count)).map(
+        ({ id, delivery }) => [id, delivery.state],
+      )
+    const before = [
+      [onPhone, 'confirmed'],
+      [onMac, 'confirmed'],
+    ]
+    assert.deepEqual(await states(phoneA, 3), [[waiting, 'pending'], ...before])
+    assert.equal((await resultsQueue(phoneA)).waiting, 1)
+    await phoneA.close()
+    await phone.session.signOut()
+    await link.online()
+    assert.equal((await phone.session.signIn(accountB))?.id, accountB.id)
+    const phoneOfB = phone.open(accountB.id)
+    await shownTask(phoneOfB, own.id, () => true)
+    assert.equal((await resultsOf(phoneOfB, own.taskId, (results) => results.length > 0)).length, 1)
+    assert.deepEqual(await resultsOf(phoneOfB, worked.taskId), [])
+    assert.equal((await resultsQueue(phoneOfB)).waiting, 0)
+    assert.equal(resultsInFocus(), inFocus)
+    await phoneOfB.close()
+    await phone.session.signOut()
+    const openHistory = states(macA, 3)
+    assert.equal((await phone.session.signIn(accountA))?.id, accountA.id)
+    phoneA = phone.open(accountA.id)
+    assert.deepEqual(await openHistory, [[waiting, 'confirmed'], ...before])
+    await delivered(phoneA)
+    assert.deepEqual(await states(phoneA, 3), await states(macA, 3))
+    // A result outlives its task: with the creation undone the devices know only its last title.
+    const undone = await macA.createTask({ title: 'Отменённое дело', day })
+    await macA.stopSession(await work(macA, undone.id))
+    await resultsOf(phoneA, undone.taskId, (results) => results.length === 1)
+    await macA.undoCreation(undone.taskId)
+    await delivered(macA)
+    await listed(phoneA, 'all', (items) => items.every(({ taskId }) => taskId !== undone.taskId))
+    const [ofMac, ofPhone] = await Promise.all([macA, phoneA].map(monthReport))
+    // The marks may differ: above, a week was skipped on one device and done on the other, and each keeps its own.
+    const counts = ({ timeline, ...report }: TimeReport) => ({
+      ...report,
+      sessions: timeline.filter((entry) => entry.kind === 'session'),
+    })
+    assert.deepEqual(counts(ofPhone!), counts(ofMac!))
+    assert.deepEqual(
+      ofMac!.rows.filter(({ task }) => task === undone.taskId).map(({ title }) => title),
+      ['Отменённое дело'],
+    )
+    assert.equal(
+      ofMac!.timeline.filter((entry) => entry.kind === 'session').length,
+      saved.length + 3,
+    )
+
     // Pomodoro settings of a task (#176): the client of the build before changes the task around them, and
     // they stay as the Mac chose them.
     const plan = { ...defaultPlan, work: 45 }
@@ -2246,7 +2330,7 @@ try {
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day. A series changed on the Mac kept a day the iPhone had marked offline under the rule of before, two different rules conflicted while a mark still arrived, a series ended with a one-off task, a week took a day and gave it up, a skip conflicted with a mark while two skips were one, Focus took no day outside the week, and a client from before weeks got none, nor a skipped first one, and kept the rules it did not know. Each day of a series had its own marks of its subtasks, one made on both devices offline was one and went with its day to another one, the client of the build before marked, renamed and moved what it had of them, B could mark none, and an undone creation left none. The time of the stopwatch arrived once on both devices, the offline one of the iPhone with the mark of its task, a day of a series got its row before its result, B got none and could add none, and a client from before the results got no row it did not know. A result of the iPhone waited through a restart and through B and came to the open history of the Mac once, and the reports of both devices were the same, with the time of a task that is gone.',
   )
 } finally {
   link?.stop()

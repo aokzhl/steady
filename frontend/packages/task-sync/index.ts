@@ -43,17 +43,36 @@ export type {
 export type { PomodoroSettings } from './service/pomodoro-settings.ts'
 export type {
   FinishedSession,
+  ResultDelivery,
+  ResultsQueue,
   TimeResult,
   TimeResultsFilter,
   TimeSegment,
   TimeTool,
 } from './model/time-results.ts'
+export type {
+  EmptyReport,
+  ReportMark,
+  ReportPeriod,
+  ReportRequest,
+  ReportRow,
+  ReportSession,
+  ReportToolTime,
+  ReportView,
+  TimeReport,
+} from './model/time-report.ts'
 export type { PlanInput, PlanNumber } from './model/pomodoro.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { DeletedLabel, LabelDelivery, LabelListItem, TaskLabel } from './model/label.ts'
 export type { LabelMatch, ListFilter, Period } from './model/list-filter.ts'
-export type { CalendarGroup, CalendarView, ViewModule, ViewState } from './model/view-state.ts'
+export type {
+  CalendarGroup,
+  CalendarView,
+  ReportPlace,
+  ViewModule,
+  ViewState,
+} from './model/view-state.ts'
 export type {
   ListContext,
   TaskGroup,

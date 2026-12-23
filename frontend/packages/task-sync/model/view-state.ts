@@ -4,10 +4,11 @@ import { labelMatches, mainPeriods, morePeriods, noFilter, type ListFilter } fro
 import { readIds } from './stored-ids.ts'
 import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
+import { reportPeriods, reportViews, type ReportPeriod, type ReportView } from './time-report.ts'
 import type { SessionTool } from './time-session.ts'
 
-/** A module of Steady with a place to return to; the report comes later. */
-export type ViewModule = 'tasks' | 'calendar' | 'focus'
+/** A module of Steady with a place to return to. */
+export type ViewModule = 'tasks' | 'calendar' | 'focus' | 'report'
 
 /** A group of tasks without a day beside the month: `PeriodTasks` has their tasks. */
 export type CalendarGroup = 'undated' | 'week'
@@ -23,8 +24,18 @@ export type CalendarView = {
   folded: readonly CalendarGroup[]
 }
 
+/** Where the user is in «Отчёт». */
+export type ReportPlace = {
+  period: ReportPeriod
+  /** A day of the period on screen; null is the period of today, whatever day the place is opened on. */
+  day: string | null
+  view: ReportView
+  /** Null is «Все инструменты». */
+  tool: SessionTool | null
+}
+
 const periods = [...mainPeriods, ...morePeriods]
-const viewModules: readonly ViewModule[] = ['tasks', 'calendar', 'focus']
+const viewModules: readonly ViewModule[] = ['tasks', 'calendar', 'focus', 'report']
 const sessionTools: readonly SessionTool[] = ['pomodoro', 'stopwatch']
 const calendarGroups: readonly CalendarGroup[] = ['undated', 'week']
 
@@ -51,6 +62,7 @@ export type ViewState = {
   calendar: CalendarView
   /** The tool «Фокус» starts without a session. */
   focusTool: SessionTool
+  report: ReportPlace
 }
 
 /** The place of the first run: Today with nothing selected. */
@@ -63,6 +75,7 @@ export const firstView: ViewState & { list: TaskList } = {
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
+  report: { period: 'week', day: null, view: 'summary', tool: null },
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -82,6 +95,10 @@ export type StoredView = {
   calendar_completed: number | null
   calendar_folded: string | null
   focus_tool: string | null
+  report_period: string | null
+  report_day: string | null
+  report_view: string | null
+  report_tool: string | null
 }
 
 /**
@@ -104,6 +121,17 @@ export function readView(row: StoredView | null): ViewState {
     expanded: readIds(row.expanded),
     calendar: readCalendar(row),
     focusTool: sessionTools.find((known) => known === row.focus_tool) ?? firstView.focusTool,
+    report: readReport(row),
+  }
+}
+
+function readReport({ report_day: day, ...row }: StoredView): ReportPlace {
+  const { report: first } = firstView
+  return {
+    period: reportPeriods.find((known) => known === row.report_period) ?? first.period,
+    day: day !== null && isCalendarDay(day) ? day : null,
+    view: reportViews.find((known) => known === row.report_view) ?? first.view,
+    tool: sessionTools.find((known) => known === row.report_tool) ?? null,
   }
 }
 
@@ -127,6 +155,7 @@ function readList({ list, project, label }: StoredView): ListContext {
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
   const { module, list, filter, occurrence, sidebarHidden, expanded, calendar, focusTool } = change
+  const { report } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
   if (focusTool !== undefined && !sessionTools.includes(focusTool))
@@ -136,6 +165,14 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
     throw new Error('Месяц должен быть в формате ГГГГ-ММ.')
   if (calendar && calendar.day !== null && !isCalendarDay(calendar.day))
     throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
+  if (report) {
+    if (!reportPeriods.includes(report.period) || !reportViews.includes(report.view))
+      throw new Error('Неизвестный вид отчёта.')
+    if (report.tool !== null && !sessionTools.includes(report.tool))
+      throw new Error('Неизвестный инструмент времени.')
+    if (report.day !== null && !isCalendarDay(report.day))
+      throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
+  }
   return {
     ...(module !== undefined ? { module } : {}),
     // The shared list stays behind the project or the label, for a version that does not know them.
@@ -163,5 +200,13 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
         }
       : {}),
     ...(focusTool !== undefined ? { focus_tool: focusTool } : {}),
+    ...(report !== undefined
+      ? {
+          report_period: report.period,
+          report_day: report.day,
+          report_view: report.view,
+          report_tool: report.tool,
+        }
+      : {}),
   }
 }
