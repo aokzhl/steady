@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { LogBox, StatusBar } from 'react-native'
 
 import { useSessionLifecycle } from '@/modules/account'
-import { followWorkspaceTasks } from '@/modules/tasks'
+import { followWorkspaceTasks } from '@/modules/task-space'
 import { useColors, useColorTheme } from '@/shared/ui/theme'
 
 const queryClient = new QueryClient()

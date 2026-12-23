@@ -60,7 +60,7 @@ export function Sheet({
   onBack?: () => void
   /** Keeps a page as high as its content, such as a short form. */
   fit?: boolean
-  /** The button that ends the header; the sheet then closes with an action of its footer. */
+  /** What ends the header instead of ×; the sheet then closes with an action of its footer. */
   action?: ReactNode
   /** The scroll of the content, to bring a part of it into view. */
   scroller?: RefObject<ScrollViewInstance | null>
@@ -154,7 +154,12 @@ export function Sheet({
             >
               {title}
             </Text>
-            {!page && (action ?? <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />)}
+            {!page &&
+              (action === undefined ? (
+                <IconButton label="Закрыть" icon={X} subtle onPress={onClose} />
+              ) : (
+                action
+              ))}
           </View>
           <View style={fill ? { flex: 1 } : { flexShrink: 1 }}>
             <ScrollView

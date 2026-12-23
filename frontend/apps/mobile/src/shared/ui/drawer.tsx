@@ -17,6 +17,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
+import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, motion, spacing, touchTarget, typography, useColors } from './theme'
 
 /** How high the phone mockups draw an item; the touch target reaches past it on Android. */
@@ -32,12 +33,15 @@ export function Drawer({
   closeLabel,
   onClose,
   onBack = onClose,
+  notice,
   children,
 }: PropsWithChildren<{
   title: string
   closeLabel: string
   onClose: () => void
   onBack?: () => void
+  /** The notice of the screen, which the drawer shows at its bottom while it covers the screen. */
+  notice?: ReturnType<typeof useNotice>
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -143,6 +147,20 @@ export function Drawer({
           >
             {children}
           </ScrollView>
+          {notice && (
+            <View
+              style={
+                notice.text !== null && {
+                  alignItems: 'flex-start',
+                  paddingTop: spacing['space-2'],
+                  paddingHorizontal: spacing['space-4'],
+                  paddingBottom: insets.bottom + spacing['space-3'],
+                }
+              }
+            >
+              <NoticeBar notice={notice} sheet />
+            </View>
+          )}
         </KeyboardAvoidingView>
       </Animated.View>
     </Modal>

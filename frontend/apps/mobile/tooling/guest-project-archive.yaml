@@ -76,7 +76,7 @@ tags:
 - takeScreenshot: heading-rename
 - pressKey: Enter
 - assertNotVisible:
-    id: project-name
+    id: typed-name
 - assertVisible: Меню проекта Студия
 
 # The archive: the tasks leave the shared lists and can only be read in the project.

@@ -98,13 +98,14 @@ export function Screen({
 
 /**
  * The heading of a screen: a caption such as the date above the large title. `mark` stands before
- * the caption, `field` in place of the title while it is edited, `action` at the end, and the
- * children under it all.
+ * the caption, `narrowed` after the title in smaller letters, `field` in place of both while the
+ * title is edited, `action` at the end, and the children under it all.
  */
 export function ScreenHeading({
   caption,
   mark,
   title,
+  narrowed = [],
   field,
   action,
   children,
@@ -112,6 +113,8 @@ export function ScreenHeading({
   caption?: string
   mark?: ReactNode
   title: string
+  /** What narrows the list the title names. */
+  narrowed?: readonly string[]
   field?: ReactNode
   action?: ReactNode
 }>) {
@@ -151,6 +154,18 @@ export function ScreenHeading({
           }}
         >
           {title}
+          {narrowed.length > 0 && (
+            <Text
+              style={{
+                color: colors['muted-foreground'],
+                fontSize: screenTitle.size * 0.6,
+                fontWeight: '600',
+                letterSpacing: screenTitle.size * -0.018,
+              }}
+            >
+              {['', ...narrowed].join(' · ')}
+            </Text>
+          )}
         </Text>
       )}
     </>

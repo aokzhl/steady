@@ -11,7 +11,7 @@ import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { followWorkspaceTasks } from '@/modules/tasks'
+import { followWorkspaceTasks } from '@/modules/task-space'
 import { TasksPage } from '@/pages/tasks-page'
 import { device, fakeSpace } from './fake-task-space'
 

@@ -6,8 +6,8 @@ import Pencil from 'lucide-react-native/icons/pencil'
 import { Fragment, useRef } from 'react'
 import type { HostInstance } from 'react-native'
 import { Menu, MenuAction, MenuChoice, MenuSeparator, useMenuAnchor } from '@/shared/ui/menu'
+import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
-import type { Space } from './tasks-provider'
 
 /** The name of what opens the menu, a button or an action of a screen reader. */
 export const projectMenuLabel = ({ name }: { name: string }) => 'Меню проекта ' + name
@@ -15,14 +15,14 @@ export const projectMenuLabel = ({ name }: { name: string }) => 'Меню про
 /** The menu of a project that is not in the archive: «Переименовать», «Цвет» and «В архив». */
 export function ProjectMenu({
   project,
+  projects,
   anchor,
-  changes,
   onRename,
   onClose,
 }: {
   project: ProjectListItem
+  projects: Projects
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
-  changes: Space['projectChanges']
   onRename: () => void
   onClose: () => void
 }) {
@@ -48,7 +48,7 @@ export function ProjectMenu({
                     selected={color === project.color}
                     onPress={() => {
                       onClose()
-                      if (color !== project.color) changes.setColor(project.id, color)
+                      if (color !== project.color) projects.setColor(project.id, color)
                     }}
                   />
                 </Fragment>
@@ -78,7 +78,7 @@ export function ProjectMenu({
         icon={Archive}
         onPress={() => {
           onClose()
-          changes.archive(project.id)
+          projects.archive(project.id)
         }}
       />
     </Menu>

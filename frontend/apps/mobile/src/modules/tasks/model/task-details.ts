@@ -1,8 +1,7 @@
 import type { TaskDetails, TaskPriority, TaskSchedule } from '@steady/task-sync'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { tasksFor } from '../service/task-spaces'
-import { command, watchSpace } from './space-access'
+import { command, tasksFor, watchSpace } from '@/modules/task-space'
 
 /**
  * One occurrence with the fields of its task in the space of `owner`, live whatever list shows it:
@@ -50,6 +49,11 @@ export function useTaskChanges(
     mutationFn: (value: string | null) => tasksFor(owner).setTaskProject(taskId, value),
     ...command,
   })
+  const label = useMutation({
+    mutationFn: ({ id: label, assigned }: { id: string; assigned: boolean }) =>
+      tasksFor(owner).setTaskLabel(taskId, label, assigned),
+    ...command,
+  })
   const remove = useMutation({
     mutationFn: () => tasksFor(owner).deleteTask(taskId),
     onSuccess: onDeleted,
@@ -69,6 +73,8 @@ export function useTaskChanges(
     priority,
     /** Moves the task to a project by its id, or to «Без проекта» with null. */
     project,
+    /** Gives the task a label by its id, or takes it away. */
+    label,
     /** Moves the task to «Удалённые». */
     remove,
     /** Removes a task whose creation Focus refused from this device for good. */

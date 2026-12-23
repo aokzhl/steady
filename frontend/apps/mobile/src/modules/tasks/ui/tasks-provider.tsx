@@ -1,15 +1,27 @@
-import type { ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-sync'
-import { listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
+import type {
+  LabelListItem,
+  ListContext,
+  ListFilter,
+  ProjectListItem,
+  TaskOccurrence,
+} from '@steady/task-sync'
+import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
+import {
+  filterAfterAdding,
+  listAfterAdding,
+  listLabel,
+  listProject,
+} from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
+import { tasksFor } from '@/modules/task-space'
+import { useLabels, type Labels } from '@/modules/labels'
+import { useProjects, type Projects } from '@/modules/projects'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
-import { useProjectNames, type ProjectNames } from '../model/project-names'
-import { useProjectChanges, useProjects } from '../model/projects'
 import { useStorage, type TaskStorage } from '../model/task-list'
-import { restoreTask } from '../model/task-note'
+import { restoreTask, saveWaitingNotes } from '../model/task-note'
 import { useToday } from '../model/today'
-import { tasksFor } from '../service/task-spaces'
 
 type AddedTask = {
   id: string
@@ -31,16 +43,15 @@ export type Space = {
   retrying: boolean
   /** The task just added, until its list has brought it into view or opened its details. */
   added: AddedTask | null
-  /** Every project, the archived ones too; null until they are read. */
-  projects: readonly ProjectListItem[] | null
+  projects: Projects
   /** The project whose list is open; null for a shared list and until it is known. */
   project: ProjectListItem | null
-  /** The names of projects the user is typing. */
-  names: ProjectNames
-  projectChanges: ReturnType<typeof useProjectChanges>
+  labels: Labels
+  /** The label whose list is open; null for another list and until it is known. */
+  label: LabelListItem | null
   /**
    * Shows a task just added, in the list of its project or «Входящие» if the current list has no
-   * place for it, and offers to undo it.
+   * place for it, without the filters that would hide it, and offers to undo it.
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
   clearAdded: () => void
@@ -55,7 +66,10 @@ type Tasks = {
   /** The current local day, which the lists are watched for. */
   today: string
   list: ListContext
+  /** What narrows the list, as the user chose it; see `workingFilter` for what of it works. */
+  filter: ListFilter
   showList: (list: ListContext) => void
+  narrow: (filter: ListFilter) => void
   /** Null while the account cannot be read, so there are no tasks to show. */
   space: Space | null
 }
@@ -74,6 +88,14 @@ export function useTasks() {
   const tasks = useRestoredTasks()
   if (tasks === null) throw new Error('Tasks are shown before their list is restored')
   return tasks
+}
+
+/** What of the filter works in the list on screen, see `workingFilter`. */
+export function useWorkingFilter(): ListFilter {
+  const { list, filter, space } = useTasks()
+  const labels = space?.labels.all
+  // Until the labels are read none of the chosen ones is taken for a deleted one.
+  return labels ? workingFilter(filter, list, labels, space.project) : filter
 }
 
 /**
@@ -105,34 +127,52 @@ export function TasksProvider({
 function NoSpace({ children }: { children: ReactNode }) {
   const today = useToday()
   const [list, showList] = useState<ListContext>(firstView.list)
-  return <TasksContext value={{ today, list, showList, space: null }}>{children}</TasksContext>
+  return (
+    <TasksContext value={{ today, list, filter: noFilter, showList, narrow() {}, space: null }}>
+      {children}
+    </TasksContext>
+  )
 }
 
 function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) {
   const today = useToday()
-  const { list, restore, show } = useLastList(owner)
+  const { place, restore, show, narrow } = useLastList(owner)
+  const list = place?.list ?? null
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
   const notice = useNotice()
-  const projects = useProjects(owner, opening)
-  const names = useProjectNames(owner, projects)
-  const projectChanges = useProjectChanges(owner)
-  const project = projects?.find(({ id }) => id === listProject(list)) ?? null
+  const projects = useProjects(owner, opening, () => saveWaitingNotes(owner))
+  const project = projects.find(listProject(list))
+  const labels = useLabels(owner, opening, (deleted) =>
+    notice.show({
+      label: 'Метка удалена',
+      failure: 'Не удалось вернуть метку.',
+      undo: async () => tasksFor(owner).undoDeleteLabel(deleted),
+    }),
+  )
+  const label = labels.find(listLabel(list))
   /** The project of the list is none of this space, as one whose creation the server refused. */
   const unknownProject =
     listProject(list) !== null &&
-    projects !== null &&
+    projects.all !== null &&
     project === null &&
+    storage?.firstLoad === 'loaded'
+  /** The label of the list was deleted, here or on another device. */
+  const unknownLabel =
+    listLabel(list) !== null &&
+    labels.all !== null &&
+    label === null &&
     storage?.firstLoad === 'loaded'
   useEffect(() => {
     if (unknownProject) show(firstView.list)
+    if (unknownLabel) show('all')
   })
   // A task may be written after its sheet was closed and another list opened.
-  const current = useRef(list)
+  const current = useRef(place)
   useEffect(() => {
-    current.current = list
-  }, [list])
-  if (list === null) return <TasksContext value={null}>{children}</TasksContext>
+    current.current = place
+  }, [place])
+  if (place === null || list === null) return <TasksContext value={null}>{children}</TasksContext>
   const space: Space = {
     owner,
     storage,
@@ -143,12 +183,17 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     added,
     projects,
     project,
-    names,
-    projectChanges,
+    labels,
+    label,
     showAdded(task, { details } = { details: false }) {
-      const shown = current.current ?? list
-      const next = listAfterAdding(shown, today, task)
-      if (listKey(next) !== listKey(shown)) show(next)
+      const shown = current.current ?? place
+      const subject = {
+        project: projects.find(listProject(shown.list)),
+        labels: labels.all ?? [],
+      }
+      const next = listAfterAdding(shown.list, today, task, shown.filter, subject)
+      const filter = filterAfterAdding(shown.list, today, task, shown.filter, subject)
+      if (next !== shown.list || filter !== shown.filter) show(next, filter)
       setAdded({ id: task.id, details })
       notice.show({
         label: 'Задача создана',
@@ -165,7 +210,13 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
       }),
     notice,
   }
-  return <TasksContext value={{ today, list, showList: show, space }}>{children}</TasksContext>
+  return (
+    <TasksContext
+      value={{ today, list, filter: place.filter, showList: (next) => show(next), narrow, space }}
+    >
+      {children}
+    </TasksContext>
+  )
 }
 
 /** What the last command did, at the bottom of the screen until its details show it. */

@@ -1,27 +1,33 @@
-import type { ListContext, TaskList, TaskProject } from '@steady/task-sync'
+import type { ListContext, ListFilter, TaskList } from '@steady/task-sync'
 import {
-  emptyListTitle,
+  emptyListText,
   firstLoadTitle,
   hasQuickAdd,
   isArchived,
+  listHeading,
   listKey,
+  listLabel,
   listSections,
-  listTitle,
   quickAddDay,
   rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
-import { useEffect, useRef, useState } from 'react'
+import { noFilter } from '@steady/task-sync/list-filter'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
+import { LabelHeading } from '@/modules/labels'
+import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
+import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
+import { LostName } from '@/shared/ui/name-field'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
-import { rowsMove, useTaskList, type TaskStorage } from '../model/task-list'
-import { ArchiveBanner, ProjectHeading } from './project-heading'
+import { useTaskList, type TaskStorage } from '../model/task-list'
+import { ListFilters } from './list-filters'
 import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
-import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
+import { useRestoredTasks, useTasks, useWorkingFilter, type Space } from './tasks-provider'
 
 /** The name of the list region for assistive technologies. */
 const sharedRegions: Record<TaskList, string> = {
@@ -34,37 +40,79 @@ const sharedRegions: Record<TaskList, string> = {
   deleted: 'Удалённые задачи',
 }
 
-const regionName = (list: ListContext, project: TaskProject | null) =>
-  typeof list === 'string' ? sharedRegions[list] : `Задачи проекта «${project?.name ?? ''}»`
+function regionName(list: ListContext, { project, label }: Space) {
+  if (typeof list === 'string') return sharedRegions[list]
+  return listLabel(list) === null
+    ? `Задачи проекта «${project?.name ?? ''}»`
+    : `Задачи с меткой «${label?.name ?? ''}»`
+}
 
 /**
- * What a list without tasks tells: that they are still to come from Focus, or what it lacks and
- * how to add a task, the first of all or one the list shows with its day.
+ * What a list without tasks tells: that they are still to come from Focus, what narrows it so, or
+ * what it lacks and how to add a task, the first of all or one the list shows with its day.
  */
 function emptyList(
   list: ListContext,
-  project: Space['project'],
+  filter: ListFilter,
+  { project, labels }: Space,
   today: string,
   { empty, firstLoad }: TaskStorage,
 ) {
   const loading = firstLoadTitle(firstLoad)
-  if (loading !== null) return { title: loading, hint: null }
-  const title = emptyListTitle(list, empty)
+  if (loading !== null) return { title: loading, hint: null, reset: false }
+  const text = emptyListText(list, filter, { project, labels: labels.all ?? [] }, empty)
+  if (text.hint !== null) return text
   if (empty && hasQuickAdd(list, project))
-    return { title, hint: 'Добавьте первую задачу кнопкой ＋' }
-  return { title, hint: quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋' }
+    return { ...text, hint: 'Добавьте первую задачу кнопкой ＋' }
+  return quickAddDay(list, today) === null ? text : { ...text, hint: 'Добавьте задачу кнопкой ＋' }
 }
 
 /**
- * The current day above the title of the list, or the heading of its project; nothing until the
- * current list is known.
+ * The current day above the title of the list, or the heading of its project or label, with what
+ * narrows it; nothing until the current list is known.
  */
 export function ListHeading() {
   const tasks = useRestoredTasks()
   if (!tasks) return null
-  const { list, today, space } = tasks
-  if (typeof list !== 'string') return space && <ProjectHeading space={space} />
-  return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
+  return <OpenListHeading {...tasks} />
+}
+
+function OpenListHeading({ list, filter, today, space }: ReturnType<typeof useTasks>) {
+  const caption = dateCaption(today)
+  const { title, narrowed } = listHeading(list, filter, {
+    project: space?.project ?? null,
+    labels: space?.labels.all ?? [],
+  })
+  if (listLabel(list) !== null)
+    return (
+      space?.label && (
+        <LabelHeading
+          label={space.label}
+          labels={space.labels}
+          caption={caption}
+          title={title}
+          narrowed={narrowed}
+        />
+      )
+    )
+  if (typeof list !== 'string')
+    return (
+      space && (
+        <ProjectHeading
+          project={space.project}
+          projects={space.projects}
+          narrowed={narrowed}
+          unreadable={space.unreadable}
+        />
+      )
+    )
+  return (
+    <ScreenHeading caption={caption} title={title} narrowed={narrowed}>
+      {/* A name typed in the heading of a list another device took away. */}
+      {space && <LostName names={space.labels.names} place="heading" />}
+      {space && <LostName names={space.projects.names} place="heading" />}
+    </ScreenHeading>
+  )
 }
 
 /** The current list of the guest or an account; nothing until both are known. */
@@ -79,21 +127,26 @@ export function TaskListView() {
  * opens. Guest tasks have no delivery note.
  */
 function OpenList({ space }: { space: Space }) {
-  const { list, today } = useTasks()
+  const { list, filter, narrow, today } = useTasks()
+  const working = useWorkingFilter()
   const { added, clearAdded, project } = space
   const scroll = useScreenScroll()
-  const { items, day, failed, complete, restore } = useTaskList(
-    space.owner,
-    list,
-    today,
-    space.opening,
-  )
-  const restoredAt = useRef(-Infinity)
-  /** A second quick tap would restore the row that moved to the place of the first. */
-  function restoreRow(taskId: string) {
-    if (restore.isPending || Date.now() - restoredAt.current < rowsMove) return
-    restore.mutate(taskId, { onSuccess: () => (restoredAt.current = Date.now()) })
-  }
+  const {
+    items,
+    day,
+    filter: readFilter,
+    failed,
+    complete,
+    restore,
+  } = useTaskList(space.owner, { list, filter }, today, space.opening)
+  const onMovingRow = useMovingRows()
+  const restoreRow = (taskId: string) =>
+    void onMovingRow(() =>
+      restore.mutateAsync(taskId).then(
+        () => true,
+        () => false,
+      ),
+    )
   const unreadable = failed || space.unreadable
   const [openId, setOpenId] = useState<string | null>(null)
   const [folded, setFolded] = useState<readonly string[]>([])
@@ -113,6 +166,8 @@ function OpenList({ space }: { space: Space }) {
     if (!added.details) scroll.toEnd()
     clearAdded()
   }, [scroll, addedTo, added, clearAdded])
+  /** The list tells when its tasks were completed instead of their day. */
+  const byCompletion = list === 'completed' || working.period === 'completed'
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
@@ -123,7 +178,7 @@ function OpenList({ space }: { space: Space }) {
         day={item.scheduledOn}
         today={day}
         minutes={item.plannedTime}
-        completedAt={list === 'completed' ? item.completedAt : null}
+        completedAt={byCompletion ? item.completedAt : null}
         deleted={
           item.deletedAt === null
             ? null
@@ -131,23 +186,33 @@ function OpenList({ space }: { space: Space }) {
         }
         delivery={item.delivery}
         project={rowProject(list, item)}
+        labels={item.labels}
         // A deleted task of an archived project can still be brought back.
         readOnly={isArchived(item)}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
         onOpen={() => setOpenId(item.id)}
       />
     ))
+  const empty =
+    !unreadable && items?.length === 0 && space.storage
+      ? emptyList(list, readFilter, space, today, space.storage)
+      : null
   return (
     <>
-      <ArchiveBanner space={space} />
+      <ArchiveBanner project={project} projects={space.projects} />
+      {!unreadable && <ListFilters space={space} items={items} />}
       {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
       {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
-      {!unreadable && items?.length === 0 && space.storage && (
-        <EmptyList {...emptyList(list, project, today, space.storage)} />
+      {empty && (
+        <EmptyList
+          title={empty.title}
+          hint={empty.hint}
+          onReset={empty.reset ? () => narrow(noFilter) : null}
+        />
       )}
       {!unreadable && sections.length > 0 && (
-        <View accessibilityLabel={regionName(list, project)} style={{ gap: spacing['space-3'] }}>
+        <View accessibilityLabel={regionName(list, space)} style={{ gap: spacing['space-3'] }}>
           {sections.map((section) =>
             section.title === null ? (
               <TaskRows key={section.key}>{rows(section)}</TaskRows>

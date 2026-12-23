@@ -2,7 +2,7 @@ import type { TaskDetails } from '@steady/task-sync'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
-import { tasksFor } from '../service/task-spaces'
+import { tasksFor } from '@/modules/task-space'
 
 /**
  * The notes that could not be written before their details went, as when the space of the account

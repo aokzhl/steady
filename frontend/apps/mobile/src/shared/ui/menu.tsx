@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
 import Check from 'lucide-react-native/icons/check'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import { useState, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from 'react'
 import {
   Modal,
@@ -12,7 +13,15 @@ import {
   type HostInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { dimensions, spacing, touchTarget, typography, useColors } from './theme'
+import {
+  controlHeight,
+  dimensions,
+  spacing,
+  touchSlop,
+  touchTarget,
+  typography,
+  useColors,
+} from './theme'
 
 type Rect = { x: number; y: number; width: number; height: number }
 
@@ -171,16 +180,58 @@ export function Menu({
   )
 }
 
-/** A command of a menu; one that opens a submenu tells it with `expanded`. */
+/** «⋯» at the end of a heading, which opens the menu of what the heading names. */
+export function MenuButton({
+  label,
+  onPress,
+  testID,
+  ref,
+}: {
+  label: string
+  onPress: () => void
+  testID?: string
+  ref: Ref<HostInstance>
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      onPress={onPress}
+      hitSlop={touchSlop}
+      style={({ pressed }) => ({
+        width: controlHeight,
+        height: controlHeight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 13,
+        backgroundColor: pressed ? colors.accent : colors.card,
+      })}
+    >
+      <Ellipsis size={dimensions['icon-small']} color={colors.foreground} />
+    </Pressable>
+  )
+}
+
+/**
+ * A command of a menu, a `destructive` one in red; one that opens a submenu tells it with
+ * `expanded`.
+ */
 export function MenuAction({
   label,
   icon: Icon,
+  destructive = false,
   expanded,
   onPress,
   ref,
 }: {
   label: string
   icon: LucideIcon
+  destructive?: boolean
   expanded?: boolean
   onPress: () => void
   /** The pressable view, to open a submenu beside it. */
@@ -204,12 +255,15 @@ export function MenuAction({
         backgroundColor: pressed || expanded ? colors.accent : 'transparent',
       })}
     >
-      <Icon size={dimensions['icon-small']} color={colors['muted-foreground']} />
+      <Icon
+        size={dimensions['icon-small']}
+        color={destructive ? colors.destructive : colors['muted-foreground']}
+      />
       <Text
         maxFontSizeMultiplier={maxTextScale}
         style={{
           flex: 1,
-          color: colors['popover-foreground'],
+          color: destructive ? colors.destructive : colors['popover-foreground'],
           fontSize: typography.body.size + 1,
           lineHeight: typography.body.lineHeight,
         }}

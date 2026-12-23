@@ -19,6 +19,8 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { LabelsField } from '@/modules/labels'
+import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -33,8 +35,6 @@ import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
-import { ProjectDot } from './project-dot'
-import { ProjectPicker } from './project-picker'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import type { Space } from './tasks-provider'
 import { ToolMenu } from './tool-menu'
@@ -238,9 +238,9 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, schedule, completed, deleted } = deliveries
+  const { title, priority, note, project, labels, schedule, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, note, project, schedule, completed, deleted].map((delivery) => [
+    [title, priority, note, project, labels, schedule, completed, deleted].map((delivery) => [
       deliveryNote(delivery),
       delivery,
     ]),
@@ -278,7 +278,7 @@ function OpenDetails({
   const field = useRef<TextInputInstance>(null)
   /** The user restored or moved the task here, so it stays open wherever it is listed now. */
   const [kept, setKept] = useState(false)
-  const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
+  const { rename, saveSchedule, priority, project, label, remove, discard } = useTaskChanges(
     space.owner,
     task,
     () => {
@@ -297,7 +297,7 @@ function OpenDetails({
   const editor = useNoteEditor(note)
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
-  const failedChange = space.projectChanges.problem
+  const failedChange = space.projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
 
@@ -355,7 +355,7 @@ function OpenDetails({
       // The sheet tells about it.
       return false
     }
-    if (project && archived && !(await space.projectChanges.restore(task.project!.id))) return false
+    if (project && archived && !(await space.projects.restore(task.project!.id))) return false
     await edit.save()
     await note.save()
     return true
@@ -537,7 +537,7 @@ function OpenDetails({
       {blocked === null && (
         <ProjectPicker
           value={task.project?.id ?? null}
-          projects={space.projects ?? []}
+          projects={space.projects.all ?? []}
           disabled={refused}
           onOpen={leaveFields}
           onChange={(value) => {
@@ -557,9 +557,22 @@ function OpenDetails({
           onRetry={blocked !== null || note.problem !== null ? null : () => void note.save()}
         />
       )}
+      <LabelsField
+        value={task.labels ?? []}
+        labels={space.labels}
+        disabled={refused || remove.isPending}
+        readOnly={blocked !== null}
+        onOpen={leaveFields}
+        onSet={({ id }, assigned) => {
+          // The list of a label loses the task without it, and its details stay.
+          setKept(true)
+          label.mutate({ id, assigned })
+        }}
+      />
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
+      {label.isError && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
       {complete.isError && <Alert>{markFailed}</Alert>}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
