@@ -10,11 +10,13 @@ import {
   readDay,
   sameSchedule,
   schedulePresets,
+  scheduleToApply,
   timePresets,
   toggleWeekDay,
   typeDay,
   withRevision,
   type OpenedSchedule,
+  type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
 import { setStringAsync } from 'expo-clipboard'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -267,7 +269,9 @@ export function ScheduleSheet({
   const known = withRevision(opened, schedule, revision)
   if (known !== opened) setOpened(known)
   const [draft, setDraft] = useState(() => openSchedule(schedule, today))
-  const { day, plannedTime, repeat = null } = draft.schedule
+  const { day } = draft.schedule
+  // The time and the repeat of a series are its own, also when it became one after the sheet was opened.
+  const { plannedTime, repeat = null } = series ? schedule : draft.schedule
   /** Which options show under the rows. */
   const [panel, setPanel] = useState<'time' | 'repeat' | null>(null)
   const [saving, setSaving] = useState(false)
@@ -292,17 +296,21 @@ export function ScheduleSheet({
     // Nothing to apply, also over what another device changed meanwhile.
     if (sameSchedule(chosen, opened.schedule)) return onClose()
     setSaving(true)
-    const refusal = await save(chosen, opened.revision)
+    const applied = scheduleToApply(chosen, opened.schedule, { schedule, series })
+    const refusal = await save(applied, opened.revision)
     setSaving(false)
     setProblem(refusal)
     if (refusal === null) onClose()
   }
-  function choose(next: string | null) {
-    setDraft(chooseDay(draft, next))
+  /** Takes another day, chosen or typed; one that moves a day of a series is told. */
+  function changeDay(next: ScheduleDraft) {
+    setDraft(next)
+    const moved = next.schedule.day !== day && next.schedule.day !== opened.schedule.day
     // Android reads the note itself as it changes.
-    if (series && next !== opened.schedule.day && next !== day && Platform.OS === 'ios')
+    if (series && moved && Platform.OS === 'ios')
       AccessibilityInfo.announceForAccessibilityWithOptions(movesOnlyThis, { queue: true })
   }
+  const choose = (next: string | null) => changeDay(chooseDay(draft, next))
   function toggle(next: 'time' | 'repeat') {
     optionsHeight.current = 0
     setPanel(panel === next ? null : next)
@@ -398,7 +406,7 @@ export function ScheduleSheet({
             value={draft.typed}
             error={draft.problem ?? undefined}
             onChangeText={(typed) => setDraft(typeDay(draft, typed))}
-            onBlur={() => setDraft(readDay(draft, today))}
+            onBlur={() => changeDay(readDay(draft, today))}
             keyboardType="numbers-and-punctuation"
             autoCorrect={false}
             returnKeyType="done"
@@ -426,14 +434,17 @@ export function ScheduleSheet({
               testID="schedule-time"
               onPress={series ? null : () => toggle('time')}
             />
-            <ScheduleRow
-              icon={Repeat2}
-              label="Повтор"
-              value={repeatLabel(repeat?.kind ?? null)}
-              expanded={panel === 'repeat'}
-              testID="schedule-repeat"
-              onPress={series ? null : () => toggle('repeat')}
-            />
+            {/* A repeat of a later version has no name here. */}
+            {(series === null || repeat !== null) && (
+              <ScheduleRow
+                icon={Repeat2}
+                label="Повтор"
+                value={repeatLabel(repeat?.kind ?? null)}
+                expanded={panel === 'repeat'}
+                testID="schedule-repeat"
+                onPress={series ? null : () => toggle('repeat')}
+              />
+            )}
           </View>
           {panel === 'time' &&
             series === null &&

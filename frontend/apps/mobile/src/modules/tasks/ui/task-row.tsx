@@ -16,8 +16,7 @@ import type {
   TaskProject,
 } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
-import { repeatLabel } from '@steady/task-sync/recurrence'
-import { repeatOf } from '@steady/task-sync/series'
+import { repeatName } from '@steady/task-sync/series'
 import { rowLabels } from '@steady/task-sync/label'
 import { projectLabel } from '@steady/task-sync/project'
 import { pathLabel, restoreProblem, subtaskProgress } from '@steady/task-sync/subtask'
@@ -132,7 +131,7 @@ export function TaskRow({
     series,
     ...delivered,
   })
-  const repeat = repeatOf({ series })
+  const repeat = repeatName({ series })
   const unaccepted = delivery ? awaitsChoice(delivery) : false
   // An overdue day stands out; its group «Просроченные» tells it to a screen reader.
   const scheduleColor = meta.overdue ? colors.destructive : colors['muted-foreground']
@@ -249,7 +248,7 @@ export function TaskRow({
         accessibilityLabel={[
           pathLabel({ parent, title }),
           meta.schedule,
-          repeat && repeatLabel(repeat.kind),
+          repeat,
           done && done.label,
           project && projectLabel(project),
           rowLabels(labels).label,

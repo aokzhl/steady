@@ -828,8 +828,10 @@ function OpenDetails({
             setKept(true)
             const { problem, next } = await saveSchedule(schedule, basedOn)
             if (next) onGoOn?.(next.id)
-            if (problem === null && series && day !== null && schedule.day !== null)
-              space.tellMoved({ occurrence: task.id, from: day, to: schedule.day })
+            const to = schedule.day
+            // Another device may have moved it to the same day.
+            if (problem === null && series && day !== null && to !== null && to !== day)
+              space.tellMoved({ occurrence: task.id, from: day, to })
             return problem
           }}
           onClose={() => {

@@ -33,26 +33,21 @@ appId: app.steady.mobile
 - takeScreenshot: schedule-repeat
 - tapOn: По дням недели
 - waitForAnimationToEnd
-# Monday to Friday come from «По будням».
-- tapOn:
-    id: weekday-6
-- waitForAnimationToEnd
+# Monday to Friday come from «По будням». With the other two each day is given, whatever day it is now.
 - takeScreenshot: schedule-repeat-days
 - tapOn:
-    id: repeat-kind
-- waitForAnimationToEnd
-- tapOn: Каждый день
-- waitForAnimationToEnd
-- assertNotVisible:
     id: weekday-6
 - tapOn:
+    id: weekday-7
+- waitForAnimationToEnd
+- tapOn:
     id: save-schedule
-- assertVisible: Сегодня, Каждый день
+- assertVisible: Сегодня, По дням недели
 - assertVisible: Подзадачи у повторяющейся задачи появятся позже.
 - waitForAnimationToEnd
 - takeScreenshot: today-recurring
 - tapOn: Назад
-- assertVisible: Прогулка перед работой, Сегодня, Каждый день
+- assertVisible: Прогулка перед работой, Сегодня, По дням недели
 - waitForAnimationToEnd
 - takeScreenshot: today-list
 
@@ -69,16 +64,17 @@ appId: app.steady.mobile
     id: open-lists
 - tapOn:
     id: list-tomorrow
-- assertVisible: Прогулка перед работой, Завтра, Каждый день
+- assertVisible: Прогулка перед работой, Завтра, По дням недели
 - assertNotVisible: Прогулка перед работой, выполнено
 # One row stands for the series where all days are.
 - tapOn:
     id: open-lists
 - tapOn:
     id: list-all
-- assertVisible: Прогулка перед работой, Завтра, Каждый день
+- assertVisible: Прогулка перед работой, Завтра, По дням недели
 
-# The full form creates a series too; without a date it begins today.
+# The full form creates a series too; without a date it begins today. The rule of «По будням» begins
+# on Monday at a weekend, so its day is not told here.
 - tapOn:
     id: new-task
 - waitForAnimationToEnd
@@ -94,15 +90,20 @@ appId: app.steady.mobile
 - tapOn:
     id: repeat-kind
 - waitForAnimationToEnd
-- tapOn: Каждый день
+- tapOn: По будням
 - waitForAnimationToEnd
 - tapOn:
     id: save-schedule
 - waitForAnimationToEnd
-- assertVisible: Сегодня, Каждый день
+- assertVisible: Сегодня, По будням
 - assertVisible: Подзадачи у повторяющейся задачи появятся позже.
 - tapOn:
     id: create-from-draft
 - assertVisible: Детали задачи
 - tapOn: Назад
-- assertVisible: Разобрать почту, Сегодня, Каждый день
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Разобрать почту, .*, По будням
+    timeout: 30000
+- assertVisible: Прогулка перед работой, Завтра, По дням недели

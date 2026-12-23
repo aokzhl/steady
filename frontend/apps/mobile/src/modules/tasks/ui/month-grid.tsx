@@ -1,3 +1,4 @@
+import { givenDayLabel } from '@steady/task-sync/series'
 import { monthDays } from '@steady/task-sync/task-schedule'
 import ChevronLeft from 'lucide-react-native/icons/chevron-left'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
@@ -137,7 +138,9 @@ export function MonthGrid({
                 key={day}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  spokenDay(day) + (current ? ', сегодня' : '') + (given ? ', день повтора' : '')
+                  spokenDay(day) +
+                  (current ? ', сегодня' : '') +
+                  (given ? ', ' + givenDayLabel : '')
                 }
                 accessibilityState={{ selected: chosen }}
                 testID={'day-' + day}
