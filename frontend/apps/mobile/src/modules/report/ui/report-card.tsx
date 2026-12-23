@@ -1,4 +1,5 @@
 import type { ReportGroup, ReportGroupRow, ReportPlace, TimeReport } from '@steady/task-sync'
+import { projectLabel } from '@steady/task-sync/project'
 import {
   byToolLabel,
   durationLabel,
@@ -316,7 +317,7 @@ function Summary({ rows, group }: { rows: readonly ReportGroupRow[]; group: Repo
 /** A task with its subtasks, a project or a tool: its time, the tools of it and its part of the period. */
 function SummaryRow({ row, group }: { row: ReportGroupRow; group: ReportGroup }) {
   const colors = useColors()
-  const title = row.project?.archived ? row.title + ' · архив' : row.title
+  const title = projectLabel({ name: row.title, archived: row.project?.archived ?? false })
   // The row of a tool is named after it already.
   const byTool = group === 'tools' ? null : byToolLabel(row.byTool)
   return (

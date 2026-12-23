@@ -4,7 +4,7 @@ import { listHeading } from '@steady/task-sync/task-list'
 import { reportProjectLabel } from '@steady/task-sync/time-report'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { useState } from 'react'
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { LabelFilterSheet, LabelsChip, type Labels } from '@/modules/labels'
 import { ProjectDot, type Projects } from '@/modules/projects'
 import { Select } from '@/shared/ui/select'
@@ -30,6 +30,8 @@ export function ReportFilters({
 }) {
   const [choosing, setChoosing] = useState(false)
   const { project, tool, match } = place
+  // Beside another control the largest text would have room for a few letters.
+  const alone = useWindowDimensions().fontScale > 1.6
   const all = projects.all ?? []
   const byLabels = !!labels.all?.length
   // The last label was deleted: the sheet does not come back with the next one.
@@ -39,7 +41,7 @@ export function ReportFilters({
   const [words = null] = listHeading('all', filter, { labels: labels.all ?? [] }).narrowed
   return (
     <>
-      <View style={{ flexGrow: 1, flexBasis: 132, maxWidth: 260 }}>
+      <View style={alone ? { width: '100%' } : { flexGrow: 1, flexBasis: 132, maxWidth: 260 }}>
         <Select
           label="Проект отчёта"
           hint="Открывает список проектов"
@@ -60,7 +62,7 @@ export function ReportFilters({
         />
       </View>
       {byLabels && <LabelsChip chosen={words} onPress={() => setChoosing(true)} />}
-      <View style={{ flexGrow: 1, flexBasis: 176, maxWidth: 260 }}>
+      <View style={alone ? { width: '100%' } : { flexGrow: 1, flexBasis: 176, maxWidth: 260 }}>
         <Select
           label="Инструмент отчёта"
           hint="Открывает список инструментов"

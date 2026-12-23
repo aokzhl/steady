@@ -137,7 +137,7 @@ test('the summary goes by tasks, projects and tools, the total the same', async 
   expect(rows()).toEqual([
     'Без задачи, 30 мин, Секундомер 30 мин',
     'Студия, 25 мин, Секундомер 25 мин',
-    'Дом · архив, 20 мин, Секундомер 20 мин',
+    'Дом · в архиве, 20 мин, Секундомер 20 мин',
     'Входящие, 5 мин, Помодоро 5 мин',
   ])
   expect(spoken('report-subtask')).toEqual([])
@@ -152,7 +152,7 @@ test('one project counts, an archived one too, and a task takes its time to anot
   await openReport()
   await press('Проект отчёта: Все проекты')
   expect(menuChoices()).toEqual(expect.arrayContaining(['Все проекты', 'Входящие', 'Студия']))
-  await choose('Дом · архив')
+  await choose('Дом · в архиве')
   expect(rows()).toEqual(['Полка, 20 мин, Секундомер 20 мин'])
   await chooseProject('Студия')
   expect(time()).toBe('25 мин')
