@@ -148,10 +148,11 @@ jobs:
         timeout-minutes: 60
         env:
           FLOWS: ${{ inputs.flows }}
-        # shellcheck disable=SC2086
-        run: mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM" $FLOWS
+        run: |
+          read -ra flows <<< "$FLOWS"
+          mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM" "${flows[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        # The screenshots of a passed run go to the pull request.
+        # A passed run keeps its screenshots too.
         if: ${{ !cancelled() }}
         with:
           name: phone-${{ matrix.platform }}
