@@ -312,7 +312,7 @@ function OpenList({ space }: { space: Space }) {
           )}
           {list === 'deleted' && space.restore.failed !== null && !details.inDetails && (
             <p role="alert" className="mb-4 text-sm text-destructive">
-              {notRestored}
+              {space.restore.failed.refusal ?? notRestored}
             </p>
           )}
           {items && (

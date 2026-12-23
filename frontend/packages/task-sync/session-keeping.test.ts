@@ -578,9 +578,15 @@ test('Auto Next waits once the task is done elsewhere or deleted, and the watch 
   await sync(phone, focus)
   await sync(mac, focus)
   await expect.poll(() => ends).toEqual(goesOn)
-  await mac.deleteTask(task.taskId)
+  // Here it is not deleted without the session.
+  const elsewhere = async (change: Promise<void>) => {
+    await change
+    await sync(phone, focus)
+    await sync(mac, focus)
+  }
+  await elsewhere(phone.deleteTask(task.taskId))
   await expect.poll(() => ends).toEqual(waits)
-  await mac.restoreTask(task.taskId)
+  await elsewhere(phone.restoreTask(task.taskId))
   await expect.poll(() => ends).toEqual(goesOn)
 
   // The last full pomodoro of the cycle makes the next break the long one, and a reset does not.
@@ -593,7 +599,7 @@ test('Auto Next waits once the task is done elsewhere or deleted, and the watch 
   await mac.resetCycle()
   await expect.poll(() => told).toBeGreaterThan(counted)
 
-  await mac.deleteTask(task.taskId)
+  await elsewhere(phone.deleteTask(task.taskId))
   await pass(mac, 60 * minute)
   expect(await sessionOf(mac)).toMatchObject({
     running: false,

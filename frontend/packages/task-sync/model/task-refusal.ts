@@ -2,7 +2,7 @@
 // next to what was typed find it with `refusalOf`. Pure: no database, no platform.
 // `@steady/task-sync/task-refusal` exports it for every client.
 
-import { sessionBusyProblem, sessionOwnerProblem } from './time-session.ts'
+import { sessionBusyProblem, sessionOwnerProblem, sessionSkipProblem } from './time-session.ts'
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
@@ -32,6 +32,7 @@ const refusals = [
   movedElsewhereProblem,
   sessionBusyProblem,
   sessionOwnerProblem,
+  sessionSkipProblem,
 ]
 
 /**

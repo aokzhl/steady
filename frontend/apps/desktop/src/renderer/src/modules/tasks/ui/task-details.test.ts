@@ -6,6 +6,8 @@ import type { TaskDetails as Details, TaskListItem } from '@/shared/api'
 vi.mock('@/shared/api', () => ({ setUnsavedInput: vi.fn() }))
 // The editor of the note works only in a window.
 vi.mock('./note-field', () => ({ TaskNote: () => null }))
+vi.mock('./schedule-picker', () => ({ SchedulePicker: () => null }))
+vi.mock('./time-tools-menu', () => ({ TimeToolsMenu: () => null }))
 
 import { createSubtaskKeeper } from '@steady/task-sync/subtask-keeper'
 import { createNotes } from '../model/notes'
@@ -48,13 +50,16 @@ const every = (state: Details['delivery']): Details['deliveries'] => ({
   deleted: state,
 })
 
-/** The names of the buttons in the details of `refused` with `deliveries`. */
-function buttons(deliveries: Details['deliveries']) {
-  const command = { run: vi.fn(), failed: false }
+/** The details of `refused` with `deliveries` and `changes`, as markup. */
+function details(
+  deliveries: Details['deliveries'],
+  changes: { task?: Partial<TaskListItem>; skipProblem?: string; notDeleted?: string } = {},
+) {
+  const command = { run: vi.fn(), failure: null }
   const save = async () => true
-  const markup = renderToStaticMarkup(
+  return renderToStaticMarkup(
     createElement(TaskDetails, {
-      task: refused,
+      task: { ...refused, ...changes.task },
       today: '2026-12-23',
       fields: {
         deliveries,
@@ -74,12 +79,13 @@ function buttons(deliveries: Details['deliveries']) {
       takeFocus: () => false,
       setCompleted: vi.fn(),
       setSkipped: vi.fn(),
+      skipProblem: changes.skipProblem ?? null,
       openSubtask: vi.fn(),
       openParent: null,
       markFailed: null,
       skipFailure: null,
-      remove: command,
-      discard: { run: save, failed: false },
+      remove: { ...command, failure: changes.notDeleted ?? null },
+      discard: { run: save, failure: null },
       restore: command,
       tools: null,
       history: null,
@@ -88,10 +94,40 @@ function buttons(deliveries: Details['deliveries']) {
       onLeave: vi.fn(),
     }),
   )
-  return [...markup.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(([, name]) => name)
+}
+
+/** The names of the buttons in the details of `refused` with `deliveries`. */
+function buttons(deliveries: Details['deliveries']) {
+  return [...details(deliveries).matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(
+    ([, name]) => name,
+  )
 }
 
 test('a refused task of an archived project can only be removed from this Mac', () => {
   expect(buttons(every(delivery))).toEqual(['Удалить задачу'])
   expect(buttons(every({ state: 'confirmed' }))).toEqual([])
+})
+
+test('a week of the session is not skipped, and one skipped on the phone meanwhile can be brought back', () => {
+  const task: Partial<TaskListItem> = {
+    project: null,
+    series: {
+      rule: [{ from: '2026-12-21', repeat: { kind: 'weekly' }, time: null }],
+      period: 'week',
+      on: '2026-12-21',
+    },
+  }
+  const confirmed = every({ state: 'confirmed' })
+  const skipProblem = 'Сначала нажмите «Стоп».'
+  expect(details(confirmed, { task, skipProblem })).toContain('Пропустить неделю нельзя')
+  const skipped = details(confirmed, { task: { ...task, skipped: true }, skipProblem })
+  expect(skipped).toMatch(/Вернуть<\/button>/)
+  expect(skipped).not.toContain('aria-disabled=')
+  expect(skipped).not.toContain('Пропустить неделю нельзя')
+})
+
+test('the details tell why the task was not deleted', () => {
+  const notDeleted = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
+  const shown = details(every({ state: 'confirmed' }), { task: { project: null }, notDeleted })
+  expect(shown).toContain(notDeleted)
 })

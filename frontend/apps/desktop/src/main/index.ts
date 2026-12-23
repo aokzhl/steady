@@ -525,9 +525,10 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.discardRefused(account.taskOwner(scope), z.uuid().parse(task))
   })
-  ipcMain.handle(deleteTaskChannel, (event, scope: unknown, task: unknown) => {
+  const deletion = z.tuple([z.uuid(), z.boolean()])
+  ipcMain.handle(deleteTaskChannel, (event, scope: unknown, task: unknown, stop: unknown) => {
     assertTrustedSender(event)
-    return spaces.deleteTask(account.taskOwner(scope), z.uuid().parse(task))
+    return spaces.deleteTask(account.taskOwner(scope), ...deletion.parse([task, stop]))
   })
   ipcMain.handle(restoreTaskChannel, (event, scope: unknown, task: unknown) => {
     assertTrustedSender(event)

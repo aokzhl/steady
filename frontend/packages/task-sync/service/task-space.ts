@@ -23,7 +23,6 @@ import {
 import {
   activeSessionProblem,
   chosenProjectProblem,
-  type HasActiveSession,
   type ProjectColor,
   type ProjectListItem,
   type TaskProject,
@@ -126,6 +125,7 @@ import {
 } from '../model/time-results.ts'
 import {
   sessionOwnerProblem,
+  sessionSkipProblem,
   type ActiveSession,
   type OverRestart,
   type SessionOwner,
@@ -374,8 +374,13 @@ export type TaskSpace = SessionCommands & {
    *
    * The subtasks go with the task and come back with it without changes of their own. One deleted
    * by itself stays in «Удалённые» as it is.
+   *
+   * Refused while the session is of the task or of a subtask of it (`sessionOwnerProblem`): `isSessionOf`
+   * tells when to ask the user. With `stopSession`, once they have confirmed it, the session ends in the same
+   * transaction and leaves its time with the title of the task. If that cannot be written, the task stays,
+   * and the session is on a pause, `unsaved`. The restoration starts no session.
    */
-  deleteTask(task: string): Promise<void>
+  deleteTask(task: string, options?: { stopSession?: boolean }): Promise<void>
   /**
    * Brings a deleted task back to its lists exactly as it was; also undoes `deleteTask`. A subtask
    * comes back to its parent, which must not be deleted, see `restoreProblem`.
@@ -397,7 +402,8 @@ export type TaskSpace = SessionCommands & {
   /**
    * Skips an occurrence of a week («Раз в неделю»), or takes the skip back: it is neither open nor
    * done, and the next week has its own. A skip and a mark are one choice, so what two devices chose
-   * differently is a conflict of the completion. Any other occurrence is refused (`skipProblem`).
+   * differently is a conflict of the completion. Any other occurrence is refused (`skipProblem`), and so is
+   * the one of the session, or of a subtask of it, until the session is stopped (`sessionSkipProblem`).
    */
   setSkipped(occurrence: string, skipped: boolean): Promise<void>
   /**
@@ -518,7 +524,7 @@ export type TaskSpace = SessionCommands & {
   /**
    * Moves a project to the archive. Its tasks stay in it with their fields and completions but can
    * only be read; every shared list but «Выполненные» and «Удалённые» leaves them out, see `inList`.
-   * Refused with what to do while a task of it has an active session (`HasActiveSession`).
+   * Refused with what to do while the session is of a task of it, also on a pause (`activeSessionProblem`).
    */
   archiveProject(project: string): Promise<void>
   /** Brings a project back from the archive with its tasks as they were. */
@@ -797,8 +803,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   overRestart = 'pause',
   after,
   writer,
-  listing,
-  hasActiveSession = async () => false,
+  listing: stored,
   timeZone = deviceTimeZone,
   ready = Promise.resolve(),
 }: {
@@ -814,11 +819,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   after?: After | undefined
   writer: ChangeWriter
   listing: Listing<Row, EntityRow>
-  hasActiveSession?: HasActiveSession | undefined
   /** The time zone of the device, which the rows of occurrences keep. */
   timeZone?: (() => string | null) | undefined
   ready?: Promise<unknown>
 }) {
+  /** The items with the session of this device, which no row of theirs tells. */
+  const listing: Listing<Row, EntityRow> = {
+    ...stored,
+    toOccurrence: (row, catalog) => withSession(stored.toOccurrence(row, catalog)),
+    toDetails: (row, catalog) => withSession(stored.toDetails(row, catalog)),
+  }
+  const withSession = <Shown extends TaskOccurrence>(shown: Shown): Shown =>
+    timeTools.at()?.occurrence === shown.id ? { ...shown, worked: true } : shown
   const watches = new Set<AbortController>()
   const listings = new Set<() => void>()
   let closed = false
@@ -884,15 +896,17 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const [shown] = await shownOwner(tx, session)
       return {
         title: shown?.title ?? null,
+        parentTitle: shown?.parent?.title ?? null,
+        project: shown?.project?.id ?? null,
         open: shown !== undefined && !shown.completed && !shown.skipped && !isDeleted(shown),
       }
     },
+    keep: keepOwner,
     async resultOf(tx, session) {
-      const { task, occurrence, parent } = session
+      const { task, occurrence } = session
       const [shown] = await shownOwner(tx, session)
       if (shown) {
-        if (parent) await keepRow(tx, parent.occurrence)
-        await keepRow(tx, occurrence)
+        await keepOwner(tx, session)
         return { owner: { task, occurrence }, title: shown.title }
       }
       const [left] = await shownTask(tx, task)
@@ -900,6 +914,16 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return { owner: null, title: null }
     },
     insert: (tx, result) => insertResult(tx, writer, owner, result),
+  })
+
+  // A day of a series stays for its session, and may go with it: nothing but the lists tells that.
+  let pinned: string | null = null
+  timeTools.onChange(() => {
+    const at = timeTools.at()
+    const next = at?.ofSeries ? at.occurrence : null
+    if (next === pinned) return
+    pinned = next
+    relist()
   })
 
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
@@ -972,9 +996,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         }
       })
     },
-    async deleteTask(task) {
+    async deleteTask(task, { stopSession = false } = {}) {
       assertOpen()
-      await changeTask(task, 'deleted', { deleted_at: now().toISOString() })
+      const reading = timeTools.read()
+      const values = { deleted_at: now().toISOString() }
+      const remove = () =>
+        changeTask(task, 'deleted', values, undefined, async (tx) => {
+          const owner = (await readSession(tx))?.owner
+          if (owner?.task !== task && owner?.parent?.task !== task) return
+          if (!stopSession) throw new Error(sessionOwnerProblem)
+          await timeTools.stop(tx, reading)
+        })
+      await (stopSession ? timeTools.inTurn(remove, reading) : remove())
     },
     async restoreTask(task) {
       assertOpen()
@@ -1017,6 +1050,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         if (!shown) throw new Error(notFound('tasks'))
         assertTakesChanges(shown)
         if (!isOfWeek(shown)) throw new Error(skipProblem)
+        const owner = (await readSession(tx))?.owner
+        if (skipped && [owner?.occurrence, owner?.parent?.occurrence].includes(occurrence))
+          throw new Error(sessionSkipProblem)
         await changeCompletion(
           tx,
           occurrence,
@@ -1276,9 +1312,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     async archiveProject(project) {
       assertOpen()
-      if (await hasActiveSession(project)) throw new Error(activeSessionProblem)
-      assertOpen()
-      await changeProject(project, 'archived', { archived: 1 })
+      await changeProject(project, 'archived', { archived: 1 }, undefined, async (tx) => {
+        const owner = (await readSession(tx))?.owner
+        const [working] = owner ? await shownOwner(tx, owner) : []
+        if (working?.project?.id === project) throw new Error(activeSessionProblem)
+      })
     },
     async restoreProject(project) {
       assertOpen()
@@ -1976,18 +2014,30 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       source: place && { period: place.period, on: place.on },
     }
   }
+  /** Gives the occurrence of a session and its parent their rows, if they have none yet. */
+  async function keepOwner(tx: Transaction, { occurrence, parent }: SessionOwner) {
+    if (parent) await keepRow(tx, parent.occurrence)
+    await keepRow(tx, occurrence)
+  }
   /** Gives the session of `occurrence`, or of a subtask of it, to the same one of `next`. */
   async function handSessionOver(tx: Transaction, occurrence: string, next: TaskOccurrence) {
     if (next.id === occurrence) return
     const owner = (await readSession(tx))?.owner
-    if (owner?.occurrence === occurrence) await timeTools.setOwner(tx, sessionOwner(next))
-    else if (owner?.parent?.occurrence === occurrence)
-      await timeTools.setOwner(tx, {
-        ...sessionOwner(next),
-        task: owner.task,
-        occurrence: childOccurrenceId(owner.task, next.id),
-        parent: { task: next.taskId, occurrence: next.id },
-      })
+    const given: SessionOwner | null =
+      owner?.occurrence === occurrence
+        ? sessionOwner(next)
+        : owner?.parent?.occurrence === occurrence
+          ? {
+              ...sessionOwner(next),
+              task: owner.task,
+              occurrence: childOccurrenceId(owner.task, next.id),
+              parent: { task: next.taskId, occurrence: next.id },
+            }
+          : null
+    if (!given) return
+    await timeTools.setOwner(tx, given)
+    // It stays on its day from now on, as one a session began with.
+    await keepOwner(tx, given)
   }
   /**
    * Whether the mark of `shown` ends the session: it is what the session is of, or what the lists show in
@@ -2304,18 +2354,25 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
 
   /** Changes one group of a project; over one Focus did not accept, its local side. */
-  async function changeProject(project: string, group: string, values: Values, basedOn?: number) {
+  async function changeProject(
+    project: string,
+    group: string,
+    values: Values,
+    basedOn?: number,
+    check: (tx: Transaction) => Promise<unknown> = async () => {},
+  ) {
     await opening
-    await write((tx) =>
-      writer.change(tx, {
+    await write(async (tx) => {
+      await check(tx)
+      await writer.change(tx, {
         table: 'projects',
         rowId: project,
         group,
         values,
         joinUnaccepted: true,
         basedOn,
-      }),
-    )
+      })
+    })
   }
 
   /**
@@ -2590,17 +2647,19 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
+  /** Lists every watch anew, as after a change the rows do not show. */
+  function relist() {
+    searched = null
+    for (const list of listings) list()
+  }
+
   return {
     space,
     assertOpen,
     get closed() {
       return closed
     },
-    /** Lists every watch anew, as after a change the rows do not show. */
-    relist() {
-      searched = null
-      for (const list of listings) list()
-    },
+    relist,
     /** Ends the commands and watches. */
     end() {
       closed = true

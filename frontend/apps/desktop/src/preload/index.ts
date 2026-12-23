@@ -105,7 +105,8 @@ const api: DesktopApi = {
   addChild: (scope, parent, title) => ipcRenderer.invoke(addChildChannel, scope, parent, title),
   undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
   discardRefusedTask: (scope, task) => ipcRenderer.invoke(discardRefusedTaskChannel, scope, task),
-  deleteTask: (scope, task) => ipcRenderer.invoke(deleteTaskChannel, scope, task),
+  deleteTask: (scope, task, stopSession) =>
+    ipcRenderer.invoke(deleteTaskChannel, scope, task, stopSession),
   restoreTask: (scope, task) => ipcRenderer.invoke(restoreTaskChannel, scope, task),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),

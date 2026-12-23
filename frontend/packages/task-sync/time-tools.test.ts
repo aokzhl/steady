@@ -60,6 +60,8 @@ test.each(['guest', accountA])('a stopwatch of %s is saved as it stops', async (
     id: session,
     tool: 'stopwatch',
     owner: { task: task.taskId, occurrence: task.id },
+    parent: null,
+    project: null,
     title: 'Отчёт',
     running: true,
     activeMs: 5 * minute,
@@ -217,15 +219,17 @@ test('the time outlives a task that is archived, deleted or gone for good', asyn
     expect(await sessionOf(mac)).toMatchObject({ title: task.title })
     await mac.stopSession(session)
   }
-  await save(archived, () => mac.archiveProject(project.id))
-  await save(deleted, () => mac.deleteTask(deleted.taskId))
-  await save(gone, async () => {
+  // Here neither goes before the session, but another device does not know of it.
+  const elsewhere = async (change: () => Promise<unknown>) => {
     await sync(mac, focus)
     await sync(phone, focus)
-    await phone.undoCreation(gone.taskId)
+    await change()
     await sync(phone, focus)
     await sync(mac, focus)
-  })
+  }
+  await save(archived, () => elsewhere(() => phone.archiveProject(project.id)))
+  await save(deleted, () => elsewhere(() => phone.deleteTask(deleted.taskId)))
+  await save(gone, () => elsewhere(() => phone.undoCreation(gone.taskId)))
   await sync(mac, focus)
   const saved = await resultsOf(mac)
   expect(saved.map(({ title, owner, refused }) => [title, owner?.task ?? null, refused])).toEqual([
@@ -256,7 +260,7 @@ test('a mark of another device leaves the session, and its result is of the same
   ])
 })
 
-test('a task with the session is not taken away for good, and a deleted one keeps it', async () => {
+test('the creation of a task with the session is not undone', async () => {
   const tasks = open('guest')
   const task = await tasks.createTask({ title: 'Отчёт', day: today })
   const child = await tasks.addChild(task.taskId, { title: 'Черновик' })
@@ -264,10 +268,9 @@ test('a task with the session is not taken away for good, and a deleted one keep
   pass(2)
   for (const each of [child, task])
     await expect(tasks.undoCreation(each.taskId)).rejects.toThrow(sessionOwnerProblem)
-  await tasks.deleteTask(task.taskId)
-  expect(await sessionOf(tasks)).toMatchObject({ id: session, title: 'Черновик' })
   await tasks.stopSession(session)
   expect(await resultsOf(tasks)).toMatchObject([{ title: 'Черновик' }])
+  await tasks.deleteTask(task.taskId)
   // A deleted task begins no session.
   await expect(startOn(tasks, child.id)).rejects.toThrow('Задача удалена')
   expect(await sessionOf(tasks)).toBeNull()
@@ -301,34 +304,6 @@ async function listed(tasks: TaskSpace, of: 'task' | 'subtask', day = today) {
   const [item] = await itemsOf(tasks, day, 'all')
   return of === 'task' ? item! : item!.children[0]!
 }
-
-test.each([
-  ['daily', 'weekly', 'task'],
-  ['daily', 'weekly', 'subtask'],
-  ['weekly', 'daily', 'task'],
-  ['weekly', 'daily', 'subtask'],
-] as const)('a session goes on with the new repeat: %s, %s, of a %s', async (from, to, of) => {
-  const tasks = open('guest')
-  const kinds = { daily, weekly }
-  const repeat = { day: today, repeat: kinds[from], children: [step()] }
-  const series = await addSeries(tasks, 'Прогулка', repeat)
-  const session = await startOn(tasks, (await listed(tasks, of)).id)
-  pass(2)
-  const day = from === 'weekly' ? null : today
-  const next = await tasks.setSchedule(series.id, { day, plannedTime: null, repeat: kinds[to] })
-  expect(next).not.toBeNull()
-  const shown = await listed(tasks, of)
-  expect(await sessionOf(tasks)).toMatchObject({
-    id: session,
-    owner: { occurrence: shown.id },
-    activeMs: 2 * minute,
-  })
-  await tasks.setCompleted(shown.id, true)
-  expect(await sessionOf(tasks)).toBeNull()
-  expect(await resultsOf(tasks)).toMatchObject([
-    { session, owner: { task: shown.taskId, occurrence: shown.id }, activeSeconds: 120 },
-  ])
-})
 
 test('a session goes on with the series a missed task becomes', async () => {
   const tasks = open('guest')

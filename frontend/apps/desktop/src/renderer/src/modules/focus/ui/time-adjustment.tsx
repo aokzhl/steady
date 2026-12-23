@@ -132,7 +132,12 @@ function Adjustment({ focus, shown }: TimeAdjustmentProps) {
                 Целое число от −{mostAdjustment} до {mostAdjustment}
               </span>
             )}
-            <Button type="submit" size="sm" aria-disabled={!isAdjustment(minutes) || undefined}>
+            <Button
+              type="submit"
+              size="sm"
+              className="aria-disabled:opacity-50"
+              aria-disabled={!isAdjustment(minutes) || undefined}
+            >
               Применить
             </Button>
           </div>

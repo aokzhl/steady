@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { movedLabel } from '@steady/task-sync/task-schedule'
 import {
   deleteTask,
@@ -19,13 +20,17 @@ import type { Subtasks } from './subtasks'
 export type TaskCommand = {
   /** Runs it; true once it is done. */
   run: (task: TaskOccurrence) => Promise<boolean>
-  /** The occurrence it failed for the last time; null after it was done. */
-  failed: string | null
+  /** The occurrence it failed for the last time, with why the space refused it; null after it was done. */
+  failed: { id: string; refusal: string | null } | null
 }
 
-function useCommand(command: (task: TaskOccurrence) => Promise<void>): TaskCommand {
+/** `ask` tells how to run it before it does, or that the user does not want it after all with null. */
+function useCommand<Way = undefined>(
+  command: (task: TaskOccurrence, way: Way) => Promise<void>,
+  ask: (task: TaskOccurrence) => Promise<{ way: Way } | null>,
+): TaskCommand {
   const mutation = useMutation({
-    mutationFn: command,
+    mutationFn: ({ task, way }: { task: TaskOccurrence; way: Way }) => command(task, way),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
@@ -34,16 +39,22 @@ function useCommand(command: (task: TaskOccurrence) => Promise<void>): TaskComma
     async run(task) {
       // A second press while it runs is the same command.
       if (mutation.isPending) return false
+      const asked = await ask(task)
+      if (!asked) return false
       try {
-        await mutation.mutateAsync(task)
+        await mutation.mutateAsync({ task, ...asked })
         return true
       } catch {
         return false
       }
     },
-    failed: mutation.isError ? mutation.variables.id : null,
+    failed: mutation.isError
+      ? { id: mutation.variables.task.id, refusal: refusalOf(mutation.error) }
+      : null,
   }
 }
+
+const atOnce = async () => ({ way: undefined })
 
 type TaskCommandsProps = {
   scope: string
@@ -51,6 +62,11 @@ type TaskCommandsProps = {
   notes: Notes
   subtasks: Subtasks
   notice: Pick<ReturnType<typeof useNotice>, 'show'>
+  /**
+   * Whether to stop the session with the deletion of a task: true once the user has confirmed it, false
+   * without one of the task, null to leave everything as it is.
+   */
+  stopsSession: (task: TaskOccurrence) => Promise<boolean | null>
   /** The occurrence `moved` is no more once its move was undone: the lists go on with `next`. */
   onUndone: (moved: string, next: TaskOccurrence) => void
 }
@@ -62,6 +78,7 @@ export function useTaskCommands({
   notes,
   subtasks,
   notice,
+  stopsSession,
   onUndone,
 }: TaskCommandsProps) {
   /** Runs a command that takes a task away; its details stay until the task is gone. */
@@ -88,25 +105,32 @@ export function useTaskCommands({
   }
   return {
     /** Moves a task to «Удалённые» and tells it with «Отменить»; its details close with it. */
-    remove: useCommand(async (task) => {
-      // A deleted task takes no changes: what is typed for a subtask and in the notes goes first.
-      await subtasks.typed.add(task.taskId)
-      await notes.save(subtasks.familyOf(task))
-      await takeAway(task.id, () => deleteTask(scope, task.taskId))
-      notice.show({
-        label: (task.parent ? 'Подзадача перемещена' : 'Задача перемещена') + ' в «Удалённые»',
-        undo: { run: () => bringBack(task), failure: 'Не удалось восстановить задачу.' },
-      })
-    }),
+    remove: useCommand(
+      async (task, stopSession: boolean) => {
+        // A deleted task takes no changes: what is typed for a subtask and in the notes goes first.
+        await subtasks.typed.add(task.taskId)
+        await notes.save(subtasks.familyOf(task))
+        await takeAway(task.id, () => deleteTask(scope, task.taskId, stopSession))
+        notice.show({
+          label: (task.parent ? 'Подзадача перемещена' : 'Задача перемещена') + ' в «Удалённые»',
+          undo: { run: () => bringBack(task), failure: 'Не удалось восстановить задачу.' },
+        })
+      },
+      async (task) => {
+        const way = await stopsSession(task)
+        return way === null ? null : { way }
+      },
+    ),
     /** Removes a task whose creation Focus refused from this Mac; its details close with it. */
-    discard: useCommand((task) =>
-      takeAwayForGood(task, () => discardRefusedTask(scope, task.taskId)),
+    discard: useCommand(
+      (task) => takeAwayForGood(task, () => discardRefusedTask(scope, task.taskId)),
+      atOnce,
     ),
     /** Brings a deleted task back; its details stay open with it. */
     restore: useCommand(async (task) => {
       selection.hold(task.id)
       await bringBack(task)
-    }),
+    }, atOnce),
     /** Tells that an occurrence was moved, with «Отменить», which returns the day it had. */
     tellMoved(moved: MovedOccurrence) {
       notice.show({

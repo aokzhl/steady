@@ -2120,6 +2120,28 @@ try {
     const [ofDay] = await resultsOf(phoneA, reading.taskId, (results) => results.length === 1)
     assert.equal(ofDay!.owner?.occurrence, reading.id)
     assert.equal(ofDay!.refused, null)
+    // With its work the day stays on both devices, also once the series does not give it (#170). It is the
+    // real day of today: the package made it.
+    const worksOn = reading.scheduledOn!
+    const weekday = new Date(worksOn + 'T00:00:00Z').getUTCDay() || 7
+    const another = { kind: 'days', days: [((weekday + 2) % 7) + 1] } as const
+    await macA.setSchedule(reading.id, { day: worksOn, plannedTime: null, repeat: another })
+    for (const tasks of [macA, phoneA]) {
+      const shows = (from: string) =>
+        new Promise<string[]>((resolve, reject) => {
+          const stop = tasks.watchPeriod(
+            { from, through: from },
+            from,
+            ({ planned }) => {
+              setTimeout(() => stop())
+              resolve(planned.filter(({ taskId }) => taskId === reading.taskId).map(({ id }) => id))
+            },
+            reject,
+          )
+        })
+      await waitFor(async () => (await shows(addDays(worksOn, 1))).length === 0)
+      assert.deepEqual(await shows(worksOn), [reading.id])
+    }
     const resultsInFocus = () =>
       focusSql(`SELECT string_agg(task_title || ' ' || end_reason || ' ' || active_seconds, ', ' ORDER BY ended_at)
       FROM time_tool_results WHERE owner_id = '${accountA.id}'`)
