@@ -1,4 +1,5 @@
 import os
+import secrets
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -14,6 +15,8 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from sso.database import database_url as configured_database_url
 from sso.database import open_database
+from sso.mail import MailTransport, Outbox, configured_transport
+from sso.registration import router as registration_router
 from sso.sessions import SigningKey
 from sso.sessions import router as session_router
 from sso.sync_tokens import router as sync_tokens_router
@@ -27,7 +30,9 @@ class UnavailableStatus(BaseModel):
     status: Literal["unavailable"]
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None, mail: MailTransport | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.issuer = os.environ.get("SSO_ISSUER")
@@ -44,11 +49,21 @@ def create_app(database_url: str | None = None) -> FastAPI:
             app.state.signer = SigningKey.from_pem(key_pem.encode("ascii"))
         else:
             app.state.signer = None
+        # Without a signing key, as in Compose, codes do not outlive the process.
+        app.state.code_key = (
+            app.state.signer.derived_secret(b"steady email codes")
+            if app.state.signer
+            else secrets.token_bytes(32)
+        )
+        transport = mail or configured_transport()
+        app.state.outbox = Outbox(transport) if transport else None
         engine = open_database(database_url or configured_database_url())
         app.state.database = engine
         try:
             yield
         finally:
+            if app.state.outbox:
+                app.state.outbox.close()
             engine.dispose()
 
     app = FastAPI(title="Steady sso", version="0.1.0", lifespan=lifespan)
@@ -61,6 +76,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
     app.include_router(session_router)
     app.include_router(sync_tokens_router)
+    app.include_router(registration_router)
 
     @app.get(
         "/health/ready",
