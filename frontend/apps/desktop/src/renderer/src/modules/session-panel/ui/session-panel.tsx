@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import {
   Activity,
   ArrowUpRight,
@@ -85,6 +85,8 @@ function Session({ session, shown, onStopped }: SessionProps) {
   const adjust = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const StageIcon = stageIcons[stage.icon]
+  // What was open goes with a pause or the end of the interval, and does not come back by itself.
+  if (adjusting && !adjusts) setAdjusting(false)
   const isOpen = adjusting && adjusts
   function closeForm() {
     setAdjusting(false)
@@ -180,7 +182,10 @@ type ToolsProps = {
 
 function Tools({ session, known, offered }: ToolsProps) {
   const [problem, setProblem] = useState<string | null>(null)
-  const start = async (tool: 'pomodoro' | 'stopwatch') => setProblem(await session.start(tool))
+  async function start(tool: 'pomodoro' | 'stopwatch', event: MouseEvent) {
+    // A double click is one press.
+    if (event.detail <= 1) setProblem(await session.start(tool))
+  }
   return (
     <>
       <p className="session-panel-stage">
@@ -192,7 +197,7 @@ function Tools({ session, known, offered }: ToolsProps) {
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => void start('pomodoro')}
+            onClick={(event) => void start('pomodoro', event)}
           >
             <Timer /> Помодоро
           </Button>
@@ -200,7 +205,7 @@ function Tools({ session, known, offered }: ToolsProps) {
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => void start('stopwatch')}
+            onClick={(event) => void start('stopwatch', event)}
           >
             <Clock3 /> Секундомер
           </Button>

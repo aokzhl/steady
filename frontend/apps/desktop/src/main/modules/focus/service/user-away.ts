@@ -41,7 +41,8 @@ export function closeBeforeQuit(
       .catch((error: unknown) => console.error('Steady task space close', error))
       .finally(() => {
         closing = 'done'
-        app.quit()
+        // Asked within this event, as without anything to close, Electron would leave it out.
+        setImmediate(() => app.quit())
       })
   })
 }

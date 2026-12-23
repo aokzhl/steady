@@ -38,9 +38,14 @@ describe('quitting', () => {
   function application() {
     const events = new EventEmitter()
     const state = { ended: false }
+    let emitting = false
     const app = {
       on: (event: 'will-quit', run: (event: Electron.Event) => void) => events.on(event, run),
       quit() {
+        // Electron does not hear a request made while it handles one, also by a promise settled then.
+        if (emitting) return
+        emitting = true
+        setImmediate(() => (emitting = false))
         let prevented = false
         events.emit('will-quit', { preventDefault: () => (prevented = true) })
         state.ended ||= !prevented
@@ -62,6 +67,13 @@ describe('quitting', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
+  test('ends at once when there is nothing to close', async () => {
+    const { app, state } = application()
+    closeBeforeQuit(app, async () => {})
+    app.quit()
+    await vi.waitFor(() => expect(state.ended).toBe(true))
+  })
+
   test.each([
     ['fails', () => Promise.reject(new Error('disk is full'))],
     ['never ends', () => new Promise<void>(() => {})],
@@ -70,7 +82,8 @@ describe('quitting', () => {
     const { app, state } = application()
     closeBeforeQuit(app, close)
     app.quit()
-    await vi.advanceTimersByTimeAsync(3000)
+    // The limit, and the moment the event is over.
+    await vi.advanceTimersByTimeAsync(3001)
     expect(state.ended).toBe(true)
   })
 })

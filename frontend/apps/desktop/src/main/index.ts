@@ -19,7 +19,11 @@ import {
 import { createDesktopSession } from './modules/account'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
-import { closing, createSessionSurfaces, handlePanelChannels } from './modules/session-surfaces'
+import {
+  createSessionSurfaces,
+  createWindowLife,
+  handlePanelChannels,
+} from './modules/session-surfaces'
 import { createTrustedSenders } from './trusted-senders'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
 import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
@@ -124,6 +128,7 @@ import {
   unsavedInputChannel,
   leaveRequestedChannel,
   answerLeaveChannel,
+  leaveAskedChannel,
   openLinkChannel,
   reopenTasksChannel,
   readViewStateChannel,
@@ -173,10 +178,14 @@ let mainWindow: BrowserWindow | null = null
 let endPageWatches = () => {}
 /** Whether the page holds input that is not saved, such as a draft after a failed write. */
 let unsavedInput = false
-/** Whether the window closes for the app to quit. */
-let quitting = false
-/** Whether the user chose to leave the unsaved input behind. */
-let leaving = false
+const life = createWindowLife({
+  window: () => mainWindow,
+  start: startWindow,
+  askPage: () => mainWindow?.webContents.send(leaveRequestedChannel),
+  isUnsaved: () => unsavedInput && mainWindow !== null,
+  quit: () => app.quit(),
+  background,
+})
 
 // --background of the design tokens in the system appearance, shown before the page paints.
 // Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
@@ -215,19 +224,10 @@ async function openWindow() {
     window.on('hide', () => console.error('Steady window is hidden'))
     window.on('show', () => console.error('Steady window is shown'))
   }
-  // The session goes on without the window: only quitting closes it, and asks its page here first.
-  window.on('close', (event) => {
-    const next = closing({ quitting, unsaved: unsavedInput, leaving })
-    if (next === 'close') return
-    event.preventDefault()
-    if (next === 'hide') return hideWindow(window)
-    showWindow()
-    window.webContents.send(leaveRequestedChannel)
-  })
+  window.on('close', life.close)
   window.on('closed', () => {
     mainWindow = null
     unsavedInput = false
-    leaving = false
     endPageWatches()
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -245,21 +245,6 @@ async function openWindow() {
   })
 
   await window.loadURL(rendererUrl)
-}
-
-function hideWindow(window: BrowserWindow) {
-  if (!window.isFullScreen()) return window.hide()
-  // A window hidden in full screen leaves an empty desktop behind.
-  window.once('leave-full-screen', () => window.hide())
-  window.setFullScreen(false)
-}
-
-/** Shows the window as it was left, or a new one. Nothing takes the focus in the checks. */
-function showWindow() {
-  if (!mainWindow) return startWindow()
-  if (background) return mainWindow.showInactive()
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
 }
 
 function startWindow() {
@@ -297,13 +282,13 @@ function startApplication() {
     url: panelUrl,
     preload: join(__dirname, '../preload/panel.js'),
     background,
-    isQuitting: () => quitting,
+    isQuitting: life.isQuitting,
   })
   panelContents = surfaces.contents
   handlePanelChannels(ipcMain, {
     session: spaces.session,
     surfaces,
-    openSteady: showWindow,
+    openSteady: life.show,
     assertPanel: (event) => assertSender(event, 'panel'),
   })
   closeBeforeQuit(app, spaces.close)
@@ -534,7 +519,7 @@ function startApplication() {
           settingsAsked = true
           return startWindow()
         }
-        showWindow()
+        life.show()
         // The page asks for it once it is there.
         if (mainWindow.webContents.isLoading()) settingsAsked = true
         else mainWindow.webContents.send(settingsAskedChannel)
@@ -910,12 +895,14 @@ function startApplication() {
     assertTrustedSender(event)
     unsavedInput = z.boolean().parse(unsaved)
   })
+  // Something could not be saved: the window has to be there to ask, and nothing shows it before.
+  ipcMain.handle(leaveAskedChannel, (event) => {
+    assertTrustedSender(event)
+    life.show()
+  })
   ipcMain.handle(answerLeaveChannel, (event, leave: unknown) => {
     assertTrustedSender(event)
-    leaving = z.boolean().parse(leave)
-    // It is asked only as the app quits.
-    if (leaving) app.quit()
-    else quitting = false
+    life.answer(z.boolean().parse(leave))
   })
   ipcMain.handle(openLinkChannel, async (event, address: unknown) => {
     assertTrustedSender(event)
@@ -1001,23 +988,21 @@ function startApplication() {
   // The checks close the window as ⌘W does: a page that closes itself is gone without the window being asked.
   if (background) process.on('SIGUSR2', () => mainWindow?.close())
   app.on('activate', () => {
-    if (!mainWindow?.isVisible()) showWindow()
+    if (!mainWindow?.isVisible()) life.show()
   })
 }
 
 // Two processes sharing a profile must never exchange the same one-use refresh token.
 if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
-    if (app.isReady()) showWindow()
+    if (app.isReady()) life.show()
   })
   void app.whenReady().then(startApplication)
 } else {
   app.quit()
 }
 
-app.on('before-quit', () => {
-  quitting = true
-})
+app.on('before-quit', life.beforeQuit)
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

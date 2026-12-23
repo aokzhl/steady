@@ -77,6 +77,15 @@ try {
   await expect(inPanel('Применить')).toHaveCount(0)
   expect(await seconds(region())).toBeLessThanOrEqual(added)
 
+  // The choice goes with a pause, and does not open by itself after it.
+  await adjust().click()
+  await expect(inPanel('Применить')).toBeVisible()
+  await inShelf('Пауза').click()
+  await expect(inPanel('Применить')).toHaveCount(0)
+  await inShelf('Продолжить').click()
+  await expect(adjust()).toBeVisible()
+  await expect(inPanel('Применить')).toHaveCount(0)
+
   // The window goes and the session does not; its page is the same one as it comes back.
   await page.evaluate(() => (window.kept = 'kept'))
   app.closeWindow()

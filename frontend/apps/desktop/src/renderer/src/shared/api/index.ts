@@ -130,6 +130,7 @@ export const setUnsavedInput: DesktopApi['setUnsavedInput'] = (unsaved) =>
   window.steady.setUnsavedInput(unsaved)
 export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>
   window.steady.onLeaveRequested(listener)
+export const leaveAsked: DesktopApi['leaveAsked'] = () => window.steady.leaveAsked()
 export const answerLeave: DesktopApi['answerLeave'] = (leave) => window.steady.answerLeave(leave)
 export const readUnsentTaskChanges: DesktopApi['readUnsentTaskChanges'] = () =>
   window.steady.readUnsentTaskChanges()
