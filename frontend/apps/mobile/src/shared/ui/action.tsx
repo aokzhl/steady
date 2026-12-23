@@ -20,12 +20,14 @@ export type ActionProps = {
   /** Centres the button in a row with controls of another height. */
   centered?: boolean
   /** Less room around the label, in a row crowded with buttons. */
-  narrow?: boolean
+  room?: 'normal' | 'narrow' | 'least'
   /** Stretches the button across its row instead of hugging its label. */
   wide?: boolean
   /** The pressable view, for a menu that opens beside the button. */
   ref?: Ref<HostInstance>
 }
+
+const rooms = { normal: 'space-4', narrow: 'space-2', least: 'space-1' } as const
 
 /**
  * A button of variant A, drawn as high as the mockups draw it with the platform's touch target
@@ -41,7 +43,7 @@ export function Action({
   testID,
   disabled = false,
   centered = false,
-  narrow = false,
+  room = 'normal',
   wide = false,
   ref,
 }: ActionProps) {
@@ -70,7 +72,7 @@ export function Action({
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing['space-2'],
-        paddingHorizontal: spacing[quiet ? 'space-1' : narrow ? 'space-2' : 'space-4'],
+        paddingHorizontal: spacing[quiet ? 'space-1' : rooms[room]],
         paddingVertical: spacing['space-2'],
         borderRadius: dimensions['surface-radius'] - 2,
         backgroundColor: surface.background,

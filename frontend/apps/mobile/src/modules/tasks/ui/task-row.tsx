@@ -178,9 +178,16 @@ export function TaskRow({
         }}
       >
         {meta.schedule !== null && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-1'] }}>
+          <View
+            style={{
+              flexShrink: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['space-1'],
+            }}
+          >
             <CalendarDays size={12} color={scheduleColor} />
-            <Text style={[caption, { color: scheduleColor }]}>{meta.schedule}</Text>
+            <Text style={[caption, { flexShrink: 1, color: scheduleColor }]}>{meta.schedule}</Text>
           </View>
         )}
         {skipped && (

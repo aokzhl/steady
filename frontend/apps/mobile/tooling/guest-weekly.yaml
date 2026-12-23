@@ -40,7 +40,7 @@ appId: app.steady.mobile
 - waitForAnimationToEnd
 - assertVisible: День не выбран.*
 - takeScreenshot: schedule-week
-- tapOn: Через неделю
+- tapOn: Через неделю.*
 - assertVisible: Недельное дело можно перенести только на день его недели.*
 - takeScreenshot: schedule-week-outside
 - tapOn: Сегодня
