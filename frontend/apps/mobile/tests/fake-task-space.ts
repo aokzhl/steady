@@ -541,7 +541,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
   /** Changes the session with this id; the time counts until the command, however long it is written. */
-  async function changeSession(id: string, name: SessionAction | 'settle') {
+  const changeSession = (id: string, name: SessionAction | 'settle') => commandSession(id, { name })
+  async function commandSession(
+    id: string,
+    command: { name: SessionAction | 'settle' } | { name: 'adjust'; minutes: number },
+  ) {
     const at = Date.now()
     const before = device.unsaved.get(file) ?? device.sessions.get(file)
     try {
@@ -557,7 +561,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     if (before?.id !== id) return
     device.sessions.set(file, before)
     device.unsaved.delete(file)
-    carryOut({ name }, at)
+    carryOut(command, at)
     space.publish()
   }
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
@@ -916,6 +920,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       space.publish()
     },
     changeSession,
+    adjustSession: (id, minutes) => commandSession(id, { name: 'adjust', minutes }),
     async saveSession() {
       const unsaved = device.unsaved.get(file)
       if (unsaved) await changeSession(unsaved.id, 'settle')

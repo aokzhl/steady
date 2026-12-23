@@ -3,7 +3,9 @@ import { describe, expect, test } from 'vitest'
 import { activeSecondsOf, type FinishedSession } from './model/time-results.ts'
 import {
   afterRestart,
+  adjustedTime,
   applyCommand,
+  canAdjust,
   cycleResetLabel,
   defaultPlan,
   planLabel,
@@ -23,7 +25,12 @@ const minute = 60_000
 const second = 1 / 60
 const owner = { task: 'task', occurrence: 'occurrence', parent: null, source: null }
 
-type Step = [Exclude<SessionCommand, { name: 'start' }>['name'], number]
+type Step = [
+  Exclude<SessionCommand, { name: 'start' }>['name'],
+  at: number,
+  /** Only of `adjust`. */
+  minutes?: number,
+]
 
 /** A pomodoro begun at nine and the commands at minutes after it, each on what the last one left. */
 function run(
@@ -50,11 +57,16 @@ function run(
     { cycle },
   )
   const results: FinishedSession[] = []
-  for (const [name, at] of steps) {
-    applied = applyCommand(applied.session, { name }, nine + at * minute, {
-      cycle: applied.cycle,
-      ownerOpen,
-    })
+  for (const [name, at, minutes = 0] of steps) {
+    applied = applyCommand(
+      applied.session,
+      name === 'adjust' ? { name, minutes } : { name },
+      nine + at * minute,
+      {
+        cycle: applied.cycle,
+        ownerOpen,
+      },
+    )
     if (applied.result) results.push(applied.result)
   }
   const last = steps.at(-1)?.[1] ?? 0
@@ -404,6 +416,115 @@ test('a second press does nothing to the stage the first one began', () => {
   }
   // «Продолжить» of a pause that is gone begins no stage.
   expect(run([['resume', 26]]).shown).toEqual(['Короткий отдых', '05:00', 'startBreak', false])
+})
+
+describe('what is left of an interval', () => {
+  test('gets five minutes twice without a stop, and its own end is still one pomodoro', () => {
+    const steps: Step[] = [
+      ['adjust', 10, 5],
+      ['adjust', 10, 5],
+    ]
+    expect(run(steps).shown).toEqual(['Интервал 1 из 4', '25:00', 'pause', true])
+    const { results, cycle } = run([...steps, ['settle', 36], ['stop', 37]])
+    expect(cycle).toBe(1)
+    expect(saved(results)).toEqual([['stopped', 1, 35]])
+    expect(segmentsOf(results[0]!)).toEqual(['work 0–35'])
+    // The settings of the session stay, and the next interval has its own length.
+    expect(results[0]!.plan).toEqual(defaultPlan)
+    expect(run([...steps, ['startBreak', 36], ['backToWork', 37]]).shown![1]).toBe('25:00')
+  })
+
+  test('changes on a pause without going on, and waits as changed in an early break', () => {
+    const steps: Step[] = [
+      ['pause', 10],
+      ['adjust', 12, -3],
+    ]
+    expect(run(steps).shown).toEqual(['Интервал 1 из 4', '12:00', 'resume', false])
+    const back = run([...steps, ['takeBreak', 13], ['backToWork', 14]])
+    expect(back.shown).toEqual(['Интервал 1 из 4', '12:00', 'pause', true])
+  })
+
+  describe('at zero', () => {
+    const ended: Step[] = [['adjust', 18, -20]]
+    const auto = { plan: { autoBreak: true, autoNext: true } }
+
+    test('ends by hand: no pomodoro, no break by itself, and the session waits', () => {
+      for (const options of [{}, auto]) {
+        const { shown, cycle, session, results } = run([...ended, ['settle', 90]], options)
+        expect(shown).toEqual(['Короткий отдых', '05:00', 'startBreak', false])
+        expect(cycle).toBe(0)
+        expect(results).toEqual([])
+        const { result } = applyCommand(session, { name: 'stop' }, nine + 91 * minute)
+        expect(saved([result!])).toEqual([['stopped', 0, 18]])
+      }
+      expect(
+        run([
+          ['pause', 18],
+          ['adjust', 19, -7],
+        ]).shown![2],
+      ).toBe('startBreak')
+    })
+
+    test('goes on with a break or with the next interval', () => {
+      expect(run([...ended, ['startBreak', 20], ['settle', 26]]).shown).toEqual([
+        'Интервал 2 из 4',
+        '25:00',
+        'startNextInterval',
+        false,
+      ])
+      const next = run([...ended, ['backToWork', 20]])
+      expect(next.shown).toEqual(['Интервал 2 из 4', '25:00', 'pause', true])
+      expect(saved(run([...ended, ['backToWork', 20], ['stop', 25]]).results)).toEqual([
+        ['stopped', 0, 23],
+      ])
+    })
+
+    test('of the last interval, and of the only one, still waits for the user', () => {
+      const only = run(ended, { plan: { intervals: 1 } })
+      expect(only.shown).toEqual(['Короткий отдых', '05:00', 'startBreak', false])
+      const over = run([...ended, ['skipBreak', 20]], { plan: { intervals: 1 } })
+      expect(over.session).toBeNull()
+      expect(saved(over.results)).toEqual([['finished', 0, 18]])
+    })
+  })
+
+  test('is of a work interval alone', () => {
+    const view = (steps: Step[]) =>
+      shownSession(run(steps).session!, {
+        title: null,
+        at: nine + (steps.at(-1)?.[1] ?? 0) * minute,
+        unsaved: false,
+      })
+    for (const steps of [
+      [['takeBreak', 5]],
+      [['settle', 25]],
+      [
+        ['startBreak', 25],
+        ['settle', 30],
+      ],
+    ] as Step[][]) {
+      expect(canAdjust(view(steps))).toBe(false)
+      const last = steps.at(-1)![1]
+      expect(run([...steps, ['adjust', last, 5]]).session).toEqual(run(steps).session)
+    }
+    const stopwatch = applyCommand(
+      null,
+      { name: 'start', id: 's', tool: 'stopwatch', owner: null, title: null, timeZone: 'UTC' },
+      nine,
+    ).session
+    const { session } = applyCommand(stopwatch, { name: 'adjust', minutes: 5 }, nine + minute)
+    expect(session).toEqual(stopwatch)
+    expect(canAdjust(view([]))).toBe(true)
+    // At its own end in the same moment it is the break that is not changed.
+    expect(run([['adjust', 25, 5]])).toMatchObject({ cycle: 1, session: { running: null } })
+  })
+
+  test('is told beforehand, as it goes down', () => {
+    const view = shownSession(run([]).session!, { title: null, at: nine, unsaved: false })
+    expect(adjustedTime(view, 5, 0).text).toBe('30:00')
+    expect(adjustedTime(view, 5, 61_000).text).toBe('28:59')
+    expect(adjustedTime(view, -20, 10 * minute).text).toBe('00:00')
+  })
 })
 
 describe('a restart', () => {

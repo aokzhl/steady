@@ -3,6 +3,8 @@ import type { Transaction } from '@powersync/common'
 import {
   afterRestart,
   applyCommand,
+  firstAdjustment,
+  isAdjustment,
   lastMoment,
   nextBoundary,
   sessionBusyProblem,
@@ -43,6 +45,12 @@ export type SessionCommands = {
    * it first.
    */
   changeSession(session: string, action: SessionAction): Promise<void>
+  /**
+   * Changes what is left of the work interval of this session by whole minutes, `isAdjustment`, without a
+   * stop. At nothing left the interval ends by hand: no full pomodoro, and the session waits (Q13 (#136)).
+   * In any other stage it does nothing. The next change is offered the same one.
+   */
+  adjustSession(session: string, minutes: number): Promise<void>
   pauseSession(session: string): Promise<void>
   resumeSession(session: string): Promise<void>
   stopSession(session: string): Promise<void>
@@ -173,6 +181,8 @@ export function openTimeTools({
   const asked: Reading[] = []
   /** Another owner of the session, given in a transaction that is not over yet. */
   let newOwner: SessionOwner | null = null
+  /** See `ActivePomodoro.adjustment`; kept while the app runs. */
+  let adjustment = firstAdjustment
   /** See `Around`; as the last command or watch read it. */
   let ownerOpen = true
   let closed = false
@@ -309,13 +319,14 @@ export function openTimeTools({
   function checkpoint() {
     const reading = clock.read()
     return inTurn(async () => {
-      if (unsaved) return command('settle', reading)
+      if (unsaved) return command({ name: 'settle' }, reading)
       const { session } = stored
       if (!session?.running) return
       const at = clock.at(reading)
       const on = stored
       try {
-        if ((nextBoundary(session) ?? Infinity) <= at) return await command('settle', reading)
+        if ((nextBoundary(session) ?? Infinity) <= at)
+          return await command({ name: 'settle' }, reading)
         await execute('UPDATE time_session SET checkpoint_at = ?, clock = ? WHERE id = ?', [
           new Date(at).toISOString(),
           JSON.stringify(reading),
@@ -336,7 +347,7 @@ export function openTimeTools({
 
   /** Carries out a command on the session, if it is the one with this id. */
   async function command(
-    name: Exclude<SessionCommand['name'], 'start'>,
+    does: Exclude<SessionCommand, { name: 'start' }>,
     reading: Reading,
     id?: string,
   ) {
@@ -344,12 +355,12 @@ export function openTimeTools({
     if (id !== undefined && current()?.id !== id) return
     // The transaction may not even begin.
     attempt = { on, at: momentOf(on.session, reading), next: on }
-    await write((tx) => carryOut(tx, { name }, reading))
+    await write((tx) => carryOut(tx, does, reading))
   }
 
   const changeSession = (session: string, action: SessionAction) => {
     const reading = clock.read()
-    return inTurn(() => command(action, reading, session), reading)
+    return inTurn(() => command({ name: action }, reading, session), reading)
   }
 
   const commands: SessionCommands = {
@@ -379,19 +390,27 @@ export function openTimeTools({
       )
     },
     changeSession,
+    adjustSession(session, minutes) {
+      const reading = clock.read()
+      return inTurn(async () => {
+        if (!isAdjustment(minutes)) throw new Error('Остаток меняется на целое число минут до 20.')
+        await command({ name: 'adjust', minutes }, reading, session)
+        if (current()?.id === session) adjustment = minutes
+      }, reading)
+    },
     pauseSession: (session) => changeSession(session, 'pause'),
     resumeSession: (session) => changeSession(session, 'resume'),
     stopSession: (session) => changeSession(session, 'stop'),
     async saveSession() {
       const reading = clock.read()
       await inTurn(async () => {
-        if (unsaved) await command('settle', reading)
+        if (unsaved) await command({ name: 'settle' }, reading)
       })
     },
     suspendSession() {
       const reading = clock.read()
       return inTurn(async () => {
-        if (stored.session?.running || unsaved) await command('pause', reading)
+        if (stored.session?.running || unsaved) await command({ name: 'pause' }, reading)
       }, reading)
     },
     checkpointSession: checkpoint,
@@ -510,12 +529,12 @@ export function openTimeTools({
       const session = current()
       if ((session?.id ?? null) !== of) return undefined
       const at = session?.running ? clock.at(clock.read()) : 0
-      return session && shownSession(session, { title, at, unsaved: unsaved !== null })
+      return session && shownSession(session, { title, at, unsaved: unsaved !== null, adjustment })
     },
     /**
      * What a change of tells something new: all of the session but its time, and what `stageEnds` goes by.
      */
-    state: () => JSON.stringify([current(), unsaved !== null, stored.cycle, ownerOpen]),
+    state: () => JSON.stringify([current(), unsaved !== null, stored.cycle, ownerOpen, adjustment]),
     /** Ends the checkpoints with the space. */
     end() {
       closed = true

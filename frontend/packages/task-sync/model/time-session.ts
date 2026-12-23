@@ -1,8 +1,10 @@
 import type { SeriesSource } from './derived-id.ts'
 import {
+  adjusted,
   afterBreak,
   afterWork,
   earlyBreak,
+  firstAdjustment,
   firstInterval,
   isLastBreak,
   stageMs,
@@ -20,6 +22,9 @@ import { activeSecondsOf, type FinishedSession } from './time-results.ts'
 export {
   cycleResetLabel,
   defaultPlan,
+  firstAdjustment,
+  isAdjustment,
+  mostAdjustment,
   planLabel,
   type PomodoroPlan,
   type PomodoroStage,
@@ -78,6 +83,8 @@ export type SessionAction =
 type Beginning = Pick<TimeSession, 'id' | 'owner' | 'title' | 'timeZone'>
 
 export type SessionCommand =
+  /** Changes what is left of the work interval by whole minutes, see `isAdjustment`. */
+  | { name: 'adjust'; minutes: number }
   | ({ name: 'start'; tool: 'stopwatch' } & Beginning)
   | ({ name: 'start'; tool: 'pomodoro'; plan: PomodoroPlan } & Beginning)
   | {
@@ -258,9 +265,26 @@ export function applyCommand(
       at,
       command.name === 'stop' ? 'stopped' : 'owner_completed',
     )
-  const next = changed(settled.session, command.name, at, settled.cycle)
+  const next =
+    command.name === 'adjust'
+      ? { ...settled, session: withAdjusted(settled.session, command.minutes, at) }
+      : changed(settled.session, command.name, at, settled.cycle)
   if (next.overAt !== null) return end(next, next.overAt, 'finished')
   return { session: next.session, result: null, cycle: next.cycle, finished: null }
+}
+
+/** Whether what is left can be changed: of a work interval that has begun, also on a pause. */
+export const canAdjust = ({ pomodoro }: Pick<ActiveSession, 'pomodoro'>): boolean =>
+  pomodoro !== null && pomodoro.stage === 'work' && !pomodoro.waiting && pomodoro.leftMs > 0
+
+/** The session with another end of its work interval; any other stage stays as it is. */
+function withAdjusted(session: TimeSession, minutes: number, at: number): TimeSession {
+  const { pomodoro, running } = session
+  if (!pomodoro || pomodoro.stage !== 'work' || pomodoro.waiting || minutes === 0) return session
+  const next = adjusted(pomodoro, minutes, running ? at - running.startedAt : 0)
+  return next.ended
+    ? { ...paused(session, at), pomodoro: next.pomodoro }
+    : { ...session, pomodoro: next.pomodoro }
 }
 
 /** What an action at `at` makes of a session none of whose stages is over. */
@@ -386,12 +410,19 @@ export type ActivePomodoro = Pick<Pomodoro, 'stage' | 'waiting' | 'interval' | '
   leftMs: number
   /** Whether the session is over after this break. */
   last: boolean
+  /** The last change of what is left, in minutes, which the next one begins with; see `canAdjust`. */
+  adjustment: number
 }
 
 /** The session at the moment `at` for a client, with the title its task has now. */
 export function shownSession(
   session: TimeSession,
-  { title, at, unsaved }: { title: string | null; at: number; unsaved: boolean },
+  {
+    title,
+    at,
+    unsaved,
+    adjustment = firstAdjustment,
+  }: { title: string | null; at: number; unsaved: boolean; adjustment?: number },
 ): ActiveSession {
   const { id, tool, owner, running, pomodoro } = session
   const passed = running ? Math.max(0, at - running.startedAt) : 0
@@ -410,6 +441,7 @@ export function shownSession(
           plan: pomodoro.plan,
           leftMs: Math.max(0, pomodoro.leftMs - passed),
           last: isLastBreak(pomodoro),
+          adjustment,
         }
       : null,
     unsaved,
@@ -435,6 +467,25 @@ export function sessionTime(
     changesIn: running && left > 0 ? left % 1000 || 1000 : null,
   }
 }
+
+/**
+ * What `sessionTime` shows for a session once what is left is changed by `minutes`: «Новый остаток».
+ */
+export const adjustedTime = (
+  session: Pick<ActiveSession, 'activeMs' | 'running' | 'pomodoro'>,
+  minutes: number,
+  passed: number,
+) =>
+  sessionTime(
+    {
+      ...session,
+      pomodoro: session.pomodoro && {
+        ...session.pomodoro,
+        leftMs: session.pomodoro.leftMs + minutes * 60_000,
+      },
+    },
+    passed,
+  )
 
 /** What there is to do with a session: the main action first, «Стоп» last. */
 export function sessionActions({
