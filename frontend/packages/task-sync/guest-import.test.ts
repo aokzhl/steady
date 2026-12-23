@@ -9,12 +9,14 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import {
   finishGuestImport,
   guestImportOffer,
+  guestImportStatus,
   guestTaskSchema,
   importGuest,
   openGuestTasks,
   readGuestImport,
   taskSchema,
   type AccountFile,
+  type GuestImportOffer,
   type TaskListItem,
   type TaskSpace,
   type TimeResult,
@@ -186,7 +188,7 @@ test('a guest moves with every synced table, and nothing of it stays', async () 
   const before = await rowsIn(guest)
   // Something of every table, or the check checks nothing of it.
   for (const table of tables) expect([table, before[table].length > 0]).toEqual([table, true])
-  expect(await guestImportOffer({ guest, account })).toEqual({
+  expect(await guestImportOffer({ guest, account })).toMatchObject({
     tasks: 4,
     results: 3,
     settings: true,
@@ -472,7 +474,7 @@ test('the settings of the account and its labels with the same names stay', asyn
   await sync(mac, focus)
   const account = databases.get(mac)!
   const files = { guest, account }
-  expect(await guestImportOffer(files)).toEqual({ tasks: 4, results: 3, settings: false })
+  expect(await guestImportOffer(files)).toMatchObject({ tasks: 4, results: 3, settings: false })
   await move(guest, account)
   const items = await itemsOf(mac, today, { label: design.id })
   expect(items.map(({ title }) => title).sort()).toEqual(['Макет', 'Своя'])
@@ -666,13 +668,128 @@ test('the space of the guest opens only once a move that was interrupted is sett
   await guest.close()
 })
 
-test('the offer reads as in the design', () => {
-  expect(guestImportLines({ tasks: 16, results: 4, settings: true })).toEqual([
-    { name: 'Задачи', value: '16 задач' },
-    { name: 'Результаты', value: '4 результата' },
-    { name: 'Настройки помодоро', value: 'Перенести' },
+test('the offer reads as in the design, and names whatever the guest has', () => {
+  const nothing = { tasks: 0, deleted: 0, projects: 0, labels: 0, results: 0, settings: false }
+  const lines = (offer: Partial<GuestImportOffer>) =>
+    guestImportLines({ ...nothing, ...offer }).map(({ name, value }) => `${name}: ${value}`)
+  expect(
+    lines({ tasks: 16, projects: 3, labels: 3, deleted: 1, results: 4, settings: true }),
+  ).toEqual(['Задачи: 16 задач', 'Результаты: 4 результата', 'Настройки помодоро: Перенести'])
+  expect(lines({ projects: 2, labels: 5, deleted: 1 })).toEqual([
+    'Проекты: 2 проекта',
+    'Метки: 5 меток',
+    'Удалённые: 1 задача',
   ])
-  expect(guestImportLines({ tasks: 0, results: 21, settings: false })).toEqual([
-    { name: 'Результаты', value: '21 результат' },
+  expect(lines({ results: 21 })).toEqual(['Результаты: 21 результат'])
+})
+
+test('a guest with a project and a label alone is offered to move as well', async () => {
+  const dir = await folder(null)
+  const guest = openGuestTasks({ database: file(dir, 'guest'), newId: randomUUID })
+  opened = []
+  await guest.createProject({ name: 'Студия' })
+  await guest.createLabel({ name: 'дизайн' })
+  await guest.close()
+  const files = { guest: file(dir, 'guest'), account: file(dir, 'account') }
+  expect(await guestImportOffer(files)).toMatchObject({ tasks: 0, projects: 1, labels: 1 })
+  await move(files.guest, files.account)
+  expect(await countsIn(files.account)).toEqual({ ...none, projects: 1, labels: 1 })
+  expect(await guestImportOffer(files)).toBeNull()
+})
+
+test('two moves at once are one, and what the guest makes after them moves the next time', async () => {
+  for (const connections of [1, 2]) {
+    const dir = await folder()
+    const [guest, account] = [file(dir, 'guest'), file(dir, 'account')]
+    const before = await countsIn(guest)
+    const second = connections === 1 ? guest : file(dir, 'guest')
+    await Promise.all([move(guest, account), move(second, account)])
+    expect(await countsIn(account)).toEqual(before)
+    expect(await countsIn(guest)).toEqual(none)
+    expect(await readGuestImport(guest)).toBeNull()
+    const queue = await queueOf(account)
+    expect(new Set(queue).size).toBe(queue.length)
+    await guest.execute('INSERT INTO tasks (id, title) VALUES (?, ?)', [randomUUID(), 'Новая'])
+    await move(guest, account)
+    expect(await countsIn(account)).toEqual({ ...before, tasks: before.tasks! + 1 })
+    await closeAll()
+  }
+})
+
+test('a row made between the consent and the account stays with the guest', async () => {
+  const dir = await folder()
+  const [guest, account] = [file(dir, 'guest'), file(dir, 'account')]
+  const before = await countsIn(guest)
+  const add = () =>
+    guest.execute('INSERT INTO tasks (id, title) VALUES (?, ?)', [randomUUID(), 'Новая'])
+  await importGuest({
+    ...{ guest, account, owner: accountA, newId: randomUUID },
+    ready: async () => void (await add()),
+  })
+  expect(await countsIn(account)).toEqual(before)
+  expect(await guest.getAll('SELECT title, owner_id FROM tasks')).toEqual([
+    { title: 'Новая', owner_id: null },
   ])
+})
+
+test('a consent is kept from its first moment, and the same account goes on without asking', async () => {
+  const dir = await folder()
+  const [guest, account] = [file(dir, 'guest'), file(dir, 'account')]
+  const files = { guest, account }
+  const before = await countsIn(guest)
+  expect(await guestImportStatus(files)).toMatchObject({ begun: null, offer: { tasks: 4 } })
+  // The app ends while it waits for the labels of the account.
+  await expect(
+    importGuest({
+      ...files,
+      owner: accountA,
+      newId: randomUUID,
+      ready: () => Promise.reject(stopped),
+    }),
+  ).rejects.toThrow(stopped.message)
+  expect(await guestImportStatus(files)).toMatchObject({ begun: 'agreed', offer: { tasks: 4 } })
+  await move(guest, account)
+  expect(await countsIn(account)).toEqual(before)
+  expect(await guestImportStatus(files)).toEqual({ begun: null, offer: null })
+})
+
+test('a rule Focus would refuse is written anew on the way', async () => {
+  const dir = await folder(null)
+  const guest = openGuestTasks({ database: file(dir, 'guest'), newId: randomUUID })
+  await addSeries(guest, 'Чтение', { day: today, repeat: { kind: 'daily' } })
+  // As an earlier version left it.
+  const rule =
+    '[{"from":"2026-12-24","kind":"daily"},{"from":"2026-12-26","kind":"none","last":"day"},{"from":"2026-12-28","kind":"daily"}]'
+  await opened[0]!.execute('UPDATE tasks SET recurrence = ?', [rule])
+  await guest.close()
+  opened = []
+  const account = file(dir, 'account')
+  await move(file(dir, 'guest'), account)
+  const { recurrence } = await account.get<{ recurrence: string }>('SELECT recurrence FROM tasks')
+  expect(JSON.parse(recurrence)).toEqual([
+    { from: '2026-12-24', kind: 'daily' },
+    { from: '2026-12-27', kind: 'none' },
+    { from: '2026-12-28', kind: 'daily' },
+  ])
+})
+
+test('one row Focus does not take keeps none of the others in the account alone', async () => {
+  const dir = await folder(null)
+  const guest = openGuestTasks({ database: file(dir, 'guest'), newId: randomUUID })
+  for (let count = 0; count < 60; count += 1)
+    await guest.createTask({ title: 'Дело ' + count, day: today })
+  await opened[0]!.execute("UPDATE tasks SET title = '' WHERE title = 'Дело 7'")
+  await guest.close()
+  opened = []
+  const focus = fakeFocus()
+  const mac = device('mac', focus)
+  await sync(mac, focus)
+  focus.respond = (operations) =>
+    operations.some((each) => 'data' in each && (each.data as Row).title === '') ? 'invalid' : null
+  await move(file(dir, 'guest'), databases.get(mac)!)
+  await sync(mac, focus)
+  const items = await itemsOf(mac, today, 'all')
+  expect(items).toHaveLength(60)
+  expect(items.filter(({ delivery }) => delivery.state === 'rejected')).toHaveLength(1)
+  expect(items.filter(({ delivery }) => delivery.state === 'confirmed')).toHaveLength(59)
 })

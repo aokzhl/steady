@@ -19,6 +19,7 @@ export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
 export {
   finishGuestImport,
   guestImportOffer,
+  guestImportStatus,
   importGuest,
   readGuestImport,
   settleGuestImport,
@@ -26,7 +27,7 @@ export {
   type AccountFile,
   type GuestImportMark,
 } from './service/guest-import.ts'
-export type { GuestImportOffer } from './model/guest-import.ts'
+export type { GuestImportOffer, GuestImportStatus } from './model/guest-import.ts'
 export type { TaskSpace } from './service/task-space.ts'
 export type { PeriodTasks } from './model/calendar.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'

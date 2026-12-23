@@ -1,8 +1,9 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import { labelLinkId } from '../model/derived-id.ts'
-import type { GuestImportOffer } from '../model/guest-import.ts'
+import type { GuestImportOffer, GuestImportStatus } from '../model/guest-import.ts'
 import { labelNamed } from '../model/label.ts'
+import { soundRule } from '../model/recurrence.ts'
 import { defaultPlan, isPlan } from '../model/pomodoro.ts'
 import {
   tableSpec,
@@ -50,6 +51,14 @@ const otherAccount = 'Перенос уже начат в другой акка�
 const notTaken = 'Аккаунт получил не все данные гостя. Они остались в гостевом режиме.'
 const notOnDisk = 'Не удалось сохранить перенос на диск.'
 
+/** The moves of this process, one after another: two of them at once would each take the rows. */
+let last: Promise<unknown> = Promise.resolve()
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const next = last.catch(() => {}).then(work)
+  last = next.catch(() => {})
+  return next
+}
+
 const inList = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
 
 /** The move that has not ended; null without one. */
@@ -67,14 +76,31 @@ async function planToMove({ guest, account }: Files) {
   return plan
 }
 
-/** What of the guest would move into the account; null when there is nothing to offer. */
+/** What of the guest would move into the account; null when they have nothing of their own. */
 export async function guestImportOffer(files: Files): Promise<GuestImportOffer | null> {
   const { guest } = files
-  const { tasks, results } = await guest.get<{ tasks: number; results: number }>(`SELECT
+  const counts = await guest.get<Omit<GuestImportOffer, 'settings'>>(`SELECT
     (SELECT count(*) FROM tasks WHERE parent_id IS NULL AND deleted_at IS NULL) AS tasks,
+    (SELECT count(*) FROM tasks WHERE parent_id IS NULL AND deleted_at IS NOT NULL) AS deleted,
+    (SELECT count(*) FROM projects) AS projects,
+    (SELECT count(*) FROM labels WHERE deleted_at IS NULL) AS labels,
     (SELECT count(*) FROM time_tool_results) AS results`)
-  const settings = (await planToMove(files)) !== null
-  return tasks > 0 || results > 0 || settings ? { tasks, results, settings } : null
+  const offer = { ...counts, settings: (await planToMove(files)) !== null }
+  return Object.values(offer).some(Boolean) ? offer : null
+}
+
+/**
+ * The move the guest agreed to into this account and what there is to offer. A move that has begun goes on by
+ * itself, without asking again: with `agreed` nothing has reached the account yet, with `taken` it has
+ * everything and only the copy of the guest is left. Settle one into another account first.
+ */
+export async function guestImportStatus(files: Files): Promise<GuestImportStatus> {
+  const mark = await readGuestImport(files.guest)
+  const isTaken = mark !== null && (await acceptedBy(files.account, mark)) !== null
+  return {
+    begun: mark && (isTaken ? 'taken' : 'agreed'),
+    offer: await guestImportOffer(files),
+  }
 }
 
 /**
@@ -105,20 +131,23 @@ async function toDisk(
   }
 }
 
-const rowsOf = (tx: Pick<Transaction, 'getAll'>, table: SyncedTableName, where = '1') =>
+const rowsOf = (tx: Pick<Transaction, 'getAll'>, table: SyncedTableName, owner: string | null) =>
   tx.getAll<Row>(
-    `SELECT id, ${Object.keys(tableSpec(table).columns).join(', ')} FROM ${table} WHERE ${where}`,
+    `SELECT id, ${Object.keys(tableSpec(table).columns).join(', ')} FROM ${table} WHERE owner_id IS ?`,
+    [owner],
   )
 
 /**
- * The rows that go: all but what belongs to nothing any more, such as a link of a label that is gone, which
+ * The rows that go, of `owner` or of nobody yet with null: all but what belongs to nothing any more, such as a link of a label that is gone, which
  * no screen shows. What a task or a result refers to and is not there is left out of it.
  */
 async function rowsToMove(
   tx: Pick<Transaction, 'getAll'>,
+  owner: string | null,
 ): Promise<Record<SyncedTableName, Row[]>> {
-  const projects = await rowsOf(tx, 'projects')
-  const labels = await rowsOf(tx, 'labels')
+  const read = (table: SyncedTableName) => rowsOf(tx, table, owner)
+  const projects = await read('projects')
+  const labels = await read('labels')
   const has = (rows: readonly Row[]) => {
     const ids = new Set(rows.map(({ id }) => id))
     return (id: StoredValue | undefined) => typeof id === 'string' && ids.has(id)
@@ -128,13 +157,13 @@ async function rowsToMove(
     ...rows.filter((row) => row[column] === null),
     ...rows.filter((row) => row[column] !== null),
   ]
-  const allTasks = await rowsOf(tx, 'tasks')
+  const allTasks = await read('tasks')
   const [hasAnyTask, hasProject] = [has(allTasks), has(projects)]
   const tasks = underLast(allTasks, 'parent_id')
     .filter((row) => row.parent_id === null || hasAnyTask(row.parent_id))
     .map((row) => (hasProject(row.project_id) ? row : { ...row, project_id: null }))
   const hasTask = has(tasks)
-  const ofTasks = (await rowsOf(tx, 'task_occurrences')).filter((row) => hasTask(row.task_id))
+  const ofTasks = (await read('task_occurrences')).filter((row) => hasTask(row.task_id))
   const hasAnyOccurrence = has(ofTasks)
   const occurrences = underLast(ofTasks, 'parent_occurrence_id').filter(
     (row) => row.parent_occurrence_id === null || hasAnyOccurrence(row.parent_occurrence_id),
@@ -142,10 +171,10 @@ async function rowsToMove(
   const hasOccurrence = has(occurrences)
   // Focus takes no link to a deleted label.
   const hasLabel = has(labels.filter((row) => row.deleted_at === null))
-  const links = (await rowsOf(tx, 'task_labels')).filter(
+  const links = (await read('task_labels')).filter(
     (row) => hasTask(row.task_id) && hasLabel(row.label_id),
   )
-  const results = (await rowsOf(tx, 'time_tool_results')).map((row) => ({
+  const results = (await read('time_tool_results')).map((row) => ({
     ...row,
     task_id: hasTask(row.task_id) ? row.task_id! : null,
     occurrence_id:
@@ -161,24 +190,31 @@ async function rowsToMove(
   }
 }
 
-/** Step 1: marks the move and what goes with it, before anything is written elsewhere. */
-async function claim(guest: CommonPowerSyncDatabase, mark: GuestImportMark) {
+/**
+ * Step 1: marks the move and what goes with it, before anything is written elsewhere. One that was agreed to
+ * and did not reach the account goes on under its mark, with what the guest has now. Gives the mark.
+ */
+async function claim(guest: CommonPowerSyncDatabase, owner: string, newId: () => string) {
+  let mark: GuestImportMark = { id: newId(), account: owner }
   await toDisk(guest, async (tx) => {
-    const kept = await tx.getOptional('SELECT id FROM guest_imports WHERE id = ?', [mark.id])
-    if (!kept)
+    const begun = await readGuestImport(tx)
+    if (begun && begun.account !== owner) throw new Error(otherAccount)
+    if (begun) mark = begun
+    else
       await tx.execute('INSERT INTO guest_imports (id, account) VALUES (?, ?)', [
         mark.id,
         mark.account,
       ])
-    const rows = await rowsToMove(tx)
-    for (const table of order) {
+    for (const table of order)
       await tx.execute(`UPDATE ${table} SET owner_id = NULL WHERE owner_id IS NOT NULL`)
+    const rows = await rowsToMove(tx, null)
+    for (const table of order)
       await tx.execute(`UPDATE ${table} SET owner_id = ? WHERE ${inList('id')}`, [
         mark.account,
         JSON.stringify(rows[table].map(({ id }) => id)),
       ])
-    }
   })
+  return mark
 }
 
 /** The occurrence of a series, or of a subtask, before anything was done with it: every device computes it. */
@@ -196,7 +232,8 @@ function computedOf({ task_id, parent_occurrence_id, period, source_on, time_zon
 
 /** Step 2: the account takes the rows and tells which, in one transaction. */
 async function accept({ guest, account }: Files, mark: GuestImportMark, newId: () => string) {
-  const claimed = await guest.readTransaction((tx) => rowsToMove(tx))
+  // Only what is marked: a row made since stays with the guest.
+  const claimed = await guest.readTransaction((tx) => rowsToMove(tx, mark.account))
   const plan = await planToMove({ guest, account })
   const writer = accountWriter(newId)
   await account.writeTransaction(async (tx) => {
@@ -247,6 +284,8 @@ async function accept({ guest, account }: Files, mark: GuestImportMark, newId: (
     const values = Object.fromEntries(
       Object.entries(columns).filter(([, value]) => value !== null),
     ) as Values
+    // One left by an earlier version Focus would refuse.
+    if (typeof values.recurrence === 'string') values.recurrence = soundRule(values.recurrence)
     const isComputed =
       table === 'task_occurrences' &&
       (columns.period !== null || columns.parent_occurrence_id !== null)
@@ -273,25 +312,32 @@ async function accept({ guest, account }: Files, mark: GuestImportMark, newId: (
 
 /**
  * Moves what the guest has into the account of `owner`, which the user agreed to, and drops it from the guest.
- * Repeated after any failure it goes on from where it stopped. Refused while a move into another account
- * has not ended.
+ * Repeated after any failure, or after the app has ended in the middle, it goes on from where it stopped.
+ * `ready` is awaited once the consent is kept and before the account takes anything, see
+ * `untilFirstLoad`. Refused while a move into another account has not ended.
  */
-export async function importGuest({
+export const importGuest = ({
   guest,
   account,
   owner,
   newId,
-}: Files & { owner: string; newId: () => string }): Promise<void> {
-  const begun = await readGuestImport(guest)
-  if (begun && begun.account !== owner) throw new Error(otherAccount)
-  const mark = begun ?? { id: newId(), account: owner }
-  // What the account has taken already is not claimed anew.
-  if (!begun || !(await acceptedBy(account, mark))) {
-    await claim(guest, mark)
-    await accept({ guest, account }, mark, newId)
-  }
-  await finishGuestImport({ guest, account })
-}
+  ready,
+}: Files & {
+  owner: string
+  newId: () => string
+  ready?: () => Promise<void>
+}): Promise<void> =>
+  inTurn(async () => {
+    const begun = await readGuestImport(guest)
+    if (begun && begun.account !== owner) throw new Error(otherAccount)
+    // What the account has taken already is not claimed anew.
+    if (!begun || !(await acceptedBy(account, begun))) {
+      const mark = await claim(guest, owner, newId)
+      await ready?.()
+      await accept({ guest, account }, mark, newId)
+    }
+    await finish({ guest, account })
+  })
 
 const acceptedBy = (account: CommonPowerSyncDatabase, { id }: GuestImportMark) =>
   account.getOptional<{ taken: string; settings: number }>(
@@ -299,19 +345,21 @@ const acceptedBy = (account: CommonPowerSyncDatabase, { id }: GuestImportMark) =
     [id],
   )
 
-/**
- * Ends a move that was interrupted, before the guest's space opens again: the user must not go on with what the
- * account already has. `account` is the file of `readGuestImport`, null if there is none. What the account has
- * taken goes from the guest, and what it has not stays theirs as if nothing had been asked. A file that
- * cannot be read throws, and the guest's space waits.
- */
-export async function finishGuestImport({
-  guest,
-  account,
-}: {
+type Interrupted = {
   guest: CommonPowerSyncDatabase
   account: CommonPowerSyncDatabase | null
-}): Promise<void> {
+}
+
+/**
+ * Ends a move that was interrupted, before the guest's space or another account opens, or as the user leaves
+ * their data with the guest: they must not go on with what the account already has. `account` is the file of
+ * `readGuestImport`, null if there is none. What the account has taken goes from the guest, and what it has
+ * not stays theirs as if nothing had been asked. A file that cannot be read throws, and the guest's space
+ * waits. For the same account `importGuest` goes on instead.
+ */
+export const finishGuestImport = (files: Interrupted): Promise<void> => inTurn(() => finish(files))
+
+async function finish({ guest, account }: Interrupted): Promise<void> {
   const mark = await readGuestImport(guest)
   if (!mark) return
   const accepted = account && (await acceptedBy(account, mark))
@@ -363,6 +411,8 @@ export async function settleGuestImport(
   guest: CommonPowerSyncDatabase,
   open: ((account: string) => Promise<AccountFile | null>) | undefined,
 ): Promise<void> {
+  // A move that goes on ends first; opening the file is not part of a turn, as it may wait itself.
+  await last
   const mark = await readGuestImport(guest)
   if (!mark) return
   if (!open) throw new Error('Перенос гостя не закончен, а файл аккаунта недоступен.')
