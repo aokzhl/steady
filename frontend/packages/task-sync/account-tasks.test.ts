@@ -371,7 +371,12 @@ test('a created task travels to Focus as one transaction and leaves the queue', 
         table: 'task_occurrences',
         op: 'put',
         row_id: created.id,
-        data: { task_id: created.taskId, scheduled_on: '2026-12-10', completed: false },
+        data: {
+          task_id: created.taskId,
+          scheduled_on: '2026-12-10',
+          completed: false,
+          time_zone: expect.any(String),
+        },
       },
     ],
   ])
@@ -439,7 +444,11 @@ test('a task without a date goes to Focus without a day', async () => {
   const created = await tasks.createTask({ title: 'Когда-нибудь', day: null })
   expect(created).toMatchObject({ scheduledOn: null, delivery: { state: 'pending' } })
   await delivered(tasks)
-  expect(focus.created.get(created.id)).toEqual({ task_id: created.taskId, completed: false })
+  expect(focus.created.get(created.id)).toEqual({
+    task_id: created.taskId,
+    completed: false,
+    time_zone: expect.any(String),
+  })
   expect(focus.scheduled.get(created.id)).toEqual({ task_id: created.taskId, scheduled_on: null })
 })
 
@@ -1389,6 +1398,7 @@ test('a refused creation keeps the note of its task', async () => {
     labels: [],
     day: '2026-12-10',
     plannedTime: null,
+    repeat: null,
     children: [],
     newChild: '',
   })

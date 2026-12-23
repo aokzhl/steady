@@ -58,6 +58,8 @@ export const taskTables = {
       project_id: 'text',
       // The task a subtask belongs to, for good; null is a task of its own.
       parent_id: 'text',
+      // The rule of `recurrence.ts` as `storedRule` writes it; null is a one-off task.
+      recurrence: 'text',
       created_at: 'text',
       // ISO 8601 UTC moment of the deletion; null while the task is not deleted.
       deleted_at: 'text',
@@ -67,14 +69,22 @@ export const taskTables = {
       priority: { revision: 'priority_revision', columns: ['priority'] },
       note: { revision: 'note_revision', columns: ['note'] },
       project: { revision: 'project_revision', columns: ['project_id'] },
+      recurrence: { revision: 'recurrence_revision', columns: ['recurrence'] },
       deleted: { revision: 'deleted_revision', columns: ['deleted_at'], compare: 'presence' },
     },
+    indexes: { series: ['recurrence'] },
   },
   task_occurrences: {
     columns: {
       task_id: 'text',
       // The occurrence of the parent that an occurrence of a subtask belongs to, and is planned with.
       parent_occurrence_id: 'text',
+      // The day of its rule an occurrence of a series is of, for good: `day` and `YYYY-MM-DD`; null
+      // is one of a one-off task, or the one a task had before it became a series.
+      period: 'text',
+      source_on: 'text',
+      // The time zone of the device that wrote the row, `Asia/Almaty`; null if it is not known.
+      time_zone: 'text',
       // `YYYY-MM-DD`; null is «Без даты».
       scheduled_on: 'text',
       // Minutes since midnight; null is no time.
@@ -91,7 +101,12 @@ export const taskTables = {
         compare: ['completed'],
       },
     },
-    indexes: { day: ['scheduled_on'], parent: ['parent_occurrence_id'] },
+    indexes: {
+      day: ['scheduled_on'],
+      parent: ['parent_occurrence_id'],
+      task: ['task_id'],
+      source: ['period', 'source_on'],
+    },
   },
   labels: {
     columns: {

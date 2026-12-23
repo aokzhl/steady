@@ -4,8 +4,16 @@
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
+/** Until the subtasks of a repeating task come (#163); a client shows it in place of the other one. */
+export const seriesChildrenProblem = 'Подзадачи у повторяющейся задачи появятся позже.'
+export const seriesScheduleProblem = 'Задача уже повторяется: изменить её расписание пока нельзя.'
 
-const refusals = [taskDeletedProblem, projectArchivedProblem]
+const refusals = [
+  taskDeletedProblem,
+  projectArchivedProblem,
+  seriesChildrenProblem,
+  seriesScheduleProblem,
+]
 
 /**
  * The refusal an error of a command tells, null for another failure, such as of the disk, which may

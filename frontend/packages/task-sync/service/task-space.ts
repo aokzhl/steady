@@ -1,18 +1,21 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
-import { isCalendarDay } from '../model/calendar-day.ts'
+import { addDays, deviceTimeZone, isCalendarDay, localDay } from '../model/calendar-day.ts'
 import { firstLoadOf, type FirstLoad } from '../model/first-load.ts'
 import {
   countedDays,
   isArchived,
   isDeleted,
+  compareListed,
+  asListItem,
   isListContext,
   listCounts,
   listDays,
   listItems,
   listProject,
-  openDays,
+  seriesDays,
   type ListContext,
+  type ListedOccurrence,
   type ListDays,
   type TaskListCounts,
   type TaskListItem,
@@ -27,7 +30,12 @@ import {
 } from '../model/project.ts'
 import { assertProjectColor, compareCreated, validProjectName } from '../model/project-values.ts'
 import { awaitsChoice } from '../model/delivery-note.ts'
-import { childOccurrenceId, labelLinkId } from '../model/derived-id.ts'
+import {
+  childOccurrenceId,
+  labelLinkId,
+  occurrenceId,
+  occurrencePlace,
+} from '../model/derived-id.ts'
 import {
   hasLabel,
   labelGone,
@@ -39,6 +47,14 @@ import {
   type TaskLabel,
 } from '../model/label.ts'
 import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
+import { assertRepeat, newRule, storedRule } from '../model/recurrence.ts'
+import {
+  computedOccurrence,
+  currentOccurrence,
+  longestPeriod,
+  occurrencesBetween,
+  type Series,
+} from '../model/series.ts'
 import { validLine } from '../model/text-line.ts'
 import {
   readDraft,
@@ -57,7 +73,12 @@ import {
   type SearchResults,
   type TaskSearch,
 } from '../model/task-search.ts'
-import { projectArchivedProblem, taskDeletedProblem } from '../model/task-refusal.ts'
+import {
+  projectArchivedProblem,
+  seriesChildrenProblem,
+  seriesScheduleProblem,
+  taskDeletedProblem,
+} from '../model/task-refusal.ts'
 import type { TaskSchedule } from '../model/task-schedule.ts'
 import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
@@ -66,6 +87,9 @@ import { validTitle } from '../model/task-title.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 
 export type Values = Record<string, StoredValue>
+
+/** The task and the day of the selected occurrence of a series, in `view_state`. */
+type StoredPlace = { occurrence_task: string | null; occurrence_day: string | null }
 
 /** The tables a space writes: the synced ones, the local place of the user and their draft. */
 type WrittenTable = SyncedTableName | 'view_state' | 'task_draft'
@@ -109,6 +133,11 @@ export type GroupChange = {
    * now. The guest has no revisions.
    */
   basedOn?: number | undefined
+  /**
+   * The columns of a row every device computes until one of them changes it, as an occurrence of a
+   * series: without a row, the change creates it with them. Nothing is written if it changes nothing.
+   */
+  computed?: Values | null
 }
 
 /**
@@ -142,7 +171,12 @@ export type ListedRow = {
   id: string
   created_at: string | null
   parent_occurrence_id: string | null
+  /** 1 for a repeating task itself, without a day; its `id` is the one of the task. */
+  of_series: number
 }
+
+/** The occurrences of one-off tasks a list needs, and the repeating tasks. */
+type Listed = { tasks: ListedOccurrence[]; series: Series<ListedOccurrence>[] }
 
 /**
  * Rows with what shows around them: the parents of the subtasks among them, and the subtasks of the
@@ -185,8 +219,9 @@ type CatalogRows<EntityRow> = {
 
 /**
  * How a space lists occurrences and how a row reads. The items of `query` have the columns
- * `id`, `task_id`, `parent_occurrence_id`, `scheduled_on`, `completed`, `created_at` and
- * `deleted_at` for `where` and `order`.
+ * `id`, `task_id`, `parent_occurrence_id`, `period`, `source_on`, `scheduled_on`, `completed`,
+ * `created_at`, `deleted_at` and `recurrence` for `where` and `order`. A repeating task is an item
+ * itself, with `of_series`, besides its stored occurrences.
  */
 export type Listing<Row extends ListedRow, EntityRow> = {
   query: (where: string, order: string, fields?: ItemFields) => string
@@ -195,6 +230,8 @@ export type Listing<Row extends ListedRow, EntityRow> = {
    * it whatever its stored day, completion or deletion; false for the guest.
    */
   mayDiffer: string
+  /** The ids of the items `mayDiffer` takes, as one more part of a union; nothing for the guest. */
+  differing: string
   /**
    * Selects the occurrences with a subtask that is open, or may show so: a done one still is in the
    * lists of the open ones (Q5 (#136) (а)).
@@ -265,7 +302,8 @@ export type TaskSpace = {
    */
   restoreTask(task: string): Promise<void>
   /**
-   * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it.
+   * Marks or unmarks an occurrence at once with the moment of the mark; unmarking clears it. The first
+   * mark of a day of a series gives it a row; the other days stay as they are.
    * An account sends the change to Focus with the revision of the completion it was made on.
    * Setting the current value records nothing.
    */
@@ -279,6 +317,10 @@ export type TaskSpace = {
    * `basedOn` is `TaskDetails.revisions.schedule` from when the user opened «Расписание»: a day or
    * a time that came from another device since then is a conflict, not overwritten, see
    * `renameTask`.
+   *
+   * With a `repeat` the task becomes a series from its day on; the occurrence stays with its id, mark
+   * and subtask, as the one of the first day. A task with subtasks takes no repeat
+   * (`seriesChildrenProblem`), and the schedule of a series does not change yet.
    */
   setSchedule(occurrence: string, schedule: TaskSchedule, basedOn?: number): Promise<void>
   /**
@@ -415,6 +457,17 @@ export type TaskSpace = {
    * on `searchTasks` finds it.
    */
   watchSearched(listener: () => void, onError?: (error: Error) => void): () => void
+  /**
+   * Calls `listener` with the occurrences planned for the days from `from` to `through`, 42 at most, in
+   * the order of the lists, live: the ones of one-off tasks, and every day the series give, done or
+   * missed too. The open ones of archived projects are left out, as in the shared lists.
+   */
+  watchPeriod(
+    period: { from: string; through: string },
+    today: string,
+    listener: (items: TaskListItem[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
   watchCounts(
     today: string,
@@ -466,20 +519,42 @@ const listsCatchUp = 200
 /** How long the search reads notes at once, in ms, before it lets other work go on. */
 const searchSlice = 8
 
-/** The items a list stores, see `listDays`, and those whose shown values may differ. */
-const listCondition = (mayDiffer: string, isOpen = 'i.completed = 0') =>
-  `(i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL) OR ${mayDiffer}`
+/**
+ * The items a list stores, see `listDays`, and those whose shown values may differ. The first part
+ * finds them by the indexes: the days of a series done over the years are read for no list but the one
+ * of the done.
+ */
+const listCondition = (
+  { mayDiffer, differing }: Pick<Listing<never, never>, 'mayDiffer' | 'differing'>,
+  isOpen = 'i.completed = 0',
+) =>
+  `i.id IN (SELECT id FROM task_occurrences WHERE period IS NULL
+      UNION ALL SELECT id FROM task_occurrences WHERE period = 'day' AND source_on BETWEEN ? AND ?
+      UNION ALL SELECT id FROM task_occurrences WHERE scheduled_on BETWEEN ? AND ?
+      UNION ALL SELECT id FROM task_occurrences WHERE ? AND completed = 1
+      UNION ALL SELECT id FROM tasks WHERE recurrence > '' ${differing}) AND (
+    (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL)))
+    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1)))
+    OR ${mayDiffer})`
 /** Items whose `column` is among the ids of a JSON array. */
 const among = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
 // No day is before '', so an empty bound keeps no overdue occurrences.
-const listParams = ({ from, to, openBefore, open, completed, deleted }: ListDays) => [
-  from,
-  to,
-  open ? 1 : 0,
-  openBefore ?? '',
-  completed ? 1 : 0,
-  deleted ? 1 : 0,
-]
+function listParams(days: ListDays) {
+  const { from, to, openBefore, open, completed, deleted } = days
+  const flag = (value: boolean) => (value ? 1 : 0)
+  const series = Object.values(seriesDays(days))
+  const ofSeries = [...series, ...series, flag(completed)]
+  return [
+    ...ofSeries,
+    ...[from, to, flag(open), openBefore ?? '', flag(completed), flag(deleted)],
+    ...ofSeries,
+  ]
+}
+/**
+ * The items of a task by its id that tell what the task is: its only occurrence, or the repeating task
+ * itself, which goes before the occurrence it had.
+ */
+const ofTask = 'i.task_id = ? AND (i.of_series = 1 OR i.period IS NULL)'
 /** The only row of `view_state`. */
 const viewRow = 'view'
 /** The only row of `task_draft`. */
@@ -508,11 +583,13 @@ export function notAccepted(table: SyncedTableName) {
 }
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
 
-/** A time of day means nothing without a day. */
-function assertSchedule(day: string | null, minutes: number | null) {
+/** A time of day and a repeat mean nothing without a day. */
+function assertSchedule({ day, plannedTime, repeat }: TaskSchedule) {
   if (day !== null) assertDay(day)
-  assertPlannedTime(minutes)
-  if (day === null && minutes !== null) throw new Error(timeWithoutDay)
+  assertPlannedTime(plannedTime)
+  if (repeat) assertRepeat(repeat)
+  if (day === null && plannedTime !== null) throw new Error(timeWithoutDay)
+  if (day === null && repeat) throw new Error('Повторять можно только задачу с датой.')
 }
 
 const noChildren = 'У подзадачи не бывает своих подзадач.'
@@ -532,6 +609,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   writer,
   listing,
   hasActiveSession = async () => false,
+  timeZone = deviceTimeZone,
   ready = Promise.resolve(),
 }: {
   database: CommonPowerSyncDatabase
@@ -542,6 +620,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   writer: ChangeWriter
   listing: Listing<Row, EntityRow>
   hasActiveSession?: HasActiveSession | undefined
+  /** The time zone of the device, which the rows of occurrences keep. */
+  timeZone?: (() => string | null) | undefined
   ready?: Promise<unknown>
 }) {
   const watches = new Set<AbortController>()
@@ -579,6 +659,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           priority: null,
           note: null,
           plannedTime: null,
+          repeat: null,
           children: [],
         }),
       )
@@ -589,11 +670,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await opening
       return write(async (tx) => {
         const catalog = await readCatalog(tx)
-        const [row] = await tx.getAll<Row>(listing.query('i.task_id = ?', byDay), [parent])
+        const [row] = await tx.getAll<Row>(listing.query(ofTask, byDay), [parent])
         if (!row) throw new Error(notFound('tasks'))
         if (row.parent_occurrence_id !== null) throw new Error(noChildren)
         const shown = listing.toDetails(row, catalog)
         assertTakesChanges(shown)
+        if (shown.series) throw new Error(seriesChildrenProblem)
         // Focus would refuse it with its parent.
         if (awaitsChoice(shown.deliveries.deleted)) throw new Error(notAccepted('tasks'))
         const child = { title: name, note: null, labels: [] }
@@ -607,7 +689,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         // The listing knows a creation Focus refused as well, whose rows are gone.
         const occurrencesOf = (where: string, param: string) =>
           tx.getAll<{ id: string; task_id: string }>(
-            `SELECT id, task_id FROM (${listing.query(where, byDay)})`,
+            `SELECT id, task_id FROM (${listing.query(`(${where}) AND i.of_series = 0`, byDay)})`,
             [param],
           )
         const own = await occurrencesOf('i.task_id = ?', task)
@@ -642,7 +724,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         completed_at: completed ? now().toISOString() : null,
       }
       await write(async (tx) => {
-        await assertEditable(tx, 'i.id = ?', occurrence)
+        const [shown] = await shownOccurrence(tx, occurrence)
+        if (shown) assertTakesChanges(shown)
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -650,15 +733,29 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           values,
           // Until the user can choose between the local and Focus's completion, it stays.
           joinUnaccepted: false,
+          computed: computedRow(occurrence),
         })
       })
     },
-    async setSchedule(occurrence, { day, plannedTime }, basedOn) {
+    async setSchedule(occurrence, schedule, basedOn) {
       assertOpen()
-      assertSchedule(day, plannedTime)
+      assertSchedule(schedule)
+      const { day, plannedTime, repeat = null } = schedule
       await opening
       await write(async (tx) => {
-        await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
+        const [shown] = await shownOccurrence(tx, occurrence, true)
+        if (shown) assertTakesChanges(shown, 'schedule')
+        if (shown?.series) throw new Error(seriesScheduleProblem)
+        if (shown && repeat && day !== null) {
+          if ((shown.children ?? []).length > 0) throw new Error(seriesChildrenProblem)
+          await writer.change(tx, {
+            table: 'tasks',
+            rowId: shown.taskId,
+            group: 'recurrence',
+            values: { recurrence: storedRule(newRule(day, repeat, plannedTime)) },
+            joinUnaccepted: true,
+          })
+        }
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -674,7 +771,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertPlannedTime(minutes)
       await opening
       await write(async (tx) => {
-        await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
+        const [shown] = await shownOccurrence(tx, occurrence)
+        if (shown) assertTakesChanges(shown, 'schedule')
+        if (shown?.series) throw new Error(seriesScheduleProblem)
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
           [occurrence],
@@ -715,7 +814,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await write(async (tx) => {
         const catalog = await readCatalog(tx)
         const [shown] = toDetails(
-          await readFamily(tx, 'i.task_id = ?', [task], { children: false }),
+          await readFamily(tx, ofTask, [task], { children: false }),
           catalog,
         )
         if (!shown) throw new Error(notFound('tasks'))
@@ -846,18 +945,19 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     watchProjects({ archived }, listener, onError) {
       return watchFamily(
-        listCondition(listing.mayDiffer),
-        listParams(openDays),
+        listCondition(listing),
+        () => listParams(listDays('all', localDay(now()))),
         { children: false },
         (family, catalog) => {
-          const tasks = listed(family, catalog)
+          const { tasks, series } = listed(family, catalog)
+          const today = localDay(now())
           return [...catalog.projects.values()]
             .filter(({ project }) => archived === undefined || project.archived === archived)
             .sort((a, b) => compareCreated(a.project, b.project))
             .map(({ project, ...sent }) => ({
               ...project,
               ...sent,
-              open: listItems({ project: project.id }, '', tasks).length,
+              open: listItems({ project: project.id }, today, tasks, noFilter, series).length,
             }))
         },
         listener,
@@ -866,22 +966,42 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     watchTask(occurrence, listener, onError) {
       return watchFamily(
-        'i.id = ?',
-        [occurrence],
+        ...itemsOf(occurrence),
         { children: true, note: true },
-        (family, catalog) => toDetails(family, catalog)[0] ?? null,
+        (family, catalog) => shownAs(occurrence, family, toDetails(family, catalog))[0] ?? null,
         listener,
         onError,
       )
     },
     watchDay(day, listener, onError) {
-      return watchRows(
-        listing.query('i.scheduled_on = ?', 'i.title, i.id'),
-        [day],
-        (rows, catalog) =>
-          rows
-            .map((row) => listing.toOccurrence(row, catalog))
-            .filter((shown) => !isDeleted(shown) && !isArchived(shown)),
+      const byTitle = (a: TaskOccurrence, b: TaskOccurrence) =>
+        a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1
+      return watchFamily(
+        listCondition(listing),
+        listParams(listDays('tomorrow', addDays(day, -1))),
+        { children: false },
+        (family, catalog) =>
+          plannedBetween(listed(family, catalog), day, day)
+            .filter((shown) => !isArchived(shown))
+            .map(({ createdAt: _createdAt, ...shown }) => ({ ...shown, children: [] }))
+            .sort(byTitle),
+        listener,
+        onError,
+      )
+    },
+    watchPeriod({ from, through }, today, listener, onError) {
+      for (const day of [from, through, today]) assertDay(day)
+      if (through < from || through >= addDays(from, longestPeriod))
+        throw new Error('Период должен быть не длиннее шести недель.')
+      return watchFamily(
+        listCondition(listing),
+        listParams({ ...listDays('today', from), to: through, openBefore: null }),
+        { children: true },
+        (family, catalog) =>
+          plannedBetween(listed(family, catalog), from, through)
+            .filter((shown) => shown.completed || !isArchived(shown))
+            .sort(compareListed)
+            .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown)),
         listener,
         onError,
       )
@@ -890,17 +1010,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (!isListContext(list)) throw new Error('Неизвестный список задач.')
       assertDay(today)
       return watchFamily(
-        listCondition(
-          listing.mayDiffer,
-          `(i.completed = 0 OR i.id IN (${listing.withOpenChildren}))`,
-        ),
+        listCondition(listing, `(i.completed = 0 OR i.id IN (${listing.withOpenChildren}))`),
         listParams(listDays(list, today, filter)),
         { children: true },
         (family, catalog) => {
           const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
           const labels = catalog.labels.map(({ label }) => label)
           const working = workingFilter(filter, list, labels, project)
-          return listItems(list, today, listed(family, catalog), working)
+          const { tasks, series } = listed(family, catalog)
+          return listItems(list, today, tasks, working, series)
         },
         listener,
         onError,
@@ -911,8 +1029,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (!isListContext(search.list)) throw new Error('Неизвестный список задач.')
       assertDay(search.today)
       await opening
-      const reading = (searched ??= readSearched())
-      const read = await reading.catch((error: unknown) => {
+      const { list, today } = search
+      const withDone = !search.everywhere && listDays(list, today, search.filter).completed
+      if (searched?.today !== today || searched.withDone !== withDone)
+        searched = { today, withDone, read: readSearched(today, withDone) }
+      const reading = searched
+      const read = await reading.read.catch((error: unknown) => {
         // The next one tries again.
         if (searched === reading) searched = null
         assertOpen()
@@ -920,11 +1042,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       })
       // Closed meanwhile: its tasks must not show in the space of another account.
       assertOpen()
-      const { listed, labels, projects, textOf } = read
-      const { list, filter } = search
+      const { tasks, series, labels, projects, textOf } = read
+      const { filter } = search
       const project = projects.get(listProject(list) ?? '')?.project ?? null
       const working = workingFilter(filter, list, labels, project)
-      return findTasks({ ...search, filter: working }, listed, textOf)
+      return findTasks({ ...search, filter: working }, tasks, textOf, series)
     },
     watchSearched(listener, onError) {
       assertOpen()
@@ -938,10 +1060,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertDay(today)
       // Only tasks of their own count.
       return watchFamily(
-        listCondition(listing.mayDiffer),
+        listCondition(listing),
         listParams(countedDays(today)),
         { children: false },
-        (family, catalog) => listCounts(today, listed(family, catalog)),
+        (family, catalog) => {
+          const { tasks, series } = listed(family, catalog)
+          return listCounts(today, tasks, series)
+        },
         listener,
         onError,
       )
@@ -995,9 +1120,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async readViewState() {
       assertOpen()
       await opening
-      return readView(
-        await database.getOptional<StoredView>('SELECT * FROM view_state WHERE id = ?', [viewRow]),
+      const row = await database.getOptional<StoredView & StoredPlace>(
+        'SELECT * FROM view_state WHERE id = ?',
+        [viewRow],
       )
+      // The occurrence of a series may have no row that tells its task and day: see `occurrencePlace`.
+      if (row?.occurrence_task && row.occurrence_day)
+        occurrenceId(row.occurrence_task, 'day', row.occurrence_day)
+      return readView(row)
     },
     async saveViewState(change) {
       assertOpen()
@@ -1007,7 +1137,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await database.writeTransaction(async (tx) => {
         const { expanded } = change
         const kept = expanded ? { ...change, expanded: await stillThere(tx, expanded) } : change
-        await writeOnly(tx, 'view_state', viewRow, storedView(kept))
+        const place = occurrencePlace(change.occurrence ?? '')
+        await writeOnly(tx, 'view_state', viewRow, {
+          ...storedView(kept),
+          ...(change.occurrence === undefined
+            ? {}
+            : { occurrence_task: place?.task ?? null, occurrence_day: place?.day ?? null }),
+        })
       })
     },
     async readDraft() {
@@ -1019,7 +1155,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async saveDraft(draft) {
       assertOpen()
       assertPriority(draft.priority)
-      assertSchedule(draft.day, draft.plannedTime)
+      assertSchedule(draft)
       await opening
       await write((tx) => writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)))
     },
@@ -1062,24 +1198,37 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       priority,
       note,
       plannedTime,
+      repeat,
       children,
     }: Omit<TaskDraft, 'newChild'>,
   ): Promise<TaskOccurrence> {
+    if (repeat && children.length > 0) throw new Error(seriesChildrenProblem)
     const catalog = await readCatalog(tx)
     const shownProject = assertTakesTasks(catalog, project)
     const createdAt = now()
+    const rule = repeat && day !== null ? newRule(day, repeat, plannedTime) : null
     const created = await insertTask(
       tx,
       {
         title,
+        ...(rule ? { recurrence: storedRule(rule) } : {}),
         ...(priority !== null ? { priority } : {}),
         ...(note !== null ? { note } : {}),
         ...(project !== null ? { project_id: project } : {}),
         created_at: createdAt.toISOString(),
       },
-      { scheduled_on: day, ...(plannedTime !== null ? { planned_time: plannedTime } : {}) },
+      // A series has the rows only of the days something was done with.
+      rule
+        ? null
+        : { scheduled_on: day, ...(plannedTime !== null ? { planned_time: plannedTime } : {}) },
       assignable(catalog, labels),
     )
+    if (rule) {
+      const task = { ...created, priority, project: shownProject, createdAt: null }
+      const series = { task, rule, kept: [] }
+      const { createdAt: _createdAt, ...current } = currentOccurrence(series, localDay(createdAt))
+      return current
+    }
     const task = { ...created, priority, project: shownProject, scheduledOn: day, plannedTime }
     const added: TaskOccurrence[] = []
     for (const [index, child] of children.entries()) {
@@ -1113,24 +1262,26 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     return ofParent(created, parent)
   }
 
-  /** Writes a task with its only occurrence and its labels. */
+  /** Writes a task with its only occurrence, or without one with null, and its labels. */
   async function insertTask(
     tx: Transaction,
     task: Values & { title: string },
-    occurrence: Values,
+    occurrence: Values | null,
     labels: TaskLabel[],
     occurrenceId: (task: string) => string = () => newId(),
   ) {
     const taskId = newId()
     const created = { id: occurrenceId(taskId), taskId, title: task.title }
     await writer.insert(tx, 'tasks', { id: created.taskId, owner_id: owner, ...task })
-    await writer.insert(tx, 'task_occurrences', {
-      id: created.id,
-      task_id: created.taskId,
-      owner_id: owner,
-      ...occurrence,
-      completed: 0,
-    })
+    if (occurrence)
+      await writer.insert(tx, 'task_occurrences', {
+        id: created.id,
+        task_id: created.taskId,
+        owner_id: owner,
+        ...occurrence,
+        completed: 0,
+        ...ofTimeZone(),
+      })
     for (const { id } of labels) await addLink(tx, created.taskId, id)
     return {
       ...created,
@@ -1141,6 +1292,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       labels,
       scheduledOn: null,
       plannedTime: null,
+      series: null,
       completedAt: null,
       deletedAt: null,
       parent: null,
@@ -1148,8 +1300,56 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
+  const ofTimeZone = (): Values => {
+    const zone = timeZone()
+    return zone === null ? {} : { time_zone: zone }
+  }
+
+  /** The row of an occurrence of a series before anything was done with it. */
+  function computedRow(occurrence: string): Values | null {
+    const place = occurrencePlace(occurrence)
+    return (
+      place && {
+        task_id: place.task,
+        owner_id: owner,
+        period: place.period,
+        source_on: place.day,
+        scheduled_on: place.day,
+        completed: 0,
+        ...ofTimeZone(),
+      }
+    )
+  }
+  /** The items an occurrence is made of: its row, and its repeating task while it has none. */
+  function itemsOf(occurrence: string): [where: string, params: unknown[]] {
+    const place = occurrencePlace(occurrence)
+    return place
+      ? ['i.id = ? OR (i.of_series = 1 AND i.task_id = ?)', [occurrence, place.task]]
+      : ['i.id = ?', [occurrence]]
+  }
+  /** The occurrence among the read `items` of `itemsOf`; none if there is no such one. */
+  function shownAs<Shown extends TaskOccurrence>(
+    occurrence: string,
+    { rows }: Family<Row>,
+    items: Shown[],
+  ): Shown[] {
+    const place = occurrencePlace(occurrence)
+    const stored = items.filter(({ id }) => id === occurrence)
+    if (stored.length > 0 || !place) return stored
+    return items.flatMap((task, index) => {
+      const rule = task.series?.rule
+      if (rows[index]!.of_series === 0 || !rule) return []
+      return [computedOccurrence({ task, rule }, place.day)]
+    })
+  }
+
   /** What the search looks through; null until it is asked and after each change. */
-  let searched: ReturnType<typeof readSearched> | null = null
+  let searched: {
+    today: string
+    /** Whether it has the done days of the series too: only «Выполненные» shows them. */
+    withDone: boolean
+    read: ReturnType<typeof readSearched>
+  } | null = null
   /** The searched texts of the tasks by their ids, each with the title and the note it is made of. */
   let texts = new Map<string, { title: string; note: string | null; key: SearchedText }>()
   const searchListeners = new Set<() => void>()
@@ -1176,11 +1376,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       database.onChange({ onChange }, { tables: tables.flat(), signal: watch.signal })
     }
   }
-  async function readSearched() {
+  async function readSearched(today: string, withDone: boolean) {
     // A change after this read is told, whenever it comes.
     await followSearched()
     const [all, catalog] = await database.readTransaction(async (tx) => [
-      await tx.getAll<Row>(listing.query('1', byCreation, { note: true })),
+      await tx.getAll<Row>(
+        listing.query(
+          'i.recurrence IS NULL OR i.period IS NULL OR i.source_on >= ? OR i.scheduled_on >= ? OR (? AND i.completed = 1)',
+          byCreation,
+          { note: true },
+        ),
+        [today, today, withDone ? 1 : 0],
+      ),
       toCatalog(await readCatalogRows(tx)),
     ])
     const own = all.filter((row) => row.parent_occurrence_id === null)
@@ -1206,7 +1413,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
     texts = current
     return {
-      listed: listed({ rows: all, parents: own, children }, catalog),
+      ...listed({ rows: all, parents: own, children }, catalog),
       labels: catalog.labels.map(({ label }) => label),
       projects: catalog.projects,
       textOf: (task: string) => current.get(task)?.key ?? { title: '', note: '' },
@@ -1307,11 +1514,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
 
   /**
    * Refuses a change of a task this device shows as deleted or in an archived project, and one of what
-   * a subtask has from its parent; `where` finds its items by `id`. A deleted task may be deleted
+   * a subtask has from its parent. A deleted task may be deleted
    * again, but not a subtask apart from its deleted parent.
    */
-  async function assertEditable(tx: Transaction, where: string, id: string, group?: string) {
-    const [shown] = await shownItems(tx, where, id)
+  async function assertEditable(tx: Transaction, task: string, group: string) {
+    const [shown] = await shownTask(tx, task)
     if (shown) assertTakesChanges(shown, group)
   }
   function assertTakesChanges(shown: TaskOccurrence, group?: string) {
@@ -1322,12 +1529,16 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       throw new Error(ownOfParent)
   }
   async function assertRestorable(tx: Transaction, task: string) {
-    const [shown] = await shownItems(tx, 'i.task_id = ?', task)
+    const [shown] = await shownTask(tx, task)
     const problem = shown && restoreProblem(shown)
     if (problem) throw new Error(problem)
   }
-  const shownItems = async (tx: Transaction, where: string, id: string) =>
-    shownWith(await readFamily(tx, where, [id], { children: false }), await readCatalog(tx))
+  const shownTask = async (tx: Transaction, task: string) =>
+    shownWith(await readFamily(tx, ofTask, [task], { children: false }), await readCatalog(tx))
+  async function shownOccurrence(tx: Transaction, occurrence: string, children = false) {
+    const family = await readFamily(tx, ...itemsOf(occurrence), { children })
+    return shownAs(occurrence, family, shownWith(family, await readCatalog(tx)))
+  }
 
   /** Changes one group of a project; over one Focus did not accept, its local side. */
   async function changeProject(project: string, group: string, values: Values, basedOn?: number) {
@@ -1358,7 +1569,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     await opening
     await write(async (tx) => {
       if (values.deleted_at === null) await assertRestorable(tx, task)
-      else await assertEditable(tx, 'i.task_id = ?', task, group)
+      else await assertEditable(tx, task, group)
       await check(tx)
       await writer.change(tx, {
         table: 'tasks',
@@ -1432,25 +1643,50 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }))
   }
 
-  /** `shownWith` for a list, which has a subtask apart from its parent only once it was deleted. */
-  function listed({ rows, ...around }: Family<Row>, catalog: Catalog) {
-    const own = (row: Row) =>
-      row.parent_occurrence_id === null || isDeleted(listing.toOccurrence(row, catalog))
-    return shownWith({ rows: rows.filter(own), ...around }, catalog)
+  /**
+   * `shownWith` for a list, with the series apart. It has a subtask apart from its parent only once it
+   * was deleted.
+   */
+  function listed({ rows, ...around }: Family<Row>, catalog: Catalog): Listed {
+    const own = rows.filter(
+      (row) => row.parent_occurrence_id === null || isDeleted(listing.toOccurrence(row, catalog)),
+    )
+    const tasks: ListedOccurrence[] = []
+    const kept: ListedOccurrence[] = []
+    const series = new Map<string, Series<ListedOccurrence> & { kept: ListedOccurrence[] }>()
+    shownWith({ rows: own, ...around }, catalog).forEach((shown, index) => {
+      const { taskId, series: place } = shown
+      // A task without a repeat on this device: Focus refused it, and the task is a one-off one.
+      if (own[index]!.of_series === 0) (place ? kept : tasks).push(shown)
+      else if (place) series.set(taskId, { task: shown, rule: place.rule, kept: [] })
+    })
+    for (const occurrence of kept) series.get(occurrence.taskId)?.kept.push(occurrence)
+    return { tasks, series: [...series.values()] }
   }
+
+  /** The occurrences planned for the days from `from` to `through`. */
+  const plannedBetween = ({ tasks, series }: Listed, from: string, through: string) =>
+    [
+      ...tasks.filter(({ scheduledOn }) => {
+        const day = scheduledOn ?? ''
+        return day >= from && day <= through
+      }),
+      ...series.flatMap((each) => occurrencesBetween(each, from, through)),
+    ].filter((shown) => !isDeleted(shown))
 
   /** `watchRows` for the items of `where` with what shows around them, see `readFamily`. */
   function watchFamily<T>(
     where: string,
-    params: unknown[],
+    params: unknown[] | (() => unknown[]),
     around: Parameters<typeof readFamily>[3],
     present: (family: Family<Row>, catalog: Catalog) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
+    const current = typeof params === 'function' ? params : () => params
     return watchRead(
-      [listing.query(where, byDay), params],
-      (tx) => readFamily(tx, where, params, around),
+      [listing.query(where, byDay), current()],
+      (tx) => readFamily(tx, where, current(), around),
       present,
       listener,
       onError,

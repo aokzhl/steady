@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 
 import { listQuery, withOpenChildren } from './service/delivery.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { itemsOf } from './tooling/watches.ts'
 
 const { open, databaseOf } = testSpaces()
 
@@ -30,3 +31,32 @@ test('subtasks and the parents with open ones are found by their index', async (
   )
   expect(plan.map(({ detail }) => detail).join('\n')).toMatch(/task_occurrences__parent/)
 })
+
+// A series marked every day for years: a list of other days finds its rows by the index, so it takes
+// no longer than in the first week.
+test.each(['guest', accountA])(
+  'the done days of a series are not read for Today of %s',
+  async (owner) => {
+    const tasks = open(owner)
+    const database = databaseOf(tasks)
+    await database.waitForReady()
+    const queries: [string, unknown[]][] = []
+    const resolveTables = database.resolveTables.bind(database)
+    database.resolveTables = (query, params) => {
+      queries.push([query, params ?? []])
+      return resolveTables(query, params)
+    }
+    await itemsOf(tasks, '2026-12-23', 'today')
+    const [query, params] = queries.find(([each]) => each.includes('source_on BETWEEN'))!
+    const plan = await database.getAll<{ detail: string }>('EXPLAIN QUERY PLAN ' + query, params)
+    const steps = plan
+      .map(({ detail }) => detail)
+      .filter((step) => step.includes('task_occurrences'))
+    expect(steps.join('\n')).toMatch(/task_occurrences__source/)
+    // The one of the done days, which only «Выполненные» asks for.
+    const parts = query.match(/WHERE \? AND completed = 1/g)!
+    const scans = steps.filter((step) => step.startsWith('SCAN'))
+    expect(parts).toHaveLength(1)
+    expect(scans.length).toBe(steps.filter((step) => step.includes('__day')).length)
+  },
+)

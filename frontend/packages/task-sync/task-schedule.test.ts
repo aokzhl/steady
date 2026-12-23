@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import type { TaskDetails, TaskSpace } from '@steady/task-sync'
 import {
   chooseDay,
+  chooseRepeat,
   chooseTime,
   dayProblem,
   enteredDay,
@@ -11,6 +12,7 @@ import {
   readDay,
   sameSchedule,
   schedulePresets,
+  toggleWeekDay,
   typeDay,
   typedDay,
   withDay,
@@ -265,5 +267,77 @@ describe.each(['guest', accountA])('the schedule of a task of %s', (owner) => {
     await expect(tasks.setSchedule(task.id, { day: null, plannedTime: null })).rejects.toThrow(
       'Задача удалена.',
     )
+  })
+})
+
+describe('the repeat of «Расписание»', () => {
+  const one = (day: string | null) => openSchedule({ day, plannedTime: null, repeat: null }, today)
+  // 24 December 2026 is a Thursday.
+  const thursday = '2026-12-24'
+
+  test('takes today without a date', () => {
+    const draft = chooseRepeat(one(null), 'daily', today)
+    expect(draft).toMatchObject({
+      schedule: { day: today, repeat: { kind: 'daily' } },
+      typed: '22.12.2026',
+      month: today,
+    })
+    expect(chooseRepeat(draft, null, today).schedule).toEqual({
+      day: today,
+      plannedTime: null,
+      repeat: null,
+    })
+  })
+
+  test('the days of the week begin with the ones of the kind before', () => {
+    const days = chooseRepeat(one(thursday), 'days', today)
+    expect(days.schedule.repeat).toEqual({ kind: 'days', days: [4] })
+    // Choosing the same kind again keeps what was switched on.
+    const more = toggleWeekDay(days, 1)
+    expect(chooseRepeat(more, 'days', today).schedule.repeat).toEqual({
+      kind: 'days',
+      days: [1, 4],
+    })
+    const weekdays = chooseRepeat(chooseRepeat(one(thursday), 'weekdays', today), 'days', today)
+    expect(weekdays.schedule.repeat).toEqual({ kind: 'days', days: [1, 2, 3, 4, 5] })
+  })
+
+  test('at least one day of the week stays', () => {
+    const days = toggleWeekDay(chooseRepeat(one(thursday), 'days', today), 7)
+    expect(days.schedule.repeat).toEqual({ kind: 'days', days: [4, 7] })
+    const last = toggleWeekDay(days, 4)
+    expect(last.schedule.repeat).toEqual({ kind: 'days', days: [7] })
+    expect(toggleWeekDay(last, 7)).toEqual(last)
+  })
+
+  test('goes away with the date and stays with a new one', () => {
+    const daily = chooseTime(chooseRepeat(one(thursday), 'daily', today), 540, today)
+    expect(chooseDay(daily, '2026-12-28').schedule).toEqual({
+      day: '2026-12-28',
+      plannedTime: 540,
+      repeat: { kind: 'daily' },
+    })
+    const undated = chooseDay(daily, null)
+    expect(undated.schedule).toEqual({ day: null, plannedTime: null, repeat: null })
+  })
+
+  test('waits beside a typed text that is not a day', () => {
+    const typed = chooseRepeat(typeDay(one(null), 'завтра'), 'daily', today)
+    expect(typed).toMatchObject({ problem: dayProblem, schedule: { repeat: { kind: 'daily' } } })
+    const read = readDay(typeDay(typed, '25.12'), today)
+    expect(read).toMatchObject({
+      problem: null,
+      schedule: { day: '2026-12-25', repeat: { kind: 'daily' } },
+    })
+  })
+
+  test('two schedules differ by it', () => {
+    const daily = { day: today, plannedTime: null, repeat: { kind: 'daily' } } as const
+    const none = { day: today, plannedTime: null }
+    expect(sameSchedule(none, { ...none, repeat: null })).toBe(true)
+    expect(sameSchedule(none, daily)).toBe(false)
+    const days = (...of: number[]) => ({ ...none, repeat: { kind: 'days' as const, days: of } })
+    expect(sameSchedule(days(1, 4), days(4, 1))).toBe(true)
+    expect(sameSchedule(days(1), days(4))).toBe(false)
   })
 })

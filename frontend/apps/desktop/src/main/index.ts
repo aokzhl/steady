@@ -401,10 +401,23 @@ function startApplication() {
   // The package tells whether the day and the time make sense together.
   const day = z.iso.date().nullable()
   const plannedTime = z.number().int().min(0).max(1439).nullable()
+  // The package tells whether a repeat has its days.
+  const repeat = z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.enum(['daily', 'weekdays']) }),
+      z.strictObject({
+        kind: z.literal('days'),
+        days: z.array(z.number().int().min(1).max(7)).max(7).readonly(),
+      }),
+    ])
+    .nullable()
   const revision = z.number().int().positive().optional()
   const scheduleChange = z.tuple([
     z.uuid(),
-    z.strictObject({ day, plannedTime } satisfies Record<keyof TaskSchedule, z.ZodType>),
+    z.strictObject({ day, plannedTime, repeat: repeat.default(null) } satisfies Record<
+      keyof TaskSchedule,
+      z.ZodType
+    >),
     revision,
   ])
   ipcMain.handle(
@@ -531,6 +544,7 @@ function startApplication() {
     labels: labelIds,
     day,
     plannedTime,
+    repeat,
     children: z.array(draftChild).readonly(),
     newChild: z.string(),
   } satisfies Record<keyof TaskDraft, z.ZodType>)

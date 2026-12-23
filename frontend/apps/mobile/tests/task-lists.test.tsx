@@ -58,6 +58,26 @@ const heading = () =>
     name: /^(Все задачи|Сегодня|Завтра|Следующие 7 дней|Входящие|Выполненные)$/,
   })
 
+test('Today shows the day of a repeating task and marks it alone', async () => {
+  const series = {
+    taskId: '6f0f4f0e-2d6c-4c0e-9b57-0d6a2f6b3a11',
+    rule: [{ from: '2026-12-01', repeat: { kind: 'daily' as const }, time: 540 }],
+  }
+  await openLists([
+    { title: 'Прогулка', ...series },
+    { title: 'Прошлое', scheduledOn: '2026-12-20' },
+  ])
+  // The missed days are no debt, unlike a one-off task.
+  expect(screen.getAllByText('Прогулка')).toHaveLength(1)
+  expect(screen.getByText('Сегодня, 09:00')).toBeVisible()
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Прогулка' })))
+  expect(screen.getByRole('checkbox', { name: /^Прогулка, выполнено/ })).toBeChecked()
+  await showList(/^Завтра/)
+  expect(screen.getByRole('checkbox', { name: 'Прогулка' })).not.toBeChecked()
+  await showList(/^Выполненные/)
+  expect(screen.getAllByText('Прогулка')).toHaveLength(1)
+})
+
 test('the drawer shows the lists with their open tasks counted and opens the chosen one', async () => {
   await openLists([
     { title: 'Прошлое', scheduledOn: '2026-12-20' },

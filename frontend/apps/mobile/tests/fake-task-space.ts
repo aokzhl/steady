@@ -3,6 +3,7 @@ import type {
   ListContext,
   ListFilter,
   ProjectDelivery,
+  Recurrence,
   TaskDraft,
   TaskLabel,
   TaskOccurrence,
@@ -10,21 +11,39 @@ import type {
   TaskSchedule,
   TaskSpace,
 } from '@steady/task-sync'
-import { isArchived, isDeleted, listCounts, listItems } from '@steady/task-sync/task-list'
+import {
+  asListItem,
+  compareListed,
+  isArchived,
+  isDeleted,
+  listCounts,
+  listItems,
+} from '@steady/task-sync/task-list'
 import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
+import {
+  computedOccurrence,
+  occurrencePlace,
+  occurrencesBetween,
+  type Series,
+} from '@steady/task-sync/series'
 import { withTypedChild } from '@steady/task-sync/task-draft'
 import { firstView } from '@steady/task-sync/view-state'
 
 /**
  * A task of a file; its note, which only the details show, comes with it, and a subtask has the
- * `taskId` of its parent.
+ * `taskId` of its parent. A repeating task has its `rule` and a UUID as its `taskId`; the days of it
+ * something was done with are apart, with the same `taskId`.
  */
-type StoredTask = TaskOccurrence & { note?: string | null; parentId?: string }
+type StoredTask = TaskOccurrence & {
+  note?: string | null
+  parentId?: string
+  rule?: Recurrence
+}
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
 
@@ -150,6 +169,26 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     isDeleted(tasks().find(({ id }) => id === task.id) ?? task)
   /** The rows of the lists: a subtask has one of its own only once it was deleted by itself. */
   const stored = () => shown().filter((task) => !task.parent || deletedAlone(task))
+  type Listed = StoredTask & { createdAt: string }
+  /** The one-off tasks of the lists, and the repeating ones with the days of them that are kept. */
+  const listed = (): { tasks: Listed[]; series: Series<Listed>[] } => {
+    const all = stored()
+    const series = all.flatMap((task) => {
+      const { rule } = task
+      const kept = all.filter((each) => !each.rule && each.series && each.taskId === task.taskId)
+      return rule ? [{ task, rule, kept }] : []
+    })
+    return { tasks: all.filter((task) => !task.rule && !task.series), series }
+  }
+  /** An occurrence by its id: a stored one, or a day of a repeating task. */
+  const occurrenceOf = (id: string) => {
+    const place = occurrencePlace(id)
+    const series = listed().series.find(({ task }) => task.taskId === place?.task)
+    return (
+      shown().find((task) => task.id === id) ??
+      (place && series ? computedOccurrence(series, place.day) : undefined)
+    )
+  }
   const space = {
     file,
     closed: false,
@@ -197,6 +236,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   }
   const update = (id: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.id === id ? changed(task, patch) : task)))
+  /** The first change of a day of a repeating task keeps the day. */
+  async function updateOccurrence(id: string, patch: Partial<StoredTask>) {
+    const occurrence = occurrenceOf(id)
+    if (!occurrence || tasks().some((task) => task.id === id)) return update(id, patch)
+    const { rule: _rule, ...day } = occurrence
+    await write((all) => [...all, changed(day, patch)])
+  }
   /** The project a task goes to; an archived one takes none. */
   function takingTasks(project: string | null) {
     const delivery = created as ProjectDelivery
@@ -276,11 +322,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             projectOf(listProject(search.list)),
           ),
         },
-        stored(),
+        listed().tasks,
         (taskId) => {
           const task = tasks().find((each) => each.taskId === taskId)
           return { title: searchKey(task?.title ?? ''), note: searchKey(task?.note ?? '') }
         },
+        listed().series,
       )
       await device.searching
       return answer
@@ -289,7 +336,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     undoCreation: removed,
     discardRefused: removed,
     setCompleted: (id, completed) =>
-      update(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
+      updateOccurrence(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
     async setNote(taskId, note, basedOn) {
       await updateTask(taskId, { note: normalNote(note) })
       device.notes.push({ note, basedOn })
@@ -387,7 +434,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             .filter((project) => archived === undefined || project.archived === archived)
             .map((project) => ({
               ...project,
-              open: listItems({ project: project.id }, '', stored()).length,
+              open: listItems(
+                { project: project.id },
+                '',
+                listed().tasks,
+                noFilter,
+                listed().series,
+              ).length,
               delivery: device.projectDelivery ?? (created as ProjectDelivery),
               revisions: { name: 1 },
             })),
@@ -398,7 +451,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchTask: (id, listener, onError) =>
       watch(() => {
         if (device.holdDetails) return
-        const task = shown().find((stored) => stored.id === id)
+        const task = occurrenceOf(id)
         const { delivery } = task ?? {}
         listener(
           task && delivery
@@ -410,6 +463,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 plannedTime: null,
                 completedAt: null,
                 deletedAt: null,
+                series: null,
                 note: null,
                 parent: null,
                 children: [],
@@ -421,6 +475,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   project: delivery,
                   labels: delivery,
                   schedule: delivery,
+                  recurrence: delivery,
                   deleted: delivery,
                   completed: delivery,
                 },
@@ -446,10 +501,23 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchList: (list, today, listener, onError, filter = noFilter) =>
       watch(() => {
         const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
-        listener(listItems(list, today, stored(), working))
+        const { tasks, series } = listed()
+        listener(listItems(list, today, tasks, working, series))
+      }, onError),
+    watchPeriod: ({ from, through }, today, listener, onError) =>
+      watch(() => {
+        const { tasks, series } = listed()
+        const planned = [
+          ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),
+          ...series.flatMap((each) => occurrencesBetween(each, from, through)),
+        ]
+        listener(planned.sort(compareListed).map((each) => asListItem('all', today, each)))
       }, onError),
     watchCounts: (today, listener, onError) =>
-      watch(() => listener(listCounts(today, stored())), onError),
+      watch(() => {
+        const { tasks, series } = listed()
+        listener(listCounts(today, tasks, series))
+      }, onError),
     watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>

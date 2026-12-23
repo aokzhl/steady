@@ -30,7 +30,7 @@ import {
   type TaskOccurrence,
 } from '../index.ts'
 import { signOutWarning } from '../model/delivery-note.ts'
-import { labelLinkId } from '../model/derived-id.ts'
+import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
 import { listKey } from '../model/task-lists.ts'
@@ -39,6 +39,7 @@ import {
   openLegacyClient,
   schemaBeforeLabels,
   schemaBeforeProjects,
+  schemaBeforeRepeats,
   schemaBeforeSubtasks,
 } from './legacy-client.ts'
 
@@ -777,6 +778,7 @@ try {
     project: null,
     day,
     plannedTime: 615,
+    repeat: null,
     children: [],
     newChild: '',
   })
@@ -1355,10 +1357,151 @@ try {
   )
   assert.equal(subtasksIn(release.taskId), '2')
 
+  // A series from the draft of the Mac reaches the iPhone without a row of any day.
+  await macA.saveDraft({
+    ...newDraft('inbox', day),
+    title: 'Прогулка',
+    day,
+    plannedTime: 540,
+    repeat: { kind: 'daily' },
+  })
+  const walk = await macA.createTaskFromDraft()
+  const daysOfWalk = () =>
+    focusSql(
+      `SELECT string_agg(source_on || ' ' || scheduled_on || ' ' || completed, ', ' ORDER BY source_on) FROM task_occurrences WHERE task_id = '${walk.taskId}'`,
+    )
+  const walkOf = async (
+    tasks: ReturnType<typeof openToday>,
+    list: ListContext,
+    expected: (item: TaskListItem) => boolean = () => true,
+  ) => {
+    const isWalk = (item: TaskListItem) => item.taskId === walk.taskId && expected(item)
+    return (await listed(tasks, list, (items) => items.some(isWalk))).find(isWalk)!
+  }
+  const walkThere = await walkOf(phoneA, 'today')
+  assert.equal(walkThere.id, walk.id)
+  assert.deepEqual([walkThere.scheduledOn, walkThere.plannedTime], [day, 540])
+  assert.equal(daysOfWalk(), '')
+
+  // A mark of a day on the iPhone is the mark of the same day on the Mac.
+  await phoneA.setCompleted(walkThere.id, true)
+  const markedWalk = await walkOf(macA, 'today', ({ completed }) => completed)
+  assert.equal(markedWalk.id, walk.id)
+  assert.equal(daysOfWalk(), `${day} ${day} true`)
+
+  // Both mark the next day before either heard of the other: it is one occurrence in Focus and on both
+  // devices, without a conflict. The Mac takes its mark away and makes it again meanwhile.
+  await link.offline()
+  for (const tasks of [phoneA, macA]) {
+    const { id } = await walkOf(tasks, 'tomorrow')
+    await tasks.setCompleted(id, true)
+  }
+  const { id: nextWalk } = await walkOf(macA, 'tomorrow')
+  await macA.setCompleted(nextWalk, false)
+  await macA.setCompleted(nextWalk, true)
+  await delivered(macA)
+  await link.online()
+  await delivered(phoneA)
+  for (const tasks of [macA, phoneA]) {
+    const both = await walkOf(
+      tasks,
+      'tomorrow',
+      ({ completed, delivery }) => completed && delivery.state === 'confirmed',
+    )
+    assert.equal(both.id, nextWalk)
+  }
+  assert.equal(daysOfWalk(), `${day} ${day} true, ${nextDay} ${nextDay} true`)
+
+  // A client from before repeats has nothing of a series. A one-off task it knows disappears from it
+  // once the Mac makes it repeat. The changes it could not send until then are kept, and its queue goes
+  // on: it neither brings the task back nor deletes it.
+  const oneOffDevice = device('before-repeats', stand, dir)
+  assert.equal((await oneOffDevice.session.signIn(accountA))?.id, accountA.id)
+  let held = false
+  const oneOff = openLegacyClient({
+    database: new PowerSyncDatabase({
+      schema: schemaBeforeRepeats,
+      database: {
+        dbFilename: `before-repeats-${accountA.id}.sqlite`,
+        dbLocation: dir,
+        implementation: { type: 'node:sqlite' },
+      },
+    }),
+    credentials: async () => {
+      const token = await oneOffDevice.syncToken()
+      return token && { endpoint: stand.sync, token: token.token }
+    },
+    applyTaskChanges: (operations) => {
+      if (held) throw new Error('offline')
+      return oneOffDevice.applyTaskChanges(operations)
+    },
+    newId: randomUUID,
+    params: { deleted_tasks: '1', subtasks: '1' },
+  })
+  const exercise = await macA.createTask({ title: 'Зарядка', day })
+  await waitFor(async () => (await oneOff.titles()).includes('Зарядка'))
+  assert.ok(!(await oneOff.titles()).includes('Прогулка'), 'an earlier client got a series')
+  await waitFor(async () => (await oneOff.list(day)).some(({ id }) => id === exercise.id))
+  held = true
+  await oneOff.mark(exercise.id, true)
+  await oneOff.rename(exercise.taskId, 'Зарядка утром')
+  await oneOff.create(accountA.id, 'Полить цветы', day)
+  await macA.setSchedule(exercise.id, { day, plannedTime: null, repeat: { kind: 'weekdays' } })
+  await delivered(macA)
+  held = false
+  await waitFor(async () => (await oneOff.unsent()) === 0)
+  await waitFor(async () => !(await oneOff.titles()).some((title) => title.startsWith('Зарядка')))
+  assert.ok((await oneOff.titles()).includes('Полить цветы'))
+  for (const tasks of [macA, phoneA]) {
+    const isExercise = (item: TaskListItem) =>
+      item.taskId === exercise.taskId && item.title === 'Зарядка утром'
+    const done = await listed(tasks, 'today', (items) =>
+      items.some((item) => isExercise(item) && item.completed),
+    )
+    // The occurrence it had is the one of the first day.
+    assert.equal(done.find(isExercise)!.id, exercise.id)
+    const open = await listed(tasks, 'tomorrow', (items) => items.some(isExercise))
+    assert.equal(open.find(isExercise)!.completed, false)
+  }
+  // Deleted and restored on the Mac, the series still does not show there.
+  await macA.deleteTask(exercise.taskId)
+  await listed(phoneA, 'deleted', (items) => items.some(({ taskId }) => taskId === exercise.taskId))
+  assert.ok(!(await oneOff.titles()).some((title) => title.startsWith('Зарядка')))
+  await macA.restoreTask(exercise.taskId)
+  await listed(phoneA, 'tomorrow', (items) =>
+    items.some(({ taskId }) => taskId === exercise.taskId),
+  )
+  await oneOff.close()
+
+  // B neither sees the series of A nor marks a day of it.
+  const seriesOfB = device('mac-b-series', stand, dir)
+  assert.equal((await seriesOfB.session.signIn(accountB))?.id, accountB.id)
+  const markedByB = await seriesOfB.applyTaskChanges(
+    [nextDay, '2026-12-12'].map((source_on) => ({
+      id: randomUUID(),
+      table: 'task_occurrences' as const,
+      op: 'put' as const,
+      row_id: occurrenceId(walk.taskId, 'day', source_on),
+      data: {
+        task_id: walk.taskId,
+        period: 'day' as const,
+        source_on,
+        scheduled_on: source_on,
+        completed: true,
+      },
+    })),
+  )
+  assert.ok(Array.isArray(markedByB))
+  assert.deepEqual(
+    markedByB.map((outcome) => outcome.status === 'rejected' && outcome.reason),
+    ['refused', 'refused'],
+  )
+  assert.equal(daysOfWalk(), `${day} ${day} true, ${nextDay} ${nextDay} true`)
+
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema markedWalk a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day.',
   )
 } finally {
   link?.stop()

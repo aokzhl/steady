@@ -6,6 +6,7 @@ import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../mo
 import {
   anyTask,
   keptChange,
+  keptItems,
   listQuery,
   catalogQueries,
   revisionOf,
@@ -43,11 +44,12 @@ import { uploadTaskChanges } from './upload-task-changes.ts'
 /** What an operation that creates or removes the row `values` carries; see `ChangeMetadata`. */
 const metadataOf = (
   operation: string,
-  { task_id: task }: Values,
+  { task_id: task, period }: Values,
   onlyWith: string | null = null,
 ): ChangeMetadata => ({
   operation,
-  ...(task ? { task: String(task) } : {}),
+  // A day of a series waits alone: the others and the task itself are not changed.
+  ...(task && !period ? { task: String(task) } : {}),
   ...(onlyWith !== null ? { onlyWith } : {}),
 })
 
@@ -56,14 +58,15 @@ const metadataOf = (
  * operation for Focus with the revision the change was made on. A change of a group that keeps
  * a change Focus did not accept joins its local side when `joinUnaccepted`, without an operation
  * and without touching the synced row, which holds what Focus has; otherwise it is refused.
- * Setting the values the row already shows records nothing. Returns the recorded operation; null
- * without one.
+ * Setting the values the row already shows records nothing. A row that every device computes is created
+ * by its first change; Focus takes that as a change too, so the ones after it follow it the same way.
+ * Returns the recorded operation; null without one.
  */
 async function changeGroup(
   tx: Transaction,
   change: GroupChange & { operation: string },
 ): Promise<string | null> {
-  const { table, rowId, group: name, values } = change
+  const { table, rowId, group: name, values, computed } = change
   const group = tableSpec(table).groups[name]!
   const refused = await tx.getOptional<{ id: string }>(
     'SELECT id FROM unaccepted_changes WHERE row_table = ? AND row_id = ? AND field_group IS NULL',
@@ -72,6 +75,14 @@ async function changeGroup(
   // Choosing between a refused or conflicting change and Focus's value is a later stage.
   if (refused) throw new Error(notAccepted(table))
   const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
+  if (!row && computed) {
+    if (!changesGroup(group, computed, values)) return null
+    const metadata = metadataOf(change.operation, computed)
+    await recordGroupChange(tx, metadata, { rowId, group: name, confirmedRevision: 1 })
+    const created = { id: rowId, ...computed, ...values }
+    await insertRow(tx, table, { ...created, _metadata: JSON.stringify(metadata) })
+    return change.operation
+  }
   if (!row) throw new Error(notFound(table))
   const kept = await tx.getOptional<Unaccepted>(
     'SELECT * FROM unaccepted_changes WHERE row_table = ? AND row_id = ? AND field_group = ?',
@@ -241,9 +252,11 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     now,
     writer: accountWriter(newId),
     hasActiveSession: ports.hasActiveSession,
+    timeZone: ports.timeZone,
     listing: {
       query: listQuery,
       mayDiffer: keptChange,
+      differing: keptItems,
       withOpenChildren,
       toOccurrence(row, catalog) {
         const {
@@ -336,8 +349,8 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       },
       {
         ...ports.syncDelays,
-        // The Sync Streams `deleted_tasks` and `subtasks` give their rows only to clients that ask so.
-        params: { deleted_tasks: '1', subtasks: '1' },
+        // The Sync Streams of these names give their rows only to clients that ask so.
+        params: { deleted_tasks: '1', subtasks: '1', series: '1' },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))

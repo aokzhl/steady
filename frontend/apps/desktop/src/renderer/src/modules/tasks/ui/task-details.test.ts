@@ -23,6 +23,7 @@ const refused: TaskListItem = {
   contextOnly: false,
   keptForChildren: false,
   parent: null,
+  series: null,
   children: [],
   progress: null,
   project: { id: 'studio', name: 'Студия', color: null, archived: true, createdAt: null },
@@ -34,6 +35,7 @@ const refused: TaskListItem = {
 }
 const every = (state: Details['delivery']): Details['deliveries'] => ({
   title: state,
+  recurrence: state,
   schedule: state,
   priority: state,
   labels: state,

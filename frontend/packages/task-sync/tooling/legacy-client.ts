@@ -109,29 +109,77 @@ const tablesBeforeSubtasks = {
  */
 export const schemaBeforeLabels = new Schema(tablesBeforeSubtasks)
 
+const labelsBeforeRepeats = new Table(
+  {
+    owner_id: column.text,
+    name: column.text,
+    color: column.text,
+    created_at: column.text,
+    deleted_at: column.text,
+    name_revision: column.integer,
+    color_revision: column.integer,
+    deleted_revision: column.integer,
+  },
+  { trackMetadata: true },
+)
+const linksBeforeRepeats = new Table(
+  { owner_id: column.text, task_id: column.text, label_id: column.text },
+  { indexes: { task: ['task_id'], label: ['label_id'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of dbf2819, verbatim for the synced tables: the clients from before subtasks
  * (#161), which know labels.
  */
 export const schemaBeforeSubtasks = new Schema({
   ...tablesBeforeSubtasks,
-  labels: new Table(
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+})
+
+/**
+ * The task schema of 8ddb90c, verbatim for the synced tables: the clients from before repeats (#164),
+ * which know subtasks.
+ */
+export const schemaBeforeRepeats = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: new Table(
     {
       owner_id: column.text,
-      name: column.text,
-      color: column.text,
+      title: column.text,
+      priority: column.text,
+      note: column.text,
+      project_id: column.text,
+      parent_id: column.text,
       created_at: column.text,
       deleted_at: column.text,
-      name_revision: column.integer,
-      color_revision: column.integer,
+      title_revision: column.integer,
+      priority_revision: column.integer,
+      note_revision: column.integer,
+      project_revision: column.integer,
       deleted_revision: column.integer,
     },
     { trackMetadata: true },
   ),
-  task_labels: new Table(
-    { owner_id: column.text, task_id: column.text, label_id: column.text },
-    { indexes: { task: ['task_id'], label: ['label_id'] }, trackMetadata: true },
+  task_occurrences: new Table(
+    {
+      owner_id: column.text,
+      task_id: column.text,
+      parent_occurrence_id: column.text,
+      scheduled_on: column.text,
+      planned_time: column.integer,
+      completed: column.integer,
+      completed_at: column.text,
+      schedule_revision: column.integer,
+      completed_revision: column.integer,
+    },
+    {
+      indexes: { day: ['scheduled_on'], parent: ['parent_occurrence_id'] },
+      trackMetadata: true,
+    },
   ),
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }
