@@ -14,11 +14,13 @@ import {
   openGuestTasks,
   readGuestImport,
   taskSchema,
+  type AccountFile,
   type TaskListItem,
   type TaskSpace,
   type TimeResult,
 } from './index.ts'
 import { addDays } from './model/calendar-day.ts'
+import { guestImportLines } from './model/guest-import.ts'
 import { defaultPlan } from './model/pomodoro.ts'
 import { newDraft } from './model/task-draft.ts'
 import { taskTables, type SyncedTableName } from './model/task-tables.ts'
@@ -612,4 +614,65 @@ test('the same guest moved again, as from a copy of the file, doubles nothing', 
   expect(await rowsIn(account)).toEqual(rows)
   expect(await queueOf(account)).toEqual(queue)
   expect(await countsIn(copy)).toEqual(none)
+})
+
+test('the space of the guest opens only once a move that was interrupted is settled', async () => {
+  const dir = await folder()
+  /** Ends the process at the last write of a move, with the rows in both files. */
+  const breakOff = async () => {
+    const [guest, account] = [file(dir, 'guest'), file(dir, 'account')]
+    let writes = 0
+    const ends = new Proxy(guest, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown
+        if (typeof value !== 'function') return value
+        if (name !== 'writeTransaction') return value.bind(target)
+        return (...args: unknown[]) =>
+          ++writes > 1 ? Promise.reject(stopped) : value.apply(target, args)
+      },
+    })
+    await expect(move(ends, account)).rejects.toThrow(stopped.message)
+    await closeAll()
+  }
+  await breakOff()
+  const open = (accountFile?: (account: string) => Promise<AccountFile | null>) => {
+    const guest = openGuestTasks({
+      database: file(dir, 'guest'),
+      newId: randomUUID,
+      ...(accountFile ? { accountFile } : {}),
+    })
+    opened.pop()
+    return guest
+  }
+  // Without the file of the account nobody can tell whose the tasks are: they are neither shown nor changed.
+  for (const broken of [undefined, () => Promise.reject(new Error('database is locked'))]) {
+    const guest = open(broken)
+    await expect(itemsOf(guest, today, 'all')).rejects.toThrow()
+    await expect(guest.createTask({ title: 'Новая', day: today })).rejects.toThrow()
+    await guest.close().catch(() => {})
+  }
+  const asked: string[] = []
+  let closed = 0
+  const guest = open(async (account) => {
+    asked.push(account)
+    const database = file(dir, 'account')
+    opened.pop()
+    return { database, close: () => database.close().then(() => void (closed += 1)) }
+  })
+  expect(await itemsOf(guest, today, 'all')).toEqual([])
+  expect([asked, closed]).toEqual([[accountA], 1])
+  await guest.createTask({ title: 'Новая', day: today })
+  expect(await itemsOf(guest, today, 'all')).toHaveLength(1)
+  await guest.close()
+})
+
+test('the offer reads as in the design', () => {
+  expect(guestImportLines({ tasks: 16, results: 4, settings: true })).toEqual([
+    { name: 'Задачи', value: '16 задач' },
+    { name: 'Результаты', value: '4 результата' },
+    { name: 'Настройки помодоро', value: 'Перенести' },
+  ])
+  expect(guestImportLines({ tasks: 0, results: 21, settings: false })).toEqual([
+    { name: 'Результаты', value: '21 результат' },
+  ])
 })

@@ -21,9 +21,11 @@ export {
   guestImportOffer,
   importGuest,
   readGuestImport,
+  settleGuestImport,
+  type AccountFile,
   type GuestImportMark,
-  type GuestImportOffer,
 } from './service/guest-import.ts'
+export type { GuestImportOffer } from './model/guest-import.ts'
 export type { TaskSpace } from './service/task-space.ts'
 export type { PeriodTasks } from './model/calendar.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'

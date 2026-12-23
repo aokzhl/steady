@@ -1,6 +1,7 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import { labelLinkId } from '../model/derived-id.ts'
+import type { GuestImportOffer } from '../model/guest-import.ts'
 import { labelNamed } from '../model/label.ts'
 import { defaultPlan, isPlan } from '../model/pomodoro.ts'
 import {
@@ -27,15 +28,6 @@ import { ownPomodoroPlan, resetGeneralPlan, storeGeneralPlan } from './pomodoro-
 type Values = Record<string, StoredValue>
 type Row = Values & { id: string }
 type Files = { guest: CommonPowerSyncDatabase; account: CommonPowerSyncDatabase }
-
-/** What the user is told would move. */
-export type GuestImportOffer = {
-  /** The tasks but the ones in «Удалённые» and the subtasks. */
-  tasks: number
-  results: number
-  /** Whether the general pomodoro settings go too. */
-  settings: boolean
-}
 
 /** A move the guest agreed to that has not ended; `account` is the one they chose. */
 export type GuestImportMark = { id: string; account: string }
@@ -358,3 +350,25 @@ export async function finishGuestImport({
 type Missing = Exclude<keyof typeof taskTables, (typeof order)[number]>
 const complete: Missing extends never ? true : Missing = true
 void complete
+
+/** A file of an account opened for a moment, without its space. */
+export type AccountFile = { database: CommonPowerSyncDatabase; close: () => Promise<void> }
+
+/**
+ * `finishGuestImport` with the file of the account the move names, which `open` gives, null if there is
+ * none. Nothing is opened without a move that has not ended.
+ */
+export async function settleGuestImport(
+  guest: CommonPowerSyncDatabase,
+  open: ((account: string) => Promise<AccountFile | null>) | undefined,
+): Promise<void> {
+  const mark = await readGuestImport(guest)
+  if (!mark) return
+  if (!open) throw new Error('Перенос гостя не закончен, а файл аккаунта недоступен.')
+  const file = await open(mark.account)
+  try {
+    await finishGuestImport({ guest, account: file && file.database })
+  } finally {
+    await file?.close()
+  }
+}
