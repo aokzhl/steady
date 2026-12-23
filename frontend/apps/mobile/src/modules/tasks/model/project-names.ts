@@ -57,9 +57,9 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
     if (problem !== null) return show(key, { ...edit, problem })
     show(key, { ...edit, saving: true, problem: null })
     /** What became of the name, unless the user gave it up meanwhile. */
-    const settle = (outcome: Partial<NameEdit>) => {
+    const settle = (outcome: Partial<NameEdit> | null) => {
       const shown = latest.current[key]
-      if (shown) show(key, { ...shown, ...outcome, saving: false })
+      if (shown?.saving) show(key, outcome && { ...shown, ...outcome, saving: false })
     }
     try {
       const space = tasksFor(owner)
@@ -70,8 +70,7 @@ export function useProjectNames(owner: string, projects: readonly ProjectListIte
       settle({ problem: writeFailed })
       return
     }
-    if (key === newProject) show(key, null)
-    else settle({ text: name, replaced: current })
+    settle(key === newProject ? null : { text: name, replaced: current })
   }
 
   /** The user left the field at `place`; a new project without a name is given up. */

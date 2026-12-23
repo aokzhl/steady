@@ -56,8 +56,12 @@ const type = (label: string, text: string) =>
 /** «Готово» on the keyboard of a field. */
 const submit = (label: string) =>
   act(async () => void fireEvent(screen.getByLabelText(label), 'submitEditing'))
+/** The user leaves a field that had the focus. */
 const leave = (label: string) =>
-  act(async () => void fireEvent(screen.getByLabelText(label), 'blur'))
+  act(async () => {
+    fireEvent(screen.getByLabelText(label), 'focus')
+    fireEvent(screen.getByLabelText(label), 'blur')
+  })
 const appBecomes = (state: AppStateStatus) =>
   act(async () => [...appStateListeners].forEach((listener) => listener(state)))
 const header = (name: string) => screen.queryByRole('header', { name })
@@ -130,6 +134,24 @@ test('leaving the field creates the project, and «Отмена», the back or n
   await type(newName, 'Ремонт')
   await press('Закрыть списки')
   await appBecomes('inactive')
+  expect(names()).toEqual(['Ремонт'])
+})
+
+test('a keyboard slow to come does not close the field of a new project', async () => {
+  await openLists()
+  await openDrawer()
+  jest.useFakeTimers()
+  await press('Новый проект')
+  // The field asks for the keyboard again, and all it caused is told only then.
+  await act(async () => jest.runAllTimers())
+  jest.useRealTimers()
+  const tell = (event: string) =>
+    act(async () => void fireEvent(screen.getByLabelText(newName), event))
+  await tell('focus')
+  await tell('blur')
+  await tell('focus')
+  await type(newName, 'Ремонт')
+  await leave(newName)
   expect(names()).toEqual(['Ремонт'])
 })
 
