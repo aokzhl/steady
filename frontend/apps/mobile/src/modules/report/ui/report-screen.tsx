@@ -145,7 +145,7 @@ function ShownReport({
   const colors = useColors()
   const { period, view, tool } = place
   const { day, current } = shownReport(place, today)
-  const { report, reading, failed, stale } = useReport(owner, { period, day, tool }, opening)
+  const { report, shown, reading, failed, stale } = useReport(owner, { period, day, tool }, opening)
   const go = (count: 1 | -1) => onMove({ day: nextReport({ period, day }, count, today) })
   return (
     <>
@@ -228,7 +228,7 @@ function ShownReport({
           <View style={whileStale(stale)}>
             <ReportCard
               // Another view or period begins with its first rows.
-              key={[view, period, day, tool].join()}
+              key={view + ' ' + shown}
               report={report}
               reading={reading}
               view={view}

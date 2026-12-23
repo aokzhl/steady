@@ -38,6 +38,7 @@ export function BottomNav<Key extends string>({
   items,
   more,
   current,
+  active,
   onChange,
 }: {
   /** The name of the bar for assistive technologies. */
@@ -47,6 +48,8 @@ export function BottomNav<Key extends string>({
   more: readonly BottomNavItem<Key>[]
   /** Null while it is not known yet. */
   current: Key | null
+  /** Whether its screen is the one on top: under another one «Ещё» does not stay open. */
+  active: boolean
   onChange: (key: Key) => void
 }) {
   const colors = useColors()
@@ -55,6 +58,7 @@ export function BottomNav<Key extends string>({
   const edge = useBottomEdge()
   const typing = useKeyboardShown()
   const [open, setOpen] = useState(false)
+  if (open && !active) setOpen(false)
   useEffect(() => {
     if (!open) return
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
