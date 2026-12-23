@@ -161,24 +161,82 @@ test('the row of the next day is no target of a second quick tap', async () => {
   expect(rows()).toEqual(['Прогулка, 24 дек., Каждый день'])
 })
 
-test('a repeating task takes no subtasks, and a task with subtasks no repeat', async () => {
-  await openLists([
-    { title: 'Прогулка', taskId, rule: daily },
-    { title: 'Переезд', scheduledOn: today },
-    { title: 'Коробки', parentId: 'task-1' },
-  ])
-  await press('Прогулка, Сегодня, Каждый день')
-  expect(screen.getByText('Подзадачи у повторяющейся задачи появятся позже.')).toBeVisible()
-  expect(screen.queryByLabelText('Новая подзадача')).toBeNull()
-  await press('Назад')
+const step = (title: string, index: number) => ({
+  title,
+  parentId: taskId,
+  taskId: '7a1c9d52-0f3b-4c86-8a57-00000000000' + index,
+})
+/** The checkboxes of the subtasks in the list, with a mark at the done ones. */
+const steps = () =>
+  ['Вода', 'Плед'].map((name) => {
+    const { checked } = screen.getByRole('checkbox', { name: new RegExp('^' + name) }).props
+      .accessibilityState as { checked: boolean }
+    return name + (checked ? ' ✓' : '')
+  })
 
-  await press(/^Переезд, Сегодня/)
-  await openRepeat('Сегодня')
-  expect(button('Правило повторения: Не повторять')).toBeDisabled()
-  expect(screen.getByText('Задача с подзадачами пока не может повторяться.')).toBeVisible()
+test('each day of a repeating task has its own marks of the subtasks', async () => {
+  await openLists([{ title: 'Прогулка', taskId, rule: daily }, step('Вода', 1), step('Плед', 2)])
+  expect(rows()).toEqual(['Прогулка, Сегодня, Каждый день, Подзадачи: выполнено 0 из 2'])
+  await press('Подзадачи: Прогулка')
+  await mark('Вода')
+  expect(steps()).toEqual(['Вода ✓', 'Плед'])
+  expect(rows()).toEqual(['Прогулка, Сегодня, Каждый день, Подзадачи: выполнено 1 из 2'])
+
+  // The mark of yesterday is not the one of today, and the subtasks stay open under their task.
+  await act(() => jest.setSystemTime(new Date(2026, 11, 23, 10, 0)))
+  await restartApp()
+  expect(rows()).toEqual(['Прогулка, Сегодня, Каждый день, Подзадачи: выполнено 0 из 2'])
+  expect(steps()).toEqual(['Вода', 'Плед'])
+  await press(/Прогулка › Плед$/)
+  expect(isOpen('Детали задачи')).toBe(true)
+  expect(screen.getByText('Сегодня · Каждый день')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Пропустить' })).toBeNull()
+  await press('Выполнить')
+  await press('Назад')
+  expect(steps()).toEqual(['Вода', 'Плед ✓'])
 })
 
-test('a refusal of the repeat is told in «Расписание», which keeps what was chosen', async () => {
+test('a subtask added in the details is of today and the next days, not of a done one', async () => {
+  const note = 'Новая подзадача появится у текущего открытого выполнения и следующих.'
+  await openLists([{ title: 'Прогулка', taskId, rule: daily }])
+  await press('Прогулка, Сегодня, Каждый день')
+  expect(screen.queryByText(note)).toBeNull()
+  const add = async (title: string) => {
+    await act(() => fireEvent.changeText(screen.getByLabelText('Новая подзадача'), title))
+    await act(() => fireEvent(screen.getByLabelText('Новая подзадача'), 'submitEditing'))
+  }
+  await add('Вода')
+  expect(screen.getByTestId('subtask-progress')).toHaveTextContent('0/1')
+  await later()
+  await press('Выполнить')
+  expect(screen.getByText(note)).toBeVisible()
+  await act(() => jest.advanceTimersByTime(1000))
+  await add('Плед')
+  expect(screen.getByTestId('subtask-progress')).toHaveTextContent('0/1')
+  await press('Назад')
+  await showList(/^Завтра/)
+  expect(rows()).toEqual(['Прогулка, Завтра, Каждый день, Подзадачи: выполнено 0 из 2'])
+})
+
+test('a task with subtasks repeats, and their marks stay with its first day', async () => {
+  await openLists([
+    { title: 'Прогулка', taskId, scheduledOn: today },
+    { ...step('Вода', 1), completed: true },
+    step('Плед', 2),
+  ])
+  await press(/^Прогулка, Сегодня/)
+  await openRepeat('Сегодня')
+  await press('Правило повторения: Не повторять')
+  await choose('Каждый день')
+  await press('Готово')
+  expect(screen.getByTestId('subtask-progress')).toHaveTextContent('1/2')
+  await press('Назад')
+  expect(rows()).toEqual(['Прогулка, Сегодня, Каждый день, Подзадачи: выполнено 1 из 2'])
+  await showList(/^Завтра/)
+  expect(rows()).toEqual(['Прогулка, Завтра, Каждый день, Подзадачи: выполнено 0 из 2'])
+})
+
+test('a failure of the repeat is told in «Расписание», which keeps what was chosen', async () => {
   await openLists([{ title: 'Прогулка', scheduledOn: today }])
   await press('Прогулка, Сегодня')
   await openRepeat('Сегодня')
@@ -189,25 +247,10 @@ test('a refusal of the repeat is told in «Расписание», which keeps w
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Не удалось сохранить задачу. Повторите попытку.',
   )
-  // Another device adds a subtask meanwhile; the repeat can still be taken away.
   device.failWrites = false
-  await act(() => {
-    const [task] = device.files.get('guest')!
-    device.files.set('guest', [
-      task!,
-      { ...task!, id: 'child', taskId: 'child', title: 'Обувь', parentId: task!.taskId },
-    ])
-    device.spaces.at(-1)!.publish()
-  })
-  await press('Готово')
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Задача с подзадачами пока не может повторяться.',
-  )
-  await press('Правило повторения: Каждый день')
-  expect(screen.getAllByRole('radio')).toHaveLength(1)
-  await choose('Не повторять')
   await press('Готово')
   expect(isOpen('Расписание')).toBe(false)
+  expect(button('Сегодня, Каждый день')).toBeVisible()
 })
 
 test('the full form keeps the repeat in the draft and creates the series', async () => {
@@ -220,7 +263,6 @@ test('the full form keeps the repeat in the draft and creates the series', async
   await choose('По будням')
   await press('Готово')
   expect(button('Сегодня, По будням')).toBeVisible()
-  expect(screen.getByText('Подзадачи у повторяющейся задачи появятся позже.')).toBeVisible()
   await press('Назад')
   await restartApp()
   await press('Новая задача')
@@ -237,15 +279,22 @@ test('the full form keeps the repeat in the draft and creates the series', async
   expect(rows()).toEqual(['Прогулка, Сегодня, По будням'])
 })
 
-test('a draft with a subtask, also one being typed, takes no repeat', async () => {
+test('a draft with subtasks, also one being typed, repeats with them', async () => {
   await openLists()
   await press('Новая задача')
   await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Переезд'))
   await press('Подробнее')
   await act(() => fireEvent.changeText(screen.getByLabelText('Новая подзадача'), 'Коробки'))
   await openRepeat('Сегодня')
-  expect(button('Правило повторения: Не повторять')).toBeDisabled()
-  expect(screen.getByText('Задача с подзадачами пока не может повторяться.')).toBeVisible()
+  await press('Правило повторения: Не повторять')
+  await choose('Каждый день')
+  await press('Готово')
+  expect(screen.getByLabelText('Новая подзадача')).toBeVisible()
+  await press('Создать задачу')
+  await press('Назад')
+  expect(rows()).toEqual(['Переезд, Сегодня, Каждый день, Подзадачи: выполнено 0 из 1'])
+  await showList(/^Завтра/)
+  expect(rows()).toEqual(['Переезд, Завтра, Каждый день, Подзадачи: выполнено 0 из 1'])
 })
 
 test('«Расписание» of a day of a series moves this day alone, which «Отменить» undoes', async () => {
