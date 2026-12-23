@@ -12,7 +12,7 @@ import {
   type TaskChangeOutcome,
   type TaskSpace,
 } from '../index.ts'
-import { labelLinkId } from '../model/label-link.ts'
+import { labelLinkId } from '../model/derived-id.ts'
 import { taskTables } from '../model/task-tables.ts'
 import { accountA } from './test-spaces.ts'
 

@@ -49,11 +49,15 @@ export const searchLimit = 50
 
 /**
  * A text as the search compares it: neither its case, nor its spaces and lines, nor the way «й» is
- * composed matter. SQLite does not fold the case of Cyrillic.
+ * composed matter, and «ё» is «е», as people type it; the names of labels tell these two apart.
+ * SQLite does not fold the case of Cyrillic.
  */
 export function searchKey(text: string): string {
-  return text.normalize('NFC').replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
+  return text.normalize('NFC').replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU').replaceAll('ё', 'е')
 }
+
+/** What is searched of a task, as `searchKey` makes it. */
+export type SearchedText = { title: string; note: string }
 
 /** The list that shows a task whatever is open: the one of its project while that is archived. */
 function homeOf(item: TaskListItem): ListContext {
@@ -62,14 +66,15 @@ function homeOf(item: TaskListItem): ListContext {
 }
 
 /**
- * The results among the listed tasks, in the order of their list with the subtasks after their
- * parent; everywhere the open tasks go first. `textOf` gives the searched text of a task by its id,
- * as `searchKey` makes it. A task that is only context of its subtask is no result.
+ * The results among the listed tasks: the ones with the words in the title, then the ones that have
+ * them in the note alone, in both the open ones first, else in the order of their list. So the first
+ * `searchLimit` have what the user most likely means. `textOf` gives the searched text of a task by
+ * its id. A task that is only context of its subtask is no result.
  */
 export function findTasks(
   { query, list, filter, today, everywhere }: TaskSearch,
   listed: readonly ListedOccurrence[],
-  textOf: (task: string) => string,
+  textOf: (task: string) => SearchedText,
 ): SearchResults {
   const inList = listItems(list, today, listed, filter)
   const places = everywhere
@@ -77,18 +82,27 @@ export function findTasks(
         .filter((task) => !isDeleted(task))
         .sort(
           (a, b) =>
-            Number(!hasOpen(a)) - Number(!hasOpen(b)) ||
-            (hasOpen(a) ? compareListed(a, b) : compareCompleted(a, b)),
+            Number(a.completed) - Number(b.completed) ||
+            (a.completed ? compareCompleted(a, b) : compareListed(a, b)),
         )
         .map(({ createdAt: _createdAt, ...task }) => asListItem('all', today, task))
     : inList
   const shown = new Set(inList.flatMap(({ id, children }) => [id, ...children.map((c) => c.id)]))
   const key = searchKey(query.trim())
-  const results = places.flatMap((place) =>
-    [...(place.contextOnly ? [] : [place]), ...place.children]
-      .filter(({ taskId }) => textOf(taskId).includes(key))
-      .map((item) => ({ item, opens: shown.has(item.id) ? null : homeOf(place) })),
-  )
+  /** The groups in their order: 0 and 1 by the title, 2 and 3 by the note; null is no match. */
+  const groupOf = ({ taskId, completed }: TaskListItem) => {
+    const { title, note } = textOf(taskId)
+    if (title.includes(key)) return completed ? 1 : 0
+    return note.includes(key) ? (completed ? 3 : 2) : null
+  }
+  const groups: SearchResult[][] = [[], [], [], []]
+  for (const place of places)
+    for (const item of [...(place.contextOnly ? [] : [place]), ...place.children]) {
+      const group = groupOf(item)
+      if (group !== null)
+        groups[group]!.push({ item, opens: shown.has(item.id) ? null : homeOf(place) })
+    }
+  const results = groups.flat()
   return { results: results.slice(0, searchLimit), total: results.length }
 }
 
@@ -104,16 +118,21 @@ export function moreResultsLabel({ results, total }: SearchResults): string | nu
 
 /** What an empty result says; an empty storage reads differently from no matches. */
 export function emptySearchText({
+  list,
   everywhere,
   storageEmpty,
-}: {
-  everywhere: boolean
-  /** Whether the space has no task at all, see `TaskSpace.watchEmpty`. */
+}: Pick<TaskSearch, 'list' | 'everywhere'> & {
+  /** Whether the space has no task but deleted ones, see `TaskSpace.watchEmpty`. */
   storageEmpty: boolean
 }): { title: string; hint: string | null } {
-  if (storageEmpty) return { title: 'Задач пока нет', hint: null }
+  // «Удалённые» may still have tasks to look through.
+  if (storageEmpty && (everywhere || list !== 'deleted'))
+    return { title: 'Задач пока нет', hint: null }
   return {
     title: 'Ничего не найдено',
-    hint: everywhere ? null : 'В этом списке совпадений нет. Попробуйте искать во всех задачах.',
+    hint:
+      everywhere || storageEmpty
+        ? null
+        : 'В этом списке совпадений нет. Попробуйте искать во всех задачах.',
   }
 }

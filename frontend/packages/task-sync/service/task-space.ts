@@ -27,7 +27,7 @@ import {
 } from '../model/project.ts'
 import { assertProjectColor, compareCreated, validProjectName } from '../model/project-values.ts'
 import { awaitsChoice } from '../model/delivery-note.ts'
-import { labelLinkId } from '../model/label-link.ts'
+import { childOccurrenceId, labelLinkId } from '../model/derived-id.ts'
 import {
   hasLabel,
   labelGone,
@@ -50,7 +50,14 @@ import {
 } from '../model/task-draft.ts'
 import { notePlainText, validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
-import { findTasks, searchKey, type SearchResults, type TaskSearch } from '../model/task-search.ts'
+import {
+  findTasks,
+  searchKey,
+  type SearchedText,
+  type SearchResults,
+  type TaskSearch,
+} from '../model/task-search.ts'
+import { projectArchivedProblem, taskDeletedProblem } from '../model/task-refusal.ts'
 import type { TaskSchedule } from '../model/task-schedule.ts'
 import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
@@ -400,8 +407,14 @@ export type TaskSpace = {
    * Finds tasks and subtasks by the words of their title and of the plain text of their note, see
    * `findTasks`. It changes nothing. The first search reads the tasks, the next ones only after a
    * change, so a client asks on each typed character and keeps the last results shown meanwhile.
+   * It asks again when `watchSearched` tells of a change.
    */
   searchTasks(search: TaskSearch): Promise<SearchResults>
+  /**
+   * Calls `listener` after each change, local or synced, of what the search looks through: from then
+   * on `searchTasks` finds it.
+   */
+  watchSearched(listener: () => void, onError?: (error: Error) => void): () => void
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
   watchCounts(
     today: string,
@@ -502,8 +515,6 @@ function assertSchedule(day: string | null, minutes: number | null) {
   if (day === null && minutes !== null) throw new Error(timeWithoutDay)
 }
 
-const changeOfDeleted = 'Задача удалена. Восстановите её, чтобы изменить.'
-const changeOfArchived = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
 const noChildren = 'У подзадачи не бывает своих подзадач.'
 const ownOfParent = 'Проект, расписание и приоритет у подзадачи — как у её задачи.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
@@ -900,17 +911,28 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (!isListContext(search.list)) throw new Error('Неизвестный список задач.')
       assertDay(search.today)
       await opening
-      const { listed, labels, projects, textOf } = await (searched ??= readSearched().catch(
-        (error: unknown) => {
-          // The next one tries again.
-          searched = null
-          throw error
-        },
-      ))
+      const reading = (searched ??= readSearched())
+      const read = await reading.catch((error: unknown) => {
+        // The next one tries again.
+        if (searched === reading) searched = null
+        assertOpen()
+        throw error
+      })
+      // Closed meanwhile: its tasks must not show in the space of another account.
+      assertOpen()
+      const { listed, labels, projects, textOf } = read
       const { list, filter } = search
       const project = projects.get(listProject(list) ?? '')?.project ?? null
       const working = workingFilter(filter, list, labels, project)
       return findTasks({ ...search, filter: working }, listed, textOf)
+    },
+    watchSearched(listener, onError) {
+      assertOpen()
+      searchListeners.add(listener)
+      opening.then(followSearched).catch((error: Error) => {
+        if (searchListeners.has(listener)) onError?.(error)
+      })
+      return () => void searchListeners.delete(listener)
     },
     watchCounts(today, listener, onError) {
       assertDay(today)
@@ -979,10 +1001,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     async saveViewState(change) {
       assertOpen()
-      const values = storedView(change)
-      if (Object.keys(values).length === 0) return
+      // A wrong part is refused before the file is touched.
+      if (Object.keys(storedView(change)).length === 0) return
       await opening
-      await write((tx) => writeOnly(tx, 'view_state', viewRow, values))
+      await database.writeTransaction(async (tx) => {
+        const { expanded } = change
+        const kept = expanded ? { ...change, expanded: await stillThere(tx, expanded) } : change
+        await writeOnly(tx, 'view_state', viewRow, storedView(kept))
+      })
     },
     async readDraft() {
       assertOpen()
@@ -1082,6 +1108,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       },
       { parent_occurrence_id: parent.id },
       assignable(catalog, labels),
+      (task) => childOccurrenceId(task, parent.id),
     )
     return ofParent(created, parent)
   }
@@ -1092,8 +1119,10 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     task: Values & { title: string },
     occurrence: Values,
     labels: TaskLabel[],
+    occurrenceId: (task: string) => string = () => newId(),
   ) {
-    const created = { id: newId(), taskId: newId(), title: task.title }
+    const taskId = newId()
+    const created = { id: occurrenceId(taskId), taskId, title: task.title }
     await writer.insert(tx, 'tasks', { id: created.taskId, owner_id: owner, ...task })
     await writer.insert(tx, 'task_occurrences', {
       id: created.id,
@@ -1122,24 +1151,34 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   /** What the search looks through; null until it is asked and after each change. */
   let searched: ReturnType<typeof readSearched> | null = null
   /** The searched texts of the tasks by their ids, each with the title and the note it is made of. */
-  let texts = new Map<string, { title: string; note: string | null; key: string }>()
-  let followed = false
-  async function readSearched() {
-    if (!followed) {
-      followed = true
-      // The changes of other devices; the commands of this one forget it themselves.
-      const follow = new AbortController()
-      watches.add(follow)
+  let texts = new Map<string, { title: string; note: string | null; key: SearchedText }>()
+  const searchListeners = new Set<() => void>()
+  let following: Promise<void> | null = null
+  /** Forgets what the search read after each change, and tells `searchListeners`. */
+  function followSearched() {
+    return (following ??= follow().catch((error: unknown) => {
+      following = null
+      throw error
+    }))
+    async function follow() {
+      const watch = new AbortController()
       const tables = await Promise.all(
         [listing.query('1', byDay), ...Object.values(listing.catalog)].map((each) =>
           database.resolveTables(each),
         ),
       )
-      database.onChange(
-        { onChange: () => void (searched = null) },
-        { tables: tables.flat(), signal: follow.signal },
-      )
+      assertOpen()
+      watches.add(watch)
+      const onChange = () => {
+        searched = null
+        for (const listener of searchListeners) listener()
+      }
+      database.onChange({ onChange }, { tables: tables.flat(), signal: watch.signal })
     }
+  }
+  async function readSearched() {
+    // A change after this read is told, whenever it comes.
+    await followSearched()
     const [all, catalog] = await database.readTransaction(async (tx) => [
       await tx.getAll<Row>(listing.query('1', byCreation, { note: true })),
       toCatalog(await readCatalogRows(tx)),
@@ -1152,6 +1191,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       // Many long notes take a while to read the first time: the window or the screen goes on.
       if (performance.now() - begun > searchSlice) {
         await new Promise<void>((resume) => setTimeout(resume))
+        assertOpen()
         begun = performance.now()
       }
       const { taskId, title, note } = listing.toDetails(row, catalog)
@@ -1161,7 +1201,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         taskId,
         kept?.title === title && kept.note === note
           ? kept
-          : { title, note, key: searchKey(title + '\n' + notePlainText(note)) },
+          : { title, note, key: { title: searchKey(title), note: searchKey(notePlainText(note)) } },
       )
     }
     texts = current
@@ -1169,8 +1209,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       listed: listed({ rows: all, parents: own, children }, catalog),
       labels: catalog.labels.map(({ label }) => label),
       projects: catalog.projects,
-      textOf: (task: string) => current.get(task)?.key ?? '',
+      textOf: (task: string) => current.get(task)?.key ?? { title: '', note: '' },
     }
+  }
+
+  /** The ones of `tasks` the space still has, by their ids. */
+  async function stillThere(tx: Transaction, tasks: readonly string[]) {
+    const found = await tx.getAll<{ task_id: string }>(
+      `SELECT task_id FROM (${listing.query(among('i.task_id'), byDay)})`,
+      [JSON.stringify(tasks)],
+    )
+    const there = new Set(found.map((row) => row.task_id))
+    return tasks.filter((task) => there.has(task))
   }
 
   const storedDraftOf = (from: Pick<Transaction, 'getOptional'>) =>
@@ -1266,8 +1316,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
   function assertTakesChanges(shown: TaskOccurrence, group?: string) {
     const again = group === 'deleted' && restoreProblem(shown) === null
-    if (isDeleted(shown) && !again) throw new Error(changeOfDeleted)
-    if (isArchived(shown)) throw new Error(changeOfArchived)
+    if (isDeleted(shown) && !again) throw new Error(taskDeletedProblem)
+    if (isArchived(shown)) throw new Error(projectArchivedProblem)
     if (shown.parent && group && ['project', 'priority', 'schedule'].includes(group))
       throw new Error(ownOfParent)
   }
@@ -1494,6 +1544,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     /** Ends the commands and watches. */
     end() {
       closed = true
+      searchListeners.clear()
+      searched = null
+      texts = new Map()
       for (const watch of watches) watch.abort()
       watches.clear()
     },

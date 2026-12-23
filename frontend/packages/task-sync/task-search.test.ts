@@ -8,7 +8,7 @@ import { accountA, accountB, testSpaces } from './tooling/test-spaces.ts'
 import { detailsOf, ticking } from './tooling/watches.ts'
 
 const today = '2026-12-23'
-const { open } = testSpaces()
+const { open, databaseOf } = testSpaces()
 
 const search = (tasks: TaskSpace, query: string, more: Partial<TaskSearch> = {}) =>
   tasks.searchTasks({ query, list: 'all', filter: noFilter, today, everywhere: false, ...more })
@@ -32,10 +32,15 @@ describe.each(['guest', accountA])('the search of %s', (owner) => {
     // Neither the format, nor a new line, nor the way «й» is composed is in the way.
     expect(await paths(tasks, 'версии проверить')).toEqual(['Подготовить ЭКРАН'])
     expect(await paths(tasks, 'ЙОГ'.normalize('NFD'))).toEqual(['Йога'])
-    for (const query of ['**', 'https', 'нет такого'])
+    // People type «е» for «ё».
+    await tasks.createTask({ title: 'Ещё раз', day: null })
+    expect(await paths(tasks, 'еще')).toEqual(['Ещё раз'])
+    expect(await paths(tasks, 'ЕЩЁ')).toEqual(['Ещё раз'])
+    // Not across the title and the note.
+    for (const query of ['**', 'https', 'нет такого', 'экран две'])
       expect(await search(tasks, query)).toEqual({ results: [], total: 0 })
     // Without a query it is everything it looks through.
-    expect(await paths(tasks, ' ')).toEqual(['Подготовить ЭКРАН', 'Йога'])
+    expect(await paths(tasks, ' ')).toEqual(['Подготовить ЭКРАН', 'Йога', 'Ещё раз'])
     // What was changed is found at once, and nothing long comes with a result.
     await tasks.setNote(layout.taskId, 'Иначе')
     expect(await paths(tasks, 'контраст')).toEqual([])
@@ -100,13 +105,13 @@ describe.each(['guest', accountA])('the search of %s', (owner) => {
     await tasks.setCompleted(half.id, true)
     await tasks.deleteTask(deleted.taskId)
     await tasks.archiveProject(old.id)
-    expect(await paths(tasks, 'шаг')).toEqual(['Шаг выполнен', 'Шаг выполнен › Шаг остался'])
+    expect(await paths(tasks, 'шаг')).toEqual(['Шаг выполнен › Шаг остался', 'Шаг выполнен'])
     const everywhere = await search(tasks, 'шаг', { list: 'inbox', everywhere: true })
     // The open ones first; each opens the list that shows it.
     expect(found(everywhere)).toEqual([
       ['Шаг в архиве', { project: old.id }],
-      ['Шаг выполнен', null],
       ['Шаг выполнен › Шаг остался', null],
+      ['Шаг выполнен', null],
       ['Шаг готов', 'completed'],
     ])
     expect(everywhere.results[0]!.item.project).toMatchObject({ archived: true })
@@ -117,6 +122,52 @@ describe.each(['guest', accountA])('the search of %s', (owner) => {
       'Шаг удалён › Шаг с ним',
     ])
     expect(archived.project).toMatchObject({ name: 'Старый' })
+  })
+
+  test('gives the titles first, then the notes, and the open ones first in both', async () => {
+    const tasks = open(owner, ticking())
+    const add = async (title: string, note: string | null, done = false) => {
+      const task = await tasks.createTask({ title, day: today })
+      if (note) await tasks.setNote(task.taskId, note)
+      if (done) await tasks.setCompleted(task.id, true)
+    }
+    await add('Созвон', 'Про отчёт', true)
+    for (let index = 0; index < searchLimit; index++) await add('Письмо ' + index, 'Отчёт')
+    await add('Отчёт сдан', null, true)
+    await add('Отчёт', null)
+    const found = await paths(tasks, 'отчёт', { list: 'today' })
+    expect(found.slice(0, 3)).toEqual(['Отчёт', 'Отчёт сдан', 'Письмо 0'])
+    expect(found).toHaveLength(searchLimit)
+    expect(await paths(tasks, 'созвон', { list: 'today' })).toEqual(['Созвон'])
+  })
+
+  test('tells about a change once the next search finds it', async () => {
+    const tasks = open(owner, ticking())
+    const task = await tasks.createTask({ title: 'Макет', day: today })
+    expect(await paths(tasks, 'макет')).toEqual(['Макет'])
+    const seen: Promise<string[]>[] = []
+    const stop = tasks.watchSearched(() => seen.push(paths(tasks, 'черновик')))
+    // Not by a command of this space, as a change from another device.
+    const table = owner === 'guest' ? 'ps_data_local__tasks' : 'ps_data__tasks'
+    await expect
+      .poll(async () => {
+        await databaseOf(tasks).execute(
+          `UPDATE ${table} SET data = json_set(data, '$.title', 'Черновик') WHERE id = ?`,
+          [task.taskId],
+        )
+        return seen.length
+      })
+      .toBeGreaterThan(0)
+    expect(await seen[0]).toEqual(['Черновик'])
+    stop()
+  })
+
+  test('gives nothing after the space closed', async () => {
+    const tasks = open(owner)
+    await tasks.createTask({ title: 'Макет', day: today })
+    const searching = paths(tasks, 'макет')
+    await tasks.close()
+    await expect(searching).rejects.toThrow('закрыто')
   })
 
   test('gives the first results of many and tells how many there are', async () => {
@@ -142,13 +193,15 @@ test('every space looks through its own tasks', async () => {
 
 test('nothing found reads apart from an empty storage', () => {
   const nothing = { title: 'Ничего не найдено', hint: null }
-  expect(emptySearchText({ everywhere: true, storageEmpty: false })).toEqual(nothing)
-  expect(emptySearchText({ everywhere: false, storageEmpty: false })).toEqual({
+  const inList = { list: 'today', everywhere: false, storageEmpty: false } as const
+  expect(emptySearchText({ ...inList, everywhere: true })).toEqual(nothing)
+  expect(emptySearchText(inList)).toEqual({
     ...nothing,
     hint: 'В этом списке совпадений нет. Попробуйте искать во всех задачах.',
   })
-  expect(emptySearchText({ everywhere: false, storageEmpty: true })).toEqual({
-    title: 'Задач пока нет',
-    hint: null,
-  })
+  const empty = { title: 'Задач пока нет', hint: null }
+  expect(emptySearchText({ ...inList, storageEmpty: true })).toEqual(empty)
+  // The storage may have deleted tasks alone: these were looked through, and there are no others.
+  expect(emptySearchText({ ...inList, list: 'deleted', storageEmpty: true })).toEqual(nothing)
+  expect(emptySearchText({ list: 'deleted', everywhere: true, storageEmpty: true })).toEqual(empty)
 })

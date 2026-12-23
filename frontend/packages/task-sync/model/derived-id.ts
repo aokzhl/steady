@@ -1,7 +1,7 @@
-// The id of the link of a task and a label (spec #140): the UUIDv5 of the pair, with the id of the
-// task as the namespace and the id of the label as the name. Two devices that give a task the same
-// label offline make one row. Focus refuses any other id. Pure: no platform has a hash that is both
-// synchronous and the same everywhere.
+// Ids of rows that belong to a pair of others: the UUIDv5 of the pair, with the id of the first one as
+// the namespace and the id of the second one as the name. Two devices that make the row offline make
+// one row, and Focus refuses any other id. Pure: no platform has a hash that is both synchronous and
+// the same everywhere.
 
 const bytesOf = (uuid: string) =>
   (uuid.replaceAll('-', '').match(/../g) ?? []).map((byte) => parseInt(byte, 16))
@@ -32,12 +32,18 @@ function shortSha1(message: readonly number[]): number[] {
   return Array.from({ length: 16 }, (_, index) => digest.getUint8(index))
 }
 
-/** The id of the row of `task_labels` that gives the task `task` the label `label`. */
-export function labelLinkId(task: string, label: string): string {
-  const name = [...label.toLowerCase()].map((character) => character.charCodeAt(0))
-  const digest = shortSha1([...bytesOf(task), ...name])
+function pairId(namespace: string, second: string): string {
+  const name = [...second.toLowerCase()].map((character) => character.charCodeAt(0))
+  const digest = shortSha1([...bytesOf(namespace), ...name])
   digest[6] = (digest[6]! & 0x0f) | 0x50
   digest[8] = (digest[8]! & 0x3f) | 0x80
   const hex = digest.map((byte) => byte.toString(16).padStart(2, '0')).join('')
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
 }
+
+/** The id of the row of `task_labels` that gives the task `task` the label `label` (spec #140). */
+export const labelLinkId = (task: string, label: string) => pairId(task, label)
+
+/** The id of the occurrence of the subtask `child` that belongs to the one of its parent. */
+export const childOccurrenceId = (child: string, parentOccurrence: string) =>
+  pairId(child, parentOccurrence)

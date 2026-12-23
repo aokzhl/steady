@@ -212,6 +212,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     addChild: () => Promise.reject(new Error('Подзадач на телефоне ещё нет.')),
     // The screen of the search comes with #214.
     searchTasks: () => Promise.reject(new Error('Поиска на телефоне ещё нет.')),
+    watchSearched: () => () => {},
     undoCreation: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     discardRefused: (taskId) => write((all) => all.filter((task) => task.taskId !== taskId)),
     setCompleted: (id, completed) =>

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 
 import { createSubtaskKeeper } from '@steady/task-sync/subtask-keeper'
+import { projectArchivedProblem, taskDeletedProblem } from '@steady/task-sync/task-refusal'
 
 const nothing = { text: '', problem: null, adding: false }
 const notAdded = 'Не удалось добавить подзадачу. Повторите попытку.'
@@ -85,6 +86,18 @@ test('a title that is not valid or could not be written stays with the reason', 
   answer()
   expect(await again).toBe(true)
   expect(added).toEqual(['a: Шаг'])
+})
+
+test('a title met by a deletion or the archive tells what to do instead of trying again', async () => {
+  const { keeper, answer } = opened()
+  for (const refusal of [taskDeletedProblem, projectArchivedProblem]) {
+    keeper.change('a', 'Шаг')
+    const adding = keeper.add('a')
+    // Electron puts its own words before the message.
+    answer(new Error("Error invoking remote method 'tasks:addChild': Error: " + refusal))
+    expect(await adding).toBe(false)
+    expect(keeper.state('a')).toEqual({ text: 'Шаг', problem: refusal, adding: false })
+  }
 })
 
 test('what is typed for a task that is gone for good goes with it', async () => {

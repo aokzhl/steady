@@ -18,6 +18,7 @@
     "./task-note": "./model/task-note.ts",
     "./task-priority": "./model/task-priority.ts",
     "./task-search": "./model/task-search.ts",
+    "./task-refusal": "./model/task-refusal.ts",
     "./task-schedule": "./model/task-schedule.ts",
     "./task-row": "./model/task-row.ts",
     "./task-title": "./model/task-title.ts",

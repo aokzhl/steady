@@ -1,3 +1,4 @@
+import { refusalOf } from './task-refusal.ts'
 import { normalTitle, titleProblem } from './task-title.ts'
 
 /** What «Добавить подзадачу» of a task holds. */
@@ -74,16 +75,17 @@ export function createSubtaskKeeper({
       kept.writing = text
       kept.again = false
       set(task, { problem: null, adding: true })
-      let failed = false
+      let failure: string | null = null
       try {
         await add(task, normalTitle(text))
-      } catch {
-        failed = true
+      } catch (error) {
+        // The task may have been deleted or archived on another device: trying again does not help.
+        failure = refusalOf(error) ?? notAdded
       }
       // Given up meanwhile with the task or the space.
       if (typed.get(task) !== kept) return true
-      if (failed) {
-        set(task, { problem: notAdded, adding: false })
+      if (failure !== null) {
+        set(task, { problem: failure, adding: false })
         return false
       }
       // What was typed on behind the added title is the next one.
