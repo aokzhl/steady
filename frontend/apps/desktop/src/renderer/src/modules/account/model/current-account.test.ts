@@ -165,6 +165,23 @@ test('a guest who signs in is offered to move, every time and nobody else', asyn
   expect(step()).toBeNull()
 })
 
+test('the account read again meanwhile does not ask twice', async () => {
+  const answers: ((status: { begun: null; offer: typeof offer }) => void)[] = []
+  vi.mocked(readGuestImport)
+    .mockReset()
+    .mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+  const entering = enter()
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+  await currentAccount.refresh()
+  for (const answer of answers) answer({ begun: null, offer })
+  await entering
+  expect(answers).toHaveLength(1)
+  expect(step()).toBe('asks')
+  await currentAccount.leaveGuestData()
+  await currentAccount.refresh()
+  expect(step()).toBeNull()
+})
+
 test('the offer waits until Focus has confirmed the account', async () => {
   vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: null, offer })
   await enter(contextOf('unavailable'))

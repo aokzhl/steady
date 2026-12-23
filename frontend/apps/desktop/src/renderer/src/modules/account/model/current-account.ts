@@ -82,23 +82,29 @@ class CurrentAccount {
    * Offers a guest who has signed in to move, once the account is confirmed, and goes on with a move they
    * agreed to before, which the end of the app may have broken off.
    */
-  private async lookForGuest() {
+  private async lookForGuest(): Promise<void> {
     const scope = this.accountScope
     if (!scope) return
     const asks = this.asksGuest && this.state.kind === 'signedIn'
     if (this.lookedAt === scope && !asks) return
     this.lookedAt = scope
+    // One question: the account may be read again while this one is on its way.
+    if (asks) this.asksGuest = false
     let status: GuestImportStatus | null
     try {
       status = await readGuestImport(scope)
     } catch (error) {
       console.error('Steady guest import', error)
-      if (this.accountScope === scope)
-        this.setGuestImport({ step: 'unread', begun: null, offer: null })
+      if (this.accountScope !== scope) return
+      this.asksGuest = asks
+      this.setGuestImport({ step: 'unread', begun: null, offer: null })
       return
     }
-    if (this.accountScope !== scope) return
-    if (asks) this.asksGuest = false
+    if (this.accountScope !== scope) {
+      // The same account may have got another scope meanwhile: the guest was not asked yet.
+      this.asksGuest ||= asks
+      return asks ? this.lookForGuest() : undefined
+    }
     if (status?.begun) {
       this.setGuestImport({ ...status, step: 'moving' })
       // The window goes on meanwhile.
@@ -147,6 +153,7 @@ class CurrentAccount {
       this.state = state
     })
     if (state.kind === 'guest') {
+      this.asksGuest = false
       this.lookedAt = null
       this.setGuestImport(null)
     }
