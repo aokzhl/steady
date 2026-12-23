@@ -14,6 +14,7 @@ import {
   weekDay,
   type Recurrence,
 } from './model/recurrence.ts'
+import { repeatName } from './model/series.ts'
 
 const zone = process.env.TZ
 afterEach(() => {
@@ -144,6 +145,9 @@ test('a repeat of a later version gives no days, and what is known around it doe
   )!
   expect(givenDays(rule, '2026-12-22', '2026-12-31')).toEqual(['2026-12-22', '2026-12-23'])
   expect(nextGivenDay(rule, '2026-12-24')).toBeNull()
+  const place = (on: string) => ({ series: { on, rule } })
+  expect(repeatName(place('2026-12-23'))).toBe('Каждый день')
+  expect(repeatName(place('2026-12-24'))).toBeNull()
   for (const text of ['', '{', '7', '[7]', '[null]', '[{"from":"2026-02-30","kind":"daily"}]'])
     expect(nextGivenDay(readRule(text) ?? [], '2026-12-24')).toBeNull()
 })

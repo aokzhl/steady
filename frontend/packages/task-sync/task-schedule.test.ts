@@ -11,6 +11,7 @@ import {
   openSchedule,
   readDay,
   sameSchedule,
+  scheduleToApply,
   schedulePresets,
   toggleWeekDay,
   typeDay,
@@ -329,6 +330,25 @@ describe('the repeat of «Расписание»', () => {
       problem: null,
       schedule: { day: '2026-12-25', repeat: { kind: 'daily' } },
     })
+  })
+
+  test('what the user left as it was is no choice against a repeat of another device', () => {
+    const opened = { day: today, plannedTime: null, repeat: null }
+    const chosen = { ...opened, day: thursday }
+    const schedule = { day: today, plannedTime: 540, repeat: { kind: 'daily' } } as const
+    const current = { schedule, series: {} }
+    expect(scheduleToApply(chosen, opened, current)).toEqual({ ...schedule, day: thursday })
+    // A choice is one, and the space tells why it is not taken.
+    const weekdays = { kind: 'weekdays' } as const
+    expect(scheduleToApply({ ...chosen, repeat: weekdays }, opened, current)).toEqual({
+      day: thursday,
+      plannedTime: 540,
+      repeat: weekdays,
+    })
+    expect(scheduleToApply({ ...chosen, plannedTime: 600 }, opened, current).plannedTime).toBe(600)
+    // A one-off task takes what is chosen: a time of another device is a conflict of its schedule.
+    const oneOff = { schedule: { ...opened, plannedTime: 540 }, series: null }
+    expect(scheduleToApply(chosen, opened, oneOff)).toEqual(chosen)
   })
 
   test('two schedules differ by it', () => {
