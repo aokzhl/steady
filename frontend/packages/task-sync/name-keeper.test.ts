@@ -4,6 +4,7 @@ import { createNameKeeper } from './model/name-keeper.ts'
 import { projectNameProblem } from './model/project.ts'
 
 const studio = { id: 'studio', name: 'Студия', revision: 3 }
+const home = { id: 'home', name: 'Личное', revision: 1 }
 
 function setUp() {
   const file = { broken: false, written: [] as unknown[][], held: 0 }
@@ -134,17 +135,17 @@ test('a name that could not be saved moves to where its field is opened again', 
 
 test('a name of a thing deleted elsewhere stays to be read and holds no other name back', async () => {
   const { file, names } = setUp()
-  names.know(['studio', 'home'])
+  names.know([studio, home])
   await names.start(studio, 'sidebar')
   names.change('Студия дизайна')
-  names.know(['studio', 'home'])
+  names.know([studio, home])
   expect(names.state()).toMatchObject({ id: 'studio' })
-  names.know(['home'])
+  names.know([home])
   expect(names.state()).toBeNull()
   expect(names.lost()).toMatchObject({ name: 'Студия дизайна', problem: 'Проект удалён.' })
   // Nothing can save it any more, so nothing asks to.
   expect(file.held).toBe(0)
-  expect(await names.start({ id: 'home', name: 'Личное', revision: 1 }, 'sidebar')).toBe(true)
+  expect(await names.start(home, 'sidebar')).toBe(true)
   expect(names.state()).toMatchObject({ id: 'home' })
   expect(names.lost()).toMatchObject({ name: 'Студия дизайна' })
   names.dismissLost()
@@ -154,7 +155,7 @@ test('a name of a thing deleted elsewhere stays to be read and holds no other na
 
 test('a deletion that comes while the name is being written keeps what was typed', async () => {
   const { file, names, slow } = setUp()
-  names.know(['studio'])
+  names.know([studio])
   await names.start(studio, 'sidebar')
   names.change('Студия дизайна')
   const written = slow()
@@ -170,11 +171,63 @@ test('a deletion that comes while the name is being written keeps what was typed
 
 test('a field without a new name closes with its thing', async () => {
   const { names } = setUp()
-  names.know(['studio'])
+  names.know([studio])
   await names.start(studio, 'sidebar')
   names.know([])
   expect(names.state()).toBeNull()
   expect(names.lost()).toBeNull()
+})
+
+test('a new name stays in its field until the list has it', async () => {
+  const { file, names } = setUp()
+  names.know([studio, home])
+  await names.start(studio, 'heading')
+  names.change('Студия дизайна')
+  expect(await names.save(true)).toBe(true)
+  // It is written: nothing is left to ask about, to change or to save again.
+  expect(names.state()).toMatchObject({ name: 'Студия дизайна', saving: true })
+  expect(file.held).toBe(0)
+  names.change('Другое')
+  names.cancel()
+  expect(await names.save(false)).toBe(true)
+  expect(file.written).toHaveLength(1)
+  // A list read before the write still has the old name.
+  names.know([studio, home])
+  expect(names.state()).toMatchObject({ name: 'Студия дизайна' })
+  names.know([{ ...studio, name: 'Студия дизайна' }, home])
+  expect(names.state()).toBeNull()
+  expect(names.lost()).toBeNull()
+})
+
+test('a list with the new name may come before the answer of the write', async () => {
+  const { names, slow } = setUp()
+  names.know([studio])
+  await names.start(studio, 'heading')
+  names.change('Студия дизайна')
+  const written = slow()
+  const saved = names.save(true)
+  names.know([{ ...studio, name: 'Студия дизайна' }])
+  expect(names.state()).toMatchObject({ saving: true })
+  written()
+  await saved
+  expect(names.state()).toBeNull()
+})
+
+test('a written name that waits for the list gives way to another field and to a deletion', async () => {
+  const { file, names } = setUp()
+  names.know([studio, home])
+  await names.start(studio, 'sidebar')
+  names.change('Студия дизайна')
+  await names.save(true)
+  expect(await names.start(home, 'sidebar')).toBe(true)
+  expect(names.state()).toMatchObject({ id: 'home', saving: false })
+  names.change('Дом')
+  await names.save(true)
+  names.know([studio])
+  expect(names.state()).toBeNull()
+  // It was saved, so nothing is lost.
+  expect(names.lost()).toBeNull()
+  expect(file.written).toHaveLength(2)
 })
 
 test('a name can be given up, also with its space', async () => {

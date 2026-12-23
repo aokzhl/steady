@@ -56,7 +56,7 @@ export function useLabels(scope: string, opening: number) {
       watchLabels(scope, (next) => {
         if (!next) return
         know(next)
-        names.know(next.map(({ id }) => id))
+        names.know(next)
         setLabels(next)
       }),
     [scope, opening, know, names],

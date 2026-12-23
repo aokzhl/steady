@@ -8,7 +8,10 @@ export type NameEdit<Place extends string = string> = {
   name: string
   /** Why the name is still only in its field; null until it was tried. */
   problem: string | null
-  /** While it is being written the name takes no changes and cannot be given up. */
+  /**
+   * While it is being written, and a new name of a thing until the list has it, the name takes no
+   * changes and cannot be given up.
+   */
   saving: boolean
 }
 
@@ -49,13 +52,18 @@ export function createNameKeeper<Place extends string = string>({
   let release: (() => void) | null = null
   let saving: Promise<boolean> | null = null
   let lost: NameEdit<Place> | null = null
-  /** The things there are, by their ids; null until the client tells them. */
-  let known: ReadonlySet<string> | null = null
+  /** The names of the things there are, by their ids; null until the client tells them. */
+  let known: ReadonlyMap<string, string> | null = null
+  /** Whether the new name is written, and only stays until the list has it instead of the old one. */
+  let written = false
   const listeners = new Set<() => void>()
 
   /** Whether the field has something of the user: a cleared one has not. */
   const typed = () =>
-    edit !== null && edit.name.trim() !== '' && normalLine(edit.name) !== (original?.name ?? '')
+    edit !== null &&
+    !written &&
+    edit.name.trim() !== '' &&
+    normalLine(edit.name) !== (original?.name ?? '')
 
   function set(next: NameEdit<Place> | null) {
     edit = next
@@ -65,6 +73,13 @@ export function createNameKeeper<Place extends string = string>({
       release = null
     }
     for (const listener of listeners) listener()
+  }
+
+  /** Closes the field of a written name once the list no longer has the old one. */
+  function closeWritten() {
+    if (original === null || known?.get(original.id) === original.name) return
+    written = false
+    set(null)
   }
 
   /** Takes the name out of its field if its thing is gone; what the user typed stays in `lost`. */
@@ -87,7 +102,7 @@ export function createNameKeeper<Place extends string = string>({
   }
   async function write(asked: boolean) {
     const current = edit
-    if (!current) return true
+    if (!current || written) return true
     const empty = current.name.trim() === ''
     if (!typed() && !(asked && empty)) {
       set(null)
@@ -100,9 +115,17 @@ export function createNameKeeper<Place extends string = string>({
     }
     set({ ...current, problem: null, saving: true })
     try {
-      if (original === null) await create(current.name)
-      else await rename(original.id, current.name, original.revision)
-      set(null)
+      if (original === null) {
+        await create(current.name)
+        set(null)
+        return true
+      }
+      await rename(original.id, current.name, original.revision)
+      // Given up meanwhile with its space.
+      if (edit === null) return true
+      written = true
+      set(edit)
+      closeWritten()
       return true
     } catch {
       // Given up meanwhile with its space.
@@ -120,11 +143,12 @@ export function createNameKeeper<Place extends string = string>({
       lost = null
       set(edit)
     },
-    /** Takes the ids of the things there are, each time they arrive. */
-    know(ids: readonly string[]) {
-      known = new Set(ids)
+    /** Takes the things there are with their names, each time they arrive. */
+    know(things: readonly { id: string; name: string }[]) {
+      known = new Map(things.map(({ id, name }) => [id, name]))
+      if (written) closeWritten()
       // A name that is being written is let go once the write fails.
-      if (!edit?.saving) letGo()
+      else if (!edit?.saving) letGo()
     },
     subscribe(listener: () => void) {
       listeners.add(listener)
@@ -141,6 +165,7 @@ export function createNameKeeper<Place extends string = string>({
         set({ ...edit, place })
         return true
       }
+      written = false
       original = thing
       set({
         id: thing?.id ?? null,
@@ -160,7 +185,10 @@ export function createNameKeeper<Place extends string = string>({
       if (edit && !edit.saving) set(null)
     },
     /** Gives it up with its space. */
-    end: () => set(null),
+    end() {
+      written = false
+      set(null)
+    },
   }
 }
 

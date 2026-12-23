@@ -40,7 +40,7 @@ export function useProjects(scope: string, opening: number) {
     () =>
       watchProjects(scope, (next) => {
         if (!next) return
-        names.know(next.map(({ id }) => id))
+        names.know(next)
         setProjects(next)
       }),
     [scope, opening, names],
