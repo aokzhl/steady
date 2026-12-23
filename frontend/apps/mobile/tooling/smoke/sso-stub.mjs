@@ -56,6 +56,13 @@ export async function startSsoStub({ platform, ports = [0] }) {
   }
 
   const servers = []
+  async function stop() {
+    for (const server of servers) {
+      server.closeAllConnections()
+      server.close()
+    }
+    rmSync(directory, { recursive: true, force: true })
+  }
   for (const port of ports) {
     const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
       let input = ''
@@ -67,9 +74,12 @@ export async function startSsoStub({ platform, ports = [0] }) {
         res.end(body && JSON.stringify(body))
       })
     })
-    server.listen(port, '127.0.0.1')
-    await once(server, 'listening')
     servers.push(server)
+    server.listen(port, '127.0.0.1')
+    await once(server, 'listening').catch(async (error) => {
+      await stop()
+      throw error
+    })
   }
   const origin = `https://${host[platform]}:${servers[0].address().port}`
   say(`${platform}: заглушка sso работает на ${origin}`)
@@ -80,12 +90,6 @@ export async function startSsoStub({ platform, ports = [0] }) {
       EXPO_PUBLIC_STEADY_FOCUS_ORIGIN: origin,
       EXPO_PUBLIC_STEADY_SYNC_ORIGIN: origin,
     },
-    async stop() {
-      for (const server of servers) {
-        server.closeAllConnections()
-        server.close()
-      }
-      rmSync(directory, { recursive: true, force: true })
-    },
+    stop,
   }
 }

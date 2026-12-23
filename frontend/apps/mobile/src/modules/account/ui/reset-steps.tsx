@@ -1,18 +1,25 @@
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Keyboard, Text } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
 import { Action } from '@/shared/ui/action'
 import { useColors } from '@/shared/ui/theme'
 import { limitNote, type PasswordReset } from '../model/password-reset'
-import { CodeField, EmailField, ErrorNote, Lead, NewPasswordField } from './account-fields'
+import {
+  CodeField,
+  EmailField,
+  ErrorNote,
+  Lead,
+  NewPasswordField,
+  PasswordOwner,
+} from './account-fields'
 import type { AccountForm } from './account-fields'
 
 type StepProps = { reset: PasswordReset; form: AccountForm }
 
 /** The first step of «Восстановление пароля»: where to send the code. */
 export const EmailStep = observer(function EmailStep({ reset, form }: StepProps) {
-  const { problem, pending, limited } = reset
+  const { problem, pending } = reset
   const submit = form.handleSubmit(async ({ email }) => {
     Keyboard.dismiss()
     await reset.requestCode(email.trim())
@@ -31,14 +38,13 @@ export const EmailStep = observer(function EmailStep({ reset, form }: StepProps)
         onSubmitEditing={() => void submit()}
       />
       <ErrorNote message={problem?.field === 'form' ? problem.text : ''} />
-      {limited && (
-        <Action
-          label="У меня есть код"
-          variant="link"
-          testID="have-code"
-          onPress={() => reset.enterCode(form.getValues('email').trim())}
-        />
-      )}
+      <Action
+        label="У меня есть код"
+        variant="link"
+        testID="have-code"
+        disabled={pending !== null}
+        onPress={() => void form.handleSubmit(({ email }) => reset.enterCode(email.trim()))()}
+      />
       <Action
         wide
         label={pending ? 'Отправляем…' : problem?.field === 'form' ? 'Повторить' : 'Получить код'}
@@ -79,6 +85,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   const address = <Text style={{ color: colors.foreground, fontWeight: '600' }}>{email}</Text>
   return (
     <>
+      <PasswordOwner email={email} />
       <Lead>
         {sent > 0 ? 'Код из 6 цифр отправлен на ' : 'Введите последний код, отправленный на '}
         {address}.
@@ -141,6 +148,12 @@ function Resend({
   useEffect(() => {
     if (limited) announce(limitNote((until - Date.now()) / 1000))
   }, [limited, until])
+  // Told once, when the button starts to work.
+  const waited = useRef(waits)
+  useEffect(() => {
+    if (waited.current && !waits) announce('Код можно отправить ещё раз.')
+    waited.current = waits
+  }, [waits])
   if (limited) return <Lead>{limit}</Lead>
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
   return (
@@ -148,6 +161,7 @@ function Resend({
       label={waits ? `${resendLabel} через ${clock}` : resendLabel}
       // A screen reader would tell every second.
       accessibilityLabel={resendLabel}
+      accessibilityHint={waits ? 'Можно через минуту' : undefined}
       variant="link"
       testID="resend-code"
       disabled={disabled || waits}

@@ -81,6 +81,7 @@ async function flows() {
     if (chosen.some(({ sso }) => sso)) stub = await startSsoStub({ platform, ports: releasePorts })
     await device.boot()
     await prepare[platform](device.id)
+    if (stub) await device.trust?.(stub.ca)
     recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of chosen) {
       const wanted = named.length ? named : flow.themes ? themes : ['light']

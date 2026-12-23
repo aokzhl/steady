@@ -161,7 +161,6 @@ test('a request that failed keeps the step and never says the code was sent', as
   expect(screen.getByText(notSent)).toBeVisible()
   await press('request-code')
   expect(screen.getByText('Проверьте email.')).toBeVisible()
-  expect(screen.queryByTestId('have-code')).toBeNull()
   await press('request-code')
   expect(screen.getByText('Слишком много запросов. Повторите через 25 мин.')).toBeVisible()
 
@@ -190,6 +189,7 @@ test('one more code waits for its minute, also while the app is away, and is tol
   expect(screen.getByText('Отправить код ещё раз через 1:00')).toBeVisible()
   // A screen reader hears the same name every second.
   expect(screen.getByRole('button', { name: 'Отправить код ещё раз' })).toBeDisabled()
+  expect(screen.getByTestId('resend-code')).toHaveProp('accessibilityHint', 'Можно через минуту')
   await type('reset-code', '111111')
   await type('new-password', newPassword)
   // The app sleeps in the background, and its clock goes on.
@@ -206,7 +206,9 @@ test('one more code waits for its minute, also while the app is away, and is tol
   expect(screen.getByTestId('reset-code')).toHaveProp('value', '111111')
   await wait(3240)
   expect(screen.getByText('Отправить код ещё раз через 1:00')).toBeVisible()
+  announced.mockClear()
   await wait(60)
+  expect(announced.mock.calls).toEqual([['Код можно отправить ещё раз.', { queue: true }]])
 
   announced.mockClear()
   await press('resend-code')
@@ -246,6 +248,39 @@ test('a lost answer to an accepted code does not turn it into a wrong one', asyn
   await press('change-password')
   expect(accountStore.account).toEqual(accountB)
   expect(close).toHaveBeenCalled()
+})
+
+test('the password of a lost answer signs in and is named when another was typed after it', async () => {
+  const accept = () => {
+    passwords[accountB.email] = newPassword
+    return offline()
+  }
+  answers['/password-resets/confirmation'] = [accept, offline, () => answer(400)]
+  const { close, holdScreen } = await openAccount()
+  await getCode()
+  await changePassword()
+  await changePassword('246810', 'typed the second time')
+  await press('change-password')
+  expect(accountStore.account).toEqual(accountB)
+  const note = 'Действует пароль, введённый в первый раз.'
+  expect(screen.getByText(note)).toBeVisible()
+  expect(announced).toHaveBeenCalledWith(note, { queue: true })
+  expect(holdScreen).toHaveBeenLastCalledWith(false)
+  expect(close).not.toHaveBeenCalled()
+  await press('close-account')
+  expect(close).toHaveBeenCalled()
+})
+
+test('a code from an earlier letter is entered without a new request', async () => {
+  await openAccount()
+  await press('forgot-password')
+  await press('have-code')
+  expect(screen.getByText('Введите email')).toBeVisible()
+  await type('reset-email', accountB.email)
+  await press('have-code')
+  await changePassword()
+  expect(sentTo('/password-resets')).toEqual([])
+  expect(accountStore.account).toEqual(accountB)
 })
 
 test('a code that was wrong all along is told so after a lost answer', async () => {

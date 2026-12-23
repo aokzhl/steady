@@ -1,7 +1,7 @@
 import { newPasswordProblem } from '@steady/native-session'
 import { useCallback, useEffect, useRef, type ComponentProps, type PropsWithChildren } from 'react'
 import { Controller, type RegisterOptions, type UseFormReturn } from 'react-hook-form'
-import { Keyboard, Text, View, type HostInstance } from 'react-native'
+import { Keyboard, Text, TextInput, View, type HostInstance } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
 import { useReveal } from '@/shared/lib/reveal'
 import { TextField } from '@/shared/ui/text-field'
@@ -153,6 +153,22 @@ export function NewPasswordField(props: FieldProps) {
       secureTextEntry
       autoComplete="new-password"
       returnKeyType="done"
+    />
+  )
+}
+
+/** Tells the system whose the new password is, so that it saves both together. */
+export function PasswordOwner({ email }: { email: string }) {
+  return (
+    <TextInput
+      value={email}
+      editable={false}
+      autoComplete="username"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={{ position: 'absolute', width: 1, height: 1, opacity: 0.02 }}
     />
   )
 }

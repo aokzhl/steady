@@ -112,7 +112,7 @@ async function main() {
   const needsStand = flows.some(({ account }) => account)
   if (needsStand && platforms.includes('android')) {
     throw new Error(
-      'Сценарии аккаунта работают только на iOS: Android не доверяет сертификату стенда. ' +
+      'Сценарии аккаунта работают только на iOS: порты стенда не проброшены на эмулятор. ' +
         'Укажите в команде ios.',
     )
   }

@@ -101,7 +101,8 @@ export async function startAndroid({ build }) {
   let trusted
   /**
    * Adds a certificate to those of the system, which the app trusts, until the emulator restarts.
-   * Android 14 keeps them in an APEX, and every zygote has its own view of the file system.
+   * Android 14 keeps them in an APEX, and every zygote has its own view of the file system. It
+   * restarts adbd, which ends a `record`.
    */
   async function trust(ca) {
     if (trusted === ca) return
@@ -148,6 +149,7 @@ export async function startAndroid({ build }) {
       await device(['install', '-r', build])
       say(`android: эмулятор ${name} запущен`)
     },
+    trust,
     /** Writes everything the system logs to a file until the returned process is stopped. */
     record(log) {
       return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })

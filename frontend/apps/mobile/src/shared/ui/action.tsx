@@ -15,6 +15,8 @@ export type ActionProps = {
   label: string
   /** The accessible name when it should say more than the visible label. */
   accessibilityLabel?: string
+  /** What a screen reader adds, such as why the button does not work yet. */
+  accessibilityHint?: string | undefined
   onPress: () => void
   /**
    * filled: the main action; secondary: a quiet surface; text: no surface; quiet: small and
@@ -40,6 +42,7 @@ export type ActionProps = {
 export function Action({
   label,
   accessibilityLabel = label,
+  accessibilityHint,
   onPress,
   variant = 'filled',
   icon: Icon,
@@ -65,6 +68,7 @@ export function Action({
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       testID={testID}
       disabled={disabled}

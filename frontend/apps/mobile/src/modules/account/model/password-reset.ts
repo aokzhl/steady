@@ -31,17 +31,15 @@ export class PasswordReset {
   resendAt = 0
   /** Why the last action of this step failed. */
   problem: Problem | null = null
-  /** sso sends no more codes for now, but the last one may still work. */
-  limited = false
   pending: 'request' | 'redeem' | null = null
   /** sso took the new password, but signing in with it has not followed. */
   changed = false
   /** The answer to a request that the user did not wait for belongs to an earlier visit. */
   private visit = 0
-  /** The password sent with a code whose answer was lost: sso may have taken both. */
-  private unanswered: string | null = null
-  /** What to tell about the code unless `unanswered` signs in. */
-  private doubt: string | null = null
+  /** The passwords sent with a code whose answers were lost: sso may have taken one of them. */
+  private unanswered: string[] = []
+  /** Whether the sign-in under way tries the first of them after sso refused the code. */
+  private doubt = false
 
   constructor() {
     makeAutoObservable(this)
@@ -51,7 +49,7 @@ export class PasswordReset {
     this.visit++
     this.step = step
     this.pending = null
-    this.doubt = null
+    this.doubt = false
     this.forgetProblem()
   }
 
@@ -64,15 +62,22 @@ export class PasswordReset {
     this.show(this.step === 'code' ? 'email' : null)
   }
 
-  /** «У меня есть код»: the last code works for 15 minutes, also when sso sends no new one. */
+  /**
+   * «У меня есть код»: a new request would end the code of a letter the user already has, as when
+   * the system closed the app meanwhile, and past the hourly limit there is no new one.
+   */
   enterCode(email: string) {
     this.become(email)
     this.show('code')
   }
 
+  /** Signed in: the screen goes on with the account. */
+  end() {
+    this.show(null)
+  }
+
   forgetProblem() {
     this.problem = null
-    this.limited = false
   }
 
   private become(email: string) {
@@ -80,7 +85,7 @@ export class PasswordReset {
     this.email = email
     this.sent = 0
     this.resendAt = 0
-    this.unanswered = null
+    this.unanswered = []
   }
 
   private async ask<T>(pending: 'request' | 'redeem', request: () => Promise<T>, failure: string) {
@@ -133,14 +138,13 @@ export class PasswordReset {
       this.resendAt = Date.now() + seconds * 1000
       if (first && seconds > minute) {
         this.problem = { field: 'form', text: limitNote(seconds) }
-        this.limited = true
         return false
       }
       // Within a minute of the last request its code is still good.
       if (first) this.show('code')
       if (outcome.status !== 'sent') return false
       this.sent++
-      this.unanswered = null
+      this.unanswered = []
       return true
     })
   }
@@ -152,16 +156,17 @@ export class PasswordReset {
     const outcome = await this.ask('redeem', () => sessionClient.resetPassword(entry), notChecked)
     return runInAction(() => {
       if (!outcome) {
-        this.unanswered = password
+        if (!this.unanswered.includes(password)) this.unanswered.push(password)
         return null
       }
       if (outcome === 'accepted') {
         this.changed = true
         return password
       }
-      if (this.unanswered !== null) {
-        this.doubt = refusals[outcome]
-        return this.unanswered
+      const [earlier] = this.unanswered
+      if (outcome === 'wrongCode' && earlier !== undefined) {
+        this.doubt = true
+        return earlier
       }
       this.problem = { field: 'code', text: refusals[outcome] }
       return null
@@ -170,11 +175,12 @@ export class PasswordReset {
 
   /** The sign-in after `redeem` failed or was given up; `refused` when sso refused the password. */
   notSignedIn(refused: boolean) {
-    const { doubt } = this
     // An accepted code does not work again, so the user signs in from here.
-    if (doubt === null) return this.show(null)
-    this.doubt = null
-    if (refused) this.unanswered = null
-    this.problem = refused ? { field: 'code', text: doubt } : { field: 'form', text: notChecked }
+    if (!this.doubt) return this.show(null)
+    this.doubt = false
+    if (refused) this.unanswered.shift()
+    this.problem = refused
+      ? { field: 'code', text: refusals.wrongCode }
+      : { field: 'form', text: notChecked }
   }
 }

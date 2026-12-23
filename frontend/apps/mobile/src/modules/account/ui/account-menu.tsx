@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useState, type PropsWithChildren } from 'react'
 import { useForm } from 'react-hook-form'
 import { BackHandler, Keyboard, Text } from 'react-native'
+import { announce } from '@/shared/lib/announcement'
 import { Action } from '@/shared/ui/action'
 import { Screen } from '@/shared/ui/screen'
 import { typography, useColors } from '@/shared/ui/theme'
@@ -13,6 +14,8 @@ import { PasswordReset } from '../model/password-reset'
 import { EmailField, ErrorNote, Lead, PasswordField } from './account-fields'
 import type { AccountForm, AccountInput } from './account-fields'
 import { CodeStep, EmailStep } from './reset-steps'
+
+const earlierPasswordNote = 'Действует пароль, введённый в первый раз.'
 
 /** A step of the account screen: a sub-page whose «←» leaves the step. */
 function Page({
@@ -120,6 +123,7 @@ export const AccountMenu = observer(function AccountMenu({
   const [checking, setChecking] = useState(false)
   const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
   const [reset] = useState(() => new PasswordReset())
+  const [earlierPassword, setEarlierPassword] = useState(false)
   const resetting = reset.step !== null
   useEffect(() => holdScreen(resetting), [holdScreen, resetting])
   useEffect(() => {
@@ -154,8 +158,13 @@ export const AccountMenu = observer(function AccountMenu({
   async function signIn(credentials: Credentials) {
     const signedIn = await store.signIn(credentials)
     setWarning(null)
-    if (signedIn) close()
-    else if (reset.step !== null) leaveReset(store.refused)
+    if (signedIn) {
+      // An answer that was lost left the account with another password than the one typed last.
+      if (reset.step === null || credentials.password === form.getValues('password')) return close()
+      setEarlierPassword(true)
+      announce(earlierPasswordNote)
+      reset.end()
+    } else if (reset.step !== null) leaveReset(store.refused)
   }
   /** An accepted code is spent: its password waits in the form for «Войти». */
   function leaveReset(refused: boolean) {
@@ -296,6 +305,7 @@ export const AccountMenu = observer(function AccountMenu({
     )
   return (
     <Page key="account" title="Аккаунт Steady" onBack={close}>
+      {earlierPassword && <Note>{earlierPasswordNote}</Note>}
       <Note>{store.account.email}</Note>
       {store.confirmed && <Note muted>{store.account.id}</Note>}
       <ErrorNote message={store.error || store.checkError} />
