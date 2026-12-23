@@ -283,6 +283,41 @@ test('«Расписание» of a day of a series moves this day alone, which 
   expect(rows()).toEqual(['Прогулка, Сегодня, 09:00, По будням'])
 })
 
+test('another day typed for a day of a series is told too', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions')
+  await openLists([{ title: 'Прогулка', taskId, rule: daily }])
+  await press('Прогулка, Сегодня, Каждый день')
+  await press('Сегодня, Каждый день')
+  announce.mockClear()
+  const field = screen.getByLabelText('Дата вручную')
+  await act(() => fireEvent.changeText(field, '25.12.2026'))
+  await act(() => fireEvent(field, 'blur'))
+  expect(screen.getByText('Перенесёт только это выполнение')).toBeVisible()
+  expect(announce.mock.calls).toEqual([['Перенесёт только это выполнение', { queue: true }]])
+  // The day it had is no move.
+  await press('Сегодня')
+  expect(announce).toHaveBeenCalledTimes(1)
+})
+
+test('a day another device already moved there offers nothing to undo', async () => {
+  await openLists([{ title: 'Прогулка', taskId, rule: daily }])
+  await press('Прогулка, Сегодня, Каждый день')
+  await press('Сегодня, Каждый день')
+  await press('Завтра')
+  await press('Готово')
+  await act(() => jest.advanceTimersByTime(7000))
+  await press('Завтра, Каждый день')
+  await act(() => {
+    const [series, moved] = device.files.get('guest')!
+    device.files.set('guest', [series!, { ...moved!, scheduledOn: '2026-12-29' }])
+    device.spaces.at(-1)!.publish()
+  })
+  await press('Через неделю')
+  await press('Готово')
+  expect(isOpen('Расписание')).toBe(false)
+  expect(screen.queryByText('Перенесено')).toBeNull()
+})
+
 test('a move that cannot be undone tells why, again only if it may help', async () => {
   await openLists([{ title: 'Прогулка', taskId, rule: daily }])
   await press('Прогулка, Сегодня, Каждый день')

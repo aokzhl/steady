@@ -15,6 +15,7 @@ import {
   typeDay,
   withRevision,
   type OpenedSchedule,
+  type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
 import { setStringAsync } from 'expo-clipboard'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -297,12 +298,15 @@ export function ScheduleSheet({
     setProblem(refusal)
     if (refusal === null) onClose()
   }
-  function choose(next: string | null) {
-    setDraft(chooseDay(draft, next))
+  /** Takes another day, chosen or typed; one that moves a day of a series is told. */
+  function changeDay(next: ScheduleDraft) {
+    setDraft(next)
+    const moved = next.schedule.day !== day && next.schedule.day !== opened.schedule.day
     // Android reads the note itself as it changes.
-    if (series && next !== opened.schedule.day && next !== day && Platform.OS === 'ios')
+    if (series && moved && Platform.OS === 'ios')
       AccessibilityInfo.announceForAccessibilityWithOptions(movesOnlyThis, { queue: true })
   }
+  const choose = (next: string | null) => changeDay(chooseDay(draft, next))
   function toggle(next: 'time' | 'repeat') {
     optionsHeight.current = 0
     setPanel(panel === next ? null : next)
@@ -398,7 +402,7 @@ export function ScheduleSheet({
             value={draft.typed}
             error={draft.problem ?? undefined}
             onChangeText={(typed) => setDraft(typeDay(draft, typed))}
-            onBlur={() => setDraft(readDay(draft, today))}
+            onBlur={() => changeDay(readDay(draft, today))}
             keyboardType="numbers-and-punctuation"
             autoCorrect={false}
             returnKeyType="done"

@@ -76,4 +76,6 @@ appId: app.steady.mobile
     id: task-checkbox
     index: 0
 - assertVisible: Прогулка перед работой, выполнено
-- assertVisible: Прогулка перед работой
+- assertNotVisible:
+    text: Прогулка перед работой, выполнено
+    index: 1
