@@ -11,6 +11,9 @@
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
+//
+// The iOS simulator stays booted for ten minutes after a run, so the next one starts sooner
+// (smoke/warm.mjs).
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -96,22 +99,28 @@ async function main() {
   for (const platform of platforms) builds[platform] = await nativeBuild(platform)
 
   let stand
-  if (needsStand) {
-    stand = await startStand({ log: join(results, `stand-${platforms.join('-')}.log`) })
-    stops.push(stand.stop)
-  }
   const failed = []
   // One device at a time: two together starve a laptop and make the flows time out.
   for (const platform of platforms) {
+    const device = await start[platform]({ build: builds[platform] })
+    // The next platform needs the memory of this one.
+    const last = platform === platforms.at(-1)
+    stops.push(() => (last && device.rest ? device.rest() : device.stop()))
+    // It boots while the stand and Metro start.
+    const booted = device.boot()
+    booted.catch(() => {})
+    if (needsStand) {
+      stand = await startStand({ log: join(results, `stand-${platform}.log`) })
+      // The last to stop.
+      stops.unshift(stand.stop)
+    }
     const metro = await startMetro({
       platform,
       log: join(results, platform, 'metro.log'),
       env: stand?.env,
     })
     stops.push(metro.stop)
-    const device = await start[platform]({ build: builds[platform] })
-    stops.push(device.stop)
-    await Promise.all([device.boot(), metro.bundle()])
+    await Promise.all([booted, metro.bundle()])
     // A theme at a time: switching it restarts nothing but takes the device a moment.
     for (const theme of themes) {
       for (const flow of flows) {

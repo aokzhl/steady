@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { join } from 'node:path'
 
 import { appId, background, cache, run, say, succeeds, tryLock, until } from './host.mjs'
+import { coolDown } from './warm.mjs'
 
 const sdk = (...path) => join(process.env.ANDROID_HOME, ...path)
 const adb = (args, options) =>
@@ -32,6 +33,7 @@ function occupied(port) {
 
 /** Boots the first emulator that no other run uses. */
 export async function startAndroid({ build }) {
+  await coolDown()
   let slot = 0
   let release
   let port
