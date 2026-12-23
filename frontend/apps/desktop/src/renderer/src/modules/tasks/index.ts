@@ -1,3 +1,10 @@
 export { SidebarToggle, TaskSidebar, TasksWindow } from './ui/task-sidebar'
-export { TaskWorkspace } from './ui/task-list'
-export { TasksProvider, useSearchPlace } from './ui/tasks-provider'
+export { ReadError, TaskWorkspace } from './ui/task-list'
+export { TasksProvider, useRestoredTasks, useSearchPlace, useTasks } from './ui/tasks-provider'
+// For the other places with tasks, as the calendar.
+export { usePeriodTasks } from './model/period-tasks'
+export { NoticeStatus } from './ui/app-notice'
+export { ListedTask } from './ui/listed-task'
+export { NewTaskButton } from './ui/new-task-button'
+export { DeskInspector, useTaskDesk, type TaskDesk } from './ui/task-desk'
+export { markNotSaved, skipNotSaved } from './ui/subtasks'

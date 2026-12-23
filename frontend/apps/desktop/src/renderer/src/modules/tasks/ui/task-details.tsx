@@ -56,6 +56,8 @@ type TaskDetailsProps = {
   labels: Pick<Labels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
+  /** Whether a wide window shows × for `onLeave`, as beside the calendar. */
+  closable?: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
@@ -128,6 +130,7 @@ export function TaskDetails({
   projects,
   labels,
   open,
+  closable = false,
   focusRequest,
   takeFocus,
   setCompleted,
@@ -206,6 +209,7 @@ export function TaskDetails({
       caption="Детали"
       open={open}
       onLeave={onLeave}
+      closable={closable}
       onFocus={onEnter}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onExit()
