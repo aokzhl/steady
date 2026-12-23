@@ -18,7 +18,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useContentReveal, type Reveal } from '@/shared/lib/reveal'
+import { RevealContext, useContentReveal, type Reveal } from '@/shared/lib/reveal'
 import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
 
 type ScreenScroll = {
@@ -139,7 +139,9 @@ export function ScreenContent({
               gap: spacing['space-4'],
             }}
           >
-            <ScreenScrollContext value={scroll}>{children}</ScreenScrollContext>
+            <ScreenScrollContext value={scroll}>
+              <RevealContext value={reveal}>{children}</RevealContext>
+            </ScreenScrollContext>
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

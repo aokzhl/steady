@@ -103,12 +103,12 @@ test('the first day of a task made repeating, marked on both devices offline, st
 
 test('a mark and its removal before the first answer are not a conflict with themselves', async () => {
   const { focus, mac, phone, series, both } = await withSeries()
-  focus.online = false
+  // Both would send as soon as the network is back: the mark of the phone has to come first.
   await phone.setCompleted(series.id, true)
+  await sync(phone, focus)
+  focus.online = false
   await mac.setCompleted(series.id, true)
   await mac.setCompleted(series.id, false)
-  focus.online = true
-  await sync(phone, focus)
   await both()
   for (const tasks of [mac, phone])
     expect(await only(tasks, 'today')).toMatchObject({

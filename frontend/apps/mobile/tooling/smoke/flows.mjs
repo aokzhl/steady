@@ -14,6 +14,7 @@ export function readFlow(file) {
     file,
     name: basename(file, '.yaml'),
     account: tagged('account'),
+    sso: tagged('sso'),
     themes: tagged('themes'),
     query: file.replace(/\.yaml$/, '.sql'),
   }

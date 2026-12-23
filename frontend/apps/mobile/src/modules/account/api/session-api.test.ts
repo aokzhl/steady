@@ -1,3 +1,4 @@
+import { EmailNotConfirmed } from '@steady/native-session'
 import { createSessionApi } from './session-api'
 
 const origins = { sso: 'https://steady.test/sso', focus: 'https://steady.test/focus' }
@@ -22,6 +23,40 @@ test('signs in under the configured service path and confirms the account with F
   ])
   expect(await requests[0]!.json()).toEqual(credentials)
   expect(requests[1]!.headers.get('Authorization')).toBe('Bearer access')
+})
+
+test('an email that still waits for its code is told apart from a refused password', async () => {
+  const answer = (status: number) =>
+    createSessionApi(origins, async () => Response.json({ detail: 'refused' }, { status }))
+  await expect(answer(403).signIn(credentials)).rejects.toThrow(EmailNotConfirmed)
+  await expect(answer(401).signIn(credentials)).resolves.toBeNull()
+  // sso under load refuses nobody.
+  await expect(answer(503).signIn(credentials)).rejects.not.toThrow(EmailNotConfirmed)
+})
+
+test('a password reset tells each answer of sso apart', async () => {
+  const requests: Request[] = []
+  const answer = (status: number, headers = {}) =>
+    createSessionApi(origins, async (request) => {
+      requests.push(request)
+      return new Response(null, { status, headers })
+    })
+  const { email } = credentials
+  await expect(answer(202).requestPasswordReset(email)).resolves.toEqual({ status: 'sent' })
+  await expect(answer(422).requestPasswordReset(email)).resolves.toEqual({ status: 'invalidEmail' })
+  await expect(answer(429, { 'Retry-After': '1500' }).requestPasswordReset(email)).resolves.toEqual(
+    { status: 'wait', seconds: 1500 },
+  )
+  await expect(answer(503).requestPasswordReset(email)).rejects.toThrow()
+  const entry = { email, code: '246810', password: 'new-password' }
+  await expect(answer(204).resetPassword(entry)).resolves.toBe('accepted')
+  await expect(answer(400).resetPassword(entry)).resolves.toBe('wrongCode')
+  await expect(answer(429).resetPassword(entry)).resolves.toBe('tooManyAttempts')
+  await expect(answer(503).resetPassword(entry)).rejects.toThrow()
+  expect(requests[0]!.url).toBe('https://steady.test/sso/password-resets')
+  expect(await requests[0]!.json()).toEqual({ email })
+  expect(requests[4]!.url).toBe('https://steady.test/sso/password-resets/confirmation')
+  expect(await requests[4]!.json()).toEqual(entry)
 })
 
 test('refresh and logout explicitly present the token for the selected device session', async () => {

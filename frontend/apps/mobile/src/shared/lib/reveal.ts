@@ -12,8 +12,8 @@ export type Reveal = (part: RefObject<HostInstance | null>) => void
 export const RevealContext = createContext<Reveal>(() => {})
 
 /**
- * Brings a part of the sheet around into view, as a field that moved down under the keyboard: iOS
- * scrolls to a field neither when it takes the focus nor when it moves.
+ * Brings a part of the sheet or the screen around into view, as a field that moved down under the
+ * keyboard: iOS scrolls to a field neither when it takes the focus nor when it moves.
  */
 export const useReveal = () => use(RevealContext)
 
