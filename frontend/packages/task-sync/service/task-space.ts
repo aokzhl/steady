@@ -47,7 +47,7 @@ import {
   type TaskLabel,
 } from '../model/label.ts'
 import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
-import { assertRepeat, newRule, sameRepeat, storedRule } from '../model/recurrence.ts'
+import { assertRepeat, givesDay, newRule, sameRepeat, storedRule } from '../model/recurrence.ts'
 import {
   computedOccurrence,
   currentOccurrence,
@@ -77,6 +77,7 @@ import {
 import {
   movedElsewhereProblem,
   projectArchivedProblem,
+  repeatedParentProblem,
   seriesChildrenProblem,
   seriesDayProblem,
   seriesScheduleProblem,
@@ -323,13 +324,18 @@ export type TaskSpace = {
    *
    * With a `repeat` the task becomes a series from its day on; the occurrence stays with its id, mark
    * and subtask, as the one of the first day. A task with subtasks takes no repeat
-   * (`seriesChildrenProblem`).
+   * (`repeatedParentProblem`). Returns the occurrence to show instead of this one when the lists leave
+   * it out from then on: its day is over or not of the rule, and it is not done. Else null.
    *
    * For an occurrence of a series it moves this one alone: the others, the day it is of, its id and mark
    * stay. A day that has another one of the series has two then. It always has a day, and its time and
    * repeat, of the whole series, do not change yet (#166).
    */
-  setSchedule(occurrence: string, schedule: TaskSchedule, basedOn?: number): Promise<void>
+  setSchedule(
+    occurrence: string,
+    schedule: TaskSchedule,
+    basedOn?: number,
+  ): Promise<TaskOccurrence | null>
   /**
    * Undoes a move of an occurrence of a series: a new change that returns the day it had before. On the
    * day of its rule it follows the rule again. Refused if the occurrence is not on the day of the move
@@ -755,7 +761,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertSchedule(schedule)
       const { day, plannedTime, repeat = null } = schedule
       await opening
-      await write(async (tx) => {
+      return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence, true)
         if (shown) assertTakesChanges(shown, 'schedule')
         if (shown?.series) {
@@ -763,10 +769,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           const same = schedule.repeat === undefined || sameRepeat(repeat, repeatOf(shown))
           if (!same || plannedTime !== (shown.plannedTime ?? null))
             throw new Error(seriesScheduleProblem)
-          return moveOccurrence(tx, occurrence, day, basedOn)
+          await moveOccurrence(tx, occurrence, day, basedOn)
+          return null
         }
         if (shown && repeat && day !== null) {
-          if ((shown.children ?? []).length > 0) throw new Error(seriesChildrenProblem)
+          if ((shown.children ?? []).length > 0) throw new Error(repeatedParentProblem)
           await writer.change(tx, {
             table: 'tasks',
             rowId: shown.taskId,
@@ -783,6 +790,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           joinUnaccepted: true,
           basedOn,
         })
+        if (!shown || !repeat || shown.completed) return null
+        const family = await readFamily(tx, ofTask, [shown.taskId], { children: false })
+        const [series] = listed(family, await readCatalog(tx)).series
+        const today = localDay(now())
+        // A day ahead is in the lists that far.
+        const stays = day! >= today && series && givesDay(series.rule, day!)
+        if (!series || stays) return null
+        const { createdAt: _createdAt, ...next } = currentOccurrence(series, today)
+        return next
       })
     },
     async undoMove({ occurrence, from, to }) {
@@ -1233,7 +1249,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       children,
     }: Omit<TaskDraft, 'newChild'>,
   ): Promise<TaskOccurrence> {
-    if (repeat && children.length > 0) throw new Error(seriesChildrenProblem)
+    if (repeat && children.length > 0) throw new Error(repeatedParentProblem)
     const catalog = await readCatalog(tx)
     const shownProject = assertTakesTasks(catalog, project)
     const createdAt = now()

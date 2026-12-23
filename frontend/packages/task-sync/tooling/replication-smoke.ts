@@ -268,6 +268,7 @@ function addTask(owner: string, title: string): TaskOccurrence {
     delivery: { state: 'confirmed' },
     scheduledOn: day,
     plannedTime: null,
+    series: null,
     completedAt: null,
     deletedAt: null,
     parent: null,
