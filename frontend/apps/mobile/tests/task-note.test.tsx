@@ -666,3 +666,22 @@ test('«Удалить черновик» closes a note that is still open after
   expect(screen.getByText('Добавить заметку')).toBeVisible()
   expect(device.drafts.get('guest')).toBeUndefined()
 })
+
+test('undoing the creation of a task gives up its note that could not be saved', async () => {
+  await openLists()
+  await press('Новая задача')
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Отчёт'))
+  await press('Готово')
+  await press('Отчёт, Сегодня')
+  await tap('Добавить заметку')
+  device.failWrites = true
+  await typeNote('Собрать цифры')
+  await pause()
+  expect(screen.getByText('Не сохранено · Повторить')).toBeVisible()
+  device.failWrites = false
+  await press('Отменить')
+  await pause()
+  expect(detailsAreOpen()).toBe(false)
+  expect(stored()).toEqual([])
+  expect(device.notes).toEqual([])
+})
