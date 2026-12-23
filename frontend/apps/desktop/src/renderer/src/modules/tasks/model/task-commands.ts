@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { refusalOf } from '@steady/task-sync/task-refusal'
 import { movedLabel } from '@steady/task-sync/task-schedule'
 import {
   deleteTask,
@@ -19,8 +20,8 @@ import type { Subtasks } from './subtasks'
 export type TaskCommand = {
   /** Runs it; true once it is done. */
   run: (task: TaskOccurrence) => Promise<boolean>
-  /** The occurrence it failed for the last time; null after it was done. */
-  failed: string | null
+  /** The occurrence it failed for the last time, with why the space refused it; null after it was done. */
+  failed: { id: string; refusal: string | null } | null
 }
 
 /** `ask` tells how to run it before it does, or that the user does not want it after all with null. */
@@ -47,7 +48,9 @@ function useCommand<Way = undefined>(
         return false
       }
     },
-    failed: mutation.isError ? mutation.variables.task.id : null,
+    failed: mutation.isError
+      ? { id: mutation.variables.task.id, refusal: refusalOf(mutation.error) }
+      : null,
   }
 }
 
