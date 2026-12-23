@@ -820,7 +820,7 @@ function OpenDetails({
       {scheduling && blocked === null && (
         <ScheduleSheet
           schedule={{ day, plannedTime: minutes, repeat }}
-          revision={details?.revisions.schedule}
+          revisions={details?.revisions}
           series={series}
           repeatProblem={children.length > 0 || subtask.unsaved ? repeatedParentProblem : null}
           today={today}

@@ -76,6 +76,7 @@ test('a task of today repeats by days of the week, each day with its own mark', 
     'Каждый день',
     'По будням',
     'По дням недели',
+    'Раз в неделю',
   ])
   expect(screen.getByRole('radio', { name: 'Не повторять' })).toBeChecked()
   await choose('По дням недели')
@@ -291,7 +292,7 @@ test('a day of a task another device made repeat meanwhile still moves alone', a
     const [task] = device.files.get('guest')!
     const rule = [{ from: today, repeat: { kind: 'daily' as const }, time: 540 }]
     device.files.set('guest', [
-      { ...task!, plannedTime: 540, series: { on: today, rule } },
+      { ...task!, plannedTime: 540, series: { period: 'day', on: today, rule } },
       { ...task!, id: 'series', rule },
     ])
     device.spaces.at(-1)!.publish()
@@ -311,7 +312,13 @@ test('a repeat of a later version is not named', async () => {
   const rule = [{ from: today, repeat: null, time: null }]
   await openLists([
     { title: 'Прогулка', taskId, rule },
-    { title: 'Прогулка', taskId, completed: true, scheduledOn: today, series: { on: today, rule } },
+    {
+      title: 'Прогулка',
+      taskId,
+      completed: true,
+      scheduledOn: today,
+      series: { period: 'day', on: today, rule },
+    },
   ])
   expect(rows()).toEqual(['Прогулка, Сегодня'])
   await press('Прогулка, Сегодня')

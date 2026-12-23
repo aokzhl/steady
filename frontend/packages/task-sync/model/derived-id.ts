@@ -48,32 +48,36 @@ export const labelLinkId = (task: string, label: string) => pairId(task, label)
 export const childOccurrenceId = (child: string, parentOccurrence: string) =>
   pairId(child, parentOccurrence)
 
-/** What an occurrence of a series is of: a day of its rule; a week comes with #167. */
-export type SeriesPeriod = 'day'
+/** What an occurrence of a series is of: a day of its rule, or a week, named by its Monday. */
+export type SeriesPeriod = 'day' | 'week'
 
-export type OccurrencePlace = { task: string; period: SeriesPeriod; day: string }
+/** An occurrence of a series by what it is of, wherever it was moved to: the day or the Monday `on`. */
+export type SeriesSource = { period: SeriesPeriod; on: string }
+
+export type OccurrencePlace = SeriesSource & { task: string }
 
 const occurrenceIds = new Map<string, string>()
 const occurrencePlaces = new Map<string, OccurrencePlace>()
 
 /**
- * The id of the occurrence of the series `task` that its rule gives on `day`, wherever it was moved
- * to. The kind of the period is in it: the week of a Monday is not the day of it (#167). Each one is
- * made once: a list asks for the same ones after every change.
+ * The id of the occurrence of the series `task` that its rule gives for `source`. The kind of the
+ * period is in it: the week of a Monday is not the day of it. Each one is made once: a list asks for
+ * the same ones after every change.
  */
-export function occurrenceId(task: string, period: SeriesPeriod, day: string): string {
-  const name = `${period}/${day}`
+export function occurrenceId(task: string, { period, on }: SeriesSource): string {
+  const name = `${period}/${on}`
   const known = occurrenceIds.get(task + name)
   if (known !== undefined) return known
   const id = pairId(task, name)
   occurrenceIds.set(task + name, id)
-  occurrencePlaces.set(id, { task, period, day })
+  occurrencePlaces.set(id, { task, period, on })
   return id
 }
 
 /**
- * The task and the day of an id `occurrenceId` has made, which nothing else tells until the occurrence
- * has a row; null for any other id. A client has only ids a space gave it, and those were made here.
+ * The task and the source of an id `occurrenceId` has made, which nothing else tells until the
+ * occurrence has a row; null for any other id. A client has only ids a space gave it, and those were
+ * made here.
  */
 export const occurrencePlace = (id: string): OccurrencePlace | null =>
   occurrencePlaces.get(id) ?? null

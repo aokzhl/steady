@@ -529,7 +529,7 @@ try {
       table: 'task_occurrences',
       op: 'put',
       row_id: randomUUID(),
-      data: { task_id: fromMac.taskId, scheduled_on: day, completed: true },
+      data: { task_id: fromMac.taskId, scheduled_on: day, completed: true, skipped: false },
     },
   ]
   for (const operation of refused)
@@ -633,7 +633,7 @@ try {
   await phoneA.until((list) => !list.some(isMoved))
   const [tomorrow] = await listed(phoneA, 'tomorrow', (items) => items.some(isMoved))
   assert.deepEqual([tomorrow?.scheduledOn, tomorrow?.plannedTime], ['2026-12-11', 540])
-  await phoneA.setSchedule(moved.id, { day, plannedTime: null }, 2)
+  await phoneA.setSchedule(moved.id, { day, plannedTime: null }, { schedule: 2 })
   await macA.until((list) => list.some((task) => isMoved(task) && confirmed([task])))
   assert.equal(plan(), '2026-12-10 0 3')
   await macA.setSchedule(moved.id, { day: null, plannedTime: null })
@@ -641,7 +641,7 @@ try {
     items.some((task) => isMoved(task) && task.scheduledOn === null),
   )
   // «Расписание» was open on the iPhone since before the Mac took the day away.
-  await phoneA.setSchedule(moved.id, { day, plannedTime: 600 }, 3)
+  await phoneA.setSchedule(moved.id, { day, plannedTime: 600 }, { schedule: 3 })
   const [ownDay] = (
     await listed(phoneA, 'today', (items) =>
       items.some((task) => isMoved(task) && task.delivery.state === 'conflict'),
@@ -1380,7 +1380,7 @@ try {
     return (await listed(tasks, list, (items) => items.some(isWalk))).find(isWalk)!
   }
   // The clock of the package is the real one: the created occurrence is of the day it is now.
-  const firstWalk = occurrenceId(walk.taskId, 'day', day)
+  const firstWalk = occurrenceId(walk.taskId, { period: 'day', on: day })
   const walkThere = await walkOf(phoneA, 'today')
   assert.equal(walkThere.id, firstWalk)
   assert.deepEqual([walkThere.scheduledOn, walkThere.plannedTime], [day, 540])
@@ -1561,13 +1561,14 @@ try {
       id: randomUUID(),
       table: 'task_occurrences' as const,
       op: 'put' as const,
-      row_id: occurrenceId(walk.taskId, 'day', source_on),
+      row_id: occurrenceId(walk.taskId, { period: 'day', on: source_on }),
       data: {
         task_id: walk.taskId,
         period: 'day' as const,
         source_on,
         scheduled_on: source_on,
         completed: true,
+        skipped: false,
       },
     })),
   )

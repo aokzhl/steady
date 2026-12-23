@@ -1,4 +1,10 @@
-import type { Repeat, SeriesPlace, TaskSchedule } from '@steady/task-sync'
+import type {
+  BasedOn,
+  Repeat,
+  ScheduleRevisions,
+  SeriesPlace,
+  TaskSchedule,
+} from '@steady/task-sync'
 import { repeatLabel } from '@steady/task-sync/recurrence'
 import { isGiven } from '@steady/task-sync/series'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
@@ -14,7 +20,7 @@ import {
   timePresets,
   toggleWeekDay,
   typeDay,
-  withRevision,
+  withRevisions,
   type OpenedSchedule,
   type ScheduleDraft,
 } from '@steady/task-sync/task-schedule'
@@ -238,13 +244,13 @@ function SeriesNote({ moved }: { moved: boolean }) {
 
 /**
  * «Расписание»: a day from the presets, the month or typed, and a time and a repeat under the month.
- * Only «Готово» applies them, over the schedule and the `revision` it was opened with; a failed save
+ * Only «Готово» applies them, over the schedule and the `revisions` it was opened with; a failed save
  * keeps it open with what was chosen. For a day of a `series` it chooses another day of this one
  * alone, which always has a day; the time and the repeat of the series do not change yet (#217).
  */
 export function ScheduleSheet({
   schedule,
-  revision,
+  revisions,
   series = null,
   repeatProblem,
   today,
@@ -252,21 +258,21 @@ export function ScheduleSheet({
   onClose,
 }: {
   schedule: TaskSchedule
-  /** The revision of `schedule`; undefined until it is known and for a task not created yet. */
-  revision?: number | undefined
+  /** The revisions of `schedule`; undefined until they are known and for a task not created yet. */
+  revisions?: ScheduleRevisions | undefined
   /** What the task is a day of; null for a one-off task. */
   series?: SeriesPlace | null
   /** Why the task cannot repeat; null when it can. */
   repeatProblem: string | null
   today: string
   /** Applies the schedule; tells why it could not, or null. */
-  save: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<string | null>
+  save: (schedule: TaskSchedule, basedOn: BasedOn) => Promise<string | null>
   onClose: () => void
 }) {
   const colors = useColors()
-  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revision })
+  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions })
   // The details may be read only after «Расписание» was opened.
-  const known = withRevision(opened, schedule, revision)
+  const known = withRevisions(opened, schedule, revisions)
   if (known !== opened) setOpened(known)
   const [draft, setDraft] = useState(() => openSchedule(schedule, today))
   const { day } = draft.schedule
@@ -296,8 +302,8 @@ export function ScheduleSheet({
     // Nothing to apply, also over what another device changed meanwhile.
     if (sameSchedule(chosen, opened.schedule)) return onClose()
     setSaving(true)
-    const applied = scheduleToApply(chosen, opened.schedule, { schedule, series })
-    const refusal = await save(applied, opened.revision)
+    const applied = scheduleToApply(chosen, opened, { schedule, series })
+    const refusal = await save(applied.schedule, applied.basedOn)
     setSaving(false)
     setProblem(refusal)
     if (refusal === null) onClose()

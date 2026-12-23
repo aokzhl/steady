@@ -17,6 +17,8 @@ export type SyncedGroup = {
    * for a moment alone: the values differ only when one is set and the other is not.
    */
   compare?: readonly string[] | 'presence'
+  /** The booleans among them that a row of before their column has as null: that is `false`. */
+  flags?: readonly string[]
   /**
    * Whether a change of it that Focus did not accept is given up, so that what Focus holds shows
    * again; by default the local side is kept for the user. For a deletion that no list would show.
@@ -79,8 +81,9 @@ export const taskTables = {
       task_id: 'text',
       // The occurrence of the parent that an occurrence of a subtask belongs to, and is planned with.
       parent_occurrence_id: 'text',
-      // The day of its rule an occurrence of a series is of, for good: `day` and `YYYY-MM-DD`; null
-      // is one of a one-off task, or the one a task had before it became a series.
+      // What of its rule an occurrence of a series is of, for good: `day` with the day, `week` with its
+      // Monday, `YYYY-MM-DD`; null is one of a one-off task, or the one a task had before it became a
+      // series.
       period: 'text',
       source_on: 'text',
       // The time zone of the device that wrote the row, `Asia/Almaty`; null if it is not known.
@@ -92,13 +95,16 @@ export const taskTables = {
       completed: 'boolean',
       // ISO 8601 UTC moment of the completion; null while not completed.
       completed_at: 'text',
+      // A week the user skipped, which is not completed.
+      skipped: 'boolean',
     },
     groups: {
       schedule: { revision: 'schedule_revision', columns: ['scheduled_on', 'planned_time'] },
       completed: {
         revision: 'completed_revision',
-        columns: ['completed', 'completed_at'],
-        compare: ['completed'],
+        columns: ['completed', 'completed_at', 'skipped'],
+        compare: ['completed', 'skipped'],
+        flags: ['skipped'],
       },
     },
     indexes: {
@@ -178,10 +184,12 @@ export function changesGroup(
   shown: Readonly<Record<string, StoredValue>>,
   values: Readonly<Record<string, StoredValue>>,
 ) {
-  const { columns, compare = columns } = group
-  const read = (value: StoredValue | undefined) =>
-    compare === 'presence' ? (value ?? null) !== null : (value ?? null)
+  const { columns, compare = columns, flags = [] } = group
+  const read = (value: StoredValue | undefined, column: string) =>
+    compare === 'presence'
+      ? (value ?? null) !== null
+      : (value ?? (flags.includes(column) ? 0 : null))
   return (compare === 'presence' ? columns : compare)
     .filter((column) => column in values)
-    .some((column) => read(shown[column]) !== read(values[column]))
+    .some((column) => read(shown[column], column) !== read(values[column], column))
 }

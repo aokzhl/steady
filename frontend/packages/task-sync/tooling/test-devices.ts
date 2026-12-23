@@ -54,17 +54,21 @@ export function fakeFocus() {
    */
   function change(operation: TaskChangeOperation, data: Row, revisions: Row): TaskChangeOutcome {
     const { id, row_id: rowId, table } = operation
-    if (rowId !== occurrenceId(String(data.task_id), 'day', String(data.source_on)))
+    const source = { period: data.period as 'day' | 'week', on: String(data.source_on) }
+    if (rowId !== occurrenceId(String(data.task_id), source))
       return { id, status: 'rejected', reason: 'invalid' }
-    const computed: Row = { scheduled_on: data.source_on!, completed: false }
+    const day = source.period === 'day' ? source.on : null
+    const computed: Row = { scheduled_on: day, completed: false, skipped: false }
     const { values } = rows.get(rowId) ?? { values: { ...data, ...computed, ...revisions } }
     rows.set(rowId, { table, values })
     const groups = groupsOf(table).map(([name, { revision, columns }]) => {
-      const [told] = columns as [string]
-      return { name, revision, columns, given: data[told], differs: data[told] !== computed[told] }
+      const told = columns.filter((column) => column in computed)
+      const same = (row: Row) =>
+        told.every((c) => (data[c] ?? (c === 'skipped' ? false : null)) === (row[c] ?? computed[c]))
+      return { name, revision, columns, chosen: !same(computed) && !same(values) }
     })
-    for (const { name, revision, columns, given, differs } of groups) {
-      if (!differs || values[columns[0]!] === given) continue
+    for (const { name, revision, columns, chosen } of groups) {
+      if (!chosen) continue
       if (Number(values[revision]) !== 1)
         return {
           id,

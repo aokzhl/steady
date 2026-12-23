@@ -2,10 +2,15 @@ import { afterEach, expect, test } from 'vitest'
 
 import { occurrenceId } from './model/derived-id.ts'
 import {
+  changedRule,
+  changeStart,
+  firstSource,
   givenDays,
   givesDay,
+  givesSource,
+  lastSource,
   newRule,
-  nextGivenDay,
+  nextGiven,
   readRule,
   repeatChoices,
   repeatLabel,
@@ -15,6 +20,10 @@ import {
   type Recurrence,
 } from './model/recurrence.ts'
 import { repeatName } from './model/series.ts'
+
+const nextGivenDay = (rule: Recurrence, from: string, except?: ReadonlySet<string>) =>
+  nextGiven(rule, 'day', from, except)
+const dayOf = (on: string) => ({ period: 'day', on }) as const
 
 const zone = process.env.TZ
 afterEach(() => {
@@ -125,9 +134,12 @@ test('each segment has its days and its time until the next one', () => {
     '2026-12-30',
     '2027-01-04',
   ])
-  expect(ruleOn(changed, '2026-12-22')).toMatchObject({ repeat: { kind: 'weekdays' }, time: 540 })
-  expect(ruleOn(changed, '2026-12-23')).toMatchObject({ time: null })
-  expect(ruleOn(changed, '2026-11-30').repeat).toBeNull()
+  expect(ruleOn(changed, dayOf('2026-12-22'))).toMatchObject({
+    repeat: { kind: 'weekdays' },
+    time: 540,
+  })
+  expect(ruleOn(changed, dayOf('2026-12-23'))).toMatchObject({ time: null })
+  expect(ruleOn(changed, dayOf('2026-11-30')).repeat).toBeNull()
 })
 
 test('a rule has one text and reads as it was written', () => {
@@ -141,11 +153,11 @@ test('a rule has one text and reads as it was written', () => {
 
 test('a repeat of a later version gives no days, and what is known around it does', () => {
   const rule = readRule(
-    '[{"from":"2026-12-01","kind":"daily"},{"from":"2026-12-24","kind":"weekly"}]',
+    '[{"from":"2026-12-01","kind":"daily"},{"from":"2026-12-24","kind":"monthly","dates":[24]}]',
   )!
   expect(givenDays(rule, '2026-12-22', '2026-12-31')).toEqual(['2026-12-22', '2026-12-23'])
   expect(nextGivenDay(rule, '2026-12-24')).toBeNull()
-  const place = (on: string) => ({ series: { on, rule } })
+  const place = (on: string) => ({ series: { ...dayOf(on), rule } })
   expect(repeatName(place('2026-12-23'))).toBe('Каждый день')
   expect(repeatName(place('2026-12-24'))).toBeNull()
   for (const text of ['', '{', '7', '[7]', '[null]', '[{"from":"2026-02-30","kind":"daily"}]'])
@@ -158,15 +170,67 @@ test('the choices read as in the design', () => {
     'Каждый день',
     'По будням',
     'По дням недели',
+    'Раз в неделю',
   ])
 })
 
 // The values of `uuid.uuid5` in Python, which Focus compares the ids with.
 test('the id of an occurrence comes from the task and the day of the rule', () => {
   const task = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
-  expect(occurrenceId(task, 'day', '2026-12-24')).toBe('2124df11-bdac-58cd-b8e7-041b08768e06')
-  expect(occurrenceId(task.toUpperCase(), 'day', '2026-12-24')).toBe(
+  expect(occurrenceId(task, dayOf('2026-12-24'))).toBe('2124df11-bdac-58cd-b8e7-041b08768e06')
+  expect(occurrenceId(task.toUpperCase(), dayOf('2026-12-24'))).toBe(
     '2124df11-bdac-58cd-b8e7-041b08768e06',
   )
-  expect(occurrenceId(task, 'day', '2026-12-25')).not.toBe('2124df11-bdac-58cd-b8e7-041b08768e06')
+  expect(occurrenceId(task, dayOf('2026-12-25'))).not.toBe('2124df11-bdac-58cd-b8e7-041b08768e06')
+})
+
+const week = (on: string) => ({ period: 'week', on }) as const
+const weekly = { kind: 'weekly' } as const
+
+test('a week is given as soon as the rule asks for it on one of its days', () => {
+  const rule: Recurrence = [
+    { from: '2026-12-01', repeat: { kind: 'daily' }, time: 540 },
+    // A Wednesday, then a Saturday.
+    { from: '2026-12-16', repeat: weekly, time: 600 },
+    { from: '2027-01-02', repeat: { kind: 'daily' }, time: null },
+  ]
+  const weeks = ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04']
+  expect(weeks.filter((on) => givesSource(rule, week(on)))).toEqual(weeks.slice(1, 4))
+  expect(givenDays(rule, '2026-12-14', '2026-12-20')).toEqual(['2026-12-14', '2026-12-15'])
+  expect(givenDays(rule, '2026-12-28', '2027-01-03')).toEqual(['2027-01-02', '2027-01-03'])
+  expect(ruleOn(rule, week('2026-12-14'))).toMatchObject({ repeat: weekly, time: 600 })
+  expect(nextGiven(rule, 'week', '2026-12-24')).toBe('2026-12-21')
+  const done = new Set(['2026-12-21', '2026-12-28'])
+  expect(nextGiven(rule, 'week', '2026-12-24', done)).toBeNull()
+  expect(nextGiven(newRule('2027-02-10', weekly, null), 'week', '2026-12-24')).toBe('2027-02-08')
+  // The change of a week begins on the first day the rule asks for it on.
+  expect(changeStart(rule, week('2026-12-14'))).toBe('2026-12-16')
+  expect(changeStart(rule, week('2026-12-21'))).toBe('2026-12-21')
+})
+
+test('a rule ends with its last occurrence, and reads as it was written', () => {
+  const days = daily('2026-12-01')
+  const ended = changedRule(days, dayOf('2026-12-23'), { repeat: null, time: 540 })
+  const text =
+    '[{"from":"2026-12-01","kind":"daily"},{"from":"2026-12-23","kind":"none","time":540,"last":"day"}]'
+  expect(storedRule(ended)).toBe(text)
+  expect(readRule(text)).toEqual(ended)
+  expect(lastSource(ended)).toEqual(dayOf('2026-12-23'))
+  expect(givenDays(ended, '2026-12-22', '2026-12-31')).toEqual(['2026-12-22'])
+  expect(nextGivenDay(ended, '2026-12-23')).toBeNull()
+  const weeks = newRule('2026-12-16', weekly, null)
+  const last = changedRule(weeks, week('2026-12-21'), { repeat: null, time: null })
+  expect(lastSource(last)).toEqual(week('2026-12-21'))
+  expect(givesSource(last, week('2026-12-14'))).toBe(true)
+  expect(givesSource(last, week('2026-12-21'))).toBe(false)
+  expect(firstSource(last)).toEqual(week('2026-12-14'))
+})
+
+test('what a later version wrote stays in a changed rule', () => {
+  const later = '{"from":"2026-12-10","kind":"monthly","dates":[10]}'
+  const rule = readRule(`[{"from":"2026-12-01","kind":"daily"},${later}]`)!
+  const changed = changedRule(rule, dayOf('2026-12-23'), { repeat: weekly, time: null })
+  expect(storedRule(changed)).toBe(
+    `[{"from":"2026-12-01","kind":"daily"},${later},{"from":"2026-12-23","kind":"weekly"}]`,
+  )
 })

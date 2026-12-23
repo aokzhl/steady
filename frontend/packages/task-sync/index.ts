@@ -22,7 +22,13 @@ export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'
 export type { SubtaskProgress } from './model/subtask.ts'
 export type { SearchResult, SearchResults, TaskSearch } from './model/task-search.ts'
-export type { MovedOccurrence, TaskSchedule } from './model/task-schedule.ts'
+export type {
+  BasedOn,
+  MovedOccurrence,
+  OpenedSchedule,
+  ScheduleRevisions,
+  TaskSchedule,
+} from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'

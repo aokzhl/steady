@@ -7,9 +7,13 @@ export const projectArchivedProblem = 'Проект в архиве. Восст�
 /** Until #163 a task has either subtasks or a repeat; a client tells it in place of the other one. */
 export const seriesChildrenProblem = 'Подзадачи у повторяющейся задачи появятся позже.'
 export const repeatedParentProblem = 'Задача с подзадачами пока не может повторяться.'
-export const seriesScheduleProblem =
-  'Задача повторяется: изменить время и повтор пока нельзя, перенести можно только этот день.'
+/** For a command that sets the time alone; «Расписание» changes the series from the occurrence on. */
+export const seriesScheduleProblem = 'Время повторяющейся задачи меняется в «Расписании».'
+export const unknownRepeatProblem =
+  'Этот повтор задан в новой версии Steady. Обновите приложение, чтобы изменить время.'
 export const seriesDayProblem = 'У дня повторяющейся задачи всегда есть дата.'
+export const weekDayProblem = 'Недельное дело можно перенести только на день его недели (пн–вс)'
+export const skipProblem = 'Пропустить можно только неделю дела «Раз в неделю».'
 export const movedElsewhereProblem = 'День уже изменили после переноса.'
 
 const refusals = [
@@ -18,7 +22,10 @@ const refusals = [
   seriesChildrenProblem,
   repeatedParentProblem,
   seriesScheduleProblem,
+  unknownRepeatProblem,
   seriesDayProblem,
+  weekDayProblem,
+  skipProblem,
   movedElsewhereProblem,
 ]
 

@@ -33,7 +33,7 @@ export const listQuery = (
   ), items AS (
     SELECT o.id, 0 AS of_series, o.task_id, o.parent_occurrence_id, o.period, o.source_on, t.recurrence, t.recurrence_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
-      o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
+      o.planned_time, o.completed, o.completed_at, o.skipped, o.schedule_revision, o.completed_revision,
       t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
@@ -48,7 +48,7 @@ export const listQuery = (
       COALESCE(t.created_at, json_extract(k.local_values, '$.created_at')), t.deleted_at,
       json_extract(u.local_values, '$.scheduled_on'), json_extract(u.local_values, '$.planned_time'),
       json_extract(u.local_values, '$.completed'), json_extract(u.local_values, '$.completed_at'),
-      NULL, NULL, t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
+      json_extract(u.local_values, '$.skipped'), NULL, NULL, t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM unaccepted_changes u
     LEFT JOIN tasks t ON t.id = json_extract(u.local_values, '$.task_id')
     LEFT JOIN unaccepted_changes k ON k.row_table = 'tasks' AND k.field_group IS NULL
@@ -58,7 +58,7 @@ export const listQuery = (
     UNION ALL
     SELECT t.id, 1, t.id, NULL, NULL, NULL, t.recurrence, t.recurrence_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, NULL,
-      NULL, 0, NULL, NULL, NULL,
+      NULL, 0, NULL, NULL, NULL, NULL,
       t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
     FROM tasks t WHERE t.recurrence > ''
       OR t.id IN (SELECT row_id FROM unaccepted_changes WHERE row_table = 'tasks' AND field_group = 'recurrence')
@@ -66,7 +66,7 @@ export const listQuery = (
     SELECT k.row_id, 1, k.row_id, NULL, NULL, NULL, json_extract(k.local_values, '$.recurrence'), NULL,
       json_extract(k.local_values, '$.title'), json_extract(k.local_values, '$.priority'),
       ${fields?.note ? "json_extract(k.local_values, '$.note')" : 'NULL'}, NULL, json_extract(k.local_values, '$.project_id'),
-      json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL,
+      json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
       NULL, NULL, NULL, NULL
     FROM unaccepted_changes k
     WHERE k.row_table = 'tasks' AND k.field_group IS NULL
@@ -159,6 +159,7 @@ export type DayRow = {
   planned_time: number | null
   completed: number
   completed_at: string | null
+  skipped: number | null
   schedule_revision: number | null
   completed_revision: number | null
   title_revision: number | null
@@ -249,6 +250,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       planned_time: row.planned_time,
       completed: row.completed,
       completed_at: row.completed_at,
+      skipped: row.skipped,
       schedule_revision: row.schedule_revision,
       completed_revision: row.completed_revision,
     },
@@ -304,7 +306,8 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     'tasks' | 'task_occurrences',
     Values
   >
-  return placeOf(task.recurrence, row.source_on, {
+  const source = { period: row.period, on: row.source_on }
+  return placeOf(task.recurrence, source, {
     id: row.id,
     taskId: row.task_id,
     title: String(task.title ?? ''),
@@ -313,9 +316,11 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     labels: catalog.labelsOf(row.task_id),
     note: (task.note as string | null) ?? null,
     completed: occurrence.completed === 1,
+    skipped: occurrence.skipped === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
     plannedTime: (occurrence.planned_time as number | null) ?? null,
     series: null,
+    ended: null,
     completedAt: (occurrence.completed_at as string | null) ?? null,
     deletedAt: (task.deleted_at as string | null) ?? null,
     parent: null,
@@ -325,6 +330,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     revisions: {
       title: revisionOf(row.title_revision),
       schedule: revisionOf(row.schedule_revision),
+      recurrence: revisionOf(row.recurrence_revision),
       note: revisionOf(row.note_revision),
     },
   })
@@ -334,7 +340,10 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
 function unacceptedDelivery(change: Unaccepted, field: Field, synced: Values | null): TaskDelivery {
   if (change.reason === 'conflict') {
     const held = heldByFocus(change, tableSpec(change.row_table).groups[field]!, synced)
-    if (field === 'completed') return { state: 'conflict', confirmed: held.completed === 1 }
+    if (field === 'completed') {
+      const skipped = held.skipped === 1 ? ({ skipped: true } as const) : {}
+      return { state: 'conflict', confirmed: held.completed === 1, ...skipped }
+    }
     if (field === 'deleted')
       return { state: 'conflict', group: field, deleted: (held.deleted_at ?? null) !== null }
     return { state: 'conflict', group: field }

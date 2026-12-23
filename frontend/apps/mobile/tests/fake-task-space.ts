@@ -1,4 +1,5 @@
 import type {
+  BasedOn,
   FirstLoad,
   ListContext,
   ListFilter,
@@ -71,7 +72,7 @@ export const device = {
   labels: new Map<string, TaskLabel[]>(),
   /** How far the changes of projects got; null as far as the tasks of their space. */
   projectDelivery: null as ProjectDelivery | null,
-  /** The names of projects written, each with the revision it was based on. */
+  /** The names of projects written, each with the revisions it was based on. */
   projectRenames: [] as { name: string; basedOn: number | undefined }[],
   /** The spaces opened on the files. */
   spaces: [] as { file: string; closed: boolean; publish: () => void; fail: () => void }[],
@@ -87,15 +88,15 @@ export const device = {
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
   titleRevision: 1,
-  /** The titles written, each with the revision it was based on. */
+  /** The titles written, each with the revisions it was based on. */
   renames: [] as { title: string; basedOn: number | undefined }[],
   /** The revision of every schedule in Focus, as the phone knows it. */
   scheduleRevision: 1,
-  /** The schedules written, each with the revision it was based on. */
-  schedules: [] as (TaskSchedule & { basedOn: number | undefined })[],
+  /** The schedules written, each with the revisions it was based on. */
+  schedules: [] as (TaskSchedule & { basedOn: BasedOn | undefined })[],
   /** The revision of every note in Focus, as the phone knows it. */
   noteRevision: 1,
-  /** The notes written, each with the revision it was based on. */
+  /** The notes written, each with the revisions it was based on. */
   notes: [] as { note: string | null; basedOn: number | undefined }[],
   /** The new names of projects and labels are written but not listed yet. */
   holdNames: false,
@@ -204,7 +205,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     const series = listed().series.find(({ task }) => task.taskId === place?.task)
     return (
       shown().find((task) => task.id === id) ??
-      (place && series ? computedOccurrence(series, place.day) : undefined)
+      (place && series ? computedOccurrence(series, place) : undefined)
     )
   }
   const space = {
@@ -315,7 +316,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   async function beginSeries(id: string, rule: Recurrence, day: string) {
     const task = shown().find((each) => each.id === id)!
     if ((task.children ?? []).length > 0) throw new Error(repeatedParentProblem)
-    const first = { scheduledOn: day, plannedTime: rule[0]!.time, series: { on: day, rule } }
+    const first = {
+      scheduledOn: day,
+      plannedTime: rule[0]!.time,
+      series: { period: 'day' as const, on: day, rule },
+    }
     await write((all) =>
       all.flatMap((each) =>
         each.id === id
@@ -379,6 +384,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     discardRefused: removed,
     setCompleted: (id, completed) =>
       updateOccurrence(id, { completed, completedAt: completed ? new Date().toISOString() : null }),
+    setSkipped: (id, skipped) =>
+      updateOccurrence(id, { skipped, completed: false, completedAt: null }),
     async setNote(taskId, note, basedOn) {
       await updateTask(taskId, { note: normalNote(note) })
       device.notes.push({ note, basedOn })
@@ -524,7 +531,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 plannedTime: null,
                 completedAt: null,
                 deletedAt: null,
+                skipped: false,
                 series: null,
+                ended: null,
                 note: null,
                 parent: null,
                 children: [],
@@ -543,6 +552,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 revisions: {
                   title: device.titleRevision,
                   schedule: device.scheduleRevision,
+                  recurrence: 1,
                   note: device.noteRevision,
                 },
               }

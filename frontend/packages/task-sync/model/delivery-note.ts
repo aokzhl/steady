@@ -43,6 +43,7 @@ export function deliveryNote(delivery: TaskDelivery): string | null {
           schedule: 'Конфликт: на сервере другое расписание',
           recurrence: 'Конфликт: на сервере другой повтор',
         }[delivery.group]
+      if (delivery.skipped) return 'Конфликт: на сервере неделя пропущена'
       return delivery.confirmed
         ? 'Конфликт: на сервере задача выполнена'
         : 'Конфликт: на сервере задача не выполнена'

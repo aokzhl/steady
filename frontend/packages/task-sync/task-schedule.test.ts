@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import type { TaskDetails, TaskSpace } from '@steady/task-sync'
+import type { TaskDetails, TaskSchedule, TaskSpace } from '@steady/task-sync'
+import { newRule } from './model/recurrence.ts'
 import {
   chooseDay,
   chooseRepeat,
@@ -17,7 +18,7 @@ import {
   typeDay,
   typedDay,
   withDay,
-  withRevision,
+  withRevisions,
   withTime,
 } from './model/task-schedule.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
@@ -97,16 +98,17 @@ test('a time needs a day: it takes today, and no date takes the time away', () =
 
 test('«Расписание» opened before its revision is known takes it when it comes', () => {
   const schedule = { day: '2026-12-24', plannedTime: 540 }
-  const opened = { schedule, revision: undefined }
-  expect(withRevision(opened, schedule, undefined)).toBe(opened)
-  const known = withRevision(opened, { ...schedule }, 4)
-  expect(known).toEqual({ schedule, revision: 4 })
+  const opened = { schedule, revisions: undefined }
+  expect(withRevisions(opened, schedule, undefined)).toBe(opened)
+  const known = withRevisions(opened, { ...schedule }, { schedule: 4, recurrence: 2 })
+  expect(known).toEqual({ schedule, revisions: { schedule: 4, recurrence: 2 } })
   // From then on what another device changes does not move it.
-  expect(withRevision(known, { day: null, plannedTime: null }, 5)).toBe(known)
+  const later = { schedule: 5, recurrence: 2 }
+  expect(withRevisions(known, { day: null, plannedTime: null }, later)).toBe(known)
   // The task was moved before the revision came: the opened schedule is an earlier one.
-  expect(withRevision(opened, { day: today, plannedTime: 540 }, 5)).toEqual({
+  expect(withRevisions(opened, { day: today, plannedTime: 540 }, later)).toEqual({
     schedule,
-    revision: 1,
+    revisions: { schedule: 1, recurrence: 1 },
   })
   expect(sameSchedule(schedule, { ...schedule, plannedTime: null })).toBe(false)
 })
@@ -121,6 +123,7 @@ describe('the draft of «Расписание»', () => {
       typed: '24.12.2026',
       problem: null,
       month: '2026-12-24',
+      series: null,
     })
     expect(undated).toMatchObject({ typed: '', month: today })
   })
@@ -131,6 +134,7 @@ describe('the draft of «Расписание»', () => {
       typed: '05.01.2027',
       problem: null,
       month: '2027-01-05',
+      series: null,
     })
     // The month the user leafed to stays without a day to show.
     const leafed = { ...planned, month: '2027-03-01' }
@@ -139,6 +143,7 @@ describe('the draft of «Расписание»', () => {
       typed: '',
       problem: null,
       month: '2027-03-01',
+      series: null,
     })
     // The same day chosen again is in view again.
     expect(chooseDay(leafed, '2026-12-24').month).toBe('2026-12-24')
@@ -152,6 +157,7 @@ describe('the draft of «Расписание»', () => {
       typed: '05.01.2027',
       problem: null,
       month: '2027-01-05',
+      series: null,
     })
   })
 
@@ -333,22 +339,55 @@ describe('the repeat of «Расписание»', () => {
   })
 
   test('what the user left as it was is no choice against a repeat of another device', () => {
-    const opened = { day: today, plannedTime: null, repeat: null }
-    const chosen = { ...opened, day: thursday }
+    const before = { day: today, plannedTime: null, repeat: null }
+    const revisions = { schedule: 3, recurrence: 1 }
+    const opened = { schedule: before, revisions }
     const schedule = { day: today, plannedTime: 540, repeat: { kind: 'daily' } } as const
-    const current = { schedule, series: {} }
-    expect(scheduleToApply(chosen, opened, current)).toEqual({ ...schedule, day: thursday })
-    // A choice is one, and the space tells why it is not taken.
-    const weekdays = { kind: 'weekdays' } as const
-    expect(scheduleToApply({ ...chosen, repeat: weekdays }, opened, current)).toEqual({
-      day: thursday,
-      plannedTime: 540,
-      repeat: weekdays,
+    const series = { period: 'day', on: today, rule: newRule(today, schedule.repeat, 540) } as const
+    const current = { schedule, series }
+    const applied = (chosen: Partial<TaskSchedule>) =>
+      scheduleToApply({ ...before, ...chosen }, opened, current)
+    expect(applied({ day: thursday })).toEqual({
+      schedule: { ...schedule, day: thursday },
+      basedOn: { schedule: 3, recurrence: undefined },
     })
-    expect(scheduleToApply({ ...chosen, plannedTime: 600 }, opened, current).plannedTime).toBe(600)
+    // What both changed is a conflict for Focus to find: it was made on what the user saw.
+    const weekdays = { kind: 'weekdays' } as const
+    expect(applied({ repeat: weekdays })).toEqual({
+      schedule: { ...schedule, repeat: weekdays },
+      basedOn: revisions,
+    })
+    expect(applied({ plannedTime: 600 })).toEqual({
+      schedule: { ...schedule, plannedTime: 600 },
+      basedOn: revisions,
+    })
     // A one-off task takes what is chosen: a time of another device is a conflict of its schedule.
-    const oneOff = { schedule: { ...opened, plannedTime: 540 }, series: null }
-    expect(scheduleToApply(chosen, opened, oneOff)).toEqual(chosen)
+    const oneOff = { schedule: { ...before, plannedTime: 540 }, series: null }
+    const chosen = { ...before, day: thursday }
+    expect(scheduleToApply(chosen, opened, oneOff)).toEqual({
+      schedule: chosen,
+      basedOn: revisions,
+    })
+  })
+
+  test('a series takes the time and the repeat of two devices, each its own field', () => {
+    const before = { day: today, plannedTime: null, repeat: { kind: 'daily' } } as const
+    const opened = { schedule: before, revisions: { schedule: 1, recurrence: 2 } }
+    const series = { period: 'day', on: today, rule: newRule(today, before.repeat, 540) } as const
+    const current = { schedule: { ...before, day: thursday, plannedTime: 540 }, series }
+    const weekly = { kind: 'weekly' } as const
+    // The other device moved this one and set a time.
+    expect(scheduleToApply({ ...before, repeat: weekly }, opened, current)).toEqual({
+      schedule: { day: thursday, plannedTime: 540, repeat: weekly },
+      basedOn: { schedule: 1, recurrence: undefined },
+    })
+    // It ended the series meanwhile: «Без даты» has no time.
+    const ended = { schedule: { day: today, plannedTime: 540, repeat: null }, ended: series }
+    expect(scheduleToApply({ ...before, day: null }, opened, ended).schedule).toEqual({
+      day: null,
+      plannedTime: null,
+      repeat: null,
+    })
   })
 
   test('two schedules differ by it', () => {
