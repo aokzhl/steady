@@ -112,7 +112,7 @@ export async function checkProjects({ openToday, send, accountB }) {
     /Конфликт: на сервере другое название/,
     arrives,
   )
-  expect(stored(project)).toBe('Квартира false')
+  await eventually(() => stored(project)).toBe('Квартира false')
   await link(page, 'Сегодня').click()
   await expect(heading(page)).toHaveText('Сегодня')
   return page
