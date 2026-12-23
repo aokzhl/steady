@@ -2399,7 +2399,7 @@ try {
     for (const tasks of [macA, phoneA]) {
       const isWhole = (count: number) => (items: TaskListItem[]) =>
         guests(items).length === count &&
-        items.every(({ delivery }) => delivery.state === 'confirmed')
+        guests(items).every(({ delivery }) => delivery.state === 'confirmed')
       const open = await listed(tasks, { project: project.id }, isWhole(200))
       const done = await listed(tasks, 'completed', isWhole(100))
       assert.ok(guests([...open, ...done]).every(({ labels }) => labels?.[0]?.id === label.id))
