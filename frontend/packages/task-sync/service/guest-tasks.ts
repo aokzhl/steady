@@ -40,6 +40,7 @@ const guestWriter: ChangeWriter = {
     if (!row) throw new Error(notFound(table))
     const group = tableSpec(table).groups[change.group]!
     if (changesGroup(group, row, values)) await updateRow(tx, table, rowId, values)
+    return null
   },
   async remove(tx, table, rowId) {
     await tx.execute(`DELETE FROM ${table} WHERE id = ?`, [rowId])

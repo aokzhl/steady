@@ -99,6 +99,7 @@ export function useTaskCommands({ scope, selection, notes, notice }: TaskCommand
         label: 'Задача создана',
         failure: 'Не удалось отменить добавление.',
         undo: () => takeAwayForGood(id, tasks, () => undoTaskCreation(scope, taskId)),
+        near: 'line',
       })
     },
   }

@@ -18,6 +18,7 @@ function setUp() {
     create: write,
     rename: write,
     problem: projectNameProblem,
+    gone: 'Проект удалён.',
     hold: () => {
       file.held += 1
       return () => {
@@ -102,6 +103,78 @@ test('while a name is being written it takes no changes and cannot be given up',
   written()
   expect(await saved).toBe(false)
   expect(names.state()).toMatchObject({ name: 'Студия дизайна', saving: false })
+})
+
+test('a name given up with its space does not come back when its write fails', async () => {
+  const { file, names, slow } = setUp()
+  await names.start(studio, 'sidebar')
+  names.change('Другое')
+  const written = slow()
+  const saved = names.save(true)
+  names.end()
+  file.broken = true
+  written()
+  await saved
+  expect(names.state()).toBeNull()
+  expect(file.held).toBe(0)
+})
+
+test('a name that could not be saved moves to where its field is opened again', async () => {
+  const { file, names } = setUp()
+  expect(await names.start(studio, 'heading')).toBe(true)
+  names.change('Студия дизайна')
+  file.broken = true
+  await names.save(false)
+  expect(await names.start(studio, 'sidebar')).toBe(true)
+  expect(names.state()).toMatchObject({ place: 'sidebar', name: 'Студия дизайна' })
+  // The field of another name does not open over it.
+  expect(await names.start(null, 'heading')).toBe(false)
+  expect(names.state()).toMatchObject({ id: 'studio', place: 'sidebar' })
+})
+
+test('a name of a thing deleted elsewhere stays to be read and holds no other name back', async () => {
+  const { file, names } = setUp()
+  names.know(['studio', 'home'])
+  await names.start(studio, 'sidebar')
+  names.change('Студия дизайна')
+  names.know(['studio', 'home'])
+  expect(names.state()).toMatchObject({ id: 'studio' })
+  names.know(['home'])
+  expect(names.state()).toBeNull()
+  expect(names.lost()).toMatchObject({ name: 'Студия дизайна', problem: 'Проект удалён.' })
+  // Nothing can save it any more, so nothing asks to.
+  expect(file.held).toBe(0)
+  expect(await names.start({ id: 'home', name: 'Личное', revision: 1 }, 'sidebar')).toBe(true)
+  expect(names.state()).toMatchObject({ id: 'home' })
+  expect(names.lost()).toMatchObject({ name: 'Студия дизайна' })
+  names.dismissLost()
+  expect(names.lost()).toBeNull()
+  expect(file.written).toEqual([])
+})
+
+test('a deletion that comes while the name is being written keeps what was typed', async () => {
+  const { file, names, slow } = setUp()
+  names.know(['studio'])
+  await names.start(studio, 'sidebar')
+  names.change('Студия дизайна')
+  const written = slow()
+  const saved = names.save(true)
+  names.know([])
+  expect(names.state()).toMatchObject({ saving: true })
+  file.broken = true
+  written()
+  expect(await saved).toBe(true)
+  expect(names.state()).toBeNull()
+  expect(names.lost()).toMatchObject({ name: 'Студия дизайна' })
+})
+
+test('a field without a new name closes with its thing', async () => {
+  const { names } = setUp()
+  names.know(['studio'])
+  await names.start(studio, 'sidebar')
+  names.know([])
+  expect(names.state()).toBeNull()
+  expect(names.lost()).toBeNull()
 })
 
 test('a name can be given up, also with its space', async () => {

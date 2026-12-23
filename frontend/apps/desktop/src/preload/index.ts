@@ -31,7 +31,7 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
-  setTaskLabelsChannel,
+  setTaskLabelChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -88,8 +88,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
   setTaskSchedule: (scope, occurrence, schedule, basedOn) =>
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
-  watchTaskList: (scope, list, filter, today, listener) =>
-    watch(watchTaskListChannel, [scope, list, filter, today], listener),
+  watchTaskList: (scope, list, today, listener, filter) =>
+    watch(watchTaskListChannel, [scope, list, today, filter], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
@@ -113,8 +113,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setProjectColorChannel, scope, project, color),
   archiveProject: (scope, project) => ipcRenderer.invoke(archiveProjectChannel, scope, project),
   restoreProject: (scope, project) => ipcRenderer.invoke(restoreProjectChannel, scope, project),
-  setTaskLabels: (scope, task, labels) =>
-    ipcRenderer.invoke(setTaskLabelsChannel, scope, task, labels),
+  setTaskLabel: (scope, task, label, given) =>
+    ipcRenderer.invoke(setTaskLabelChannel, scope, task, label, given),
   createLabel: (scope, name) => ipcRenderer.invoke(createLabelChannel, scope, name),
   renameLabel: (scope, label, name, basedOn) =>
     ipcRenderer.invoke(renameLabelChannel, scope, label, name, basedOn),

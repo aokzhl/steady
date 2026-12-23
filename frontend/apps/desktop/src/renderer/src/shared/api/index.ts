@@ -8,8 +8,8 @@ declare global {
 
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
-export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, filter, today, listener) =>
-  window.steady.watchTaskList(scope, list, filter, today, listener)
+export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
+  window.steady.watchTaskList(scope, list, today, listener, filter)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
@@ -65,8 +65,8 @@ export const restoreProject: DesktopApi['restoreProject'] = (scope, project) =>
   window.steady.restoreProject(scope, project)
 export const watchLabels: DesktopApi['watchLabels'] = (scope, listener) =>
   window.steady.watchLabels(scope, listener)
-export const setTaskLabels: DesktopApi['setTaskLabels'] = (scope, task, labels) =>
-  window.steady.setTaskLabels(scope, task, labels)
+export const setTaskLabel: DesktopApi['setTaskLabel'] = (scope, task, label, given) =>
+  window.steady.setTaskLabel(scope, task, label, given)
 export const createLabel: DesktopApi['createLabel'] = (scope, name) =>
   window.steady.createLabel(scope, name)
 export const renameLabel: DesktopApi['renameLabel'] = (scope, label, name, basedOn) =>
@@ -100,6 +100,7 @@ export type {
   FirstLoad,
   LabelListItem,
   ListFilter,
+  Period,
   TaskDetails,
   TaskDraft,
   ListContext,

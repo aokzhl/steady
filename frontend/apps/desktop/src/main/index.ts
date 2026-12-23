@@ -16,7 +16,7 @@ import {
 
 import { createDesktopSession } from './modules/account'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
-import { labelMatches, mainPeriods, morePeriods } from '@steady/task-sync/list-filter'
+import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
 import { projectColors } from '@steady/task-sync/project'
 import { noteLink } from '@steady/task-sync/task-note'
@@ -60,7 +60,7 @@ import {
   setProjectColorChannel,
   archiveProjectChannel,
   restoreProjectChannel,
-  setTaskLabelsChannel,
+  setTaskLabelChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -240,13 +240,13 @@ function startApplication() {
     labels: labelIds,
     match: z.literal(labelMatches),
   } satisfies Record<keyof ListFilter, z.ZodType>)
-  const listRequest = z.tuple([listContext, listFilter, z.iso.date(), z.uuid()])
+  const listRequest = z.tuple([listContext, z.iso.date(), listFilter.default(noFilter), z.uuid()])
   ipcMain.handle(
     watchTaskListChannel,
-    (event, scope: unknown, list: unknown, filter: unknown, today: unknown, id: unknown) => {
+    (event, scope: unknown, list: unknown, today: unknown, filter: unknown, id: unknown) => {
       assertTrustedSender(event)
       const owner = account.taskOwner(scope)
-      const [name, narrowed, day, watch] = listRequest.parse([list, filter, today, id])
+      const [name, day, narrowed, watch] = listRequest.parse([list, today, filter, id])
       const sender = event.sender
       spaces.watchList(owner, name, narrowed, day, watch, (items) => {
         if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
@@ -451,11 +451,15 @@ function startApplication() {
     assertTrustedSender(event)
     return spaces.restoreProject(account.taskOwner(scope), z.uuid().parse(project))
   })
-  const taskLabels = z.tuple([z.uuid(), labelIds])
-  ipcMain.handle(setTaskLabelsChannel, (event, scope: unknown, task: unknown, labels: unknown) => {
-    assertTrustedSender(event)
-    return spaces.setTaskLabels(account.taskOwner(scope), ...taskLabels.parse([task, labels]))
-  })
+  const taskLabel = z.tuple([z.uuid(), z.uuid(), z.boolean()])
+  ipcMain.handle(
+    setTaskLabelChannel,
+    (event, scope: unknown, task: unknown, label: unknown, given: unknown) => {
+      assertTrustedSender(event)
+      const change = taskLabel.parse([task, label, given])
+      return spaces.setTaskLabel(account.taskOwner(scope), ...change)
+    },
+  )
   ipcMain.handle(createLabelChannel, (event, scope: unknown, name: unknown) => {
     assertTrustedSender(event)
     return spaces.createLabel(account.taskOwner(scope), z.string().parse(name))

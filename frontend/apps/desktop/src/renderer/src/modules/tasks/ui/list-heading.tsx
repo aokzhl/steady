@@ -1,6 +1,6 @@
 import { useRef, type Ref } from 'react'
 import { Plus } from 'lucide-react'
-import { hasQuickAdd, listTitle } from '@steady/task-sync/task-list'
+import { hasQuickAdd, listHeading, listProject } from '@steady/task-sync/task-list'
 import { ProjectHeading, ProjectHeadingMenu } from '@/modules/projects'
 import { Button } from '@/shared/ui/button'
 import { dateCaption } from '../model/date-caption'
@@ -16,12 +16,19 @@ type ListHeadingProps = {
 
 /**
  * The lists menu when the sidebar is away, the date caption and the heading of the list with
- * «Новая задача». A project has its name and its menu there, and an archived one takes no tasks.
+ * «Новая задача», with what narrows it. A project has its name and its menu there, and an archived one takes no tasks.
  */
 export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
-  const { list, today, sidebarHidden, space } = useTasks()
+  const { list, filter, today, sidebarHidden, space } = useTasks()
   const menu = useRef<HTMLButtonElement>(null)
   const project = space?.project ?? null
+  const { title, narrowed } = listHeading(list, filter, {
+    project,
+    labels: space?.labels.all ?? [],
+  })
+  const context = narrowed.length > 0 && (
+    <span className="heading-context"> · {narrowed.join(' · ')}</span>
+  )
   return (
     <header className="workspace-heading">
       <div className="min-w-0">
@@ -29,11 +36,22 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
           <ListsMenu />
         </div>
         {space && project ? (
-          <ProjectHeading project={project} projects={space.projects} menu={menu} />
+          <ProjectHeading
+            project={project}
+            projects={space.projects}
+            narrowed={context}
+            menu={menu}
+          />
         ) : (
           <>
-            <p className="meta-line">{typeof list === 'string' ? dateCaption(today) : 'Проект'}</p>
-            <h1>{typeof list === 'string' && listTitle(list)}</h1>
+            <p className="meta-line">
+              {listProject(list) === null ? dateCaption(today) : 'Проект'}
+            </p>
+            {/* The name of a project shows once it is read. */}
+            <h1>
+              {listProject(list) === null && title}
+              {listProject(list) === null && context}
+            </h1>
           </>
         )}
       </div>
@@ -46,7 +64,7 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
             onArchived={() => onArchived?.()}
           />
         )}
-        {addTask && (typeof list === 'string' || hasQuickAdd(list, project)) && (
+        {addTask && (listProject(list) === null || hasQuickAdd(list, project)) && (
           <Button
             ref={addTask.ref}
             type="button"

@@ -101,10 +101,21 @@ export type GroupChange = {
  */
 export type ChangeWriter = {
   insert(tx: Transaction, table: SyncedTableName, values: Values): Promise<void>
-  /** Changes a group of a row; setting the values the row already shows records nothing. */
-  change(tx: Transaction, change: GroupChange): Promise<void>
-  /** Removes a row for good with everything the space keeps about it; a missing one is none. */
-  remove(tx: Transaction, table: SyncedTableName, rowId: string): Promise<void>
+  /**
+   * Changes a group of a row; setting the values the row already shows records nothing. Returns the
+   * operation recorded for Focus; null without one.
+   */
+  change(tx: Transaction, change: GroupChange): Promise<string | null>
+  /**
+   * Removes a row for good with everything the space keeps about it; a missing one is none. With the
+   * operation `onlyWith` of the same transaction Focus removes it only if it applies that one.
+   */
+  remove(
+    tx: Transaction,
+    table: SyncedTableName,
+    rowId: string,
+    onlyWith?: string | null,
+  ): Promise<void>
 }
 
 /** A listed row: an occurrence with the moment its task was created. */
@@ -173,7 +184,8 @@ export type TaskSpace = {
   /**
    * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
    * null, in one local transaction. `project` is the id of its project, none by default; an archived
-   * one takes no tasks. `labels` are the ids of its labels, see `setTaskLabels`.
+   * one takes no tasks. `labels` are the ids of its labels; the ones
+   * deleted meanwhile are left out.
    */
   createTask(input: {
     title: string
@@ -254,11 +266,11 @@ export type TaskSpace = {
    */
   setTaskProject(task: string, project: string | null): Promise<void>
   /**
-   * Gives a task (`taskId`) exactly the labels `labels` by their ids: the others it had are taken
-   * away. A label that is not there any more is left out: it was deleted meanwhile. An account sends
-   * each link that changes apart, so labels given on two devices are all kept.
+   * Gives a task (`taskId`) the label `label` by its id, or takes it away, and leaves its other
+   * labels as they are, whatever the user saw when they chose. A label that is not there any more is
+   * not given: it was deleted meanwhile. See `withTaskLabel` for what to show at once.
    */
-  setTaskLabels(task: string, labels: readonly string[]): Promise<void>
+  setTaskLabel(task: string, label: string, given: boolean): Promise<void>
   /**
    * Creates a label with a valid name, see `labelNameProblem`, or gives the one that has this name
    * already, whatever its case.
@@ -593,7 +605,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         assertTakesTasks(await readCatalog(tx), project),
       )
     },
-    async setTaskLabels(task, labels) {
+    async setTaskLabel(task, label, given) {
       assertOpen()
       await opening
       await database.writeTransaction(async (tx) => {
@@ -603,10 +615,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         const shown = listing.toDetails(row, catalog)
         assertTakesChanges(shown)
         if (awaitsChoice(shown.deliveries.labels)) throw new Error(notAccepted('tasks'))
-        for (const { id } of shown.labels)
-          if (!labels.includes(id)) await writer.remove(tx, 'task_labels', labelLinkId(task, id))
-        for (const { id } of assignable(catalog, labels))
-          if (!hasLabel(shown.labels, id)) await addLink(tx, task, id)
+        if (hasLabel(shown.labels, label) === given) return
+        if (!given) return writer.remove(tx, 'task_labels', labelLinkId(task, label))
+        if (hasLabel(assignable(catalog), label)) await addLink(tx, task, label)
       })
     },
     async createLabel({ name, color = null }) {
@@ -656,9 +667,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return database.writeTransaction(async (tx) => {
         const { labels } = await readCatalog(tx)
         if (!labels.some((known) => known.label.id === label)) throw new Error(labelGone)
-        await changeDeletion(tx, label, now().toISOString())
+        const deletion = await changeDeletion(tx, label, now().toISOString())
         const links = await linksOf(tx, 'label_id', label)
-        for (const { id } of links) await writer.remove(tx, 'task_labels', id)
+        for (const { id } of links) await writer.remove(tx, 'task_labels', id, deletion)
         return { label, tasks: links.map((link) => link.task_id) }
       })
     },

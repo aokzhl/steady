@@ -3,6 +3,7 @@ import { asListItem } from '@steady/task-sync/task-list'
 import type {
   TaskDetails,
   ListContext,
+  TaskLabel,
   TaskListItem,
   TaskPriority,
   TaskProject,
@@ -37,6 +38,7 @@ export type TaskFields = {
   }
   priority: { save: (priority: TaskPriority | null) => Promise<boolean>; failed: boolean }
   project: { save: (project: TaskProject | null) => Promise<boolean>; failed: boolean }
+  labels: { save: (label: TaskLabel, given: boolean) => Promise<boolean>; failed: boolean }
   note: {
     /** The notes being written, also of tasks that are not selected any more. */
     notes: Notes
@@ -112,6 +114,14 @@ export function useSelectedTask({
           return space.saveProject(taskId, project)
         },
         failed: space.notSaved.project === taskId,
+      },
+      labels: {
+        save(label, given) {
+          // As with the project.
+          hold(id)
+          return space.saveLabel(taskId, label, given)
+        },
+        failed: space.notSaved.labels === taskId,
       },
       note: { notes, stored },
       hold: () => hold(id),

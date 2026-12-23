@@ -1,10 +1,21 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { takesTasks } from '@steady/task-sync/project'
+import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
-import { asListItem, listAfterAdding, listKey, listProject } from '@steady/task-sync/task-list'
+import {
+  asListItem,
+  filterAfterAdding,
+  listAfterAdding,
+  listKey,
+  listLabel,
+  listProject,
+} from '@steady/task-sync/task-list'
+import { useLabels, type Labels } from '@/modules/labels'
 import { useProjects, type Projects } from '@/modules/projects'
 import type {
+  LabelListItem,
   ListContext,
+  ListFilter,
   ProjectListItem,
   TaskListItem,
   TaskOccurrence,
@@ -26,6 +37,8 @@ type Navigation = {
   /** The current local day, which the lists are watched for. */
   today: string
   list: ListContext
+  /** What narrows the list, as far as it works there. */
+  filter: ListFilter
   /** Opens `list`, with `occurrence` selected if given. */
   showList: (list: ListContext, occurrence?: string) => void
   /** Counts the choices of a list; each one leaves the details for the list. */
@@ -38,6 +51,11 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   projects: Projects
   /** The project whose list is open; null for a shared list, or until it is known. */
   project: ProjectListItem | null
+  labels: Labels
+  /** Narrows the open list. */
+  narrow: (filter: ListFilter) => void
+  /** Deletes a label and tells it with «Отменить»; true once it is gone. */
+  removeLabel: (label: LabelListItem) => Promise<boolean>
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
    * takes its place and is selected from then on. A task the user still works with stays selected
@@ -119,11 +137,13 @@ function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => vo
   return {
     today,
     list: view.list,
+    filter: view.filter,
     showList(list, occurrence) {
       setVisit((visits) => visits + 1)
       // The same list keeps its items.
       const next = listKey(list) === listKey(view.list) ? view.list : list
-      move(occurrence === undefined ? { list: next } : { list: next, occurrence })
+      const filter = openedFilter(next, view.filter)
+      move({ list: next, filter, ...(occurrence === undefined ? {} : { occurrence }) })
     },
     visit,
     sidebarHidden: view.sidebarHidden,
@@ -142,14 +162,24 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today } = navigation
-  const space = useTaskSpace(scope, view && list, today)
+  const kept = navigation.filter
+  const space = useTaskSpace(scope, view && list, kept, today)
   const projects = useProjects(scope, space.opening)
+  const labels = useLabels(scope, space.opening)
   const project = projects.find(listProject(list))
   // A kept place may name a project this file does not have: Today opens instead.
   const missing = listProject(list) !== null && projects.all !== null && project === null
   useEffect(() => {
-    if (missing) move({ list: firstView.list })
+    if (missing) move({ list: firstView.list, filter: noFilter })
   }, [missing, move])
+  // The label of the list was deleted, here or on another device.
+  const unlabelled =
+    listLabel(list) !== null && labels.all !== null && !labels.find(listLabel(list))
+  useEffect(() => {
+    if (unlabelled) move({ list: 'all', filter: noFilter })
+  }, [unlabelled, move])
+  const subject = { project, labels: labels.all ?? [] }
+  const filter = labels.all ? workingFilter(kept, list, labels.all, project) : kept
   // The form opened over a project that takes no tasks cannot give it one.
   const newTask = useNewTask(scope, project && !takesTasks(project) ? 'inbox' : list, today)
   const { editing, setTitleEdit, afterTitle } = useTitleEdit()
@@ -177,14 +207,19 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
   function showCreated(task: TaskOccurrence) {
-    const next = listAfterAdding(list, today, task)
+    const next = listAfterAdding(list, today, task, filter, subject)
     selection.create(asListItem(next, today, task))
-    move({ list: next, occurrence: task.id })
+    move({
+      list: next,
+      filter: filterAfterAdding(list, today, task, filter, subject),
+      occurrence: task.id,
+    })
   }
   return (
     <TasksContext
       value={{
         ...navigation,
+        filter,
         showList: (list, occurrence) =>
           afterTitle(() => {
             selection.choose(occurrence ?? null)
@@ -194,6 +229,23 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           ...space,
           projects,
           project,
+          labels,
+          narrow: (next) =>
+            afterTitle(() => {
+              selection.choose(null)
+              move({ filter: next })
+            }),
+          async removeLabel({ id }) {
+            const undo = await labels.remove(id)
+            if (undo)
+              notice.show({
+                label: 'Метка удалена',
+                failure: 'Не удалось вернуть метку.',
+                undo,
+                near: 'sidebar',
+              })
+            return undo !== null
+          },
           selected,
           select(occurrence) {
             selection.choose(occurrence)
@@ -205,7 +257,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           added(task) {
             tellCreated(task)
             // An edit the user has not finished keeps its task, unless the list has to change.
-            if (!editing || listKey(listAfterAdding(list, today, task)) !== listKey(list))
+            if (
+              !editing ||
+              listKey(listAfterAdding(list, today, task, filter, subject)) !== listKey(list)
+            )
               afterTitle(() => showCreated(task))
           },
           created(task) {

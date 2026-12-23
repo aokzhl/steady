@@ -23,6 +23,8 @@ export type NameKeeperPorts = {
   problem: (name: string, id: string | null) => string | null
   /** Counts the name as input that is not saved, which `save` writes, until the returned function is called. */
   hold?: (save: () => Promise<boolean>) => () => void
+  /** What to tell next to a name whose thing was deleted elsewhere while it was typed. */
+  gone?: string
 }
 
 const notSaved = 'Не удалось сохранить название. Повторите попытку.'
@@ -30,7 +32,8 @@ const notSaved = 'Не удалось сохранить название. По�
 /**
  * The only name of its kind the user types, a project or a label, apart from its field: the field
  * may go away with its list or the sidebar, and a name that could not be written waits here until
- * it is saved or given up. The client calls `save` when the user leaves the field for another place
+ * it is saved or given up. A name whose thing is deleted elsewhere has nowhere to go: it leaves its
+ * field for `lost`, where the user can still read it, and holds no other name back. The client calls `save` when the user leaves the field for another place
  * of the app; going to another app is not leaving it. Pure: no database, no platform.
  * `@steady/task-sync/name-keeper` exports it for every client.
  */
@@ -39,11 +42,15 @@ export function createNameKeeper<Place extends string = string>({
   rename,
   problem,
   hold = () => () => {},
+  gone = 'Удалено на другом устройстве.',
 }: NameKeeperPorts) {
   let edit: NameEdit<Place> | null = null
   let original: Original | null = null
   let release: (() => void) | null = null
   let saving: Promise<boolean> | null = null
+  let lost: NameEdit<Place> | null = null
+  /** The things there are, by their ids; null until the client tells them. */
+  let known: ReadonlySet<string> | null = null
   const listeners = new Set<() => void>()
 
   /** Whether the field has something of the user: a cleared one has not. */
@@ -58,6 +65,14 @@ export function createNameKeeper<Place extends string = string>({
       release = null
     }
     for (const listener of listeners) listener()
+  }
+
+  /** Takes the name out of its field if its thing is gone; what the user typed stays in `lost`. */
+  function letGo() {
+    if (edit === null || edit.id === null || known === null || known.has(edit.id)) return false
+    if (typed()) lost = { ...edit, problem: gone, saving: false }
+    set(null)
+    return true
   }
 
   /**
@@ -90,23 +105,42 @@ export function createNameKeeper<Place extends string = string>({
       set(null)
       return true
     } catch {
-      set({ ...current, problem: notSaved, saving: false })
+      // Given up meanwhile with its space.
+      if (edit === null || letGo()) return true
+      set({ ...edit, problem: notSaved, saving: false })
       return false
     }
   }
 
   return {
     state: () => edit,
+    /** The last name whose thing was deleted while it was typed, with the reason; null without one. */
+    lost: () => lost,
+    dismissLost() {
+      lost = null
+      set(edit)
+    },
+    /** Takes the ids of the things there are, each time they arrive. */
+    know(ids: readonly string[]) {
+      known = new Set(ids)
+      // A name that is being written is let go once the write fails.
+      if (!edit?.saving) letGo()
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
     /**
      * Opens the field at `place` for the name of `thing`, or of a new one with null, once the
-     * previous name is saved; one that cannot be saved stays.
+     * previous name is saved; true once it is open. A name that cannot be saved stays: its own field
+     * moves to `place` with it, and the field of another one does not open.
      */
-    async start(thing: Original | null, place: Place) {
-      if (!(await save(false))) return
+    async start(thing: Original | null, place: Place): Promise<boolean> {
+      if (!(await save(false))) {
+        if (edit?.id !== (thing?.id ?? null)) return false
+        set({ ...edit, place })
+        return true
+      }
       original = thing
       set({
         id: thing?.id ?? null,
@@ -115,6 +149,7 @@ export function createNameKeeper<Place extends string = string>({
         problem: null,
         saving: false,
       })
+      return true
     },
     change(name: string) {
       if (edit && !edit.saving) set({ ...edit, name, problem: null })

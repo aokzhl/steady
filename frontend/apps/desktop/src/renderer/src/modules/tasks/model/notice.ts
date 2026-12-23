@@ -7,6 +7,11 @@ export type Notice = {
   /** What to tell when it could not be undone. */
   failure: string
   undo: () => Promise<void>
+  /**
+   * Where the focus is after the command, so that the notice is next to it in the page and the
+   * keyboard reaches «Отменить»: at the list by default, else in the sidebar or at the quick add.
+   */
+  near?: 'sidebar' | 'line'
 }
 
 /** How long a notice stays, in ms, as in the design. */

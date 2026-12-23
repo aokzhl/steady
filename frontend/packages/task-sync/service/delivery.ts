@@ -12,19 +12,23 @@ const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_tab
         AND n.row_id = t.id AND n.field_group = 'note'), t.note, NULL) AS note`
 
 /**
- * The operations of the queue for rows of other tables that belong to the task `i`, as its labels:
- * they carry its id, see `ChangeMetadata`.
- */
-const queuedForTask = `json_extract(json_extract(c.data, '$.metadata'), '$.task') = i.task_id`
-
-/**
  * Listed occurrences with what their delivery state is made of: the queue, the changes
  * that wait for an answer of Focus or for the checkpoint with them, and the kept changes Focus
  * did not accept, all of the occurrence and its task. A refused creation has no synced rows after the next checkpoint, so it comes
- * from its kept copy alone. `where` and `order` work on the items `i`. A list has the note only of a
+ * from its kept copy alone. `where` and `order` work on the items `i`. The queue is
+ * read once for all of them: the operations for the labels of a task carry its id, see
+ * `ChangeMetadata`. A list has the note only of a
  * task that keeps a change of it: whether that still conflicts depends on what Focus holds.
  */
-export const listQuery = (where: string, order: string, fields?: ItemFields) => `WITH items AS (
+export const listQuery = (
+  where: string,
+  order: string,
+  fields?: ItemFields,
+) => `WITH queue AS MATERIALIZED (
+    SELECT json_extract(data, '$.id') AS id, json_extract(data, '$.type') AS type,
+      json_extract(json_extract(data, '$.metadata'), '$.task') AS task
+    FROM ps_crud
+  ), items AS (
     SELECT o.id, o.task_id, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.schedule_revision, o.completed_revision,
@@ -49,10 +53,10 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) => 
       AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.id = u.row_id)
   )
   SELECT i.*,
-    EXISTS (SELECT 1 FROM ps_crud c
-      WHERE json_extract(c.data, '$.id') IN (i.id, i.task_id) OR ${queuedForTask}) AS queued,
-    EXISTS (SELECT 1 FROM ps_crud c
-      WHERE json_extract(c.data, '$.type') = 'task_labels' AND ${queuedForTask}) AS labels_queued,
+    i.id IN (SELECT id FROM queue) OR i.task_id IN (SELECT id FROM queue)
+      OR i.task_id IN (SELECT task FROM queue WHERE task IS NOT NULL) AS queued,
+    i.task_id IN (SELECT task FROM queue WHERE type = 'task_labels' AND task IS NOT NULL)
+      AS labels_queued,
     (SELECT json_group_array(json_object('row', f.row_id, 'group', f.field,
         'status', f.status, 'revision', f.revision))
       FROM field_changes f WHERE f.row_id IN (i.id, i.task_id)

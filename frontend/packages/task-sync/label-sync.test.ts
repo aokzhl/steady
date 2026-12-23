@@ -51,7 +51,7 @@ async function twoDevices() {
 test('a label and its links reach the other device, and a waiting link is told', async () => {
   const { focus, mac, phone, label, task } = await twoDevices()
   focus.online = false
-  await mac.setTaskLabels(task.taskId, [label.id])
+  await mac.setTaskLabel(task.taskId, label.id, true)
   const waiting = await detailsWhen(mac, task.id)
   expect(waiting.deliveries).toMatchObject({
     labels: { state: 'pending' },
@@ -68,7 +68,7 @@ test('a label and its links reach the other device, and a waiting link is told',
   ])
   // Taken away, it waits as well.
   focus.online = false
-  await phone.setTaskLabels(task.taskId, [])
+  await phone.setTaskLabel(task.taskId, label.id, false)
   expect((await detailsWhen(phone, task.id)).delivery).toEqual({ state: 'pending' })
   focus.online = true
   await sync(phone, focus)
@@ -79,8 +79,8 @@ test('a label and its links reach the other device, and a waiting link is told',
 test('the same label given to a task on two devices offline is one link', async () => {
   const { focus, mac, phone, label, task } = await twoDevices()
   focus.online = false
-  await mac.setTaskLabels(task.taskId, [label.id])
-  await phone.setTaskLabels(task.taskId, [label.id])
+  await mac.setTaskLabel(task.taskId, label.id, true)
+  await phone.setTaskLabel(task.taskId, label.id, true)
   focus.online = true
   await sync(mac, focus)
   await sync(phone, focus)
@@ -97,7 +97,7 @@ test('a label deleted on another device takes no link and holds nothing back', a
   const deleted = await mac.deleteLabel(label.id)
   await sync(mac, focus)
   // The phone does not know yet.
-  await phone.setTaskLabels(task.taskId, [label.id])
+  await phone.setTaskLabel(task.taskId, label.id, true)
   await phone.renameTask(task.taskId, 'Макет лендинга')
   await sync(phone, focus)
   expect(await labelsWhen(phone)).toEqual([])
@@ -117,7 +117,7 @@ test('a label deleted on another device takes no link and holds nothing back', a
 
 test('a link the deleting device did not know waits with the deleted label', async () => {
   const { focus, mac, phone, label, task } = await twoDevices()
-  await phone.setTaskLabels(task.taskId, [label.id])
+  await phone.setTaskLabel(task.taskId, label.id, true)
   await sync(phone, focus)
   const deleted = await mac.deleteLabel(label.id)
   expect(deleted.tasks).toEqual([])
@@ -131,7 +131,7 @@ test('a link the deleting device did not know waits with the deleted label', asy
 
 test('the undo of a deletion that is still in the queue brings the same links back', async () => {
   const { focus, mac, phone, label, task } = await twoDevices()
-  await mac.setTaskLabels(task.taskId, [label.id])
+  await mac.setTaskLabel(task.taskId, label.id, true)
   await sync(mac, focus)
   await sync(phone, focus)
   focus.online = false
@@ -161,9 +161,44 @@ test('a deletion that meets a restored label gives way to it', async () => {
   expect(await labelsWhen(mac)).toEqual([])
 })
 
+test('a deletion that gives way leaves the label on every task, on both devices', async () => {
+  const { focus, mac, phone, label, task } = await twoDevices()
+  const other = await mac.createTask({ title: 'Другая', day, labels: [label.id] })
+  await mac.setTaskLabel(task.taskId, label.id, true)
+  await sync(mac, focus)
+  await sync(phone, focus)
+  await mac.undoDeleteLabel(await mac.deleteLabel(label.id))
+  await sync(mac, focus)
+  // The phone has seen neither the deletion nor its undo.
+  await phone.deleteLabel(label.id)
+  expect(await namesOf(phone, task.id)).toEqual([])
+  await sync(phone, focus)
+  await sync(mac, focus)
+  expect(linksIn(focus)).toBe(2)
+  for (const tasks of [mac, phone])
+    for (const { id } of [task, other]) expect(await namesOf(tasks, id)).toEqual(['дизайн'])
+})
+
+test('a deletion that comes back after its undo gave way takes nothing either', async () => {
+  const { focus, mac, phone, label, task } = await twoDevices()
+  await mac.setTaskLabel(task.taskId, label.id, true)
+  await sync(mac, focus)
+  await sync(phone, focus)
+  await mac.undoDeleteLabel(await mac.deleteLabel(label.id))
+  await sync(mac, focus)
+  focus.online = false
+  // The second deletion follows the first in the queue, which Focus does not apply.
+  await phone.undoDeleteLabel(await phone.deleteLabel(label.id))
+  await phone.deleteLabel(label.id)
+  focus.online = true
+  await sync(phone, focus)
+  expect(linksIn(focus)).toBe(1)
+  expect(await namesOf(phone, task.id)).toEqual(['дизайн'])
+})
+
 test('two names of a label conflict: the local one stays here', async () => {
   const { focus, mac, phone, label, task } = await twoDevices()
-  await mac.setTaskLabels(task.taskId, [label.id])
+  await mac.setTaskLabel(task.taskId, label.id, true)
   await mac.renameLabel(label.id, 'макеты')
   await sync(mac, focus)
   await phone.renameLabel(label.id, 'вёрстка')
@@ -191,7 +226,8 @@ test('a label of more tasks than one request takes is deleted and restored whole
   sent.length = 0
   const deleted = await mac.deleteLabel(label.id)
   await sync(mac, focus)
-  expect(sent).toEqual([100, 31])
+  // The deletion itself goes first: its links go only if Focus applied it.
+  expect(sent).toEqual([1, 100, 30])
   expect(linksIn(focus)).toBe(0)
   await mac.undoDeleteLabel(deleted)
   await sync(mac, focus)
@@ -210,7 +246,7 @@ test('a task whose creation Focus refused keeps its labels until it is discarded
     labels: [{ name: 'дизайн' }],
     deliveries: { labels: { state: 'rejected' } },
   })
-  await expect(mac.setTaskLabels(task.taskId, [])).rejects.toThrow('этой задачи')
+  await expect(mac.setTaskLabel(task.taskId, label.id, false)).rejects.toThrow('этой задачи')
   await mac.discardRefused(task.taskId)
   expect(await mac.unsentChanges()).toBe(0)
   focus.respond = null

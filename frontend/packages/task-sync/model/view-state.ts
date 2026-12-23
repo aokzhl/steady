@@ -1,4 +1,4 @@
-import { isLabelMatch, isPeriod, noFilter, type ListFilter } from './list-filter.ts'
+import { labelMatches, mainPeriods, morePeriods, noFilter, type ListFilter } from './list-filter.ts'
 import { readIds } from './stored-ids.ts'
 import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
@@ -6,6 +6,7 @@ import type { StoredValue } from './task-tables.ts'
 /** A module of Steady with a place to return to; the calendar, focus and report come later. */
 export type ViewModule = 'tasks'
 
+const periods = [...mainPeriods, ...morePeriods]
 const viewModules: readonly ViewModule[] = ['tasks']
 
 /**
@@ -62,9 +63,9 @@ export function readView(row: StoredView | null): ViewState {
     module: module ?? firstView.module,
     list: readList(row),
     filter: {
-      period: isPeriod(row.period) ? row.period : noFilter.period,
+      period: periods.find((known) => known === row.period) ?? noFilter.period,
       labels: readIds(row.filter_labels),
-      match: isLabelMatch(row.filter_match) ? row.filter_match : noFilter.match,
+      match: labelMatches.find((known) => known === row.filter_match) ?? noFilter.match,
     },
     occurrence: row.occurrence,
     sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
