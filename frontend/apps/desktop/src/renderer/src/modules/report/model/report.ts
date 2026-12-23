@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react'
-import { reportDays, shiftReport } from '@steady/task-sync/time-report'
+import { noReportFilter, reportDays, shiftReport } from '@steady/task-sync/time-report'
 import { watchReport, type ReportPlace, type ReportRequest, type TimeReport } from '@/shared/api'
 
 type Watched = { scope: string; /** A new opening of the space reads it anew. */ opening: number }
 
 /**
- * The report of a period, live; null until it is read. While another period is read the one of before
+ * The report of a period, live; null until it is read. While another one is read the one of before
  * stays, `reading`; `failed` if it cannot be.
  */
-export function useReport({ scope, opening }: Watched, { period, day, tool }: ReportRequest) {
+export function useReport({ scope, opening }: Watched, request: ReportRequest) {
+  const { period, day, tool, project, labels, match } = { ...noReportFilter, ...request }
   const [read, setRead] = useState<{ of: string; report: TimeReport | null } | null>(null)
-  const of = [scope, opening, period, day, tool].join()
-  useEffect(
-    () => watchReport(scope, { period, day, tool }, (report) => setRead({ of, report })),
-    [scope, period, day, tool, of],
-  )
+  const chosen = labels.join()
+  const of = [scope, opening, period, day, tool, project, chosen, match].join()
+  useEffect(() => {
+    const labels = chosen === '' ? [] : chosen.split(',')
+    const request = { period, day, tool, project, labels, match }
+    return watchReport(scope, request, (report) => setRead({ of, report }))
+  }, [scope, period, day, tool, project, chosen, match, of])
   return {
     report: read?.report ?? null,
     reading: read?.of !== of,
@@ -36,5 +39,8 @@ export const keptReportDay = (period: ReportPlace['period'], day: string, today:
   isIn(today, reportDays(period, day)) ? null : day
 
 /** The place a period later or, with -1, before. */
-export const nextReport = ({ period, day }: ReportRequest, count: 1 | -1, today: string) =>
-  keptReportDay(period, shiftReport(period, day, count), today)
+export const nextReport = (
+  { period, day }: Pick<ReportRequest, 'period' | 'day'>,
+  count: 1 | -1,
+  today: string,
+) => keptReportDay(period, shiftReport(period, day, count), today)

@@ -420,7 +420,7 @@ test('the choice of a project and the week of one have their words', () => {
   const list = [...projects].map(([id, project]) => ({ id, ...project }))
   expect(
     [null, 'inbox', 'studio', 'home', 'gone'].map((id) => reportProjectLabel(id, list)),
-  ).toEqual(['Все проекты', 'Входящие', 'Студия', 'Дом · архив', 'Все проекты'])
+  ).toEqual(['Все проекты', 'Входящие', 'Студия', 'Дом · в архиве', 'Все проекты'])
   const week = (seconds: number, fullPomodoros = 0) => projectWeekLabel({ seconds, fullPomodoros })
   expect([week(8100, 3), week(1500, 1), week(3000, 5), week(50), week(0)]).toEqual([
     'За неделю: 2 ч 15 мин · 3 полных помодоро',

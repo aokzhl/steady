@@ -2,7 +2,7 @@ import { addDays } from './calendar-day.ts'
 import { monthOf, shiftMonth } from './calendar.ts'
 import { counted as countOf } from './counted.ts'
 import type { LabelMatch } from './list-filter.ts'
-import type { ProjectColor, TaskProject } from './project.ts'
+import { projectLabel, type ProjectColor, type TaskProject } from './project.ts'
 import { mondayOf } from './recurrence.ts'
 import { dayAndMonth } from './task-row.ts'
 import {
@@ -451,7 +451,7 @@ export type EmptyReport = 'history' | 'period' | 'filter'
 
 /** Null when the view has something to show: «Хронология» also shows the marks alone. */
 export function emptyReport(report: TimeReport, view: ReportView): EmptyReport | null {
-  const shown = view === 'summary' ? report.rows : report.timeline
+  const shown = view === 'summary' ? report.groups.tasks : report.timeline
   if (shown.length > 0) return null
   if (!report.hasHistory) return 'history'
   return report.narrowed[view] ? 'filter' : 'period'
@@ -474,7 +474,7 @@ export const reportNotes: Record<EmptyReport | 'error', { title: string; hint: s
   error: { title: 'Не удалось прочитать записи', hint: 'Данные на месте. Повторите попытку.' },
 }
 
-/** What the choice of a project shows: «Все проекты», «Входящие», «Студия», «Дом · архив». */
+/** What the choice of a project shows: «Все проекты», «Входящие», «Студия», «Дом · в архиве». */
 export function reportProjectLabel(
   project: string | null,
   projects: readonly Pick<TaskProject, 'id' | 'name' | 'archived'>[],
@@ -482,7 +482,7 @@ export function reportProjectLabel(
   if (project === inboxProject) return 'Входящие'
   const known = projects.find(({ id }) => id === project)
   if (!known) return 'Все проекты'
-  return known.archived ? known.name + ' · архив' : known.name
+  return projectLabel(known)
 }
 
 /** The report whose whole is told over the list of a project: the week of `today`. */

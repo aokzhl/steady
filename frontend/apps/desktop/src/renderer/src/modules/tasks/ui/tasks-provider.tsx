@@ -75,6 +75,8 @@ type Navigation = {
   moveReport: (change: Partial<ReportPlace>) => void
   /** Opens «Хронология» of today. */
   openTimeline: () => void
+  /** Opens «Отчёт» with the tasks of a project in this week. */
+  openProjectReport: (project: string) => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
@@ -264,6 +266,11 @@ function useNavigation(
       setVisit((visits) => visits + 1)
       const today = { period: 'day', day: null, view: 'timeline' } as const
       move({ module: 'report', report: { ...view.report, ...noReportFilter, ...today } })
+    },
+    openProjectReport(project) {
+      setVisit((visits) => visits + 1)
+      const week = { period: 'week', day: null, view: 'summary', group: 'tasks' } as const
+      move({ module: 'report', report: { ...noReportFilter, ...week, project } })
     },
     list: view.list,
     filter: view.filter,
