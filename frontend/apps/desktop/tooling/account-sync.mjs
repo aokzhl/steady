@@ -190,7 +190,7 @@ export async function checkAccount({ accountA }) {
     await expectPlan(page, 25)
     // oxlint-disable-next-line playwright/no-wait-for-timeout -- nothing tells that nothing was sent
     await page.waitForTimeout(3000)
-    expect(ownerOf(unsent)).toBe('0 ')
+    expect(ownerOf(unsent)).toBe('0')
 
     // 5. Back in C the pomodoro stands where it was, and the task leaves as C.
     await signOut(page)
