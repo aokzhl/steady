@@ -18,6 +18,9 @@ export type TaskSchedule = {
   repeat?: Repeat | null
 }
 
+/** A day of a series moved from `from` to `to`, for `TaskSpace.undoMove`. */
+export type MovedOccurrence = { occurrence: string; from: string; to: string }
+
 /** What to tell about text that `enteredDay` does not read. */
 export const dayProblem = 'Не удалось разобрать дату. Пример: 24.12.2026'
 

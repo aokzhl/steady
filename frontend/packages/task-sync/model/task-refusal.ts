@@ -6,13 +6,18 @@ export const taskDeletedProblem = 'Задача удалена. Восстано
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
 /** Until the subtasks of a repeating task come (#163); a client shows it in place of the other one. */
 export const seriesChildrenProblem = 'Подзадачи у повторяющейся задачи появятся позже.'
-export const seriesScheduleProblem = 'Задача уже повторяется: изменить её расписание пока нельзя.'
+export const seriesScheduleProblem =
+  'Задача повторяется: изменить время и повтор пока нельзя, перенести можно только этот день.'
+export const seriesDayProblem = 'У дня повторяющейся задачи всегда есть дата.'
+export const movedElsewhereProblem = 'День уже изменили после переноса.'
 
 const refusals = [
   taskDeletedProblem,
   projectArchivedProblem,
   seriesChildrenProblem,
   seriesScheduleProblem,
+  seriesDayProblem,
+  movedElsewhereProblem,
 ]
 
 /**

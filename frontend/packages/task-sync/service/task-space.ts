@@ -47,12 +47,13 @@ import {
   type TaskLabel,
 } from '../model/label.ts'
 import { noFilter, workingFilter, type ListFilter } from '../model/list-filter.ts'
-import { assertRepeat, newRule, storedRule } from '../model/recurrence.ts'
+import { assertRepeat, newRule, sameRepeat, storedRule } from '../model/recurrence.ts'
 import {
   computedOccurrence,
   currentOccurrence,
   longestPeriod,
   occurrencesBetween,
+  repeatOf,
   type Series,
 } from '../model/series.ts'
 import { validLine } from '../model/text-line.ts'
@@ -74,12 +75,14 @@ import {
   type TaskSearch,
 } from '../model/task-search.ts'
 import {
+  movedElsewhereProblem,
   projectArchivedProblem,
   seriesChildrenProblem,
+  seriesDayProblem,
   seriesScheduleProblem,
   taskDeletedProblem,
 } from '../model/task-refusal.ts'
-import type { TaskSchedule } from '../model/task-schedule.ts'
+import type { MovedOccurrence, TaskSchedule } from '../model/task-schedule.ts'
 import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
@@ -320,9 +323,19 @@ export type TaskSpace = {
    *
    * With a `repeat` the task becomes a series from its day on; the occurrence stays with its id, mark
    * and subtask, as the one of the first day. A task with subtasks takes no repeat
-   * (`seriesChildrenProblem`), and the schedule of a series does not change yet.
+   * (`seriesChildrenProblem`).
+   *
+   * For an occurrence of a series it moves this one alone: the others, the day it is of, its id and mark
+   * stay. A day that has another one of the series has two then. It always has a day, and its time and
+   * repeat, of the whole series, do not change yet (#166).
    */
   setSchedule(occurrence: string, schedule: TaskSchedule, basedOn?: number): Promise<void>
+  /**
+   * Undoes a move of an occurrence of a series: a new change that returns the day it had before. On the
+   * day of its rule it follows the rule again. Refused if the occurrence is not on the day of the move
+   * any more, such as another device chose.
+   */
+  undoMove(moved: MovedOccurrence): Promise<void>
   /**
    * Sets the planned time of an occurrence with a day, in minutes since midnight, or clears it
    * with null. It shows at once; an account sends it to Focus as a change of the schedule. Over a
@@ -745,7 +758,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence, true)
         if (shown) assertTakesChanges(shown, 'schedule')
-        if (shown?.series) throw new Error(seriesScheduleProblem)
+        if (shown?.series) {
+          if (day === null) throw new Error(seriesDayProblem)
+          const same = schedule.repeat === undefined || sameRepeat(repeat, repeatOf(shown))
+          if (!same || plannedTime !== (shown.plannedTime ?? null))
+            throw new Error(seriesScheduleProblem)
+          return moveOccurrence(tx, occurrence, day, basedOn)
+        }
         if (shown && repeat && day !== null) {
           if ((shown.children ?? []).length > 0) throw new Error(seriesChildrenProblem)
           await writer.change(tx, {
@@ -764,6 +783,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           joinUnaccepted: true,
           basedOn,
         })
+      })
+    },
+    async undoMove({ occurrence, from, to }) {
+      assertOpen()
+      assertDay(from)
+      await opening
+      await write(async (tx) => {
+        const [shown] = await shownOccurrence(tx, occurrence)
+        if (!shown) throw new Error(notFound('tasks'))
+        assertTakesChanges(shown, 'schedule')
+        if (!shown.series || shown.scheduledOn !== to) throw new Error(movedElsewhereProblem)
+        await moveOccurrence(tx, occurrence, from)
       })
     },
     async setPlannedTime(occurrence, minutes) {
@@ -1319,6 +1350,23 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         ...ofTimeZone(),
       }
     )
+  }
+  /** Plans an occurrence of a series for `day`. */
+  async function moveOccurrence(
+    tx: Transaction,
+    occurrence: string,
+    day: string,
+    basedOn?: number,
+  ) {
+    await writer.change(tx, {
+      table: 'task_occurrences',
+      rowId: occurrence,
+      group: 'schedule',
+      values: { scheduled_on: day },
+      joinUnaccepted: true,
+      basedOn,
+      computed: computedRow(occurrence),
+    })
   }
   /** The items an occurrence is made of: its row, and its repeating task while it has none. */
   function itemsOf(occurrence: string): [where: string, params: unknown[]] {

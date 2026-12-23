@@ -343,9 +343,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async setSchedule(id, { day, plannedTime }, basedOn) {
       if (day === null && plannedTime !== null) throw new Error('Время без дня.')
-      await update(id, { scheduledOn: day, plannedTime })
+      await updateOccurrence(id, { scheduledOn: day, plannedTime })
       device.schedules.push({ day, plannedTime, basedOn })
     },
+    undoMove: ({ occurrence, from }) => update(occurrence, { scheduledOn: from }),
     setPlannedTime: (id, minutes) => update(id, { plannedTime: minutes }),
     async renameTask(taskId, title, basedOn) {
       await updateTask(taskId, { title: title.trim() })
