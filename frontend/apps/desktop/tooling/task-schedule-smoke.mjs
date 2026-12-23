@@ -50,7 +50,11 @@ const details = () => page.getByRole('complementary', { name: 'Детали за
 const form = () => page.getByRole('complementary', { name: 'Новая задача' })
 const titleOfDetails = () => details().getByRole('textbox', { name: 'Название задачи' })
 const chip = () => page.getByRole('button', { name: /^Расписание: / })
-const chipReads = (label) => expect(chip()).toHaveAccessibleName('Расписание: ' + label)
+/** Also waits until «Расписание» is gone: the next click on the chip would only close it. */
+async function chipReads(label) {
+  await expect(chip()).toHaveAccessibleName('Расписание: ' + label)
+  await expect(schedule()).toBeHidden()
+}
 const schedule = () => page.getByRole('dialog', { name: 'Расписание' })
 const inSchedule = (name) => schedule().getByRole('button', { name, exact: true })
 const typedDay = () => schedule().getByRole('textbox', { name: 'Дата вручную' })
