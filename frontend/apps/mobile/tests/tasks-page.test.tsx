@@ -12,7 +12,7 @@ import type { ReactNode } from 'react'
 import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { followWorkspaceTasks } from '@/modules/task-space'
-import { TasksPage } from '@/pages/tasks-page'
+import { WorkspacePage } from '@/pages/workspace-page'
 import { device, fakeSpace } from './fake-task-space'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -108,7 +108,7 @@ async function renderToday() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return render(<TasksPage />, { wrapper })
+  return render(<WorkspacePage />, { wrapper })
 }
 
 /** «＋» opens the create sheet; «Готово» adds the task for today. */

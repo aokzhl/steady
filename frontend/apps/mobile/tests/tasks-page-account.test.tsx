@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { router } from 'expo-router'
 import { runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
-import { TasksPage } from '@/pages/tasks-page'
+import { WorkspacePage } from '@/pages/workspace-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -21,7 +21,9 @@ jest.mock('@/modules/tasks', () => ({
   NewTask: () => null,
   TaskNotice: () => null,
   SearchButton: () => null,
+  useRestoredTasks: () => ({ module: 'tasks' }),
 }))
+jest.mock('@/modules/calendar', () => ({ CalendarScreen: () => null }))
 const mockKeychain = jest.fn<Promise<string | null>, [string]>()
 jest.mock('expo-secure-store', () => ({
   getItemAsync: (key: string) => mockKeychain(key),
@@ -30,7 +32,7 @@ jest.mock('expo-secure-store', () => ({
 
 test('Today offers to check the account again when the device could not read it', async () => {
   mockKeychain.mockRejectedValueOnce(new Error('Keychain is locked'))
-  await render(<TasksPage />)
+  await render(<WorkspacePage />)
   await act(() => accountStore.restore())
   expect(accountStore.ready).toBe(false)
   mockKeychain.mockResolvedValue(null)
@@ -40,7 +42,7 @@ test('Today offers to check the account again when the device could not read it'
 })
 
 test('Today opens the sign-in once sso has closed the session', async () => {
-  await render(<TasksPage />)
+  await render(<WorkspacePage />)
   expect(router.push).not.toHaveBeenCalled()
   await act(() =>
     runInAction(() => {
