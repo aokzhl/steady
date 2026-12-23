@@ -10,6 +10,7 @@ import { quickAddProject } from '@steady/task-sync/task-list'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { command, reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
+import { useShownAgain } from '@/shared/lib/shown-again'
 import { restoreTask } from './task-note'
 
 /** What the file of an owner holds as a whole. */
@@ -79,6 +80,7 @@ export function useTaskList(
     filter: ListFilter
   } | null>(null)
   const [failed, setFailed] = useState(false)
+  const { stale, renew } = useShownAgain()
   useEffect(
     () =>
       watchSpace(
@@ -89,6 +91,7 @@ export function useTaskList(
             today,
             (items) => {
               setRead({ items, day: today, filter })
+              renew()
               setFailed(false)
             },
             onError,
@@ -96,13 +99,15 @@ export function useTaskList(
           ),
         () => setFailed(true),
       ),
-    [owner, list, filter, today, opening],
+    [owner, list, filter, today, opening, renew],
   )
   return {
     items: read?.items ?? null,
     /** The day and the filter the items are of. */
     day: read?.day ?? today,
     filter: read?.filter ?? filter,
+    /** The items may have changed while the list was hidden, see `useShownAgain`. */
+    stale,
     failed,
   }
 }

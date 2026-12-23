@@ -20,6 +20,7 @@ import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
 import { LostName } from '@/shared/ui/name-field'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
+import { whileStale } from '@/shared/lib/shown-again'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
@@ -134,6 +135,7 @@ function OpenList({ space }: { space: Space }) {
     items,
     day,
     filter: readFilter,
+    stale,
     failed,
   } = useTaskList(space.owner, { list, filter }, today, space.opening)
   const tasks = useOpenTasks(space, items)
@@ -190,7 +192,7 @@ function OpenList({ space }: { space: Space }) {
       ? emptyList(list, readFilter, space, today, space.storage)
       : null
   return (
-    <>
+    <View style={[{ gap: spacing['space-4'] }, !unreadable && whileStale(stale)]}>
       <ArchiveBanner project={project} projects={space.projects} />
       {!unreadable && <ListFilters space={space} items={items} />}
       <TaskProblems tasks={tasks} />
@@ -229,6 +231,6 @@ function OpenList({ space }: { space: Space }) {
         </View>
       )}
       <OpenedDetails tasks={tasks} space={space} items={items} />
-    </>
+    </View>
   )
 }

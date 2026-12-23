@@ -144,6 +144,23 @@ test('a mark in the calendar shows in the list, and the other way round', async 
   expect(dayRows().getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
 })
 
+test('a module shown again shows nothing until it has read what changed meanwhile', async () => {
+  await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
+  await mark('Врач')
+  device.holdLists = true
+  await press('Задачи')
+  expect(screen.getByRole('checkbox', { name: 'Врач' })).not.toBeVisible()
+  device.holdLists = false
+  await act(() => device.spaces.at(-1)!.publish())
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Врач, выполнено' })))
+  device.holdLists = true
+  await press('Календарь')
+  expect(screen.getByText('На этот день задач нет')).not.toBeVisible()
+  device.holdLists = false
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(dayRows().getByRole('checkbox', { name: 'Врач' })).toBeVisible()
+})
+
 test('a repeating task has each of its days, and a missed one is marked on its own day', async () => {
   await openCalendar([{ title: 'Прогулка', ...daily }])
   for (const each of ['2026-12-01', '2026-12-20', '2026-12-31', '2027-01-03'])
@@ -399,6 +416,22 @@ test('a week takes a day of the calendar and gives it back, a day of a series ha
   await act(() => fireEvent.press(screen.getByTestId('schedule-chip')))
   expect(screen.getByRole('header', { name: 'Расписание' })).toBeVisible()
   expect(screen.queryByRole('button', { name: /^Убрать д/ })).toBeNull()
+})
+
+test('paging on before a month was read waits for the one the user stops at', async () => {
+  await openCalendar([{ title: 'Отчёт', scheduledOn: '2027-03-23' }, { title: 'Идеи' }])
+  device.holdLists = true
+  await press('Следующий месяц')
+  await press('Следующий месяц')
+  device.holdLists = false
+  await press('Следующий месяц')
+  expect(month()).toHaveTextContent('Март 2027')
+  // Nothing tells yet that the day has no tasks.
+  expect(day('2027-03-23')).toHaveAccessibleName('Задачи на 23 марта 2027, вторник')
+  expect(dayRows().queryByText('На этот день задач нет')).toBeNull()
+  expect(screen.getByText('Идеи')).toBeVisible()
+  await act(() => jest.advanceTimersByTime(200))
+  expect(dayRows().getByText('Отчёт')).toBeVisible()
 })
 
 test('choosing a day and creating a task draw only the days that change', async () => {

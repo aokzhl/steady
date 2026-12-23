@@ -127,6 +127,8 @@ export const device = {
   holdNames: false,
   /** The details of a task are not read yet, as from a slow disk. */
   holdDetails: false,
+  /** The lists and the calendar are not read yet, as from a large file. */
+  holdLists: false,
   /** Files opened now cannot be opened, as one another process locks. */
   failOpening: false,
   /** The place cannot be kept. */
@@ -164,6 +166,7 @@ export const device = {
     device.notes = []
     device.holdNames = false
     device.holdDetails = false
+    device.holdLists = false
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
@@ -674,12 +677,14 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       ),
     watchList: (list, today, listener, onError, filter = noFilter) =>
       watch(() => {
+        if (device.holdLists) return
         const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
         const { tasks, series } = listed()
         listener(listItems(list, today, tasks, working, series))
       }, onError),
     watchPeriod: ({ from, through }, today, listener, onError) =>
       watch(() => {
+        if (device.holdLists) return
         const { tasks, series } = listed()
         const planned = [
           ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),

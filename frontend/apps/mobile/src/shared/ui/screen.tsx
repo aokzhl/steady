@@ -192,6 +192,7 @@ export function ScreenHeading({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {mark}
           <Text
+            maxFontSizeMultiplier={2.4}
             style={{
               flexShrink: 1,
               color: colors['muted-foreground'],

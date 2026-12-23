@@ -118,6 +118,8 @@ export function MonthControls({
       >
         <CalendarSearch size={dimensions['icon-small']} color={muted} />
         <Text
+          // Between the arrows a larger word would not fit in a line.
+          maxFontSizeMultiplier={2}
           style={{
             flexShrink: 1,
             color: muted,

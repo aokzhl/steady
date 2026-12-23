@@ -15,6 +15,7 @@ import {
   type Space,
 } from '@/modules/tasks'
 import { ScreenContent, useScreenScroll } from '@/shared/ui/screen'
+import { whileStale } from '@/shared/lib/shown-again'
 import { spacing } from '@/shared/ui/theme'
 import { useCalendarPlace } from '../model/calendar-place'
 import { usePeriodTasks } from '../model/period-tasks'
@@ -101,7 +102,7 @@ function Calendar({
 }) {
   const { today, expanded } = useTasks()
   const { day, month, completed, folded } = place
-  const { read, failed } = usePeriodTasks(space.owner, month, today, space.opening)
+  const { read, failed, stale } = usePeriodTasks(space.owner, month, today, space.opening)
   const unreadable = failed || space.unreadable
   const period = read?.tasks ?? null
   const isRead = read?.month === month
@@ -151,9 +152,11 @@ function Calendar({
   }, [])
 
   const loading = space.storage && firstLoadTitle(space.storage.firstLoad)
+  /** Whether nothing to show means that there are no tasks. */
+  const isWhole = space.storage !== null && loading === null
   const row = { today: read?.today ?? today, expanded, actions: tasks.actions, added, addedRow }
   return (
-    <View style={{ gap: spacing['space-3'] }}>
+    <View style={[{ gap: spacing['space-3'] }, !unreadable && whileStale(stale)]}>
       <View>
         <MonthHeading
           month={month}
@@ -186,22 +189,25 @@ function Calendar({
           {...row}
           day={day}
           items={ofDay ?? []}
-          empty={isRead && space.storage ? (loading ?? 'На этот день задач нет') : null}
+          empty={isRead ? (isWhole ? 'На этот день задач нет' : loading) : null}
         />
       )}
       {!unreadable &&
         period !== null &&
-        loading === null &&
-        groups.map((group) => (
-          <UndatedTasks
-            {...row}
-            key={group}
-            group={group}
-            items={period[group]}
-            folded={folded.includes(group)}
-            onFold={(next) => place.fold(group, next)}
-          />
-        ))}
+        groups.map(
+          (group) =>
+            // The tasks of an account come one after another at first.
+            (isWhole || period[group].length > 0) && (
+              <UndatedTasks
+                {...row}
+                key={group}
+                group={group}
+                items={period[group]}
+                folded={folded.includes(group)}
+                onFold={(next) => place.fold(group, next)}
+              />
+            ),
+        )}
       <OpenedDetails
         undoMoves
         tasks={tasks}

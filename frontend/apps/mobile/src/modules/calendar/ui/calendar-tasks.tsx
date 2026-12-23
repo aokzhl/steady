@@ -1,7 +1,7 @@
 import type { CalendarGroup, TaskListItem } from '@steady/task-sync'
 import { dayTitle } from '@steady/task-sync/calendar'
 import { dayAndMonth } from '@steady/task-sync/task-row'
-import { memo, type ComponentProps, type RefObject } from 'react'
+import { memo, useDeferredValue, type ComponentProps, type RefObject } from 'react'
 import { Text, View, type HostInstance } from 'react-native'
 import { TaskGroup, TaskItem, TaskRows } from '@/modules/tasks'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
@@ -15,6 +15,9 @@ type RowsProps = Pick<ComponentProps<typeof TaskItem>, 'today' | 'expanded' | 'a
   added: string | null
   addedRow: RefObject<HostInstance | null>
 }
+
+/** More rows than a screen has. */
+const firstRows = 20
 
 /** The rows of a day or a group. Each names its project: here no heading tells what a dot means. */
 const Rows = memo(function Rows({ items, empty, added, addedRow, ...row }: RowsProps) {
@@ -78,6 +81,7 @@ export function DayTasks({ day, ...rows }: RowsProps & { day: string }) {
           minHeight: 39,
           flexDirection: 'row',
           flexWrap: 'wrap',
+          alignContent: 'center',
           alignItems: 'center',
           justifyContent: 'space-between',
           columnGap: spacing['space-2'],
@@ -116,6 +120,8 @@ export function UndatedTasks({
   onFold: (folded: boolean) => void
 }) {
   const { title, empty } = groups[group]
+  // «Без даты» may have hundreds of tasks: the screen opens with the first and draws the rest after.
+  const items = useDeferredValue(rows.items, rows.items.slice(0, firstRows))
   return (
     <TaskGroup
       plain
@@ -124,7 +130,7 @@ export function UndatedTasks({
       expanded={!folded}
       onToggle={() => onFold(!folded)}
     >
-      <Rows {...rows} empty={empty} />
+      <Rows {...rows} items={items} empty={empty} />
     </TaskGroup>
   )
 }
