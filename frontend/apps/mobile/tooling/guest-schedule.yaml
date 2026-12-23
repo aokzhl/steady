@@ -58,7 +58,7 @@ appId: app.steady.mobile
     id: schedule-day
     point: '95%,50%'
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 10
 - waitForAnimationToEnd
 - inputText: '31.02.2027'
 - pressKey: Enter
@@ -67,7 +67,7 @@ appId: app.steady.mobile
     id: schedule-day
     point: '95%,50%'
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 10
 - waitForAnimationToEnd
 - inputText: '24.12.2027'
 - pressKey: Enter

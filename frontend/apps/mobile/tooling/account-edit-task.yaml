@@ -21,7 +21,7 @@ tags:
 - tapOn:
     id: details-title
     point: '95%,50%'
-- eraseText
+- eraseText: 13
 - waitForAnimationToEnd
 - inputText: Купить билеты в театр
 - tapOn: Добавить заметку
