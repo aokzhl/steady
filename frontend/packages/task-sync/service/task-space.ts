@@ -113,7 +113,14 @@ import { hasOpen, ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
+import {
+  readResult,
+  type TimeResult,
+  type TimeResultRow,
+  type TimeResultsFilter,
+} from '../model/time-results.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
+import { resultsQuery } from './time-results.ts'
 
 export type Values = Record<string, StoredValue>
 
@@ -285,6 +292,8 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
+  /** Selects the results of the time tools as `TimeResultRow`, with `refused`. */
+  results: string
 }
 
 export type TaskSpace = {
@@ -573,6 +582,16 @@ export type TaskSpace = {
    * command creates no second task.
    */
   createTaskFromDraft(): Promise<TaskOccurrence>
+  /**
+   * Calls `listener` with the results of the time tools of `filter`, the last ones first, live: the ones
+   * of this device at once, whether Focus has them or refused them, and the ones of other devices as
+   * they come. A result stays when its task goes.
+   */
+  watchTimeResults(
+    filter: TimeResultsFilter,
+    listener: (results: TimeResult[]) => void,
+    onError?: (error: Error) => void,
+  ): () => void
   /** Changes of this account that Focus has not accepted yet; always 0 for a guest. */
   unsentChanges(): Promise<number>
   /** Ends the commands and watches and closes the file, which keeps everything written. */
@@ -1274,6 +1293,16 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         watch.abort()
         watches.delete(watch)
       }
+    },
+    watchTimeResults(filter, listener, onError) {
+      const source = resultsQuery(listing.results, filter)
+      return watchTables(
+        [source],
+        (tx) => tx.getAll<TimeResultRow>(...source),
+        (rows) => rows.map(readResult),
+        listener,
+        onError,
+      )
     },
     async readViewState() {
       assertOpen()
@@ -2130,12 +2159,30 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     listener: (value: T) => void,
     onError?: (error: Error) => void,
   ) {
+    const { projects, labels, links } = listing.catalog
+    return watchTables(
+      [...(source === null ? [] : [source]), [projects], [labels], [links]],
+      async (tx) => ({ rows: await readRows(tx), catalog: await readCatalogRows(tx) }),
+      ({ rows, catalog }) => present(rows, toCatalog(catalog)),
+      listener,
+      onError,
+    )
+  }
+
+  /** Watches what `readAll` reads in one transaction from the tables of `sources`, as `watchRead`. */
+  function watchTables<T, R>(
+    sources: readonly [query: string, params?: unknown[]][],
+    readAll: (tx: Pick<Transaction, 'getAll'>) => Promise<R>,
+    present: (read: R) => T,
+    listener: (value: T) => void,
+    onError?: (error: Error) => void,
+  ) {
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let read: { rows: R; catalog: CatalogRows<EntityRow> } | null = null
+    let read: { all: R } | null = null
     const list = () => {
-      if (read && !watch.signal.aborted) listener(present(read.rows, toCatalog(read.catalog)))
+      if (read && !watch.signal.aborted) listener(present(read.all))
     }
     listings.add(list)
     watch.signal.addEventListener('abort', () => listings.delete(list))
@@ -2145,10 +2192,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async function onChange() {
       if (watch.signal.aborted) return
       try {
-        read = await database.readTransaction(async (tx) => ({
-          rows: await readRows(tx),
-          catalog: await readCatalogRows(tx),
-        }))
+        read = { all: await database.readTransaction(readAll) }
       } catch (error) {
         return failed(error)
       }
@@ -2157,10 +2201,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     void opening
       .then(async () => {
         if (watch.signal.aborted) return
-        const tables = await Promise.all([
-          source === null ? [] : database.resolveTables(...source),
-          ...Object.values(listing.catalog).map((each) => database.resolveTables(each)),
-        ])
+        const tables = await Promise.all(sources.map((each) => database.resolveTables(...each)))
         database.onChange(
           { onChange },
           { tables: tables.flat(), signal: watch.signal, triggerImmediate: true },

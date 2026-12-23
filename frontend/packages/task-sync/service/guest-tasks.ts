@@ -20,6 +20,7 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
+import { guestResults } from './time-results.ts'
 
 export type GuestTaskPorts = {
   /** The guest's own database file, opened with `guestTaskSchema` and never connected. */
@@ -207,6 +208,7 @@ export function openGuestTasks({
         WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)
         OR EXISTS (SELECT 1 FROM tasks WHERE recurrence > '' AND deleted_at IS NULL) AS present`,
       created: local,
+      results: guestResults,
     },
   })
   return {

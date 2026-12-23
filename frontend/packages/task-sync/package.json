@@ -25,6 +25,7 @@
     "./task-schedule": "./model/task-schedule.ts",
     "./task-row": "./model/task-row.ts",
     "./task-title": "./model/task-title.ts",
+    "./time-results": "./model/time-results.ts",
     "./view-state": "./model/view-state.ts"
   },
   "scripts": {

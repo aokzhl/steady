@@ -31,6 +31,7 @@ import {
   type TaskSpace,
   type Values,
 } from './task-space.ts'
+import { accountResults } from './time-results.ts'
 import {
   dropSettled,
   dropSettledIn,
@@ -227,10 +228,14 @@ export type { TaskSpace }
  * Writes of an account: every write carries a new operation for Focus in `_metadata`, which
  * PowerSync puts into the upload queue.
  */
-function accountWriter(newId: () => string): ChangeWriter {
+export function accountWriter(newId: () => string): ChangeWriter {
   return {
     insert: (tx, table, values) =>
-      insertRow(tx, table, { ...values, _metadata: JSON.stringify(metadataOf(newId(), values)) }),
+      insertRow(tx, table, {
+        ...values,
+        // A result waits by itself: its task has nothing to send.
+        _metadata: JSON.stringify(metadataOf(newId(), table === 'time_tool_results' ? {} : values)),
+      }),
     change: (tx, change) => changeGroup(tx, { ...change, operation: newId() }),
     remove: (tx, table, rowId, onlyWith) =>
       removeRow(tx, { table, rowId, operation: newId(), onlyWith }),
@@ -277,6 +282,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       toLabel: (row) => toListedLabel(row, signInRequired),
       anyTask,
       created: { state: 'pending' },
+      results: accountResults,
     },
     ready: upgraded,
   })
@@ -354,7 +360,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
       {
         ...ports.syncDelays,
         // The Sync Streams of these names give their rows only to clients that ask so.
-        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1' },
+        params: { deleted_tasks: '1', subtasks: '1', series: '1', weeks: '1', time_results: '1' },
       },
     )
     .catch((error: unknown) => console.error('Steady task sync', error))

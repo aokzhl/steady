@@ -42,11 +42,14 @@ export function fakeFocus() {
   const received: TaskChangeOperation[] = []
   const groupsOf = (table: keyof typeof taskTables) =>
     Object.entries(taskTables[table].groups) as [string, { revision: string; columns: string[] }][]
-  /** Deletes a row with the ones that refer to it, as Focus does. */
+  /** Deletes a row with the ones that refer to it, as Focus does; a result outlives its task. */
   function remove(rowId: string) {
     rows.delete(rowId)
-    for (const [id, { values }] of rows)
-      if ([values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId))
+    for (const [id, { table, values }] of rows)
+      if (
+        table !== 'time_tool_results' &&
+        [values.task_id, values.parent_id, values.parent_occurrence_id].includes(rowId)
+      )
         remove(id)
   }
   /**
@@ -117,7 +120,7 @@ export function fakeFocus() {
         if (!rows.has(task) || !given || given.values.deleted_at)
           return { id, status: 'rejected', reason: 'refused' }
       }
-      const refersTo = ['parent_id', 'task_id', 'parent_occurrence_id'].map(
+      const refersTo = ['parent_id', 'task_id', 'parent_occurrence_id', 'occurrence_id'].map(
         (column) => (operation.data as Row)[column] ?? null,
       )
       if (refersTo.some((each) => each !== null && !rows.has(String(each))))
@@ -165,7 +168,7 @@ export function fakeFocus() {
 }
 export type Focus = ReturnType<typeof fakeFocus>
 
-const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
+export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 
 /** One device of the account with a file of its own. */
 export function device(name: string, focus: Focus) {

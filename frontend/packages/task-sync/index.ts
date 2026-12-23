@@ -31,6 +31,13 @@ export type {
   TaskSchedule,
 } from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
+export type {
+  FinishedSession,
+  TimeResult,
+  TimeResultsFilter,
+  TimeSegment,
+  TimeTool,
+} from './model/time-results.ts'
 export type { TaskPriority } from './model/task-priority.ts'
 export type { FirstLoad } from './model/first-load.ts'
 export type { DeletedLabel, LabelDelivery, LabelListItem, TaskLabel } from './model/label.ts'
