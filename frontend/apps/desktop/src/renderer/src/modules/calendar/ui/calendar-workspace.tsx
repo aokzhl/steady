@@ -99,7 +99,8 @@ function OpenCalendar({ space }: { space: Space }) {
     find: (id) => all?.find((item) => item.id === id) ?? null,
     onMove(item, day) {
       dropped.current = { id: item.id, day }
-      void space.moveTask(item, day)
+      // One that is not moved after all takes nothing later.
+      void space.moveTask(item, day).then(() => (dropped.current = null))
     },
     onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
   })
