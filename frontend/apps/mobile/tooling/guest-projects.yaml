@@ -1,0 +1,148 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# «＋» of the drawer creates a project; «＋» of its list gives a task that project, and the form and
+# the details change it. «Все задачи» groups the tasks by their projects, «Входящие» last. All of it
+# outlives a restart. The screenshots are for comparing with the references of #209.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+
+# A name with nothing in it creates nothing; «Отмена» gives the name up.
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- pressKey: Enter
+- assertVisible: Введите название проекта.
+- inputText: Студия
+- pressKey: Enter
+- assertVisible:
+    id: project
+    text: Студия
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- inputText: Личное
+- pressKey: Enter
+- assertVisible:
+    id: project
+    text: Личное
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- inputText: Ремонт
+- waitForAnimationToEnd
+- takeScreenshot: new-project
+- tapOn:
+    id: cancel-name
+- assertVisible:
+    id: new-project
+- assertNotVisible: Ремонт
+
+# The list of the project: «＋» takes its project, and the rows do not repeat it.
+- tapOn:
+    id: project
+    text: Студия
+- assertVisible: Проект
+- assertNotVisible:
+    id: list-today
+- tapOn:
+    id: new-task
+- assertVisible: Студия · Без даты
+- waitForAnimationToEnd
+- inputText: Собрать выводы
+- tapOn:
+    id: create-task
+- assertVisible: Собрать выводы
+
+# The full form changes the project, and the task opens the list it went to.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Записаться на осмотр
+- tapOn: Подробнее
+- waitForAnimationToEnd
+- tapOn:
+    id: project-picker
+- waitForAnimationToEnd
+- tapOn: Личное
+- waitForAnimationToEnd
+- takeScreenshot: create-form
+- tapOn:
+    id: create-from-draft
+- assertVisible: Детали задачи
+- assertVisible: 'Проект: Личное'
+- tapOn: Назад
+- assertVisible: Записаться на осмотр
+- assertNotVisible: Собрать выводы
+
+# A task of «Входящие» moves to a project in its details.
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-today
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран
+- tapOn:
+    id: create-task
+- tapOn: Подготовить первый экран, Сегодня
+- waitForAnimationToEnd
+- tapOn:
+    id: project-picker
+- waitForAnimationToEnd
+- tapOn: Студия
+- assertVisible: 'Проект: Студия'
+- waitForAnimationToEnd
+- tapOn:
+    id: project-picker
+- waitForAnimationToEnd
+- takeScreenshot: project-picker
+# The middle of «Закрыть меню» is under the menu.
+- tapOn:
+    point: 10%,80%
+- assertNotVisible: Закрыть меню
+- tapOn: Назад
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Записать идеи
+- tapOn:
+    id: create-task
+- assertVisible: Записать идеи, Сегодня
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Записать идеи, Сегодня
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- takeScreenshot: lists-drawer
+- tapOn:
+    id: list-all
+- assertVisible: 'Студия, открытых: 2'
+- assertVisible: 'Личное, открытых: 1'
+- assertVisible:
+    text: 'Входящие, открытых: 1'
+    below: 'Личное, открытых: 1'
+- waitForAnimationToEnd
+- takeScreenshot: tasks-all
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: project
+    text: 'Студия, открытых: 2'
+- assertVisible: Подготовить первый экран, Сегодня
+- assertVisible: Собрать выводы
+- assertNotVisible: Записаться на осмотр
+- waitForAnimationToEnd
+- takeScreenshot: project-list

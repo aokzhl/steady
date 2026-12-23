@@ -1,0 +1,53 @@
+appId: app.steady.mobile
+tags:
+  - account
+# A project created, renamed, coloured and archived with its task after signing in leaves the phone:
+# account-project.sql finds all of it in Focus.
+---
+- runFlow: auth-sign-in.yaml
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- inputText: Студия
+- pressKey: Enter
+- tapOn:
+    id: project
+    text: Студия
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Собрать выводы
+- tapOn:
+    id: create-task
+- extendedWaitUntil:
+    notVisible: .*Ожидает отправки.*
+    timeout: 15000
+- tapOn:
+    id: project-menu
+- waitForAnimationToEnd
+- tapOn: Цвет
+- waitForAnimationToEnd
+- tapOn: Фиолетовый
+- tapOn:
+    id: project-menu
+- waitForAnimationToEnd
+- tapOn: Переименовать
+- waitForAnimationToEnd
+- eraseText
+- inputText: Студия дизайна
+- pressKey: Enter
+- assertVisible: Меню проекта Студия дизайна
+- tapOn:
+    id: project-menu
+- waitForAnimationToEnd
+- tapOn: В архив
+- assertVisible: Проект · в архиве
+# A project does not tell that its changes wait to be sent.
+- assertNotVisible: Конфликт.*
+- assertNotVisible: Не отправлено.*
