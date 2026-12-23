@@ -39,7 +39,7 @@ tags:
 - waitForAnimationToEnd
 - tapOn: Переименовать
 - waitForAnimationToEnd
-- eraseText
+- eraseText: 6
 - inputText: Студия дизайна
 - pressKey: Enter
 - assertVisible: Меню проекта Студия дизайна

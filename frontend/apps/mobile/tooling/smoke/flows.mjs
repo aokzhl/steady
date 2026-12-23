@@ -1,10 +1,11 @@
 // The Maestro flows of this directory and how one of them runs.
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import { run } from './host.mjs'
 
 const directory = resolve(import.meta.dirname, '..')
+const partial = 'look-until-'
 
 export function readFlow(file) {
   const header = readFileSync(file, 'utf8').split(/^---$/m)[0]
@@ -20,8 +21,25 @@ export function readFlow(file) {
 
 export function knownFlows() {
   return readdirSync(directory)
-    .filter((name) => name.endsWith('.yaml'))
+    .filter((name) => name.endsWith('.yaml') && !name.startsWith(partial))
     .map((name) => readFlow(join(directory, name)))
+}
+
+/**
+ * A copy of a flow that ends with one of its screenshots. It lies beside the flow, whose paths to
+ * other files are relative; the caller removes it.
+ */
+export function flowUntil(flow, screenshot) {
+  const text = readFileSync(flow.file, 'utf8')
+  const shots = [...text.matchAll(/^- takeScreenshot: (.+)$/gm)]
+  const last = shots.find(([, name]) => name === screenshot)
+  if (!last) {
+    const names = shots.map(([, name]) => name).join(', ')
+    throw new Error(`В ${flow.name} нет снимка «${screenshot}». Есть: ${names || 'ни одного'}.`)
+  }
+  const file = join(dirname(flow.file), `${partial}${screenshot}.yaml`)
+  writeFileSync(file, text.slice(0, last.index) + last[0] + '\n')
+  return { ...flow, file }
 }
 
 export function emptyDirectory(path) {
