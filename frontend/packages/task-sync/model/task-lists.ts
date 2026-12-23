@@ -1,5 +1,6 @@
 import { addDays } from './calendar-day.ts'
-import { compareProjects, type TaskProject } from './project.ts'
+import { takesTasks, type ProjectListItem, type TaskProject } from './project.ts'
+import { compareProjects } from './project-values.ts'
 import type { TaskPriority } from './task-priority.ts'
 import type { TaskOccurrence } from './task-schema.ts'
 import { dayLabel, isOverdue } from './task-row.ts'
@@ -314,11 +315,14 @@ export function emptyListTitle(list: ListContext, storageEmpty = false): string 
 }
 
 /**
- * Whether tasks can be added in `list`: in every one but «Выполненные», «Удалённые» and an archived
- * project. `project` is the project of the list, null until it is known.
+ * Whether tasks can be added in `list`: in every one but «Выполненные», «Удалённые» and a project
+ * that takes none, see `takesTasks`. `project` is the project of the list, null until it is known.
  */
-export function hasQuickAdd(list: ListContext, project: TaskProject | null = null): boolean {
-  if (typeof list !== 'string') return project !== null && !project.archived
+export function hasQuickAdd(
+  list: ListContext,
+  project: Pick<ProjectListItem, 'archived' | 'delivery'> | null = null,
+): boolean {
+  if (typeof list !== 'string') return project !== null && takesTasks(project)
   return list !== 'completed' && list !== 'deleted'
 }
 

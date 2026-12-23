@@ -1,5 +1,6 @@
 import { awaitsChoice } from '../model/delivery-note.ts'
-import { readProjectColor, type ProjectDelivery } from '../model/project.ts'
+import type { ProjectDelivery } from '../model/project.ts'
+import { readProjectColor } from '../model/project-values.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery, TaskDetails } from '../model/task-schema.ts'
 import { tableSpec, type StoredValue, type SyncedTableName } from '../model/task-tables.ts'

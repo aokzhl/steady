@@ -17,7 +17,6 @@ import {
   projectColorToken,
   projectLabel,
   projectNameProblem,
-  readProjectColor,
 } from '@steady/task-sync/project'
 import {
   hasQuickAdd,
@@ -28,6 +27,7 @@ import {
   rowProject,
 } from '@steady/task-sync/task-list'
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
+import { readProjectColor } from './model/project-values.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 
 const today = '2026-12-23'
@@ -252,6 +252,7 @@ describe.each(['guest', accountA])('the projects of %s', (owner) => {
   })
 })
 
+const delivery = { state: 'local' } as const
 const project = (name: string, createdAt: string, archived = false): TaskProject => ({
   id: name,
   name,
@@ -315,8 +316,8 @@ test('the list of a project gives the quick add and the form its project', () =>
   expect(newDraft(list, today)).toMatchObject({ project: studio.id, day: null })
   // The project comes from the list, so it alone is nothing worth keeping.
   expect(isEmptyDraft(newDraft(list, today))).toBe(true)
-  expect(hasQuickAdd(list, studio)).toBe(true)
-  expect(hasQuickAdd(list, { ...studio, archived: true })).toBe(false)
+  expect(hasQuickAdd(list, { archived: false, delivery })).toBe(true)
+  expect(hasQuickAdd(list, { archived: true, delivery })).toBe(false)
   expect(hasQuickAdd(list)).toBe(false)
   expect(listKey(list)).toBe(listKey({ project: studio.id }))
   // A task the list does not show opens the list of its project.
@@ -343,7 +344,7 @@ test('the colours have names and tokens, and an unknown one reads as none', () =
 })
 
 test('a project chosen for a new task has to be there and not in the archive', () => {
-  const studio = project('Студия', '2026-12-01')
+  const studio = { ...project('Студия', '2026-12-01'), delivery }
   expect(chosenProjectProblem(null, [])).toBeNull()
   expect(chosenProjectProblem(studio.id, [studio])).toBeNull()
   expect(chosenProjectProblem(studio.id, [{ ...studio, archived: true }])).toContain('в архиве')

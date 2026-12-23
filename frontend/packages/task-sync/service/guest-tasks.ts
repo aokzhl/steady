@@ -1,6 +1,7 @@
 import type { CommonPowerSyncDatabase } from '@powersync/common'
 
-import { readProjectColor, type HasActiveSession } from '../model/project.ts'
+import type { HasActiveSession } from '../model/project.ts'
+import { readProjectColor } from '../model/project-values.ts'
 import { readPriority } from '../model/task-priority.ts'
 import type { TaskDelivery } from '../model/task-schema.ts'
 import { changesGroup, tableSpec } from '../model/task-tables.ts'
