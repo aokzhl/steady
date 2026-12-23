@@ -654,6 +654,20 @@ test('an empty list of an account waits for its first load', async () => {
   expect(screen.getByText('На завтра задач нет')).toBeVisible()
 })
 
+test('the calendar of an account tells no empty day before its first load', async () => {
+  device.firstLoad = 'loading'
+  await renderToday()
+  await signIn()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Календарь' })))
+  expect(screen.getByText('Загружаем задачи…')).toBeVisible()
+  expect(screen.queryByText('На этот день задач нет')).toBeNull()
+  expect(screen.queryByText('Все задачи с датой')).toBeNull()
+  device.firstLoad = 'loaded'
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(screen.getByText('На этот день задач нет')).toBeVisible()
+  expect(screen.getByText('Все задачи с датой')).toBeVisible()
+})
+
 test('the guest and an account search only their own tasks, and a switch closes the search', async () => {
   const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
   const found = () =>

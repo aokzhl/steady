@@ -115,6 +115,10 @@ appId: app.steady.mobile
     element:
       id: calendar-next
     direction: UP
+# To the very top: under the top bar it counts as visible too.
+- swipe:
+    direction: DOWN
+- waitForAnimationToEnd
 - assertVisible: Задачи на .* нет, .*, сегодня
 
 # The groups are in another month too; a restart keeps the fold.
@@ -157,6 +161,9 @@ appId: app.steady.mobile
     element:
       id: calendar-today
     direction: UP
+- swipe:
+    direction: DOWN
+- waitForAnimationToEnd
 - tapOn:
     id: calendar-today
 - assertVisible: Задачи на .* 1 задача, .*, сегодня
