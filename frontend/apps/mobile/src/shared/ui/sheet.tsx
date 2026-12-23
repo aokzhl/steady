@@ -1,8 +1,7 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import { useEffect, useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
+import { useCallback, useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -10,29 +9,43 @@ import {
   ScrollView,
   Text,
   View,
+  type HostInstance,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
+import { RevealContext, type Reveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
 
-/** Whether the keyboard covers the bottom of the screen, so nothing has to stay clear of it. */
-function useKeyboardShown() {
-  const [shown, setShown] = useState(() => Keyboard.isVisible())
-  useEffect(() => {
-    // Android has no events before the keyboard moves.
-    const [show, hide] =
-      Platform.OS === 'ios'
-        ? (['keyboardWillShow', 'keyboardWillHide'] as const)
-        : (['keyboardDidShow', 'keyboardDidHide'] as const)
-    const listeners = [
-      Keyboard.addListener(show, () => setShown(true)),
-      Keyboard.addListener(hide, () => setShown(false)),
-    ]
-    return () => listeners.forEach((listener) => listener.remove())
-  }, [])
-  return shown
+/** Scrolls the content so that a part of it stands clear of the edges; see `useReveal`. */
+function useContentReveal(content: RefObject<ScrollViewInstance | null>) {
+  const viewport = useRef<HostInstance>(null)
+  const offset = useRef(0)
+  const reveal = useCallback<Reveal>(
+    (part) =>
+      part.current?.measureInWindow((_x, y, _width, height) =>
+        viewport.current?.measureInWindow((_left, top, _across, room) => {
+          const margin = spacing['space-3']
+          const below = y + height + margin - (top + room)
+          const above = top + margin - y
+          if (below <= 0 && above <= 0) return
+          const next = offset.current + (below > 0 ? below : -above)
+          content.current?.scrollTo({ y: Math.max(0, next), animated: true })
+        }),
+      ),
+    [content],
+  )
+  return {
+    viewport,
+    reveal,
+    onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
+      offset.current = nativeEvent.contentOffset.y
+    },
+  }
 }
 
 /**
@@ -80,6 +93,9 @@ export function Sheet({
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const keyboardShown = useKeyboardShown()
+  const ownScroller = useRef<ScrollViewInstance>(null)
+  const content = scroller ?? ownScroller
+  const { viewport, reveal, onScroll } = useContentReveal(content)
   const page = onBack !== undefined
   const fill = page && !fit
   // A header that only names the sheet is drawn as the one of a page.
@@ -165,9 +181,11 @@ export function Sheet({
                 action
               ))}
           </View>
-          <View style={fill ? { flex: 1 } : { flexShrink: 1 }}>
+          <View ref={viewport} style={fill ? { flex: 1 } : { flexShrink: 1 }}>
             <ScrollView
-              ref={scroller}
+              ref={content}
+              onScroll={onScroll}
+              scrollEventThrottle={32}
               keyboardShouldPersistTaps="handled"
               style={fill ? { flex: 1 } : { flexGrow: 0 }}
               contentContainerStyle={{
@@ -176,7 +194,7 @@ export function Sheet({
                 gap: spacing['space-4'],
               }}
             >
-              {children}
+              <RevealContext value={reveal}>{children}</RevealContext>
             </ScrollView>
             {notice && (
               <View

@@ -7,12 +7,14 @@ import {
   pathLabel,
   restoreProblem,
   subtaskProgress,
+  withExpanded,
 } from '@steady/task-sync/subtask'
 import { isEmptyDraft, newDraft, withTypedChild } from '@steady/task-sync/task-draft'
 import { foundCount, listSections } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { childOccurrenceId } from './model/derived-id.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
-import { countsOf, detailsOf, itemsOf, outline, when } from './tooling/watches.ts'
+import { countsOf, detailsOf, itemsOf, outline, ticking, when } from './tooling/watches.ts'
 
 const today = '2026-12-23'
 const { open, closeAll } = testSpaces()
@@ -29,7 +31,7 @@ async function parentWithTwo(tasks: TaskSpace, project: string | null = null) {
 
 describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   test('show under their parent in its project and on its day, after reopening too', async () => {
-    let tasks = open(owner)
+    let tasks = open(owner, ticking())
     const studio = await tasks.createProject({ name: 'Студия' })
     const { parent, draft } = await parentWithTwo(tasks, studio.id)
     expect(draft).toMatchObject({
@@ -38,11 +40,13 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
       scheduledOn: today,
       parent: { id: parent.id, taskId: parent.taskId, title: 'Макет' },
     })
+    // The occurrence of a step is one, whatever device makes it: its id is of the pair.
+    expect(draft.id).toBe(childOccurrenceId(draft.taskId, parent.id))
     await tasks.setCompleted(draft.id, true)
     await tasks.setNote(draft.taskId, 'Две версии')
 
     await closeAll()
-    tasks = open(owner)
+    tasks = open(owner, ticking())
     const [item, ...others] = await itemsOf(tasks, today, 'today')
     expect(others).toEqual([])
     expect(item).toMatchObject({ id: parent.id, completed: false, parent: null })
@@ -82,7 +86,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('count as nothing of their own in any list', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const studio = await tasks.createProject({ name: 'Студия' })
     await parentWithTwo(tasks, studio.id)
     const { all, today: ofToday } = await countsOf(tasks, today)
@@ -107,7 +111,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('have no project, day, time, priority or subtasks of their own', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const studio = await tasks.createProject({ name: 'Студия' })
     const { draft } = await parentWithTwo(tasks)
     await expect(tasks.addChild(draft.taskId, { title: 'Внук' })).rejects.toThrow(
@@ -123,7 +127,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('have their own labels and note', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const design = await tasks.createLabel({ name: 'дизайн' })
     const urgent = await tasks.createLabel({ name: 'важное' })
     const { parent, draft } = await parentWithTwo(tasks)
@@ -154,7 +158,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('are marked apart from their parent, which stays until the last one is done', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const studio = await tasks.createProject({ name: 'Студия' })
     const { parent, draft, review } = await parentWithTwo(tasks, studio.id)
     await tasks.setSchedule(parent.id, { day: '2026-12-20', plannedTime: null })
@@ -189,8 +193,29 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
     })
   })
 
+  test('that a filter keeps decide where their done parent is', async () => {
+    const tasks = open(owner, ticking())
+    const urgent = await tasks.createLabel({ name: 'важное' })
+    const { parent, draft } = await parentWithTwo(tasks)
+    await tasks.setTaskLabel(draft.taskId, urgent.id, true)
+    await tasks.setCompleted(draft.id, true)
+    const labelled = { label: urgent.id }
+    const completed = { ...noFilter, period: 'completed' } as const
+    // While the parent is open its done subtask is where the parent is, not in «Выполненные».
+    expect(await outlineOf(tasks, today, labelled)).toEqual(['Макет', 'Макет › Черновик'])
+    expect(await outlineOf(tasks, today, labelled, completed)).toEqual([])
+    // Once it is done, only the subtask the filter keeps counts, not the open one it leaves out.
+    await tasks.setCompleted(parent.id, true)
+    expect(await outlineOf(tasks, today, labelled)).toEqual([])
+    const [done] = await itemsOf(tasks, today, labelled, completed)
+    expect(done).toMatchObject({ contextOnly: true, progress: { done: 1, total: 2 } })
+    expect(outline([done!])).toEqual(['Макет', 'Макет › Черновик'])
+    // Without the filter it is still in its list for the open one.
+    expect(await outlineOf(tasks, today, 'all')).toHaveLength(3)
+  })
+
   test('go to «Удалённые» with their parent and come back with it, but for the ones deleted before', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const { parent, draft, review } = await parentWithTwo(tasks)
     await tasks.deleteTask(draft.taskId)
     expect(await outlineOf(tasks, today, 'all')).toEqual(['Макет', 'Макет › Ревью'])
@@ -232,7 +257,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('can only be read in an archived project', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const studio = await tasks.createProject({ name: 'Студия' })
     const { parent, draft } = await parentWithTwo(tasks, studio.id)
     await tasks.archiveProject(studio.id)
@@ -243,7 +268,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('leave nothing when the creation of their parent is undone', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const label = await tasks.createLabel({ name: 'важное' })
     const { parent, draft } = await parentWithTwo(tasks)
     await tasks.setTaskLabel(draft.taskId, label.id, true)
@@ -255,7 +280,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('a storage with only a deleted parent is empty', async () => {
-    const tasks = open(owner)
+    const tasks = open(owner, ticking())
     const { parent } = await parentWithTwo(tasks)
     const empty = () =>
       when((...on: Parameters<TaskSpace['watchLabels']>) => tasks.watchEmpty(on[0] as never, on[1]))
@@ -265,7 +290,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   })
 
   test('of the draft are created with their parent, labels, notes and the title still typed', async () => {
-    let tasks = open(owner)
+    let tasks = open(owner, ticking())
     const label = await tasks.createLabel({ name: 'важное' })
     const gone = await tasks.createLabel({ name: 'лишнее' })
     const step = (title: string, more: Partial<TaskDraft['children'][number]> = {}) => ({
@@ -287,7 +312,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
     await tasks.saveDraft(draft)
     await tasks.deleteLabel(gone.id)
     await closeAll()
-    tasks = open(owner)
+    tasks = open(owner, ticking())
     expect(await tasks.readDraft()).toEqual(draft)
     const created = await tasks.createTaskFromDraft()
     expect(await tasks.readDraft()).toBeNull()
@@ -347,4 +372,11 @@ test('the outline of a row: how many are done, and when they show', () => {
   // «Удалённые» has no arrows, and neither has a task without subtasks.
   expect(childrenShown({ ...item, deletedAt: 'x' }, ['parent'])).toBeNull()
   expect(childrenShown({ ...item, children: [] }, ['parent'])).toBeNull()
+})
+
+test('the arrow opens and closes the subtasks of its task alone', () => {
+  const opened = withExpanded(['a'], 'b', true)
+  expect(opened).toEqual(['a', 'b'])
+  expect(withExpanded(opened, 'b', true)).toBe(opened)
+  expect(withExpanded(opened, 'a', false)).toEqual(['b'])
 })

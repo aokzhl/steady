@@ -247,7 +247,8 @@ export function groupOf(list: ListContext, today: string, occurrence: TaskOccurr
   return { kind: 'project', project: occurrence.project?.id ?? null }
 }
 
-type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
+/** An occurrence a space listed, with the moment its task was created for the order. */
+export type ListedOccurrence = TaskOccurrence & { createdAt: string | null }
 
 /**
  * The order of every list but «Выполненные» and «Удалённые» (Q3 (#136)): by planned day, «Без даты»
@@ -319,31 +320,31 @@ export function asListItem(
 export function listItems(
   list: ListContext,
   today: string,
-  listed: ListedOccurrence[],
+  listed: readonly ListedOccurrence[],
   filter: ListFilter = noFilter,
 ): TaskListItem[] {
   const chosen = chosenLabels(list, filter)
-  const matches = (labels: readonly TaskLabel[] = []) => matchesLabels(labels, chosen, filter.match)
+  const matches = ({ labels = [] }: TaskOccurrence) => matchesLabels(labels, chosen, filter.match)
   return listed
-    .filter((occurrence) => inPlace(list, today, occurrence, filter))
-    .filter(
-      ({ labels, children = [] }) =>
-        matches(labels) || children.some((child) => matches(child.labels)),
-    )
-    .sort(orderOf(list, filter))
-    .map(({ createdAt: _createdAt, ...occurrence }): TaskListItem => {
-      const item = asListItem(list, today, occurrence)
-      const contextOnly = !matches(item.labels)
-      return {
-        ...item,
-        contextOnly,
-        children: contextOnly
-          ? item.children.filter(({ labels }) => matches(labels))
-          : item.children,
-        keptForChildren:
-          item.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
-      }
+    .flatMap((occurrence) => {
+      const { children = [] } = occurrence
+      if (matches(occurrence)) return [{ ...occurrence, contextOnly: false, of: children }]
+      // Only the subtasks the filter keeps decide where their parent is.
+      const kept = children.filter(matches)
+      return kept.length > 0
+        ? [{ ...occurrence, children: kept, contextOnly: true, of: children }]
+        : []
     })
+    .filter((occurrence) => inPlace(list, today, occurrence, filter))
+    .sort(orderOf(list, filter))
+    .map(({ createdAt: _createdAt, contextOnly, of, ...occurrence }) => ({
+      ...asListItem(list, today, occurrence),
+      contextOnly,
+      // All of them, whatever the filter leaves out.
+      progress: progressOf(of),
+      keptForChildren:
+        occurrence.completed && !inPlace(list, today, { ...occurrence, children: [] }, filter),
+    }))
 }
 
 /**

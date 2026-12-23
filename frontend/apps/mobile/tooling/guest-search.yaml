@@ -1,0 +1,167 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# «Поиск» of the top bar finds the words of titles and notes, first in the open list, then in every
+# task; a result opens its details over a list that shows it, and «Отмена» changes nothing. The
+# screenshots are for comparing with the references of #214. The note is in Latin letters, see
+# guest-note.yaml.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+
+# A task of today with a subtask, and one of «Входящие» without a day and with a note.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Черновик лендинга
+- pressKey: Enter
+- assertVisible:
+    id: subtask-title
+    text: Черновик лендинга
+- tapOn: Назад
+- waitForAnimationToEnd
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-inbox
+- waitForAnimationToEnd
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Позвонить в банк
+- tapOn:
+    id: full-form
+- assertVisible:
+    id: create-from-draft
+- waitForAnimationToEnd
+# The note is under the keyboard of the title.
+- pressKey: Enter
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: Добавить заметку
+    centerElement: true
+- tapOn: Добавить заметку
+- waitForAnimationToEnd
+- inputText: Ask about the card limit
+- waitForAnimationToEnd
+- tapOn:
+    id: note-done
+- waitForAnimationToEnd
+- tapOn:
+    id: create-from-draft
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: list-today
+- waitForAnimationToEnd
+
+# In the open list: a word of the titles whatever its case.
+- tapOn:
+    id: open-search
+- assertVisible:
+    id: search-query
+- waitForAnimationToEnd
+- inputText: ЛЕНДИНГ
+- assertVisible:
+    id: search-result
+    text: Подготовить первый экран лендинга
+- assertVisible:
+    id: search-result
+    text: Подготовить первый экран лендинга › Черновик лендинга
+- assertVisible: Задачи
+- waitForAnimationToEnd
+- takeScreenshot: search
+
+# Nothing in this list has the word of the note; one tap looks through every task.
+- tapOn:
+    id: clear-search
+- waitForAnimationToEnd
+- inputText: LIMIT
+- assertVisible: Ничего не найдено
+- waitForAnimationToEnd
+- takeScreenshot: search-empty
+- tapOn:
+    id: search-everywhere
+- assertVisible:
+    id: search-result
+    text: Позвонить в банк
+- assertVisible: Все задачи
+- assertNotVisible:
+    id: search-everywhere
+- tapOn:
+    id: clear-search
+- waitForAnimationToEnd
+- inputText: лендинг
+- assertVisible:
+    id: search-result
+    text: Подготовить первый экран лендинга
+- waitForAnimationToEnd
+- takeScreenshot: search-all
+
+# The result is of no day, so «Все задачи» opens under its details.
+- tapOn:
+    id: clear-search
+- waitForAnimationToEnd
+- inputText: limit
+- assertNotVisible: Подготовить первый экран лендинга
+- tapOn:
+    id: search-result
+    text: Позвонить в банк
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn: Назад
+- waitForAnimationToEnd
+- assertVisible: Все задачи
+
+# A found subtask opens its own details, and its row shows under its task then.
+- assertNotVisible:
+    id: child-title
+- tapOn:
+    id: open-search
+- assertVisible:
+    id: search-query
+- waitForAnimationToEnd
+- inputText: черновик
+- tapOn:
+    id: search-result
+    text: Подготовить первый экран лендинга › Черновик лендинга
+- assertVisible:
+    id: open-parent
+- waitForAnimationToEnd
+- tapOn: Назад
+- assertVisible:
+    id: child-title
+
+# «Отмена» leaves the list as it was.
+- tapOn:
+    id: open-search
+- assertVisible:
+    id: search-query
+- waitForAnimationToEnd
+- inputText: банк
+- tapOn:
+    id: close-search
+- assertNotVisible:
+    id: search-query
+- assertVisible: Все задачи
+- assertVisible:
+    id: child-title

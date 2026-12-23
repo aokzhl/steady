@@ -30,8 +30,8 @@ export const legacyTaskSchema = new Schema({
   ),
 })
 
-/** The occurrences as the clients from before projects and from before labels know them. */
-const occurrencesBeforeLabels = new Table(
+/** The occurrences as the clients from before projects, labels and subtasks know them. */
+const occurrencesBeforeSubtasks = new Table(
   {
     owner_id: column.text,
     task_id: column.text,
@@ -65,14 +65,11 @@ export const schemaBeforeProjects = new Schema({
     },
     { trackMetadata: true },
   ),
-  task_occurrences: occurrencesBeforeLabels,
+  task_occurrences: occurrencesBeforeSubtasks,
 })
 
-/**
- * The task schema of 2945d16, verbatim for the synced tables: the clients from before labels (#159),
- * which know projects.
- */
-export const schemaBeforeLabels = new Schema({
+/** The projects and the tasks as the clients from before labels and from before subtasks know them. */
+const tablesBeforeSubtasks = {
   projects: new Table(
     {
       owner_id: column.text,
@@ -103,7 +100,38 @@ export const schemaBeforeLabels = new Schema({
     },
     { trackMetadata: true },
   ),
-  task_occurrences: occurrencesBeforeLabels,
+  task_occurrences: occurrencesBeforeSubtasks,
+}
+
+/**
+ * The task schema of 2945d16, verbatim for the synced tables: the clients from before labels (#159),
+ * which know projects.
+ */
+export const schemaBeforeLabels = new Schema(tablesBeforeSubtasks)
+
+/**
+ * The task schema of dbf2819, verbatim for the synced tables: the clients from before subtasks
+ * (#161), which know labels.
+ */
+export const schemaBeforeSubtasks = new Schema({
+  ...tablesBeforeSubtasks,
+  labels: new Table(
+    {
+      owner_id: column.text,
+      name: column.text,
+      color: column.text,
+      created_at: column.text,
+      deleted_at: column.text,
+      name_revision: column.integer,
+      color_revision: column.integer,
+      deleted_revision: column.integer,
+    },
+    { trackMetadata: true },
+  ),
+  task_labels: new Table(
+    { owner_id: column.text, task_id: column.text, label_id: column.text },
+    { indexes: { task: ['task_id'], label: ['label_id'] }, trackMetadata: true },
+  ),
 })
 
 export type LegacyTask = { id: string; title: string; completed: boolean }
@@ -163,7 +191,38 @@ export function openLegacyClient({
   )
   const metadata = (expected?: Record<string, number>) =>
     JSON.stringify({ operation: newId(), ...(expected ? { expected } : {}) })
+  /** Changes a group of fields of a row from the revision it synced. */
+  async function change(
+    table: 'tasks' | 'task_occurrences',
+    row: string,
+    group: string,
+    values: Record<string, string | number | null>,
+  ) {
+    const { revision } = await database.get<{ revision: number }>(
+      `SELECT ${group}_revision AS revision FROM ${table} WHERE id = ?`,
+      [row],
+    )
+    const columns = Object.keys(values)
+    await database.execute(
+      `UPDATE ${table} SET ${columns.map((name) => name + ' = ?').join(', ')}, _metadata = ?
+       WHERE id = ?`,
+      [...Object.values(values), metadata({ [group]: revision }), row],
+    )
+  }
   return {
+    /** The titles of every task this client can show, whatever the day. */
+    titles: async () =>
+      (
+        await database.getAll<{ title: string }>(
+          'SELECT t.title FROM task_occurrences o JOIN tasks t ON t.id = o.task_id ORDER BY t.title',
+        )
+      ).map(({ title }) => title),
+    /** Plans an occurrence for `day`. */
+    move: (occurrence: string, day: string) =>
+      change('task_occurrences', occurrence, 'schedule', { scheduled_on: day }),
+    /** Moves a task to «Удалённые». */
+    remove: (task: string) =>
+      change('tasks', task, 'deleted', { deleted_at: new Date().toISOString() }),
     /** The tasks of `day` as this client lists them. */
     list: async (day: string) =>
       (
@@ -174,28 +233,10 @@ export function openLegacyClient({
         )
       ).map(({ id, title, completed }): LegacyTask => ({ id, title, completed: completed === 1 })),
     /** Marks an occurrence from the revision of the completion it synced. */
-    async mark(occurrence: string, completed: boolean) {
-      const { completed_revision: revision } = await database.get<{ completed_revision: number }>(
-        'SELECT completed_revision FROM task_occurrences WHERE id = ?',
-        [occurrence],
-      )
-      await database.execute(
-        'UPDATE task_occurrences SET completed = ?, _metadata = ? WHERE id = ?',
-        [completed ? 1 : 0, metadata({ completed: revision }), occurrence],
-      )
-    },
+    mark: (occurrence: string, completed: boolean) =>
+      change('task_occurrences', occurrence, 'completed', { completed: completed ? 1 : 0 }),
     /** Renames a task from the revision of the title it synced. */
-    async rename(task: string, title: string) {
-      const { title_revision: revision } = await database.get<{ title_revision: number }>(
-        'SELECT title_revision FROM tasks WHERE id = ?',
-        [task],
-      )
-      await database.execute('UPDATE tasks SET title = ?, _metadata = ? WHERE id = ?', [
-        title,
-        metadata({ title: revision }),
-        task,
-      ])
-    },
+    rename: (task: string, title: string) => change('tasks', task, 'title', { title }),
     /** Creates a task for `day` with its occurrence. */
     async create(owner: string, title: string, day: string) {
       const task = newId()

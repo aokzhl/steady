@@ -1,7 +1,8 @@
 """Subtasks: the parent of a task and of its occurrence through `POST /task-changes`."""
 
 import os
-from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from alembic import command
@@ -80,12 +81,17 @@ def created(task, occurrence, title="Собрать макет", day="2026-12-23
     ]
 
 
-def added(task, occurrence, parent, parent_occurrence, title="Собрать черновик"):
+def of_parent(task, parent_occurrence):
+    """The only id of the occurrence of a subtask that belongs to one of its parent."""
+    return str(uuid5(UUID(task), parent_occurrence))
+
+
+def added(task, parent, parent_occurrence, title="Собрать черновик"):
     return [
         put("tasks", task, title=title, parent_id=parent),
         put(
             "task_occurrences",
-            occurrence,
+            of_parent(task, parent_occurrence),
             task_id=task,
             parent_occurrence_id=parent_occurrence,
         ),
@@ -104,10 +110,10 @@ CHILD = (
 
 def test_a_task_is_created_with_its_subtasks_in_one_transaction(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence = ids(4)
+    task, occurrence, child = ids(3)
     creation = [
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     ]
     first = send(focus, account, *creation)
     assert [outcome["status"] for outcome in first.json()["outcomes"]] == [
@@ -126,12 +132,13 @@ def test_a_task_is_created_with_its_subtasks_in_one_transaction(focus, rows, key
 
 def test_the_marks_of_a_parent_and_its_subtask_do_not_meet(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence = ids(4)
+    task, occurrence, child = ids(3)
+    child_occurrence = of_parent(child, occurrence)
     send(
         focus,
         account,
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     )
     # Two devices, each on what it saw first.
     for marked in (occurrence, child_occurrence):
@@ -145,13 +152,14 @@ def test_the_marks_of_a_parent_and_its_subtask_do_not_meet(focus, rows, keys):
 
 def test_a_subtask_has_no_subtasks_project_or_schedule_of_its_own(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence, project, other = ids(6)
+    task, occurrence, child, project, other = ids(5)
+    child_occurrence = of_parent(child, occurrence)
     send(
         focus,
         account,
         put("projects", project, name="Студия"),
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     )
     assert (
         statuses(
@@ -199,13 +207,13 @@ def test_a_subtask_has_no_subtasks_project_or_schedule_of_its_own(focus, rows, k
 
 def test_a_subtask_never_goes_to_another_parent(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence, other, other_occurrence = ids(6)
+    task, occurrence, child, other, other_occurrence = ids(5)
     send(
         focus,
         account,
         *created(task, occurrence),
         *created(other, other_occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     )
     moved = operation(
         "tasks", "patch", child, data={"parent_id": other}, expected={"title": 1}
@@ -224,16 +232,16 @@ def test_b_adds_no_subtask_to_a_task_of_a(focus, rows, keys):
     send(focus, b, put("tasks", own, title="Задача B"))
     # A task of another account looks like a missing one.
     for parent, parent_occurrence in ((task, occurrence), ids(2)):
-        child, child_occurrence = ids(2)
-        assert answers(
-            focus, b, *added(child, child_occurrence, parent, parent_occurrence)
-        ) == [REFUSED, REFUSED]
+        assert answers(focus, b, *added(*ids(1), parent, parent_occurrence)) == [
+            REFUSED,
+            REFUSED,
+        ]
         assert answers(
             focus,
             b,
             put(
                 "task_occurrences",
-                child_occurrence,
+                of_parent(own, parent_occurrence),
                 task_id=own,
                 parent_occurrence_id=parent_occurrence,
             ),
@@ -243,12 +251,12 @@ def test_b_adds_no_subtask_to_a_task_of_a(focus, rows, keys):
 
 def test_a_deleted_parent_leaves_its_subtasks_as_they_are(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence, late, late_occurrence = ids(6)
+    task, occurrence, child, late = ids(4)
     send(
         focus,
         account,
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     )
     # A subtask added on another device meanwhile is kept with its deleted parent.
     assert (
@@ -256,7 +264,7 @@ def test_a_deleted_parent_leaves_its_subtasks_as_they_are(focus, rows, keys):
             focus,
             account,
             patch("tasks", task, "deleted", 1, deleted_at=NOW),
-            *added(late, late_occurrence, task, occurrence, title="Поздний шаг"),
+            *added(late, task, occurrence, title="Поздний шаг"),
         )
         == ["applied"] * 3
     )
@@ -271,12 +279,12 @@ def test_a_deleted_parent_leaves_its_subtasks_as_they_are(focus, rows, keys):
 
 def test_undoing_the_creation_of_a_parent_leaves_no_subtask(focus, rows, keys):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence, label = ids(5)
+    task, occurrence, child, label = ids(4)
     send(
         focus,
         account,
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
         put("labels", label, name="дизайн"),
     )
     # A client from before subtasks deletes what it knows of.
@@ -289,21 +297,22 @@ def test_undoing_the_creation_of_a_parent_leaves_no_subtask(focus, rows, keys):
     assert rows(CHILD, id=child) == []
     assert rows("SELECT id FROM tasks WHERE id = :id", id=child) == []
     # One added on another device before it knew has nowhere to go.
-    assert answers(
-        focus, account, *added(*ids(2), parent=task, parent_occurrence=occurrence)
-    ) == [REFUSED, REFUSED]
+    assert answers(focus, account, *added(*ids(1), task, occurrence)) == [
+        REFUSED,
+        REFUSED,
+    ]
 
 
 def test_the_migration_goes_back_and_forth_with_the_tasks_kept(
     database_url, focus, rows, keys, monkeypatch
 ):
     account = headers(keys[0])
-    task, occurrence, child, child_occurrence = ids(4)
+    task, occurrence, child = ids(3)
     send(
         focus,
         account,
         *created(task, occurrence),
-        *added(child, child_occurrence, task, occurrence),
+        *added(child, task, occurrence),
     )
     monkeypatch.setenv("FOCUS_DATABASE_URL", database_url)
     config = Config(os.path.join(FOCUS_ROOT, "alembic.ini"))
@@ -318,3 +327,47 @@ def test_the_migration_goes_back_and_forth_with_the_tasks_kept(
             "completed": False,
         }
     ]
+
+
+def test_the_id_of_the_occurrence_of_a_subtask_comes_from_its_pair(focus, rows, keys):
+    account = headers(keys[0])
+    task, occurrence, child = ids(3)
+    send(
+        focus,
+        account,
+        *created(task, occurrence),
+        put("tasks", child, title="Шаг", parent_id=task),
+    )
+    # Two devices that make the occurrence of one step make one row.
+    data = {"task_id": child, "parent_occurrence_id": occurrence}
+    derived = of_parent(child, occurrence)
+    assert statuses(
+        focus,
+        account,
+        put("task_occurrences", str(uuid4()), **data),
+        put("task_occurrences", derived, **data),
+        put("task_occurrences", derived, **data),
+    ) == ["invalid", "applied", "applied"]
+    assert rows(
+        "SELECT id::text FROM task_occurrences WHERE task_id = :id", id=child
+    ) == [{"id": derived}]
+
+
+def test_a_subtask_that_meets_the_deletion_of_its_parent_is_refused(
+    database_url, focus, rows, keys
+):
+    account = headers(keys[0])
+    task, occurrence, child = ids(3)
+    send(focus, account, *created(task, occurrence))
+    engine = create_engine(database_url)
+    with ThreadPoolExecutor() as pool, engine.begin() as deleting:
+        deleting.execute(text("DELETE FROM tasks WHERE id = :id"), {"id": task})
+        adding = pool.submit(
+            answers, focus, account, put("tasks", child, title="Шаг", parent_id=task)
+        )
+        with pytest.raises(TimeoutError):
+            adding.result(timeout=0.5)
+        deleting.commit()
+        assert adding.result(timeout=5) == [REFUSED]
+    engine.dispose()
+    assert rows("SELECT id FROM tasks WHERE id = :id", id=child) == []

@@ -31,10 +31,10 @@ export const aLabel = (name: string): TaskLabel => ({
 
 /**
  * The page of a guest whose file holds `tasks`, `projects` and `labels`, in the order they were
- * created.
+ * created. The `taskId` of the first task is `task-0`, which a subtask of it has as `parentId`.
  */
 export async function openLists(
-  tasks: (Partial<TaskOccurrence> & { title: string })[] = [],
+  tasks: (Partial<TaskOccurrence> & { title: string; note?: string; parentId?: string })[] = [],
   projects: TaskProject[] = [],
   labels: TaskLabel[] = [],
 ) {

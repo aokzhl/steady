@@ -1,0 +1,354 @@
+import type { SearchResult } from '@steady/task-sync'
+import { pathLabel } from '@steady/task-sync/subtask'
+import {
+  emptySearchText,
+  moreResultsLabel,
+  searchEverywhere,
+  searchHeading,
+} from '@steady/task-sync/task-search'
+import { projectLabel } from '@steady/task-sync/project'
+import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import SearchIcon from 'lucide-react-native/icons/search'
+import X from 'lucide-react-native/icons/x'
+import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react'
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ProjectDot } from '@/modules/projects'
+import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
+import { useMovingRows } from '@/shared/lib/moving-rows'
+import { showKeyboard } from '@/shared/lib/show-keyboard'
+import { Action } from '@/shared/ui/action'
+import { Alert } from '@/shared/ui/alert'
+import { IconButton } from '@/shared/ui/icon-button'
+import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
+import { useSearch, type SearchPlace, type ShownResults } from '../model/search'
+
+const placeholder = 'Найти задачу…'
+
+/** A found task, a subtask after the title of its task, which gives way to the one of the subtask. */
+function ResultRow({ result, onPress }: { result: SearchResult; onPress: () => void }) {
+  const colors = useColors()
+  const { item } = result
+  const { title, parent, project, completed } = item
+  const text = { fontSize: typography.body.size + 1, lineHeight: 21 }
+  const own = {
+    ...text,
+    color: completed ? colors['muted-foreground'] : colors.foreground,
+    textDecorationLine: completed ? 'line-through' : 'none',
+  } as const
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[
+        pathLabel(item),
+        completed ? 'выполнено' : null,
+        project && projectLabel(project),
+      ]
+        .filter((part) => part !== null)
+        .join(', ')}
+      accessibilityHint={`Открывает детали ${parent ? 'подзадачи' : 'задачи'}`}
+      testID="search-result"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingVertical: spacing['space-2'],
+        paddingHorizontal: spacing['space-2'],
+        borderRadius: 10,
+        backgroundColor: pressed ? colors.accent : 'transparent',
+      })}
+    >
+      <ProjectDot color={project?.color ?? null} inbox={project === null} />
+      {parent && (
+        <>
+          <Text
+            numberOfLines={1}
+            style={{ ...text, flexShrink: 1, color: colors['muted-foreground'] }}
+          >
+            {parent.title}
+          </Text>
+          <ChevronRight size={12} color={colors['muted-foreground']} />
+        </>
+      )}
+      <Text
+        numberOfLines={2}
+        // The title of the subtask itself takes the room it needs first.
+        style={{ ...own, flexShrink: parent ? 0 : 1, maxWidth: parent ? '70%' : '100%' }}
+      >
+        {title}
+      </Text>
+    </Pressable>
+  )
+}
+
+/** The results under their heading; typing draws them anew only once they are other ones. */
+const Results = memo(function Results({
+  shown,
+  onChoose,
+}: {
+  shown: ShownResults
+  onChoose: (result: SearchResult) => void
+}) {
+  const colors = useColors()
+  const more = moreResultsLabel(shown)
+  const small = { color: colors['muted-foreground'], fontSize: typography.label.size - 1 }
+  return (
+    <View accessibilityLabel="Результаты поиска">
+      <Text
+        accessibilityRole="header"
+        style={{
+          ...small,
+          paddingVertical: spacing['space-2'],
+          paddingHorizontal: spacing['space-2'],
+          fontWeight: '500',
+        }}
+      >
+        {searchHeading(shown.everywhere)}
+      </Text>
+      {shown.results.map((result) => (
+        <ResultRow key={result.item.id} result={result} onPress={() => onChoose(result)} />
+      ))}
+      {more !== null && <Text style={{ ...small, padding: spacing['space-2'] }}>{more}</Text>}
+    </View>
+  )
+})
+
+/** What stands in the middle of the screen without results. */
+function Message({
+  title,
+  hint,
+  children,
+}: {
+  title: string
+  hint?: string | null
+  children?: ReactNode
+}) {
+  const colors = useColors()
+  return (
+    <View
+      style={{
+        alignItems: 'center',
+        gap: spacing['space-1'],
+        paddingVertical: spacing['space-8'],
+        paddingHorizontal: spacing['space-4'],
+      }}
+    >
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{ color: colors.foreground, fontSize: typography.body.size, textAlign: 'center' }}
+      >
+        {title}
+      </Text>
+      {hint && (
+        <Text
+          style={{
+            color: colors['muted-foreground'],
+            fontSize: typography.label.size - 1,
+            lineHeight: typography.label.lineHeight,
+            textAlign: 'center',
+          }}
+        >
+          {hint}
+        </Text>
+      )}
+      {children}
+    </View>
+  )
+}
+
+/**
+ * The search over the whole screen (M8 (#136)): first through the open list, `place`, and with
+ * «Искать во всех задачах» through every task. It changes nothing; «Отмена» and the system back
+ * leave everything as it was.
+ */
+export function SearchScreen({
+  owner,
+  place,
+  opening,
+  storageEmpty,
+  onChoose,
+  onClose,
+}: {
+  owner: string
+  place: SearchPlace
+  /** Counts the openings of the file, see `useSearch`. */
+  opening: number
+  /** Whether the space has no task but deleted ones. */
+  storageEmpty: boolean
+  /** The user chose a result; the search closes with it. */
+  onChoose: (result: SearchResult) => void
+  onClose: () => void
+}) {
+  const colors = useColors()
+  const insets = useSafeAreaInsets()
+  const field = useRef<TextInputInstance>(null)
+  const { query, type, everywhere, widen, shown, failed, again } = useSearch(owner, place, opening)
+  const keyboardShown = useKeyboardShown()
+  const rows = useMovingRows()
+  /** A second tap on a result, before the screen is gone, chooses nothing more. */
+  const chosen = useRef(false)
+  const latest = useRef(onChoose)
+  useEffect(() => {
+    latest.current = onChoose
+  })
+  const choose = useCallback(
+    (result: SearchResult) => {
+      if (chosen.current || !rows.still()) return
+      chosen.current = true
+      Keyboard.dismiss()
+      latest.current(result)
+    },
+    [rows],
+  )
+  const empty = emptySearchText({ list: place.list, everywhere, storageEmpty })
+  return (
+    <Modal
+      visible
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+      onShow={() => showKeyboard(field)}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, backgroundColor: colors.background }}
+      >
+        <View
+          testID="search"
+          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
+          style={{ flex: 1, paddingTop: insets.top }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['space-1'],
+              paddingLeft: Math.max(insets.left, spacing['space-4']),
+              paddingRight: Math.max(insets.right, spacing['space-1']),
+              paddingVertical: spacing['space-1'],
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <SearchIcon size={16} color={colors['muted-foreground']} />
+            <TextInput
+              ref={field}
+              accessibilityLabel="Поиск задач"
+              accessibilityHint="Ищет в названиях и заметках"
+              testID="search-query"
+              autoFocus
+              autoCorrect={false}
+              returnKeyType="search"
+              // The results are there already.
+              submitBehavior="blurAndSubmit"
+              placeholder={placeholder}
+              placeholderTextColor={colors['muted-foreground']}
+              value={query}
+              onChangeText={type}
+              style={{
+                flex: 1,
+                minHeight: touchTarget,
+                paddingVertical: spacing['space-2'],
+                paddingHorizontal: spacing['space-1'],
+                color: colors.foreground,
+                fontSize: 16,
+                letterSpacing: 0,
+              }}
+            />
+            {query !== '' && (
+              <IconButton
+                label="Очистить запрос"
+                icon={X}
+                subtle
+                testID="clear-search"
+                onPress={() => {
+                  type('')
+                  field.current?.focus()
+                }}
+              />
+            )}
+            <Action
+              label="Отмена"
+              variant="text"
+              centered
+              testID="close-search"
+              onPress={onClose}
+            />
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              paddingVertical: spacing['space-1'],
+              paddingLeft: Math.max(insets.left, spacing['space-2']),
+              paddingRight: Math.max(insets.right, spacing['space-2']),
+            }}
+          >
+            {failed ? (
+              <View style={{ gap: spacing['space-3'], padding: spacing['space-4'] }}>
+                <Alert>Не удалось найти задачи. Повторите попытку.</Alert>
+                <Action
+                  label="Повторить"
+                  variant="secondary"
+                  testID="retry-search"
+                  onPress={again}
+                />
+              </View>
+            ) : shown === null ? null : shown.results.length > 0 ? (
+              <Results shown={shown} onChoose={choose} />
+            ) : (
+              <Message {...empty} />
+            )}
+          </ScrollView>
+          {!everywhere && (
+            <Pressable
+              accessibilityRole="button"
+              testID="search-everywhere"
+              onPress={() => {
+                widen()
+                // A result may come to the place of this button.
+                rows.moved()
+              }}
+              style={({ pressed }) => ({
+                minHeight: touchTarget + spacing['space-1'],
+                justifyContent: 'center',
+                paddingHorizontal: spacing['space-5'],
+                paddingVertical: spacing['space-2'],
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+                backgroundColor: pressed ? colors.accent : colors.background,
+              })}
+            >
+              <Text
+                style={{
+                  color: colors.foreground,
+                  fontSize: typography.body.size + 1,
+                  fontWeight: '500',
+                }}
+              >
+                {searchEverywhere}
+              </Text>
+            </Pressable>
+          )}
+          <View style={{ height: keyboardShown ? 0 : insets.bottom }} />
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  )
+}

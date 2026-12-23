@@ -75,6 +75,19 @@ export function childrenShown(
 }
 
 /**
+ * `expanded` with the subtasks of `task` shown, or not: as the arrow asks, and as opening a subtask
+ * does, whose row must be there. The same list is returned when nothing changes.
+ */
+export function withExpanded(
+  expanded: readonly string[],
+  task: string,
+  shown: boolean,
+): readonly string[] {
+  if (expanded.includes(task) === shown) return expanded
+  return shown ? [...expanded, task] : expanded.filter((other) => other !== task)
+}
+
+/**
  * Why a deleted task cannot be restored by itself; null when it can. A subtask comes back to its
  * parent, so that one goes first.
  */
