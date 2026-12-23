@@ -136,6 +136,7 @@ try {
   // The notice goes away by itself, and the task stays.
   await expect(status()).toBeEmpty({ timeout: 7000 })
   await quickAdd('Позвонить в банк')
+  await expect(undo()).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(undo()).toBeFocused()
   await page.waitForTimeout(6000)

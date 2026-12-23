@@ -82,17 +82,17 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   let page = await openToday('online')
   await createTask(page, 'Собрать релиз')
   await row(page, 'Собрать релиз').click()
-  await next(page).fill('Список изменений')
+  await next(page).fill('Описать изменения')
   await next(page).press('Enter')
-  await expect(subtasks(page)).toHaveText(['Список изменений'])
+  await expect(subtasks(page)).toHaveText(['Описать изменения'])
   // It reaches Focus with its parent, and one of another device arrives.
-  await eventually(() => occurrenceOf('Список изменений')).not.toBe('')
+  await eventually(() => occurrenceOf('Описать изменения')).not.toBe('')
   expect(
     focusSql(`SELECT p.title FROM tasks t JOIN tasks p ON p.id = t.parent_id
-      WHERE t.title = 'Список изменений'`),
+      WHERE t.title = 'Описать изменения'`),
   ).toBe('Собрать релиз')
   await addElsewhere('Собрать релиз', 'Письмо команде')
-  await expect(subtasks(page)).toHaveText(['Список изменений', 'Письмо команде'], arrives)
+  await expect(subtasks(page)).toHaveText(['Описать изменения', 'Письмо команде'], arrives)
 
   // The parent marked here without a network and a subtask on another device are both kept.
   page = await openToday('offline')
@@ -101,7 +101,7 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   await check(main(page), 'Собрать релиз').click()
   await expect(check(main(page), 'Собрать релиз')).toBeChecked()
   // What is typed for a subtask here waits as well.
-  await opener(page, 'Список изменений').click()
+  await opener(page, 'Описать изменения').click()
   await childDetails(page).getByRole('textbox', { name: 'Заметка', exact: true }).click()
   await page.keyboard.type('Для всех клиентов')
   await expect(childDetails(page).getByText('Сохранено')).toBeVisible()
@@ -111,14 +111,14 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   page = await openToday('online')
   await eventually(() => done('Собрать релиз')).toBe('t')
   await eventually(() => done('Письмо команде')).toBe('t')
-  await eventually(() => focusSql(`SELECT note FROM tasks WHERE title = 'Список изменений'`)).toBe(
+  await eventually(() => focusSql(`SELECT note FROM tasks WHERE title = 'Описать изменения'`)).toBe(
     'Для всех клиентов',
   )
   const under = main(page).getByRole('group', { name: 'Подзадачи: Собрать релиз' })
   await expect(check(under, 'Письмо команде')).toBeChecked(arrives)
   // An open subtask keeps the done parent in its list.
   await expect(check(main(page), 'Собрать релиз')).toBeChecked()
-  await expect(check(under, 'Список изменений')).not.toBeChecked()
+  await expect(check(under, 'Описать изменения')).not.toBeChecked()
 
   // Deleted here without a network, while another device deletes one subtask by itself and adds
   // another: the restoration brings back the ones that went with the parent.
@@ -134,7 +134,13 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   page = await openToday('online')
   await link(page, 'Удалённые').click()
   await expect(row(page, 'Собрать релиз › Письмо команде')).toBeVisible(arrives)
-  await expect(row(page, 'Отметить тег')).toHaveCount(0)
+  // The new one went with the parent, and Focus has the deletion the restoration is to undo.
+  await row(page, 'Собрать релиз').click()
+  await expect(subtasks(page)).toHaveText(['Описать изменения', 'Отметить тег'], arrives)
+  await expect(row(page, 'Собрать релиз › Отметить тег')).toHaveCount(0)
+  await eventually(() =>
+    focusSql(`SELECT deleted_at IS NOT NULL FROM tasks WHERE title = 'Собрать релиз'`),
+  ).toBe('t')
   await main(page).getByRole('button', { name: 'Восстановить: Собрать релиз', exact: true }).click()
   await expect(row(page, 'Собрать релиз')).toHaveCount(0)
   await expect(row(page, 'Собрать релиз › Письмо команде')).toBeVisible()
@@ -143,7 +149,7 @@ export async function checkSubtasks({ openToday, send, accountB }) {
   ).toBe('t')
   await link(page, 'Сегодня').click()
   await row(page, 'Собрать релиз').click()
-  await expect(subtasks(page)).toHaveText(['Список изменений', 'Отметить тег'])
+  await expect(subtasks(page)).toHaveText(['Описать изменения', 'Отметить тег'])
 
   // The search finds what another device wrote, and nothing of another account.
   const [strange, occurrence] = [randomUUID(), randomUUID()]
@@ -152,7 +158,7 @@ export async function checkSubtasks({ openToday, send, accountB }) {
     VALUES ('${occurrence}', '${strange}', '${accountB}', '${today}')`)
   await page.getByRole('button', { name: 'Поиск', exact: true }).click()
   const search = page.getByRole('dialog', { name: 'Поиск задач' })
-  await page.keyboard.type('тег')
+  await search.getByRole('combobox', { name: 'Найти задачу' }).fill('тег')
   await search.getByRole('option', { name: 'Искать во всех задачах' }).click()
   const results = search.getByRole('option')
   await expect(results).toHaveText(['Собрать релизОтметить тег'])

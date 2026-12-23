@@ -232,6 +232,23 @@ test('a second quick tap on «＋» does not mark the subtask that came to its p
   expect(task('Черновик')!.completed).toBe(true)
 })
 
+test('leaving the field adds the title, also one the keyboard gives a moment later', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }])
+  await press('Макет, Сегодня')
+  await act(() => fireEvent(typed(), 'focus'))
+  await type('Референсы')
+  expect(childrenOf('Макет')).toEqual([])
+  await act(async () => void fireEvent(typed(), 'blur'))
+  expect(childrenOf('Макет')).toEqual(['Референсы'])
+  await act(async () => void fireEvent.changeText(typed(), 'Черновик'))
+  expect(childrenOf('Макет')).toEqual(['Референсы', 'Черновик'])
+  expect(typed()).toHaveDisplayValue('')
+  // Typing in the field again waits for its end.
+  await act(() => fireEvent(typed(), 'focus'))
+  await type('Отправить')
+  expect(childrenOf('Макет')).toHaveLength(2)
+})
+
 test('a subtask that could not be added stays typed, and closing asks about it', async () => {
   await openLists([{ title: 'Макет', scheduledOn: today() }])
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -540,6 +557,54 @@ test('a slow deletion of a subtask does not close another one opened meanwhile',
   expect(childrenOf('Макет')).toHaveLength(2)
   expect(task('Референсы')!.deletedAt).not.toBeUndefined()
   expect(childTitle()).toHaveDisplayValue('Эскиз')
+})
+
+test('a second quick tap on «Удалить подзадачу» does not delete the task under it', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await openChild('Черновик')
+  timeIs(10_000)
+  await press('Удалить подзадачу')
+  timeIs(10_300)
+  await press('Удалить задачу')
+  expect(task('Черновик')!.deletedAt).toBeTruthy()
+  expect(task('Макет')!.deletedAt).toBeFalsy()
+  timeIs(10_600)
+  await press('Удалить задачу')
+  expect(task('Макет')!.deletedAt).toBeTruthy()
+})
+
+test('a task the filter keeps only for a subtask opens any other one of its own', async () => {
+  await openLists(
+    [
+      { title: 'Макет', scheduledOn: today() },
+      { title: 'Черновик', parentId: 'task-0', labels: [urgent] },
+      { title: 'Ревью', parentId: 'task-0' },
+    ],
+    [],
+    [urgent],
+  )
+  await showList('важное')
+  await press(/^Макет, /)
+  await openChild('Ревью')
+  expect(childTitle()).toHaveDisplayValue('Ревью')
+  await back('child-details')
+  await openChild('Черновик')
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+})
+
+test('a task that left the list with a subtask still typed opens the subtask of the tap', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await type('Отправить')
+  await otherDevice(() => {
+    task('Макет')!.scheduledOn = '2099-01-01'
+  })
+  expect(rows()).toEqual(['Банк'])
+  await openChild('Черновик')
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+  await back('child-details')
+  expect(screen.getByLabelText('Название задачи')).toHaveDisplayValue('Макет')
 })
 
 test('a failed restoration of the task is told in the details of its subtask', async () => {

@@ -1191,6 +1191,9 @@
   padding-top: 0;
   border-top: 0;
 }
+.in-place-of-list {
+  display: none;
+}
 .new-subtask {
   display: flex;
   align-items: center;
@@ -1478,6 +1481,10 @@
 }
 
 @media (width < 1080px) {
+  .in-place-of-list {
+    display: block;
+    flex-basis: 100%;
+  }
   .today-window,
   .today-window:has([data-inspector]) {
     grid-template-areas:

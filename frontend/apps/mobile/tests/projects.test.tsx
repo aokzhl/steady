@@ -158,6 +158,19 @@ test('a keyboard slow to come does not close the field of a new project', async 
   expect(names()).toEqual(['Ремонт'])
 })
 
+test('a name that the keyboard gives after the field was left is kept, or tells its problem', async () => {
+  await openLists()
+  await openDrawer()
+  await press('Новый проект')
+  await type(newName, 'я'.repeat(201))
+  await leave(newName)
+  expect(names()).toEqual([])
+  await act(async () => void fireEvent.changeText(screen.getByLabelText(newName), 'я'.repeat(202)))
+  expect(screen.getByRole('alert')).toBeVisible()
+  await act(async () => void fireEvent.changeText(screen.getByLabelText(newName), 'Ремонт'))
+  expect(names()).toEqual(['Ремонт'])
+})
+
 test('a name typed as the app goes to the background becomes a project', async () => {
   await openLists()
   await openDrawer()

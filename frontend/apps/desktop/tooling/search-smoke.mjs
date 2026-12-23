@@ -141,6 +141,85 @@ try {
   await expect(field).toBeFocused()
   await expect(results).toHaveText(['Собрать отзывы', 'Отзывы клиентов'])
 
+  // One that comes above the chosen result does not take its place under Enter.
+  await page.mouse.move(0, 0)
+  await page.keyboard.press('Escape')
+  await expect(results.filter({ hasText: 'Йога' })).toHaveCount(1)
+  await page.keyboard.type('отзывы')
+  await expect(results).toHaveText(['Собрать отзывы', 'Отзывы клиентов'])
+  await expect(dialog.getByRole('status')).toHaveText('Найдено: 2')
+  await expect(active).toHaveText('Собрать отзывы')
+  await page.evaluate(async () => {
+    const { steady } = window
+    const { scope } = await steady.getAccountContext()
+    await steady.createTask(scope, { title: 'Отзывы первыми', day: '2020-01-01' })
+  })
+  await expect(results.first()).toHaveText('Отзывы первыми')
+  await expect(dialog.getByRole('status')).toHaveText('Найдено: 3')
+  await expect(active).toHaveText('Собрать отзывы')
+  await page.keyboard.press('ArrowDown')
+  await expect(active).toHaveText('Отзывы клиентов')
+
+  // Enter and Escape sooner than the answer clear the text and open nothing.
+  await page.evaluate(async () => {
+    const press = (key) =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      )
+    const field = document.activeElement
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'йога')
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    await Promise.resolve()
+    press('Enter')
+    await Promise.resolve()
+    press('Escape')
+  })
+  await expect(field).toHaveValue('')
+  // More than the three of before: the answer to the cleared text has come.
+  await expect(results.filter({ hasText: 'Йога' })).toHaveCount(1)
+  await expect(results.filter({ hasText: 'отзывы' })).toHaveCount(3)
+  await expect(field).toBeFocused()
+
+  // A filter and a period narrow the search, and Escape leaves them as they are.
+  await page.keyboard.press('Escape')
+  await link('Студия').click()
+  await main.getByRole('radio', { name: 'Сегодня' }).click()
+  await expect(heading).toHaveText('Студия · Сегодня')
+  await open()
+  await page.keyboard.type('отзывы')
+  await expect(dialog.getByText('Ничего не найдено').first()).toBeVisible()
+  // The list of results holds nothing but what can be chosen.
+  await expect(dialog.getByRole('listbox')).toHaveText('Искать во всех задачах')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(heading).toHaveText('Студия · Сегодня')
+
+  // The row the search was opened from is gone by its end: the focus stays in the list.
+  await link('Входящие').click()
+  await row('Отзывы первыми').focus()
+  await open()
+  await page.evaluate(async () => {
+    const { steady } = window
+    const { scope } = await steady.getAccountContext()
+    const [{ item }] = (
+      await steady.searchTasks(scope, {
+        query: 'отзывы первыми',
+        list: 'all',
+        filter: { period: 'all', labels: [], match: 'any' },
+        today: '2026-12-23',
+        everywhere: true,
+      })
+    ).results
+    await steady.deleteTask(scope, item.taskId)
+  })
+  await expect(main.locator('[data-task-id]').filter({ hasText: 'Отзывы первыми' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(main.getByRole('region', { name: 'Входящие задачи' })).toBeFocused()
+  await open()
+  await everywhere.click()
+
   // A done task opens «Выполненные», one of an archived project its project.
   await field.fill('счет')
   await expect(results).toHaveText([/^Счёт за прошлый год/, 'Отправить счёт'])

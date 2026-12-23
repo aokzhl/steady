@@ -7,9 +7,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
  * row that opened them. A task that leaves the list, as after «Выполнить» in «Входящие», takes
  * its details with it: the user is back in the list, on the row selected now if the focus was
  * in the details. Choosing a list, also the current one, leaves the details for it: `visit`
- * counts the choices.
+ * counts the choices. Without that row, as of a subtask a filter leaves out, the focus goes to
+ * `focusList`.
  */
-export function useDetailsFocus(selectedId: string | null, visit: number) {
+export function useDetailsFocus(selectedId: string | null, visit: number, focusList: () => void) {
   /** The task whose details the user works in. */
   const [detailsOf, setDetailsOf] = useState<string | null>(null)
   const [seenVisit, setSeenVisit] = useState(visit)
@@ -33,12 +34,15 @@ export function useDetailsFocus(selectedId: string | null, visit: number) {
   const wasInDetails = useRef(false)
   useLayoutEffect(() => {
     if (wasInDetails.current && !inDetails) {
-      if (restoreFocus.current || focusInside.current) trigger.current?.focus()
+      if (restoreFocus.current || focusInside.current) {
+        if (trigger.current) trigger.current.focus()
+        else focusList()
+      }
       restoreFocus.current = false
       focusInside.current = false
     }
     wasInDetails.current = inDetails
-  }, [inDetails])
+  }, [inDetails, focusList])
   return {
     inDetails,
     focusRequest,

@@ -31,6 +31,8 @@ import {
 } from 'react-native'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
+import { useLeftField } from '@/shared/lib/left-field'
+import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -281,6 +283,7 @@ function TitleField({
 }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
+  const leaving = useLeftField(() => void edit.save())
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
@@ -301,15 +304,21 @@ function TitleField({
           scrollEnabled={false}
           editable={!disabled}
           value={edit.text}
-          onChangeText={edit.type}
+          onChangeText={(text) => {
+            edit.type(text)
+            leaving.typed()
+          }}
           // «Готово» instead of a new line: a title is one line, however long.
           returnKeyType={returnKey('done', focused)}
           submitBehavior="blurAndSubmit"
           onSubmitEditing={() => void edit.save()}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true)
+            leaving.entered()
+          }}
           onBlur={() => {
             setFocused(false)
-            void edit.save()
+            leaving.left()
           }}
           style={{
             ...titleFont,
@@ -371,9 +380,14 @@ function OpenDetails({
   const [scheduling, setScheduling] = useState(false)
   /** The subtask whose details are open over these, by its id. */
   const [childId, setChildId] = useState<string | null>(null)
+  /** «Удалить задачу» comes to the place of «Удалить подзадачу» as the details of a subtask close. */
+  const buttons = useMovingRows()
   const field = useRef<TextInputInstance>(null)
   const subtaskField = useRef<TextInputInstance>(null)
-  /** The user restored or moved the task here, so it stays open wherever it is listed now. */
+  /**
+   * The user restored or moved the task here, or opened its subtask once it left the list, so it
+   * stays open wherever it is listed now.
+   */
   const [kept, setKept] = useState(held)
   const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
     space.owner,
@@ -654,7 +668,11 @@ function OpenDetails({
                 iconSize={dimensions['icon-small']}
                 testID="delete-task"
                 disabled={remove.isPending || discard.isPending}
-                onPress={() => (refused ? askToDiscard() : void moveToDeleted())}
+                onPress={() => {
+                  if (!buttons.still()) return
+                  if (refused) askToDiscard()
+                  else void moveToDeleted()
+                }}
               />
             </View>
           </>
@@ -744,6 +762,8 @@ function OpenDetails({
           blocked={blocked}
           onOpen={(id) => {
             leaveFields()
+            // Only something not kept yet holds such details, and they would close with the subtask.
+            if (!listed) setKept(true)
             setChildId(id)
           }}
           onMark={(id, completed) => complete.mutate({ id, completed })}
@@ -791,7 +811,10 @@ function OpenDetails({
           complete={complete}
           restore={restore}
           // Another subtask may be open by the time this one is deleted.
-          onClose={() => setChildId((shown) => (shown === childId ? null : shown))}
+          onClose={() => {
+            buttons.moved()
+            setChildId((shown) => (shown === childId ? null : shown))
+          }}
           onOpenParent={() => setChildId(null)}
         />
       )}

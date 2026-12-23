@@ -181,7 +181,15 @@ export function Sheet({
                 action
               ))}
           </View>
-          <View ref={viewport} style={fill ? { flex: 1 } : { flexShrink: 1 }}>
+          <View
+            ref={viewport}
+            style={[
+              fill ? { flex: 1 } : { flexShrink: 1 },
+              // Android takes the focus from a field in a view without a height, so a keyboard that
+              // leaves the sheet no room must not close it up.
+              { minHeight: touchTarget + spacing['space-2'] },
+            ]}
+          >
             <ScrollView
               ref={content}
               onScroll={onScroll}
