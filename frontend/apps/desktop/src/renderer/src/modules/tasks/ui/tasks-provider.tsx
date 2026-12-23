@@ -42,8 +42,8 @@ type Navigation = {
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
-  /** Opens `list`, with `occurrence` selected if given. */
-  showList: (list: ListContext, occurrence?: string) => void
+  /** Opens `list`. */
+  showList: (list: ListContext) => void
   /** Counts the choices of a list; each one leaves the details for the list. */
   visit: number
   sidebarHidden: boolean
@@ -68,14 +68,20 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * also while the list does not show it, and one they removed leaves none; see `useSelection`.
    */
   selected: TaskListItem | null
-  /** Selects a task, or a subtask of `parent`, a task by its id, whose subtasks show from then on. */
-  select: (id: string, parent?: string) => void
+  /**
+   * Selects a task, or a subtask, which then shows under its task; with `keep` it stays selected also
+   * once the list no longer shows it.
+   */
+  select: (item: TaskListItem, keep?: boolean) => void
   scope: string
   /** Opens a task or a subtask the search found, in the list it leads to. */
   openFound: (result: SearchResult) => void
   /** The occurrence whose details open once it is selected; null without one. */
   found: string | null
   foundOpened: () => void
+  /** Moves the focus to the list, once it is there; `listFocus` counts the requests. */
+  focusList: () => void
+  listFocus: number
   /** The fields of the selected task for its details; null without one. */
   fields: TaskFields | null
   newTask: ReturnType<typeof useNewTask>
@@ -128,6 +134,7 @@ export function useSearchPlace() {
     today,
     storageEmpty: space.empty,
     open: space.openFound,
+    focusList: space.focusList,
   }
 }
 
@@ -162,7 +169,10 @@ export function TasksProvider({ scope, checking, children }: TasksProviderProps)
   return <NoSpace>{children}</NoSpace>
 }
 
-function useNavigation(view: ViewState, move: (change: Partial<ViewState>) => void): Navigation {
+function useNavigation(
+  view: ViewState,
+  move: (change: Partial<ViewState>) => void,
+): Omit<Navigation, 'showList'> & { showList: (list: ListContext, occurrence?: string) => void } {
   const today = useToday()
   const [visit, setVisit] = useState(0)
   return {
@@ -223,6 +233,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const selectedId = selection.selected?.id ?? null
   const [found, setFound] = useState<string | null>(null)
   const foundOpened = useCallback(() => setFound(null), [])
+  const [listFocus, setListFocus] = useState(0)
+  const focusList = useCallback(() => setListFocus((request) => request + 1), [])
   const { selected, fields } = useSelectedTask({
     scope,
     list,
@@ -264,20 +276,22 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       value={{
         ...navigation,
         filter,
-        showList: (list, occurrence) =>
+        showList: (list) =>
           afterTitle(() => {
-            selection.choose(occurrence ?? null)
-            navigation.showList(list, occurrence)
+            selection.choose(null)
+            navigation.showList(list)
           }),
         space: {
           ...space,
           scope,
           found,
           foundOpened,
+          focusList,
+          listFocus,
           openFound: ({ item, opens }) =>
             afterTitle(() => {
               newTask.close()
-              selection.choose(item.id)
+              selection.choose(item)
               if (item.parent && item.deletedAt === null)
                 navigation.expand(item.parent.taskId, true)
               if (opens) navigation.showList(opens, item.id)
@@ -304,9 +318,11 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             return undo !== null
           },
           selected,
-          select(occurrence, parent) {
-            selection.choose(occurrence)
+          select(item, keep) {
+            selection.choose(item, keep)
             // Only what changes is saved: the kept place may not have been read.
+            const occurrence = item.id
+            const parent = item.parent?.taskId
             const expanded =
               parent === undefined ? view.expanded : withExpanded(view.expanded, parent, true)
             const change = {

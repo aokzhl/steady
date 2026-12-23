@@ -187,6 +187,7 @@ try {
   await expect(tags('Собрать макет')).toHaveText(['дизайн'])
   await expect(line()).toBeFocused()
   // «Не ставить метку» of the line comes first, then the undo, before the filters.
+  await expect(notice().getByRole('button', { name: 'Отменить' })).toBeVisible()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(notice().getByRole('button', { name: 'Отменить' })).toBeFocused()
@@ -340,9 +341,10 @@ try {
   await expect(item('Удалить')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(add()).toBeFocused()
+  const undo = () => notice().getByRole('button', { name: 'Отменить' })
+  await expect(undo()).toBeVisible()
   await page.keyboard.press('Tab')
   // The notice stays while the focus is on it.
-  const undo = () => notice().getByRole('button', { name: 'Отменить' })
   await expect(undo()).toBeFocused()
   await expect(notice()).toContainText('Метка удалена')
   await expect(link('макеты')).toHaveCount(0)

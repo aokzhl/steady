@@ -25,6 +25,8 @@ export type SearchPlace = {
   storageEmpty: boolean | null
   /** Opens the details of a result, in another list if the open one does not show it. */
   open: (result: SearchResult) => void
+  /** Gives the focus to the list, when what had it is gone. */
+  focusList: () => void
 }
 
 /**
@@ -74,6 +76,7 @@ export function TaskSearch({ place }: { place: SearchPlace | null }) {
             event.preventDefault()
             // The details take the focus only once the dialog has let it go.
             if (chosen.current) place.open(chosen.current)
+            else if (!back.current?.isConnected) place.focusList()
             else if (back.current instanceof HTMLElement) back.current.focus()
           }}
         >
@@ -91,6 +94,9 @@ export function TaskSearch({ place }: { place: SearchPlace | null }) {
   )
 }
 
+/** The option «Искать во всех задачах» among the ids of the results. */
+const widening = 'everywhere'
+
 /**
  * The field and what it finds. The focus stays in the field: the arrows move over the results and
  * «Искать во всех задачах» after them, and Enter takes one. Escape clears the field, and an empty one
@@ -105,39 +111,49 @@ function SearchField({
 }) {
   const { scope, list, filter, today, storageEmpty } = place
   const id = useId()
-  /** The typed text, whether it looks everywhere and the number of the option Enter takes. */
-  const [{ query, everywhere, active }, setField] = useState({
-    query: '',
-    everywhere: false,
-    active: 0,
-  })
+  /**
+   * The typed text, whether it looks everywhere and the option Enter takes: the id of a result or
+   * `widening`, null until the results of the text came. An id, since another device may add a task
+   * above it.
+   */
+  const [{ query, everywhere, active }, setField] = useState<{
+    query: string
+    everywhere: boolean
+    active: string | null
+  }>({ query: '', everywhere: false, active: null })
+  const setActive = (active: string | null) => setField({ query, everywhere, active })
   const field = useRef<HTMLInputElement>(null)
   const options = useRef<HTMLDivElement>(null)
   const search = useSearchResults(scope, { query, list, filter, today, everywhere })
   const { data, stale, failed } = search
   const results = data?.results ?? []
-  const last = results.length - (everywhere ? 1 : 0)
-  const current = Math.min(active, last)
+  const keys = [...results.map(({ item }) => item.id), ...(everywhere ? [] : [widening])]
+  const current = Math.max(active === null ? 0 : keys.indexOf(active), 0)
+  // The first one is chosen by itself, also after the chosen one is gone.
+  if (data !== null && !stale && keys.length > 0 && keys[current] !== active)
+    setActive(keys[current] ?? null)
+  /** Enter pressed before the results of the typed text came, which takes the chosen one of them. */
+  const waiting = useRef(false)
   const widen = () => {
-    setField({ query, everywhere: true, active: 0 })
+    waiting.current = false
+    setField({ query, everywhere: true, active: null })
     field.current?.focus()
   }
-  function take(index: number) {
-    const result = results[index]
+  function take() {
+    const result = results[current]
     if (result) onChoose(result)
     else if (!everywhere) widen()
   }
-  /** Enter pressed before the results of the typed text came, which takes one of them. */
-  const waiting = useRef(false)
   const taken = useRef(take)
   useEffect(() => {
     taken.current = take
   })
   useEffect(() => {
+    if (failed) waiting.current = false
     if (!waiting.current || stale || data === null) return
     waiting.current = false
-    taken.current(0)
-  }, [stale, data])
+    taken.current()
+  }, [stale, data, failed])
   useEffect(() => {
     options.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [current, data])
@@ -145,17 +161,20 @@ function SearchField({
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && query !== '') {
       // The next one closes the dialog.
-      setField({ query: '', everywhere, active: 0 })
+      waiting.current = false
+      setField({ query: '', everywhere, active: null })
       return
     }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step === undefined && event.key !== 'Enter') return
     event.preventDefault()
     if (step === undefined) {
-      if (stale || data === null) waiting.current = true
-      else take(current)
-    } else if (last >= 0) {
-      setField({ query, everywhere, active: (current + step + last + 1) % (last + 1) })
+      // After a failure nothing comes until «Повторить», which must not open a task by itself.
+      if (!failed && (stale || data === null)) waiting.current = true
+      else take()
+    } else {
+      waiting.current = false
+      setActive(keys[(current + step + keys.length) % keys.length] ?? null)
     }
   }
   const more = data && moreResultsLabel(data)
@@ -172,15 +191,15 @@ function SearchField({
           role="combobox"
           aria-label="Найти задачу"
           placeholder="Найти задачу…"
-          aria-expanded={last >= 0}
+          aria-expanded={keys.length > 0}
           aria-controls={id}
           aria-autocomplete="list"
-          aria-activedescendant={last >= 0 ? `${id}-${current}` : undefined}
+          aria-activedescendant={keys.length > 0 ? `${id}-${current}` : undefined}
           autoComplete="off"
           value={query}
           onChange={(event) => {
             waiting.current = false
-            setField({ query: event.target.value, everywhere, active: 0 })
+            setField({ query: event.target.value, everywhere, active: null })
           }}
           onKeyDown={onKeyDown}
         />
@@ -190,6 +209,20 @@ function SearchField({
           </Button>
         </DialogClose>
       </div>
+      {nothing && (
+        <div className="search-empty">
+          <p>{nothing.title}</p>
+          {nothing.hint && <small>{nothing.hint}</small>}
+        </div>
+      )}
+      {failed && (
+        <div className="search-empty">
+          <p role="alert">Не удалось выполнить поиск</p>
+          <Button type="button" variant="secondary" size="sm" onClick={search.retry}>
+            Повторить
+          </Button>
+        </div>
+      )}
       <div ref={options} id={id} role="listbox" aria-label="Результаты поиска">
         {results.length > 0 && (
           <div role="group" aria-labelledby={id + 'heading'} className="search-results">
@@ -202,27 +235,12 @@ function SearchField({
                 id={`${id}-${index}`}
                 result={result}
                 active={index === current}
-                onPoint={() => setField({ query, everywhere, active: index })}
+                onPoint={() => setActive(result.item.id)}
                 onTake={() => onChoose(result)}
               />
             ))}
           </div>
         )}
-        {nothing && (
-          <div className="search-empty">
-            <p>{nothing.title}</p>
-            {nothing.hint && <small>{nothing.hint}</small>}
-          </div>
-        )}
-        {failed && (
-          <div className="search-empty">
-            <p role="alert">Не удалось выполнить поиск</p>
-            <Button type="button" variant="secondary" size="sm" onClick={search.retry}>
-              Повторить
-            </Button>
-          </div>
-        )}
-        {more && <p className="search-more">{more}</p>}
         {!everywhere && (
           <div className="search-everywhere">
             <div
@@ -231,7 +249,7 @@ function SearchField({
               aria-selected={current === results.length}
               data-active={current === results.length || undefined}
               onPointerDown={(event) => event.preventDefault()}
-              onPointerMove={() => setField({ query, everywhere, active: results.length })}
+              onPointerMove={() => setActive(widening)}
               onClick={widen}
             >
               {searchEverywhere}
@@ -239,9 +257,12 @@ function SearchField({
           </div>
         )}
       </div>
+      {more && <p className="search-more">{more}</p>}
       {/* What came is told to a screen reader, whose focus stays in the field. */}
       <p role="status" className="sr-only">
-        {nothing ? [nothing.title, nothing.hint].filter(Boolean).join('. ') : ''}
+        {nothing
+          ? [nothing.title, nothing.hint].filter(Boolean).join('. ')
+          : data && !stale && `Найдено: ${data.total}`}
       </p>
     </>
   )
