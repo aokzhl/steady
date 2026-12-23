@@ -63,15 +63,15 @@ const requestSize = 100
  * Sends one queue transaction in order and gives the outcomes by the ids of the operations. A larger
  * one, as the deletion of a label of many tasks, goes in several requests, and so does one with
  * operations that depend on the outcome of another (`onlyWith`): without it they are left out. A
- * request that fails is repeated with the whole transaction, and Focus answers the operations it has
- * already seen with their stored outcomes. Null and `invalid` are as in
+ * request that fails is repeated without the ones answered before, which `outcomes` has; after a restart they
+ * all go again, and Focus answers what it has already seen with the stored outcomes. Null and `invalid` are as in
  * `TaskSyncPorts.applyTaskChanges`; `invalid` is of its own request alone.
  */
 async function send(
   prepared: readonly Prepared[],
   request: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid' | null>,
+  outcomes = new Map<string, TaskChangeOutcome>(),
 ): Promise<ReadonlyMap<string, TaskChangeOutcome> | null> {
-  const outcomes = new Map<string, TaskChangeOutcome>()
   let part: TaskChangeOperation[] = []
   /** Sends what is collected; false without a session. */
   async function flush() {
@@ -88,7 +88,7 @@ async function send(
     return true
   }
   for (const { operation, metadata } of prepared) {
-    if (!operation) continue
+    if (!operation || outcomes.has(operation.id)) continue
     const { onlyWith } = metadata
     if (onlyWith !== undefined) {
       if (part.some(({ id }) => id === onlyWith) && !(await flush())) return null
@@ -147,25 +147,30 @@ export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
   { owner, authorized, applyTaskChanges, newId }: TaskSyncPorts,
   closing: AbortSignal,
+  /** The outcomes of the requests of a transaction that failed in the middle, for its repeat. */
+  answered?: Map<string, TaskChangeOutcome>,
 ): Promise<'sent' | 'signInRequired' | 'closed'> {
   const transaction = await database.getNextCrudTransaction()
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
-  const ask = (operations: readonly Prepared[]) =>
+  const ask = (operations: readonly Prepared[], outcomes?: Map<string, TaskChangeOutcome>) =>
     unlessClosed(
       () =>
-        send(operations, (part) =>
-          authorized(async (access) => {
-            // Focus takes the owner from the token: the queue of A must never go out as B.
-            if (jwtSubject(access) !== owner)
-              throw new Error('Сессия принадлежит другому аккаунту.')
-            return applyTaskChanges(access, part)
-          }),
+        send(
+          operations,
+          (part) =>
+            authorized(async (access) => {
+              // Focus takes the owner from the token: the queue of A must never go out as B.
+              if (jwtSubject(access) !== owner)
+                throw new Error('Сессия принадлежит другому аккаунту.')
+              return applyTaskChanges(access, part)
+            }),
+          outcomes,
         ),
       closing,
     )
-  const first = await ask(prepared)
+  const first = await ask(prepared, answered)
   if (first === 'closed' || closing.aborted) return 'closed'
   if (!first) return 'signInRequired'
   const again = await withoutTasks(database, { newId }, prepared, first)
@@ -178,7 +183,7 @@ export async function uploadTaskChanges(
     const answer = second.get(sent.operation.id)
     if (answer?.status === 'applied') answers.set(refused, answer)
   }
-  const answered = transaction.crud.map((entry, index) => {
+  const settled = transaction.crud.map((entry, index) => {
     const { metadata, operation, ...rest } = prepared[index]!
     if (!operation) {
       const skip = 'skip' in rest ? rest.skip : null
@@ -205,11 +210,11 @@ export async function uploadTaskChanges(
   await database.writeTransaction(async (tx) => {
     await settleFieldChanges(
       tx,
-      answered.flatMap(({ operation, status, revisions }) =>
+      settled.flatMap(({ operation, status, revisions }) =>
         status ? [{ operation, status, revisions }] : [],
       ),
     )
-    for (const { entry, unapplied } of answered)
+    for (const { entry, unapplied } of settled)
       if (unapplied) await keepUnaccepted(tx, entry, unapplied)
   })
   // Final answers complete the transaction too, so one refused task never holds back others.

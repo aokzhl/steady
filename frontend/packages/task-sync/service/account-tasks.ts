@@ -1,6 +1,6 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
-import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
+import type { TaskChangeOutcome, TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
@@ -342,11 +342,12 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
    * after a growing pause; Focus's final answers complete it inside `uploadTaskChanges`.
    */
   async function uploadData(db: CommonPowerSyncDatabase) {
+    const answered = new Map<string, TaskChangeOutcome>()
     for (let failures = 0; ;) {
       assertOpen()
       let result: 'sent' | 'signInRequired' | 'closed' | 'failed'
       try {
-        result = await uploadTaskChanges(db, ports, closing.signal)
+        result = await uploadTaskChanges(db, ports, closing.signal, answered)
       } catch (error) {
         if (core.closed) throw error
         console.warn('Steady task upload', error)

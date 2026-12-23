@@ -16,6 +16,14 @@ export type {
 } from './api/task-sync-ports.ts'
 export { openAccountTasks, type AccountTasks } from './service/account-tasks.ts'
 export { openGuestTasks, type GuestTaskPorts } from './service/guest-tasks.ts'
+export {
+  finishGuestImport,
+  guestImportOffer,
+  importGuest,
+  readGuestImport,
+  type GuestImportMark,
+  type GuestImportOffer,
+} from './service/guest-import.ts'
 export type { TaskSpace } from './service/task-space.ts'
 export type { PeriodTasks } from './model/calendar.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
