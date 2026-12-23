@@ -15,8 +15,6 @@ import {
 /** A session with the moment the window got it, by `performance.now()`, which the user cannot move. */
 export type ShownSession = { session: ActiveSession; at: number }
 
-type Command = { send: () => Promise<void>; session: string | null }
-
 const notStarted: Record<SessionTool, string> = {
   pomodoro: 'Не удалось запустить помодоро. Повторите попытку.',
   stopwatch: 'Не удалось запустить секундомер. Повторите попытку.',
@@ -40,16 +38,15 @@ export function useFocusSession(scope: string, opening: number) {
       }),
     [scope, opening, wakes],
   )
-  const command = useMutation({
-    mutationFn: ({ send }: Command) => send(),
+  const { mutateAsync } = useMutation({
+    mutationFn: (send: () => Promise<void>) => send(),
     retry: false,
     gcTime: 0,
     networkMode: 'always',
   })
-  const { mutateAsync } = command
   const commands = useMemo(() => {
-    const run = (session: ActiveSession, send: () => Promise<void>) =>
-      mutateAsync({ session: session.id, send }).then(
+    const run = (send: () => Promise<void>) =>
+      mutateAsync(send).then(
         () => true,
         () => false,
       )
@@ -57,7 +54,7 @@ export function useFocusSession(scope: string, opening: number) {
       /** Starts a tool for an occurrence, or without a task; null once it runs, else why it does not. */
       async start(tool: SessionTool, occurrence: string | null): Promise<string | null> {
         try {
-          await mutateAsync({ session: null, send: () => startSession(scope, tool, occurrence) })
+          await mutateAsync(() => startSession(scope, tool, occurrence))
           return null
         } catch (error) {
           return refusalOf(error) ?? notStarted[tool]
@@ -65,22 +62,17 @@ export function useFocusSession(scope: string, opening: number) {
       },
       /** Changes the session if it is still the one of the space; true once it is saved. */
       change: (session: ActiveSession, action: SessionAction) =>
-        run(session, () => changeSession(scope, session.id, action)),
+        run(() => changeSession(scope, session.id, action)),
       /** «Повторить» after a write that failed. */
-      save: (session: ActiveSession) => run(session, () => saveSession(scope)),
+      save: () => run(() => saveSession(scope)),
     }
   }, [scope, mutateAsync])
-  const { session } = shown ?? {}
   return {
-    /** The session with the moment it was told; null without one, or until it is known. */
-    shown,
     /**
-     * Whether the last write of this session failed. It stands on a pause with all its time, and the next
-     * command saves it.
+     * The session with the moment it was told; null without one, or until it is known. After a write that
+     * failed it is `unsaved`, on a pause with all its time, until any command writes it.
      */
-    notSaved:
-      session !== undefined &&
-      (session.unsaved || (command.isError && command.variables.session === session.id)),
+    shown,
     ...commands,
   }
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { hasOpen } from '@steady/task-sync/subtask'
 import { watchTaskList, type TaskListItem } from '@/shared/api'
 
 const none: readonly TaskListItem[] = []
+/** A done task with an open subtask is in the list, but nothing starts for it. */
+const isOpen = ({ completed, skipped }: TaskListItem) => !completed && !skipped
 
 /**
  * The open tasks of the space of `scope`, live, in the order of «Все задачи»: a repeating one by its
@@ -11,7 +12,7 @@ const none: readonly TaskListItem[] = []
 export function useOpenTasks(scope: string, opening: number, today: string) {
   const [items, setItems] = useState(none)
   useEffect(
-    () => watchTaskList(scope, 'all', today, (read) => read && setItems(read.filter(hasOpen))),
+    () => watchTaskList(scope, 'all', today, (read) => read && setItems(read.filter(isOpen))),
     [scope, opening, today],
   )
   return items
