@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react'
 import { BackHandler, Pressable, Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { useMenuAnchor } from '@/shared/ui/menu'
 import { ScreenHeading } from '@/shared/ui/screen'
 import {
   controlHeight,
@@ -16,7 +17,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { ProjectDot } from './project-dot'
-import { ProjectMenu, projectMenuLabel, useMenuAnchor } from './project-menu'
+import { ProjectMenu, projectMenuLabel } from './project-menu'
 import { ProjectNameField } from './project-name-field'
 import type { Space } from './tasks-provider'
 

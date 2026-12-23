@@ -6,7 +6,7 @@ import Folder from 'lucide-react-native/icons/folder'
 import { useRef } from 'react'
 import { Pressable, Text, useWindowDimensions, View, type HostInstance } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
-import { Menu, MenuChoice } from '@/shared/ui/menu'
+import { Menu, MenuChoice, useMenuAnchor } from '@/shared/ui/menu'
 import {
   controlHeight,
   dimensions,
@@ -16,7 +16,6 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { ProjectDot } from './project-dot'
-import { useMenuAnchor } from './project-menu'
 
 /** The dot of a project; a folder stands for tasks without one. */
 function ProjectGlyph({ project }: { project: Pick<TaskProject, 'color'> | null }) {

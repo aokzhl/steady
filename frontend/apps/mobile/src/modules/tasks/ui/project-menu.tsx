@@ -3,37 +3,14 @@ import { projectColorName, projectColors } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
 import Palette from 'lucide-react-native/icons/palette'
 import Pencil from 'lucide-react-native/icons/pencil'
-import { Fragment, useRef, useState, type RefObject } from 'react'
+import { Fragment, useRef } from 'react'
 import type { HostInstance } from 'react-native'
-import {
-  measureAnchor,
-  Menu,
-  MenuAction,
-  MenuChoice,
-  MenuSeparator,
-  type Rect,
-} from '@/shared/ui/menu'
+import { Menu, MenuAction, MenuChoice, MenuSeparator, useMenuAnchor } from '@/shared/ui/menu'
 import { ProjectDot } from './project-dot'
 import type { Space } from './tasks-provider'
 
 /** The name of what opens the menu, a button or an action of a screen reader. */
 export const projectMenuLabel = ({ name }: { name: string }) => 'Меню проекта ' + name
-
-/** Whether the menu of `trigger` is open, and where. */
-export function useMenuAnchor(trigger: RefObject<HostInstance | null>) {
-  const [open, setOpen] = useState(false)
-  const [anchor, setAnchor] = useState<Rect | null>(null)
-  return {
-    open,
-    anchor,
-    show() {
-      setAnchor(null)
-      setOpen(true)
-      measureAnchor(trigger, setAnchor)
-    },
-    close: () => setOpen(false),
-  }
-}
 
 /** The menu of a project that is not in the archive: «Переименовать», «Цвет» and «В архив». */
 export function ProjectMenu({
@@ -44,7 +21,7 @@ export function ProjectMenu({
   onClose,
 }: {
   project: ProjectListItem
-  anchor: Rect | null
+  anchor: ReturnType<typeof useMenuAnchor>['anchor']
   changes: Space['projectChanges']
   onRename: () => void
   onClose: () => void
