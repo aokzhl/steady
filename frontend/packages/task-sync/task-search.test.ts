@@ -160,6 +160,8 @@ describe.each(['guest', accountA])('the search of %s', (owner) => {
       .toBeGreaterThan(0)
     expect(await seen[0]).toEqual(['Черновик'])
     stop()
+    // The searches after the later changes end before the space does.
+    await Promise.all(seen)
   })
 
   test('gives nothing after the space closed', async () => {
