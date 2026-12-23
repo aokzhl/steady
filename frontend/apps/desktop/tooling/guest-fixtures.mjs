@@ -89,7 +89,8 @@ export const unsaved = (page) => page.getByRole('dialog', { name: 'Ввод не
 export async function typeUnsavedDraft(page, title) {
   await page.keyboard.press('Meta+n')
   await newTitle(page).fill(title)
-  await expect(page.getByRole('alert')).toHaveText('Не сохранено')
+  // A session that runs cannot be written either, and tells so beside it.
+  await expect(page.getByRole('alert').filter({ hasText: 'Не сохранено' })).toBeVisible()
 }
 
 export const guestImport = (page) =>
