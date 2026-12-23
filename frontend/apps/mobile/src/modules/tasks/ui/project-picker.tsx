@@ -1,5 +1,5 @@
-import type { TaskProject } from '@steady/task-sync'
-import { projectLabel } from '@steady/task-sync/project'
+import type { ProjectListItem, TaskProject } from '@steady/task-sync'
+import { projectLabel, takesTasks } from '@steady/task-sync/project'
 import { listTitle } from '@steady/task-sync/task-list'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import Folder from 'lucide-react-native/icons/folder'
@@ -27,7 +27,7 @@ function ProjectGlyph({ project }: { project: Pick<TaskProject, 'color'> | null 
   )
 }
 
-/** «Проект» of the details and the full form: «Входящие» or one of the projects not in the archive. */
+/** «Проект» of the details and the full form: «Входящие» or one of the projects that take tasks. */
 export function ProjectPicker({
   value,
   projects,
@@ -39,7 +39,7 @@ export function ProjectPicker({
   /** The id of the project; null is «Без проекта», shown as «Входящие». */
   value: string | null
   /** Every project of the space, the archived ones too. */
-  projects: readonly TaskProject[]
+  projects: readonly ProjectListItem[]
   /** Why the chosen project takes no tasks. */
   problem?: string | null
   disabled?: boolean
@@ -54,7 +54,7 @@ export function ProjectPicker({
   const chosen = projects.find(({ id }) => id === value) ?? null
   const inbox = listTitle('inbox')
   const name = chosen ? projectLabel(chosen) : value === null ? inbox : 'Не найден'
-  const choices = [null, ...projects.filter(({ archived }) => !archived)]
+  const choices = [null, ...projects.filter(takesTasks)]
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View

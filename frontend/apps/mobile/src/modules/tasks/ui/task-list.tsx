@@ -43,7 +43,7 @@ const regionName = (list: ListContext, project: TaskProject | null) =>
  */
 function emptyList(
   list: ListContext,
-  project: TaskProject | null,
+  project: Space['project'],
   today: string,
   { empty, firstLoad }: TaskStorage,
 ) {

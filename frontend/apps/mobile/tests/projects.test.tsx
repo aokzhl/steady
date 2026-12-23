@@ -649,3 +649,16 @@ test('leaving the account saves the typed names or tells that one is not saved',
   expect(names()).toEqual(['Студия дизайна'])
   expect(await save()).toBe(true)
 })
+
+test('a project the server refused to create is offered for no task', async () => {
+  device.projectDelivery = { state: 'rejected', reason: 'invalid' }
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [studio])
+  await press('Макет, Сегодня')
+  await press('Проект: Входящие')
+  expect(screen.getAllByRole('radio')).toHaveLength(1)
+  await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Входящие' })))
+  await press('Назад')
+  await showList(/^Студия/)
+  expect(header('Студия')).toBeVisible()
+  expect(screen.queryByTestId('new-task')).toBeNull()
+})
