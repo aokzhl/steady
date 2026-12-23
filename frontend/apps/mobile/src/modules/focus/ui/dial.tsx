@@ -1,0 +1,173 @@
+import type { PomodoroPlan } from '@steady/task-sync'
+import { clockText, planLabel, sessionStatus, sessionTime } from '@steady/task-sync/time-session'
+import { timeToolName } from '@steady/task-sync/time-results'
+import { useId } from 'react'
+import { Text, useWindowDimensions, View } from 'react-native'
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg'
+import { typography, useColors } from '@/shared/ui/theme'
+import { usePassedMs, type ShownSession } from '../model/session'
+
+const minute = 60_000
+/** The ring of the progress stands this far inside the edge. */
+const ringInset = 9
+const ringWidth = 4
+
+/** The round clock of «Фокус»: `name` over the time, `caption` under it, and the `progress` around, 0–1. */
+function Dial({
+  width,
+  name,
+  time,
+  caption,
+  progress,
+  color,
+}: {
+  /** As the mockups draw it; a narrow screen has less room for it. */
+  width: number
+  name: string
+  time: string
+  caption: string
+  progress: number
+  color: string
+}) {
+  const colors = useColors()
+  const window = useWindowDimensions()
+  const gradient = useId()
+  // A large caption would not fit into the circle.
+  const large = window.fontScale > 1.3
+  const size = Math.min(width, window.width - 48)
+  const centre = size / 2
+  const radius = centre - ringInset
+  const round = 2 * Math.PI * radius
+  const captionText = (
+    <Text
+      testID="dial-caption"
+      style={{
+        maxWidth: large ? '100%' : size * 0.74,
+        textAlign: 'center',
+        color: colors['muted-foreground'],
+        fontSize: typography.caption.size,
+        lineHeight: typography.caption.lineHeight,
+      }}
+    >
+      {caption}
+    </Text>
+  )
+  return (
+    <View style={{ alignItems: 'center', gap: 8 }}>
+      <View
+        accessible
+        accessibilityRole="timer"
+        accessibilityLabel={[name, time, caption].join(', ')}
+        testID="focus-dial"
+        style={{
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+        }}
+      >
+        <Svg width={size} height={size} style={{ position: 'absolute' }}>
+          <Defs>
+            <RadialGradient id={gradient} cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={colors.active} />
+              <Stop offset="1" stopColor={colors.background} />
+            </RadialGradient>
+          </Defs>
+          <Circle
+            cx={centre}
+            cy={centre}
+            r={centre - 0.5}
+            fill={`url(#${gradient})`}
+            stroke={colors.border}
+          />
+          <Circle
+            cx={centre}
+            cy={centre}
+            r={radius}
+            fill="none"
+            stroke={colors.active}
+            strokeWidth={ringWidth}
+          />
+          {progress > 0 && (
+            <Circle
+              cx={centre}
+              cy={centre}
+              r={radius}
+              fill="none"
+              stroke={color}
+              strokeWidth={ringWidth}
+              strokeDasharray={[round * progress, round]}
+              transform={`rotate(-90 ${centre} ${centre})`}
+            />
+          )}
+        </Svg>
+        <Text maxFontSizeMultiplier={1.6} style={{ color, fontSize: 12, fontWeight: '600' }}>
+          {name}
+        </Text>
+        <Text
+          // It is large already, and «1000:00» has to fit as well.
+          allowFontScaling={false}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          testID="focus-time"
+          style={{
+            maxWidth: size * 0.78,
+            color: colors.foreground,
+            fontSize: typography.timer.size,
+            lineHeight: typography.timer.lineHeight + 4,
+            fontWeight: '600',
+            letterSpacing: typography.timer.size * -0.055,
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {time}
+        </Text>
+        {!large && captionText}
+      </View>
+      {large && captionText}
+    </View>
+  )
+}
+
+/** The dial before a session: the time its tool begins with. */
+export function IdleDial({ plan }: { plan: PomodoroPlan | null }) {
+  const colors = useColors()
+  return (
+    <Dial
+      width={244}
+      name={timeToolName(plan ? 'pomodoro' : 'stopwatch')}
+      time={clockText(plan ? plan.work * minute : 0)}
+      caption={plan ? planLabel(plan) : 'Активное время'}
+      progress={0}
+      color={colors.primary}
+    />
+  )
+}
+
+/** The dial of a session. It draws itself anew with each second, and nothing around it. */
+export function SessionDial({ session, width }: { session: ShownSession; width: number }) {
+  const colors = useColors()
+  const passed = usePassedMs(session)
+  const { pomodoro, running, tool } = session
+  const paused = !running && !pomodoro?.waiting
+  const left = pomodoro ? Math.max(0, pomodoro.leftMs - (running ? passed : 0)) : 0
+  return (
+    <Dial
+      width={width}
+      name={paused ? 'Пауза' : timeToolName(tool)}
+      time={sessionTime(session, passed).text}
+      caption={pomodoro ? sessionStatus(session) : 'Активное время'}
+      progress={pomodoro ? Math.max(0, 1 - left / (pomodoro.plan[pomodoro.stage] * minute)) : 0}
+      color={
+        colors[
+          paused
+            ? 'status-pause'
+            : pomodoro && pomodoro.stage !== 'work'
+              ? 'status-rest'
+              : 'primary'
+        ]
+      }
+    />
+  )
+}

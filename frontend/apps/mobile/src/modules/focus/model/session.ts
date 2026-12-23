@@ -1,17 +1,20 @@
-import type { ActiveSession } from '@steady/task-sync'
+import type { ActiveSession, SessionAction, SessionTool } from '@steady/task-sync'
+import { refusalOf } from '@steady/task-sync/task-refusal'
+import { sessionTime } from '@steady/task-sync/time-session'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import { command, tasksFor, watchSpace } from '@/modules/task-space'
+import { steadyNow } from '@/shared/lib/steady-clock'
 
-/** The session of a space with the moment the space told it, by the clock of the phone. */
+/** The session of a space with the moment the space told it, by `steadyNow`. */
 export type ShownSession = ActiveSession & { toldAt: number }
 
 /**
- * The session in the space of `owner`, live: null without one, until it is read and without a space.
- * Each `opening` of the file is watched anew; one that cannot be read any more stays as it was.
+ * The session in the space of `owner`, live: null without one and without a space, undefined until it is
+ * read. Each `opening` of the file is watched anew; one that cannot be read any more stays as it was.
  */
-export function useSession(owner: string | null, opening: number): ShownSession | null {
+export function useSession(owner: string | null, opening: number): ShownSession | null | undefined {
   const [read, setRead] = useState<{ owner: string; session: ShownSession | null } | null>(null)
   useEffect(() => {
     if (owner === null) return
@@ -19,32 +22,39 @@ export function useSession(owner: string | null, opening: number): ShownSession 
       owner,
       (space, onError) =>
         space.watchSession(
-          (session) => setRead({ owner, session: session && { ...session, toldAt: Date.now() } }),
+          (session) => setRead({ owner, session: session && { ...session, toldAt: steadyNow() } }),
           onError,
         ),
       () => {},
     )
   }, [owner, opening])
-  return read !== null && read.owner === owner ? read.session : null
+  if (owner === null) return null
+  return read?.owner === owner ? read.session : undefined
 }
 
 /**
- * The time of work of a session, in ms, anew with each second of it while it runs. It goes by the clock
- * of the phone, as the saved result does: `performance.now()` of Android stands while the phone sleeps.
- * The timers of an app in the background do not run, so it catches up once the app is back.
+ * How long ago, in ms, the space told a session, anew with each change of the time it shows; see
+ * `sessionTime`. It goes by the clock the space counts by. The timers of an app in the background do not
+ * run, so it catches up once the app is back.
  */
-export function useActiveMs(session: ShownSession): number {
-  const [clock, setClock] = useState({ session, now: session.toldAt })
+export function usePassedMs(session: ShownSession): number {
+  const [clock, setClock] = useState({ session, passed: 0 })
   useEffect(() => {
     if (!session.running) return
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const passedNow = () => Math.max(0, steadyNow() - session.toldAt)
+    const wait = (passed: number) => {
+      const { changesIn } = sessionTime(session, passed)
+      // The end of a stage comes from the space.
+      if (changesIn !== null) timer = setTimeout(tick, changesIn)
+    }
     const tick = () => {
       clearTimeout(timer)
-      const now = Date.now()
-      setClock({ session, now })
-      timer = setTimeout(tick, 1000 - (activeMsAt(session, now) % 1000))
+      const passed = passedNow()
+      setClock({ session, passed })
+      wait(passed)
     }
-    timer = setTimeout(tick, 1000 - (activeMsAt(session, Date.now()) % 1000))
+    wait(passedNow())
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') tick()
     })
@@ -54,29 +64,38 @@ export function useActiveMs(session: ShownSession): number {
     }
   }, [session])
   // What the space told last goes over what the clock counted from before.
-  return activeMsAt(session, clock.session === session ? clock.now : session.toldAt)
+  return clock.session === session ? clock.passed : 0
 }
 
-const activeMsAt = ({ activeMs, running, toldAt }: ShownSession, now: number) =>
-  running ? Math.max(0, activeMs + now - toldAt) : activeMs
-
-/** Starts the stopwatch for an occurrence; the space refuses a second session. */
-export function useStartStopwatch(owner: string | null) {
+/** Starts a tool for an occurrence, or without a task; the space refuses a second session. */
+export function useStartSession(owner: string | null) {
   return useMutation({
-    mutationFn: async (occurrence: string) =>
-      tasksFor(owner ?? '').startSession({ tool: 'stopwatch', occurrence }),
+    mutationFn: async (start: { tool: SessionTool; occurrence: string | null }) =>
+      tasksFor(owner ?? '').startSession(start),
     ...command,
   })
 }
 
-/** Pauses, goes on with or stops the session with the given id; for one that has ended it does nothing. */
+/** Why a tool did not start, for the user. */
+export const startProblem = (
+  start: Pick<ReturnType<typeof useStartSession>, 'error' | 'variables'>,
+) =>
+  refusalOf(start.error) ??
+  `Не удалось запустить ${start.variables?.tool === 'pomodoro' ? 'помодоро' : 'секундомер'}. Повторите попытку.`
+
+/** Carries out an action on a session; for one that has ended it does nothing. */
 export function useChangeSession(owner: string | null) {
   return useMutation({
-    mutationFn: async ({ id, to }: { id: string; to: 'pause' | 'resume' | 'stop' }) => {
-      const space = tasksFor(owner ?? '')
-      if (to === 'pause') return space.pauseSession(id)
-      return to === 'resume' ? space.resumeSession(id) : space.stopSession(id)
-    },
+    mutationFn: async ({ session, to }: { session: ShownSession; to: SessionAction }) =>
+      tasksFor(owner ?? '').changeSession(session.id, to),
+    ...command,
+  })
+}
+
+/** «Повторить»: writes the session that could not be written. */
+export function useSaveSession(owner: string | null) {
+  return useMutation({
+    mutationFn: async () => tasksFor(owner ?? '').saveSession(),
     ...command,
   })
 }

@@ -1,12 +1,16 @@
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Pressable, Text, useWindowDimensions, type HostInstance } from 'react-native'
-import { Menu, MenuChoice, useMenuAnchor } from './menu'
+import { Menu, MenuAction, MenuChoice, useMenuAnchor } from './menu'
 import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
 
+/** How many choices the menu draws at a time. */
+const portion = 50
+
 /**
- * A field that holds one of a few values: it shows the current one and opens the menu of all of them,
- * as wide as the field. A screen reader reads its `label` with the value.
+ * A field that holds one of its values: it shows the current one and opens the menu of all of them, as
+ * wide as the field; a long one goes on with «Показать ещё». A screen reader reads its `label` with the
+ * value.
  */
 export function Select<Value extends string | null>({
   label,
@@ -37,6 +41,7 @@ export function Select<Value extends string | null>({
   const colors = useColors()
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
+  const [drawn, setDrawn] = useState(portion)
   // The largest text has room for a word or two in a line.
   const lines = useWindowDimensions().fontScale > 1.6 ? 2 : 1
   return (
@@ -51,6 +56,7 @@ export function Select<Value extends string | null>({
         disabled={disabled}
         onPress={() => {
           onOpen?.()
+          setDrawn(portion)
           menu.show()
         }}
         hitSlop={touchSlop}
@@ -83,7 +89,7 @@ export function Select<Value extends string | null>({
           width={menu.anchor?.width ?? 224}
           onClose={menu.close}
         >
-          {choices.map((choice) => (
+          {choices.slice(0, drawn).map((choice) => (
             <MenuChoice
               key={choice.value ?? 'none'}
               label={choice.label}
@@ -96,6 +102,13 @@ export function Select<Value extends string | null>({
               }}
             />
           ))}
+          {choices.length > drawn && (
+            <MenuAction
+              label="Показать ещё"
+              icon={ChevronDown}
+              onPress={() => setDrawn(drawn + portion)}
+            />
+          )}
         </Menu>
       )}
     </>

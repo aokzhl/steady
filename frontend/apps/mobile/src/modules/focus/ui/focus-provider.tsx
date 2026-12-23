@@ -1,13 +1,34 @@
-import { createContext, use, type PropsWithChildren } from 'react'
+import type { PomodoroSettings } from '@steady/task-sync'
+import { createContext, use, useState, type PropsWithChildren } from 'react'
+import { usePomodoroSettings } from '../model/pomodoro-settings'
 import { useSession, type ShownSession } from '../model/session'
+import { useSessionKeeping } from '../model/session-keeping'
+
+/** Where «Фокус» over the whole screen stands, and for which session; `next` is the one being started. */
+type Full = { place: string; session: string }
+
+/** The place of the full screen over the modules. */
+export const overModules = 'modules'
+const next = 'next'
 
 type Focus = {
   /** Whose space the session is in; null while there is none. */
   owner: string | null
   /** The only session of the space, also a paused one. */
   session: ShownSession | null
+  /** Whether it is known if there is a session. */
+  known: boolean
+  /** What the next pomodoro goes by. */
+  settings: PomodoroSettings
   /** Opens the details of the task of a session, by its occurrence. */
   openTask: (occurrence: string) => void
+  /** Opens «Фокус»: the pomodoro of a task over the whole screen, any other session in the module. */
+  openFocus: () => void
+  /** See `FullFocus`. */
+  full: Full | null
+  /** Shows the pomodoro that is being started for a task over the whole screen, at `place`. */
+  openFull: (place: string) => void
+  closeFull: () => void
 }
 
 const FocusContext = createContext<Focus | null>(null)
@@ -19,6 +40,10 @@ export function useFocus() {
   return focus
 }
 
+/** Whether a session is the pomodoro of a task, which has «Фокус» over the whole screen. */
+export const isOfTask = (session: ShownSession | null): session is ShownSession =>
+  session?.tool === 'pomodoro' && session.owner !== null
+
 /**
  * Follows the session in the space of `owner` for all the screen, whatever module is open: inside one
  * it would stop with the module. `opening` counts the openings of the file.
@@ -27,12 +52,39 @@ export function FocusProvider({
   owner,
   opening,
   onOpenTask,
+  onOpenModule,
   children,
 }: PropsWithChildren<{
   owner: string | null
   opening: number
   onOpenTask: (occurrence: string) => void
+  /** Shows the module «Фокус». */
+  onOpenModule: () => void
 }>) {
-  const session = useSession(owner, opening)
-  return <FocusContext value={{ owner, session, openTask: onOpenTask }}>{children}</FocusContext>
+  const read = useSession(owner, opening)
+  const session = read ?? null
+  const settings = usePomodoroSettings(owner, opening)
+  useSessionKeeping(owner, read, settings.cycle)
+  const [full, setFull] = useState<Full | null>(null)
+  if (full?.session === next && isOfTask(session)) setFull({ ...full, session: session.id })
+  return (
+    <FocusContext
+      value={{
+        owner,
+        session,
+        known: owner !== null && read !== undefined,
+        settings,
+        openTask: onOpenTask,
+        openFocus() {
+          if (isOfTask(session)) setFull({ place: overModules, session: session.id })
+          else onOpenModule()
+        },
+        full,
+        openFull: (place) => setFull({ place, session: next }),
+        closeFull: () => setFull(null),
+      }}
+    >
+      {children}
+    </FocusContext>
+  )
 }
