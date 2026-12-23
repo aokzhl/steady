@@ -2,21 +2,38 @@ import type { Credentials } from '@steady/native-session'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useState, type PropsWithChildren } from 'react'
-import { Controller, useForm } from 'react-hook-form'
-import { Keyboard, Text } from 'react-native'
+import { useForm } from 'react-hook-form'
+import { BackHandler, Keyboard, Text } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Screen } from '@/shared/ui/screen'
-import { TextField } from '@/shared/ui/text-field'
 import { typography, useColors } from '@/shared/ui/theme'
 import { PageBar } from '@/shared/ui/top-bar'
 import { accountStore as store } from '../model/account-store'
+import { PasswordReset } from '../model/password-reset'
+import { EmailField, ErrorNote, Lead, PasswordField } from './account-fields'
+import type { AccountForm, AccountInput } from './account-fields'
+import { CodeStep, EmailStep } from './reset-steps'
 
 /** A step of the account screen: a sub-page whose «←» leaves the step. */
 function Page({
   title,
   onBack,
+  inner = false,
   children,
-}: PropsWithChildren<{ title: string; onBack: () => void }>) {
+}: PropsWithChildren<{
+  title: string
+  onBack: () => void
+  /** The system back of Android leaves the step too, instead of the whole screen. */
+  inner?: boolean
+}>) {
+  useEffect(() => {
+    if (!inner) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      onBack()
+      return true
+    })
+    return () => back.remove()
+  }, [inner, onBack])
   return <Screen bar={<PageBar title={title} onBack={onBack} />}>{children}</Screen>
 }
 
@@ -36,93 +53,58 @@ function Note({ children, muted = false }: PropsWithChildren<{ muted?: boolean }
   )
 }
 
-function ErrorNote({ message }: { message: string }) {
-  const colors = useColors()
-  return message ? (
-    <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-      {message}
-    </Text>
-  ) : null
-}
-
-const SignInForm = observer(function SignInForm({
-  close,
-  requestSignIn,
-  checking,
-}: {
-  close: () => void
+type SignInFormProps = {
+  form: AccountForm
   /** Signs in, or first asks to confirm leaving the account of a closed session. */
   requestSignIn: (credentials: Credentials) => Promise<void>
+  onForgotten: () => void
   /** Set while the unsent changes of a closed session decide whether to warn first. */
   checking: boolean
-}) {
-  const { control, handleSubmit } = useForm<Credentials>({
-    defaultValues: { email: '', password: '' },
-  })
-  const submit = handleSubmit(async ({ email, password }) => {
+}
+
+const SignInForm = observer(function SignInForm(props: SignInFormProps) {
+  const { form, requestSignIn, onForgotten, checking } = props
+  const submit = form.handleSubmit(async ({ email, password }) => {
     Keyboard.dismiss()
     await requestSignIn({ email: email.trim(), password })
   })
   return (
     <>
-      <Controller
-        control={control}
-        name="email"
-        rules={{ required: 'Введите email' }}
-        render={({ field, fieldState }) => (
-          <TextField
-            label="Email"
-            testID="sign-in-email"
-            value={field.value}
-            onChangeText={field.onChange}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            autoComplete="email"
-            editable={!store.busy}
-            error={fieldState.error?.message}
-          />
-        )}
+      <EmailField form={form} testID="sign-in-email" editable={!store.busy} />
+      <PasswordField
+        form={form}
+        testID="sign-in-password"
+        editable={!store.busy}
+        onSubmitEditing={() => void submit()}
       />
-      <Controller
-        control={control}
-        name="password"
-        rules={{ required: 'Введите пароль' }}
-        render={({ field, fieldState }) => (
-          <TextField
-            label="Пароль"
-            testID="sign-in-password"
-            value={field.value}
-            onChangeText={field.onChange}
-            autoCapitalize="none"
-            secureTextEntry
-            autoComplete="current-password"
-            editable={!store.busy}
-            returnKeyType="done"
-            onSubmitEditing={() => void submit()}
-            error={fieldState.error?.message}
-          />
-        )}
+      <Action
+        label="Забыли пароль?"
+        variant="link"
+        testID="forgot-password"
+        disabled={store.busy || checking}
+        onPress={onForgotten}
       />
       <ErrorNote message={store.error || store.checkError} />
       <Action
         wide
         label="Войти"
         testID="submit-sign-in"
-        onPress={submit}
+        onPress={() => void submit()}
         disabled={store.busy || checking}
       />
-      <Action wide label="Отмена" variant="text" onPress={close} disabled={store.busy} />
     </>
   )
 })
 
 export const AccountMenu = observer(function AccountMenu({
   close,
+  holdScreen,
   saveInput,
   unsentChanges,
 }: {
   close: () => void
+  /** Set while a swipe from the edge would throw away a started password reset. */
+  holdScreen: (held: boolean) => void
   /** Saves what is typed on other screens; tells what leaving would lose, null for nothing. */
   saveInput: () => Promise<string | null>
   /** Task changes of the account that leaving it would leave unsent on the device. */
@@ -136,6 +118,10 @@ export const AccountMenu = observer(function AccountMenu({
     | null
   >(null)
   const [checking, setChecking] = useState(false)
+  const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
+  const [reset] = useState(() => new PasswordReset())
+  const resetting = reset.step !== null
+  useEffect(() => holdScreen(resetting), [holdScreen, resetting])
   useEffect(() => {
     void store.restore()
     return () => store.dismissSignIn()
@@ -169,6 +155,25 @@ export const AccountMenu = observer(function AccountMenu({
     const signedIn = await store.signIn(credentials)
     setWarning(null)
     if (signedIn) close()
+    else if (reset.step !== null) leaveReset(store.refused)
+  }
+  /** An accepted code is spent: its password waits in the form for «Войти». */
+  function leaveReset(refused: boolean) {
+    reset.notSignedIn(refused)
+    if (reset.step === null) form.resetField('code')
+    else store.dismissSignIn()
+  }
+  function giveUpSignIn() {
+    setWarning(null)
+    if (reset.step !== null) leaveReset(false)
+  }
+  function goBack() {
+    // A code on its way to sso may change the password, so its answer is waited for.
+    if (store.busy || checking || reset.pending === 'redeem') return
+    // The code is entered anew after its email, and the sign-in has a password of its own.
+    form.resetField(reset.step === 'code' ? 'code' : 'password')
+    form.clearErrors()
+    reset.back()
   }
   /** Signing in leaves the guest or, to another account, the one of a closed session. */
   async function requestSignIn(credentials: Credentials) {
@@ -189,8 +194,10 @@ export const AccountMenu = observer(function AccountMenu({
     const { credentials } = warning
     return (
       <Page
+        key="leave"
+        inner
         title={warning.owner === null ? 'Войти в аккаунт?' : 'Войти в другой аккаунт?'}
-        onBack={() => setWarning(null)}
+        onBack={giveUpSignIn}
       >
         {warning.notes.map((note) => (
           <Note key={note}>{note}</Note>
@@ -208,14 +215,14 @@ export const AccountMenu = observer(function AccountMenu({
           testID="cancel-sign-in"
           variant="text"
           disabled={store.busy}
-          onPress={() => setWarning(null)}
+          onPress={giveUpSignIn}
         />
       </Page>
     )
   }
   if (warning?.leaveBy === 'signOut' && warning.owner === leaving?.id)
     return (
-      <Page title="Выйти из аккаунта?" onBack={() => setWarning(null)}>
+      <Page key="leave" inner title="Выйти из аккаунта?" onBack={() => setWarning(null)}>
         {warning.notes.map((note) => (
           <Note key={note}>{note}</Note>
         ))}
@@ -238,15 +245,43 @@ export const AccountMenu = observer(function AccountMenu({
         />
       </Page>
     )
+  if (!store.account && reset.step !== null)
+    return (
+      <Page key={reset.step} inner title="Восстановление пароля" onBack={goBack}>
+        {reset.step === 'email' ? (
+          <EmailStep reset={reset} form={form} />
+        ) : (
+          <CodeStep
+            reset={reset}
+            form={form}
+            signIn={(password) => requestSignIn({ email: reset.email, password })}
+            signingIn={store.busy || checking}
+          />
+        )}
+      </Page>
+    )
   if (!store.account)
     return (
-      <Page title="Вход в Steady" onBack={close}>
+      <Page key="signIn" title="Вход в Steady" onBack={close}>
         {store.lapsed && (
           <Note>
             Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
           </Note>
         )}
-        <SignInForm close={close} requestSignIn={requestSignIn} checking={checking} />
+        {reset.changed && <Note>Пароль изменён. Войдите с новым паролем.</Note>}
+        <SignInForm
+          form={form}
+          requestSignIn={requestSignIn}
+          checking={checking}
+          onForgotten={() => {
+            // The password that did not come to mind is not the new one.
+            form.resetField('password')
+            form.clearErrors()
+            store.dismissSignIn()
+            reset.open()
+          }}
+        />
+        <Lead>Нет аккаунта? Создайте его в Steady для Mac.</Lead>
         {store.lapsed && (
           <Action
             wide
@@ -260,7 +295,7 @@ export const AccountMenu = observer(function AccountMenu({
       </Page>
     )
   return (
-    <Page title="Аккаунт Steady" onBack={close}>
+    <Page key="account" title="Аккаунт Steady" onBack={close}>
       <Note>{store.account.email}</Note>
       {store.confirmed && <Note muted>{store.account.id}</Note>}
       <ErrorNote message={store.error || store.checkError} />

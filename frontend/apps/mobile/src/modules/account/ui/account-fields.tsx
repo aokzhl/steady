@@ -1,0 +1,182 @@
+import { newPasswordProblem } from '@steady/native-session'
+import { useCallback, useEffect, useRef, type ComponentProps, type PropsWithChildren } from 'react'
+import { Controller, type RegisterOptions, type UseFormReturn } from 'react-hook-form'
+import { Keyboard, Text, View, type HostInstance } from 'react-native'
+import { announce } from '@/shared/lib/announcement'
+import { useReveal } from '@/shared/lib/reveal'
+import { TextField } from '@/shared/ui/text-field'
+import { typography, useColors } from '@/shared/ui/theme'
+
+/** What the steps of the account screen share. It lives only while the screen is open. */
+export type AccountInput = { email: string; password: string; code: string }
+export type AccountForm = UseFormReturn<AccountInput>
+
+/** The muted text of a step: what it does, or a hint under it. */
+export function Lead({ children }: PropsWithChildren) {
+  const colors = useColors()
+  return (
+    <Text
+      style={{
+        color: colors['muted-foreground'],
+        fontSize: typography.body.size,
+        lineHeight: typography.body.lineHeight,
+      }}
+    >
+      {children}
+    </Text>
+  )
+}
+
+export function ErrorNote({ message }: { message: string }) {
+  const colors = useColors()
+  useEffect(() => {
+    if (message) announce(message)
+  }, [message])
+  return message ? (
+    <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
+      {message}
+    </Text>
+  ) : null
+}
+
+type AccountFieldProps = Omit<ComponentProps<typeof TextField>, 'value' | 'ref' | 'onBlur'> & {
+  form: AccountForm
+  name: keyof AccountInput
+  rules: RegisterOptions<AccountInput>
+  /** What is kept of the typed text. */
+  clean?: (text: string) => string
+}
+
+/** A field of the account screen, which stays clear of the keyboard while it has the focus. */
+function AccountField({
+  form,
+  name,
+  rules,
+  clean = (text) => text,
+  error,
+  onChangeText,
+  onFocus,
+  ...props
+}: AccountFieldProps) {
+  const part = useRef<HostInstance>(null)
+  const focused = useRef(false)
+  const reveal = useReveal()
+  const show = useCallback(() => {
+    if (focused.current && Keyboard.isVisible()) reveal(part)
+  }, [reveal])
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', show)
+    return () => shown.remove()
+  }, [show])
+  return (
+    <Controller
+      control={form.control}
+      name={name}
+      rules={rules}
+      render={({ field, fieldState }) => (
+        <View ref={part} onLayout={show}>
+          <TextField
+            autoCapitalize="none"
+            autoCorrect={false}
+            {...props}
+            ref={field.ref}
+            value={field.value}
+            error={fieldState.error?.message ?? error}
+            onChangeText={(text) => {
+              field.onChange(clean(text))
+              onChangeText?.(text)
+            }}
+            onFocus={(event) => {
+              focused.current = true
+              show()
+              onFocus?.(event)
+            }}
+            onBlur={() => {
+              focused.current = false
+              field.onBlur()
+            }}
+          />
+        </View>
+      )}
+    />
+  )
+}
+
+type FieldProps = Omit<AccountFieldProps, 'name' | 'rules' | 'label' | 'clean'>
+
+export function EmailField(props: FieldProps) {
+  return (
+    <AccountField
+      {...props}
+      name="email"
+      label="Email"
+      rules={{ validate: (email) => email.trim() !== '' || 'Введите email' }}
+      keyboardType="email-address"
+      autoComplete="email"
+    />
+  )
+}
+
+export function PasswordField(props: FieldProps) {
+  return (
+    <AccountField
+      {...props}
+      name="password"
+      label="Пароль"
+      rules={{ required: 'Введите пароль' }}
+      secureTextEntry
+      autoComplete="current-password"
+      returnKeyType="done"
+    />
+  )
+}
+
+const newPasswordErrors = {
+  short: 'Пароль короче 8 символов.',
+  long: 'Пароль длиннее 1024 символов.',
+}
+
+/** sso takes a new password by its length alone. */
+export function NewPasswordField(props: FieldProps) {
+  return (
+    <AccountField
+      {...props}
+      name="password"
+      label="Новый пароль"
+      hint="Не короче 8 символов"
+      rules={{
+        validate(password) {
+          const problem = newPasswordProblem(password)
+          return problem ? newPasswordErrors[problem] : true
+        },
+      }}
+      secureTextEntry
+      autoComplete="new-password"
+      returnKeyType="done"
+    />
+  )
+}
+
+export function CodeField(props: FieldProps) {
+  return (
+    <AccountField
+      {...props}
+      name="code"
+      label="Код"
+      rules={{ validate: (code) => code.length === 6 || 'Введите код из 6 цифр' }}
+      // A code pasted from the letter may come with spaces.
+      clean={(text) => text.replace(/\D/g, '').slice(0, 6)}
+      keyboardType="number-pad"
+      autoComplete="one-time-code"
+      // Six digits of the largest text would not fit the narrowest screen.
+      maxFontSizeMultiplier={1.8}
+      style={{
+        fontSize: 17,
+        fontWeight: '600',
+        letterSpacing: 8.5,
+        fontVariant: ['tabular-nums'],
+        textAlign: 'center',
+      }}
+    />
+  )
+}

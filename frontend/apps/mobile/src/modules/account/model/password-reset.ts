@@ -1,0 +1,179 @@
+import { makeAutoObservable, runInAction } from 'mobx'
+import type { CodeEntry, CodeOutcome } from '../api/session-api'
+import { sessionClient } from '../api/session-client'
+
+type Problem = { field: 'email' | 'code' | 'form'; text: string }
+
+const minute = 60
+const notSent = 'Не удалось отправить письмо с кодом. Повторите попытку.'
+const notChecked = 'Не удалось проверить код. Повторите попытку.'
+const refusals: Record<Exclude<CodeOutcome, 'accepted'>, string> = {
+  wrongCode: 'Неверный или истёкший код',
+  tooManyAttempts: 'Слишком много попыток — запросите новый код',
+}
+
+/**
+ * «Восстановление пароля» of an open account screen: the email, then the code with the new
+ * password. The form keeps what the user types; all of it lives in memory and goes with the screen.
+ */
+export class PasswordReset {
+  /** Null while the sign-in is shown. */
+  step: 'email' | 'code' | null = null
+  /** The email whose code the user enters. */
+  email = ''
+  /** How many codes sso has sent to it; none for one the user has from before. */
+  sent = 0
+  /** When sso sends the next code, in milliseconds since the epoch. */
+  resendAt = 0
+  /** Why the last action of this step failed. */
+  problem: Problem | null = null
+  /** sso sends no more codes for now, but the last one may still work. */
+  limited = false
+  pending: 'request' | 'redeem' | null = null
+  /** sso took the new password, but signing in with it has not followed. */
+  changed = false
+  /** The answer to a request that the user did not wait for belongs to an earlier visit. */
+  private visit = 0
+  /** The password sent with a code whose answer was lost: sso may have taken both. */
+  private unanswered: string | null = null
+  /** What to tell about the code unless `unanswered` signs in. */
+  private doubt: string | null = null
+
+  constructor() {
+    makeAutoObservable(this)
+  }
+
+  private show(step: 'email' | 'code' | null) {
+    this.visit++
+    this.step = step
+    this.pending = null
+    this.doubt = null
+    this.forgetProblem()
+  }
+
+  open() {
+    this.changed = false
+    this.show('email')
+  }
+
+  back() {
+    this.show(this.step === 'code' ? 'email' : null)
+  }
+
+  /** «У меня есть код»: the last code works for 15 minutes, also when sso sends no new one. */
+  enterCode(email: string) {
+    this.become(email)
+    this.show('code')
+  }
+
+  forgetProblem() {
+    this.problem = null
+    this.limited = false
+  }
+
+  private become(email: string) {
+    if (email === this.email) return
+    this.email = email
+    this.sent = 0
+    this.resendAt = 0
+    this.unanswered = null
+  }
+
+  private async ask<T>(pending: 'request' | 'redeem', request: () => Promise<T>, failure: string) {
+    const visit = this.visit
+    this.forgetProblem()
+    this.pending = pending
+    try {
+      const answer = await request()
+      return visit === this.visit ? answer : null
+    } catch {
+      runInAction(() => {
+        if (visit === this.visit) this.problem = { field: 'form', text: failure }
+      })
+      return null
+    } finally {
+      runInAction(() => {
+        if (visit === this.visit) this.pending = null
+      })
+    }
+  }
+
+  /**
+   * Asks for the first code from the step with the email, and for one more from the next step.
+   * Whether sso has sent a new one.
+   */
+  async requestCode(email: string) {
+    if (this.pending) return false
+    const first = this.step === 'email'
+    // The user only went back to look at the email.
+    if (first && email === this.email && this.sent > 0 && Date.now() < this.resendAt) {
+      this.show('code')
+      return false
+    }
+    const outcome = await this.ask(
+      'request',
+      () => sessionClient.requestPasswordReset(email),
+      notSent,
+    )
+    if (!outcome) return false
+    return runInAction(() => {
+      if (outcome.status === 'invalidEmail') {
+        this.problem = first
+          ? { field: 'email', text: 'Проверьте email.' }
+          : { field: 'form', text: notSent }
+        return false
+      }
+      if (outcome.status === 'wait' && outcome.seconds > minute) {
+        const minutes = Math.ceil(outcome.seconds / minute)
+        const text = `Слишком много запросов. Повторите через ${minutes} мин.`
+        this.problem = { field: 'form', text }
+        this.limited = true
+        return false
+      }
+      this.become(email)
+      if (first) this.show('code')
+      this.resendAt = Date.now() + (outcome.status === 'sent' ? minute : outcome.seconds) * 1000
+      if (outcome.status === 'sent') {
+        this.sent++
+        this.unanswered = null
+        return true
+      }
+      // Within a minute of the last request its code is still good.
+      this.sent = Math.max(this.sent, 1)
+      return false
+    })
+  }
+
+  /** The password to sign in with, if sso accepted the code or may have done so before. */
+  async redeem({ code, password }: Omit<CodeEntry, 'email'>) {
+    if (this.pending) return null
+    const entry = { email: this.email, code, password }
+    const outcome = await this.ask('redeem', () => sessionClient.resetPassword(entry), notChecked)
+    return runInAction(() => {
+      if (!outcome) {
+        this.unanswered = password
+        return null
+      }
+      if (outcome === 'accepted') {
+        this.changed = true
+        return password
+      }
+      if (this.unanswered !== null) {
+        this.doubt = refusals[outcome]
+        return this.unanswered
+      }
+      this.problem = { field: 'code', text: refusals[outcome] }
+      return null
+    })
+  }
+
+  /** The sign-in after `redeem` failed or was given up; `refused` when sso refused the password. */
+  notSignedIn(refused: boolean) {
+    const { doubt } = this
+    // An accepted code does not work again, so the user signs in from here.
+    if (doubt === null) return this.show(null)
+    this.doubt = null
+    if (refused) this.unanswered = null
+    this.problem = refused ? { field: 'code', text: doubt } : { field: 'form', text: notChecked }
+  }
+}
