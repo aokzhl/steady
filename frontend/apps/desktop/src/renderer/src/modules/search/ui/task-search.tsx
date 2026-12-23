@@ -282,7 +282,7 @@ function Result({
   onPoint: () => void
   onTake: () => void
 }) {
-  const { title, parent, project, completed } = item
+  const { title, parent, project, completed, skipped } = item
   return (
     <div
       id={id}
@@ -302,8 +302,19 @@ function Result({
             <ChevronRight aria-label="›" />
           </>
         )}
-        <span className={completed ? 'text-muted-foreground line-through' : ''}>{title}</span>
+        <span
+          className={
+            completed
+              ? 'text-muted-foreground line-through'
+              : skipped
+                ? 'text-muted-foreground'
+                : ''
+          }
+        >
+          {title}
+        </span>
       </span>
+      {skipped && <Badge variant="outline">Пропущено</Badge>}
       {project?.archived && <Badge variant="secondary">Архив</Badge>}
     </div>
   )

@@ -60,9 +60,26 @@ const weekDay = (number) =>
     .getByRole('group', { name: 'Дни недели' })
     .getByRole('button', { name: weekDays[number - 1], exact: true })
 const gridDay = (iso) => schedule().locator(`[data-day="${iso}"]`).getByRole('button')
-const isMarked = (iso) => expect(gridDay(iso)).toHaveAccessibleName(/, день повтора/)
-const isNotMarked = (iso) => expect(gridDay(iso)).not.toHaveAccessibleName(/, день повтора/)
+/** Brings the month of the day into view: six weeks from its first Monday do not have each neighbour. */
+async function showDay(iso) {
+  if ((await gridDay(iso).count()) > 0) return
+  const later = iso > (await schedule().locator('[data-day]').first().getAttribute('data-day'))
+  await schedule()
+    .getByRole('button', { name: later ? /следующ/i : /предыдущ/i })
+    .click()
+  await expect(gridDay(iso)).toBeVisible()
+}
+async function isMarked(iso) {
+  await showDay(iso)
+  await expect(gridDay(iso)).toHaveAccessibleName(/, день повтора/)
+}
+async function isNotMarked(iso) {
+  await showDay(iso)
+  await expect(gridDay(iso)).not.toHaveAccessibleName(/, день повтора/)
+}
 const nextSubtask = (place = details()) => place.getByRole('textbox', { name: 'Новая подзадача' })
+/** A line under the month; a screen reader hears it apart as it changes. */
+const note = (text) => schedule().locator('p[data-state]').filter({ hasText: text })
 const notice = () => page.getByRole('group', { name: 'Уведомление' })
 const undo = () => notice().getByRole('button', { name: 'Отменить' })
 const noSubtasks = 'Подзадачи у повторяющейся задачи появятся позже.'
@@ -265,11 +282,12 @@ try {
   await chip().click()
   await expect(inSchedule('Убрать дату')).toHaveCount(0)
   await expect(repeatRow()).toContainText('Каждый день')
-  await expect(schedule().getByText('Новый день перенесёт только это выполнение')).toBeVisible()
+  await expect(note('Новый день перенесёт только это выполнение')).toBeVisible()
   await isMarked(dayIn(-1).iso)
+  await showDay(today)
   await gridDay(today).press('ArrowRight')
   await page.keyboard.press('Enter')
-  await expect(schedule().getByText('Перенесёт только это выполнение')).toBeVisible()
+  await expect(note('Перенесёт только это выполнение')).toBeVisible()
   await inSchedule('Готово').press('Enter')
   await expect(notice()).toContainText('Перенесено')
   await expect(page.getByRole('status').filter({ hasText: 'Перенесено' })).toHaveCount(1)

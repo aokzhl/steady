@@ -69,6 +69,8 @@ type TaskDetailsProps = {
   openParent: (() => void) | null
   /** The occurrence whose mark was not saved the last time; null after a saved one. */
   markFailed: string | null
+  /** Why the week was not skipped, or its skip taken back, the last time; null after a saved one. */
+  skipFailure: string | null
   /** Moves the task to «Удалённые». */
   remove: DetailsCommand<void>
   /** Removes a task whose creation Focus refused from this Mac; true once it is gone. */
@@ -133,6 +135,7 @@ export function TaskDetails({
   openSubtask,
   openParent,
   markFailed,
+  skipFailure,
   remove,
   discard,
   restore,
@@ -295,6 +298,11 @@ export function TaskDetails({
         ))}
         {open && !scheduling && scheduleError}
         {markFailed === task.id && <MarkFailure />}
+        {skipFailure !== null && (
+          <p role="alert" className="in-place-of-list text-sm text-destructive">
+            {skipFailure}
+          </p>
+        )}
         {priority.failed && (
           <p role="alert" className="text-sm text-destructive">
             {priorityNotSaved}

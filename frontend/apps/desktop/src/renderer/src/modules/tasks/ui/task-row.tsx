@@ -1,4 +1,4 @@
-import { useId, useRef, type ComponentProps, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react'
 import {
   CalendarDays,
   ChevronRight,
@@ -36,7 +36,12 @@ type TaskRowProps = {
   completed: boolean
   onCompletedChange: (completed: boolean) => void
   /** An occurrence of a week, which can be skipped, and whether it is; null for any other. */
-  skip?: { on: boolean; set: (skipped: boolean) => void } | null
+  skip?: {
+    on: boolean
+    set: (skipped: boolean) => void
+    /** Takes the focus once the week is skipped and its row leaves the list; null while it stays. */
+    onLeave: (() => void) | null
+  } | null
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
   day: string | null
   /** The current local day, which the planned day reads relative to. */
@@ -109,6 +114,11 @@ export function TaskRow({
   const skipped = skip?.on ?? false
   const back = useRef<HTMLButtonElement>(null)
   const checkbox = useRef<HTMLButtonElement>(null)
+  /** Whether the week was just skipped by the menu, which goes away with its button and the focus. */
+  const skippedHere = useRef(false)
+  useLayoutEffect(() => {
+    if (skipped && skippedHere.current) back.current?.focus()
+  }, [skipped])
   const labelNames = rowLabels(labels).label
   const done = subtaskProgress(progress)
   // Until the user can choose between the local and Focus's value, the mark stays locked.
@@ -266,6 +276,7 @@ export function TaskRow({
           onClick={(event) => {
             // The mark comes back in place of the button, which had the focus.
             if (event.detail > 1) return
+            skippedHere.current = false
             skip.set(false)
             requestAnimationFrame(() => checkbox.current?.focus())
           }}
@@ -282,12 +293,15 @@ export function TaskRow({
           skip={
             skip && !unaccepted
               ? {
-                  run: () => skip.set(true),
-                  // The menu goes away with its button once the week is skipped.
+                  run() {
+                    skippedHere.current = true
+                    skip.set(true)
+                  },
                   onClosed(event) {
-                    if (!back.current) return
+                    if (!skippedHere.current) return
                     event.preventDefault()
-                    back.current.focus()
+                    if (skip.onLeave) skip.onLeave()
+                    else back.current?.focus()
                   },
                 }
               : null

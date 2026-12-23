@@ -35,7 +35,14 @@ import {
 } from '@/shared/api'
 
 /** What the user changes of a task in place, each by a command of its own. */
-type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project' | 'labels'
+type ChangedField =
+  | 'completed'
+  | 'skipped'
+  | 'schedule'
+  | 'title'
+  | 'priority'
+  | 'project'
+  | 'labels'
 
 /** A change that was not saved: of which occurrence or task, and why the space refused it, if it did. */
 type FailedChange = { id: string; refusal: string | null }
@@ -53,7 +60,9 @@ type FieldChange = {
   onceSaved?: boolean
 }
 
-const changeKey = ({ field, id, part = '' }: FieldChange) => `${field}/${id}/${part}`
+/** A mark and a skip are one choice: the later of them is what shows. */
+const changeKey = ({ field, id, part = '' }: FieldChange) =>
+  `${field === 'skipped' ? 'completed' : field}/${id}/${part}`
 
 /**
  * The changes of tasks whose result arrives through the live list, all in one collection. Until
@@ -259,7 +268,7 @@ export function useTaskSpace(
     /** Skips an occurrence of a week, or takes the skip back: one choice with its mark. */
     setSkipped: (id: string, skipped: boolean) =>
       change({
-        field: 'completed',
+        field: 'skipped',
         id,
         shown: { completed: false, skipped },
         send: () => setTaskSkipped(scope, id, skipped),

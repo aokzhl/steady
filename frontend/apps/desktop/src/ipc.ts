@@ -208,8 +208,11 @@ export interface DesktopApi {
     schedule: TaskSchedule,
     basedOn: BasedOn,
   ): Promise<TaskOccurrence | null>
-  /** Returns an occurrence of a series to the day it had before a move. */
-  undoTaskMove(scope: string, moved: MovedOccurrence): Promise<void>
+  /**
+   * Returns an occurrence of a series to the day it had before a move. The result is the occurrence to go
+   * on with, as in `setTaskSchedule`.
+   */
+  undoTaskMove(scope: string, moved: MovedOccurrence): Promise<TaskOccurrence | null>
   /**
    * Changes the title of a task, by the id of the task; an invalid title is refused. `basedOn` is
    * the revision of the title the edit began on, from `TaskDetails.revisions`.

@@ -76,6 +76,7 @@ function buttons(deliveries: Details['deliveries']) {
       openSubtask: vi.fn(),
       openParent: null,
       markFailed: null,
+      skipFailure: null,
       remove: command,
       discard: { run: save, failed: false },
       restore: command,
