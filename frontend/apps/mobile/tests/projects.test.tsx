@@ -5,7 +5,16 @@ import { ProjectDot } from '@/modules/projects'
 import { saveUnsavedInput } from '@/shared/lib/unsaved-input'
 import { noteInput } from './fake-note-editor'
 import { device, type fakeSpace } from './fake-task-space'
-import { aProject, openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+import {
+  aProject,
+  menuChoices,
+  openLists,
+  press,
+  restartApp,
+  showList,
+  stopApp,
+  systemBack,
+} from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -363,15 +372,15 @@ test('a long press or the action of a screen reader opens the menu of a project 
 test('the colour of a project is chosen from the palette by its name', async () => {
   await openLists([], [studio])
   await showList('Студия')
-  const periods = screen.getAllByRole('radio').length
+  const periods = menuChoices().length
   await press('Меню проекта Студия')
   await choose('Цвет')
   const color = (color: string) => screen.getByRole('radio', { name: color })
-  expect(screen.getAllByRole('radio')).toHaveLength(periods + 8)
+  expect(menuChoices()).toHaveLength(periods + 8)
   expect(color('Синий')).toBeChecked()
   await act(async () => void fireEvent.press(color('Без цвета')))
   expect(device.projects.get('guest')).toMatchObject([{ color: null }])
-  expect(screen.getAllByRole('radio')).toHaveLength(periods)
+  expect(menuChoices()).toHaveLength(periods)
   await press('Меню проекта Студия')
   await choose('Цвет')
   expect(color('Без цвета')).toBeChecked()
@@ -531,11 +540,7 @@ test('a new project and a new name show wherever the project is named', async ()
 
   await press('Макет, Сегодня, Студия дизайна')
   await press('Проект: Студия дизайна')
-  expect(screen.getAllByRole('radio').map((choice) => choice.props.accessibilityLabel)).toEqual([
-    'Входящие',
-    'Студия дизайна',
-    'Ремонт',
-  ])
+  expect(menuChoices()).toEqual(['Входящие', 'Студия дизайна', 'Ремонт'])
   expect(stored()).toMatchObject([{ project: { id: 'Студия' } }])
 })
 
@@ -690,7 +695,7 @@ test('a project the server refused to create is offered for no task', async () =
   await openLists([{ title: 'Макет', scheduledOn: today() }], [studio])
   await press('Макет, Сегодня')
   await press('Проект: Входящие')
-  expect(screen.getAllByRole('radio')).toHaveLength(1)
+  expect(menuChoices()).toHaveLength(1)
   await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Входящие' })))
   await press('Назад')
   await showList(/^Студия/)

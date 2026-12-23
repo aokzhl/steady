@@ -549,16 +549,13 @@ test('a title typed before «Продолжить черновик» does not mo
   expect(typed()).toHaveDisplayValue('')
 })
 
-test('▶ opens the time tools, of which only the settings are not available yet', async () => {
+test('▶ opens the time tools', async () => {
   await renderToday()
   await createTask('Позвонить в банк')
   await act(() =>
     fireEvent.press(screen.getByRole('button', { name: 'Инструменты времени: Позвонить в банк' })),
   )
-  expect(
-    screen.getByRole('menuitem', { name: 'Настроить помодоро…, появится позже' }),
-  ).toBeDisabled()
-  for (const tool of ['Помодоро', 'Секундомер'])
+  for (const tool of ['Помодоро', 'Настроить помодоро…', 'Секундомер'])
     expect(screen.getByRole('menuitem', { name: tool })).toBeEnabled()
 
   // A tap outside closes the menu.

@@ -188,7 +188,31 @@ test('an early break keeps the rest of the interval and moves the notification',
   expect(planned()).toEqual([[14, 'Пора начать короткий отдых.']])
 })
 
+test('the first notification is planned once the user agrees, with what is left by then', async () => {
+  let answer = () => {}
+  phone.deciding = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  await pass(10_000)
+  expect([phone.asked, phone.scheduled]).toEqual([1, []])
+  await act(async () => answer())
+  expect(phone.scheduled).toHaveLength(1)
+  expect(phone.scheduled[0]!.at - Date.now()).toBe(25 * minute - 10_000)
+})
+
+test.each(['Пауза', 'Стоп'])('an answer after «%s» brings no earlier plan back', async (name) => {
+  let answer = () => {}
+  phone.deciding = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  await pass(minute)
+  await press(name)
+  await act(async () => answer())
+  expect([phone.permission, phone.scheduled]).toEqual(['granted', []])
+})
+
 test('without the permission a pomodoro goes on, and nobody is asked twice', async () => {
+  const failed = jest.spyOn(console, 'error')
   phone.answer = 'denied'
   await open()
   await press('Начать')
@@ -198,6 +222,21 @@ test('without the permission a pomodoro goes on, and nobody is asked twice', asy
   await press('Продолжить')
   expect(dial()).toBe('Помодоро, 24:00, Интервал 1 из 4')
   expect([phone.asked, phone.scheduled]).toEqual([1, []])
+  expect(failed).not.toHaveBeenCalled()
+})
+
+test('a slow answer about the permission holds back neither a notification nor a pause', async () => {
+  phone.permission = 'granted'
+  let answer = () => {}
+  phone.answering = new Promise((resolve) => (answer = resolve))
+  await open()
+  await press('Начать')
+  expect(planned()).toEqual([[25, 'Пора начать короткий отдых.']])
+  await pass(minute)
+  await press('Пауза')
+  expect(phone.scheduled).toEqual([])
+  await act(async () => answer())
+  expect(phone.scheduled).toEqual([])
 })
 
 test('locked, the stages end at their own ends, and the system tells of them', async () => {
@@ -291,6 +330,15 @@ test('a pomodoro of a task opens over the whole screen and folds back', async ()
   expect(full()).toBeNull()
 })
 
+test('a dial opened later shows the time at once, also in a module shown again', async () => {
+  await open()
+  await press('Начать')
+  await act(() => fireEvent.press(screen.getByTestId('nav-tasks')))
+  sleep(10 * minute + 100)
+  await openFocus()
+  expect(dial()).toBe('Помодоро, 15:00, Интервал 1 из 4')
+})
+
 test('«Выполнить» of the task ends the pomodoro and takes the notification back', async () => {
   await startPomodoroOfTask()
   await press('Свернуть фокус')
@@ -347,24 +395,215 @@ test('the last results do not hide that the day cannot be read', async () => {
   expect(dayTime()).toBe('0 мин')
 })
 
-describe('another space', () => {
-  const account = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
-  const signIn = (next: typeof account | null) =>
-    act(async () => runInAction(() => void (accountStore.account = next)))
-  afterEach(() => signIn(null))
+describe('«Изменить остаток»', () => {
+  const adjusted = () => screen.getByTestId('adjusted-time').props.children as string
+  const type = (text: string) =>
+    act(() => fireEvent.changeText(screen.getByLabelText('Приращение, минуты'), text))
 
-  test('leaves the session on a pause with its time, and nothing is told of it', async () => {
+  test('adds the last minutes again without a stop, and moves the notification', async () => {
     await open()
+    await press('Начать')
+    await pass(minute)
+    for (const left of ['29:00', '34:00']) {
+      await press('Изменить оставшееся время')
+      expect(adjusted()).toBe('Новый остаток: ' + left)
+      await press('Применить')
+      expect(dial()).toBe(`Помодоро, ${left}, Интервал 1 из 4`)
+    }
+    expect(told()).toBe('Помодоро · Интервал 1 из 4, 34:00, идёт')
+    expect(planned()).toEqual([[34, 'Пора начать короткий отдых.']])
+    // What is left to come of it goes down with the time.
+    await press('Изменить оставшееся время')
+    await pass(1000)
+    expect(adjusted()).toBe('Новый остаток: 38:59')
+    await press('Закрыть')
+    expect(dial()).toBe('Помодоро, 33:59, Интервал 1 из 4')
+  })
+
+  test('steps over nothing and takes no more than 20 minutes either way', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await type('1')
+    await press('Убавить минуту')
+    expect(adjusted()).toBe('Новый остаток: 24:00')
+    await type('−20')
+    expect(screen.getByRole('button', { name: 'Убавить минуту' })).toBeDisabled()
+    for (const wrong of ['21', '0', '-', '2.5']) {
+      await type(wrong)
+      expect(screen.getByRole('button', { name: 'Применить' })).toBeDisabled()
+      expect(screen.getByText('От −20 до 20 минут, не ноль.')).toBeOnTheScreen()
+    }
+  })
+
+  test('nothing left ends the interval by hand: it is no full pomodoro', async () => {
+    device.plan = { ...device.plan, autoBreak: true }
+    await open()
+    await press('Начать')
+    await pass(18 * minute)
+    await press('Изменить оставшееся время')
+    await type('-20')
+    expect(adjusted()).toBe('Новый остаток: 00:00')
+    await press('Применить')
+    expect(told()).toBe('Помодоро · Короткий отдых, 05:00, ожидание')
+    expect(phone.scheduled).toEqual([])
+    expect(device.cycles.get('guest')).toBe(0)
+    expect(screen.queryByTestId('adjust-time')).toBeNull()
+  })
+
+  test('keeps a pause, and goes with the interval', async () => {
+    await open()
+    await press('Начать')
+    await press('Пауза')
+    await press('Изменить оставшееся время')
+    await press('Применить')
+    expect(dial()).toBe('Пауза, 30:00, Интервал 1 из 4')
+    await pass(600)
+    await press('Продолжить')
+    await press('Изменить оставшееся время')
+    await pass(30 * minute)
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('does not come back with the next interval', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await type('-20')
+    await pass(25 * minute)
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+    await pass(600)
+    await press('К работе')
+    expect(dial()).toBe('Помодоро, 25:00, Интервал 2 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+    // Nor after the user has ended the interval with it.
+    await press('Изменить оставшееся время')
+    await type('-20')
+    await pass(6 * minute)
+    await press('Применить')
+    await pass(600)
+    await press('К работе')
+    expect(dial()).toBe('Помодоро, 25:00, Интервал 3 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('goes with its interval while the phone sleeps over the next ones', async () => {
+    device.plan = { ...device.plan, autoBreak: true, autoNext: true }
+    await open()
+    await press('Задача для фокуса: Без задачи')
+    await act(() => fireEvent.press(screen.getByLabelText('Собрать макет')))
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await act(async () => appState('background'))
+    sleep(31 * minute)
+    await act(async () => appState('active'))
+    expect(dial()).toBe('Помодоро, 24:00, Интервал 2 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('a change that cannot be written is told and can be repeated', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    device.failWrites = true
+    await press('Применить')
+    expect(
+      await screen.findByText('Не удалось изменить остаток. Повторите попытку.'),
+    ).toBeOnTheScreen()
+    device.failWrites = false
+    await press('Применить')
+    expect(dial()).toBe('Пауза, 30:00, Интервал 1 из 4')
+  })
+})
+
+describe('another space', () => {
+  const a = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
+  const b = { id: '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78', email: 'b@example.test' }
+  const signIn = (next: typeof a | null) =>
+    act(async () => runInAction(() => void (accountStore.account = next)))
+  const startStopwatch = async () => {
+    await openFocus()
+    await tap('tool-stopwatch')
+    await press('Начать')
+  }
+  const saved = (file: string) =>
+    (device.results.get(file) ?? []).map(({ tool, activeSeconds }) => [tool, activeSeconds])
+  afterEach(() =>
+    act(async () =>
+      runInAction(() => {
+        accountStore.account = null
+        accountStore.lapsed = null
+        accountStore.needsSignIn = false
+      }),
+    ),
+  )
+
+  test('a pomodoro of an account waits for it on a pause, and the guest has a stopwatch', async () => {
+    await open()
+    await signIn(a)
+    await openFocus()
     await press('Начать')
     await pass(10 * minute)
     expect(phone.scheduled).toHaveLength(1)
-    await signIn(account)
-    expect(phone.scheduled).toEqual([])
-    expect(told()).toBeUndefined()
-    sleep(24 * 60 * minute)
+
     await signIn(null)
+    expect(told()).toBeUndefined()
+    expect(phone.scheduled).toEqual([])
+    await startStopwatch()
+    await pass(24 * 60 * minute)
+    expect(told()).toBe('Секундомер, 1440:00, идёт')
+
+    await signIn(a)
     expect(told()).toBe('Помодоро · Интервал 1 из 4, 15:00, на паузе')
     expect(phone.scheduled).toEqual([])
+    await openFocus()
+    await press('Продолжить')
+    await pass(minute)
+    await press('Стоп')
+    expect([saved('accounts/' + a.id), saved('guest')]).toEqual([[['pomodoro', 660]], []])
+    // The stopwatch of the guest stopped with the sign-in, and goes on from there.
+    await signIn(null)
+    expect(told()).toBe('Секундомер, 1440:00, на паузе')
+  })
+
+  test('a session of one account neither shows nor stands in the way in another', async () => {
+    await open()
+    await signIn(a)
+    await startStopwatch()
+    await pass(5 * minute)
+    await signIn(b)
+    expect(told()).toBeUndefined()
+    await startStopwatch()
+    await pass(minute)
+    await press('Стоп')
+    await signIn(a)
+    expect(told()).toBe('Секундомер, 05:00, на паузе')
+    // A restart later it is still on the pause.
+    sleep(60 * minute)
+    await restartApp()
+    expect(told()).toBe('Секундомер, 05:00, на паузе')
+    await openFocus()
+    await press('Стоп')
+    expect([saved('accounts/' + a.id), saved('accounts/' + b.id)]).toEqual([
+      [['stopwatch', 300]],
+      [['stopwatch', 60]],
+    ])
+  })
+
+  test('a session of the device that sso has closed does not stop the time', async () => {
+    await open()
+    await signIn(a)
+    await startStopwatch()
+    await pass(minute)
+    await act(async () =>
+      runInAction(() => {
+        accountStore.account = null
+        accountStore.lapsed = a
+        accountStore.needsSignIn = true
+      }),
+    )
+    await pass(minute)
+    expect(told()).toBe('Секундомер, 02:00, идёт')
   })
 
   test('opens although the pause of the last one cannot be written', async () => {
@@ -372,7 +611,7 @@ describe('another space', () => {
     await press('Начать')
     await pass(minute)
     device.failWrites = true
-    await signIn(account)
+    await signIn(a)
     expect(device.spaces.map(({ closed }) => closed)).toEqual([true, false])
     expect(phone.scheduled).toEqual([])
   })

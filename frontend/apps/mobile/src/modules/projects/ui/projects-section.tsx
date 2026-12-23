@@ -22,11 +22,13 @@ function ProjectItem({
   projects,
   selected,
   onOpen,
+  onLeave,
 }: {
   project: ProjectListItem
   projects: Projects
   selected: boolean
   onOpen: () => void
+  onLeave: () => void
 }) {
   const row = useRef<HostInstance>(null)
   const menu = useMenuAnchor(row)
@@ -86,6 +88,7 @@ function ProjectItem({
           anchor={menu.anchor}
           projects={projects}
           onRename={() => void names.begin(project, 'drawer')}
+          onLeave={onLeave}
           onClose={menu.close}
         />
       )}
@@ -99,6 +102,7 @@ export function ProjectsSection({
   current,
   disabled,
   onShow,
+  onLeave,
 }: {
   projects: Projects
   /** The project whose list is open, by its id. */
@@ -106,6 +110,8 @@ export function ProjectsSection({
   /** The file cannot be written, so there can be no new project. */
   disabled: boolean
   onShow: (project: string) => void
+  /** Closes the drawer without another list. */
+  onLeave: () => void
 }) {
   const { names, problem } = projects
   const [archiveShown, setArchiveShown] = useState(projects.find(current)?.archived ?? false)
@@ -134,6 +140,7 @@ export function ProjectsSection({
       projects={projects}
       selected={current === project.id}
       onOpen={() => onShow(project.id)}
+      onLeave={onLeave}
     />
   )
   return (

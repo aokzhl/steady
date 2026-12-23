@@ -75,6 +75,7 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
           current={listProject(current)}
           disabled={space.unreadable}
           onShow={(project) => show({ project })}
+          onLeave={onClose}
         />
       )}
       {space && (

@@ -9,6 +9,7 @@ import { CycleReset } from './cycle-reset'
 import { SessionDial } from './dial'
 import { isOfTask, useFocus } from './focus-provider'
 import { SessionActions } from './session-actions'
+import { TimeAdjustment } from './time-adjustment'
 
 const android = Platform.OS === 'android'
 
@@ -105,6 +106,7 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
             {sessionTitle(session)}
           </Text>
           <SessionDial session={session} width={272} />
+          <TimeAdjustment session={session} />
           {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
             <CycleReset plan={pomodoro.plan} />
           )}

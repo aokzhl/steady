@@ -2,7 +2,15 @@ import { act, fireEvent, screen } from '@testing-library/react-native'
 import { Alert, AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
-import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+import {
+  menuChoices,
+  openLists,
+  press,
+  restartApp,
+  showList,
+  stopApp,
+  systemBack,
+} from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -297,7 +305,7 @@ test('the flag opens the six priorities, and the chosen one stays after a restar
   ])
   await press('Купить билеты, Сегодня')
   await act(() => fireEvent.press(flag('Без приоритета')))
-  expect(screen.getAllByRole('radio').map((item) => item.props.accessibilityLabel)).toEqual([
+  expect(menuChoices()).toEqual([
     'Без приоритета',
     'Самый высокий',
     'Высокий',
@@ -310,12 +318,12 @@ test('the flag opens the six priorities, and the chosen one stays after a restar
 
   // The system back closes the menu first, then the details.
   await act(() => fireEvent(screen.getByLabelText('Приоритет'), 'requestClose'))
-  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(menuChoices()).toEqual([])
   expect(detailsAreOpen()).toBe(true)
 
   await act(() => fireEvent.press(flag('Без приоритета')))
   await choose('Высокий')
-  expect(screen.queryAllByRole('radio')).toEqual([])
+  expect(menuChoices()).toEqual([])
   expect(flag('Высокий')).toBeVisible()
   await systemBack('Детали задачи')
   expect(detailsAreOpen()).toBe(false)

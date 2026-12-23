@@ -60,6 +60,29 @@ appId: app.steady.mobile
 - assertVisible: День убран
 - assertVisible: Эта неделя, Раз в неделю
 
+# A week with a session is not skipped until «Стоп».
+- tapOn:
+    id: details-focus
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: skip-blocked
+- waitForAnimationToEnd
+- takeScreenshot: details-skip-blocked
+- tapOn: Назад
+- tapOn:
+    id: session-indicator
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- assertNotVisible:
+    id: skip-blocked
+- waitForAnimationToEnd
+
 # A skipped week stays in «Сегодня» and is not among the done ones; the next one has its own.
 - tapOn:
     id: skip-task

@@ -30,7 +30,11 @@ import {
 } from '@steady/task-sync/task-list'
 import { labelNamed, withTaskLabel } from '@steady/task-sync/label'
 import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-filter'
-import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
+import {
+  activeSessionProblem,
+  chosenProjectProblem,
+  normalProjectName,
+} from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { hasOpen, ofParent, restoreProblem } from '@steady/task-sync/subtask'
 import { findTasks, searchKey } from '@steady/task-sync/task-search'
@@ -74,9 +78,11 @@ import {
   applyCommand,
   sessionBusyProblem,
   sessionOwnerProblem,
+  sessionSkipProblem,
   type SessionCommand,
   type TimeSession,
   defaultPlan,
+  firstAdjustment,
   shownSession,
   stageEnds,
   type SessionAction,
@@ -103,6 +109,9 @@ type StoredTask = TaskOccurrence & {
 }
 
 type FakeDatabase = { options: { database: { dbLocation: string } } }
+
+/** The zone the tests run in: UTC in CI. */
+const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /**
  * Stand-ins for the task spaces of the package, whose native SQLite files Jest cannot open. A
@@ -149,6 +158,13 @@ export const device = {
   unsaved: new Map<string, TimeSession>(),
   /** What the pomodoros go by. */
   plan: defaultPlan as PomodoroPlan,
+  /** The settings of the pomodoros are not read yet, or cannot be. */
+  holdPlan: false,
+  failPlan: false,
+  /** The revision of the settings of every task in Focus, as the phone knows it. */
+  planRevision: 1,
+  /** The settings tasks were given, each with the revision it was based on. */
+  plans: [] as { plan: PomodoroPlan | null; basedOn: number | undefined }[],
   /** The full pomodoros towards the long break. */
   cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
@@ -212,6 +228,10 @@ export const device = {
     device.unsaved = new Map()
     device.focusTools = new Map()
     device.plan = defaultPlan
+    device.holdPlan = false
+    device.failPlan = false
+    device.planRevision = 1
+    device.plans = []
     device.cycles = new Map()
     device.results = new Map()
     device.resultsQueue = { waiting: 0, signInRequired: false, refused: 0 }
@@ -559,6 +579,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     tasks().find((task) => task.taskId === taskId)?.plan ?? null
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
+  /** The title of the task of a subtask with the session, and the project it is in. */
+  function shownOwner() {
+    const { owner } = device.sessions.get(file) ?? {}
+    const of = owner && occurrenceOf(owner.occurrence)
+    return { parentTitle: of?.parent?.title ?? null, project: of?.project?.id ?? null }
+  }
   /** Changes the session with this id; the time counts until the command, however long it is written. */
   const changeSession = (id: string, name: SessionAction | 'settle') => commandSession(id, { name })
   async function commandSession(
@@ -581,8 +607,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     device.sessions.set(file, before)
     device.unsaved.delete(file)
     carryOut(command, at)
+    if (command.name === 'adjust') adjustment = command.minutes
     space.publish()
   }
+  /** The last change of what is left, while the app runs. */
+  let adjustment = firstAdjustment
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   /** The task is gone for good with its subtasks. */
@@ -655,6 +684,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async setSkipped(id, skipped) {
       if (occurrenceOf(id)?.series?.period !== 'week') throw new Error(skipProblem)
+      const { owner } = device.sessions.get(file) ?? {}
+      if (skipped && [owner?.occurrence, owner?.parent?.occurrence].includes(id))
+        throw new Error(sessionSkipProblem)
       await updateOccurrence(id, {
         skipped,
         ...(skipped ? { completed: false, completedAt: null } : {}),
@@ -707,7 +739,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
-    setPomodoroPlan: (taskId, plan) => updateTask(taskId, { plan }),
+    async setPomodoroPlan(taskId, plan, basedOn) {
+      await updateTask(taskId, { plan })
+      device.plans.push({ plan, basedOn })
+    },
     async savePomodoroPlan(plan) {
       await write((all) => all)
       device.plan = plan
@@ -785,7 +820,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.projectRenames.push({ name, basedOn })
     },
     setProjectColor: (id, color) => updateProject(id, { color }),
-    archiveProject: (id) => updateProject(id, { archived: true }),
+    async archiveProject(id) {
+      if (shownOwner().project === id) throw new Error(activeSessionProblem)
+      return updateProject(id, { archived: true })
+    },
     restoreProject: (id) => updateProject(id, { archived: false }),
     watchProjects: ({ archived }, listener, onError) =>
       watch(() => {
@@ -807,7 +845,14 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             })),
         )
       }, onError),
-    deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
+    async deleteTask(taskId, { stopSession = false } = {}) {
+      const { owner } = device.sessions.get(file) ?? {}
+      const working = owner?.task === taskId || owner?.parent?.task === taskId
+      if (working && !stopSession) throw new Error(sessionOwnerProblem)
+      await updateTask(taskId, { deletedAt: new Date().toISOString() })
+      if (working) carryOut({ name: 'stop' }, Date.now())
+      space.publish()
+    },
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>
       watch(() => {
@@ -850,7 +895,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   schedule: device.scheduleRevision,
                   recurrence: device.ruleRevision,
                   note: device.noteRevision,
-                  pomodoroPlan: 1,
+                  pomodoroPlan: device.planRevision,
                 },
               }
             : null,
@@ -915,10 +960,14 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const session = device.unsaved.get(file) ?? device.sessions.get(file) ?? null
         const shown = session && { ...session, title: titleOf(session) }
         // A change of something else tells nothing new of it.
-        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0])
+        const of = shownOwner()
+        const next = JSON.stringify([shown, of, unsaved, device.cycles.get(file) ?? 0, adjustment])
         if (next === told) return
         told = next
-        listener(shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved }))
+        listener(
+          shown &&
+            shownSession(shown, { title: shown.title, ...of, at: Date.now(), unsaved, adjustment }),
+        )
       }, onError)
     },
     watchTimeResults: ({ task, from, until, limit }, listener, onError) =>
@@ -956,7 +1005,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
               all.map(({ taskId, title, parentTitle }) => [taskId, { title, parent: parentTitle }]),
             ),
             hasHistory: results.length > 0,
-            timeZone: 'Asia/Almaty',
+            timeZone: deviceZone(),
           }),
         )
       }, onError),
@@ -964,17 +1013,26 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     sendNow() {
       device.sentNow += 1
     },
-    async startSession({ tool, occurrence, plan, remember }) {
+    async startSession({ tool, occurrence, plan, remember, basedOn }) {
       const at = Date.now()
       await write((all) => all)
       if (device.sessions.has(file)) throw new Error(sessionBusyProblem)
       if (occurrence !== null) await updateOccurrence(occurrence, {})
       const task = occurrence === null ? null : occurrenceOf(occurrence)!
-      const owner = task && { task: task.taskId, occurrence: task.id, parent: null, source: null }
+      const parent = task?.parent ?? null
+      const owner = task && {
+        task: task.taskId,
+        occurrence: task.id,
+        parent: parent && { task: parent.taskId, occurrence: parent.id },
+        source: null,
+      }
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
-      const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
-      if (plan && remember && task) await updateTask(task.taskId, { plan })
+      const start = { name: 'start', id, owner, title, timeZone: deviceZone() } as const
+      if (plan && remember && task) {
+        await updateTask(task.taskId, { plan })
+        device.plans.push({ plan, basedOn })
+      }
       const own = plan ?? planOf(task?.taskId) ?? planOf(task?.parent?.taskId) ?? device.plan
       carryOut(tool === 'pomodoro' ? { ...start, tool, plan: own } : { ...start, tool }, at)
       space.publish()
@@ -1001,7 +1059,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       space.publish()
     },
     watchPomodoroSettings: (listener, onError) =>
-      watch(() => listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 }), onError),
+      watch(() => {
+        if (device.holdPlan) return
+        if (device.failPlan)
+          return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
+        listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 })
+      }, onError),
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),

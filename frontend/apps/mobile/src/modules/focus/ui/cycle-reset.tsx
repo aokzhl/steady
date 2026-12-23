@@ -11,6 +11,7 @@ import { useFocus } from './focus-provider'
 export function CycleReset({ plan }: { plan: PomodoroPlan }) {
   const { owner, settings } = useFocus()
   const reset = useResetCycle(owner)
+  if (settings === null) return null
   return (
     <View style={{ alignItems: 'center' }}>
       <Action

@@ -13,6 +13,7 @@ import { projectLabel } from '@steady/task-sync/project'
 import { isArchived, isDeleted, listTitle } from '@steady/task-sync/task-list'
 import { progressOf, restoreProblem } from '@steady/task-sync/subtask'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { isSessionAt, isSessionOf, sessionTitle } from '@steady/task-sync/time-session'
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
@@ -24,7 +25,7 @@ import SkipForward from 'lucide-react-native/icons/skip-forward'
 import Trash from 'lucide-react-native/icons/trash-2'
 import Undo2 from 'lucide-react-native/icons/undo-2'
 import type { LucideIcon } from 'lucide-react-native'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   AccessibilityInfo,
   Alert as SystemDialog,
@@ -36,7 +37,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
-import { FocusHistory, ToolMenu } from '@/modules/focus'
+import { FocusHistory, FocusOver, TaskTools, ToolMenu, useFocus } from '@/modules/focus'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { useLeftField } from '@/shared/lib/left-field'
@@ -73,6 +74,8 @@ const deletedElsewhere = (parent: TaskParent | null) =>
     : parent.deletedAt === null
       ? 'Подзадача удалена на другом устройстве.'
       : `Задача «${parent.title}» удалена на другом устройстве.`
+
+const skipBlocked = 'Пропустить неделю нельзя: идёт её сессия. Сначала нажмите «Стоп».'
 
 const noLabels: readonly TaskLabel[] = []
 
@@ -380,10 +383,10 @@ function TitleField({
 /** How far the changes of the task got, each note once. */
 function DeliveryNotes({ deliveries }: { deliveries: Details['deliveries'] }) {
   const colors = useColors()
-  const { title, priority, note, project, labels, schedule, recurrence, completed, deleted } =
-    deliveries
+  const { title, priority, note, project, labels, schedule, recurrence } = deliveries
+  const { pomodoro_plan: plan, completed, deleted } = deliveries
   const notes = new Map(
-    [title, priority, note, project, labels, schedule, recurrence, completed, deleted].map(
+    [title, priority, note, project, labels, schedule, recurrence, plan, completed, deleted].map(
       (delivery) => [deliveryNote(delivery), delivery],
     ),
   )
@@ -457,7 +460,11 @@ function OpenDetails({
    * stays open wherever it is listed now.
    */
   const [kept, setKept] = useState(held)
-  const { rename, saveSchedule, priority, project, remove, discard } = useTaskChanges(
+  /** Where the tools of this task open. */
+  const place = useId()
+  const { session, ...focus } = useFocus()
+  const configuring = focus.configuring?.place === place
+  const { rename, saveSchedule, priority, project, plan, remove, discard } = useTaskChanges(
     space.owner,
     task,
     {
@@ -501,6 +508,8 @@ function OpenDetails({
   const repeat = repeatOf(task)
   const skipped = task.skipped ?? false
   const isWeek = isOfWeek(task)
+  /** The week has the session, or a subtask of it: it is not skipped until «Стоп». */
+  const working = isWeek && !skipped && isSessionAt(session, task.id)
 
   useEffect(() => {
     const unsaved =
@@ -509,7 +518,7 @@ function OpenDetails({
       note.status !== 'saved' ||
       picker.unsaved !== null ||
       subtask.unsaved
-    const over = scheduling || picker.open || childId !== null
+    const over = scheduling || picker.open || childId !== null || configuring
     if (!listed && !unsaved && !kept && !over) onClose()
   })
   // «Расписание» of such a task is gone for good, also once it takes changes again.
@@ -551,12 +560,29 @@ function OpenDetails({
    * Deletes the task once its typed title and note are kept; one that cannot be, or was typed on
    * meanwhile, is left to the user.
    */
-  async function moveToDeleted() {
+  async function moveToDeleted({ stopSession = false } = {}) {
     if (!(await leave())) return
     if ((await edit.save()) !== null) return field.current?.focus()
     // Its field tells why the subtask could not be added.
     if (!(await subtask.add())) return
-    if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate()
+    if ((await note.save()) && !edit.isUnsavedNow()) remove.mutate({ stopSession })
+  }
+
+  /** The session of the task, or of a subtask of it, stops with the task, so the user is asked first. */
+  function askToStop(title: string) {
+    SystemDialog.alert(
+      `Остановить сессию и удалить ${parent ? 'подзадачу' : 'задачу'}?`,
+      `Идёт сессия: ${title}. Учтённое время сохранится в истории фокуса.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Остановить и удалить',
+          style: 'destructive',
+          onPress: () => void moveToDeleted({ stopSession: true }),
+        },
+      ],
+      { cancelable: true },
+    )
   }
 
   /** A task only this device has cannot be brought back, so the user is asked first. */
@@ -739,6 +765,7 @@ function OpenDetails({
       title={task.title}
       occurrence={task.id}
       variant={variant}
+      place={place}
       onLeave={(next) => void close(() => onLeave(next))}
     />
   )
@@ -753,6 +780,7 @@ function OpenDetails({
       onPress={() => {
         if (!buttons.still()) return
         if (refused) askToDiscard()
+        else if (session && isSessionOf(session, task.taskId)) askToStop(sessionTitle(session))
         else void moveToDeleted()
       }}
     />
@@ -807,7 +835,8 @@ function OpenDetails({
                           room={room}
                           testID="skip-task"
                           {...(icons ? { icon: skipped ? Undo2 : SkipForward } : {})}
-                          disabled={markFixed}
+                          disabled={markFixed || working}
+                          accessibilityHint={working ? skipBlocked : undefined}
                           onPress={changeSkip}
                         />
                       )}
@@ -821,6 +850,19 @@ function OpenDetails({
                 {completeButton()}
                 <View style={{ marginLeft: 'auto' }}>{deleteButton}</View>
               </>
+            )}
+            {working && (
+              <Text
+                testID="skip-blocked"
+                style={{
+                  width: '100%',
+                  color: colors['muted-foreground'],
+                  fontSize: typography.caption.size,
+                  lineHeight: typography.caption.lineHeight,
+                }}
+              >
+                {skipBlocked}
+              </Text>
             )}
           </>
         )
@@ -927,6 +969,18 @@ function OpenDetails({
       {/* The mockups draw the labels of a subtask over its note. */}
       {parent ? labelsField : noteField}
       {parent ? noteField : labelsField}
+      {details && blocked === null && (
+        <TaskTools
+          title={task.title}
+          plan={details.pomodoroPlan}
+          parentPlan={details.parentPlan}
+          subtask={parent !== null}
+          disabled={refused || remove.isPending}
+          onOpen={leaveFields}
+          onChange={(value) => plan.mutateAsync({ value, basedOn: details.revisions.pomodoroPlan })}
+        />
+      )}
+      {plan.isError && <Alert>Не удалось изменить параметры помодоро. Повторите попытку.</Alert>}
       <FocusHistory owner={space.owner} task={task.taskId} opening={space.opening} />
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
@@ -937,7 +991,10 @@ function OpenDetails({
         <Alert>{refusalOf(skip.error) ?? skipFailed}</Alert>
       )}
       {(refused ? discard : remove).isError && !deleted && (
-        <Alert>Не удалось удалить задачу. Повторите попытку.</Alert>
+        <Alert>
+          {refusalOf((refused ? discard : remove).error) ??
+            'Не удалось удалить задачу. Повторите попытку.'}
+        </Alert>
       )}
       {restore.isError && [task.taskId, parent?.taskId].includes(restore.variables) && (
         <Alert>{notRestored}</Alert>
@@ -971,6 +1028,7 @@ function OpenDetails({
           }}
         />
       )}
+      <FocusOver place={place} />
       {childId !== null && (
         <TaskDetails
           key={childId}
