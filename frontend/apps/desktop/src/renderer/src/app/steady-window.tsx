@@ -1,9 +1,9 @@
 import { useLayoutEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
-import { Activity, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { AccountMenu, currentAccount } from '@/modules/account'
-import { SessionShelf } from '@/modules/focus'
+import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import {
   NewTaskButton,
@@ -20,13 +20,14 @@ import { mayLeave } from '@/shared/lib/unsaved-input'
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {
   module: ViewModule
-  path: '/' | '/calendar' | '/focus'
+  path: '/' | '/calendar' | '/focus' | '/report'
   label: string
   Icon: LucideIcon
 }[] = [
   { module: 'tasks', path: '/', label: 'Задачи', Icon: ListChecks },
   { module: 'calendar', path: '/calendar', label: 'Календарь', Icon: CalendarDays },
   { module: 'focus', path: '/focus', label: 'Фокус', Icon: Timer },
+  { module: 'report', path: '/report', label: 'Отчёт', Icon: BarChart3 },
 ]
 
 /**
@@ -49,7 +50,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
           </div>
           <div className="top-actions">
             <SidebarToggle />
-            <AccountMenu mayLeave={() => mayLeave('space')} />
+            <AccountMenu mayLeave={() => mayLeave('space')} waiting={<PlacedResults />} />
             <PlacedSearch />
             <NewTaskButton />
           </div>
@@ -70,6 +71,12 @@ export const SteadyWindow = observer(function SteadyWindow() {
 function PlacedSearch() {
   const place = useSearchPlace()
   return <TaskSearch key={place?.scope ?? 'none'} place={place} />
+}
+
+/** The results of the open space that wait to be sent, in the dialog of its account with the sign-in. */
+function PlacedResults() {
+  const space = useRestoredTasks()?.space
+  return space && <ResultsWaiting scope={space.scope} opening={space.opening} onSignIn={null} />
 }
 
 /** The session of the open space, under every module. */

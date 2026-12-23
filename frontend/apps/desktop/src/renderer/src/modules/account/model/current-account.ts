@@ -19,15 +19,27 @@ class CurrentAccount {
    * window shows the account anew after a sign-in, so its dialog cannot remember this.
    */
   earlierPassword = false
+  /** The user asked for the sign-in elsewhere in the window, as next to what waits for it. */
+  signInAsked = false
   private read: Promise<AccountContext> | null = null
 
   constructor() {
-    makeObservable(this, { state: observableRef, earlierPassword: observable })
+    makeObservable(this, {
+      state: observableRef,
+      earlierPassword: observable,
+      signInAsked: observable,
+    })
   }
 
   tellEarlierPassword(tell: boolean) {
     runInAction(() => {
       this.earlierPassword = tell
+    })
+  }
+
+  askSignIn(ask: boolean) {
+    runInAction(() => {
+      this.signInAsked = ask
     })
   }
 

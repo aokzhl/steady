@@ -35,6 +35,7 @@ import type {
   ListFilter,
   PomodoroLaunch,
   ProjectListItem,
+  ReportPlace,
   SearchResult,
   SessionTool,
   TaskListItem,
@@ -68,6 +69,11 @@ type Navigation = {
   /** The tool «Фокус» starts. */
   focusTool: SessionTool
   chooseFocusTool: (tool: SessionTool) => void
+  /** Where the user is in «Отчёт». */
+  report: ReportPlace
+  moveReport: (change: Partial<ReportPlace>) => void
+  /** Opens «Хронология» of today. */
+  openTimeline: () => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
@@ -251,6 +257,13 @@ function useNavigation(
     moveCalendar: (change) => move({ calendar: { ...view.calendar, ...change } }),
     focusTool: view.focusTool,
     chooseFocusTool: (focusTool) => move({ focusTool }),
+    report: view.report,
+    moveReport: (change) => move({ report: { ...view.report, ...change } }),
+    openTimeline() {
+      setVisit((visits) => visits + 1)
+      const report = { period: 'day', day: null, view: 'timeline', tool: null } as const
+      move({ module: 'report', report })
+    },
     list: view.list,
     filter: view.filter,
     showList(list, occurrence) {
@@ -443,6 +456,12 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             selection.choose(null)
             newTask.close()
             navigation.showModule(module)
+          }),
+        openTimeline: () =>
+          afterTitle(() => {
+            selection.choose(null)
+            newTask.close()
+            navigation.openTimeline()
           }),
         space: {
           ...space,

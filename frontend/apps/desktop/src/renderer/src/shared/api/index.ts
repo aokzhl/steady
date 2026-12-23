@@ -41,6 +41,11 @@ export const setPomodoroPlan: DesktopApi['setPomodoroPlan'] = (scope, task, plan
   window.steady.setPomodoroPlan(scope, task, plan, basedOn)
 export const watchTimeResults: DesktopApi['watchTimeResults'] = (scope, filter, listener) =>
   window.steady.watchTimeResults(scope, filter, listener)
+export const watchReport: DesktopApi['watchReport'] = (scope, request, listener) =>
+  window.steady.watchReport(scope, request, listener)
+export const watchResultsQueue: DesktopApi['watchResultsQueue'] = (scope, listener) =>
+  window.steady.watchResultsQueue(scope, listener)
+export const sendNow: DesktopApi['sendNow'] = (scope) => window.steady.sendNow(scope)
 export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
   window.steady.onSystemResumed(listener)
 export const createTask: DesktopApi['createTask'] = (scope, input) =>
@@ -174,6 +179,10 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ReportPlace,
+  ReportRequest,
+  ResultsQueue,
+  TimeReport,
   TimeResult,
   ViewModule,
   ViewState,

@@ -1648,6 +1648,201 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.focus-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.focus-day-heading h2 {
+  margin-bottom: 0;
+}
+.focus-day-heading button {
+  margin-right: -6px;
+  color: var(--primary);
+}
+
+/* «Отчёт»: the period, the filters and one card. */
+.report-page {
+  padding: 32px clamp(16px, 4vw, 54px);
+  outline: none;
+}
+.report-heading {
+  flex-wrap: wrap;
+  max-width: 850px;
+}
+.report-range {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -6px;
+}
+.report-range .meta-line {
+  min-width: 112px;
+  text-align: center;
+}
+.report-range .meta-line ~ button:last-child {
+  margin-left: 6px;
+}
+.report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 15px;
+}
+.report-page .segments {
+  padding: 3px;
+  border-radius: 10px;
+}
+.report-page .segment {
+  height: 27px;
+  padding-inline: 9px;
+  font-size: 14px;
+}
+.report-card {
+  display: grid;
+  gap: 10px;
+  max-width: 850px;
+  padding: clamp(20px, 4vw, 42px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+}
+.report-card > h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.report-card > h2 svg {
+  width: 16px;
+  height: 16px;
+  color: var(--primary);
+}
+.report-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 14px;
+  margin-bottom: 5px;
+}
+.report-stats strong {
+  font-size: 31px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+.report-stats span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.report-rows {
+  display: grid;
+  gap: 12px;
+  margin-top: 5px;
+}
+.report-rows li {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.report-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.report-row > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--primary);
+}
+.report-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-row strong {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.report-when {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.report-detail {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.report-progress {
+  overflow: hidden;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--muted);
+}
+.report-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+.report-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 4px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.report-empty > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.report-empty > div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.report-empty strong {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 620;
+}
+.report-empty[data-error] :is(svg, strong) {
+  color: var(--destructive);
+}
+/* What waits to be sent, in «Отчёт» and in the dialog of the account. */
+.results-waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.results-waiting svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.results-waiting span {
+  flex: 1;
+  padding-right: 4px;
+}
+.results-waiting button {
+  color: var(--primary);
+}
 .focus-history h3,
 .tools-section h3 {
   font-size: 12px;

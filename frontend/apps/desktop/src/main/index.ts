@@ -37,6 +37,7 @@ import type {
   MovedOccurrence,
   PomodoroPlan,
   ReportPlace,
+  ReportRequest,
   SessionAction,
   SessionTool,
   TaskSchedule,
@@ -75,6 +76,9 @@ import {
   watchPomodoroSettingsChannel,
   resetCycleChannel,
   watchTimeResultsChannel,
+  watchReportChannel,
+  watchResultsQueueChannel,
+  sendNowChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
@@ -468,6 +472,33 @@ function startApplication() {
     spaces.watchTimeResults(owner, shown, watch, (results) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, results)
     })
+  })
+  const reportRequest = z.strictObject({
+    period: z.enum(reportPeriods),
+    day: z.iso.date(),
+    tool: sessionTool.nullable(),
+  } satisfies Record<keyof ReportRequest, z.ZodType>)
+  ipcMain.handle(watchReportChannel, (event, scope: unknown, request: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([reportRequest, z.uuid()]).parse([request, id])
+    const sender = event.sender
+    spaces.watchReport(owner, shown, watch, (report) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, report)
+    })
+  })
+  ipcMain.handle(watchResultsQueueChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchResultsQueue(owner, watch, (queue) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, queue)
+    })
+  })
+  ipcMain.handle(sendNowChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    spaces.sendNow(account.taskOwner(scope))
   })
   ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
