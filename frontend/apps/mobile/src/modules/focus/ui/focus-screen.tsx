@@ -79,7 +79,7 @@ function Focus({
         {session ? (
           <Running session={session} />
         ) : (
-          <Start tool={place.focusTool} today={today} opening={opening} />
+          <Start tool={place.focusTool} today={today} opening={opening} onRetry={retry} />
         )}
       </View>
       <FocusDay owner={owner} today={today} opening={opening} onRetry={retry} />
@@ -93,7 +93,7 @@ function Running({ session }: { session: ShownSession }) {
   return (
     <>
       <SessionDial session={session} width={244} />
-      <TimeAdjustment key={session.id} session={session} />
+      <TimeAdjustment session={session} />
       {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
         <CycleReset plan={pomodoro.plan} />
       )}
@@ -109,21 +109,46 @@ function Running({ session }: { session: ShownSession }) {
   )
 }
 
-function Start({ tool, today, opening }: { tool: SessionTool; today: string; opening: number }) {
-  const { owner, known, settings } = useFocus()
+function Start({
+  tool,
+  today,
+  opening,
+  onRetry,
+}: {
+  tool: SessionTool
+  today: string
+  opening: number
+  /** Opens the file anew. */
+  onRetry: () => void
+}) {
+  const { owner, known, settings, settingsFailed } = useFocus()
   const tasks = useOpenTasksToStart(owner, today, opening)
   const [chosen, setChosen] = useState<string | null>(null)
   const start = useStartSession(owner)
   // A task that was done or deleted meanwhile is not there any more.
   const task = tasks.find(({ occurrence }) => occurrence === chosen) ?? null
-  const ofTask = useTaskPlan(owner, task?.occurrence ?? null, opening)
-  const plan = planOfNext(ofTask, settings.plan)
+  const ofTask = useTaskPlan(owner, task?.occurrence ?? null, opening).task ?? null
+  /** Null until it is known: another one is never shown or offered in its place. */
+  const plan = task !== null && ofTask === null ? null : planOfNext(ofTask, settings?.plan ?? null)
   const save = useSavePlan(owner)
-  const [editing, setEditing] = useState(false)
+  /** The settings as they were opened, of the task or the general ones, whatever becomes of them meanwhile. */
+  const [editing, setEditing] = useState<{ plan: PomodoroPlan; task: TaskPlan | null } | null>(null)
   return (
     <>
-      <IdleDial plan={tool === 'pomodoro' ? plan : null} />
-      {tool === 'pomodoro' && plan.intervals > 1 && <CycleReset plan={plan} />}
+      <IdleDial tool={tool} plan={plan} />
+      {tool === 'pomodoro' && plan && plan.intervals > 1 && <CycleReset plan={plan} />}
+      {tool === 'pomodoro' && settingsFailed && (
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Alert>Не удалось прочитать параметры помодоро. Повторите попытку.</Alert>
+          <Action
+            label="Повторить"
+            variant="secondary"
+            centered
+            testID="retry-settings"
+            onPress={onRetry}
+          />
+        </View>
+      )}
       <View style={{ width: '100%', maxWidth: 260 }}>
         <Select
           label="Задача для фокуса"
@@ -156,43 +181,19 @@ function Start({ tool, today, opening }: { tool: SessionTool; today: string; ope
             variant="secondary"
             centered
             testID="edit-settings"
-            // The ones of the task are not read yet.
-            disabled={!known || (task !== null && ofTask === null)}
-            onPress={() => setEditing(true)}
+            disabled={!known || plan === null || settingsFailed}
+            onPress={() => plan && setEditing({ plan, task: ofTask })}
           />
         )}
       </View>
       {editing && (
-        <EditedPlan
-          plan={plan}
-          task={ofTask}
-          onSave={(next) => save.mutateAsync(next)}
-          onClose={() => setEditing(false)}
+        <PlanSheet
+          plan={editing.plan}
+          {...(editing.task ? { title: editing.task.title } : {})}
+          onSave={(next) => save.mutateAsync({ task: editing.task, plan: next })}
+          onClose={() => setEditing(null)}
         />
       )}
     </>
-  )
-}
-
-/** The settings of the task they were opened for, or the general ones, whatever is chosen or read meanwhile. */
-function EditedPlan({
-  plan,
-  task,
-  onSave,
-  onClose,
-}: {
-  plan: PomodoroPlan
-  task: TaskPlan | null
-  onSave: (saved: { task: TaskPlan | null; plan: PomodoroPlan }) => Promise<unknown>
-  onClose: () => void
-}) {
-  const [opened] = useState({ plan, task })
-  return (
-    <PlanSheet
-      plan={opened.plan}
-      {...(opened.task ? { title: opened.task.title } : {})}
-      onSave={(next) => onSave({ task: opened.task, plan: next })}
-      onClose={onClose}
-    />
   )
 }

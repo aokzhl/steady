@@ -423,6 +423,42 @@ describe('«Изменить остаток»', () => {
     expect(screen.queryByTestId('adjustment')).toBeNull()
   })
 
+  test('does not come back with the next interval', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await type('-20')
+    await pass(25 * minute)
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+    await pass(600)
+    await press('К работе')
+    expect(dial()).toBe('Помодоро, 25:00, Интервал 2 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+    // Nor after the user has ended the interval with it.
+    await press('Изменить оставшееся время')
+    await type('-20')
+    await pass(6 * minute)
+    await press('Применить')
+    await pass(600)
+    await press('К работе')
+    expect(dial()).toBe('Помодоро, 25:00, Интервал 3 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('goes with its interval while the phone sleeps over the next ones', async () => {
+    device.plan = { ...device.plan, autoBreak: true, autoNext: true }
+    await open()
+    await press('Задача для фокуса: Без задачи')
+    await act(() => fireEvent.press(screen.getByLabelText('Собрать макет')))
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await act(async () => appState('background'))
+    sleep(31 * minute)
+    await act(async () => appState('active'))
+    expect(dial()).toBe('Помодоро, 24:00, Интервал 2 из 4')
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
   test('a change that cannot be written is told and can be repeated', async () => {
     await open()
     await press('Начать')

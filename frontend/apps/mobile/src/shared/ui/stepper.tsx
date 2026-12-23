@@ -22,6 +22,8 @@ export function Stepper({
   const colors = useColors()
   const [focused, setFocused] = useState(false)
   const typed = /^\d+$/.test(text.trim()) ? Number(text) : NaN
+  /** The limit a wrong number is next to. */
+  const nearest = typed > most ? most : least
   const count = typed >= least && typed <= most ? typed : null
   const button = (name: string, by: 1 | -1) => {
     const Icon = by === 1 ? Plus : Minus
@@ -33,8 +35,7 @@ export function Stepper({
         accessibilityState={{ disabled }}
         disabled={disabled}
         testID={testID + (by === 1 ? '-more' : '-less')}
-        // From a text that is no such number it begins with the least one.
-        onPress={() => onChange(String(count === null ? least : count + by))}
+        onPress={() => onChange(String(count === null ? nearest : count + by))}
         style={({ pressed }) => ({
           width: touchTarget,
           height: touchTarget,

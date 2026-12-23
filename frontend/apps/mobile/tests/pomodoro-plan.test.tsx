@@ -114,6 +114,105 @@ test('a wrong number is told and kept, and nothing is saved', async () => {
   expect(device.plan).toEqual({ ...general, work: 180 })
 })
 
+test('«−» and «+» bring a wrong number to the limit it is next to', async () => {
+  await open()
+  await tap('nav-focus')
+  await press('Параметры помодоро')
+  for (const [typed, button, next] of [
+    ['200', 'less', '180'],
+    ['999', 'more', '180'],
+    ['0', 'more', '1'],
+    ['', 'less', '1'],
+  ] as const) {
+    await type('work', typed)
+    await tap('plan-work-' + button)
+    expect(screen.getByTestId('plan-work')).toHaveDisplayValue(next)
+  }
+})
+
+test('until the settings are read none are shown or offered in their place', async () => {
+  device.holdPlan = true
+  device.plan = { ...general, work: 50 }
+  await open()
+  await press('Инструменты времени: Собрать макет')
+  expect(screen.getByRole('menuitem', { name: 'Настроить помодоро…' })).toBeDisabled()
+  await press('Закрыть меню')
+  await press(/^Собрать макет, /)
+  expect(screen.getByTestId('task-plan')).toHaveTextContent('Как в общих')
+  expect(screen.getByTestId('plan-of-task-own')).toBeDisabled()
+  await press('Назад')
+  await tap('nav-focus')
+  expect(dial()).toBe('Помодоро, --:--')
+  expect(screen.getByRole('button', { name: 'Параметры помодоро' })).toBeDisabled()
+  device.holdPlan = false
+  await act(async () => device.spaces.at(-1)!.publish())
+  expect(dial()).toBe('Помодоро, 50:00, 4 × 50 мин · отдых 5 / 15 мин')
+  expect(screen.getByRole('button', { name: 'Параметры помодоро' })).toBeEnabled()
+})
+
+test('settings that cannot be read are told, and can be read again', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  device.failPlan = true
+  await open()
+  await tap('nav-focus')
+  expect(
+    screen.getByText('Не удалось прочитать параметры помодоро. Повторите попытку.'),
+  ).toBeOnTheScreen()
+  expect(screen.getByRole('button', { name: 'Параметры помодоро' })).toBeDisabled()
+  device.failPlan = false
+  await tap('retry-settings')
+  expect(screen.queryByTestId('retry-settings')).toBeNull()
+  expect(dial()).toContain('25:00')
+})
+
+test.each([
+  ['the list', false],
+  ['the details', true],
+])('what is typed over %s stays when another device has done the task', async (_, details) => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await open()
+  if (details) {
+    await press(/^Собрать макет, /)
+    await tap('details-focus')
+    await act(() => fireEvent.press(screen.getByRole('menuitem', { name: 'Настроить помодоро…' })))
+  } else await configure()
+  await type('work', '33')
+  await act(async () => {
+    const [task] = device.files.get('guest')!
+    task!.completed = true
+    task!.deletedAt = '2026-12-22T05:00:00.000Z'
+    device.spaces.at(-1)!.publish()
+  })
+  expect(screen.getByTestId('plan-work')).toHaveDisplayValue('33')
+  await press('Начать')
+  expect(
+    await screen.findByText(/^(Задача удалена|Не удалось запустить помодоро)/),
+  ).toBeOnTheScreen()
+  expect(screen.getByTestId('plan-work')).toHaveDisplayValue('33')
+})
+
+test('what is remembered goes over the settings the sheet was opened with', async () => {
+  device.planRevision = 3
+  await open()
+  await configure()
+  // Another device gives the task other ones meanwhile.
+  device.planRevision = 4
+  await act(async () => device.spaces.at(-1)!.publish())
+  await type('work', '15')
+  await tap('remember-plan')
+  await press('Начать')
+  expect(device.plans).toEqual([{ plan: { ...general, work: 15 }, basedOn: 3 }])
+  // So do the ones changed in the details.
+  await press('Стоп')
+  await press(/^Собрать макет, /)
+  await press('Изменить параметры помодоро')
+  device.planRevision = 5
+  await act(async () => device.spaces.at(-1)!.publish())
+  await type('work', '20')
+  await press('Сохранить')
+  expect(device.plans.at(-1)).toEqual({ plan: { ...general, work: 20 }, basedOn: 4 })
+})
+
 test('a single interval hides the breaks, which come back with the second one', async () => {
   await open()
   await tap('nav-focus')

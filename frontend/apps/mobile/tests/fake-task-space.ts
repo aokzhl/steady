@@ -145,6 +145,13 @@ export const device = {
   unsaved: new Map<string, TimeSession>(),
   /** What the pomodoros go by. */
   plan: defaultPlan as PomodoroPlan,
+  /** The settings of the pomodoros are not read yet, or cannot be. */
+  holdPlan: false,
+  failPlan: false,
+  /** The revision of the settings of every task in Focus, as the phone knows it. */
+  planRevision: 1,
+  /** The settings tasks were given, each with the revision it was based on. */
+  plans: [] as { plan: PomodoroPlan | null; basedOn: number | undefined }[],
   /** The full pomodoros towards the long break. */
   cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
@@ -204,6 +211,10 @@ export const device = {
     device.unsaved = new Map()
     device.focusTools = new Map()
     device.plan = defaultPlan
+    device.holdPlan = false
+    device.failPlan = false
+    device.planRevision = 1
+    device.plans = []
     device.cycles = new Map()
     device.results = new Map()
     device.drafts = new Map()
@@ -698,7 +709,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
-    setPomodoroPlan: (taskId, plan) => updateTask(taskId, { plan }),
+    async setPomodoroPlan(taskId, plan, basedOn) {
+      await updateTask(taskId, { plan })
+      device.plans.push({ plan, basedOn })
+    },
     async savePomodoroPlan(plan) {
       await write((all) => all)
       device.plan = plan
@@ -841,7 +855,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   schedule: device.scheduleRevision,
                   recurrence: device.ruleRevision,
                   note: device.noteRevision,
-                  pomodoroPlan: 1,
+                  pomodoroPlan: device.planRevision,
                 },
               }
             : null,
@@ -928,7 +942,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             .slice(0, limit),
         )
       }, onError),
-    async startSession({ tool, occurrence, plan, remember }) {
+    async startSession({ tool, occurrence, plan, remember, basedOn }) {
       const at = Date.now()
       await write((all) => all)
       if (device.sessions.has(file)) throw new Error(sessionBusyProblem)
@@ -938,7 +952,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
       const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
-      if (plan && remember && task) await updateTask(task.taskId, { plan })
+      if (plan && remember && task) {
+        await updateTask(task.taskId, { plan })
+        device.plans.push({ plan, basedOn })
+      }
       const own = plan ?? planOf(task?.taskId) ?? planOf(task?.parent?.taskId) ?? device.plan
       carryOut(tool === 'pomodoro' ? { ...start, tool, plan: own } : { ...start, tool }, at)
       space.publish()
@@ -965,7 +982,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       space.publish()
     },
     watchPomodoroSettings: (listener, onError) =>
-      watch(() => listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 }), onError),
+      watch(() => {
+        if (device.holdPlan) return
+        if (device.failPlan)
+          return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
+        listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 })
+      }, onError),
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),

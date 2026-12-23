@@ -11,7 +11,7 @@ import { CalendarScreen } from '@/modules/calendar'
 import {
   FocusProvider,
   FocusScreen,
-  FullFocus,
+  FocusOver,
   overModules,
   SessionIndicator,
   useFocus,
@@ -95,7 +95,7 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           </FocusScreen>
         )}
       </Module>
-      <FullFocus place={overModules} />
+      <FocusOver place={overModules} />
     </ScreenFrame>
   )
 }

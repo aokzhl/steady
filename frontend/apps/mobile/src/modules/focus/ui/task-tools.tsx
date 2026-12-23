@@ -1,5 +1,4 @@
 import type { PomodoroPlan } from '@steady/task-sync'
-import { effectivePlan } from '@steady/task-sync/pomodoro'
 import { planLabel } from '@steady/task-sync/time-session'
 import Timer from 'lucide-react-native/icons/timer'
 import { useState } from 'react'
@@ -7,6 +6,7 @@ import { Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Segments } from '@/shared/ui/segments'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
+import { planOfNext } from '../model/task-plan'
 import { useFocus } from './focus-provider'
 import { PlanSheet } from './plan-sheet'
 
@@ -40,7 +40,8 @@ export function TaskTools({
     plan: PomodoroPlan
     save: (plan: PomodoroPlan) => Promise<unknown>
   } | null>(null)
-  const inherited = effectivePlan({ pomodoroPlan: null, parentPlan }, settings.plan)
+  /** Null until the general ones are read, if they are the ones. */
+  const inherited = planOfNext({ pomodoroPlan: null, parentPlan }, settings?.plan ?? null)
   const muted = {
     flexShrink: 1,
     color: colors['muted-foreground'],
@@ -77,7 +78,7 @@ export function TaskTools({
             { value: 'own', name: 'Свои' },
           ]}
           value={plan ? 'own' : 'inherited'}
-          disabled={disabled}
+          disabled={disabled || (plan === null && inherited === null)}
           testID="plan-of-task"
           onChange={(value) => {
             onOpen()
@@ -90,7 +91,9 @@ export function TaskTools({
         <Text testID="task-plan" style={muted}>
           {plan
             ? planLabel(plan)
-            : `${subtask ? 'Как у родителя' : 'Как в общих'}: ${planLabel(inherited)}`}
+            : [subtask ? 'Как у родителя' : 'Как в общих', inherited && planLabel(inherited)]
+                .filter(Boolean)
+                .join(': ')}
         </Text>
         {plan && !disabled && (
           <Action

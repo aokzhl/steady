@@ -106,7 +106,7 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
             {sessionTitle(session)}
           </Text>
           <SessionDial session={session} width={272} />
-          <TimeAdjustment key={session.id} session={session} />
+          <TimeAdjustment session={session} />
           {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
             <CycleReset plan={pomodoro.plan} />
           )}
