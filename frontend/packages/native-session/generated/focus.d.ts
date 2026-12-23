@@ -94,7 +94,8 @@ export interface components {
         };
         /**
          * Conflict
-         * @description A changed group moved on since the expected revision; nothing was applied.
+         * @description A changed group moved on since the expected revision, or does not go with another row that did;
+         *     nothing was applied.
          */
         Conflict: {
             /**
@@ -559,6 +560,8 @@ export interface components {
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /** Skipped */
+            skipped?: boolean;
         };
         /** TaskOccurrencesPut */
         TaskOccurrencesPut: {
@@ -597,11 +600,16 @@ export interface components {
             /** Parent Occurrence Id */
             parent_occurrence_id?: string | null;
             /** Period */
-            period?: "day" | null;
+            period?: ("day" | "week") | null;
             /** Planned Time */
             planned_time?: number | null;
             /** Scheduled On */
             scheduled_on?: string | null;
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
             /** Source On */
             source_on?: string | null;
             /**

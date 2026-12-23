@@ -22,11 +22,14 @@ export function ofParent<Child extends TaskOccurrence>(child: Child, parent: Tas
   }
 }
 
-type Marked = Pick<TaskOccurrence, 'completed'>
+type Marked = Pick<TaskOccurrence, 'completed' | 'skipped'>
+
+/** Whether an occurrence is still to do: neither done nor skipped. */
+export const isOpen = ({ completed, skipped = false }: Marked) => !completed && !skipped
 
 /** Whether a task still has something to do: itself, or a subtask of it (Q5 (#136) (а)). */
-export function hasOpen({ completed, children = [] }: Marked & { children?: readonly Marked[] }) {
-  return !completed || children.some((child) => !child.completed)
+export function hasOpen({ children = [], ...task }: Marked & { children?: readonly Marked[] }) {
+  return isOpen(task) || children.some(isOpen)
 }
 
 /** How many subtasks a task has and how many of them are done. */

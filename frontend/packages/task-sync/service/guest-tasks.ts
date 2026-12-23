@@ -56,6 +56,7 @@ const guestWriter: ChangeWriter = {
 type GuestRow = {
   id: string
   of_series: number
+  period: string | null
   source_on: string | null
   recurrence: string | null
   task_id: string
@@ -71,15 +72,16 @@ type GuestRow = {
   planned_time: number | null
   completed: number
   completed_at: string | null
+  skipped: number | null
 }
 
 const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELECT * FROM (
     SELECT o.id, 0 AS of_series, o.period, o.source_on, t.recurrence, o.task_id, o.parent_occurrence_id, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
-      o.scheduled_on, o.planned_time, o.completed, o.completed_at
+      o.scheduled_on, o.planned_time, o.completed, o.completed_at, o.skipped
     FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
     UNION ALL
     SELECT t.id, 1, NULL, NULL, t.recurrence, t.id, NULL, t.title, t.priority, t.project_id, t.created_at, t.deleted_at,${fields?.note ? ' t.note,' : ''}
-      NULL, NULL, 0, NULL
+      NULL, NULL, 0, NULL, NULL
     FROM tasks t WHERE t.recurrence > ''
   ) i
   WHERE ${where}
@@ -89,7 +91,7 @@ const guestQuery = (where: string, order: string, fields?: ItemFields) => `SELEC
 const local: TaskDelivery = { state: 'local' }
 
 const toItem = (row: GuestRow, catalog: Catalog) =>
-  placeOf(row.recurrence, row.source_on, { ...itemOf(row, catalog) })
+  placeOf(row.recurrence, { period: row.period, on: row.source_on }, { ...itemOf(row, catalog) })
 
 const itemOf = (row: GuestRow, catalog: Catalog) => ({
   id: row.id,
@@ -99,10 +101,12 @@ const itemOf = (row: GuestRow, catalog: Catalog) => ({
   project: catalog.projects.get(row.project_id ?? '')?.project ?? null,
   labels: catalog.labelsOf(row.task_id),
   completed: row.completed === 1,
+  skipped: row.skipped === 1,
   delivery: local,
   scheduledOn: row.scheduled_on,
   plannedTime: row.planned_time,
   series: null as SeriesPlace | null,
+  ended: null as SeriesPlace | null,
   completedAt: row.completed_at,
   deletedAt: row.deleted_at,
   parent: null,
@@ -197,7 +201,7 @@ export function openGuestTasks({
           completed: local,
         },
         // Nobody else changes the tasks of the guest.
-        revisions: { title: 1, schedule: 1, note: 1 },
+        revisions: { title: 1, schedule: 1, recurrence: 1, note: 1 },
       }),
       anyTask: `SELECT EXISTS (SELECT 1 FROM task_occurrences o JOIN tasks t ON t.id = o.task_id
         WHERE o.parent_occurrence_id IS NULL AND t.deleted_at IS NULL)

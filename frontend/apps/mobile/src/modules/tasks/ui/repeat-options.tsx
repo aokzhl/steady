@@ -1,6 +1,6 @@
 import type { Repeat, RepeatKind } from '@steady/task-sync'
-import { repeatChoices, repeatLabel, weekDays } from '@steady/task-sync/recurrence'
-import { Pressable, Text, View } from 'react-native'
+import { repeatChoices, repeatLabel, weekDays, weeklyNote } from '@steady/task-sync/recurrence'
+import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native'
 import { Select } from '@/shared/ui/select'
 import { touchTarget, typography, useColors } from '@/shared/ui/theme'
 
@@ -107,8 +107,21 @@ export function RepeatOptions({
         choices={problem === null ? choices : choices.filter(({ value }) => value === null)}
         disabled={problem !== null && repeat === null}
         testID="repeat-kind"
-        onChange={onKind}
+        onChange={(next) => {
+          onKind(next)
+          // Android reads the note itself as it comes.
+          if (next === 'weekly' && kind !== next && Platform.OS === 'ios')
+            AccessibilityInfo.announceForAccessibilityWithOptions(weeklyNote, { queue: true })
+        }}
       />
+      {repeat?.kind === 'weekly' && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: colors['muted-foreground'], fontSize: typography.label.size - 1 }}
+        >
+          {weeklyNote}
+        </Text>
+      )}
       {repeat?.kind === 'days' && <WeekDaySwitches days={repeat.days} onToggle={onToggleDay} />}
       {problem !== null && (
         <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size }}>

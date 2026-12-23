@@ -76,6 +76,7 @@ test('a task of today repeats by days of the week, each day with its own mark', 
     'Каждый день',
     'По будням',
     'По дням недели',
+    'Раз в неделю',
   ])
   expect(screen.getByRole('radio', { name: 'Не повторять' })).toBeChecked()
   await choose('По дням недели')
@@ -93,7 +94,7 @@ test('a task of today repeats by days of the week, each day with its own mark', 
 
   expect(isOpen('Детали задачи')).toBe(true)
   expect(button('Сегодня, По дням недели')).toBeVisible()
-  expect(screen.getByTestId('series-day')).toHaveTextContent('· Сегодня')
+  expect(screen.getByTestId('series-place')).toHaveTextContent('· Сегодня')
   await press('Назад')
   expect(rows()).toEqual(['Прогулка, Сегодня, По дням недели'])
   await mark('Прогулка')
@@ -140,7 +141,7 @@ test('an overdue task that repeats leaves no debt, and its details go on with to
   await choose('Каждый день')
   await press('Готово')
   expect(button('Сегодня, Каждый день')).toBeVisible()
-  expect(screen.getByTestId('series-day')).toHaveTextContent('· Сегодня')
+  expect(screen.getByTestId('series-place')).toHaveTextContent('· Сегодня')
   await press('Выполнить')
   await press('Назад')
   expect(rows()).toEqual(['Прогулка с, Сегодня, Каждый день'])
@@ -253,11 +254,7 @@ test('«Расписание» of a day of a series moves this day alone, which 
   await press('Прогулка, Сегодня, 09:00, По будням')
   await press('Сегодня · 09:00, По будням')
   expect(screen.queryByRole('button', { name: 'Убрать дату' })).toBeNull()
-  // The time and the repeat are the ones of the series: they are read, not changed.
-  expect(screen.getByLabelText('Время, 09:00')).toBeVisible()
-  expect(screen.getByLabelText('Повтор, по будням')).toBeVisible()
-  expect(screen.queryByRole('button', { name: /^(Время|Повтор), / })).toBeNull()
-  expect(screen.getByText('Время и повтор серии пока изменить нельзя')).toBeVisible()
+  expect(screen.getByText('Повтор и время изменятся с 22 дек.')).toBeVisible()
   expect(button('пятница, 25 декабря 2026 г., день повтора')).toBeVisible()
   expect(screen.getByText('Новый день перенесёт только это выполнение')).toBeVisible()
   await press('Завтра')
@@ -267,7 +264,7 @@ test('«Расписание» of a day of a series moves this day alone, which 
   expect(screen.getByText('Перенесено')).toBeVisible()
   // The details stay with the moved day and tell which one it is.
   expect(button('Завтра · 09:00, По будням')).toBeVisible()
-  expect(screen.getByTestId('series-day')).toHaveTextContent('· Сегодня')
+  expect(screen.getByTestId('series-place')).toHaveTextContent('· Сегодня')
   await press('Назад')
   expect(rows()).toEqual([])
 
@@ -291,15 +288,14 @@ test('a day of a task another device made repeat meanwhile still moves alone', a
     const [task] = device.files.get('guest')!
     const rule = [{ from: today, repeat: { kind: 'daily' as const }, time: 540 }]
     device.files.set('guest', [
-      { ...task!, plannedTime: 540, series: { on: today, rule } },
+      { ...task!, plannedTime: 540, series: { period: 'day', on: today, rule } },
       { ...task!, id: 'series', rule },
     ])
     device.spaces.at(-1)!.publish()
   })
-  // The sheet tells what the task is now, and nothing of it can be chosen.
+  // The sheet tells what the task is now.
   expect(screen.getByLabelText('Повтор, каждый день')).toBeVisible()
   expect(screen.getByLabelText('Время, 09:00')).toBeVisible()
-  expect(isOpen('Повторение')).toBe(false)
   await press('Завтра')
   await press('Готово')
   expect(isOpen('Расписание')).toBe(false)
@@ -307,17 +303,28 @@ test('a day of a task another device made repeat meanwhile still moves alone', a
   expect(button('Завтра · 09:00, Каждый день')).toBeVisible()
 })
 
-test('a repeat of a later version is not named', async () => {
-  const rule = [{ from: today, repeat: null, time: null }]
+test('a repeat of a later version is not named, and its time needs that version', async () => {
+  const rule = [{ from: today, repeat: null, time: null, unread: { from: today, kind: 'yearly' } }]
   await openLists([
     { title: 'Прогулка', taskId, rule },
-    { title: 'Прогулка', taskId, completed: true, scheduledOn: today, series: { on: today, rule } },
+    {
+      title: 'Прогулка',
+      taskId,
+      completed: true,
+      scheduledOn: today,
+      series: { period: 'day', on: today, rule },
+    },
   ])
   expect(rows()).toEqual(['Прогулка, Сегодня'])
   await press('Прогулка, Сегодня')
   await press('Сегодня')
-  expect(screen.getByLabelText('Время, не задано')).toBeVisible()
-  expect(screen.queryByLabelText(/^Повтор/)).toBeNull()
+  expect(button('Повтор')).toBeVisible()
+  await press('Время, не задано')
+  await press('09:00')
+  await press('Готово')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Этот повтор задан в новой версии Steady. Обновите приложение, чтобы изменить время.',
+  )
 })
 
 test('another day typed for a day of a series is told too', async () => {

@@ -244,7 +244,7 @@ test('a schedule is based on the revision «Расписание» was opened wi
   expect(day('Завтра')).toBeSelected()
   await press('Готово')
   expect(device.schedules).toEqual([
-    { day: '2026-12-23', plannedTime: null, repeat: null, basedOn: 4 },
+    { day: '2026-12-23', plannedTime: null, repeat: null, basedOn: { schedule: 4, recurrence: 1 } },
   ])
 })
 
@@ -265,7 +265,12 @@ test.each([
   })
   await press('Готово')
   expect(device.schedules).toEqual([
-    { day: '2026-12-23', plannedTime: null, repeat: null, basedOn },
+    {
+      day: '2026-12-23',
+      plannedTime: null,
+      repeat: null,
+      basedOn: { schedule: basedOn, recurrence: 1 },
+    },
   ])
 })
 

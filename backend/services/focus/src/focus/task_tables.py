@@ -49,6 +49,10 @@ class Group:
     different moments."""
     valid: Callable[[Row], bool] = lambda _row: True
     """Whether the values of the group make sense together; otherwise `invalid`."""
+    agrees: str | None = None
+    """An SQL condition between the values of the row and the rows it refers to, checked when the group
+    changes. Another device may have changed these rows meanwhile, so otherwise it is a conflict: the row
+    stays as it is, and its other groups still change."""
 
     def same(self, a: Row, b: Row) -> bool:
         return all(a[name] == b[name] for name in self.compare or self.columns)
@@ -134,19 +138,42 @@ def occurrence_id(row: Row) -> UUID | None:
 
 
 def valid_occurrence(row: Row) -> bool:
+    source = row["source_on"]
     if row["period"] is None:
-        # A subtask is planned with its parent.
-        planned = row["scheduled_on"] is not None or row["planned_time"] is not None
-        return row["source_on"] is None and not (
-            row["parent_occurrence_id"] and planned
-        )
-    # An occurrence of a series always has a day, and its time is the one of the rule.
-    return (
-        row["source_on"] is not None
-        and row["scheduled_on"] is not None
-        and row["planned_time"] is None
-        and row["parent_occurrence_id"] is None
-    )
+        # A subtask is planned with its parent, and is not skipped.
+        own = (row["scheduled_on"], row["planned_time"], row["skipped"] or None)
+        return source is None and not (row["parent_occurrence_id"] and any(own))
+    # The time of an occurrence of a series is the one of the rule. Without a day is a week whose day is
+    # not chosen, or the last occurrence of a series that ended, as a one-off task.
+    if source is None or row["planned_time"] is not None or row["parent_occurrence_id"]:
+        return False
+    # Only a week is skipped, and its first day names it.
+    return source.isoweekday() == 1 if row["period"] == "week" else not row["skipped"]
+
+
+def computed_occurrence(row: Row) -> Row | None:
+    """Until something is done with an occurrence of a series, no device has a row of it."""
+    if row["period"] is None:
+        return None
+    return {
+        # Nobody chose a day of the week yet.
+        "scheduled_on": row["source_on"] if row["period"] == "day" else None,
+        "planned_time": None,
+        "completed": False,
+        "completed_at": None,
+        "skipped": False,
+    }
+
+
+# The occurrence of a week is planned for a day of it, until the series ends with it: then it is a
+# one-off task and goes to any day.
+WITHIN_ITS_WEEK = """
+    CAST(:period AS text) IS DISTINCT FROM 'week' OR CAST(:scheduled_on AS date) IS NULL
+    OR CAST(:scheduled_on AS date) - CAST(:source_on AS date) BETWEEN 0 AND 6
+    OR (SELECT rule ->> 'last' = 'week'
+            AND CAST(rule ->> 'from' AS date) - CAST(:source_on AS date) BETWEEN 0 AND 6
+        FROM (SELECT CAST(recurrence AS jsonb) -> -1 AS rule FROM tasks WHERE id = :task_id) AS t)
+"""
 
 
 TASK_TABLES = (
@@ -219,9 +246,9 @@ TASK_TABLES = (
             Column("task_id", UUID),
             # The occurrence of the parent an occurrence of a subtask belongs to.
             Column("parent_occurrence_id", UUID | None, default=None),
-            # The day of the rule an occurrence of a series is of, for good; NULL is of a one-off
-            # task, or the one a task had before it became a series.
-            Column("period", Literal["day"] | None, default=None),
+            # The day of the rule an occurrence of a series is of, or the Monday of its week, for good;
+            # NULL is of a one-off task, or the one a task had before it became a series.
+            Column("period", Literal["day", "week"] | None, default=None),
             Column("source_on", date | None, default=None),
             # Of the device that wrote the row.
             Column("time_zone", TimeZone | None, default=None),
@@ -236,6 +263,16 @@ TASK_TABLES = (
                 default=None,
                 server=lambda row, now: now if row["completed"] else None,
             ),
+            # A week the user skipped, which is not done. A client that does not know it marks the
+            # occurrence over it.
+            Column(
+                "skipped",
+                bool,
+                default=False,
+                server=lambda row, _now: (
+                    bool(row.get("skipped")) and not row["completed"]
+                ),
+            ),
         ),
         groups=(
             # A time of day means nothing without a day.
@@ -246,13 +283,17 @@ TASK_TABLES = (
                 valid=lambda row: (
                     row["planned_time"] is None or row["scheduled_on"] is not None
                 ),
+                agrees=WITHIN_ITS_WEEK,
             ),
             Group(
                 "completed",
                 "completed_revision",
-                ("completed", "completed_at"),
-                compare=("completed",),
-                valid=lambda row: row["completed"] == (row["completed_at"] is not None),
+                ("completed", "completed_at", "skipped"),
+                compare=("completed", "skipped"),
+                valid=lambda row: (
+                    row["completed"] == (row["completed_at"] is not None)
+                    and not (row["completed"] and row["skipped"])
+                ),
             ),
         ),
         references={"task_id": "tasks", "parent_occurrence_id": "task_occurrences"},
@@ -263,17 +304,7 @@ TASK_TABLES = (
         agrees="(SELECT parent_id FROM tasks WHERE id = :task_id) IS NOT DISTINCT FROM"
         " (SELECT task_id FROM task_occurrences WHERE id = :parent_occurrence_id)",
         delete=True,
-        # Until something is done with a day of a series, no device has a row of it.
-        computed=lambda row: (
-            None
-            if row["period"] is None
-            else {
-                "scheduled_on": row["source_on"],
-                "planned_time": None,
-                "completed": False,
-                "completed_at": None,
-            }
-        ),
+        computed=computed_occurrence,
     ),
     SyncedTable(
         "labels",

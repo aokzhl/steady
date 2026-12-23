@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { repeatChoices, repeatLabel, weekDays } from '@steady/task-sync/recurrence'
+import { repeatChoices, repeatLabel, weekDays, weeklyNote } from '@steady/task-sync/recurrence'
 import type { Repeat, RepeatKind } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -70,6 +70,10 @@ export function RepeatOptions({ repeat, onKind, onWeekDay, problem }: RepeatOpti
           {problem}
         </p>
       )}
+      {/* It is told as it is chosen: the day of the draft is only of the first week. */}
+      <p role="status" className="schedule-reason empty:hidden">
+        {kind === 'weekly' ? weeklyNote : null}
+      </p>
       {repeat?.kind === 'days' && (
         <div role="group" aria-label="Дни недели" className="week-days">
           {weekDays.map(({ day, short, label }) => {

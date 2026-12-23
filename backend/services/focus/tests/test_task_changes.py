@@ -836,11 +836,19 @@ def test_the_sync_stream_selects_the_published_columns(rows):
         ),
         (
             "task_occurrences",
-            " AND parent_occurrence_id IS NULL AND period IS NULL",
+            " AND parent_occurrence_id IS NULL AND period IS NULL AND skipped = false",
         ),
         (
             "task_occurrences",
-            " AND period IS NOT NULL AND connection.parameter('series') = '1'",
+            " AND period = 'day' AND connection.parameter('series') = '1'",
+        ),
+        (
+            "task_occurrences",
+            " AND period = 'week' AND connection.parameter('weeks') = '1'",
+        ),
+        (
+            "task_occurrences",
+            " AND period IS NULL AND skipped = true AND connection.parameter('weeks') = '1'",
         ),
         (
             "tasks",

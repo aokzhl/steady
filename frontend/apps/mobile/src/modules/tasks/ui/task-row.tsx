@@ -5,6 +5,8 @@ import Inbox from 'lucide-react-native/icons/inbox'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import ListChecks from 'lucide-react-native/icons/list-checks'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
+import SkipForward from 'lucide-react-native/icons/skip-forward'
+import Undo2 from 'lucide-react-native/icons/undo-2'
 import type {
   SeriesPlace,
   SubtaskProgress,
@@ -22,12 +24,13 @@ import { projectLabel } from '@steady/task-sync/project'
 import { pathLabel, restoreProblem, subtaskProgress } from '@steady/task-sync/subtask'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { LabelBadges } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
+  controlHeight,
   dimensions,
   spacing,
   surfaceRadius,
@@ -66,13 +69,15 @@ type TaskRowProps = {
   /** The flag shows only a chosen priority. */
   priority?: TaskPriority | null
   completed: boolean
+  /** The user skipped the week: the row tells it in place of the checkbox and takes it back. */
+  skipped?: boolean
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
   day: string | null
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** The planned time in minutes since midnight, if the task has one. */
   minutes?: number | null
-  /** What the row is a day of; null for a one-off task. */
+  /** What the row is a day or a week of; null for a one-off task. */
   series?: SeriesPlace | null
   /** The moment of the mark, which a row of «Выполненные» shows instead of its planned day. */
   completedAt?: string | null
@@ -89,6 +94,7 @@ type TaskRowProps = {
   /** The task can only be read, as one of an archived project: it has no mark to change and no ▶. */
   readOnly?: boolean
   onCompletedChange: (completed: boolean) => void
+  onUnskip: () => void
   /** Opens the task details from its title. */
   onOpen: () => void
 }
@@ -105,6 +111,7 @@ export function TaskRow({
   contextOnly = false,
   priority = null,
   completed,
+  skipped = false,
   day,
   today,
   minutes = null,
@@ -116,9 +123,12 @@ export function TaskRow({
   labels,
   readOnly = false,
   onCompletedChange,
+  onUnskip,
   onOpen,
 }: TaskRowProps) {
   const colors = useColors()
+  // Beside «Вернуть» the largest text would have room for a letter in a line.
+  const stacked = useWindowDimensions().fontScale > 1.6
   // exactOptionalPropertyTypes: the guest's task passes no delivery at all.
   const delivered = delivery ? { delivery } : {}
   const meta = taskRowMeta({
@@ -143,7 +153,7 @@ export function TaskRow({
     <>
       <Text
         style={{
-          color: completed ? colors['muted-foreground'] : colors.foreground,
+          color: completed || skipped ? colors['muted-foreground'] : colors.foreground,
           fontSize: typography.body.size,
           lineHeight: typography.body.lineHeight,
           fontWeight: '600',
@@ -168,10 +178,34 @@ export function TaskRow({
         }}
       >
         {meta.schedule !== null && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['space-1'] }}>
+          <View
+            style={{
+              flexShrink: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['space-1'],
+            }}
+          >
             <CalendarDays size={12} color={scheduleColor} />
-            <Text style={[caption, { color: scheduleColor }]}>{meta.schedule}</Text>
+            <Text style={[caption, { flexShrink: 1, color: scheduleColor }]}>{meta.schedule}</Text>
           </View>
+        )}
+        {skipped && (
+          <Text
+            style={[
+              caption,
+              {
+                paddingHorizontal: 6,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 5,
+                overflow: 'hidden',
+                color: colors['muted-foreground'],
+              },
+            ]}
+          >
+            Пропущено
+          </Text>
         )}
         {repeat && <RepeatMark size={12} />}
         {done && (
@@ -213,6 +247,19 @@ export function TaskRow({
       </View>
     </>
   )
+  const isSkipped = skipped && !deleted
+  const unskip = isSkipped && !readOnly && !contextOnly && (
+    <Action
+      label="Вернуть"
+      accessibilityLabel={'Вернуть: ' + title}
+      icon={Undo2}
+      variant="quiet"
+      centered={!stacked}
+      disabled={unaccepted}
+      testID="unskip-task"
+      onPress={onUnskip}
+    />
+  )
   return (
     <View
       style={{
@@ -232,6 +279,15 @@ export function TaskRow({
           disabled={kept !== null}
           onPress={deleted.restore}
         />
+      ) : isSkipped ? (
+        <View
+          accessible
+          accessibilityLabel={phoneCompletionLabel({ title, completed, skipped, ...delivered })}
+          testID="skipped-task"
+          style={{ width: controlHeight, alignItems: 'center' }}
+        >
+          <SkipForward size={dimensions['icon-small'] - 2} color={colors['muted-foreground']} />
+        </View>
       ) : (
         <Checkbox
           // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
@@ -243,34 +299,39 @@ export function TaskRow({
           onCheckedChange={onCompletedChange}
         />
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[
-          pathLabel({ parent, title }),
-          meta.schedule,
-          repeat,
-          done && done.label,
-          project && projectLabel(project),
-          rowLabels(labels).label,
-        ]
-          .filter((part) => part !== null)
-          .join(', ')}
-        accessibilityHint="Открывает детали задачи"
-        testID="task-title"
-        onPress={onOpen}
-        style={{
-          flex: 1,
-          minHeight: touchTarget,
-          justifyContent: 'center',
-          paddingVertical: spacing['space-1'],
-        }}
-      >
-        {text}
-      </Pressable>
+      <View style={{ flex: 1 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[
+            pathLabel({ parent, title }),
+            meta.schedule,
+            skipped ? 'пропущено' : null,
+            repeat,
+            done && done.label,
+            project && projectLabel(project),
+            rowLabels(labels).label,
+          ]
+            .filter((part) => part !== null)
+            .join(', ')}
+          accessibilityHint="Открывает детали задачи"
+          testID="task-title"
+          onPress={onOpen}
+          style={{
+            flexGrow: 1,
+            minHeight: touchTarget,
+            justifyContent: 'center',
+            paddingVertical: spacing['space-1'],
+          }}
+        >
+          {text}
+        </Pressable>
+        {stacked && unskip}
+      </View>
       {priority !== null && <PriorityMark priority={priority} />}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && !deleted && !readOnly && !contextOnly && (
+      {!stacked && unskip}
+      {!completed && !skipped && !deleted && !readOnly && !contextOnly && (
         <ToolMenu title={title} variant="row" />
       )}
       {(completed || contextOnly) && !deleted && !readOnly && priority !== null && (
