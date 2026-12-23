@@ -17,6 +17,7 @@ import { IdleDial, SessionDial } from './dial'
 import { FocusDay } from './focus-day'
 import { useFocus } from './focus-provider'
 import { SessionActions } from './session-actions'
+import { TimeAdjustment } from './time-adjustment'
 import { ToolTabs } from './tool-tabs'
 
 type Place = Pick<ViewState, 'focusTool'>
@@ -89,6 +90,7 @@ function Running({ session }: { session: ShownSession }) {
   return (
     <>
       <SessionDial session={session} width={244} />
+      <TimeAdjustment key={session.id} session={session} />
       {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
         <CycleReset plan={pomodoro.plan} />
       )}

@@ -89,6 +89,15 @@ export function useChangeSession(owner: string | null) {
   })
 }
 
+/** Changes what is left of the work interval of a session by whole minutes. */
+export function useAdjustSession(owner: string | null) {
+  return useMutation({
+    mutationFn: async ({ session, minutes }: { session: ShownSession; minutes: number }) =>
+      tasksFor(owner ?? '').adjustSession(session.id, minutes),
+    ...command,
+  })
+}
+
 /** «Повторить»: writes the session that could not be written. */
 export function useSaveSession(owner: string | null) {
   return useMutation({

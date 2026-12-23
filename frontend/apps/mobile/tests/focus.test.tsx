@@ -353,6 +353,91 @@ test('the last results do not hide that the day cannot be read', async () => {
   expect(dayTime()).toBe('0 мин')
 })
 
+describe('«Изменить остаток»', () => {
+  const adjusted = () => screen.getByTestId('adjusted-time').props.children as string
+  const type = (text: string) =>
+    act(() => fireEvent.changeText(screen.getByLabelText('Приращение, минуты'), text))
+
+  test('adds the last minutes again without a stop, and moves the notification', async () => {
+    await open()
+    await press('Начать')
+    await pass(minute)
+    for (const left of ['29:00', '34:00']) {
+      await press('Изменить оставшееся время')
+      expect(adjusted()).toBe('Новый остаток: ' + left)
+      await press('Применить')
+      expect(dial()).toBe(`Помодоро, ${left}, Интервал 1 из 4`)
+    }
+    expect(told()).toBe('Помодоро · Интервал 1 из 4, 34:00, идёт')
+    expect(planned()).toEqual([[34, 'Пора начать короткий отдых.']])
+    // What is left to come of it goes down with the time.
+    await press('Изменить оставшееся время')
+    await pass(1000)
+    expect(adjusted()).toBe('Новый остаток: 38:59')
+    await press('Закрыть')
+    expect(dial()).toBe('Помодоро, 33:59, Интервал 1 из 4')
+  })
+
+  test('steps over nothing and takes no more than 20 minutes either way', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    await type('1')
+    await press('Убавить минуту')
+    expect(adjusted()).toBe('Новый остаток: 24:00')
+    await type('−20')
+    expect(screen.getByRole('button', { name: 'Убавить минуту' })).toBeDisabled()
+    for (const wrong of ['21', '0', '-', '2.5']) {
+      await type(wrong)
+      expect(screen.getByRole('button', { name: 'Применить' })).toBeDisabled()
+      expect(screen.getByText('От −20 до 20 минут, не ноль.')).toBeOnTheScreen()
+    }
+  })
+
+  test('nothing left ends the interval by hand: it is no full pomodoro', async () => {
+    device.plan = { ...device.plan, autoBreak: true }
+    await open()
+    await press('Начать')
+    await pass(18 * minute)
+    await press('Изменить оставшееся время')
+    await type('-20')
+    expect(adjusted()).toBe('Новый остаток: 00:00')
+    await press('Применить')
+    expect(told()).toBe('Помодоро · Короткий отдых, 05:00, ожидание')
+    expect(phone.scheduled).toEqual([])
+    expect(device.cycles.get('guest')).toBe(0)
+    expect(screen.queryByTestId('adjust-time')).toBeNull()
+  })
+
+  test('keeps a pause, and goes with the interval', async () => {
+    await open()
+    await press('Начать')
+    await press('Пауза')
+    await press('Изменить оставшееся время')
+    await press('Применить')
+    expect(dial()).toBe('Пауза, 30:00, Интервал 1 из 4')
+    await pass(600)
+    await press('Продолжить')
+    await press('Изменить оставшееся время')
+    await pass(30 * minute)
+    expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('a change that cannot be written is told and can be repeated', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    device.failWrites = true
+    await press('Применить')
+    expect(
+      await screen.findByText('Не удалось изменить остаток. Повторите попытку.'),
+    ).toBeOnTheScreen()
+    device.failWrites = false
+    await press('Применить')
+    expect(dial()).toBe('Пауза, 30:00, Интервал 1 из 4')
+  })
+})
+
 describe('another space', () => {
   const account = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
   const signIn = (next: typeof account | null) =>

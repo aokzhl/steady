@@ -73,6 +73,7 @@ import {
   type SessionCommand,
   type TimeSession,
   defaultPlan,
+  firstAdjustment,
   shownSession,
   stageEnds,
   type SessionAction,
@@ -562,8 +563,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     device.sessions.set(file, before)
     device.unsaved.delete(file)
     carryOut(command, at)
+    if (command.name === 'adjust') adjustment = command.minutes
     space.publish()
   }
+  /** The last change of what is left, while the app runs. */
+  let adjustment = firstAdjustment
   const updateTask = (taskId: string, patch: Partial<StoredTask>) =>
     write((all) => all.map((task) => (task.taskId === taskId ? changed(task, patch) : task)))
   /** The task is gone for good with its subtasks. */
@@ -886,10 +890,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const session = device.unsaved.get(file) ?? device.sessions.get(file) ?? null
         const shown = session && { ...session, title: titleOf(session) }
         // A change of something else tells nothing new of it.
-        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0])
+        const next = JSON.stringify([shown, unsaved, device.cycles.get(file) ?? 0, adjustment])
         if (next === told) return
         told = next
-        listener(shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved }))
+        listener(
+          shown && shownSession(shown, { title: shown.title, at: Date.now(), unsaved, adjustment }),
+        )
       }, onError)
     },
     watchTimeResults: ({ task, from, until, limit }, listener, onError) =>
