@@ -144,7 +144,7 @@ test('a mark in the calendar shows in the list, and the other way round', async 
   expect(dayRows().getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
 })
 
-test('a module shown again shows nothing until it has read what changed meanwhile', async () => {
+test('a module shown again shows no tasks until it has read what changed meanwhile', async () => {
   await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
   await mark('Врач')
   device.holdLists = true
@@ -156,8 +156,15 @@ test('a module shown again shows nothing until it has read what changed meanwhil
   device.holdLists = true
   await press('Календарь')
   expect(screen.getByText('На этот день задач нет')).not.toBeVisible()
+  // Which days the month has does not depend on the tasks.
+  expect(month()).toBeVisible()
+  expect(day('2026-12-23')).toBeVisible()
+  expect(day('2026-12-23')).toHaveAccessibleName('Задачи на 23 декабря, среда, сегодня')
+  await press('Следующий месяц')
+  expect(month()).toHaveTextContent('Январь 2027')
+  await press('Сегодня')
   device.holdLists = false
-  await act(() => device.spaces.at(-1)!.publish())
+  await act(() => jest.advanceTimersByTime(200))
   expect(dayRows().getByRole('checkbox', { name: 'Врач' })).toBeVisible()
 })
 
@@ -203,6 +210,11 @@ test('the arrows turn the months with the chosen day, and «Сегодня» com
   expect(screen.getAllByTestId(/^calendar-day-2/)).toHaveLength(28)
   expect(day('2027-02-28')).toBeSelected()
   expect(dayRows().getByText('Отчёт')).toBeVisible()
+  await press('Следующий месяц')
+  // The arrows remember the 31st they began from, and a day chosen meanwhile takes its place.
+  expect(day('2027-03-31')).toBeSelected()
+  await press('Предыдущий месяц')
+  await chooseDay('2027-02-28')
   await press('Следующий месяц')
   expect(day('2027-03-28')).toBeSelected()
   await press('Сегодня')
@@ -369,6 +381,21 @@ test('the tasks without a day are under every month, folded as the user left the
   expect(undated()).toHaveAccessibleName('Без даты, открытых: 2')
 })
 
+test('«Без даты» shows its tasks in portions, and a new one wherever it is', async () => {
+  const many = Array.from({ length: 120 }, (_, index) => ({ title: 'Идея ' + (index + 1) }))
+  await openCalendar(many)
+  expect(undated()).toHaveAccessibleName('Без даты, открытых: 120')
+  expect(screen.getAllByText(/^Идея/)).toHaveLength(50)
+  await press('Ещё 70 задач: Без даты')
+  expect(screen.getAllByText(/^Идея/)).toHaveLength(100)
+  // A second quick tap marks no row that came to the place of the button.
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Идея 51' })))
+  expect(undated()).toHaveAccessibleName('Без даты, открытых: 120')
+  await press('Ещё 20 задач: Без даты')
+  expect(screen.getAllByText(/^Идея/)).toHaveLength(120)
+  expect(screen.queryByTestId('more-undated')).toBeNull()
+})
+
 test('«Расписание» moves a one-off task from the group to a day and back, with an undo', async () => {
   await openCalendar([{ title: 'Идеи' }])
   await press('Идеи')
@@ -387,10 +414,16 @@ test('«Расписание» moves a one-off task from the group to a day and 
   await chooseDay('2026-12-24')
   await act(() => fireEvent.press(dayRows().getByTestId('task-title')))
   await act(() => fireEvent.press(screen.getByTestId('schedule-chip')))
+  await act(() => fireEvent.press(screen.getByTestId('schedule-time')))
+  await press('18:00')
+  await act(() => fireEvent.press(screen.getByTestId('save-schedule')))
+  await act(() => fireEvent.press(screen.getByTestId('schedule-chip')))
   await press('Убрать дату')
   await act(() => fireEvent.press(screen.getByTestId('save-schedule')))
   expect(screen.getByText('День убран')).toBeVisible()
+  // The time went away with the date and comes back with it.
   await press('Отменить')
+  expect(screen.getByTestId('schedule-chip')).toHaveTextContent(/Завтра · 18:00/)
   await press('Назад')
   expect(dayRows().getByText('Идеи')).toBeVisible()
 })
