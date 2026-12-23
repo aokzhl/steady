@@ -9,11 +9,14 @@ Checks run while the user works in other apps. Never bring an app to the front: 
 Every check runs once, at the cheapest stage that can catch the problem:
 
 - **While writing code:** only the tests of what changed, in seconds: `task-sync:check`, `mobile:check`, `desktop:check`, `focus:check`, `sso:check`, plus `frontend:lint` and `typecheck`.
-- **When the code of a group of tickets is ready, once:** on this Mac, `desktop:smoke <scenario...>` with the scenarios of the changed Mac screens and `mobile:smoke ios [dark] [flow...]` with the flows of the changed phone screens. In CI, all Android flows on the pushed branch: `gh workflow run phone.yml -f platform=android --ref <branch>`, about half an hour; start it before the review, not after, and merge only when it is green on the final phone code. The commands prepare the app, the devices and the stand themselves: do not set them up by hand or touch devices they did not create (README, «Проверка на симуляторе и эмуляторе»).
-- **Android on this Mac** only to reproduce a flow that failed in CI or for what CI cannot show: `mobile:smoke android <flow>`.
+- **When a feature is ready, once:** its own scenarios on this Mac: `desktop:smoke <scenario...>` for the Mac app (Playwright), `mobile:smoke ios <flow...>` and then `mobile:smoke android <flow...>` for the phones (Maestro), with screenshots in both themes. Run a new flow from start to end on both platforms, not in parts. The commands prepare the app, the devices and the stand themselves: do not set them up by hand or touch devices they did not create (README, «Проверка на симуляторе и эмуляторе»).
 - **Before the pull request, once:** `desktop:sync-smoke`, which includes `sync:smoke`, if tasks or accounts changed. Run `sync:smoke` alone only while changing the synchronisation itself.
-- **Before a specification is closed, once:** all guest flows on iPhone, `mobile:smoke ios`. CI does not run iPhone: its macOS runners are often not available, so do not start `phone.yml` for it or wait for it.
-- **CI** repeats everything except the iPhone flows and `desktop:sync-smoke`. Do not run its other suites locally to be safe, and after a merge without conflicts run only `typecheck` and the tests of the merged part. Open a pull request as a draft while more pushes are coming: CI packages the Mac app only for a ready one.
+- **CI, on each pull request:** the whole project: all unit tests, the stand and the packaged Mac app. Do not run these suites locally to be safe, and after a merge without conflicts run only `typecheck` and the tests of the merged part. Open a pull request as a draft while more pushes are coming: CI packages the Mac app only for a ready one. No phone flows run there or after a merge.
+- **At night, by itself:** all guest flows of both phones in CI on main, if the phone code has changed (`phone.yml`). A failure opens the issue «Падает прогон телефона в CI»; look for it when you start working and fix it before new tickets. iPhone may miss a night when GitHub has no macOS runner.
+- **Before a specification is closed:** a green Android run on main with its last pull request in it. Take the one of the night, or start it: `gh workflow run phone.yml -f platform=android --ref main`.
+- **Before the MVP release, once:** all flows on both phones.
+
+On this Mac check only what you changed and the feature you are making; the whole project is the job of CI.
 
 Repeat a passed check only to prove a fix of a flaky one. When a simulator flow is stuck for 15 minutes and unit tests cover the behaviour, simplify the flow and say so. Review a group of tickets once, before its pull request.
 
