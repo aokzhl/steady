@@ -1,4 +1,4 @@
-import type { TaskOccurrence } from '@steady/task-sync'
+import type { TaskOccurrence, TaskProject } from '@steady/task-sync'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
@@ -11,8 +11,25 @@ import { device } from './fake-task-space'
 
 let stopFollowing = () => {}
 
-/** The page of a guest whose file holds `tasks`, in the order they were created. */
-export async function openLists(tasks: (Partial<TaskOccurrence> & { title: string })[] = []) {
+/** A project of a file, with its name as its id. */
+export const aProject = (name: string, more: Partial<TaskProject> = {}): TaskProject => ({
+  id: name,
+  name,
+  color: null,
+  archived: false,
+  createdAt: null,
+  ...more,
+})
+
+/** The page of a guest whose file holds `tasks` and `projects`, in the order they were created. */
+export async function openLists(
+  tasks: (Partial<TaskOccurrence> & { title: string })[] = [],
+  projects: TaskProject[] = [],
+) {
+  device.projects.set(
+    'guest',
+    projects.map((project, index) => ({ ...project, createdAt: String(index) })),
+  )
   device.files.set(
     'guest',
     tasks.map((task, index) => ({

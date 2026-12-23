@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
-import { useState, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
+import Check from 'lucide-react-native/icons/check'
+import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import { useState, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from 'react'
 import {
   Modal,
   Pressable,
@@ -21,39 +23,110 @@ export function measureAnchor(trigger: RefObject<HostInstance | null>, done: (re
 
 const gap = 4
 
-/**
- * A small menu that opens at its trigger, its end aligned with the trigger's end as far as the
- * screen allows: below it, or above it when the screen has no room left. A tap outside or the system back closes it. The
- * close target stays a button for screen readers, beside the menu's items. Items higher than the
- * screen, as with the largest font, scroll.
- */
-export function Menu({
+/** Items beside the menu they belong to, such as the colours of «Цвет». */
+export type Submenu = {
+  /** Where its item sits in the window; null until it is measured. */
+  anchor: Rect | null
+  label: string
+  width?: number
+  children: ReactNode
+}
+
+/** The menu text grows with the system one, up to a size at which its longest word still fits. */
+const maxTextScale = 2.2
+
+/** The panel of a menu, `beside` its anchor to the left, or under or above it. */
+function Panel({
   anchor,
+  beside = false,
   label,
-  width = 224,
+  width,
   onClose,
   children,
 }: PropsWithChildren<{
   anchor: Rect | null
+  beside?: boolean
   label: string
-  width?: number
+  width: number
   onClose: () => void
 }>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const [height, setHeight] = useState<number | null>(null)
-  const menuWidth = Math.min(width, window.width - 2 * spacing['space-2'])
+  const margin = spacing['space-2']
+  const scale = Math.min(Math.max(1, window.fontScale), maxTextScale)
+  const menuWidth = Math.min(width * scale, window.width - 2 * margin)
   // The end of the trigger, unless the menu would leave the screen on the left.
-  const left = anchor
-    ? Math.min(
-        Math.max(spacing['space-2'], anchor.x + anchor.width - menuWidth),
-        window.width - spacing['space-2'] - menuWidth,
-      )
-    : spacing['space-2']
-  const below = anchor ? anchor.y + anchor.height + gap : insets.top + spacing['space-8']
-  const fitsBelow = height === null || below + height <= window.height - insets.bottom
-  const top = fitsBelow || !anchor ? below : Math.max(insets.top, anchor.y - gap - height!)
+  const end = anchor && (beside ? anchor.x + spacing['space-1'] : anchor.x + anchor.width)
+  const left =
+    end === null
+      ? margin
+      : Math.min(Math.max(margin, end - menuWidth), window.width - margin - menuWidth)
+  const below = anchor
+    ? anchor.y + (beside ? -spacing['space-1'] : anchor.height + gap)
+    : insets.top + spacing['space-8']
+  const bottom = window.height - insets.bottom
+  const top =
+    height === null || anchor === null || below + height <= bottom
+      ? below
+      : Math.max(insets.top, beside ? bottom - height : anchor.y - gap - height)
+  return (
+    <View
+      accessibilityRole="menu"
+      accessibilityLabel={label}
+      onAccessibilityEscape={onClose}
+      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+      style={{
+        position: 'absolute',
+        top,
+        left,
+        width: menuWidth,
+        maxHeight: window.height - insets.top - insets.bottom,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 10,
+        backgroundColor: colors.popover,
+        shadowColor: colors['shadow-color'],
+        shadowOpacity: 0.18,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 6,
+        // Shown once its place is known, so it never flashes at the wrong spot.
+        opacity: anchor !== null && height !== null ? 1 : 0,
+      }}
+    >
+      <ScrollView
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: spacing['space-1'] }}
+      >
+        {children}
+      </ScrollView>
+    </View>
+  )
+}
+
+/**
+ * A small menu that opens at its trigger, its end aligned with the trigger's end as far as the
+ * screen allows: below it, or above it when the screen has no room left. A tap outside or the system
+ * back closes it. The close target stays a button for screen readers, beside the menu's items. Items
+ * higher than the screen, as with the largest font, scroll. `submenu` opens over its start.
+ */
+export function Menu({
+  anchor,
+  label,
+  width = 224,
+  submenu = null,
+  onClose,
+  children,
+}: PropsWithChildren<{
+  anchor: Rect | null
+  label: string
+  width?: number
+  submenu?: Submenu | null
+  onClose: () => void
+}>) {
   return (
     <Modal
       visible
@@ -69,39 +142,73 @@ export function Menu({
         onPress={onClose}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
       />
-      <View
-        accessibilityRole="menu"
-        accessibilityLabel={label}
-        onAccessibilityEscape={onClose}
-        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+      <Panel anchor={anchor} label={label} width={width} onClose={onClose}>
+        {children}
+      </Panel>
+      {submenu && (
+        <Panel
+          beside
+          anchor={submenu.anchor}
+          label={submenu.label}
+          width={submenu.width ?? 176}
+          onClose={onClose}
+        >
+          {submenu.children}
+        </Panel>
+      )}
+    </Modal>
+  )
+}
+
+/** A command of a menu; one that opens a submenu tells it with `expanded`. */
+export function MenuAction({
+  label,
+  icon: Icon,
+  expanded,
+  onPress,
+  ref,
+}: {
+  label: string
+  icon: LucideIcon
+  expanded?: boolean
+  onPress: () => void
+  /** The pressable view, to open a submenu beside it. */
+  ref?: Ref<HostInstance>
+}) {
+  const colors = useColors()
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole="menuitem"
+      accessibilityLabel={label}
+      {...(expanded === undefined ? {} : { accessibilityState: { expanded } })}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+        paddingHorizontal: spacing['space-2'],
+        borderRadius: 7,
+        backgroundColor: pressed || expanded ? colors.accent : 'transparent',
+      })}
+    >
+      <Icon size={dimensions['icon-small']} color={colors['muted-foreground']} />
+      <Text
+        maxFontSizeMultiplier={maxTextScale}
         style={{
-          position: 'absolute',
-          top,
-          left,
-          width: menuWidth,
-          maxHeight: window.height - insets.top - insets.bottom,
-          borderWidth: 1,
-          borderColor: colors.border,
-          borderRadius: 10,
-          backgroundColor: colors.popover,
-          shadowColor: colors['shadow-color'],
-          shadowOpacity: 0.18,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-          elevation: 6,
-          // Shown once its place is known, so it never flashes at the wrong spot.
-          opacity: anchor !== null && height !== null ? 1 : 0,
+          flex: 1,
+          color: colors['popover-foreground'],
+          fontSize: typography.body.size + 1,
+          lineHeight: typography.body.lineHeight,
         }}
       >
-        <ScrollView
-          alwaysBounceVertical={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: spacing['space-1'] }}
-        >
-          {children}
-        </ScrollView>
-      </View>
-    </Modal>
+        {label}
+      </Text>
+      {expanded !== undefined && (
+        <ChevronRight size={dimensions['icon-small']} color={colors['muted-foreground']} />
+      )}
+    </Pressable>
   )
 }
 
@@ -155,16 +262,21 @@ export function MenuItem({
   )
 }
 
-/** One of the values a menu chooses from; a dot marks the current one. */
+/**
+ * One of the values a menu chooses from; a dot before it marks the current one, or, with `ticked`,
+ * a tick after it.
+ */
 export function MenuChoice({
   label,
   icon,
   selected,
+  ticked = false,
   onPress,
 }: {
   label: string
   icon: ReactNode
   selected: boolean
+  ticked?: boolean
   onPress: () => void
 }) {
   const colors = useColors()
@@ -179,23 +291,28 @@ export function MenuChoice({
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing['space-2'],
-        paddingLeft: spacing['space-3'],
-        paddingRight: spacing['space-1'],
+        paddingLeft: spacing[ticked ? 'space-2' : 'space-3'],
+        paddingRight: spacing[ticked ? 'space-2' : 'space-1'],
         borderRadius: 7,
         backgroundColor: pressed ? colors.accent : 'transparent',
       })}
     >
-      <View
-        style={{
-          width: 8,
-          height: 8,
-          marginRight: spacing['space-1'],
-          borderRadius: 4,
-          backgroundColor: selected ? colors['popover-foreground'] : 'transparent',
-        }}
-      />
+      {!ticked && (
+        <View
+          style={{
+            width: 8,
+            height: 8,
+            marginRight: spacing['space-1'],
+            borderRadius: 4,
+            backgroundColor: selected ? colors['popover-foreground'] : 'transparent',
+          }}
+        />
+      )}
       {icon}
       <Text
+        // The name of a project may be long; a screen reader reads all of it.
+        numberOfLines={2}
+        maxFontSizeMultiplier={maxTextScale}
         style={{
           flex: 1,
           color: colors['popover-foreground'],
@@ -205,6 +322,9 @@ export function MenuChoice({
       >
         {label}
       </Text>
+      {ticked && selected && (
+        <Check size={dimensions['icon-small']} color={colors['muted-foreground']} />
+      )}
     </Pressable>
   )
 }
