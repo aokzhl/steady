@@ -36,9 +36,19 @@ appId: app.steady.mobile
 - tapOn: Назад
 - assertNotVisible: Детали задачи
 - tapOn: 'Подзадачи: .*'
-- tapOn: 'Инструменты времени: Черновик'
+- tapOn: Собрать макет › Черновик
+- assertVisible:
+    id: details-title
+    text: Черновик
+- waitForAnimationToEnd
+- tapOn:
+    id: details-focus
 - tapOn:
     id: start-stopwatch
+- assertNotVisible:
+    id: start-stopwatch
+- tapOn: Назад
+- assertNotVisible: Детали задачи
 - assertVisible:
     id: session-indicator
     text: 'Секундомер, .*, идёт'
