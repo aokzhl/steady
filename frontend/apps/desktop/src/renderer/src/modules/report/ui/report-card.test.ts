@@ -12,7 +12,6 @@ const today = '2026-12-24'
 const nothing: TimeReport = {
   seconds: 0,
   fullPomodoros: 0,
-  rows: [],
   groups: { tasks: [], projects: [], tools: [] },
   timeline: [],
   hasHistory: true,

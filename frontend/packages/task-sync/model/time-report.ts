@@ -62,7 +62,7 @@ export type ReportRequest = {
 
 export type ReportToolTime = { tool: TimeTool; seconds: number }
 
-/** What a task or a subtask by itself took. */
+/** What a subtask took, under its task. */
 export type ReportRow = {
   /** Null for the sessions without a task, and for a task undone on another device, which left its title. */
   task: string | null
@@ -131,8 +131,6 @@ export type TimeReport = {
   seconds: number
   /** The full pomodoros of the sessions that ended in the period. */
   fullPomodoros: number
-  /** Every task and subtask by itself. */
-  rows: ReportRow[]
   /** «Сводка» by tasks, projects and tools. */
   groups: Record<ReportGroup, ReportGroupRow[]>
   timeline: (ReportSession | ReportMark)[]
@@ -440,7 +438,6 @@ export function timeReport(
   return {
     seconds,
     fullPomodoros: sumOf(counted.map((each) => each.fullPomodoros)),
-    rows: rowsOf(counted),
     groups,
     timeline: [...sessions, ...shownMarks].sort((a, b) => a.at - b.at).map(({ entry }) => entry),
     hasHistory,
