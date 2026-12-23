@@ -64,6 +64,14 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
   return { metadata, operation: operation as TaskChangeOperation }
 }
 
+/** What is known of a transaction whose sending failed in the middle, for its repeat. */
+export type SendingProgress = {
+  outcomes: Map<string, TaskChangeOutcome>
+  /** The most operations a request may have with this one: a larger one with it was refused as a whole. */
+  sizes: Map<string, number>
+}
+export const newProgress = (): SendingProgress => ({ outcomes: new Map(), sizes: new Map() })
+
 /** The most operations Focus takes in one request. */
 const requestSize = 100
 
@@ -71,7 +79,7 @@ const requestSize = 100
  * Sends one queue transaction in order and gives the outcomes by the ids of the operations. A larger
  * one, as the deletion of a label of many tasks, goes in several requests, and so does one with
  * operations that depend on the outcome of another (`onlyWith`): without it they are left out. A
- * request that fails is repeated without the ones answered before, which `outcomes` has; after a restart they
+ * request that fails is repeated without the ones answered before, which `progress` has; after a restart they
  * all go again, and Focus answers what it has already seen with the stored outcomes. Null and `invalid` are as in
  * `TaskSyncPorts.applyTaskChanges`. Focus answers `invalid` for a whole request and applies none of it, so
  * its halves go again in the same order, until the refusal is of one operation: the others are not lost with
@@ -80,7 +88,7 @@ const requestSize = 100
 async function send(
   prepared: readonly Prepared[],
   request: (operations: TaskChangeOperation[]) => Promise<TaskChangeOutcome[] | 'invalid' | null>,
-  outcomes = new Map<string, TaskChangeOutcome>(),
+  { outcomes, sizes }: SendingProgress = newProgress(),
 ): Promise<ReadonlyMap<string, TaskChangeOutcome> | null> {
   let part: TaskChangeOperation[] = []
   /** Sends what is collected; false without a session. */
@@ -92,11 +100,16 @@ async function send(
   async function sendPart(sent: TaskChangeOperation[]): Promise<boolean> {
     const [first] = sent
     if (!first) return true
+    const half = Math.ceil(sent.length / 2)
+    const inHalves = async () =>
+      (await sendPart(sent.slice(0, half))) && (await sendPart(sent.slice(half)))
+    // Known from before the failure: asked again on a poor network it would never end.
+    if (sent.some(({ id }) => sent.length > (sizes.get(id) ?? sent.length))) return inHalves()
     const answer = await request(sent)
     if (answer === null) return false
     if (answer === 'invalid' && sent.length > 1) {
-      const half = Math.ceil(sent.length / 2)
-      return (await sendPart(sent.slice(0, half))) && (await sendPart(sent.slice(half)))
+      for (const { id } of sent) sizes.set(id, half)
+      return inHalves()
     }
     const answers =
       answer === 'invalid'
@@ -175,14 +188,13 @@ export async function uploadTaskChanges(
   database: CommonPowerSyncDatabase,
   { owner, authorized, applyTaskChanges, newId }: TaskSyncPorts,
   closing: AbortSignal,
-  /** The outcomes of the requests of a transaction that failed in the middle, for its repeat. */
-  answered?: Map<string, TaskChangeOutcome>,
+  progress?: SendingProgress,
 ): Promise<'sent' | 'signInRequired' | 'closed'> {
   const transaction = await database.getNextCrudTransaction()
   if (!transaction) return 'sent'
   const prepared: Prepared[] = []
   for (const entry of transaction.crud) prepared.push(await prepare(database, entry))
-  const ask = (operations: readonly Prepared[], outcomes?: Map<string, TaskChangeOutcome>) =>
+  const ask = (operations: readonly Prepared[], from?: SendingProgress) =>
     unlessClosed(
       () =>
         send(
@@ -194,11 +206,11 @@ export async function uploadTaskChanges(
                 throw new Error('Сессия принадлежит другому аккаунту.')
               return applyTaskChanges(access, part)
             }),
-          outcomes,
+          from,
         ),
       closing,
     )
-  const first = await ask(prepared, answered)
+  const first = await ask(prepared, progress)
   if (first === 'closed' || closing.aborted) return 'closed'
   if (!first) return 'signInRequired'
   const again = await withoutTasks(database, { newId }, prepared, first)

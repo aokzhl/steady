@@ -131,11 +131,28 @@ async function toDisk(
   }
 }
 
-const rowsOf = (tx: Pick<Transaction, 'getAll'>, table: SyncedTableName, owner: string | null) =>
-  tx.getAll<Row>(
-    `SELECT id, ${Object.keys(tableSpec(table).columns).join(', ')} FROM ${table} WHERE owner_id IS ?`,
-    [owner],
-  )
+/** The columns that tell what a row belongs to. */
+const references = [
+  'project_id',
+  'parent_id',
+  'task_id',
+  'parent_occurrence_id',
+  'label_id',
+  'occurrence_id',
+  'deleted_at',
+]
+const rowsOf = (
+  tx: Pick<Transaction, 'getAll'>,
+  table: SyncedTableName,
+  owner: string | null,
+  whole: boolean,
+) => {
+  const columns = Object.keys(tableSpec(table).columns)
+  const read = whole ? columns : columns.filter((name) => references.includes(name))
+  return tx.getAll<Row>(`SELECT ${['id', ...read].join(', ')} FROM ${table} WHERE owner_id IS ?`, [
+    owner,
+  ])
+}
 
 /**
  * The rows that go, of `owner` or of nobody yet with null: all but what belongs to nothing any more, such as a link of a label that is gone, which
@@ -144,8 +161,10 @@ const rowsOf = (tx: Pick<Transaction, 'getAll'>, table: SyncedTableName, owner: 
 async function rowsToMove(
   tx: Pick<Transaction, 'getAll'>,
   owner: string | null,
+  /** All the columns, or only what tells which rows go: many rows take much memory. */
+  whole: boolean,
 ): Promise<Record<SyncedTableName, Row[]>> {
-  const read = (table: SyncedTableName) => rowsOf(tx, table, owner)
+  const read = (table: SyncedTableName) => rowsOf(tx, table, owner, whole)
   const projects = await read('projects')
   const labels = await read('labels')
   const has = (rows: readonly Row[]) => {
@@ -207,7 +226,7 @@ async function claim(guest: CommonPowerSyncDatabase, owner: string, newId: () =>
       ])
     for (const table of order)
       await tx.execute(`UPDATE ${table} SET owner_id = NULL WHERE owner_id IS NOT NULL`)
-    const rows = await rowsToMove(tx, null)
+    const rows = await rowsToMove(tx, null, false)
     for (const table of order)
       await tx.execute(`UPDATE ${table} SET owner_id = ? WHERE ${inList('id')}`, [
         mark.account,
@@ -233,7 +252,7 @@ function computedOf({ task_id, parent_occurrence_id, period, source_on, time_zon
 /** Step 2: the account takes the rows and tells which, in one transaction. */
 async function accept({ guest, account }: Files, mark: GuestImportMark, newId: () => string) {
   // Only what is marked: a row made since stays with the guest.
-  const claimed = await guest.readTransaction((tx) => rowsToMove(tx, mark.account))
+  const claimed = await guest.readTransaction((tx) => rowsToMove(tx, mark.account, true))
   const plan = await planToMove({ guest, account })
   const writer = accountWriter(newId)
   await account.writeTransaction(async (tx) => {
@@ -267,6 +286,7 @@ async function accept({ guest, account }: Files, mark: GuestImportMark, newId: (
         [JSON.stringify([...there])],
       )
       if (found.length !== there.size) throw new Error(notTaken)
+      claimed[table] = []
     }
     if (plan) await storeGeneralPlan(tx, plan)
     // A move before this one has ended for good: the guest's file has the mark of this one.

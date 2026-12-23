@@ -47,3 +47,24 @@ test('one row Focus does not take is refused alone, and the others arrive', asyn
   const [seen] = await itemsOf(phone, today, 'today')
   expect(seen!.children.map(({ title }) => title)).toEqual(titles.filter((each) => each !== wrong))
 })
+
+test('a request that was refused as a whole is not asked again after a failure', async () => {
+  const focus = fakeFocus()
+  const mac = device('mac', focus)
+  const titles = Array.from({ length: 40 }, (_, index) => (index % 3 ? 'Дело ' + index : wrong))
+  let requests = 0
+  const refused: string[] = []
+  focus.respond = (operations) => {
+    // Every third request gets no answer.
+    if (++requests % 3 === 0) throw new Error('timeout')
+    if (!operations.some((operation) => titleOf(operation) === wrong)) return null
+    refused.push(operations.map(({ id }) => id).join())
+    return 'invalid'
+  }
+  await createWith(mac, titles)
+  await sync(mac, focus)
+  expect(new Set(refused).size).toBe(refused.length)
+  const [shown] = await itemsOf(mac, today, 'today')
+  expect(shown!.children.filter(({ delivery }) => delivery.state === 'confirmed')).toHaveLength(26)
+  expect(new Set(focus.received.map(({ id }) => id)).size).toBe(focus.received.length)
+}, 30_000)
