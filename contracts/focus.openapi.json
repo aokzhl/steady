@@ -1748,6 +1748,8 @@
             "title": "Task Title"
           },
           "time_zone": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_+:/-]+$",
             "title": "Time Zone",
             "type": "string"
           },
@@ -1761,16 +1763,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "session_id",
-          "tool",
-          "started_at",
-          "ended_at",
-          "time_zone",
-          "active_seconds",
-          "end_reason",
-          "segments"
-        ],
         "title": "TimeToolResultsPutData",
         "type": "object"
       },

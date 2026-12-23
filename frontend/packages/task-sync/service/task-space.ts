@@ -123,7 +123,11 @@ import {
   type TimeResultRow,
   type TimeResultsFilter,
 } from '../model/time-results.ts'
-import { sessionOwnerProblem, type ActiveSession } from '../model/time-session.ts'
+import {
+  sessionOwnerProblem,
+  type ActiveSession,
+  type SessionOwner,
+} from '../model/time-session.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 import { insertResult, resultsQuery } from './time-results.ts'
 import { openTimeTools, readSession, type SessionCommands } from './time-tools.ts'
@@ -608,7 +612,10 @@ export type TaskSpace = SessionCommands & {
    * command creates no second task.
    */
   createTaskFromDraft(): Promise<TaskOccurrence>
-  /** Calls `listener` with the active session of the space, null without one, after each change of it. */
+  /**
+   * Calls `listener` with the active session of the space, null without one, now and after each change of
+   * it, not as its time goes on.
+   */
   watchSession(
     listener: (session: ActiveSession | null) => void,
     onError?: (error: Error) => void,
@@ -814,11 +821,32 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const [shown] = await shownOccurrence(tx, occurrence)
       if (!shown) throw new Error(notFound('tasks'))
       assertTakesChanges(shown)
-      await keepRow(tx, occurrence)
-      return { task: shown.taskId, occurrence, title: shown.title }
+      const { taskId: task, title, parent, series, ended } = shown
+      const place = series ?? ended ?? occurrencePlace(parent?.id ?? occurrence)
+      return {
+        owner: {
+          task,
+          occurrence,
+          parent: parent ? { task: parent.taskId, occurrence: parent.id } : null,
+          source: place && { period: place.period, on: place.on },
+        },
+        title,
+      }
     },
-    titleOf: async (tx, occurrence) => (await shownOccurrence(tx, occurrence))[0]?.title ?? null,
-    insert: (tx, result) => insertResult(tx, writer, { id: newId(), owner }, result),
+    titleOf: async (tx, session) => (await shownOwner(tx, session))[0]?.title ?? null,
+    async resultOf(tx, session) {
+      const { task, occurrence, parent } = session
+      const [shown] = await shownOwner(tx, session)
+      if (shown) {
+        if (parent) await keepRow(tx, parent.occurrence)
+        await keepRow(tx, occurrence)
+        return { owner: { task, occurrence }, title: shown.title }
+      }
+      const [left] = await shownTask(tx, task)
+      if (left) return { owner: { task, occurrence: null }, title: left.title }
+      return { owner: null, title: null }
+    },
+    insert: (tx, result) => insertResult(tx, writer, owner, result),
   })
 
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
@@ -1381,11 +1409,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       }
     },
     watchSession(listener, onError) {
+      let told: string | null = null
       return watchTables(
         [['SELECT state FROM time_session'], [listing.query('1', byDay)]],
         timeTools.readShown,
-        (read) => read && timeTools.shown(read),
-        listener,
+        (read) => read,
+        (read) => {
+          // A change of the tasks alone, or a checkpoint, tells nothing new of it.
+          const next = JSON.stringify(read)
+          if (next === told) return
+          told = next
+          listener(read && timeTools.shown(read))
+        },
         onError,
       )
     },
@@ -2110,6 +2145,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   async function shownOccurrence(tx: Pick<Transaction, 'getAll'>, occurrence: string) {
     const family = await readOccurrence(tx, occurrence, { children: false })
     return shownAs(occurrence, family, await readCatalog(tx), listing.toOccurrence)
+  }
+
+  /** What a session is of. Its ids are made anew: after a restart nothing else tells what they are of. */
+  function shownOwner(tx: Pick<Transaction, 'getAll'>, session: SessionOwner) {
+    const { task, occurrence, parent, source } = session
+    if (source) occurrenceId(parent?.task ?? task, source)
+    if (parent) childOccurrenceId(task, parent.occurrence)
+    return shownOccurrence(tx, occurrence)
   }
 
   /** Changes one group of a project; over one Focus did not accept, its local side. */

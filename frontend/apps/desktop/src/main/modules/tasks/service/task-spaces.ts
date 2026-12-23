@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import type { Worker } from 'node:worker_threads'
 
 import { PowerSyncDatabase } from '@powersync/node'
@@ -10,6 +11,7 @@ import {
   openAccountTasks,
   openGuestTasks,
   taskSchema,
+  type ActiveSession,
   type TaskDetails,
   type TaskDraft,
   type DeletedLabel,
@@ -29,12 +31,16 @@ import {
   type TaskSpace,
   type TaskSyncPorts,
   type FirstLoad,
+  type TimeResult,
   type ViewState,
 } from '@steady/task-sync'
 
 import { openPowerSyncWorker } from '../api/powersync-worker'
 
 type SessionPorts = Pick<TaskSyncPorts, 'issueSyncToken' | 'authorized' | 'applyTaskChanges'>
+
+/** A running session is measured by it: on macOS it goes on while the Mac sleeps, as the time does. */
+const monotonic = () => performance.now()
 
 /** Whose tasks a command works with: the guest's or an account's, by its id. */
 export type TaskOwner = 'guest' | (string & {})
@@ -84,12 +90,14 @@ export function createTaskSpaces({
         ? openGuestTasks({
             database: database(join(profile, 'guest'), guestTaskSchema, workers),
             newId: randomUUID,
+            monotonic,
           })
         : openAccountTasks({
             database: database(join(profile, 'accounts', owner), taskSchema, workers),
             owner,
             endpoint,
             newId: randomUUID,
+            monotonic,
             ...session,
           })
     current = { owner, tasks, workers }
@@ -202,6 +210,35 @@ export function createTaskSpaces({
     ) {
       watch<TaskDetails | null>(id, send, (listener, onError) =>
         open(owner).watchTask(occurrence, listener, onError),
+      )
+    },
+    /** Watches the session of a time tool under the renderer's watch `id`. */
+    watchSession(
+      owner: TaskOwner,
+      id: string,
+      send: (read: { session: ActiveSession | null } | null) => void,
+    ) {
+      watch<{ session: ActiveSession | null }>(id, send, (listener, onError) =>
+        open(owner).watchSession((session) => listener({ session }), onError),
+      )
+    },
+    startStopwatch(owner: TaskOwner, occurrence: string) {
+      return open(owner).startSession({ tool: 'stopwatch', occurrence })
+    },
+    changeSession(owner: TaskOwner, session: string, change: 'pause' | 'resume' | 'stop') {
+      const tasks = open(owner)
+      if (change === 'pause') return tasks.pauseSession(session)
+      return change === 'resume' ? tasks.resumeSession(session) : tasks.stopSession(session)
+    },
+    /** Watches the results of the time tools of a task under the renderer's watch `id`. */
+    watchTimeResults(
+      owner: TaskOwner,
+      task: string,
+      id: string,
+      send: (results: TimeResult[] | null) => void,
+    ) {
+      watch(id, send, (listener, onError) =>
+        open(owner).watchTimeResults({ task }, listener, onError),
       )
     },
     readViewState(owner: TaskOwner) {

@@ -14,7 +14,20 @@ from uuid import UUID, uuid5
 from pydantic import AwareDatetime, StringConstraints
 
 from focus.recurrence import MinuteOfDay, Recurrence
-from focus.time_results import Count, EndReason, Plan, Segments, Tool, valid_result
+from focus.time_results import (
+    Caption,
+    Count,
+    EndReason,
+    Id,
+    Moment,
+    OptionalId,
+    Plan,
+    Segments,
+    SessionZone,
+    Tool,
+    required,
+    valid_result,
+)
 
 Row = Mapping[str, Any]
 
@@ -28,7 +41,8 @@ class Column:
     """The type of its value; Pydantic validates it and OpenAPI describes it."""
     _: KW_ONLY
     default: Any | EllipsisType = ...
-    """The value of a `put` without the column; `...` makes the column required."""
+    """The value of a `put` without the column; `...` makes the column required, and a `put` without it
+    ends the whole request with `422`."""
     server: Callable[[Row, datetime], Any] | None = None
     """The value Focus sets when an operation omits the column, from the row and the moment
     of acceptance. Operations of earlier clients stay valid without the column."""
@@ -346,21 +360,20 @@ TASK_TABLES = (
     SyncedTable(
         "time_tool_results",
         columns=(
-            Column("session_id", UUID),
-            Column("tool", Tool),
+            Column("session_id", Id, default=required),
+            Column("tool", Tool, default=required),
             # NULL is a session without a task.
-            Column("task_id", UUID | None, default=None),
-            Column("occurrence_id", UUID | None, default=None),
-            Column("task_title", Title | None, default=None),
-            Column("started_at", AwareDatetime),
-            Column("ended_at", AwareDatetime),
-            # The IANA name of the zone the session began in; `valid_result` knows them.
-            Column("time_zone", str),
-            Column("active_seconds", Count),
+            Column("task_id", OptionalId, default=None),
+            Column("occurrence_id", OptionalId, default=None),
+            Column("task_title", Caption, default=None),
+            Column("started_at", Moment, default=required),
+            Column("ended_at", Moment, default=required),
+            Column("time_zone", SessionZone, default=required),
+            Column("active_seconds", Count, default=required),
             Column("full_pomodoros", Count, default=0),
-            Column("end_reason", EndReason),
+            Column("end_reason", EndReason, default=required),
             Column("plan", Plan, default=None),
-            Column("segments", Segments),
+            Column("segments", Segments, default=required),
         ),
         references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
         of_same={"occurrence_id": "task_id"},

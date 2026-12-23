@@ -835,17 +835,17 @@ export interface components {
         /** TimeToolResultsPutData */
         TimeToolResultsPutData: {
             /** Active Seconds */
-            active_seconds: number;
+            active_seconds?: number;
             /**
              * End Reason
              * @enum {string}
              */
-            end_reason: "stopped" | "owner_completed" | "finished";
+            end_reason?: "stopped" | "owner_completed" | "finished";
             /**
              * Ended At
              * Format: date-time
              */
-            ended_at: string;
+            ended_at?: string;
             /**
              * Full Pomodoros
              * @default 0
@@ -862,28 +862,28 @@ export interface components {
              * Segments
              * @description The work and the breaks as JSON, in order and apart from each other; a pause is what is between them: `[{"kind":"work","started_at":"2026-12-24T09:00:00.000Z","ended_at":"2026-12-24T09:25:00.000Z"}]`.
              */
-            segments: string;
+            segments?: string;
             /**
              * Session Id
              * Format: uuid
              */
-            session_id: string;
+            session_id?: string;
             /**
              * Started At
              * Format: date-time
              */
-            started_at: string;
+            started_at?: string;
             /** Task Id */
             task_id?: string | null;
             /** Task Title */
             task_title?: string | null;
             /** Time Zone */
-            time_zone: string;
+            time_zone?: string;
             /**
              * Tool
              * @enum {string}
              */
-            tool: "pomodoro" | "stopwatch" | "timer";
+            tool?: "pomodoro" | "stopwatch" | "timer";
         };
         /** UnavailableStatus */
         UnavailableStatus: {

@@ -51,13 +51,18 @@ const isoMoment = (moment: string) => new Date(moment).toISOString()
 
 /**
  * Writes the result of a finished session inside the transaction that ends it. An account also queues it
- * for Focus with the same write.
+ * for Focus with the same write. The occurrence it is of has to have its row by then: Focus finally
+ * refuses the result of one it does not know.
  */
 export async function insertResult(
   tx: Transaction,
   writer: Pick<ChangeWriter, 'insert'>,
-  { id, owner }: { id: string; owner: string | null },
+  owner: string | null,
   result: FinishedSession,
 ) {
-  await writer.insert(tx, 'time_tool_results', { id, owner_id: owner, ...storedResult(result) })
+  await writer.insert(tx, 'time_tool_results', {
+    id: result.session,
+    owner_id: owner,
+    ...storedResult(result),
+  })
 }

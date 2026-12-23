@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 
+import { activeSecondsOf, type FinishedSession } from './model/time-results.ts'
 import {
   activeMs,
   applyCommand,
   clockText,
   sessionBusyProblem,
   sessionClock,
-  spokenTime,
   type SessionCommand,
   type TimeSession,
 } from './model/time-session.ts'
@@ -17,7 +17,8 @@ const start: SessionCommand = {
   name: 'start',
   id: 'session',
   tool: 'stopwatch',
-  owner: { task: 'task', occurrence: 'occurrence', title: 'Отчёт' },
+  owner: { task: 'task', occurrence: 'occurrence', parent: null, source: null },
+  title: 'Отчёт',
   timeZone: 'Asia/Almaty',
 }
 
@@ -34,18 +35,22 @@ function run(...steps: [command: SessionCommand | 'pause' | 'resume' | 'stop', a
   return { session, results }
 }
 
+const secondsOf = (results: readonly FinishedSession[]) =>
+  results.map(({ segments }) => activeSecondsOf(segments))
+
 test('seven active minutes with a pause are 420 seconds of one session', () => {
   const { session, results } = run([start, 0], ['pause', 5], ['resume', 30], ['stop', 32])
   expect(session).toBeNull()
+  expect(secondsOf(results)).toEqual([420])
   expect(results).toEqual([
     {
       session: 'session',
       tool: 'stopwatch',
-      owner: { task: 'task', occurrence: 'occurrence', title: 'Отчёт' },
+      owner: { task: 'task', occurrence: 'occurrence' },
+      title: 'Отчёт',
       startedAt: '2026-12-24T09:00:00.000Z',
       endedAt: '2026-12-24T09:32:00.000Z',
       timeZone: 'Asia/Almaty',
-      activeSeconds: 420,
       fullPomodoros: 0,
       endReason: 'stopped',
       plan: null,
@@ -67,7 +72,7 @@ test('seven active minutes with a pause are 420 seconds of one session', () => {
 
 test('two runs of 10 and 15 minutes are two results of 25 minutes together', () => {
   const { results } = run([start, 0], ['stop', 10], [start, 20], ['stop', 35])
-  expect(results.map(({ activeSeconds }) => activeSeconds)).toEqual([600, 900])
+  expect(secondsOf(results)).toEqual([600, 900])
 })
 
 test('a second start is refused, also over a pause', () => {
@@ -87,7 +92,7 @@ test('a session stopped at once, on a pause too, ends without a result', () => {
   expect(run([start, 0], ['stop', 0])).toEqual({ session: null, results: [] })
   expect(run([start, 0], ['stop', 0.9 / 60])).toEqual({ session: null, results: [] })
   expect(run([start, 0], ['pause', 0], ['stop', 60])).toEqual({ session: null, results: [] })
-  expect(run([start, 0], ['stop', 1 / 60]).results).toMatchObject([{ activeSeconds: 1 }])
+  expect(secondsOf(run([start, 0], ['stop', 1 / 60]).results)).toEqual([1])
 })
 
 test('the parts of a second are counted together, not each cut off', () => {
@@ -98,16 +103,16 @@ test('the parts of a second are counted together, not each cut off', () => {
     ['resume', 5 * second],
     ['stop', 6.5 * second],
   )
-  expect(results).toMatchObject([{ activeSeconds: 3 }])
+  expect(secondsOf(results)).toEqual([3])
 })
 
 test('a command never goes back before what the session already has', () => {
   const { results } = run([start, 0], ['pause', 5], ['resume', 2], ['stop', 6])
-  const [result] = results
-  expect(result).toMatchObject({ activeSeconds: 360, endedAt: '2026-12-24T09:06:00.000Z' })
-  expect(run([start, 0], ['pause', 5], ['stop', 1]).results).toMatchObject([
-    { activeSeconds: 300, endedAt: '2026-12-24T09:05:00.000Z' },
-  ])
+  expect(secondsOf(results)).toEqual([360])
+  expect(results).toMatchObject([{ endedAt: '2026-12-24T09:06:00.000Z' }])
+  const stopped = run([start, 0], ['pause', 5], ['stop', 1]).results
+  expect(secondsOf(stopped)).toEqual([300])
+  expect(stopped).toMatchObject([{ endedAt: '2026-12-24T09:05:00.000Z' }])
 })
 
 test('the clock of the device moves no running time, only the moment of the next part', () => {
@@ -135,10 +140,11 @@ test('the clock of the device moves no running time, only the moment of the next
   pass(3)
   expect(activeMs(session, clock.at(clock.read()))).toBe(13 * minute)
   const { result } = applyCommand(session, { name: 'stop' }, clock.at(clock.read()))
-  expect(result).toMatchObject({ activeSeconds: 780, endedAt: '2026-12-24T09:13:00.000Z' })
+  expect(secondsOf([result!])).toEqual([780])
+  expect(result).toMatchObject({ endedAt: '2026-12-24T09:13:00.000Z' })
 })
 
-test('the time reads as minutes and seconds, and in words for a screen reader', () => {
+test('the time reads as minutes and seconds', () => {
   const second = 1000
   expect([0, 59.9 * second, 425 * second, 75 * minute, 100 * minute].map(clockText)).toEqual([
     '00:00',
@@ -146,11 +152,5 @@ test('the time reads as minutes and seconds, and in words for a screen reader', 
     '07:05',
     '75:00',
     '100:00',
-  ])
-  expect([0, 61 * second, 22 * minute, 425 * second].map(spokenTime)).toEqual([
-    '0 секунд',
-    '1 минута 1 секунда',
-    '22 минуты',
-    '7 минут 5 секунд',
   ])
 })

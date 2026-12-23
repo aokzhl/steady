@@ -167,7 +167,12 @@ export function fakeFocus() {
     received,
     apply,
     online: true,
-    respond: null as null | ((operations: TaskChangeOperation[]) => 'invalid' | null),
+    /** Whether the session of the account is open, so its access token can be renewed. */
+    signedIn: true,
+    /** Answers instead of `apply`; null leaves the request to it. */
+    respond: null as
+      | null
+      | ((operations: TaskChangeOperation[]) => TaskChangeOutcome[] | 'invalid' | null),
   }
 }
 export type Focus = ReturnType<typeof fakeFocus>
@@ -194,7 +199,7 @@ export function device(
     endpoint: 'https://steady.test/sync',
     issueSyncToken: async () => null,
     newId: randomUUID,
-    authorized: (request) => request(access),
+    authorized: async (request) => (focus.signedIn ? request(access) : null),
     async applyTaskChanges(_access, operations) {
       if (!focus.online) throw new Error('offline')
       return focus.respond?.(operations) ?? operations.map(focus.apply)

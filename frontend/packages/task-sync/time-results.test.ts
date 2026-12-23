@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 
 import type { FinishedSession, TaskSpace, TimeResult, TimeResultsFilter } from './index.ts'
-import { activeTimeLabel } from './model/time-results.ts'
+import { activeTimeLabel, storedResult } from './model/time-results.ts'
 import { accountWriter } from './service/account-tasks.ts'
 import { insertRow } from './service/task-space.ts'
 import { insertResult } from './service/time-results.ts'
@@ -21,10 +22,10 @@ function sevenMinutes(changes: Partial<FinishedSession> = {}): FinishedSession {
     session: randomUUID(),
     tool: 'stopwatch',
     owner: null,
+    title: null,
     startedAt: at('09:00:00'),
     endedAt: at('09:32:00'),
     timeZone: 'Asia/Almaty',
-    activeSeconds: 420,
     fullPomodoros: 0,
     endReason: 'stopped',
     plan: null,
@@ -42,23 +43,21 @@ const resultsOf = (tasks: TaskSpace, filter: TimeResultsFilter = {}) =>
 /** Writes a result as the end of a session does, inside a transaction of the space. */
 async function add(tasks: TaskSpace, owner: string, result: FinishedSession) {
   const database = databases.get(tasks) ?? spaces.databaseOf(tasks)
-  const id = randomUUID()
   const guest = owner === 'guest'
   await resultsOf(tasks)
   await database.writeTransaction((tx) =>
     insertResult(
       tx,
       guest ? { insert: insertRow } : accountWriter(randomUUID),
-      { id, owner: guest ? null : owner },
+      guest ? null : owner,
       result,
     ),
   )
-  return id
+  return result.session
 }
 
-const ownerOf = ({ taskId, id, title }: { taskId: string; id: string; title: string }) => ({
-  task: taskId,
-  occurrence: id,
+const of = ({ taskId, id, title }: { taskId: string; id: string; title: string }) => ({
+  owner: { task: taskId, occurrence: id },
   title,
 })
 
@@ -67,12 +66,12 @@ test('a result made offline stays through a restart and reaches Focus once', asy
   focus.online = false
   let mac = device('mac', focus)
   const task = await mac.createTask({ title: 'Отчёт', day: today })
-  const result = sevenMinutes({ owner: ownerOf(task) })
+  const result = sevenMinutes(of(task))
   const id = await add(mac, accountA, result)
   await mac.close()
 
   mac = device('mac', focus)
-  const kept = [{ ...result, id, refused: null }]
+  const kept = [{ ...result, id, activeSeconds: 420, refused: null }]
   expect(await resultsOf(mac)).toEqual(kept)
   expect(await mac.unsentChanges()).toBe(3)
   // The answer is lost once: the same operation goes again.
@@ -106,13 +105,37 @@ test('a result made offline stays through a restart and reaches Focus once', asy
   expect(await resultsOf(phone, { task: task.taskId })).toEqual(kept)
 })
 
+test('a result waits through failures of Focus and a closed session', async () => {
+  const focus = fakeFocus()
+  const mac = device('mac', focus)
+  await sync(mac, focus)
+  const failures = ['503', 'timeout', '502']
+  focus.respond = () => {
+    const failure = failures.shift()
+    // At last the session closes, and no request leaves until the sign-in.
+    focus.signedIn = failures.length > 0
+    throw new Error(failure)
+  }
+  const id = await add(mac, accountA, sevenMinutes())
+  await expect.poll(() => focus.signedIn, { timeout: 15_000 }).toBe(false)
+  expect(focus.received).toEqual([])
+  expect(await mac.unsentChanges()).toBe(1)
+  expect(await resultsOf(mac)).toMatchObject([{ id, refused: null }])
+  expect(failures).toEqual([])
+  focus.respond = null
+  focus.signedIn = true
+  await sync(mac, focus)
+  expect(focus.received.map(({ row_id: row }) => row)).toEqual([id])
+  expect(await resultsOf(mac)).toMatchObject([{ id, refused: null }])
+})
+
 test('a result that waits does not make its task wait', async () => {
   const focus = fakeFocus()
   const mac = device('mac', focus)
   const task = await mac.createTask({ title: 'Отчёт', day: today })
   await sync(mac, focus)
   focus.online = false
-  await add(mac, accountA, sevenMinutes({ owner: ownerOf(task) }))
+  await add(mac, accountA, sevenMinutes(of(task)))
   expect(await mac.unsentChanges()).toBe(1)
   expect(await detailsOf(mac, task.id)).toMatchObject({ delivery: { state: 'confirmed' } })
 })
@@ -129,10 +152,10 @@ test.each(['invalid', 'refused'] as const)(
     else
       focus.respond = (operations) =>
         operations[0]!.table === 'time_tool_results' ? 'invalid' : null
-    const result = sevenMinutes({ owner: ownerOf(task), plan: null })
+    const result = sevenMinutes(of(task))
     const id = await add(mac, accountA, result)
     await expect.poll(() => mac.unsentChanges(), { timeout: 15_000 }).toBe(0)
-    const refused = { ...result, id, refused: reason }
+    const refused = { ...result, id, activeSeconds: 420, refused: reason }
     expect(await resultsOf(mac)).toEqual([refused])
 
     focus.respond = null
@@ -148,9 +171,9 @@ test.each(['invalid', 'refused'] as const)(
 test('the results of a guest and of each account are apart, and the guest sends nothing', async () => {
   const guest = spaces.open('guest')
   const task = await guest.createTask({ title: 'Отчёт', day: today })
-  const result = sevenMinutes({ owner: ownerOf(task) })
+  const result = sevenMinutes(of(task))
   const id = await add(guest, 'guest', result)
-  expect(await resultsOf(guest)).toEqual([{ ...result, id, refused: null }])
+  expect(await resultsOf(guest)).toEqual([{ ...result, id, activeSeconds: 420, refused: null }])
   expect(await guest.unsentChanges()).toBe(0)
   const a = spaces.open(accountA)
   await add(a, accountA, sevenMinutes())
@@ -162,10 +185,10 @@ test('the results of a guest and of each account are apart, and the guest sends 
 test('results are chosen by the task, the period and their number, the last ones first', async () => {
   const guest = spaces.open('guest')
   const task = await guest.createTask({ title: 'Отчёт', day: today })
-  const spent = (startedAt: string, endedAt: string, owner: FinishedSession['owner'] = null) =>
-    add(guest, 'guest', sevenMinutes({ startedAt, endedAt, owner }))
+  const spent = (startedAt: string, endedAt: string, task: Partial<FinishedSession> = {}) =>
+    add(guest, 'guest', sevenMinutes({ startedAt, endedAt, segments: [], ...task }))
   const night = await spent('2026-12-23T23:50:00.000Z', '2026-12-24T00:10:00.000Z')
-  const morning = await spent(at('09:00:00'), at('09:32:00'), ownerOf(task))
+  const morning = await spent(at('09:00:00'), at('09:32:00'), of(task))
   const evening = await spent(at('18:00:00'), at('19:00:00'))
   // As a checkpoint brings a moment, with microseconds.
   await spaces
@@ -188,6 +211,65 @@ test('results are chosen by the task, the period and their number, the last ones
   expect(await ids({ from: at('19:00:00') })).toEqual([])
   const [shown] = await resultsOf(guest)
   expect(shown).toMatchObject({ startedAt: at('18:00:00'), endedAt: at('19:00:00') })
+})
+
+type Example = { about: string; finished: FinishedSession; stored: Record<string, unknown> }
+const examples: Example[] = JSON.parse(
+  readFileSync(
+    new URL('../../../contracts/examples/time-tool-results.json', import.meta.url),
+    'utf8',
+  ),
+)
+
+// `test_time_results.py` of Focus takes each `stored` of them.
+test.each(examples)('is stored as Focus takes it: $about', ({ finished, stored }) => {
+  expect(storedResult(finished)).toEqual(stored)
+})
+
+test('a refused result does not take the mark of its transaction along', async () => {
+  const focus = fakeFocus()
+  let moment = Date.parse(at('09:00:00'))
+  const mac = device('mac', focus, { now: () => new Date(moment) })
+  const task = await mac.createTask({ title: 'Отчёт', day: today })
+  await sync(mac, focus)
+  focus.respond = (operations) =>
+    operations.map((operation) =>
+      operation.table === 'time_tool_results'
+        ? { id: operation.id, status: 'rejected', reason: 'invalid' }
+        : focus.apply(operation),
+    )
+  await mac.startSession({ tool: 'stopwatch', occurrence: task.id })
+  moment += 1100
+  await mac.setCompleted(task.id, true)
+  await sync(mac, focus)
+  expect(focus.rows.get(task.id)?.values).toMatchObject({ completed: true })
+  expect(await detailsOf(mac, task.id)).toMatchObject({
+    completed: true,
+    deliveries: { completed: { state: 'confirmed' } },
+  })
+  expect(await resultsOf(mac)).toMatchObject([
+    { refused: 'invalid', endReason: 'owner_completed', activeSeconds: 1 },
+  ])
+})
+
+test('a result that cannot be read does not hide the others', async () => {
+  const guest = spaces.open('guest')
+  await add(guest, 'guest', sevenMinutes())
+  const broken = await add(guest, 'guest', sevenMinutes({ tool: 'pomodoro' }))
+  await spaces
+    .databaseOf(guest)
+    .execute('UPDATE time_tool_results SET plan = ?, segments = ? WHERE id = ?', [
+      '{"work":NaN}',
+      'null',
+      broken,
+    ])
+  const results = await resultsOf(guest)
+  expect(results).toHaveLength(2)
+  expect(results.find(({ id }) => id === broken)).toMatchObject({
+    activeSeconds: 420,
+    plan: null,
+    segments: [],
+  })
 })
 
 test('the active time never tells more than was counted', () => {

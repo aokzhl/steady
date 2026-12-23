@@ -17,8 +17,7 @@ import type { FinishedSession } from '../model/time-results.ts'
 export type SessionCommands = {
   /**
    * Starts a tool for an occurrence, or without a task with null. Refused with `sessionBusyProblem` while
-   * the space has a session, also a paused one, and for a task that takes no changes. A day of a series
-   * gets its row, so the result has one to be of.
+   * the space has a session, also a paused one, and for a task that takes no changes.
    */
   startSession(start: { tool: 'stopwatch'; occurrence: string | null }): Promise<void>
   /**
@@ -58,6 +57,7 @@ export function openTimeTools({
   write,
   ownerOf,
   titleOf,
+  resultOf,
   insert,
 }: {
   now: () => Date
@@ -67,10 +67,18 @@ export function openTimeTools({
   timeZone: () => string | null
   /** Runs the writing transaction of a command of the open space. */
   write: <T>(command: (tx: Transaction) => Promise<T>) => Promise<T>
-  /** The occurrence a session begins with, which has a row from then on; refused if it takes none. */
-  ownerOf: (tx: Transaction, occurrence: string) => Promise<SessionOwner>
-  /** The title the task of an occurrence has now; null if it is gone. */
-  titleOf: (tx: Pick<Transaction, 'getAll'>, occurrence: string) => Promise<string | null>
+  /** The occurrence a session begins with, with its title; refused if it takes no changes. */
+  ownerOf: (tx: Transaction, occurrence: string) => Promise<{ owner: SessionOwner; title: string }>
+  /** The title the task of a session has now; null if it is gone. */
+  titleOf: (tx: Pick<Transaction, 'getAll'>, owner: SessionOwner) => Promise<string | null>
+  /**
+   * What the result of a session is of now, which has a row from then on, with its title: Focus finally
+   * refuses a result of what it does not know. Of a task that is gone nothing is left but the time.
+   */
+  resultOf: (
+    tx: Transaction,
+    owner: SessionOwner,
+  ) => Promise<{ owner: FinishedSession['owner']; title: string | null }>
   /** Writes a result, for an account with its operation for Focus. */
   insert: (tx: Transaction, result: FinishedSession) => Promise<void>
 }) {
@@ -100,12 +108,9 @@ export function openTimeTools({
     if (next.session === session) return
     if (next.session) return store(tx, next.session, at)
     if (next.result) {
-      const owner = session?.owner ?? null
-      const title = owner && (await titleOf(tx, owner.occurrence))
-      await insert(tx, {
-        ...next.result,
-        owner: owner && { ...owner, title: title ?? owner.title },
-      })
+      const now = session?.owner && (await resultOf(tx, session.owner))
+      const { result } = next
+      await insert(tx, now ? { ...result, ...now, title: now.title ?? result.title } : result)
     }
     await tx.execute('DELETE FROM time_session')
   }
@@ -125,8 +130,9 @@ export function openTimeTools({
       await write(async (tx) => {
         const session = await readSession(tx)
         if (session) throw new Error(sessionBusyProblem)
-        const owner = occurrence === null ? null : await ownerOf(tx, occurrence)
-        const start = { name: 'start', id: newId(), tool, owner } as const
+        const of =
+          occurrence === null ? { owner: null, title: null } : await ownerOf(tx, occurrence)
+        const start = { name: 'start', id: newId(), tool, ...of } as const
         await carryOut(tx, null, { ...start, timeZone: timeZone() ?? 'UTC' }, reading)
       })
     },
@@ -147,8 +153,9 @@ export function openTimeTools({
     /** What the watch of the session reads. */
     async readShown(tx: Pick<Transaction, 'getAll' | 'getOptional'>) {
       const session = await readSession(tx)
-      const title = session?.owner ? await titleOf(tx, session.owner.occurrence) : null
-      return session && { session, title }
+      if (!session) return null
+      const title = session.owner && (await titleOf(tx, session.owner))
+      return { session, title: title ?? session.title }
     },
     /** The session as it is at this moment. */
     shown({ session, title }: { session: TimeSession; title: string | null }): ActiveSession {
@@ -156,7 +163,8 @@ export function openTimeTools({
       return {
         id,
         tool,
-        owner: owner && { ...owner, title: title ?? owner.title },
+        owner: owner && { task: owner.task, occurrence: owner.occurrence },
+        title,
         running: running !== null,
         activeMs: activeMs(session, clock.at(clock.read())),
       }

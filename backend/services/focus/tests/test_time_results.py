@@ -23,6 +23,14 @@ STORED = (
 )
 
 
+with open(
+    os.path.join(FOCUS_ROOT, "../../../contracts/examples/time-tool-results.json"),
+    encoding="utf-8",
+) as examples:
+    # What the clients store of a finished session: `time-results.test.ts` of the package checks it.
+    EXAMPLES = json.load(examples)
+
+
 def at(time):
     return f"2026-12-24T{time}Z"
 
@@ -211,9 +219,27 @@ def test_b_neither_changes_nor_detects_what_a_has(focus, rows, keys, account):
         {"tool": "pomodoro", "full_pomodoros": 3},
         {"tool": "pomodoro", "plan": "[]"},
         {"tool": "pomodoro", "plan": "[" * 100_000},
+        {"tool": "pomodoro", "plan": '{"work":NaN}'},
         {"plan": "{}"},
-        {"time_zone": "Asia/Atlantis"},
+        # None of the values refuses the whole request, whatever it is.
+        {"session_id": "семь"},
+        {"tool": "hourglass"},
+        {"tool": None},
+        {"end_reason": "lunch"},
+        {"started_at": at("09:00:00.250").removesuffix("Z")},
+        {"started_at": "0001-01-01T00:00:00+05:00"},
+        {"ended_at": "9999-12-31T23:59:59-05:00"},
+        {"active_seconds": 420.4},
+        {"active_seconds": -1},
+        {"active_seconds": 2**31},
+        {"full_pomodoros": None},
+        {"segments": None},
+        {"time_zone": None},
         {"time_zone": ""},
+        {"time_zone": "Asia/Almaty\x00"},
+        {"task_title": " "},
+        {"task_title": "я" * 501},
+        {"task_title": "Отчёт\x00"},
     ],
 )
 def test_a_result_that_makes_no_sense_refuses_only_itself(focus, rows, account, data):
@@ -254,13 +280,33 @@ def test_a_result_that_makes_no_sense_refuses_only_itself(focus, rows, account, 
             "active_seconds": 180,
         },
         {"time_zone": "Etc/GMT-5"},
-        {"time_zone": "UTC"},
     ],
 )
-def test_a_result_of_every_tool_is_accepted(focus, rows, account, data):
+def test_a_result_of_every_kind_is_accepted(focus, rows, account, data):
     row = str(uuid4())
     assert answers(focus, account, result(row, **data)) == [APPLIED]
     assert rows(STORED, id=row)[0]["tool"] == data.get("tool", "stopwatch")
+
+
+def test_a_result_without_its_values_refuses_only_itself(focus, account):
+    task, _, creation = new_task()
+    empty = operation("time_tool_results", "put", str(uuid4()), data={"task_id": task})
+    assert [
+        each["status"] for each in answers(focus, account, empty, *creation, result())
+    ] == ["rejected", "applied", "applied", "applied"]
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["about"])
+def test_a_result_the_clients_store_is_accepted(focus, rows, account, example):
+    row = str(uuid4())
+    # The queue leaves out what has no value.
+    data = {k: v for k, v in example["stored"].items() if v is not None}
+    put = operation("time_tool_results", "put", row, data=data)
+    assert answers(focus, account, put) == [APPLIED]
+    assert answers(focus, account, {**put, "id": str(uuid4())}) == [APPLIED]
+    [stored] = rows(STORED, id=row)
+    for name in ("task_title", "time_zone", "active_seconds", "segments"):
+        assert stored[name] == example["stored"][name]
 
 
 def test_a_known_key_accepts_a_result_while_sso_is_away(
