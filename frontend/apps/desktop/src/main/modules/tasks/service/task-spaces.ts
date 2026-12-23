@@ -35,6 +35,9 @@ import {
   type TaskSpace,
   type TaskSyncPorts,
   type FirstLoad,
+  type ReportRequest,
+  type ResultsQueue,
+  type TimeReport,
   type TimeResult,
   type TimeResultsFilter,
   type ViewState,
@@ -280,6 +283,22 @@ export function createTaskSpaces({
         open(owner).watchTimeResults(filter, listener, onError),
       )
     },
+    /** Watches «Отчёт» of a period under the renderer's watch `id`. */
+    watchReport(
+      owner: TaskOwner,
+      request: ReportRequest,
+      id: string,
+      send: (report: TimeReport | null) => void,
+    ) {
+      watch(id, send, (listener, onError) => open(owner).watchReport(request, listener, onError))
+    },
+    /** Watches what the results wait for under the renderer's watch `id`. */
+    watchResultsQueue(owner: TaskOwner, id: string, send: (queue: ResultsQueue | null) => void) {
+      watch(id, send, (listener, onError) => open(owner).watchResultsQueue(listener, onError))
+    },
+    sendNow(owner: TaskOwner) {
+      open(owner).sendNow()
+    },
     readViewState(owner: TaskOwner) {
       return open(owner).readViewState()
     },
@@ -306,8 +325,8 @@ export function createTaskSpaces({
     discardRefused(owner: TaskOwner, task: string) {
       return open(owner).discardRefused(task)
     },
-    deleteTask(owner: TaskOwner, task: string) {
-      return open(owner).deleteTask(task)
+    deleteTask(owner: TaskOwner, task: string, stopSession: boolean) {
+      return open(owner).deleteTask(task, { stopSession })
     },
     restoreTask(owner: TaskOwner, task: string) {
       return open(owner).restoreTask(task)

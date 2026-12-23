@@ -117,6 +117,7 @@ export const taskTables = {
       source: ['period', 'source_on'],
       // Apart from the ones of subtasks, which a series has many of.
       own: ['period', 'parent_occurrence_id'],
+      done: ['completed_at'],
     },
   },
   labels: {
@@ -170,7 +171,12 @@ export const taskTables = {
       segments: 'text',
     },
     groups: {},
-    indexes: { task: ['task_id'], ended: ['ended_at'] },
+    indexes: {
+      task: ['task_id'],
+      // Both, so that a past period reads the rows of its own alone.
+      ended: ['ended_at', 'started_at'],
+      occurrence: ['occurrence_id'],
+    },
   },
 } as const satisfies Record<string, SyncedTableSpec>
 

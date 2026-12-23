@@ -115,16 +115,23 @@ function isMoved(occurrence: TaskOccurrence): boolean {
   return source !== null && (occurrence.scheduledOn ?? null) !== ownDay(source)
 }
 
-/** Whether the user chose something for the occurrence itself: it is done, skipped or moved. */
+/**
+ * Whether something was done with the occurrence itself: it is done, skipped or moved, or has time of a time
+ * tool.
+ */
 const isChosen = (occurrence: TaskOccurrence) =>
-  occurrence.completed || (occurrence.skipped ?? false) || isMoved(occurrence)
+  occurrence.completed ||
+  (occurrence.skipped ?? false) ||
+  (occurrence.worked ?? false) ||
+  isMoved(occurrence)
 
 /**
  * Whether an occurrence stays whatever the rule gives: something was done with it, or with a subtask
- * for it, whose mark would be gone with it. Any other one is there only while the rule gives it.
+ * for it, whose mark or time would be gone with it. Any other one is there only while the rule gives it.
  */
 const isPinned = (occurrence: TaskOccurrence) =>
-  isChosen(occurrence) || (occurrence.children ?? []).some(({ completed }) => completed)
+  isChosen(occurrence) ||
+  (occurrence.children ?? []).some(({ completed, worked = false }) => completed || worked)
 
 /** Whether an occurrence of a series shows: its rule gives it, or something was done with it. */
 export function isShown(occurrence: TaskOccurrence): boolean {

@@ -1,8 +1,8 @@
 appId: app.steady.mobile
 tags:
   - themes
-# «Параметры» make the intervals a minute long, and one ends without the app: the system tells of its end,
-# and the pomodoro waits for the break. The rest of the next one is changed, and the full pomodoro is in the
+# «Параметры» make the intervals a minute long, and one ends without the app:
+# then the pomodoro waits for the break. The rest of the next one is changed, and the full pomodoro is in the
 # day. A task then has settings of its own, for one time and for good. The screenshots are for comparing with
 # the references of #224, #225, #227 and #228.
 ---
@@ -39,10 +39,11 @@ tags:
     id: focus-dial
     text: 'Помодоро, 00:\d\d, Интервал 1 из 4'
 - pressKey: Home
+# The minute passes without the app; `guest-notification` looks at what the system tells then.
 - extendedWaitUntil:
-    visible: '.*Интервал закончен.*'
-    timeout: 90000
-- takeScreenshot: notification
+    visible: Нет такого текста
+    timeout: 62000
+    optional: true
 - launchApp:
     stopApp: false
 - extendedWaitUntil:
@@ -135,10 +136,14 @@ tags:
 # The details have them as its own, and take the general ones again.
 - tapOn: Подготовить первый экран лендинга, Сегодня
 - assertVisible: Детали задачи
-- scrollUntilVisible:
-    element:
-      id: edit-plan
-    centerElement: false
+# Under the actions of the sheet it counts as visible, and a tap would reach them. A swipe with a direction
+# begins on the actions as well.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 25%
+- waitForAnimationToEnd
+- assertVisible:
+    id: edit-plan
 - assertVisible:
     id: task-plan
     text: 4 × 2 мин · отдых 5 / 15 мин

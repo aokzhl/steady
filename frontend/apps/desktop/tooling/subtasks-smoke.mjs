@@ -341,7 +341,7 @@ try {
   await row('Макет').click()
   await next().focus()
   await page.keyboard.type('Поздний шаг')
-  const deleted = ({ scope, task }) => window.steady.deleteTask(scope, task)
+  const deleted = ({ scope, task }) => window.steady.deleteTask(scope, task, false)
   const restored = ({ scope, task }) => window.steady.restoreTask(scope, task)
   await elsewhere('Макет', deleted)
   await expect(alert(section())).toHaveText('Задача удалена на другом устройстве.')

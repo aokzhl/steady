@@ -106,6 +106,7 @@ try {
   await page.keyboard.press('Escape')
   await expect(dialog()).toHaveCount(0)
   await expect(main()).toContainText('4 × 25 мин')
+  await expect(button('Параметры')).toBeFocused()
   await button('Параметры').press('Enter')
   await number('Работа, мин').fill('50')
   await number('Короткий отдых, мин').fill('10')

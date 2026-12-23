@@ -26,6 +26,9 @@ import type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ReportRequest,
+  ResultsQueue,
+  TimeReport,
   TimeResult,
   TimeResultsFilter,
   ViewState,
@@ -69,6 +72,10 @@ export type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  ReportPlace,
+  ReportRequest,
+  ResultsQueue,
+  TimeReport,
   TimeResult,
   TimeResultsFilter,
   ViewModule,
@@ -140,6 +147,9 @@ export const setPomodoroPlanChannel = 'tasks:setPomodoroPlan'
 export const watchPomodoroSettingsChannel = 'focus:watchPomodoroSettings'
 export const resetCycleChannel = 'focus:resetCycle'
 export const watchTimeResultsChannel = 'focus:watchTimeResults'
+export const watchReportChannel = 'focus:watchReport'
+export const watchResultsQueueChannel = 'focus:watchResultsQueue'
+export const sendNowChannel = 'focus:sendNow'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
 export const systemResumedChannel = 'system:resumed'
@@ -254,8 +264,11 @@ export interface DesktopApi {
   undoTaskCreation(scope: string, task: string): Promise<void>
   /** Removes a task whose creation the server refused from this Mac, by the id of the task. */
   discardRefusedTask(scope: string, task: string): Promise<void>
-  /** Moves a task to «Удалённые», by the id of the task. */
-  deleteTask(scope: string, task: string): Promise<void>
+  /**
+   * Moves a task to «Удалённые», by the id of the task. While the session is of it or of a subtask of it,
+   * it is refused without `stopSession`, which saves the time and ends the session with it.
+   */
+  deleteTask(scope: string, task: string, stopSession: boolean): Promise<void>
   /** Brings a deleted task back to its lists as it was. */
   restoreTask(scope: string, task: string): Promise<void>
   /** Marks or unmarks a task occurrence; the live list shows it at once. */
@@ -389,6 +402,16 @@ export interface DesktopApi {
     filter: TimeResultsFilter,
     listener: (results: TimeResult[] | null) => void,
   ): () => void
+  /** Watches «Отчёт» of a period; null reports a failure. */
+  watchReport(
+    scope: string,
+    request: ReportRequest,
+    listener: (report: TimeReport | null) => void,
+  ): () => void
+  /** Watches what the results of the account wait for, nothing for a guest; null reports a failure. */
+  watchResultsQueue(scope: string, listener: (queue: ResultsQueue | null) => void): () => void
+  /** «Повторить»: tries to send what waits at once. */
+  sendNow(scope: string): Promise<void>
   /** The unfinished «Новая задача» of the space of `scope`, null without one. */
   readDraft(scope: string): Promise<TaskDraft | null>
   saveDraft(scope: string, draft: TaskDraft): Promise<void>

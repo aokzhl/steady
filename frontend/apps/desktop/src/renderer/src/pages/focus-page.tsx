@@ -20,7 +20,7 @@ export function FocusPage() {
 }
 
 function OpenFocus({ space }: { space: Space }) {
-  const { today, focusTool, chooseFocusTool } = useTasks()
+  const { today, focusTool, chooseFocusTool, openTimeline } = useTasks()
   const { scope, opening, focus, notice, listFocus } = space
   const region = useRef<HTMLElement>(null)
   // The details of a task the search found and the new task open beside it, as beside the calendar.
@@ -48,6 +48,7 @@ function OpenFocus({ space }: { space: Space }) {
           focusRequest={listFocus}
           onStopped={space.focusList}
           onProblem={(label) => notice.show({ label, undo: null })}
+          onTimeline={openTimeline}
           onRetry={() => space.retry(false)}
         />
       </main>

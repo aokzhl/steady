@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  dayBounds,
-  deviceTimeZone,
-  focusDay,
-  lastResults,
-  type FocusDay,
-} from '@steady/task-sync/focus-day'
+import { dayBounds, focusDay, lastResults, type FocusDay } from '@steady/task-sync/focus-day'
 import {
   watchPomodoroSettings,
   watchTimeResults,
@@ -17,7 +11,6 @@ type Watched = { scope: string; /** A new opening of the space reads it anew. */
 
 /** «Итог дня» of `today` and «Последние записи», live; null until read, `failed` if they cannot be. */
 export function useFocusDay({ scope, opening }: Watched, today: string) {
-  const timeZone = deviceTimeZone() ?? 'UTC'
   const [day, setDay] = useState<FocusDay | null>(null)
   const [last, setLast] = useState<TimeResult[] | null>(null)
   // Each read tells only of itself.
@@ -25,11 +18,11 @@ export function useFocusDay({ scope, opening }: Watched, today: string) {
   const [lastFailed, setLastFailed] = useState(false)
   useEffect(
     () =>
-      watchTimeResults(scope, dayBounds(today, timeZone), (results) => {
+      watchTimeResults(scope, dayBounds(today), (results) => {
         setDayFailed(results === null)
-        if (results) setDay(focusDay(results, today, timeZone))
+        if (results) setDay(focusDay(results, today))
       }),
-    [scope, opening, today, timeZone],
+    [scope, opening, today],
   )
   useEffect(
     () =>

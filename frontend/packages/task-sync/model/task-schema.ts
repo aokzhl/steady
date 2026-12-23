@@ -68,6 +68,11 @@ const viewStateTable = new Table(
     calendar_folded: column.text,
     // The tool chosen in «Фокус».
     focus_tool: column.text,
+    // «Отчёт»: the period with a day of it, null for the one of today, the view and the tool.
+    report_period: column.text,
+    report_day: column.text,
+    report_view: column.text,
+    report_tool: column.text,
   },
   { localOnly: true },
 )
@@ -266,6 +271,11 @@ export type TaskOccurrence = {
   ended?: SeriesPlace | null
   /** What a subtask belongs to: its project, day, time and `series` are the ones of it; null otherwise. */
   parent?: TaskParent | null
+  /**
+   * Whether a time tool counted time for it, or its session is on, on this device: an occurrence of a
+   * series stays then on its day, whatever becomes of the rule. Set only when it is so.
+   */
+  worked?: boolean
   /** The subtasks in the order they were added, but the ones deleted apart from the task. */
   children?: readonly TaskOccurrence[]
 }
@@ -284,23 +294,24 @@ export type TaskParent = {
  * One task occurrence for its details: every field is known, and each group of fields has a
  * delivery of its own, so the details tell which of them waits or was not accepted.
  */
-export type TaskDetails = Required<TaskOccurrence> & {
-  /** The note of the task, one for all its occurrences, see `task-note.ts`; null without one. */
-  note: string | null
-  /** The pomodoro settings of its own; null without them, see `effectivePlan`. */
-  pomodoroPlan: PomodoroPlan | null
-  /** The ones of the task a subtask belongs to; null for any other. */
-  parentPlan: PomodoroPlan | null
-  deliveries: Record<EditedField | 'completed' | 'labels', TaskDelivery>
-  /**
-   * The revisions of the fields the user changes for a while. The client keeps the one from when
-   * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
-   */
-  revisions: {
-    title: number
-    schedule: number
-    recurrence: number
-    note: number
-    pomodoroPlan: number
+export type TaskDetails = Required<Omit<TaskOccurrence, 'worked'>> &
+  Pick<TaskOccurrence, 'worked'> & {
+    /** The note of the task, one for all its occurrences, see `task-note.ts`; null without one. */
+    note: string | null
+    /** The pomodoro settings of its own; null without them, see `effectivePlan`. */
+    pomodoroPlan: PomodoroPlan | null
+    /** The ones of the task a subtask belongs to; null for any other. */
+    parentPlan: PomodoroPlan | null
+    deliveries: Record<EditedField | 'completed' | 'labels', TaskDelivery>
+    /**
+     * The revisions of the fields the user changes for a while. The client keeps the one from when
+     * the change began and gives it to the command (ADR-0012), see `TaskSpace.renameTask`.
+     */
+    revisions: {
+      title: number
+      schedule: number
+      recurrence: number
+      note: number
+      pomodoroPlan: number
+    }
   }
-}

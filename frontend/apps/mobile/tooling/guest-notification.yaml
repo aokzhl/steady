@@ -1,0 +1,40 @@
+appId: app.steady.mobile
+# The system tells of the end of an interval while the app is away. The question about the permission is not
+# waited for: a simulator may still have the answer given to an earlier installation.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: edit-settings
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-work
+- eraseText: 3
+- inputText: '1'
+- tapOn:
+    id: save-plan
+- assertNotVisible:
+    id: save-plan
+- tapOn:
+    id: start-session
+- tapOn:
+    text: Allow|Разрешить
+    optional: true
+- assertVisible:
+    id: focus-dial
+    text: 'Помодоро, 00:\d\d, Интервал 1 из 4'
+- pressKey: Home
+- extendedWaitUntil:
+    visible: '.*Интервал закончен.*'
+    timeout: 90000
+- takeScreenshot: notification
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+      text: Помодоро, 05:00, Короткий отдых
+    timeout: 30000

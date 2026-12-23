@@ -1,0 +1,125 @@
+appId: app.steady.mobile
+# The stopwatch of a subtask is told with its task. Its project stays out of the archive and leads to it; its
+# task is deleted only once the user agrees to stop the session, whose time stays in the history.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- inputText: Студия
+- pressKey: Enter
+- tapOn:
+    id: project
+    text: Студия
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Собрать макет
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn:
+    id: task-title
+- assertVisible: Детали задачи
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Черновик
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+- tapOn: 'Подзадачи: .*'
+- tapOn: Собрать макет › Черновик
+- assertVisible:
+    id: details-title
+    text: Черновик
+- waitForAnimationToEnd
+- tapOn:
+    id: details-focus
+- tapOn:
+    id: start-stopwatch
+- assertNotVisible:
+    id: start-stopwatch
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+- tapOn:
+    id: session-indicator
+- assertVisible:
+    id: session-title
+    text: Собрать макет › Черновик
+- waitForAnimationToEnd
+- takeScreenshot: session-of-subtask
+- tapOn: Закрыть панель
+
+# The menu of the project tells why it stays, and opens the subtask.
+- tapOn:
+    id: project-menu
+- waitForAnimationToEnd
+- assertVisible: В архив, в проекте идёт сессия.*
+- takeScreenshot: project-with-session
+- tapOn:
+    id: open-session-task
+- assertVisible:
+    id: details-title
+    text: Черновик
+- waitForAnimationToEnd
+- tapOn: Назад
+- assertNotVisible: Детали задачи
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- longPressOn:
+    id: project
+    text: Студия.*
+- waitForAnimationToEnd
+- tapOn:
+    id: open-session-task
+- assertVisible:
+    id: details-title
+    text: Черновик
+- waitForAnimationToEnd
+
+# «Отмена» leaves both; then the task goes with the session of its subtask.
+- tapOn:
+    id: delete-task
+- assertVisible: Остановить сессию и удалить подзадачу?
+- tapOn: (?i)Отмена
+- assertVisible:
+    id: details-title
+    text: Черновик
+- tapOn: Назад
+- assertVisible:
+    id: session-indicator
+- tapOn:
+    id: task-title
+    text: Собрать макет.*
+- assertVisible: Детали задачи
+- waitForAnimationToEnd
+- tapOn:
+    id: delete-task
+- assertVisible: Остановить сессию и удалить задачу?
+- takeScreenshot: delete-with-session
+- tapOn: (?i)Остановить и удалить
+- tapOn:
+    id: notice-undo
+- assertNotVisible:
+    id: session-indicator
+- assertVisible:
+    id: task-title
+    text: Собрать макет.*
+- tapOn:
+    id: nav-focus
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Черновик, Секундомер · .*'

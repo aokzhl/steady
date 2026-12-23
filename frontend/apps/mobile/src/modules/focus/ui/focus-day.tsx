@@ -6,14 +6,20 @@ import { sessionTitle } from '@steady/task-sync/time-session'
 import type { LucideIcon } from 'lucide-react-native'
 import Clock3 from 'lucide-react-native/icons/clock-3'
 import Timer from 'lucide-react-native/icons/timer'
-import type { PropsWithChildren } from 'react'
+import type { PropsWithChildren, ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { whileStale } from '@/shared/lib/shown-again'
 import { Action } from '@/shared/ui/action'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import { useDayResults } from '../model/time-results'
+import { ResultNote } from './result-note'
 
-function Card({ title, testID, children }: PropsWithChildren<{ title: string; testID: string }>) {
+function Card({
+  title,
+  testID,
+  action,
+  children,
+}: PropsWithChildren<{ title: string; testID: string; action?: ReactNode }>) {
   const colors = useColors()
   return (
     <View
@@ -28,12 +34,23 @@ function Card({ title, testID, children }: PropsWithChildren<{ title: string; te
         backgroundColor: colors.card,
       }}
     >
-      <Text
-        accessibilityRole="header"
-        style={{ color: colors.foreground, fontSize: typography.label.size, fontWeight: '600' }}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          columnGap: 10,
+        }}
       >
-        {title}
-      </Text>
+        <Text
+          accessibilityRole="header"
+          style={{ color: colors.foreground, fontSize: typography.label.size, fontWeight: '600' }}
+        >
+          {title}
+        </Text>
+        {action}
+      </View>
       {children}
     </View>
   )
@@ -70,13 +87,13 @@ function DayLine({ icon: Icon, name, value }: { icon?: LucideIcon; name: string;
 function Result({ result, today }: { result: TimeResult; today: string }) {
   const colors = useColors()
   const title = sessionTitle(result)
-  const refused = result.refused && deliveryNote({ state: 'rejected', reason: result.refused })
+  const note = deliveryNote(result.delivery)
   const when = `${timeToolName(result.tool)} · ${resultSpan(result, today)}`
   const time = activeTimeLabel(result)
   return (
     <View
       accessible
-      accessibilityLabel={[title, when, refused, time].filter(Boolean).join(', ')}
+      accessibilityLabel={[title, when, note, time].filter(Boolean).join(', ')}
       testID="last-result"
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
     >
@@ -89,7 +106,7 @@ function Result({ result, today }: { result: TimeResult; today: string }) {
         </Text>
         <Text style={{ color: colors['muted-foreground'], fontSize: typography.caption.size }}>
           {when}
-          {refused && <Text style={{ color: colors.destructive }}>{' · ' + refused}</Text>}
+          <ResultNote delivery={result.delivery} />
         </Text>
       </View>
       <Text
@@ -116,11 +133,14 @@ export function FocusDay({
   owner,
   today,
   opening,
+  onTimeline,
   onRetry,
 }: {
   owner: string
   today: string
   opening: number
+  /** Opens «Хронология» of the day. */
+  onTimeline: () => void
   /** Opens the file anew. */
   onRetry: () => void
 }) {
@@ -171,7 +191,20 @@ export function FocusDay({
         )}
         <DayLine name="Полные помодоро" value={String(day.fullPomodoros)} />
       </Card>
-      <Card title="Последние записи" testID="last-results">
+      <Card
+        title="Последние записи"
+        testID="last-results"
+        action={
+          <Action
+            label="Хронология"
+            accessibilityLabel="Хронология за сегодня"
+            variant="link"
+            centered
+            testID="open-timeline"
+            onPress={onTimeline}
+          />
+        }
+      >
         {last.length === 0 ? (
           <Text style={{ color: colors['muted-foreground'], fontSize: typography.label.size + 1 }}>
             Записей пока нет. Они появятся после первой сессии.

@@ -69,6 +69,9 @@ import {
   watchPomodoroSettingsChannel,
   resetCycleChannel,
   watchTimeResultsChannel,
+  watchReportChannel,
+  watchResultsQueueChannel,
+  sendNowChannel,
   unsentTaskChangesChannel,
   type DesktopApi,
 } from '../ipc'
@@ -105,7 +108,8 @@ const api: DesktopApi = {
   addChild: (scope, parent, title) => ipcRenderer.invoke(addChildChannel, scope, parent, title),
   undoTaskCreation: (scope, task) => ipcRenderer.invoke(undoTaskCreationChannel, scope, task),
   discardRefusedTask: (scope, task) => ipcRenderer.invoke(discardRefusedTaskChannel, scope, task),
-  deleteTask: (scope, task) => ipcRenderer.invoke(deleteTaskChannel, scope, task),
+  deleteTask: (scope, task, stopSession) =>
+    ipcRenderer.invoke(deleteTaskChannel, scope, task, stopSession),
   restoreTask: (scope, task) => ipcRenderer.invoke(restoreTaskChannel, scope, task),
   setTaskCompleted: (scope, occurrence, completed) =>
     ipcRenderer.invoke(setTaskCompletedChannel, scope, occurrence, completed),
@@ -178,6 +182,9 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setPomodoroPlanChannel, scope, task, plan, basedOn),
   watchTimeResults: (scope, filter, listener) =>
     watch(watchTimeResultsChannel, [scope, filter], listener),
+  watchReport: (scope, request, listener) => watch(watchReportChannel, [scope, request], listener),
+  watchResultsQueue: (scope, listener) => watch(watchResultsQueueChannel, [scope], listener),
+  sendNow: (scope) => ipcRenderer.invoke(sendNowChannel, scope),
   onSystemResumed: (listener) => onSignal(systemResumedChannel, listener),
   readUnsentTaskChanges: () => ipcRenderer.invoke(unsentTaskChangesChannel),
   signIn: (credentials) => ipcRenderer.invoke(signInChannel, credentials),

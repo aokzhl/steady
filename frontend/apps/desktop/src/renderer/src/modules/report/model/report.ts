@@ -1,0 +1,40 @@
+import { useEffect, useState } from 'react'
+import { reportDays, shiftReport } from '@steady/task-sync/time-report'
+import { watchReport, type ReportPlace, type ReportRequest, type TimeReport } from '@/shared/api'
+
+type Watched = { scope: string; /** A new opening of the space reads it anew. */ opening: number }
+
+/**
+ * The report of a period, live; null until it is read. While another period is read the one of before
+ * stays, `reading`; `failed` if it cannot be.
+ */
+export function useReport({ scope, opening }: Watched, { period, day, tool }: ReportRequest) {
+  const [read, setRead] = useState<{ of: string; report: TimeReport | null } | null>(null)
+  const of = [scope, opening, period, day, tool].join()
+  useEffect(
+    () => watchReport(scope, { period, day, tool }, (report) => setRead({ of, report })),
+    [scope, period, day, tool, of],
+  )
+  return {
+    report: read?.report ?? null,
+    reading: read?.of !== of,
+    failed: read !== null && read.of === of && read.report === null,
+  }
+}
+
+const isIn = (day: string, { from, through }: { from: string; through: string }) =>
+  day >= from && day <= through
+
+/** The day a place in the report shows the period of, and whether that is the period of today. */
+export function shownReport({ period, day }: Pick<ReportPlace, 'period' | 'day'>, today: string) {
+  const shown = day ?? today
+  return { day: shown, current: isIn(today, reportDays(period, shown)) }
+}
+
+/** The day to keep for the period of `day`: none for the one of today, which moves on with it. */
+export const keptReportDay = (period: ReportPlace['period'], day: string, today: string) =>
+  isIn(today, reportDays(period, day)) ? null : day
+
+/** The place a period later or, with -1, before. */
+export const nextReport = ({ period, day }: ReportRequest, count: 1 | -1, today: string) =>
+  keptReportDay(period, shiftReport(period, day, count), today)

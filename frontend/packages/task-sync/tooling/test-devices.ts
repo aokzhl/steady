@@ -16,6 +16,7 @@ import {
 import { childOccurrenceId, labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
 import { taskTables } from '../model/task-tables.ts'
+import { testNow } from './test-clock.ts'
 import { accountA } from './test-spaces.ts'
 
 // Two devices of one account and a Focus between them, for the tests of what syncs.
@@ -183,7 +184,7 @@ export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 export function device(
   name: string,
   focus: Focus,
-  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic' | 'after'> = {},
+  ports: Pick<TaskSyncPorts, 'now' | 'monotonic' | 'after' | 'sleep'> = {},
 ) {
   const database = new PowerSyncDatabase({
     schema: taskSchema,
@@ -204,10 +205,11 @@ export function device(
       if (!focus.online) throw new Error('offline')
       return focus.respond?.(operations) ?? operations.map(focus.apply)
     },
-    ...clocks,
     syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
+    now: testNow,
+    ...ports,
   })
   databases.set(tasks, database)
   opened.push(tasks)

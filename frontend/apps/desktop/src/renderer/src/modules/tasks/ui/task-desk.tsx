@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { childrenShown } from '@steady/task-sync/subtask'
+import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
 import type { TaskListItem } from '@/shared/api'
 import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { useCommandKey } from '@/shared/lib/shortcut'
 import { parentOf } from '../model/selection'
+import type { TaskCommand } from '../model/task-commands'
 import { AppNotice } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { NewTaskForm } from './new-task-form'
 import { skipNotSaved } from './subtasks'
-import { NoDetails, TaskDetails } from './task-details'
+import { NoDetails, notDeleted, notRestored, TaskDetails } from './task-details'
 import { useTasks } from './tasks-provider'
 
 type Space = NonNullable<ReturnType<typeof useTasks>['space']>
@@ -127,6 +129,9 @@ type DeskInspectorProps = {
 export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps) {
   const { space, details, notice, parent, openTask, closeForm } = desk
   const { selected, select, newTask, projects, labels, notSaved, focusList } = space
+  /** Why a command failed for the task of the details; null if it did not. */
+  const failureOf = ({ failed }: TaskCommand, notDone: string) =>
+    failed !== null && failed.id === selected?.id ? (failed.refusal ?? notDone) : null
   /** The task whose button took the place of the one of its subtask just deleted, and when. */
   const uncovered = useRef<{ id: string; at: number } | null>(null)
   const keep = docked === null
@@ -163,6 +168,9 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
           takeFocus={details.takeFocus}
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
+          skipProblem={
+            isSessionAt(space.focus.shown?.session ?? null, selected.id) ? sessionSkipProblem : null
+          }
           openSubtask={(subtask) => openTask(subtask, keep)}
           openParent={parent && (() => openTask(parent, keep))}
           markFailed={notSaved.completed?.id ?? null}
@@ -185,7 +193,7 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
                 focusList()
               })
             },
-            failed: space.remove.failed === selected.id,
+            failure: failureOf(space.remove, notDeleted),
           }}
           discard={{
             async run() {
@@ -195,11 +203,11 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
               focusList()
               return true
             },
-            failed: space.discard.failed === selected.id,
+            failure: failureOf(space.discard, notDeleted),
           }}
           restore={{
             run: () => void space.restore.run(selected),
-            failed: space.restore.failed === selected.id,
+            failure: failureOf(space.restore, notRestored),
           }}
           tools={
             <TaskPlanSection

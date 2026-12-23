@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
   CalendarDays,
   Check,
@@ -32,7 +32,7 @@ import { MarkFailure, SubtasksSection } from './subtasks'
 import { TimeToolsMenu } from './time-tools-menu'
 import { TitleField } from './title-field'
 
-const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
+export const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
 export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
 const labelsNotSaved = 'Не удалось сохранить метки. Повторите попытку.'
@@ -40,8 +40,8 @@ const taskDeleted = 'Задача удалена на другом устрой�
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
 const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
 
-/** A command on the whole task, and whether it failed the last time. */
-type DetailsCommand<Result> = { run: () => Result; failed: boolean }
+/** A command on the whole task, and why it failed the last time; null after it was done. */
+type DetailsCommand<Result> = { run: () => Result; failure: string | null }
 
 type TaskDetailsProps = {
   task: TaskListItem
@@ -64,6 +64,8 @@ type TaskDetailsProps = {
   setCompleted: (completed: boolean) => void
   /** Skips an occurrence of a week, or takes the skip back. */
   setSkipped: (skipped: boolean) => void
+  /** Why the week is not skipped now; null while it can be. A skip can always be taken back. */
+  skipProblem: string | null
   /** Opens the details of a subtask of the task. */
   openSubtask: (subtask: TaskListItem) => void
   /** Opens the task a subtask belongs to; null for any other. */
@@ -136,6 +138,7 @@ export function TaskDetails({
   takeFocus,
   setCompleted,
   setSkipped,
+  skipProblem: ofSession,
   openSubtask,
   openParent,
   markFailed,
@@ -151,6 +154,9 @@ export function TaskDetails({
 }: TaskDetailsProps) {
   const { title, completed, skipped } = task
   const ofWeek = isOfWeek(task)
+  // A week skipped on another device meanwhile can still be brought back.
+  const skipProblem = skipped ? null : ofSession
+  const skipNote = useId()
   const { deliveries, schedule, priority, hold } = fields
   const [scheduling, setScheduling] = useState(false)
   const deleted = isDeleted(task)
@@ -177,9 +183,7 @@ export function TaskDetails({
   const notes = deliveryNotes(deliveries)
   /** Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
   const discardable = deliveries !== null && awaitsChoice(deliveries.deleted)
-  const discardTask = (
-    <DiscardTask discard={discard.run} failure={discard.failed ? notDeleted : null} />
-  )
+  const discardTask = <DiscardTask discard={discard.run} failure={discard.failure} />
   const scheduleError = schedule.failure !== null && (
     <p role="alert" className="text-sm text-destructive">
       {schedule.failure}
@@ -305,6 +309,11 @@ export function TaskDetails({
         ))}
         {open && !scheduling && scheduleError}
         {markFailed === task.id && <MarkFailure />}
+        {ofWeek && !completed && skipProblem !== null && blocked === null && (
+          <p id={skipNote} className="detail-note">
+            Пропустить неделю нельзя: идёт её сессия. {skipProblem}
+          </p>
+        )}
         {skipFailure !== null && (
           <p role="alert" className="in-place-of-list text-sm text-destructive">
             {skipFailure}
@@ -325,9 +334,9 @@ export function TaskDetails({
             {labelsNotSaved}
           </p>
         )}
-        {(deleted ? restore : remove).failed && (
+        {(deleted ? restore : remove).failure !== null && (
           <p role="alert" className="text-sm text-destructive">
-            {deleted ? notRestored : notDeleted}
+            {(deleted ? restore : remove).failure}
           </p>
         )}
         {!parent && (
@@ -406,8 +415,12 @@ export function TaskDetails({
               size="sm"
               type="button"
               disabled={awaitsChoice(task.delivery)}
+              className="aria-disabled:opacity-50"
+              aria-disabled={skipProblem !== null || undefined}
+              aria-describedby={skipProblem === null ? undefined : skipNote}
+              title={skipProblem ?? undefined}
               onClick={(event) => {
-                if (event.detail > 1) return
+                if (event.detail > 1 || skipProblem !== null) return
                 // The next week takes its row in the lists of all days.
                 hold()
                 setSkipped(!skipped)

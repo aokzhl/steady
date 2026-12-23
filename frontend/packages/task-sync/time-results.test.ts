@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 
-import type { FinishedSession, TaskSpace, TimeResult, TimeResultsFilter } from './index.ts'
-import { activeTimeLabel, storedResult } from './model/time-results.ts'
+import type {
+  FinishedSession,
+  ResultsQueue,
+  TaskSpace,
+  TimeResult,
+  TimeResultsFilter,
+} from './index.ts'
+import { activeTimeLabel, resultsQueueLabel, storedResult } from './model/time-results.ts'
 import { accountWriter } from './service/account-tasks.ts'
 import { insertRow } from './service/task-space.ts'
 import { insertResult } from './service/time-results.ts'
@@ -40,6 +46,9 @@ function sevenMinutes(changes: Partial<FinishedSession> = {}): FinishedSession {
 const resultsOf = (tasks: TaskSpace, filter: TimeResultsFilter = {}) =>
   when<TimeResult[]>((...on) => tasks.watchTimeResults(filter, ...on))
 
+const queueOf = (tasks: TaskSpace, expected?: (queue: ResultsQueue) => boolean) =>
+  when<ResultsQueue>((...on) => tasks.watchResultsQueue(...on), expected)
+
 /** Writes a result as the end of a session does, inside a transaction of the space. */
 async function add(tasks: TaskSpace, owner: string, result: FinishedSession) {
   const database = databases.get(tasks) ?? spaces.databaseOf(tasks)
@@ -71,8 +80,9 @@ test('a result made offline stays through a restart and reaches Focus once', asy
   await mac.close()
 
   mac = device('mac', focus)
-  const kept = [{ ...result, id, activeSeconds: 420, refused: null }]
-  expect(await resultsOf(mac)).toEqual(kept)
+  const shown = { ...result, id, activeSeconds: 420, refused: null }
+  const kept = [{ ...shown, delivery: { state: 'confirmed' } }]
+  expect(await resultsOf(mac)).toEqual([{ ...shown, delivery: { state: 'pending' } }])
   expect(await mac.unsentChanges()).toBe(3)
   // The answer is lost once: the same operation goes again.
   const lost: string[] = []
@@ -129,6 +139,76 @@ test('a result waits through failures of Focus and a closed session', async () =
   expect(await resultsOf(mac)).toMatchObject([{ id, refused: null }])
 })
 
+test('what waits is counted, told and sent at once on «Повторить»', async () => {
+  const focus = fakeFocus()
+  // A pause ends only when it is cut short.
+  const pauses: number[] = []
+  const mac = device('mac', focus, {
+    sleep: (ms, signal) =>
+      new Promise<void>((resolve) => {
+        pauses.push(ms)
+        signal.addEventListener('abort', () => resolve())
+      }),
+  })
+  await sync(mac, focus)
+  focus.respond = () => {
+    throw new Error('503')
+  }
+  const id = await add(mac, accountA, sevenMinutes())
+  await add(mac, accountA, sevenMinutes())
+  await expect.poll(() => pauses.length, { timeout: 15_000 }).toBe(1)
+  expect(await queueOf(mac)).toEqual({ waiting: 2, signInRequired: false, refused: 0 })
+  expect((await resultsOf(mac)).map(({ delivery }) => delivery.state)).toEqual([
+    'pending',
+    'pending',
+  ])
+  mac.sendNow()
+  await expect.poll(() => pauses.length).toBe(2)
+
+  // The session closes: they wait for the sign-in, and the watches tell it without a change of a row.
+  focus.signedIn = false
+  mac.sendNow()
+  expect(await queueOf(mac, (queue) => queue.signInRequired)).toMatchObject({ waiting: 2 })
+  expect((await resultsOf(mac)).map(({ delivery }) => delivery.state)).toEqual([
+    'signInRequired',
+    'signInRequired',
+  ])
+  // The work goes on meanwhile.
+  await mac.createTask({ title: 'Письмо', day: today })
+
+  // Focus refuses one of them: it waits no more, and nothing sends it again.
+  focus.signedIn = true
+  focus.respond = (operations) =>
+    operations.map((operation) =>
+      operation.row_id === id
+        ? { id: operation.id, status: 'rejected', reason: 'invalid' }
+        : focus.apply(operation),
+    )
+  mac.sendNow()
+  expect(await queueOf(mac, ({ waiting }) => waiting === 0)).toEqual({
+    waiting: 0,
+    signInRequired: false,
+    refused: 1,
+  })
+  mac.sendNow()
+  expect((await resultsOf(mac)).find((each) => each.id === id)?.delivery).toEqual({
+    state: 'rejected',
+    reason: 'invalid',
+  })
+})
+
+test('the queue of results reads as in the design', () => {
+  const labels = [0, 1, 2, 5, 11, 21].map((waiting) => resultsQueueLabel({ waiting }))
+  expect(labels).toEqual([
+    null,
+    '1 результат ожидает отправки',
+    '2 результата ожидают отправки',
+    '5 результатов ожидают отправки',
+    '11 результатов ожидают отправки',
+    '21 результат ожидает отправки',
+  ])
+})
+
 test('a result that waits does not make its task wait', async () => {
   const focus = fakeFocus()
   const mac = device('mac', focus)
@@ -156,7 +236,13 @@ test.each(['invalid', 'refused'] as const)(
     const result = sevenMinutes(of(task))
     const id = await add(mac, accountA, result)
     await expect.poll(() => mac.unsentChanges(), { timeout: 15_000 }).toBe(0)
-    const refused = { ...result, id, activeSeconds: 420, refused: reason }
+    const refused = {
+      ...result,
+      id,
+      activeSeconds: 420,
+      refused: reason,
+      delivery: { state: 'rejected', reason },
+    }
     expect(await resultsOf(mac)).toEqual([refused])
 
     focus.respond = null
@@ -174,7 +260,10 @@ test('the results of a guest and of each account are apart, and the guest sends 
   const task = await guest.createTask({ title: 'Отчёт', day: today })
   const result = sevenMinutes(of(task))
   const id = await add(guest, 'guest', result)
-  expect(await resultsOf(guest)).toEqual([{ ...result, id, activeSeconds: 420, refused: null }])
+  expect(await resultsOf(guest)).toEqual([
+    { ...result, id, activeSeconds: 420, refused: null, delivery: { state: 'local' } },
+  ])
+  expect(await queueOf(guest)).toEqual({ waiting: 0, signInRequired: false, refused: 0 })
   expect(await guest.unsentChanges()).toBe(0)
   const a = spaces.open(accountA)
   await add(a, accountA, sevenMinutes())

@@ -1,0 +1,102 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# «Отчёт» behind «Ещё»: nothing yet, then a stopwatch of a task and the mark of it, by tasks and in the order
+# of time, the week before and the way back, the tool, and the place after a restart. The screenshots are for
+# comparing with the references of #231.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-more
+- assertVisible:
+    id: nav-report
+- waitForAnimationToEnd
+- takeScreenshot: module-nav
+- tapOn:
+    id: close-more
+- assertNotVisible:
+    id: nav-report
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-report
+- assertVisible: Записей пока нет
+- takeScreenshot: report-empty
+
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Подготовить первый экран лендинга
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+# Less than a second of work leaves no result.
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 2500
+    optional: true
+# The mark ends the session and saves its time.
+- tapOn:
+    id: task-checkbox
+- assertNotVisible:
+    id: session-indicator
+
+# «Хронология» of «Фокус» leads to the day.
+- tapOn:
+    id: nav-focus
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: last-result
+- tapOn:
+    id: open-timeline
+- assertVisible:
+    id: report-session
+- assertVisible:
+    id: report-mark
+    text: 'Подготовить первый экран лендинга, .* · выполнено'
+- waitForAnimationToEnd
+- takeScreenshot: report-timeline
+- tapOn: Сводка
+- assertVisible:
+    id: report-row
+    text: 'Подготовить первый экран лендинга, Меньше минуты, Секундомер меньше минуты'
+- tapOn: Неделя
+- assertVisible:
+    id: report-range
+    text: .* — .*
+- waitForAnimationToEnd
+- takeScreenshot: report-summary
+
+# The week before has nothing, and «Сегодня» comes back.
+- tapOn:
+    id: report-before
+- assertVisible: За этот период записей нет
+- tapOn:
+    id: report-today
+- assertVisible:
+    id: report-row
+- tapOn:
+    id: report-tool
+- tapOn: Помодоро
+- assertVisible: Нет записей по выбранному фильтру
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Нет записей по выбранному фильтру
+    timeout: 30000
+- takeScreenshot: report-filter
+- tapOn:
+    id: all-tools
+- assertVisible:
+    id: report-row

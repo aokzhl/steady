@@ -77,7 +77,7 @@ export function useTaskChanges(
     ...command,
   })
   const remove = useMutation({
-    mutationFn: () => tasksFor(owner).deleteTask(taskId),
+    mutationFn: (options: { stopSession: boolean }) => tasksFor(owner).deleteTask(taskId, options),
     onSuccess: onDeleted,
     ...command,
   })
@@ -107,7 +107,7 @@ export function useTaskChanges(
     project,
     /** Gives the task pomodoro settings of its own, or with null none. */
     plan,
-    /** Moves the task to «Удалённые». */
+    /** Moves the task to «Удалённые»; `stopSession` if it or a subtask of it has the session. */
     remove,
     /** Removes a task whose creation Focus refused from this device for good. */
     discard,

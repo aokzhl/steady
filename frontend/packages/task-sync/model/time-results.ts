@@ -1,4 +1,5 @@
-import type { RefusalReason } from './task-schema.ts'
+import { counted } from './counted.ts'
+import type { RefusalReason, TaskDelivery } from './task-schema.ts'
 import type { StoredValue } from './task-tables.ts'
 
 // The results of the time tools (spec #142, «Данные»): what a finished session counted. A result is
@@ -39,6 +40,12 @@ export type FinishedSession = {
   segments: readonly TimeSegment[]
 }
 
+/** What of `TaskDelivery` a result may be: it never changes, so it never conflicts. */
+export type ResultDelivery = Extract<
+  TaskDelivery,
+  { state: 'local' | 'confirmed' | 'pending' | 'signInRequired' | 'rejected' }
+>
+
 export type TimeResult = FinishedSession & {
   /** The one of the session: a session leaves one result, however many times it is written. */
   id: string
@@ -46,6 +53,26 @@ export type TimeResult = FinishedSession & {
   activeSeconds: number
   /** Why Focus finally refused it; it stays on this device. Null for any other result. */
   refused: RefusalReason | null
+  /** How far it got on its way to Focus; `deliveryNote` tells it. */
+  delivery: ResultDelivery
+}
+
+/** What the results of a space wait for, see `resultsQueueLabel`; nothing for the guest. */
+export type ResultsQueue = {
+  /** How many wait to be sent. */
+  waiting: number
+  /** Whether they wait for a sign-in. */
+  signInRequired: boolean
+  /** How many Focus finally refused: they stay on this device and are not sent again. */
+  refused: number
+}
+
+const waitingResults = counted('результат ожидает', 'результата ожидают', 'результатов ожидают')
+
+/** «2 результата ожидают отправки»; null while none do. */
+export function resultsQueueLabel({ waiting }: Pick<ResultsQueue, 'waiting'>): string | null {
+  if (waiting === 0) return null
+  return `${waitingResults(waiting)} отправки`
 }
 
 /** Which results `TaskSpace.watchTimeResults` gives; without a part, whatever it is. */
@@ -59,7 +86,10 @@ export type TimeResultsFilter = {
   limit?: number | undefined
 }
 
-/** A row of `time_tool_results` with why Focus refused it. */
+/**
+ * A row of `time_tool_results` with why Focus refused it, and with `queued`: 1 while it waits in the upload
+ * queue, 0 after it, and null for a guest, who has none.
+ */
 export type TimeResultRow = Record<string, StoredValue> & { id: string }
 
 const ms = (iso: string) => Date.parse(iso)
@@ -137,7 +167,15 @@ function parsed(text: string | null): unknown {
   }
 }
 
-export function readResult(row: TimeResultRow): TimeResult {
+function readDelivery({ refused, queued }: TimeResultRow, signInRequired: boolean): ResultDelivery {
+  if (queued === null) return { state: 'local' }
+  if (refused) return { state: 'rejected', reason: refused as RefusalReason }
+  if (queued === 0) return { state: 'confirmed' }
+  return { state: signInRequired ? 'signInRequired' : 'pending' }
+}
+
+/** `signInRequired` reports that the last upload found no session. */
+export function readResult(row: TimeResultRow, signInRequired = false): TimeResult {
   const text = (name: string) => (row[name] ?? null) as string | null
   const task = text('task_id')
   const segments = parsed(text('segments'))
@@ -160,6 +198,7 @@ export function readResult(row: TimeResultRow): TimeResult {
       endedAt: moment(segment.ended_at),
     })),
     refused: text('refused') as RefusalReason | null,
+    delivery: readDelivery(row, signInRequired),
   }
 }
 

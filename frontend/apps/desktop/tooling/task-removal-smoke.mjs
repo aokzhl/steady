@@ -207,7 +207,7 @@ try {
   async function deleteWhileTyping() {
     await row('Первая').click()
     await titleField().fill(typed)
-    await command('deleteTask', 'Первая')
+    await command('deleteTask', 'Первая', false)
     await expect(gone()).toBeVisible()
     await expect(row('Первая')).toHaveCount(0)
     await expect(titleField()).toHaveValue(typed)

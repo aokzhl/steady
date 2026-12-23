@@ -27,7 +27,7 @@ import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { PomodoroLauncher, useFocusSession, type FocusSession } from '@/modules/focus'
 import { useLabels, type Labels } from '@/modules/labels'
-import { useProjects, type Projects } from '@/modules/projects'
+import { useProjects, type OpenProjects } from '@/modules/projects'
 import type {
   CalendarView,
   LabelListItem,
@@ -35,6 +35,7 @@ import type {
   ListFilter,
   PomodoroLaunch,
   ProjectListItem,
+  ReportPlace,
   SearchResult,
   SessionTool,
   TaskListItem,
@@ -53,6 +54,7 @@ import { readTask, useTaskSpace } from '../model/task-space'
 import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
 import { useViewState } from '../model/view-state'
+import { useStopSession } from './stop-session-dialog'
 
 /** Where the user is: the module, the list, the selected task, the sidebar and the calendar. */
 type Navigation = {
@@ -67,6 +69,11 @@ type Navigation = {
   /** The tool «Фокус» starts. */
   focusTool: SessionTool
   chooseFocusTool: (tool: SessionTool) => void
+  /** Where the user is in «Отчёт». */
+  report: ReportPlace
+  moveReport: (change: Partial<ReportPlace>) => void
+  /** Opens «Хронология» of today. */
+  openTimeline: () => void
   list: ListContext
   /** What narrows the list, as far as it works there. */
   filter: ListFilter
@@ -84,7 +91,7 @@ type Navigation = {
 const pomodoroStarted = 'Помодоро началось'
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
-  projects: Projects
+  projects: OpenProjects
   /** The project whose list is open; null for a shared list, or until it is known. */
   project: ProjectListItem | null
   labels: Labels
@@ -250,6 +257,13 @@ function useNavigation(
     moveCalendar: (change) => move({ calendar: { ...view.calendar, ...change } }),
     focusTool: view.focusTool,
     chooseFocusTool: (focusTool) => move({ focusTool }),
+    report: view.report,
+    moveReport: (change) => move({ report: { ...view.report, ...change } }),
+    openTimeline() {
+      setVisit((visits) => visits + 1)
+      const report = { period: 'day', day: null, view: 'timeline', tool: null } as const
+      move({ module: 'report', report })
+    },
     list: view.list,
     filter: view.filter,
     showList(list, occurrence) {
@@ -324,12 +338,15 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const foundOpened = useCallback(() => setFound(null), [])
   const [listFocus, setListFocus] = useState(0)
   const focusList = useCallback(() => setListFocus((request) => request + 1), [])
+  const working = focus.shown?.session ?? null
+  const stopSession = useStopSession(working)
   const { tellCreated, tellMoved, tellSkipped, ...commands } = useTaskCommands({
     scope,
     selection,
     notes,
     subtasks,
     notice,
+    stopsSession: stopSession.stopsSession,
     onUndone(moved, next) {
       if (selectedId === moved) goOnWith(next)
     },
@@ -386,6 +403,21 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   >(null)
   if (!view) return <TasksContext value={null}>{children}</TasksContext>
 
+  /** Opens the task of the session where the user is, else in its own list. */
+  async function openSession() {
+    const owner = focus.shown?.session.owner
+    const task = owner && (await readTask(scope, owner.occurrence))
+    if (!task) {
+      notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+      return focusList()
+    }
+    const item = asListItem(aside ? 'all' : list, today, task)
+    const listed = space.items?.some(
+      ({ id, children }) => id === item.id || children.some((child) => child.id === item.id),
+    )
+    openFound({ item, opens: listed ? null : homeOf(item) })
+  }
+
   /** Starts the pomodoro that was configured and tells it; the result is why it did not start. */
   async function launchPomodoro(launch: PomodoroLaunch) {
     const failure = await focus.start('pomodoro', configuring!.occurrence, launch)
@@ -425,6 +457,12 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             newTask.close()
             navigation.showModule(module)
           }),
+        openTimeline: () =>
+          afterTitle(() => {
+            selection.choose(null)
+            newTask.close()
+            navigation.openTimeline()
+          }),
         space: {
           ...space,
           scope,
@@ -433,7 +471,10 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           focusList,
           listFocus,
           openFound,
-          projects,
+          projects: {
+            ...projects,
+            session: { project: working?.project ?? null, open: openSession },
+          },
           project,
           labels,
           focus,
@@ -442,20 +483,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
             notice.show({ label: (await focus.start(tool, occurrence)) ?? started, undo: null })
           },
           configurePomodoro: setConfiguring,
-          async openSession() {
-            const owner = focus.shown?.session.owner
-            const task = owner && (await readTask(scope, owner.occurrence))
-            if (!task) {
-              notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
-              return focusList()
-            }
-            const item = asListItem(aside ? 'all' : list, today, task)
-            const listed = space.items?.some(
-              ({ id, children }) =>
-                id === item.id || children.some((child) => child.id === item.id),
-            )
-            openFound({ item, opens: listed ? null : homeOf(item) })
-          },
+          openSession,
           narrow: (next) =>
             afterTitle(() => {
               selection.choose(null)
@@ -531,6 +559,7 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       }}
     >
       {children}
+      {stopSession.dialog}
       {/* Above the rows: the task may leave its list, and what was typed stays. */}
       {configuring && (
         <PomodoroLauncher

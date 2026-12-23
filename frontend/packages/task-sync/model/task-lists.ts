@@ -1,4 +1,5 @@
 import { addDays } from './calendar-day.ts'
+import { counted } from './counted.ts'
 import { takesTasks, type ProjectListItem, type TaskProject } from './project.ts'
 import { compareCreated } from './project-values.ts'
 import { hasLabel, labelTag, type TaskLabel } from './label.ts'
@@ -443,12 +444,7 @@ export function foundCount(
 }
 
 /** «1 задача», «3 задачи», «15 задач». */
-export function taskCountLabel(count: number): string {
-  const tens = count % 100
-  const ones = count % 10
-  if (ones === 1 && tens !== 11) return count + ' задача'
-  return count + (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? ' задачи' : ' задач')
-}
+export const taskCountLabel = counted('задача', 'задачи', 'задач')
 
 /** The open occurrences of each list of `today` out of the listed ones and the series. */
 export function listCounts(
