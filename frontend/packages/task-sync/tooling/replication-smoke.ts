@@ -1415,6 +1415,83 @@ try {
   }
   assert.equal(daysOfWalk(), `${day} ${day} true, ${nextDay} ${nextDay} true`)
 
+  // One day moved on the Mac shows on the iPhone on its new day and not on the one it is of; the days
+  // around it stay. The mark the iPhone makes of it meanwhile is kept with the move.
+  const [d12, d13, d14, d15] = ['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15'] as const
+  /** The occurrence of the series of `source` as `tasks` lists it for the days from the 12th on. */
+  const dayOfWalk = (tasks: ReturnType<typeof openToday>, source: string) =>
+    new Promise<TaskListItem>((resolve, reject) => {
+      const stop = tasks.watchPeriod(
+        { from: d12, through: '2026-12-20' },
+        day,
+        (items) => {
+          const found = items.find(
+            (item) => item.taskId === walk.taskId && item.series?.on === source,
+          )
+          if (!found) return
+          setTimeout(() => stop())
+          resolve(found)
+        },
+        reject,
+      )
+    })
+  const walkOn = async (
+    tasks: ReturnType<typeof openToday>,
+    source: string,
+    expected: (item: TaskListItem) => boolean,
+  ) =>
+    waitFor(async () => {
+      const item = await dayOfWalk(tasks, source)
+      return expected(item) && item
+    })
+  const repeat = { kind: 'daily' } as const
+  await link.offline()
+  const { id: movedDay } = await dayOfWalk(macA, d12)
+  await dayOfWalk(phoneA, d12)
+  await macA.setSchedule(movedDay, { day: d14, plannedTime: 540, repeat })
+  await phoneA.setCompleted(movedDay, true)
+  await delivered(macA)
+  await link.online()
+  for (const tasks of [macA, phoneA]) {
+    const moved = await walkOn(
+      tasks,
+      d12,
+      ({ scheduledOn, completed, delivery }) =>
+        scheduledOn === d14 && completed && delivery.state === 'confirmed',
+    )
+    assert.equal(moved.id, movedDay)
+    const on = await new Promise<TaskListItem[]>((resolve, reject) => {
+      const stop = tasks.watchPeriod(
+        { from: d12, through: d14 },
+        day,
+        (items) => {
+          setTimeout(() => stop())
+          resolve(items.filter(({ taskId }) => taskId === walk.taskId))
+        },
+        reject,
+      )
+    })
+    // None on its own day, two on the new one.
+    assert.deepEqual(
+      on.map(({ scheduledOn }) => scheduledOn),
+      [d13, d14, d14],
+    )
+  }
+
+  // Two moves of one day conflict, and the iPhone keeps its own.
+  await link.offline()
+  const { id: contested } = await dayOfWalk(macA, d13)
+  await dayOfWalk(phoneA, d13)
+  await macA.setSchedule(contested, { day: d14, plannedTime: 540, repeat })
+  await phoneA.setSchedule(contested, { day: d15, plannedTime: 540, repeat })
+  await delivered(macA)
+  await link.online()
+  const kept = await walkOn(phoneA, d13, ({ delivery }) => delivery.state === 'conflict')
+  assert.equal(kept.scheduledOn, d15)
+  assert.equal((await dayOfWalk(macA, d13)).scheduledOn, d14)
+  assert.equal(focusSql(`SELECT scheduled_on FROM task_occurrences WHERE id = '${contested}'`), d14)
+  const allDays = daysOfWalk()
+
   // A client from before repeats has nothing of a series. A one-off task it knows disappears from it
   // once the Mac makes it repeat. The changes it could not send until then are kept, and its queue goes
   // on: it neither brings the task back nor deletes it.
@@ -1480,7 +1557,7 @@ try {
   const seriesOfB = device('mac-b-series', stand, dir)
   assert.equal((await seriesOfB.session.signIn(accountB))?.id, accountB.id)
   const markedByB = await seriesOfB.applyTaskChanges(
-    [nextDay, '2026-12-12'].map((source_on) => ({
+    [nextDay, '2026-12-20'].map((source_on) => ({
       id: randomUUID(),
       table: 'task_occurrences' as const,
       op: 'put' as const,
@@ -1499,12 +1576,12 @@ try {
     markedByB.map((outcome) => outcome.status === 'rejected' && outcome.reason),
     ['refused', 'refused'],
   )
-  assert.equal(daysOfWalk(), `${day} ${day} true, ${nextDay} ${nextDay} true`)
+  assert.equal(daysOfWalk(), allDays)
 
   await macA.close()
   await phoneA.close()
   console.log(
-    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema markedWalk a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day.',
+    'MVP 27–30 on the stand: tasks and marks travelled between the Mac and the iPhone, an offline mark survived reopening, B saw no tasks of A, and the deferred mark of A left after the return to A. The planned time travelled with its revision, two times conflicted while the mark still arrived, a new day moved a task between the lists of both devices and two days conflicted, a title and a priority changed on two devices were both kept, two titles conflicted, a note of 50 000 characters arrived whole and offline ones without a conflict, two notes conflicted, a task created from the draft of the Mac arrived whole, an undone creation left nothing on either device and in Focus, a task without a date travelled to «Выполненные» and back, a client of the previous schema marked a task of the new one and lost it while it was deleted, a deletion joined a title of another device, a deletion against a restoration conflicted, a project with its task travelled while B got neither, a client from before projects renamed that task and added its own, a new name joined the archive of another device, two names conflicted, labels with their links and a filter by them travelled while B got none and could take none, a client from before labels renamed a labelled task and undid its own with its link, one label given on two devices was one link, a deletion that gave way to an undo lost no link, a link to a deleted label was refused without holding the queue, and the undo returned the same links. Subtasks from the draft of the Mac arrived with their note and label, marks of a parent and of a subtask made apart were both kept, a client from before subtasks saw none of them while they followed what it did to their parent, its undone task took one along, and B could add none. A series of the Mac arrived without a row of any day, a mark of the iPhone was the one of the same day, a day markedWalk on both devices offline was one occurrence, a client from before repeats lost a task made repeating without losing its own unsent changes of it, and B could mark no day.',
   )
 } finally {
   link?.stop()

@@ -246,14 +246,30 @@ def test_the_values_of_an_occurrence_of_a_series_make_sense_together(
 GROUPS = ("title", "priority", "note", "project", "recurrence", "deleted")
 
 
-def test_b_neither_marks_nor_detects_the_series_of_a(focus, rows, keys, account, task):
+def test_b_neither_changes_nor_detects_the_series_of_a(
+    focus, rows, keys, account, task
+):
     answers(focus, account, done(task))
     b = headers(keys[0])
     missing = str(uuid4())
     assert (
         answers(focus, b, done(task), done(task, NEXT), done(missing)) == [REFUSED] * 3
     )
-    assert len(rows(STORED, task=task)) == 1
+    # Nor does it move one, whether A has a row of the day or not.
+    row = occurrence_id(task)
+    assert (
+        answers(
+            focus,
+            b,
+            of_day(task, scheduled_on=NEXT),
+            of_day(task, NEXT, scheduled_on=DAY),
+            of_day(missing, scheduled_on=NEXT),
+            patch("task_occurrences", row, "schedule", 1, scheduled_on=NEXT),
+        )
+        == [REFUSED] * 4
+    )
+    [stored] = rows(STORED, task=task)
+    assert (stored["source_on"], stored["scheduled_on"]) == (DAY, DAY)
 
 
 def test_a_day_the_rule_does_not_give_is_accepted(focus, account, task):

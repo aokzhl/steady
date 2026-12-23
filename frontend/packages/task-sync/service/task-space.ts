@@ -744,7 +744,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       }
       await write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
-        if (shown) assertTakesChanges(shown)
+        // A day of a series whose task is gone would be written without it.
+        if (!shown) throw new Error(notFound('tasks'))
+        assertTakesChanges(shown)
         await writer.change(tx, {
           table: 'task_occurrences',
           rowId: occurrence,
@@ -763,8 +765,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await opening
       return write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence, true)
-        if (shown) assertTakesChanges(shown, 'schedule')
-        if (shown?.series) {
+        if (!shown) throw new Error(notFound('tasks'))
+        assertTakesChanges(shown, 'schedule')
+        if (shown.series) {
           if (day === null) throw new Error(seriesDayProblem)
           const same = schedule.repeat === undefined || sameRepeat(repeat, repeatOf(shown))
           if (!same || plannedTime !== (shown.plannedTime ?? null))
@@ -772,7 +775,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           await moveOccurrence(tx, occurrence, day, basedOn)
           return null
         }
-        if (shown && repeat && day !== null) {
+        if (repeat && day !== null) {
           if ((shown.children ?? []).length > 0) throw new Error(repeatedParentProblem)
           await writer.change(tx, {
             table: 'tasks',
@@ -790,7 +793,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           joinUnaccepted: true,
           basedOn,
         })
-        if (!shown || !repeat || shown.completed) return null
+        if (!repeat || shown.completed) return null
         const family = await readFamily(tx, ofTask, [shown.taskId], { children: false })
         const [series] = listed(family, await readCatalog(tx)).series
         const today = localDay(now())

@@ -212,6 +212,8 @@ export type TaskParent = {
   title: string
   completed: boolean
   deletedAt: string | null
+  /** Whether it repeats: then it takes no subtask back until #163. */
+  repeats: boolean
 }
 
 /**

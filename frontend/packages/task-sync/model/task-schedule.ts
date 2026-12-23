@@ -15,7 +15,7 @@ export type TaskSchedule = {
    * How a task repeats from its day on; null is not at all, the only value without a day. Where it is
    * left out, as by a client that does not show it, nothing is said about it.
    */
-  repeat?: Repeat | null
+  repeat?: Repeat | null | undefined
 }
 
 /** A day of a series moved from `from` to `to`, for `TaskSpace.undoMove`. */
