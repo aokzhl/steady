@@ -254,8 +254,11 @@ export interface DesktopApi {
   undoTaskCreation(scope: string, task: string): Promise<void>
   /** Removes a task whose creation the server refused from this Mac, by the id of the task. */
   discardRefusedTask(scope: string, task: string): Promise<void>
-  /** Moves a task to «Удалённые», by the id of the task. */
-  deleteTask(scope: string, task: string): Promise<void>
+  /**
+   * Moves a task to «Удалённые», by the id of the task. While the session is of it or of a subtask of it,
+   * it is refused without `stopSession`, which saves the time and ends the session with it.
+   */
+  deleteTask(scope: string, task: string, stopSession: boolean): Promise<void>
   /** Brings a deleted task back to its lists as it was. */
   restoreTask(scope: string, task: string): Promise<void>
   /** Marks or unmarks a task occurrence; the live list shows it at once. */

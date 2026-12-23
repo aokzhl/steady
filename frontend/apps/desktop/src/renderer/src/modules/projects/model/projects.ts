@@ -95,3 +95,13 @@ export function useProjects(scope: string, opening: number) {
 }
 
 export type Projects = ReturnType<typeof useProjects>
+
+/** The projects with what the session of a time tool means for them. */
+export type OpenProjects = Projects & {
+  session: {
+    /** The project the session is of, which stays out of the archive meanwhile; null for none. */
+    project: string | null
+    /** Opens the task of the session. */
+    open: () => void
+  }
+}

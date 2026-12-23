@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
   CalendarDays,
   Check,
@@ -64,6 +64,8 @@ type TaskDetailsProps = {
   setCompleted: (completed: boolean) => void
   /** Skips an occurrence of a week, or takes the skip back. */
   setSkipped: (skipped: boolean) => void
+  /** Why the week is not skipped now; null while it can be. */
+  skipProblem: string | null
   /** Opens the details of a subtask of the task. */
   openSubtask: (subtask: TaskListItem) => void
   /** Opens the task a subtask belongs to; null for any other. */
@@ -136,6 +138,7 @@ export function TaskDetails({
   takeFocus,
   setCompleted,
   setSkipped,
+  skipProblem,
   openSubtask,
   openParent,
   markFailed,
@@ -151,6 +154,7 @@ export function TaskDetails({
 }: TaskDetailsProps) {
   const { title, completed, skipped } = task
   const ofWeek = isOfWeek(task)
+  const skipNote = useId()
   const { deliveries, schedule, priority, hold } = fields
   const [scheduling, setScheduling] = useState(false)
   const deleted = isDeleted(task)
@@ -305,6 +309,11 @@ export function TaskDetails({
         ))}
         {open && !scheduling && scheduleError}
         {markFailed === task.id && <MarkFailure />}
+        {ofWeek && !completed && skipProblem !== null && blocked === null && (
+          <p id={skipNote} className="detail-note">
+            Пропустить неделю нельзя: идёт её сессия. {skipProblem}
+          </p>
+        )}
         {skipFailure !== null && (
           <p role="alert" className="in-place-of-list text-sm text-destructive">
             {skipFailure}
@@ -406,8 +415,12 @@ export function TaskDetails({
               size="sm"
               type="button"
               disabled={awaitsChoice(task.delivery)}
+              className="aria-disabled:opacity-50"
+              aria-disabled={skipProblem !== null || undefined}
+              aria-describedby={skipProblem === null ? undefined : skipNote}
+              title={skipProblem ?? undefined}
               onClick={(event) => {
-                if (event.detail > 1) return
+                if (event.detail > 1 || skipProblem !== null) return
                 // The next week takes its row in the lists of all days.
                 hold()
                 setSkipped(!skipped)

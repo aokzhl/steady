@@ -1,4 +1,4 @@
-export { useProjects, type Projects } from './model/projects'
+export { useProjects, type OpenProjects, type Projects } from './model/projects'
 export { ArchiveBanner, ProjectHeading, ProjectHeadingMenu } from './ui/project-heading'
 export { ProjectDot } from './ui/project-dot'
 export { ProjectPicker } from './ui/project-picker'

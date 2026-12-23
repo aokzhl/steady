@@ -306,8 +306,8 @@ export function createTaskSpaces({
     discardRefused(owner: TaskOwner, task: string) {
       return open(owner).discardRefused(task)
     },
-    deleteTask(owner: TaskOwner, task: string) {
-      return open(owner).deleteTask(task)
+    deleteTask(owner: TaskOwner, task: string, stopSession: boolean) {
+      return open(owner).deleteTask(task, { stopSession })
     },
     restoreTask(owner: TaskOwner, task: string) {
       return open(owner).restoreTask(task)

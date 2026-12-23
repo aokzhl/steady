@@ -3,11 +3,11 @@ import { Archive, Ellipsis, RotateCcw } from 'lucide-react'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { NameField, useTypedName } from '@/shared/ui/name-field'
-import type { Projects } from '../model/projects'
+import type { OpenProjects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu } from './project-menu'
 
-type OpenedProjectProps = { project: ProjectListItem; projects: Projects }
+type OpenedProjectProps = { project: ProjectListItem; projects: OpenProjects }
 
 /** The caption and the name of the opened project over its list; the name is changed in place. */
 export function ProjectHeading({

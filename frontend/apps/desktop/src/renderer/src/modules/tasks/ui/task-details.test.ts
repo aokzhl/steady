@@ -74,6 +74,7 @@ function buttons(deliveries: Details['deliveries']) {
       takeFocus: () => false,
       setCompleted: vi.fn(),
       setSkipped: vi.fn(),
+      skipProblem: null,
       openSubtask: vi.fn(),
       openParent: null,
       markFailed: null,

@@ -17,6 +17,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  useFocusBack,
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 import { Switch } from '@/shared/ui/switch'
@@ -59,6 +60,7 @@ export function PlanDialog({
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
+  const focusBack = useFocusBack(returnFocus)
   const id = useId()
   async function submit() {
     if (saving) return
@@ -104,12 +106,7 @@ export function PlanDialog({
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogContent
         className="max-h-[calc(100dvh-24px)] w-[min(512px,calc(100vw-24px))] gap-4 overflow-auto"
-        onCloseAutoFocus={(event) => {
-          const back = returnFocus?.()
-          if (!back) return
-          event.preventDefault()
-          back.focus()
-        }}
+        onCloseAutoFocus={focusBack}
       >
         <div className="grid gap-1.5">
           <DialogTitle>Параметры помодоро</DialogTitle>

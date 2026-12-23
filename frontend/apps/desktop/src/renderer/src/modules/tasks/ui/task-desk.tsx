@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { childrenShown } from '@steady/task-sync/subtask'
+import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
 import type { TaskListItem } from '@/shared/api'
 import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { useCommandKey } from '@/shared/lib/shortcut'
@@ -163,6 +164,9 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
           takeFocus={details.takeFocus}
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
+          skipProblem={
+            isSessionAt(space.focus.shown?.session ?? null, selected.id) ? sessionSkipProblem : null
+          }
           openSubtask={(subtask) => openTask(subtask, keep)}
           openParent={parent && (() => openTask(parent, keep))}
           markFailed={notSaved.completed?.id ?? null}
