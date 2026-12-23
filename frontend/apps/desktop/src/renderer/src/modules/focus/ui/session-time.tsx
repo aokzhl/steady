@@ -9,7 +9,14 @@ import type { ShownSession } from '../model/session'
 export function useTicking({ session, at }: ShownSession): number {
   // Before the moment the session was told nothing is added to its time.
   const [now, setNow] = useState(() => performance.now())
+  // A window that is away shows nothing, and tells the time anew as it comes back.
   useEffect(() => {
+    const back = () => document.hidden || setNow(performance.now())
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
+  useEffect(() => {
+    if (document.hidden) return
     const { changesIn } = sessionTime(session, performance.now() - at)
     if (changesIn === null) return
     const timer = setTimeout(() => setNow(performance.now()), changesIn)

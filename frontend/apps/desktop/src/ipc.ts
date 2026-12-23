@@ -176,6 +176,7 @@ export const systemResumedChannel = 'system:resumed'
 export const unsavedInputChannel = 'window:unsavedInput'
 export const leaveRequestedChannel = 'window:leaveRequested'
 export const answerLeaveChannel = 'window:answerLeave'
+export const leaveAskedChannel = 'window:leaveAsked'
 export const openLinkChannel = 'window:openLink'
 
 export type AccountContext =
@@ -453,6 +454,8 @@ export interface DesktopApi {
    * waits for `answerLeave`. Returns the unsubscribe function.
    */
   onLeaveRequested(listener: () => void): () => void
+  /** The window asks the user before the app quits: it has to be there, also if it was closed. */
+  leaveAsked(): Promise<void>
   /** Leaves as the user asked, or stays. */
   answerLeave(leave: boolean): Promise<void>
   /** Opens the web or mail address of a link in a note outside Steady. */

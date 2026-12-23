@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { answerLeave, onLeaveRequested } from '@/shared/api'
+import { answerLeave, leaveAsked, onLeaveRequested } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
 import {
@@ -35,6 +35,7 @@ export function LeaveDialog() {
         waiting.current?.(false)
         setLeaving(next)
         setOpen(true)
+        if (next === 'window') void leaveAsked()
         return new Promise((resolve) => {
           waiting.current = resolve
         })

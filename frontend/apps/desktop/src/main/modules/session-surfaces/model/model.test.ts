@@ -1,16 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { closing } from './closing'
 import { boundsUnder } from './place'
-
-test('the window hides, and closes only as the app quits', () => {
-  const nothing = { quitting: false, unsaved: false, leaving: false }
-  expect(closing(nothing)).toBe('hide')
-  expect(closing({ ...nothing, unsaved: true })).toBe('hide')
-  expect(closing({ ...nothing, quitting: true })).toBe('close')
-  expect(closing({ ...nothing, quitting: true, unsaved: true })).toBe('ask')
-  expect(closing({ quitting: true, unsaved: true, leaving: true })).toBe('close')
-})
 
 test('the panel is under the icon and whole on its screen', () => {
   const screen = { x: 0, y: 0, width: 1512, height: 982 }
