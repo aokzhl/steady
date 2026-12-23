@@ -34,6 +34,7 @@ Revisions = Annotated[
     Field(description="Revision of each changed group of fields, keyed by its name."),
 ]
 Value = bool | int | str | None
+FOREIGN_KEY_VIOLATION = "23503"
 Reason = Literal["refused", "invalid"]
 
 
@@ -214,7 +215,8 @@ class AccountChanges:
         self.fill_server_values(table, row, [c.name for c in table.columns], sent)
         if not all(check.valid(row) for check in (table, *table.groups)):
             return target.rejected("invalid")
-        if table.row_id is not None and target.row_id != table.row_id(row):
+        only_id = table.row_id(row) if table.row_id else None
+        if only_id is not None and target.row_id != only_id:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
@@ -229,8 +231,10 @@ class AccountChanges:
                     row_id=target.row_id,
                     **row,
                 ).first()
-        except IntegrityError:
-            return target.rejected("invalid")
+        except IntegrityError as error:
+            # A row it refers to was deleted after the check above: it is a missing one.
+            missing = getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION
+            return target.rejected("refused" if missing else "invalid")
         if created:
             return target.applied({group.name: 1 for group in table.groups})
         existing = self.select(target, owned=False)
