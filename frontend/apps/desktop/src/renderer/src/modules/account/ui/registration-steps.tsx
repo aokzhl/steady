@@ -6,7 +6,7 @@ import { Button } from '@/shared/ui/button'
 import { DialogDescription } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 
-import type { AccountSteps } from '../model/account-steps'
+import { tooManyRequests, type AccountSteps } from '../model/account-steps'
 import { Alert, EmailField, Field, NewPasswordField, type AccountForm } from './account-fields'
 
 type StepProps = {
@@ -45,6 +45,18 @@ export const RequestCodeStep = observer(function RequestCodeStep(props: StepProp
       />
       {registers && <NewPasswordField form={form} label="Пароль" />}
       {problem?.field === 'form' && <Alert>{problem.text}</Alert>}
+      {steps.limited && (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className={linkButton}
+          disabled={pending}
+          onClick={form.handleSubmit(() => steps.enterLastCode())}
+        >
+          У меня есть код
+        </Button>
+      )}
       <div className={twoActions}>
         <Button
           type="button"
@@ -66,14 +78,14 @@ export const RequestCodeStep = observer(function RequestCodeStep(props: StepProp
 })
 
 type CodeStepProps = StepProps & {
-  /** Signs in with the password of the accepted code. */
-  onAccepted: () => void
+  /** Signs in with the password that came with the code. */
+  onSignIn: () => void
   signingIn: boolean
 }
 
 /** «Подтвердите email» and the second step of «Восстановление пароля». */
 export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
-  const { steps, form, run, pending, onAccepted, signingIn } = props
+  const { steps, form, run, pending, onSignIn, signingIn } = props
   const { problem } = steps
   const confirms = steps.step === 'confirm'
   const [email, code] = useWatch({ control: form.control, name: ['email', 'code'] })
@@ -84,12 +96,14 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
       className="grid gap-4"
       onSubmit={form.handleSubmit((entry) =>
         run(async () => {
-          if (await steps.redeem(entry)) onAccepted()
+          if (await steps.redeem(entry)) onSignIn()
+          else form.setFocus('code')
         }),
       )}
     >
       <DialogDescription className="break-words">
-        Код из 6 цифр отправлен на <strong className="text-foreground">{email.trim()}</strong>.
+        {steps.sent ? 'Код из 6 цифр отправлен на ' : 'Введите последний код, отправленный на '}
+        <strong className="text-foreground">{email.trim()}</strong>.
         {confirms && (
           <>
             {' '}
@@ -109,6 +123,9 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
           </>
         )}
       </DialogDescription>
+      <p role="status" className="sr-only">
+        {steps.sent && `Код из 6 цифр отправлен на ${email.trim()}.`}
+      </p>
       <Field id="account-code" label="Код">
         <Input
           id="account-code"
@@ -136,7 +153,10 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
         disabled={busy}
         onResend={() => {
           form.resetField('code')
-          run(() => steps.resend(email))
+          // The button is about to be disabled, which would drop the focus out of the form.
+          form.setFocus('code')
+          if (steps.signsInBeforeResend()) onSignIn()
+          else run(() => steps.resend(email))
         }}
       />
       <div className="flex flex-wrap justify-end gap-2">
@@ -157,6 +177,7 @@ function Resend({ until, disabled, onResend }: ResendProps) {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
+  if (left > 60) return <p className="text-sm text-muted-foreground">{tooManyRequests(left)}</p>
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
   return (
     <Button

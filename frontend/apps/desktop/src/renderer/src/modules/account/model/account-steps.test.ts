@@ -62,7 +62,12 @@ test('a request within a minute uses the code already sent; the hourly limit is 
   expect(steps).toMatchObject({
     step: 'signUp',
     problem: { field: 'form', text: 'Слишком много запросов. Повторите через 25 мин.' },
+    limited: true,
   })
+  // The last code may still be good, so there is a way to enter it.
+  steps.enterLastCode()
+  expect(steps).toMatchObject({ step: 'confirm', resendAt: now + 1_500_000, sent: false })
+  steps.show('signUp')
   await steps.register({ email, password })
   expect(steps).toMatchObject({ step: 'confirm', resendAt: now + 20_000, problem: null })
 })
@@ -76,7 +81,8 @@ test('signing in before the confirmation asks for a new code at once', async () 
   expect(resendConfirmationCode).toHaveBeenCalledWith(email)
   expect(steps).toMatchObject({ step: 'confirm', resendAt: now + 45_000, problem: null })
   await steps.resend(email)
-  expect(steps).toMatchObject({ step: 'confirm', problem: notSent })
+  // Nothing says that a code was sent until sso does.
+  expect(steps).toMatchObject({ step: 'confirm', problem: notSent, sent: false })
 })
 
 test('each code goes to its own operation and a refusal shows at the code', async () => {
@@ -101,4 +107,49 @@ test('each code goes to its own operation and a refusal shows at the code', asyn
   vi.mocked(requestPasswordReset).mockResolvedValue({ status: 'sent' })
   await steps.resend(email)
   expect(resendConfirmationCode).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['confirm', confirmEmail],
+  ['resetCode', resetPassword],
+] as const)('a code of %s whose answer was lost is settled by a sign-in', async (step, redeem) => {
+  vi.mocked(redeem).mockRejectedValueOnce(new Error('Network')).mockResolvedValue('wrongCode')
+  const resend = vi.fn()
+  const steps = new AccountSteps()
+  steps.show(step)
+  expect(await steps.redeem(entry)).toBe(false)
+  expect(steps.problem?.text).toBe('Не удалось проверить код. Повторите попытку.')
+  // The repeated code is refused, as it may be spent: the password tells.
+  expect(await steps.redeem(entry)).toBe(true)
+  expect(steps.problem).toBeNull()
+  // A sign-in without an answer leaves the doubt, a refused one ends it.
+  expect(steps.settleDoubt('failed', resend)).toBe(true)
+  expect(await steps.redeem(entry)).toBe(true)
+  expect(steps.settleDoubt('refused', resend)).toBe(true)
+  expect(steps).toMatchObject({ step, problem: { text: 'Неверный или истёкший код' } })
+  expect(await steps.redeem(entry)).toBe(false)
+  expect(steps.settleDoubt('refused', resend)).toBe(false)
+  expect(resend).not.toHaveBeenCalled()
+})
+
+test('after a lost answer another letter is asked for only if the sign-in is refused', async () => {
+  vi.mocked(confirmEmail).mockRejectedValue(new Error('Network'))
+  const resend = vi.fn()
+  const steps = new AccountSteps()
+  steps.show('confirm')
+  expect(steps.signsInBeforeResend()).toBe(false)
+  await steps.redeem(entry)
+  expect(steps.signsInBeforeResend()).toBe(true)
+  expect(steps.settleDoubt('refused', resend)).toBe(true)
+  expect(resend).toHaveBeenCalledTimes(1)
+})
+
+test('leaving an accepted code tells what it has done', async () => {
+  const steps = new AccountSteps()
+  steps.show('resetCode')
+  steps.showSignInAfterCode()
+  expect(steps).toMatchObject({
+    step: 'signIn',
+    done: 'Пароль изменён. Войдите с новым паролем.',
+  })
 })
