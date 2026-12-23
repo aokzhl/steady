@@ -6,15 +6,22 @@ import { useShownAgain } from '@/shared/lib/shown-again'
 
 /**
  * The report of a period in the space of `owner`, live; null until it is read. While another one is read, the
- * one before stays and is `reading`; `failed` if it cannot be. `stale` as in `useShownAgain`.
+ * one before stays and is `reading`; `failed` if it cannot be. `shown` tells the period and the tool the report is
+ * of, the same while the days of the period go by. `stale` as in `useShownAgain`.
  */
 export function useReport(
   owner: string,
   { period, day, tool }: ReportRequest,
   opening: number,
-): { report: TimeReport | null; reading: boolean; failed: boolean; stale: boolean } {
+): {
+  report: TimeReport | null
+  shown: string
+  reading: boolean
+  failed: boolean
+  stale: boolean
+} {
   const of = [owner, period, day, tool, opening].join()
-  const [read, setRead] = useState<{ of: string; report: TimeReport } | null>(null)
+  const [read, setRead] = useState<{ of: string; shown: string; report: TimeReport } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { stale, renew } = useShownAgain()
   useEffect(
@@ -25,7 +32,8 @@ export function useReport(
           space.watchReport(
             { period, day, tool },
             (report) => {
-              setRead({ of, report })
+              const shown = [period, reportDays(period, day).from, tool].join()
+              setRead({ of, shown, report })
               setFailure(null)
               renew()
             },
@@ -35,7 +43,13 @@ export function useReport(
       ),
     [owner, period, day, tool, of, renew],
   )
-  return { report: read?.report ?? null, reading: read?.of !== of, failed: failure === of, stale }
+  return {
+    report: read?.report ?? null,
+    shown: read?.shown ?? '',
+    reading: read?.of !== of,
+    failed: failure === of,
+    stale,
+  }
 }
 
 const isIn = (day: string, { from, through }: { from: string; through: string }) =>

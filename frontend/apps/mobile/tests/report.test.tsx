@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import { BackHandler } from 'react-native'
 import type { TimeResult } from '@steady/task-sync'
 import { accountStore } from '@/modules/account'
+import { WorkspacePage } from '@/pages/workspace-page'
 import { phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
 import { openLists, press, restartApp, stopApp } from './task-page'
@@ -10,7 +11,11 @@ import { openLists, press, restartApp, stopApp } from './task-page'
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
-jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
+const mockPath = { now: '/' }
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  usePathname: () => mockPath.now,
+}))
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getAllKeys: async () => [],
   multiRemove: async () => {},
@@ -37,6 +42,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 22, 18, 0) })
+  mockPath.now = '/'
   phone.reset()
   device.reset()
   await accountStore.restore()
@@ -239,4 +245,31 @@ test('what waits to be sent is told with «Повторить», or «Войти
   device.resultsQueue = { waiting: 0, signInRequired: false, refused: 1 }
   await act(async () => device.spaces.at(-1)!.publish())
   expect(screen.queryByTestId('pending-results')).toBeNull()
+})
+
+test('«Ещё» does not stay open under a page that opens by itself', async () => {
+  await openLists()
+  await tap('nav-more')
+  mockPath.now = '/account'
+  await act(async () => device.spaces.at(-1)!.publish())
+  await screen.rerender(<WorkspacePage />)
+  mockPath.now = '/'
+  await screen.rerender(<WorkspacePage />)
+  expect(screen.queryByTestId('nav-report')).toBeNull()
+})
+
+test('a long «Хронология» stays unfolded at midnight, and folds with another period', async () => {
+  const many = (day: number) =>
+    Array.from({ length: 70 }, (_, index) =>
+      result([day, 8 + Math.floor(index / 10), (index % 10) * 5], 1, { id: `${day}-${index}` }),
+    )
+  await open(...many(15), ...many(22))
+  await choose('Хронология')
+  expect(screen.getAllByTestId('report-session')).toHaveLength(60)
+  await tap('more-rows')
+  expect(screen.getAllByTestId('report-session')).toHaveLength(70)
+  await act(() => jest.advanceTimersByTime(7 * 60 * minute))
+  expect(screen.getAllByTestId('report-session')).toHaveLength(70)
+  await press('Предыдущий период')
+  expect(screen.getAllByTestId('report-session')).toHaveLength(60)
 })

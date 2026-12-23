@@ -85,6 +85,7 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           items={modules}
           more={moreModules}
           current={module}
+          active={pathname === '/'}
           onChange={(next) => showModule?.(next)}
         />
       }
