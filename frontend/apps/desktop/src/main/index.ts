@@ -21,6 +21,7 @@ import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-s
 import { isTaskList } from '@steady/task-sync/task-list'
 import { isPlan } from '@steady/task-sync/pomodoro'
 import { projectColors } from '@steady/task-sync/project'
+import { reportPeriods, reportViews } from '@steady/task-sync/time-report'
 import { noteLink } from '@steady/task-sync/task-note'
 import { isAdjustment, sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
@@ -35,6 +36,8 @@ import type {
   TaskSearch,
   MovedOccurrence,
   PomodoroPlan,
+  ReportPlace,
+  ReportRequest,
   SessionAction,
   SessionTool,
   TaskSchedule,
@@ -73,6 +76,9 @@ import {
   watchPomodoroSettingsChannel,
   resetCycleChannel,
   watchTimeResultsChannel,
+  watchReportChannel,
+  watchResultsQueueChannel,
+  sendNowChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
   createTaskChannel,
@@ -467,6 +473,33 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, results)
     })
   })
+  const reportRequest = z.strictObject({
+    period: z.enum(reportPeriods),
+    day: z.iso.date(),
+    tool: sessionTool.nullable(),
+  } satisfies Record<keyof ReportRequest, z.ZodType>)
+  ipcMain.handle(watchReportChannel, (event, scope: unknown, request: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([reportRequest, z.uuid()]).parse([request, id])
+    const sender = event.sender
+    spaces.watchReport(owner, shown, watch, (report) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, report)
+    })
+  })
+  ipcMain.handle(watchResultsQueueChannel, (event, scope: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const watch = z.uuid().parse(id)
+    const sender = event.sender
+    spaces.watchResultsQueue(owner, watch, (queue) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, queue)
+    })
+  })
+  ipcMain.handle(sendNowChannel, (event, scope: unknown) => {
+    assertTrustedSender(event)
+    spaces.sendNow(account.taskOwner(scope))
+  })
   ipcMain.handle(reopenTasksChannel, (event, scope: unknown) => {
     assertTrustedSender(event)
     // The next command of the scope opens the file anew; a stale scope closes nothing.
@@ -479,7 +512,7 @@ function startApplication() {
   })
   // A new part of the place does not compile without its check here.
   const viewChange = z.strictObject({
-    module: z.enum(['tasks', 'calendar', 'focus'] satisfies ViewModule[]).exactOptional(),
+    module: z.enum(['tasks', 'calendar', 'focus', 'report'] satisfies ViewModule[]).exactOptional(),
     list: listContext.exactOptional(),
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
@@ -495,6 +528,14 @@ function startApplication() {
       } satisfies Record<keyof CalendarView, z.ZodType>)
       .exactOptional(),
     focusTool: sessionTool.exactOptional(),
+    report: z
+      .strictObject({
+        period: z.enum(reportPeriods),
+        day: z.iso.date().nullable(),
+        view: z.enum(reportViews),
+        tool: sessionTool.nullable(),
+      } satisfies Record<keyof ReportPlace, z.ZodType>)
+      .exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)

@@ -1,15 +1,27 @@
 import { CircleAlert, Clock3, Timer } from 'lucide-react'
-import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { dayTimeLabel, resultSpan } from '@steady/task-sync/focus-day'
 import { activeTimeLabel, timeToolName } from '@steady/task-sync/time-results'
 import { sessionTitle } from '@steady/task-sync/time-session'
 import { Button } from '@/shared/ui/button'
 import type { useFocusDay } from '../model/focus-day'
+import { ResultDeliveryNote } from './result-delivery'
 
-type FocusDayCardsProps = ReturnType<typeof useFocusDay> & { today: string; onRetry: () => void }
+type FocusDayCardsProps = ReturnType<typeof useFocusDay> & {
+  today: string
+  /** Opens «Хронология» of today. */
+  onTimeline: () => void
+  onRetry: () => void
+}
 
 /** «Итог дня» and «Последние записи»: of the saved results only (Q12 (#136)). */
-export function FocusDayCards({ day, last, failed, today, onRetry }: FocusDayCardsProps) {
+export function FocusDayCards({
+  day,
+  last,
+  failed,
+  today,
+  onTimeline,
+  onRetry,
+}: FocusDayCardsProps) {
   if (failed)
     return (
       <div role="alert" className="save-error focus-day-error">
@@ -46,7 +58,12 @@ export function FocusDayCards({ day, last, failed, today, onRetry }: FocusDayCar
         </ul>
       </section>
       <section className="focus-day-card" aria-label="Последние записи">
-        <h2>Последние записи</h2>
+        <div className="focus-day-heading">
+          <h2>Последние записи</h2>
+          <Button type="button" variant="ghost" size="xs" onClick={onTimeline}>
+            Хронология
+          </Button>
+        </div>
         {last.length === 0 ? (
           <p className="focus-day-empty">Записей пока нет. Они появятся после первой сессии.</p>
         ) : (
@@ -56,11 +73,7 @@ export function FocusDayCards({ day, last, failed, today, onRetry }: FocusDayCar
                 <span className="truncate">{sessionTitle(result)}</span>
                 <small>
                   {timeToolName(result.tool)} · {resultSpan(result, today)}
-                  {result.refused && (
-                    <span className="text-destructive">
-                      {' · ' + deliveryNote({ state: 'rejected', reason: result.refused })}
-                    </span>
-                  )}
+                  <ResultDeliveryNote delivery={result.delivery} />
                 </small>
                 <strong>{activeTimeLabel(result)}</strong>
               </li>

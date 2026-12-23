@@ -110,13 +110,16 @@ test('«Начать» counts for the chosen task, which has to be open', async 
 })
 
 test('the last five results show, and the day has only its own', async () => {
+  // Each shows by the clock of its own zone, here the one of the device.
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
   const result = (at: number, minutes: number) => {
     const iso = (moment: number) => new Date(moment).toISOString()
     const [startedAt, endedAt] = [iso(at), iso(at + minutes * minute)]
     return {
       ...{ id: iso(at), session: iso(at), tool: 'pomodoro' as const, owner: null, title: null },
-      ...{ startedAt, endedAt, timeZone: 'UTC', activeSeconds: minutes * 60, fullPomodoros: 1 },
+      ...{ startedAt, endedAt, timeZone, activeSeconds: minutes * 60, fullPomodoros: 1 },
       ...{ endReason: 'finished' as const, plan: null, refused: null },
+      delivery: { state: 'local' as const },
       segments: [{ kind: 'work' as const, startedAt, endedAt }],
     }
   }

@@ -15,6 +15,19 @@ const history = (page) =>
     .getByRole('complementary', { name: 'Детали задачи' })
     .getByRole('region', { name: 'История фокуса' })
     .getByRole('listitem')
+const openReport = (page) =>
+  page
+    .getByRole('navigation', { name: 'Разделы Steady' })
+    .getByRole('button', { name: 'Отчёт' })
+    .click()
+const openTasks = (page) =>
+  page
+    .getByRole('navigation', { name: 'Разделы Steady' })
+    .getByRole('button', { name: 'Задачи' })
+    .click()
+const tab = (page, name) => main(page).getByRole('radio', { name, exact: true })
+const entries = (page) => main(page).getByRole('list', { name: 'Хронология' }).getByRole('listitem')
+const waiting = (place) => place.getByRole('status').filter({ hasText: 'отправки' })
 const eventually = (read) => expect.poll(read, { timeout: 30_000 })
 
 /** The results of a task in Focus: «stopped 2 done», with the state of the occurrence they are of. */
@@ -82,12 +95,28 @@ export async function checkStopwatch({ openToday, send }) {
   await expect(check(page, reading)).toBeChecked()
   await expect(deliveryNote(page, reading)).toHaveText('Ожидает отправки')
   await row(page, reading).click()
-  await expect(history(page)).toHaveCount(1)
+  await expect(history(page)).toHaveText([/Ожидает отправки/])
+  // «Отчёт» and the dialog of the account count what waits, and «Повторить» stands in no one's way.
+  await openReport(page)
+  await expect(waiting(main(page))).toHaveText('1 результат ожидает отправки')
+  await main(page).getByRole('button', { name: 'Повторить', exact: true }).click()
+  await tab(page, 'Хронология').check({ force: true })
+  await expect(entries(page)).toContainText([report, reading, reading])
+  await expect(entries(page).nth(1)).toContainText('Ожидает отправки')
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+  const account = page.getByRole('dialog', { name: 'Аккаунт Steady' })
+  await expect(waiting(account)).toHaveText('1 результат ожидает отправки')
+  await account.getByRole('button', { name: 'Готово', exact: true }).click()
   expect(resultsOf(reading)).toBe('')
   page = await openToday('online')
   await eventually(() => resultsOf(reading)).toBe(`owner_completed ${read} done`)
+  await openReport(page)
+  await expect(waiting(main(page))).toHaveCount(0, { timeout: 30_000 })
+  await expect(entries(page).filter({ hasText: 'Секундомер' })).toHaveCount(2)
+  await expect(main(page)).not.toContainText('Ожидает отправки')
 
   // The time of another device joins the history of the open task.
+  await openTasks(page)
   await row(page, report).click()
   await expect(history(page)).toHaveCount(1)
   const [task, occurrence] = focusSql(

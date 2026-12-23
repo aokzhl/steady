@@ -118,7 +118,14 @@ import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-sc
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { validTitle } from '../model/task-title.ts'
 import {
-  readResult,
+  daysInAnyZone,
+  reportDays,
+  timeReport,
+  type ReportRequest,
+  type TimeReport,
+} from '../model/time-report.ts'
+import {
+  type ResultsQueue,
   type TimeResult,
   type TimeResultRow,
   type TimeResultsFilter,
@@ -323,8 +330,17 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   anyTask: string
   /** The delivery of a task just created. */
   created: TaskDelivery
-  /** Selects the results of the time tools as `TimeResultRow`, with `refused`. */
+  /** Selects the results of the time tools as `TimeResultRow`. */
   results: string
+  toResult: (row: TimeResultRow) => TimeResult
+  /**
+   * Selects `id`, `title` and `parent_id` of the tasks whose ids are in a JSON array, deleted or not, also
+   * the ones whose creation Focus refused.
+   */
+  titles: string
+  /** Selects what the results wait for, `waiting` and `refused`; null for the guest, who sends none. */
+  resultsQueue: string | null
+  toResultsQueue: (row: { waiting: number; refused: number }) => ResultsQueue
 }
 
 export type TaskSpace = SessionCommands & {
@@ -651,6 +667,28 @@ export type TaskSpace = SessionCommands & {
     onError?: (error: Error) => void,
   ): () => void
   /**
+   * Calls `listener` with «Отчёт» of a period, now and after each change of the results, the marks or the
+   * titles in it, not as the session goes on. `emptyReport` tells why there is nothing in it.
+   */
+  watchReport(
+    request: ReportRequest,
+    listener: (report: TimeReport) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /**
+   * Calls `listener` with what the results of the account wait for: `resultsQueueLabel` tells it, and
+   * `sendNow` tries again. Always nothing for a guest.
+   */
+  watchResultsQueue(
+    listener: (queue: ResultsQueue) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /**
+   * «Повторить»: tries to send what waits at once, without the pause before the next attempt. It neither
+   * waits for the attempt nor holds anything up, and what Focus finally refused is not sent again.
+   */
+  sendNow(): void
+  /**
    * Gives a task or a subtask (`taskId`) pomodoro settings of its own, or with null the ones of its parent or
    * the general ones again, see `effectivePlan`. The next pomodoro goes by them, and the session that goes
    * on stays as it is. `basedOn` is `TaskDetails.revisions.pomodoroPlan` from when the user opened them.
@@ -926,7 +964,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     relist()
   })
 
-  const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
+  const space: Omit<TaskSpace, 'discardRefused' | 'sendNow' | 'unsentChanges' | 'close'> = {
     ...timeTools.commands,
     async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
@@ -1544,7 +1582,79 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return watchTables(
         [source],
         (tx) => tx.getAll<TimeResultRow>(...source),
-        (rows) => rows.map(readResult),
+        (rows) => rows.map(listing.toResult),
+        listener,
+        onError,
+      )
+    },
+    watchReport(request, listener, onError) {
+      assertDay(request.day)
+      const { from, through } = reportDays(request.period, request.day)
+      const around = daysInAnyZone(from, through)
+      const results = resultsQuery(listing.results, around)
+      // A kept change of a mark may show another moment than the row has.
+      const marked = `i.of_series = 0 AND i.id IN (SELECT id FROM task_occurrences
+        WHERE completed_at BETWEEN ? AND ? ${listing.differing})`
+      const bounds = [around.from, around.until]
+      return watchTables(
+        [results, [listing.query(marked, byDay), bounds], [listing.titles, ['[]']]],
+        async (tx) => {
+          const rows = await tx.getAll<TimeResultRow>(...results)
+          const family = await readFamily(tx, marked, bounds, { children: false })
+          return {
+            rows,
+            family,
+            catalog: await readCatalogRows(tx),
+            titles: await readTitles(
+              tx,
+              rows.flatMap((row) => (row.task_id === null ? [] : String(row.task_id))),
+            ),
+            zones: await tx.getAll<{ id: string; time_zone: string | null }>(
+              `SELECT id, time_zone FROM task_occurrences WHERE ${among('id')}`,
+              [JSON.stringify(family.rows.map(({ id }) => id))],
+            ),
+            hasHistory:
+              rows.length > 0 ||
+              (await tx.getOptional(`SELECT 1 FROM (${listing.results}) LIMIT 1`)) !== null,
+          }
+        },
+        ({ rows, family, catalog, titles, zones, hasHistory }) => {
+          const zoneOf = new Map(zones.map((each) => [each.id, each.time_zone]))
+          return timeReport(request, {
+            results: rows.map(listing.toResult),
+            marks: withFamily(family, toCatalog(catalog), listing.toOccurrence).flatMap(
+              ({ id, title, parent, completed, completedAt }) =>
+                completed && completedAt
+                  ? {
+                      id,
+                      title,
+                      parent: parent?.title ?? null,
+                      completedAt,
+                      timeZone: zoneOf.get(id) ?? null,
+                    }
+                  : [],
+            ),
+            titles,
+            hasHistory,
+            timeZone: timeZone() ?? 'UTC',
+          })
+        },
+        listener,
+        onError,
+      )
+    },
+    watchResultsQueue(listener, onError) {
+      const { resultsQueue, toResultsQueue } = listing
+      return watchTables(
+        resultsQueue === null ? [] : [[resultsQueue]],
+        async (tx) =>
+          (resultsQueue === null
+            ? null
+            : await tx.getOptional<{ waiting: number; refused: number }>(resultsQueue)) ?? {
+            waiting: 0,
+            refused: 0,
+          },
+        toResultsQueue,
         listener,
         onError,
       )
@@ -2433,6 +2543,22 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       ),
       subtasks: children ? await read(listing.subtasks({ note }), [...repeating]) : [],
     }
+  }
+
+  /** The titles of `tasks` the space has, each with the one of its parent. */
+  async function readTitles(tx: Pick<Transaction, 'getAll'>, tasks: readonly string[]) {
+    type Titled = { id: string; title: string; parent_id: string | null }
+    const read = (ids: readonly string[]) =>
+      tx.getAll<Titled>(listing.titles, [JSON.stringify([...new Set(ids)])])
+    const own = await read(tasks)
+    const parents = await read(own.flatMap(({ parent_id: parent }) => parent ?? []))
+    const parentOf = new Map(parents.map(({ id, title }) => [id, title]))
+    return new Map(
+      own.map(({ id, title, parent_id: parent }) => [
+        id,
+        { title, parent: parentOf.get(parent ?? '') ?? null },
+      ]),
+    )
   }
 
   /** The ids of the repeating tasks among the rows. */

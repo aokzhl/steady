@@ -51,11 +51,10 @@ function useResults(owner: string, { from, until, limit }: TimeResultsFilter, op
 
 /** What the time tools counted on the day `today` and their last results, live; null until it is read. */
 export function useDayResults(owner: string, today: string, opening: number) {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const ofDay = useResults(owner, dayBounds(today, zone), opening)
+  const ofDay = useResults(owner, dayBounds(today), opening)
   const last = useResults(owner, { limit: lastResults }, opening)
   return {
-    day: ofDay.results && focusDay(ofDay.results, today, zone),
+    day: ofDay.results && focusDay(ofDay.results, today),
     last: last.results,
     // Each is told by itself: the one that is read says nothing of the other.
     failed: ofDay.failed || last.failed,

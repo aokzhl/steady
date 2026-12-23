@@ -65,6 +65,19 @@ test('a failed sign-in preserves the verified guest workspace', async () => {
   expect(currentAccount.state).toEqual(guest)
 })
 
+test('a sign-in asked for elsewhere in the window looks whether sso has closed the session', async () => {
+  const account = { id: 'account-a', email: 'a@example.test' }
+  vi.mocked(getAccountContext).mockResolvedValue({ kind: 'signedIn', account, scope: 'scope-a' })
+  await currentAccount.refresh()
+  const lapsed = { kind: 'signInRequired', account, scope: 'scope-a' } as const
+  vi.mocked(getAccountContext).mockResolvedValue(lapsed)
+  currentAccount.askSignIn(true)
+  expect(currentAccount.signInAsked).toBe(true)
+  await expect.poll(() => currentAccount.state).toEqual(lapsed)
+  currentAccount.askSignIn(false)
+  expect(currentAccount.signInAsked).toBe(false)
+})
+
 test('signing in to another account from a closed session first warns that its changes stay', async () => {
   const accountA = { id: 'account-a', email: 'a@example.test' }
   const accountB = { id: 'account-b', email: 'b@example.test' }

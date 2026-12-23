@@ -10,22 +10,29 @@ import type { ChangeWriter } from './task-space.ts'
 
 const columns = Object.keys(tableSpec('time_tool_results').columns)
 
-/** Selects the results of the guest, which nobody refuses. */
-export const guestResults = `SELECT id, ${columns.join(', ')}, NULL AS refused FROM time_tool_results`
+/** Selects the results of the guest, which nobody gets or refuses. */
+export const guestResults = `SELECT id, ${columns.join(', ')}, NULL AS refused, NULL AS queued
+  FROM time_tool_results`
 
 /**
- * Selects the results of an account with why Focus refused them. The next checkpoint takes a refused
+ * Selects the results of an account with why Focus refused them and whether they wait in the queue. The next checkpoint takes a refused
  * one from the synced table, and its kept copy goes on standing for it.
  */
 export const accountResults = `SELECT r.id, ${columns.map((name) => 'r.' + name).join(', ')},
     (SELECT u.reason FROM unaccepted_changes u
-      WHERE u.row_table = 'time_tool_results' AND u.row_id = r.id) AS refused
+      WHERE u.row_table = 'time_tool_results' AND u.row_id = r.id) AS refused,
+    r.id IN (SELECT json_extract(data, '$.id') FROM ps_crud) AS queued
   FROM time_tool_results r
   UNION ALL
-  SELECT u.row_id, ${columns.map((name) => `json_extract(u.local_values, '$.${name}')`).join(', ')}, u.reason
+  SELECT u.row_id, ${columns.map((name) => `json_extract(u.local_values, '$.${name}')`).join(', ')}, u.reason, 0
   FROM unaccepted_changes u
   WHERE u.row_table = 'time_tool_results'
     AND NOT EXISTS (SELECT 1 FROM time_tool_results r WHERE r.id = u.row_id)`
+
+/** Counts the results in the upload queue, `waiting`, and the ones Focus refused, `refused`. */
+export const accountQueue = `SELECT
+    (SELECT count(*) FROM ps_crud WHERE json_extract(data, '$.type') = 'time_tool_results') AS waiting,
+    (SELECT count(*) FROM unaccepted_changes WHERE row_table = 'time_tool_results') AS refused`
 
 /** The query of the results of `filter`, the last ones first. */
 export function resultsQuery(
