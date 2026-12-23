@@ -107,14 +107,18 @@ export const hasResult = 'EXISTS (SELECT 1 FROM time_tool_results r WHERE r.occu
 const hasOwnResult = `(${hasResult} OR i.id IN (SELECT json_extract(u.local_values, '$.occurrence_id')
       FROM unaccepted_changes u WHERE u.row_table = 'time_tool_results'))`
 
-/** See `Listing.titles`; a title Focus did not accept is the one this device shows. */
-export const taskTitles = `WITH wanted AS MATERIALIZED (SELECT value AS id FROM json_each(?))
+/** See `Listing.reported`; a title and a project Focus did not accept are the ones this device shows. */
+export const reportedTasks = `WITH wanted AS MATERIALIZED (SELECT value AS id FROM json_each(?))
   SELECT t.id, COALESCE((SELECT json_extract(u.local_values, '$.title') FROM unaccepted_changes u
       WHERE u.row_table = 'tasks' AND u.row_id = t.id AND u.field_group = 'title'), t.title) AS title,
-    t.parent_id
-  FROM tasks t WHERE t.id IN (SELECT id FROM wanted)
+    t.parent_id, CASE WHEN p.id IS NULL THEN t.project_id
+      ELSE json_extract(p.local_values, '$.project_id') END AS project_id
+  FROM tasks t LEFT JOIN unaccepted_changes p
+    ON p.row_table = 'tasks' AND p.row_id = t.id AND p.field_group = 'project'
+  WHERE t.id IN (SELECT id FROM wanted)
   UNION ALL
-  SELECT u.row_id, json_extract(u.local_values, '$.title'), json_extract(u.local_values, '$.parent_id')
+  SELECT u.row_id, json_extract(u.local_values, '$.title'), json_extract(u.local_values, '$.parent_id'),
+    json_extract(u.local_values, '$.project_id')
   FROM unaccepted_changes u
   WHERE u.row_table = 'tasks' AND u.field_group IS NULL AND u.row_id IN (SELECT id FROM wanted)
     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = u.row_id)`

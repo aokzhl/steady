@@ -344,10 +344,10 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   results: string
   toResult: (row: TimeResultRow) => TimeResult
   /**
-   * Selects `id`, `title` and `parent_id` of the tasks whose ids are in a JSON array, deleted or not, also
+   * Selects `id`, `title`, `parent_id` and `project_id` of the tasks whose ids are in a JSON array, deleted or not, also
    * the ones whose creation Focus refused.
    */
-  titles: string
+  reported: string
   /** Selects what the results wait for, `waiting` and `refused`; null for the guest, who sends none. */
   resultsQueue: string | null
   toResultsQueue: (row: { waiting: number; refused: number }) => ResultsQueue
@@ -1649,7 +1649,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         WHERE completed_at BETWEEN ? AND ? ${listing.differing})`
       const bounds = [around.from, around.until]
       return watchTables(
-        [results, [listing.query(marked, byDay), bounds], [listing.titles, ['[]']]],
+        [
+          results,
+          [listing.query(marked, byDay), bounds],
+          [listing.reported, ['[]']],
+          ...Object.values(listing.catalog).map((query): [string] => [query]),
+        ],
         async (tx) => {
           const rows = await tx.getAll<TimeResultRow>(...results)
           const family = await readFamily(tx, marked, bounds, { children: false })
@@ -1657,7 +1662,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
             rows,
             family,
             catalog: await readCatalogRows(tx),
-            titles: await readTitles(
+            tasks: await readReported(
               tx,
               rows.flatMap((row) => (row.task_id === null ? [] : String(row.task_id))),
             ),
@@ -1670,23 +1675,33 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
               (await tx.getOptional(`SELECT 1 FROM (${listing.results}) LIMIT 1`)) !== null,
           }
         },
-        ({ rows, family, catalog, titles, zones, hasHistory }) => {
+        ({ rows, family, catalog: catalogRows, tasks, zones, hasHistory }) => {
+          const catalog = toCatalog(catalogRows)
           const zoneOf = new Map(zones.map((each) => [each.id, each.time_zone]))
           return timeReport(request, {
             results: rows.map(listing.toResult),
-            marks: withFamily(family, toCatalog(catalog), listing.toOccurrence).flatMap(
-              ({ id, title, parent, completed, completedAt }) =>
+            marks: withFamily(family, catalog, listing.toOccurrence).flatMap(
+              ({ id, title, parent, project, labels, completed, completedAt }) =>
                 completed && completedAt
                   ? {
                       id,
                       title,
                       parent: parent?.title ?? null,
+                      project: project?.id ?? null,
+                      labels: (labels ?? []).map((label) => label.id),
                       completedAt,
                       timeZone: zoneOf.get(id) ?? null,
                     }
                   : [],
             ),
-            titles,
+            tasks: new Map(
+              tasks.map(({ id, title, parent, project }) => [
+                id,
+                { title, parent, project, labels: catalog.labelsOf(id).map((label) => label.id) },
+              ]),
+            ),
+            projects: new Map([...catalog.projects].map(([id, { project }]) => [id, project])),
+            labels: new Set(catalog.labels.map(({ label }) => label.id)),
             hasHistory,
             timeZone: timeZone() ?? 'UTC',
           })
@@ -2597,20 +2612,26 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
-  /** The titles of `tasks` the space has, each with the one of its parent. */
-  async function readTitles(tx: Pick<Transaction, 'getAll'>, tasks: readonly string[]) {
-    type Titled = { id: string; title: string; parent_id: string | null }
+  /** What `tasks` are now, of the ones the space has: a subtask is of the project of its parent. */
+  async function readReported(tx: Pick<Transaction, 'getAll'>, tasks: readonly string[]) {
+    type Reported = {
+      id: string
+      title: string
+      parent_id: string | null
+      project_id: string | null
+    }
     const read = (ids: readonly string[]) =>
-      tx.getAll<Titled>(listing.titles, [JSON.stringify([...new Set(ids)])])
+      tx.getAll<Reported>(listing.reported, [JSON.stringify([...new Set(ids)])])
     const own = await read(tasks)
     const parents = await read(own.flatMap(({ parent_id: parent }) => parent ?? []))
-    const parentOf = new Map(parents.map(({ id, title }) => [id, title]))
-    return new Map(
-      own.map(({ id, title, parent_id: parent }) => [
-        id,
-        { title, parent: parentOf.get(parent ?? '') ?? null },
-      ]),
-    )
+    const parentOf = new Map(parents.map((parent) => [parent.id, parent]))
+    return own.map(({ id, title, parent_id: of, project_id: project }) => {
+      const parent = parentOf.get(of ?? '')
+      return {
+        ...{ id, title, project: parent ? parent.project_id : project },
+        parent: parent ? { task: parent.id, title: parent.title } : null,
+      }
+    })
   }
 
   /** The ids of the repeating tasks among the rows. */

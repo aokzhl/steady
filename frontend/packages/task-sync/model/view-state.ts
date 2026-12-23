@@ -4,7 +4,16 @@ import { labelMatches, mainPeriods, morePeriods, noFilter, type ListFilter } fro
 import { readIds } from './stored-ids.ts'
 import { isListContext, isTaskList, type ListContext, type TaskList } from './task-lists.ts'
 import type { StoredValue } from './task-tables.ts'
-import { reportPeriods, reportViews, type ReportPeriod, type ReportView } from './time-report.ts'
+import {
+  noReportFilter,
+  reportGroups,
+  reportPeriods,
+  reportViews,
+  type ReportFilter,
+  type ReportGroup,
+  type ReportPeriod,
+  type ReportView,
+} from './time-report.ts'
 import type { SessionTool } from './time-session.ts'
 
 /** A module of Steady with a place to return to. */
@@ -30,9 +39,9 @@ export type ReportPlace = {
   /** A day of the period on screen; null is the period of today, whatever day the place is opened on. */
   day: string | null
   view: ReportView
-  /** Null is «Все инструменты». */
-  tool: SessionTool | null
-}
+  /** What the rows of «Сводка» are of. */
+  group: ReportGroup
+} & ReportFilter
 
 const periods = [...mainPeriods, ...morePeriods]
 const viewModules: readonly ViewModule[] = ['tasks', 'calendar', 'focus', 'report']
@@ -75,7 +84,7 @@ export const firstView: ViewState & { list: TaskList } = {
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
-  report: { period: 'week', day: null, view: 'summary', tool: null },
+  report: { period: 'week', day: null, view: 'summary', group: 'tasks', ...noReportFilter },
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -99,6 +108,10 @@ export type StoredView = {
   report_day: string | null
   report_view: string | null
   report_tool: string | null
+  report_group: string | null
+  report_project: string | null
+  report_labels: string | null
+  report_match: string | null
 }
 
 /**
@@ -131,7 +144,11 @@ function readReport({ report_day: day, ...row }: StoredView): ReportPlace {
     period: reportPeriods.find((known) => known === row.report_period) ?? first.period,
     day: day !== null && isCalendarDay(day) ? day : null,
     view: reportViews.find((known) => known === row.report_view) ?? first.view,
+    group: reportGroups.find((known) => known === row.report_group) ?? first.group,
     tool: sessionTools.find((known) => known === row.report_tool) ?? null,
+    project: row.report_project || null,
+    labels: readIds(row.report_labels),
+    match: labelMatches.find((known) => known === row.report_match) ?? first.match,
   }
 }
 
@@ -166,7 +183,12 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
   if (calendar && calendar.day !== null && !isCalendarDay(calendar.day))
     throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД.')
   if (report) {
-    if (!reportPeriods.includes(report.period) || !reportViews.includes(report.view))
+    if (
+      !reportPeriods.includes(report.period) ||
+      !reportViews.includes(report.view) ||
+      !reportGroups.includes(report.group) ||
+      !labelMatches.includes(report.match)
+    )
       throw new Error('Неизвестный вид отчёта.')
     if (report.tool !== null && !sessionTools.includes(report.tool))
       throw new Error('Неизвестный инструмент времени.')
@@ -206,6 +228,10 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
           report_day: report.day,
           report_view: report.view,
           report_tool: report.tool,
+          report_group: report.group,
+          report_project: report.project,
+          report_labels: JSON.stringify(report.labels),
+          report_match: report.match,
         }
       : {}),
   }

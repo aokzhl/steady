@@ -12,6 +12,7 @@ const nothing: TimeReport = {
   seconds: 0,
   fullPomodoros: 0,
   rows: [],
+  groups: { tasks: [], projects: [], tools: [] },
   timeline: [],
   hasHistory: true,
   narrowed: {
@@ -129,8 +130,8 @@ test('an empty report tells its four reasons apart', () => {
   expect(reason({ ...nothing, hasHistory: false })[0]).toBe('Записей пока нет')
   expect(reason(nothing)[0]).toBe('За этот период записей нет')
   expect(reason({ ...nothing, narrowed: { summary: true, timeline: true } })).toEqual([
-    'Нет записей по выбранному фильтру',
-    'Выберите другой инструмент.',
+    'Нет записей по выбранным фильтрам',
+    'Измените проект, метки или инструмент.',
     'Сбросить фильтр',
   ])
   expect(reason(null)).toEqual([
