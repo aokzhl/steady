@@ -24,15 +24,39 @@ export type Profile = {
 export const longestProfileName = 48
 
 /**
- * A character that shows: not a space, a control or an invisible one. `focus/task_tables.py` has the same set, as
- * neither `trim` nor `\s` is the same in both.
+ * The characters with nothing to see, from the first to the last of each range: spaces, controls and invisible
+ * ones. `VISIBLE` in `focus/task_tables.py` has the same, as neither `trim` nor `\s` is the same in both.
  */
-const visible =
-  /[^\u0000-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e0fff}]/u
+const unseen: readonly (readonly [number, number])[] = [
+  [0x0000, 0x0020],
+  [0x007f, 0x00a0],
+  [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x061c, 0x061c],
+  [0x115f, 0x1160],
+  [0x1680, 0x1680],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x2000, 0x200f],
+  [0x2028, 0x202f],
+  [0x205f, 0x206f],
+  [0x2800, 0x2800],
+  [0x3000, 0x3000],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff9, 0xfffb],
+  [0xe0000, 0xe0fff],
+]
+const isSeen = (character: string) => {
+  const code = character.codePointAt(0)!
+  return !unseen.some(([first, last]) => code >= first && code <= last)
+}
 
 /** The name as it is kept: one line without spaces around it, null for one with nothing to see. */
 export const normalProfileName = (text: string): string | null =>
-  visible.test(text) ? normalLine(text) : null
+  [...text].some(isSeen) ? normalLine(text) : null
 
 /** What to correct in an entered name before it can be kept; null for a valid one, also an empty. */
 export function profileNameProblem(text: string): string | null {

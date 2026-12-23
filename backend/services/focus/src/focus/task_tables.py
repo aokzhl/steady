@@ -139,7 +139,7 @@ LabelName = Annotated[
         strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]*$"
     ),
 ]
-# A character that shows, the same set as `visible` in task-sync/model/profile.ts.
+# A character that shows: none of `unseen` in task-sync/model/profile.ts.
 VISIBLE = re.compile(
     "[^\u0000-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5"
     "\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164"
