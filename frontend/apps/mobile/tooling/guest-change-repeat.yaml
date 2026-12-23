@@ -41,7 +41,7 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-time
 - waitForAnimationToEnd
-- tapOn: "09:00"
+- tapOn: '09:00'
 - tapOn:
     id: schedule-repeat
 - waitForAnimationToEnd
