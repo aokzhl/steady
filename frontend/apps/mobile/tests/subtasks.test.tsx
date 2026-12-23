@@ -462,7 +462,7 @@ test('the form gives a new task subtasks with their own notes and labels', async
     fireEvent.press(sheet('draft-subtask').getByRole('button', { name: 'Добавить метку' }))
   })
   await tap('важное')
-  await press('Готово')
+  await act(async () => void fireEvent.press(screen.getByTestId('labels-done')))
   await act(async () => void fireEvent.press(screen.getByTestId('draft-subtask-done')))
   // The last title is a subtask too, without «Готово» on the keyboard.
   await type('Отправить')
