@@ -102,7 +102,9 @@ export async function checkStopwatch({ openToday, send }) {
   await main(page).getByRole('button', { name: 'Повторить', exact: true }).click()
   await tab(page, 'Хронология').check({ force: true })
   await expect(entries(page)).toContainText([report, reading, reading])
-  await expect(entries(page).nth(1)).toContainText('Ожидает отправки')
+  // The marks of the tasks of other scenarios stand between them.
+  const timed = entries(page).filter({ hasText: reading }).filter({ hasText: 'Секундомер' })
+  await expect(timed).toContainText('Ожидает отправки')
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
   const account = page.getByRole('dialog', { name: 'Аккаунт Steady' })
   await expect(waiting(account)).toHaveText('1 результат ожидает отправки')
