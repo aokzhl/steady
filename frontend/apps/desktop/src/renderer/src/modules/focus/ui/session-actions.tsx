@@ -68,17 +68,12 @@ export function SaveError({
   shown,
   compact = false,
 }: Omit<SessionActionsProps, 'onStopped'>) {
-  if (!focus.notSaved) return null
+  if (!shown.session.unsaved) return null
   return (
     <div role="alert" className="save-error" data-compact={compact || undefined}>
       <CircleAlert aria-hidden />
       <span>Не удалось сохранить сессию{!compact && '. Повторите попытку.'}</span>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        onClick={() => void focus.save(shown.session)}
-      >
+      <Button type="button" size="sm" variant="secondary" onClick={() => void focus.save()}>
         Повторить
       </Button>
     </div>
