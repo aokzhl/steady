@@ -16,6 +16,7 @@ import {
 import { childOccurrenceId, labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
 import { taskTables } from '../model/task-tables.ts'
+import { testNow } from './test-clock.ts'
 import { accountA } from './test-spaces.ts'
 
 // Two devices of one account and a Focus between them, for the tests of what syncs.
@@ -207,6 +208,7 @@ export function device(
     syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
+    now: testNow,
     ...ports,
   })
   databases.set(tasks, database)
