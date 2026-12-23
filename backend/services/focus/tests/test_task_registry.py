@@ -109,6 +109,7 @@ def test_a_described_table_takes_creations_changes_and_deletions(focus, database
                 "note": 1,
                 "project": 1,
                 "recurrence": 1,
+                "pomodoro_plan": 1,
                 "deleted": 1,
             },
         },

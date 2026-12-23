@@ -3,14 +3,14 @@ import { quickAddDay, quickAddLabels, quickAddProject, type ListContext } from '
 import { noteProblem } from './task-note.ts'
 import { readRepeat, sameRepeat, type Repeat } from './recurrence.ts'
 import { readPriority, type TaskPriority } from './task-priority.ts'
+import { readPlan, samePlan, storedPlan, type PomodoroPlan } from './pomodoro.ts'
 import type { StoredValue } from './task-tables.ts'
 import { normalTitle, titleProblem } from './task-title.ts'
 
 /**
  * The unfinished «Новая задача» of a space: one draft, on this device only (spec #3, decision 1).
- * It holds what the user entered as entered, so it may have no valid title yet. The
- * pomodoro settings of a later slice are new columns of `task_draft`,
- * which read as null in earlier files. Pure: no database, no platform.
+ * It holds what the user entered as entered, so it may have no valid title yet. A column of
+ * `task_draft` that is newer than the file reads as null. Pure: no database, no platform.
  * `@steady/task-sync/task-draft` exports it for every client.
  */
 export type TaskDraft = {
@@ -28,6 +28,8 @@ export type TaskDraft = {
   plannedTime: number | null
   /** How the task repeats from its day on; null is a one-off task, the only value without a day. */
   repeat: Repeat | null
+  /** The pomodoro settings of its own; without them it goes by the general ones, «Общие». */
+  pomodoroPlan?: PomodoroPlan | null | undefined
   /** The subtasks in their order. */
   children: readonly DraftChild[]
   /** The title being typed for the next one, see `withTypedChild`; the task gets it as the last. */
@@ -41,6 +43,8 @@ export type DraftChild = {
   title: string
   note: string | null
   labels: readonly string[]
+  /** The pomodoro settings of its own; without them it goes by the ones of the task, «Как у родителя». */
+  pomodoroPlan?: PomodoroPlan | null | undefined
 }
 
 /** What to correct in a subtask of the draft before the task can be created; null for a valid one. */
@@ -77,6 +81,7 @@ export function newDraft(list: ListContext, today: string): TaskDraft {
     day: quickAddDay(list, today),
     plannedTime: null,
     repeat: null,
+    pomodoroPlan: null,
     children: [],
     newChild: '',
   }
@@ -93,6 +98,7 @@ export function isEmptyDraft(draft: TaskDraft): boolean {
     !draft.note?.trim() &&
     draft.plannedTime === null &&
     !draft.repeat &&
+    !draft.pomodoroPlan &&
     draft.children.length === 0 &&
     draft.newChild.trim() === ''
   )
@@ -109,6 +115,7 @@ export function sameDraft(a: TaskDraft, b: TaskDraft): boolean {
     a.day === b.day &&
     a.plannedTime === b.plannedTime &&
     sameRepeat(a.repeat, b.repeat) &&
+    samePlan(a.pomodoroPlan ?? null, b.pomodoroPlan ?? null) &&
     a.newChild === b.newChild &&
     storedChildren(a.children) === storedChildren(b.children)
   )
@@ -124,13 +131,22 @@ export type StoredDraft = {
   scheduled_on: string | null
   planned_time: number | null
   repeat: string | null
+  pomodoro_plan: string | null
   children: string | null
   new_child: string | null
 }
 
 /** The subtasks as `task_draft` holds them. */
 const storedChildren = (children: readonly DraftChild[]) =>
-  JSON.stringify(children.map(({ id, title, note, labels }) => ({ id, title, note, labels })))
+  JSON.stringify(
+    children.map(({ id, title, note, labels, pomodoroPlan }) => ({
+      id,
+      title,
+      note,
+      labels,
+      ...(pomodoroPlan ? { pomodoroPlan } : {}),
+    })),
+  )
 
 const readChildren = (stored: string | null): DraftChild[] =>
   stored === null ? [] : (JSON.parse(stored) as DraftChild[])
@@ -145,6 +161,7 @@ export function readDraft(row: StoredDraft): TaskDraft {
     day: row.scheduled_on,
     plannedTime: row.planned_time,
     repeat: row.repeat === null ? null : readRepeat(JSON.parse(row.repeat)),
+    pomodoroPlan: readPlan(row.pomodoro_plan),
     children: readChildren(row.children),
     newChild: row.new_child ?? '',
   }
@@ -160,6 +177,7 @@ export function storedDraft(draft: TaskDraft): Record<keyof StoredDraft, StoredV
     scheduled_on: draft.day,
     planned_time: draft.plannedTime,
     repeat: draft.repeat ? JSON.stringify(draft.repeat) : null,
+    pomodoro_plan: draft.pomodoroPlan ? storedPlan(draft.pomodoroPlan) : null,
     children: storedChildren(draft.children),
     new_child: draft.newChild,
   }

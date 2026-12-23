@@ -1,4 +1,5 @@
 import type {
+  PomodoroPlan,
   BasedOn,
   CalendarView,
   FirstLoad,
@@ -89,6 +90,8 @@ import { firstView } from '@steady/task-sync/view-state'
  */
 type StoredTask = TaskOccurrence & {
   note?: string | null
+  /** Its own pomodoro settings. */
+  plan?: PomodoroPlan | null
   parentId?: string
   of?: string
   /** The moment a subtask was added; without it, before the series began. */
@@ -140,7 +143,7 @@ export const device = {
   /** The session of each file that could not be written, on a pause in memory. */
   unsaved: new Map<string, TimeSession>(),
   /** What the pomodoros go by. */
-  plan: defaultPlan,
+  plan: defaultPlan as PomodoroPlan,
   /** The full pomodoros towards the long break. */
   cycles: new Map<string, number>(),
   /** The results of the time tools of each file, in the order they were saved. */
@@ -538,6 +541,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         },
       ])
   }
+  /** The pomodoro settings a task has of its own. */
+  const planOf = (taskId: string | undefined) =>
+    tasks().find((task) => task.taskId === taskId)?.plan ?? null
   const titleOf = ({ owner, title }: TimeSession) =>
     (owner && occurrenceOf(owner.occurrence)?.title) ?? title
   /** Changes the session with this id; the time counts until the command, however long it is written. */
@@ -688,6 +694,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.renames.push({ title, basedOn })
     },
     setPriority: (taskId, priority) => updateTask(taskId, { priority }),
+    setPomodoroPlan: (taskId, plan) => updateTask(taskId, { plan }),
+    async savePomodoroPlan(plan) {
+      await write((all) => all)
+      device.plan = plan
+      space.publish()
+    },
     setTaskProject: async (taskId, project) =>
       updateTask(taskId, { project: takingTasks(project) }),
     async setTaskLabel(taskId, id, given) {
@@ -803,6 +815,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                 series: null,
                 ended: null,
                 note: null,
+                pomodoroPlan: task.plan ?? null,
+                parentPlan: planOf(task.parent?.taskId),
                 parent: null,
                 children: [],
                 ...task,
@@ -814,6 +828,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   labels: delivery,
                   schedule: delivery,
                   recurrence: delivery,
+                  pomodoro_plan: delivery,
                   deleted: delivery,
                   completed: delivery,
                 },
@@ -822,6 +837,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
                   schedule: device.scheduleRevision,
                   recurrence: device.ruleRevision,
                   note: device.noteRevision,
+                  pomodoroPlan: 1,
                 },
               }
             : null,
@@ -906,7 +922,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             .slice(0, limit),
         )
       }, onError),
-    async startSession({ tool, occurrence }) {
+    async startSession({ tool, occurrence, plan, remember }) {
       const at = Date.now()
       await write((all) => all)
       if (device.sessions.has(file)) throw new Error(sessionBusyProblem)
@@ -916,7 +932,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const id = `session-${(device.results.get(file) ?? []).length + 1}`
       const title = task?.title ?? null
       const start = { name: 'start', id, owner, title, timeZone: 'Asia/Almaty' } as const
-      carryOut(tool === 'pomodoro' ? { ...start, tool, plan: device.plan } : { ...start, tool }, at)
+      if (plan && remember && task) await updateTask(task.taskId, { plan })
+      const own = plan ?? planOf(task?.taskId) ?? planOf(task?.parent?.taskId) ?? device.plan
+      carryOut(tool === 'pomodoro' ? { ...start, tool, plan: own } : { ...start, tool }, at)
       space.publish()
     },
     changeSession,
@@ -985,9 +1003,14 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const draft = withTypedChild(entered, '')
       const { day, plannedTime, repeat } = draft
       const rule = repeat && day !== null ? newRule(day, repeat, plannedTime) : null
-      const task = { ...newTask(draft.title, day, draft), ...(rule ? { rule } : {}) }
-      const children = draft.children.map(({ title, note, labels }, index) => ({
+      const task = {
+        ...newTask(draft.title, day, draft),
+        ...(rule ? { rule } : {}),
+        plan: draft.pomodoroPlan ?? null,
+      }
+      const children = draft.children.map(({ title, note, labels, pomodoroPlan }, index) => ({
         ...newTask(title, null, { note, labels }, index + 1),
+        plan: pomodoroPlan ?? null,
         parentId: task.taskId,
       }))
       await write((all) => [...all, task, ...children])

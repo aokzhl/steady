@@ -38,6 +38,7 @@ import { noFilter, type ListFilter } from '../model/list-filter.ts'
 import { newDraft } from '../model/task-draft.ts'
 import { movedElsewhereProblem } from '../model/task-refusal.ts'
 import { listKey } from '../model/task-lists.ts'
+import { defaultPlan } from '../model/time-session.ts'
 import {
   legacyTaskSchema,
   openLegacyClient,
@@ -829,6 +830,7 @@ try {
     day,
     plannedTime: 615,
     repeat: null,
+    pomodoroPlan: { ...defaultPlan, work: 50 },
     children: [],
     newChild: '',
   })
@@ -848,6 +850,18 @@ try {
   )
 
   await details(phoneA, (shown) => shown.note === 'Взять **полис**', drafted.id)
+
+  // The pomodoro settings of the task come with it, and the ones the iPhone chooses go back.
+  await details(phoneA, (shown) => shown.pomodoroPlan?.work === 50, drafted.id)
+  await phoneA.setPomodoroPlan(drafted.taskId, { ...defaultPlan, intervals: 1 })
+  await details(
+    macA,
+    ({ pomodoroPlan, deliveries }) =>
+      pomodoroPlan?.intervals === 1 && deliveries.pomodoro_plan.state === 'confirmed',
+    drafted.id,
+  )
+  await macA.setPomodoroPlan(drafted.taskId, null)
+  await details(phoneA, (shown) => shown.pomodoroPlan === null, drafted.id)
 
   // Undoing a creation leaves nothing of the task in Focus and on the iPhone, though the iPhone
   // changed it meanwhile; a task undone at once never reaches the iPhone.

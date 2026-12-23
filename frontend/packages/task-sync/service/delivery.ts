@@ -1,5 +1,6 @@
 import { awaitsChoice } from '../model/delivery-note.ts'
 import type { LabelDelivery } from '../model/label.ts'
+import { readPlan } from '../model/pomodoro.ts'
 import type { ProjectDelivery } from '../model/project.ts'
 import { readProjectColor } from '../model/project-values.ts'
 import { placeOf } from '../model/series.ts'
@@ -25,7 +26,7 @@ const keptNote = `IIF(EXISTS (SELECT 1 FROM unaccepted_changes n WHERE n.row_tab
 export const listQuery = (where: string, order: string, fields?: ItemFields) =>
   withDelivery(
     `
-    SELECT o.id, 0 AS of_series, o.task_id, o.parent_occurrence_id, o.period, o.source_on, t.recurrence, t.recurrence_revision, t.title, t.priority,
+    SELECT o.id, 0 AS of_series, o.task_id, o.parent_occurrence_id, o.period, o.source_on, t.recurrence, t.recurrence_revision, t.pomodoro_plan, t.pomodoro_plan_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, o.scheduled_on,
       o.planned_time, o.completed, o.completed_at, o.skipped, o.schedule_revision, o.completed_revision,
       t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
@@ -34,6 +35,7 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) =>
     SELECT u.row_id, 0, json_extract(u.local_values, '$.task_id'), ${keptParent},
       json_extract(u.local_values, '$.period'), json_extract(u.local_values, '$.source_on'),
       IIF(t.id IS NULL, json_extract(k.local_values, '$.recurrence'), t.recurrence), t.recurrence_revision,
+      IIF(t.id IS NULL, json_extract(k.local_values, '$.pomodoro_plan'), t.pomodoro_plan), t.pomodoro_plan_revision,
       COALESCE(t.title, json_extract(k.local_values, '$.title')),
       IIF(t.id IS NULL, json_extract(k.local_values, '$.priority'), t.priority),
       ${fields?.note ? "IIF(t.id IS NULL, json_extract(k.local_values, '$.note'), t.note)" : keptNote},
@@ -50,7 +52,7 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) =>
     WHERE u.row_table = 'task_occurrences' AND u.field_group IS NULL
       AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.id = u.row_id)
     UNION ALL
-    SELECT t.id, 1, t.id, NULL, NULL, NULL, t.recurrence, t.recurrence_revision, t.title, t.priority,
+    SELECT t.id, 1, t.id, NULL, NULL, NULL, t.recurrence, t.recurrence_revision, t.pomodoro_plan, t.pomodoro_plan_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at, NULL,
       NULL, 0, NULL, NULL, NULL, NULL,
       t.title_revision, t.priority_revision, t.project_revision, t.deleted_revision
@@ -58,6 +60,7 @@ export const listQuery = (where: string, order: string, fields?: ItemFields) =>
       OR t.id IN (SELECT row_id FROM unaccepted_changes WHERE row_table = 'tasks' AND field_group = 'recurrence')
     UNION ALL
     SELECT k.row_id, 1, k.row_id, NULL, NULL, NULL, json_extract(k.local_values, '$.recurrence'), NULL,
+      json_extract(k.local_values, '$.pomodoro_plan'), NULL,
       json_extract(k.local_values, '$.title'), json_extract(k.local_values, '$.priority'),
       ${fields?.note ? "json_extract(k.local_values, '$.note')" : 'NULL'}, NULL, json_extract(k.local_values, '$.project_id'),
       json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
@@ -75,7 +78,7 @@ export const subtasksQuery = (fields?: ItemFields) =>
   withDelivery(
     `
     SELECT t.id, 1 AS of_series, t.id AS task_id, NULL AS parent_occurrence_id, t.parent_id, NULL AS period,
-      NULL AS source_on, NULL AS recurrence, t.recurrence_revision, t.title, t.priority,
+      NULL AS source_on, NULL AS recurrence, t.recurrence_revision, t.pomodoro_plan, t.pomodoro_plan_revision, t.title, t.priority,
       ${fields?.note ? 't.note' : keptNote}, t.note_revision, t.project_id, t.created_at, t.deleted_at,
       NULL AS scheduled_on, NULL AS planned_time, 0 AS completed, NULL AS completed_at, NULL AS skipped,
       NULL AS schedule_revision, NULL AS completed_revision,
@@ -83,6 +86,7 @@ export const subtasksQuery = (fields?: ItemFields) =>
     FROM tasks t WHERE t.parent_id IN (SELECT id FROM wanted)
     UNION ALL
     SELECT k.row_id, 1, k.row_id, NULL, json_extract(k.local_values, '$.parent_id'), NULL, NULL, NULL, NULL,
+      json_extract(k.local_values, '$.pomodoro_plan'), NULL,
       json_extract(k.local_values, '$.title'), NULL,
       ${fields?.note ? "json_extract(k.local_values, '$.note')" : 'NULL'}, NULL, NULL,
       json_extract(k.local_values, '$.created_at'), NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL,
@@ -174,6 +178,8 @@ export type DayRow = {
   source_on: string | null
   recurrence: string | null
   recurrence_revision: number | null
+  pomodoro_plan: string | null
+  pomodoro_plan_revision: number | null
   task_id: string
   parent_occurrence_id: string | null
   /** Only in `subtasksQuery`. */
@@ -212,6 +218,7 @@ const fields = [
   ['tasks', 'note'],
   ['tasks', 'project'],
   ['tasks', 'recurrence'],
+  ['tasks', 'pomodoro_plan'],
   ['tasks', 'deleted'],
   ['task_occurrences', 'schedule'],
   ['task_occurrences', 'completed'],
@@ -267,12 +274,14 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       note: row.note,
       project_id: row.project_id,
       recurrence: row.recurrence,
+      pomodoro_plan: row.pomodoro_plan,
       deleted_at: row.deleted_at,
       title_revision: row.title_revision,
       priority_revision: row.priority_revision,
       note_revision: row.note_revision,
       project_revision: row.project_revision,
       recurrence_revision: row.recurrence_revision,
+      pomodoro_plan_revision: row.pomodoro_plan_revision,
       deleted_revision: row.deleted_revision,
     },
     task_occurrences: {
@@ -346,6 +355,8 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
     project: catalog.projects.get(String(task.project_id))?.project ?? null,
     labels: catalog.labelsOf(row.task_id),
     note: (task.note as string | null) ?? null,
+    pomodoroPlan: readPlan(task.pomodoro_plan),
+    parentPlan: null,
     completed: occurrence.completed === 1,
     skipped: occurrence.skipped === 1,
     scheduledOn: (occurrence.scheduled_on as string | null) ?? null,
@@ -363,6 +374,7 @@ export function toDetails(row: DayRow, catalog: Catalog, signInRequired: boolean
       schedule: revisionOf(row.schedule_revision),
       recurrence: revisionOf(row.recurrence_revision),
       note: revisionOf(row.note_revision),
+      pomodoroPlan: revisionOf(row.pomodoro_plan_revision),
     },
   })
 }

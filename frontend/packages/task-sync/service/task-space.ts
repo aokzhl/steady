@@ -132,9 +132,12 @@ import {
 } from '../model/time-session.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 import { insertResult, resultsQuery } from './time-results.ts'
+import { storedPlan, type PomodoroPlan } from '../model/pomodoro.ts'
 import {
+  assertPlan,
   pomodoroSettingsQuery,
   readPomodoroSettings,
+  storeGeneralPlan,
   type PomodoroSettings,
 } from './pomodoro-settings.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
@@ -641,6 +644,14 @@ export type TaskSpace = SessionCommands & {
     listener: (results: TimeResult[]) => void,
     onError?: (error: Error) => void,
   ): () => void
+  /**
+   * Gives a task or a subtask (`taskId`) pomodoro settings of its own, or with null the ones of its parent or
+   * the general ones again, see `effectivePlan`. The next pomodoro goes by them, and the session that goes
+   * on stays as it is. `basedOn` is `TaskDetails.revisions.pomodoroPlan` from when the user opened them.
+   */
+  setPomodoroPlan(task: string, plan: PomodoroPlan | null, basedOn?: number): Promise<void>
+  /** Changes the general settings of this device for the next pomodoros; the count of the cycle stays. */
+  savePomodoroPlan(plan: PomodoroPlan): Promise<void>
   /** Calls `listener` with the settings of the next pomodoros and the count towards the long break. */
   watchPomodoroSettings(
     listener: (settings: PomodoroSettings) => void,
@@ -853,6 +864,20 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (!shown) throw new Error(notFound('tasks'))
       assertTakesChanges(shown)
       return { owner: sessionOwner(shown), title: shown.title }
+    },
+    async planOf(tx, occurrence) {
+      const family = await readOccurrence(tx, occurrence, { children: false })
+      const shown = detailsOf(occurrence, family, await readCatalog(tx))
+      return shown && (shown.pomodoroPlan ?? shown.parentPlan)
+    },
+    async setPlan(tx, task, plan) {
+      await writer.change(tx, {
+        table: 'tasks',
+        rowId: task,
+        group: 'pomodoro_plan',
+        values: { pomodoro_plan: storedPlan(plan) },
+        joinUnaccepted: true,
+      })
     },
     async ownerNow(tx, session) {
       const [shown] = await shownOwner(tx, session)
@@ -1105,6 +1130,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       await changeTask(task, 'note', { note: validNote(note) }, basedOn)
     },
+    async setPomodoroPlan(task, plan, basedOn) {
+      assertOpen()
+      if (plan) assertPlan(plan)
+      const stored = plan && storedPlan(plan)
+      await changeTask(task, 'pomodoro_plan', { pomodoro_plan: stored }, basedOn)
+    },
+    async savePomodoroPlan(plan) {
+      assertOpen()
+      assertPlan(plan)
+      await opening
+      await write((tx) => storeGeneralPlan(tx, plan))
+    },
     async setTaskProject(task, project) {
       assertOpen()
       await changeTask(task, 'project', { project_id: project }, undefined, async (tx) =>
@@ -1273,7 +1310,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       return watchRead(
         [listing.query('1', byDay), []],
         (tx) => readOccurrence(tx, occurrence, { children: true, note: true }),
-        (family, catalog) => shownAs(occurrence, family, catalog, listing.toDetails)[0] ?? null,
+        (family, catalog) => detailsOf(occurrence, family, catalog),
         listener,
         onError,
       )
@@ -1577,9 +1614,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       note,
       plannedTime,
       repeat,
+      pomodoroPlan = null,
       children,
     }: Omit<TaskDraft, 'newChild'>,
   ): Promise<TaskOccurrence> {
+    for (const plan of [pomodoroPlan, ...children.map((child) => child.pomodoroPlan)])
+      if (plan) assertPlan(plan)
     const catalog = await readCatalog(tx)
     const shownProject = assertTakesTasks(catalog, project)
     const createdAt = now()
@@ -1591,6 +1631,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         ...(rule ? { recurrence: storedRule(rule) } : {}),
         ...(priority !== null ? { priority } : {}),
         ...(note !== null ? { note } : {}),
+        ...(pomodoroPlan ? { pomodoro_plan: storedPlan(pomodoroPlan) } : {}),
         ...(project !== null ? { project_id: project } : {}),
         created_at: createdAt.toISOString(),
       },
@@ -1618,7 +1659,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   async function addChildTask(
     tx: Transaction,
     parent: TaskOccurrence,
-    { title, note, labels }: Omit<DraftChild, 'id'>,
+    { title, note, labels, pomodoroPlan = null }: Omit<DraftChild, 'id'>,
     catalog: Catalog,
     createdAt: Date,
   ): Promise<TaskOccurrence> {
@@ -1627,6 +1668,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       {
         title,
         ...(note !== null ? { note } : {}),
+        ...(pomodoroPlan ? { pomodoro_plan: storedPlan(pomodoroPlan) } : {}),
         parent_id: parent.taskId,
         created_at: createdAt.toISOString(),
       },
@@ -2043,6 +2085,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (family.rows[index]!.of_series === 0 || !rule || !place) return []
       return [withSubtasks({ subtasks }, computedOccurrence({ task, rule }, place))]
     })
+  }
+
+  /** The occurrence for its details, a subtask with the plan of its task; null if it is gone. */
+  function detailsOf(occurrence: string, family: Family<Row>, catalog: Catalog) {
+    const [shown] = shownAs(occurrence, family, catalog, listing.toDetails)
+    if (!shown?.parent) return shown ?? null
+    const { taskId } = shown.parent
+    const task = [...family.parents, ...family.rows].find((row) => row.task_id === taskId)
+    return { ...shown, parentPlan: task ? listing.toDetails(task, catalog).pomodoroPlan : null }
   }
 
   /** What the search looks through; null until it is asked and after each change. */
