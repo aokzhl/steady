@@ -1,15 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { ChevronDown, Clock3, Play, RotateCcw, Timer } from 'lucide-react'
+import { ChevronDown, Clock3, Play, Settings2, Timer } from 'lucide-react'
+import { effectivePlan } from '@steady/task-sync/pomodoro'
 import {
   clockText,
-  cycleResetLabel,
   defaultPlan,
   planLabel,
   sessionStatus,
   sessionTitle,
 } from '@steady/task-sync/time-session'
-import { resetCycle, type SessionTool } from '@/shared/api'
+import { savePomodoroPlan, type SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -21,9 +20,14 @@ import {
 import { Segments } from '@/shared/ui/segments'
 import { useFocusDay, usePomodoroSettings } from '../model/focus-day'
 import type { FocusSession } from '../model/session'
+import { useTaskPlan } from '../model/task-plan'
+import { CycleReset } from './cycle-reset'
 import { FocusDayCards } from './focus-day-cards'
+import { PlanDialog } from './plan-dialog'
+import { savePlan } from './plan-section'
 import { SaveError, SessionActions } from './session-actions'
 import { SessionTime } from './session-time'
+import { TimeAdjustment } from './time-adjustment'
 
 /** A task to work on, by its occurrence. */
 export type FocusTask = { id: string; title: string }
@@ -85,6 +89,8 @@ function FocusCard({
   const [chosen, setChosen] = useState<string | null>(null)
   // One that is done or deleted meanwhile is not started.
   const task = tasks.find(({ id }) => id === chosen) ?? null
+  const taskPlan = useTaskPlan({ scope, opening }, task?.id ?? null)
+  const [configuring, setConfiguring] = useState(false)
   const start = useRef<HTMLButtonElement>(null)
   const handledFocus = useRef(focusRequest)
   useLayoutEffect(() => {
@@ -97,7 +103,9 @@ function FocusCard({
 
   const session = shown?.session ?? null
   const current = session?.tool ?? tool
-  const plan = session?.pomodoro?.plan ?? settings?.plan ?? defaultPlan
+  const general = settings?.plan ?? defaultPlan
+  /** What the session goes by, or the next pomodoro of the chosen task. */
+  const plan = session?.pomodoro?.plan ?? (taskPlan ? effectivePlan(taskPlan, general) : general)
   const atWork = !session || session.pomodoro?.stage === 'work'
   const status = session
     ? sessionStatus(session)
@@ -114,7 +122,10 @@ function FocusCard({
         disabled={session !== null}
       />
       {shown ? (
-        <SessionTime shown={shown} className="focus-clock" />
+        <div className="focus-dial">
+          <SessionTime shown={shown} className="focus-clock" />
+          <TimeAdjustment focus={focus} shown={shown} />
+        </div>
       ) : (
         <span className="focus-clock">
           {clockText(current === 'pomodoro' ? plan.work * 60_000 : 0)}
@@ -122,12 +133,7 @@ function FocusCard({
       )}
       <p className="focus-status">{status}</p>
       {current === 'pomodoro' && atWork && plan.intervals > 1 && settings && (
-        <CycleReset
-          scope={scope}
-          label={cycleResetLabel(settings.cycle, plan)}
-          none={settings.cycle === 0}
-          onProblem={onProblem}
-        />
+        <CycleReset scope={scope} cycle={settings.cycle} plan={plan} onProblem={onProblem} />
       )}
       {shown && <SaveError focus={focus} shown={shown} />}
       {shown ? (
@@ -140,59 +146,68 @@ function FocusCard({
       ) : (
         <>
           <TaskChoice tasks={tasks} task={task} onChange={setChosen} />
-          <Button
-            ref={start}
-            type="button"
-            aria-disabled={starting || undefined}
-            onClick={async () => {
-              if (starting) return
-              setStarting(true)
-              await onStart(tool, task?.id ?? null)
-              setStarting(false)
-            }}
-          >
-            <Play />
-            Начать
-          </Button>
+          <div className="focus-actions">
+            <Button
+              ref={start}
+              type="button"
+              aria-disabled={starting || undefined}
+              onClick={async () => {
+                if (starting) return
+                setStarting(true)
+                await onStart(tool, task?.id ?? null)
+                setStarting(false)
+              }}
+            >
+              <Play />
+              Начать
+            </Button>
+            {current === 'pomodoro' && settings && (
+              <Button
+                type="button"
+                variant="secondary"
+                // The settings of the task are being read.
+                aria-disabled={task && !taskPlan ? true : undefined}
+                onClick={() => setConfiguring(!task || taskPlan !== null)}
+              >
+                <Settings2 />
+                Параметры
+              </Button>
+            )}
+          </div>
+          {configuring && settings && (
+            <PlanDialog
+              plan={plan}
+              title={task && task.title}
+              cycle={
+                !task && (
+                  <div className="cycle-line">
+                    <span>
+                      Сейчас в цикле {Math.min(settings.cycle, settings.plan.longBreakAfter)} из{' '}
+                      {settings.plan.longBreakAfter} полных интервалов
+                    </span>
+                    <CycleReset
+                      scope={scope}
+                      cycle={settings.cycle}
+                      plan={settings.plan}
+                      onProblem={onProblem}
+                    />
+                  </div>
+                )
+              }
+              onSave={(chosen) =>
+                task && taskPlan
+                  ? savePlan(scope, taskPlan, chosen)
+                  : savePomodoroPlan(scope, chosen).then(
+                      () => null,
+                      () => 'Не удалось сохранить параметры помодоро. Повторите попытку.',
+                    )
+              }
+              onClose={() => setConfiguring(false)}
+            />
+          )}
         </>
       )}
     </div>
-  )
-}
-
-/** «Сбросить цикл: N из 4»: the full pomodoros towards the long break, over all sessions. */
-function CycleReset({
-  scope,
-  label,
-  none,
-  onProblem,
-}: {
-  scope: string
-  label: string
-  none: boolean
-  onProblem: (problem: string) => void
-}) {
-  const reset = useMutation({
-    mutationFn: () => resetCycle(scope),
-    onError: () => onProblem('Не удалось сбросить цикл. Повторите попытку.'),
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      className="cycle-reset"
-      // It keeps the focus once there is nothing to reset.
-      aria-disabled={none || undefined}
-      onClick={() => {
-        if (!none && !reset.isPending) reset.mutate()
-      }}
-    >
-      <RotateCcw /> {label}
-    </Button>
   )
 }
 

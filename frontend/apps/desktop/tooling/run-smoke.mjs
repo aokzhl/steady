@@ -21,6 +21,7 @@ const scenarios = [
   'stopwatch',
   'focus',
   'pomodoro',
+  'pomodoro-plan',
   'auth',
 ]
 const except = process.argv[2] === '--except'
@@ -33,7 +34,9 @@ if (unknown.length > 0) {
 const chosen = except ? scenarios.filter((name) => !named.includes(name)) : named
 for (const name of chosen.length > 0 ? chosen : scenarios) {
   const file = name === 'base' ? 'smoke.mjs' : name + '-smoke.mjs'
-  const check = spawnSync(process.execPath, [join(import.meta.dirname, file)], { stdio: 'inherit' })
+  const check = spawnSync(process.execPath, [join(import.meta.dirname, file)], {
+    stdio: 'inherit',
+  })
   if (check.status !== 0) {
     console.error(`Не прошёл сценарий «${name}».`)
     process.exit(check.status ?? 1)

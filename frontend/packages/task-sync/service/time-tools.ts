@@ -34,6 +34,11 @@ export type SessionStart = {
   plan?: PomodoroPlan | null | undefined
   /** «Запомнить параметры для этой задачи». */
   remember?: boolean | undefined
+  /**
+   * With `remember`, `TaskDetails.revisions.pomodoroPlan` from when the user opened the settings: over a
+   * change of another device made since, it is a conflict of them, and the session starts all the same.
+   */
+  basedOn?: number | undefined
 }
 
 /** The commands of the session of a space: one at a time, also while it is paused (Q15 (#136)). */
@@ -175,7 +180,12 @@ export function openTimeTools({
   /** The plan a task gives the pomodoro of an occurrence, its own or the one of its parent; null for none. */
   planOf: (tx: Transaction, occurrence: string) => Promise<PomodoroPlan | null>
   /** Gives a task, by its id, a plan of its own. */
-  setPlan: (tx: Transaction, task: string, plan: PomodoroPlan) => Promise<void>
+  setPlan: (
+    tx: Transaction,
+    task: string,
+    plan: PomodoroPlan,
+    basedOn: number | undefined,
+  ) => Promise<void>
   /**
    * What the result of a session is of now, which has a row from then on, with its title: Focus finally
    * refuses a result of what it does not know. Of a task that is gone nothing is left but the time.
@@ -388,7 +398,7 @@ export function openTimeTools({
   }
 
   const commands: SessionCommands = {
-    async startSession({ tool, occurrence, plan, remember = false }) {
+    async startSession({ tool, occurrence, plan, remember = false, basedOn }) {
       const reading = clock.read()
       if (plan) assertPlan(plan)
       // A session whose last stage is over is not in the way, even if no timer has told it yet.
@@ -406,7 +416,7 @@ export function openTimeTools({
           } as const
           if (tool === 'stopwatch') return carryOut(tx, { ...start, tool }, reading)
           const own = plan ?? (occurrence === null ? null : await planOf(tx, occurrence))
-          if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan)
+          if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan, basedOn)
           const { plan: general } = await readPomodoroSettings(tx)
           await carryOut(tx, { ...start, tool, plan: own ?? general }, reading)
         }),

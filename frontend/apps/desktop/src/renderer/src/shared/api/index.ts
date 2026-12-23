@@ -25,14 +25,20 @@ export const saveViewState: DesktopApi['saveViewState'] = (scope, change) =>
   window.steady.saveViewState(scope, change)
 export const watchSession: DesktopApi['watchSession'] = (scope, listener) =>
   window.steady.watchSession(scope, listener)
-export const startSession: DesktopApi['startSession'] = (scope, tool, occurrence) =>
-  window.steady.startSession(scope, tool, occurrence)
+export const startSession: DesktopApi['startSession'] = (scope, tool, occurrence, launch) =>
+  window.steady.startSession(scope, tool, occurrence, launch)
+export const adjustSession: DesktopApi['adjustSession'] = (scope, session, minutes) =>
+  window.steady.adjustSession(scope, session, minutes)
 export const changeSession: DesktopApi['changeSession'] = (scope, session, action) =>
   window.steady.changeSession(scope, session, action)
 export const saveSession: DesktopApi['saveSession'] = (scope) => window.steady.saveSession(scope)
 export const watchPomodoroSettings: DesktopApi['watchPomodoroSettings'] = (scope, listener) =>
   window.steady.watchPomodoroSettings(scope, listener)
 export const resetCycle: DesktopApi['resetCycle'] = (scope) => window.steady.resetCycle(scope)
+export const savePomodoroPlan: DesktopApi['savePomodoroPlan'] = (scope, plan) =>
+  window.steady.savePomodoroPlan(scope, plan)
+export const setPomodoroPlan: DesktopApi['setPomodoroPlan'] = (scope, task, plan, basedOn) =>
+  window.steady.setPomodoroPlan(scope, task, plan, basedOn)
 export const watchTimeResults: DesktopApi['watchTimeResults'] = (scope, filter, listener) =>
   window.steady.watchTimeResults(scope, filter, listener)
 export const onSystemResumed: DesktopApi['onSystemResumed'] = (listener) =>
@@ -129,6 +135,8 @@ export const flushRevocations: DesktopApi['flushRevocations'] = () =>
 export { newPasswordProblem } from '../../../../ipc'
 export type {
   ActiveSession,
+  PomodoroLaunch,
+  PomodoroPlan,
   PomodoroSettings,
   SessionAction,
   SessionTool,

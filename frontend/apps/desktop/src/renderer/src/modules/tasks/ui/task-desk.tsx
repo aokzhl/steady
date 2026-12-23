@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { childrenShown } from '@steady/task-sync/subtask'
 import type { TaskListItem } from '@/shared/api'
-import { FocusHistory } from '@/modules/focus'
+import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { useCommandKey } from '@/shared/lib/shortcut'
 import { parentOf } from '../model/selection'
 import { AppNotice } from './app-notice'
@@ -137,6 +137,7 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
       {newTask.shown ? (
         <NewTaskForm
           newTask={newTask}
+          space={space}
           projects={projects}
           labels={labels}
           today={today}
@@ -200,6 +201,15 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
             run: () => void space.restore.run(selected),
             failed: space.restore.failed === selected.id,
           }}
+          tools={
+            <TaskPlanSection
+              scope={space.scope}
+              occurrence={selected.id}
+              title={selected.title}
+              opening={space.opening}
+              onEdit={space.fields!.hold}
+            />
+          }
           history={
             <FocusHistory scope={space.scope} task={selected.taskId} opening={space.opening} />
           }

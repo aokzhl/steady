@@ -1,4 +1,6 @@
 export { useFocusSession, type FocusSession } from './model/session'
 export { FocusHistory } from './ui/focus-history'
 export { FocusWorkspace, type FocusTask } from './ui/focus-workspace'
+export { PlanSection, PomodoroLauncher, TaskPlanSection } from './ui/plan-section'
 export { SessionShelf } from './ui/session-shelf'
+export { usePomodoroSettings } from './model/focus-day'

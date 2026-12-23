@@ -18,6 +18,7 @@ import {
   today,
 } from './sync-stand.mjs'
 import { checkLabels } from './labels-sync.mjs'
+import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
 import { checkRepeats } from './repeats-sync.mjs'
 import { checkSeries } from './series-sync.mjs'
@@ -51,6 +52,7 @@ const scenarios = {
   repeats: checkRepeats,
   series: checkSeries,
   stopwatch: checkStopwatch,
+  'pomodoro-plan': checkPomodoroPlan,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))
