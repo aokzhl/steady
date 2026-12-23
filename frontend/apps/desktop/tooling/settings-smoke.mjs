@@ -46,8 +46,11 @@ try {
   await expect(signIn(window)).toBeFocused()
   await openSettings(window)
   await expect(nameOf(window)).toHaveValue('')
-  await nameOf(window).fill('  ' + 'я'.repeat(60))
-  await expect(nameOf(window)).toHaveValue('  ' + 'я'.repeat(46))
+  // What does not fit is not taken, and what was there stays.
+  await nameOf(window).fill('🦊'.repeat(48))
+  await nameOf(window).press('ArrowLeft')
+  await nameOf(window).pressSequentially('я')
+  await expect(nameOf(window)).toHaveValue('🦊'.repeat(48))
   await nameOf(window).fill(' Анна ')
   await nameOf(window).press('Enter')
   await expect(settingsOf(window)).toBeHidden()

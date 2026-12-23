@@ -51,7 +51,7 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
   async function leave(to: (() => void) | null = null) {
     if (saving) return
     setSaving(true)
-    const saved = await profile.save()
+    const saved = await profile.save(to === null)
     setSaving(false)
     if (!saved) return nameField.current?.focus()
     next.current = to
@@ -110,9 +110,14 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
                   aria-describedby={describedBy}
                   value={profile.name}
                   // Focus counts an emoji as one character, and `maxLength` does not.
-                  onChange={({ target }) =>
-                    profile.change([...target.value].slice(0, longestProfileName).join(''))
-                  }
+                  onChange={({ target }) => {
+                    if ([...target.value].length <= longestProfileName)
+                      return profile.change(target.value)
+                    // What does not fit is not taken, and the caret stays before it.
+                    const added = target.value.length - profile.name.length
+                    const at = Math.max(0, (target.selectionStart ?? 0) - added)
+                    requestAnimationFrame(() => target.setSelectionRange(at, at))
+                  }}
                 />
                 {profile.problem ? (
                   <p id={describedBy} role="alert" className="text-xs text-destructive">
@@ -141,14 +146,14 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
             <div className="settings-line">
               {isGuest ? (
                 <span>Гость: данные только на этом Mac</span>
-              ) : (
+              ) : state.kind === 'checking' ? null : (
                 <span className="flex items-center gap-2" title={email ?? undefined}>
                   <CircleUserRound className="size-4 flex-none text-muted-foreground" aria-hidden />
                   <span className="truncate">{email ?? 'Аккаунт недоступен'}</span>
                 </span>
               )}
               <div className="flex gap-2">
-                {!isGuest && (
+                {!isGuest && state.kind !== 'checking' && (
                   <Button
                     type="button"
                     variant="outline"

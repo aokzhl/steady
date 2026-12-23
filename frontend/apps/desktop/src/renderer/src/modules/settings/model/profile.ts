@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { normalProfileName, profileNameProblem } from '@steady/task-sync/profile'
 import { setProfileName, watchProfile, type Profile } from '@/shared/api'
-import { useUnsavedInput } from '@/shared/lib/unsaved-input'
 
 /** The space whose profile it is; a new opening reads it anew. */
 export type ProfileSpace = { scope: string; opening: number }
 
 /**
- * The name of the profile of `space` as it is typed. `save` writes what the user has changed; it is false when
- * the name stays with `problem`.
+ * The name of the profile of `space` as it is typed. Only `save` writes it, not leaving the app: a name typed in
+ * part is not one. It is false when the name stays with `problem`.
  */
 export function useProfileName(space: ProfileSpace | null) {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -25,16 +24,23 @@ export function useProfileName(space: ProfileSpace | null) {
     })
   }, [scope, opening])
 
-  async function save() {
-    if (!typed || scope === undefined) return true
-    const wrong = profileNameProblem(typed.name)
+  /**
+   * Writes the typed name. With `again` it also sends the one that is shown after a conflict or a refusal, which
+   * the user keeps so.
+   */
+  async function save(again: boolean) {
+    const state = profile?.delivery.state
+    const isKept = state !== 'conflict' && state !== 'rejected'
+    const kept =
+      profile && !isKept && again ? { name: profile.name ?? '', basedOn: undefined } : null
+    const chosen = typed ?? kept
+    if (!chosen || scope === undefined) return true
+    const wrong = profileNameProblem(chosen.name)
     setProblem(wrong)
     if (wrong) return false
-    // After a conflict the same name is a choice between the two.
-    const isSame = normalProfileName(typed.name) === profile?.name
     try {
-      if (!isSame || profile?.delivery.state === 'conflict')
-        await setProfileName(scope, typed.name, typed.basedOn)
+      if (!isKept || normalProfileName(chosen.name) !== profile?.name)
+        await setProfileName(scope, chosen.name, chosen.basedOn)
       setTyped(null)
       return true
     } catch {
@@ -42,12 +48,6 @@ export function useProfileName(space: ProfileSpace | null) {
       return false
     }
   }
-  const latest = useRef(save)
-  useEffect(() => {
-    latest.current = save
-  })
-  const [saveTyped] = useState(() => () => latest.current())
-  useUnsavedInput(typed !== null, saveTyped)
 
   return {
     name: typed?.name ?? profile?.name ?? '',
