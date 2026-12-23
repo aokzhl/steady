@@ -16,6 +16,7 @@ import { listProject, noFilter, workingFilter } from '@steady/task-sync/list-fil
 import { chosenProjectProblem, normalProjectName } from '@steady/task-sync/project'
 import { normalNote } from '@steady/task-sync/task-note'
 import { ofParent, restoreProblem } from '@steady/task-sync/subtask'
+import { findTasks, searchKey } from '@steady/task-sync/task-search'
 import { withTypedChild } from '@steady/task-sync/task-draft'
 import { firstView } from '@steady/task-sync/view-state'
 
@@ -77,6 +78,12 @@ export const device = {
   failPlaces: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
   failWrites: false,
+  /** What was looked for, in order. */
+  searches: [] as string[],
+  /** Searches fail, as in a file that cannot be read. */
+  failSearch: false,
+  /** Searches answer after it, as in a large space. */
+  searching: Promise.resolve(),
   /** Writes wait for it, as on a slow disk. */
   writing: Promise.resolve(),
   reset() {
@@ -102,6 +109,9 @@ export const device = {
     device.failOpening = false
     device.failPlaces = false
     device.failWrites = false
+    device.searches = []
+    device.failSearch = false
+    device.searching = Promise.resolve()
     device.writing = Promise.resolve()
   },
 }
@@ -247,6 +257,29 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       const child = { ...newTask(title, null), parentId }
       await write((all) => [...all, child])
       return ofParent(child, parent)
+    },
+    async searchTasks(search) {
+      assertOpened()
+      if (device.failSearch) throw new Error('database is locked')
+      device.searches.push(search.query)
+      const answer = findTasks(
+        {
+          ...search,
+          filter: workingFilter(
+            search.filter,
+            search.list,
+            labels(),
+            projectOf(listProject(search.list)),
+          ),
+        },
+        stored(),
+        (taskId) => {
+          const task = tasks().find((each) => each.taskId === taskId)
+          return searchKey(task ? task.title + ' ' + (task.note ?? '') : '')
+        },
+      )
+      await device.searching
+      return answer
     },
     undoCreation: removed,
     discardRefused: removed,

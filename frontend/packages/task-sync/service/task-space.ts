@@ -48,8 +48,9 @@ import {
   type StoredDraft,
   type TaskDraft,
 } from '../model/task-draft.ts'
-import { validNote } from '../model/task-note.ts'
+import { notePlainText, validNote } from '../model/task-note.ts'
 import { assertPriority, type TaskPriority } from '../model/task-priority.ts'
+import { findTasks, searchKey, type SearchResults, type TaskSearch } from '../model/task-search.ts'
 import type { TaskSchedule } from '../model/task-schedule.ts'
 import { ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
@@ -395,6 +396,12 @@ export type TaskSpace = {
     onError?: (error: Error) => void,
     filter?: ListFilter,
   ): () => void
+  /**
+   * Finds tasks and subtasks by the words of their title and of the plain text of their note, see
+   * `findTasks`. It changes nothing. The first search reads the tasks, the next ones only after a
+   * change, so a client asks on each typed character and keeps the last results shown meanwhile.
+   */
+  searchTasks(search: TaskSearch): Promise<SearchResults>
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
   watchCounts(
     today: string,
@@ -442,6 +449,9 @@ export type TaskSpace = {
  * moment after the status reports it, and must not look empty in between.
  */
 const listsCatchUp = 200
+
+/** How long the search reads notes at once, in ms, before it lets other work go on. */
+const searchSlice = 8
 
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (mayDiffer: string, isOpen = 'i.completed = 0') =>
@@ -534,13 +544,22 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     if (closed) throw new Error('Пространство задач закрыто.')
   }
 
+  /** Runs the writing transaction of a command. */
+  async function write<T>(command: (tx: Transaction) => Promise<T>): Promise<T> {
+    try {
+      return await database.writeTransaction(command)
+    } finally {
+      searched = null
+    }
+  }
+
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
     async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
       const name = validTitle(title)
       if (day !== null) assertDay(day)
       await opening
-      return database.writeTransaction((tx) =>
+      return write((tx) =>
         addTask(tx, {
           title: name,
           day,
@@ -557,7 +576,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       const name = validTitle(title)
       await opening
-      return database.writeTransaction(async (tx) => {
+      return write(async (tx) => {
         const catalog = await readCatalog(tx)
         const [row] = await tx.getAll<Row>(listing.query('i.task_id = ?', byDay), [parent])
         if (!row) throw new Error(notFound('tasks'))
@@ -573,7 +592,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async undoCreation(task) {
       assertOpen()
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         // The listing knows a creation Focus refused as well, whose rows are gone.
         const occurrencesOf = (where: string, param: string) =>
           tx.getAll<{ id: string; task_id: string }>(
@@ -611,7 +630,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         completed: completed ? 1 : 0,
         completed_at: completed ? now().toISOString() : null,
       }
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         await assertEditable(tx, 'i.id = ?', occurrence)
         await writer.change(tx, {
           table: 'task_occurrences',
@@ -627,7 +646,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       assertSchedule(day, plannedTime)
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
         await writer.change(tx, {
           table: 'task_occurrences',
@@ -643,7 +662,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       assertPlannedTime(minutes)
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         await assertEditable(tx, 'i.id = ?', occurrence, 'schedule')
         const row = await tx.getOptional<{ scheduled_on: string | null }>(
           'SELECT scheduled_on FROM task_occurrences WHERE id = ?',
@@ -682,7 +701,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async setTaskLabel(task, label, given) {
       assertOpen()
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         const catalog = await readCatalog(tx)
         const [shown] = toDetails(
           await readFamily(tx, 'i.task_id = ?', [task], { children: false }),
@@ -701,7 +720,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const valid = validLine(name, labelNameProblem(name, []))
       assertProjectColor(color)
       await opening
-      return database.writeTransaction(async (tx) => {
+      return write(async (tx) => {
         const known = labelNamed(assignable(await readCatalog(tx)), valid)
         if (known) return known
         const label = { id: newId(), name: valid, color, createdAt: now().toISOString() }
@@ -718,7 +737,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async renameLabel(label, name, basedOn) {
       assertOpen()
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         const { labels } = await readCatalog(tx)
         // One that Focus refused to create takes no tasks, so its name is free.
         const named = labels.filter((each) => each.label.id === label || takesLinks(each))
@@ -740,7 +759,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async deleteLabel(label) {
       assertOpen()
       await opening
-      return database.writeTransaction(async (tx) => {
+      return write(async (tx) => {
         const { labels } = await readCatalog(tx)
         if (!labels.some((known) => known.label.id === label)) throw new Error(labelGone)
         const deletion = await changeDeletion(tx, label, now().toISOString())
@@ -752,7 +771,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async undoDeleteLabel({ label, tasks }) {
       assertOpen()
       await opening
-      await database.writeTransaction(async (tx) => {
+      await write(async (tx) => {
         await changeDeletion(tx, label, null)
         const kept = new Set((await linksOf(tx, 'label_id', label)).map((link) => link.task_id))
         for (const task of tasks) {
@@ -783,7 +802,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         archived: false,
         createdAt: now().toISOString(),
       }
-      await database.writeTransaction((tx) =>
+      await write((tx) =>
         writer.insert(tx, 'projects', {
           id: project.id,
           owner_id: owner,
@@ -876,6 +895,23 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         onError,
       )
     },
+    async searchTasks(search) {
+      assertOpen()
+      if (!isListContext(search.list)) throw new Error('Неизвестный список задач.')
+      assertDay(search.today)
+      await opening
+      const { listed, labels, projects, textOf } = await (searched ??= readSearched().catch(
+        (error: unknown) => {
+          // The next one tries again.
+          searched = null
+          throw error
+        },
+      ))
+      const { list, filter } = search
+      const project = projects.get(listProject(list) ?? '')?.project ?? null
+      const working = workingFilter(filter, list, labels, project)
+      return findTasks({ ...search, filter: working }, listed, textOf)
+    },
     watchCounts(today, listener, onError) {
       assertDay(today)
       // Only tasks of their own count.
@@ -946,7 +982,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const values = storedView(change)
       if (Object.keys(values).length === 0) return
       await opening
-      await database.writeTransaction((tx) => writeOnly(tx, 'view_state', viewRow, values))
+      await write((tx) => writeOnly(tx, 'view_state', viewRow, values))
     },
     async readDraft() {
       assertOpen()
@@ -959,9 +995,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertPriority(draft.priority)
       assertSchedule(draft.day, draft.plannedTime)
       await opening
-      await database.writeTransaction((tx) =>
-        writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)),
-      )
+      await write((tx) => writeOnly(tx, 'task_draft', draftRow, storedDraft(draft)))
     },
     async deleteDraft() {
       assertOpen()
@@ -971,7 +1005,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async createTaskFromDraft() {
       assertOpen()
       await opening
-      return database.writeTransaction(async (tx) => {
+      return write(async (tx) => {
         const row = await storedDraftOf(tx)
         if (!row) throw new Error('Черновика нет.')
         const stored = readDraft(row)
@@ -1085,6 +1119,60 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
+  /** What the search looks through; null until it is asked and after each change. */
+  let searched: ReturnType<typeof readSearched> | null = null
+  /** The searched texts of the tasks by their ids, each with the title and the note it is made of. */
+  let texts = new Map<string, { title: string; note: string | null; key: string }>()
+  let followed = false
+  async function readSearched() {
+    if (!followed) {
+      followed = true
+      // The changes of other devices; the commands of this one forget it themselves.
+      const follow = new AbortController()
+      watches.add(follow)
+      const tables = await Promise.all(
+        [listing.query('1', byDay), ...Object.values(listing.catalog)].map((each) =>
+          database.resolveTables(each),
+        ),
+      )
+      database.onChange(
+        { onChange: () => void (searched = null) },
+        { tables: tables.flat(), signal: follow.signal },
+      )
+    }
+    const [all, catalog] = await database.readTransaction(async (tx) => [
+      await tx.getAll<Row>(listing.query('1', byCreation, { note: true })),
+      toCatalog(await readCatalogRows(tx)),
+    ])
+    const own = all.filter((row) => row.parent_occurrence_id === null)
+    const children = all.filter((row) => row.parent_occurrence_id !== null)
+    const current: typeof texts = new Map()
+    let begun = performance.now()
+    for (const row of all) {
+      // Many long notes take a while to read the first time: the window or the screen goes on.
+      if (performance.now() - begun > searchSlice) {
+        await new Promise<void>((resume) => setTimeout(resume))
+        begun = performance.now()
+      }
+      const { taskId, title, note } = listing.toDetails(row, catalog)
+      const kept = texts.get(taskId)
+      // Most of them stay as they were.
+      current.set(
+        taskId,
+        kept?.title === title && kept.note === note
+          ? kept
+          : { title, note, key: searchKey(title + '\n' + notePlainText(note)) },
+      )
+    }
+    texts = current
+    return {
+      listed: listed({ rows: all, parents: own, children }, catalog),
+      labels: catalog.labels.map(({ label }) => label),
+      projects: catalog.projects,
+      textOf: (task: string) => current.get(task)?.key ?? '',
+    }
+  }
+
   const storedDraftOf = (from: Pick<Transaction, 'getOptional'>) =>
     from.getOptional<StoredDraft>('SELECT * FROM task_draft WHERE id = ?', [draftRow])
 
@@ -1194,7 +1282,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   /** Changes one group of a project; over one Focus did not accept, its local side. */
   async function changeProject(project: string, group: string, values: Values, basedOn?: number) {
     await opening
-    await database.writeTransaction((tx) =>
+    await write((tx) =>
       writer.change(tx, {
         table: 'projects',
         rowId: project,
@@ -1218,7 +1306,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     check: (tx: Transaction) => Promise<unknown> = async () => {},
   ) {
     await opening
-    await database.writeTransaction(async (tx) => {
+    await write(async (tx) => {
       if (values.deleted_at === null) await assertRestorable(tx, task)
       else await assertEditable(tx, 'i.task_id = ?', task, group)
       await check(tx)
@@ -1400,6 +1488,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     /** Lists every watch anew, as after a change the rows do not show. */
     relist() {
+      searched = null
       for (const list of listings) list()
     },
     /** Ends the commands and watches. */
