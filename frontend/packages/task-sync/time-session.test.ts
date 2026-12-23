@@ -6,7 +6,6 @@ import {
   clockText,
   sessionBusyProblem,
   sessionClock,
-  spokenTime,
   type SessionCommand,
   type TimeSession,
 } from './model/time-session.ts'
@@ -138,7 +137,7 @@ test('the clock of the device moves no running time, only the moment of the next
   expect(result).toMatchObject({ activeSeconds: 780, endedAt: '2026-12-24T09:13:00.000Z' })
 })
 
-test('the time reads as minutes and seconds, and in words for a screen reader', () => {
+test('the time reads as minutes and seconds', () => {
   const second = 1000
   expect([0, 59.9 * second, 425 * second, 75 * minute, 100 * minute].map(clockText)).toEqual([
     '00:00',
@@ -146,11 +145,5 @@ test('the time reads as minutes and seconds, and in words for a screen reader', 
     '07:05',
     '75:00',
     '100:00',
-  ])
-  expect([0, 61 * second, 22 * minute, 425 * second].map(spokenTime)).toEqual([
-    '0 секунд',
-    '1 минута 1 секунда',
-    '22 минуты',
-    '7 минут 5 секунд',
   ])
 })

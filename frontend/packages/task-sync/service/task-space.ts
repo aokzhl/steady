@@ -589,7 +589,10 @@ export type TaskSpace = SessionCommands & {
    * command creates no second task.
    */
   createTaskFromDraft(): Promise<TaskOccurrence>
-  /** Calls `listener` with the active session of the space, null without one, after each change of it. */
+  /**
+   * Calls `listener` with the active session of the space, null without one, now and after each change of
+   * it, not as its time goes on.
+   */
   watchSession(
     listener: (session: ActiveSession | null) => void,
     onError?: (error: Error) => void,
@@ -1337,11 +1340,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       }
     },
     watchSession(listener, onError) {
+      let told: string | null = null
       return watchTables(
         [['SELECT state FROM time_session'], [listing.query('1', byDay)]],
         timeTools.readShown,
-        (read) => read && timeTools.shown(read),
-        listener,
+        (read) => read,
+        (read) => {
+          // A change of the tasks alone, or a checkpoint, tells nothing new of it.
+          const next = JSON.stringify(read)
+          if (next === told) return
+          told = next
+          listener(read && timeTools.shown(read))
+        },
         onError,
       )
     },

@@ -1,11 +1,20 @@
-import type { FinishedSession } from './time-results.ts'
+import type { SeriesSource } from './derived-id.ts'
+import { activeSecondsOf, type FinishedSession } from './time-results.ts'
 
 // The session of a time tool (spec #142, «Правила сессии»): what each command makes of it and what it
 // leaves when it ends. Pure: no database, no platform, no clock; every moment comes from outside, in ms
 // since 1970 in UTC. `@steady/task-sync/time-session` exports it for every client.
 
-/** What a session is of: an occurrence, with the title of its task when the session began. */
-export type SessionOwner = { task: string; occurrence: string; title: string }
+/**
+ * What a session is of: an occurrence, with the title of its task when the session began. Without a row the
+ * id of one of a series tells nothing after a restart, so the session keeps the day or the week it is of.
+ */
+export type SessionOwner = {
+  task: string
+  occurrence: string
+  title: string
+  source: SeriesSource | null
+}
 
 /** A finished part of a session; a pause is what is between two of them. */
 type Part = { kind: 'work' | 'break'; startedAt: number; endedAt: number }
@@ -58,26 +67,26 @@ function finished(
   now: number,
   endReason: FinishedSession['endReason'],
 ): FinishedSession | null {
-  const ended = paused(session, now)
-  const activeSeconds = Math.floor(activeMs(ended, now) / 1000)
-  if (activeSeconds === 0) return null
   const iso = (moment: number) => new Date(moment).toISOString()
+  const segments = paused(session, now).parts.map(({ kind, startedAt, endedAt }) => ({
+    kind,
+    startedAt: iso(startedAt),
+    endedAt: iso(endedAt),
+  }))
+  if (activeSecondsOf(segments) === 0) return null
+  const { owner } = session
   return {
     session: session.id,
     tool: session.tool,
-    owner: session.owner,
+    owner: owner && { task: owner.task, occurrence: owner.occurrence },
+    title: owner?.title ?? null,
     startedAt: iso(session.startedAt),
     endedAt: iso(now),
     timeZone: session.timeZone,
-    activeSeconds,
     fullPomodoros: 0,
     endReason,
     plan: null,
-    segments: ended.parts.map(({ kind, startedAt, endedAt }) => ({
-      kind,
-      startedAt: iso(startedAt),
-      endedAt: iso(endedAt),
-    })),
+    segments,
   }
 }
 
@@ -119,7 +128,7 @@ export function applyCommand(
 /** The session of a space for a client. */
 export type ActiveSession = Pick<TimeSession, 'id' | 'tool'> & {
   /** The occurrence it is of, with the title its task has now; null for one without a task. */
-  owner: SessionOwner | null
+  owner: Omit<SessionOwner, 'source'> | null
   running: boolean
   /**
    * The time of work, in ms, when the space told it. While it runs, a client adds the time since then by
@@ -134,23 +143,6 @@ export function clockText(ms: number): string {
   return [Math.floor(seconds / 60), seconds % 60]
     .map((value) => String(value).padStart(2, '0'))
     .join(':')
-}
-
-const forms = new Intl.PluralRules('ru')
-const counted = (count: number, one: string, few: string, many: string) => {
-  const form = { one, few }[forms.select(count) as 'one' | 'few'] ?? many
-  return `${count} ${form}`
-}
-
-/** The time of work for a screen reader: «7 минут 5 секунд». */
-export function spokenTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const [minutes, seconds] = [Math.floor(total / 60), total % 60]
-  const parts = [
-    ...(minutes > 0 ? [counted(minutes, 'минута', 'минуты', 'минут')] : []),
-    ...(seconds > 0 || minutes === 0 ? [counted(seconds, 'секунда', 'секунды', 'секунд')] : []),
-  ]
-  return parts.join(' ')
 }
 
 /** Why the tools of the other tasks are unavailable: «Уже идёт сессия: Собрать макет». */

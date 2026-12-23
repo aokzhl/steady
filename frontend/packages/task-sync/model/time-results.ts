@@ -20,15 +20,15 @@ export type TimeSegment = { kind: 'work' | 'break'; startedAt: string; endedAt: 
 export type FinishedSession = {
   session: string
   tool: TimeTool
-  /** The task, its occurrence and its last known title; null for a session without a task. */
-  owner: { task: string; occurrence: string | null; title: string } | null
+  /** The task and its occurrence; null for a session without a task. */
+  owner: { task: string; occurrence: string | null } | null
+  /** The last known title of the task, or what a session without one is called; null for none. */
+  title: string | null
   /** The moments the session began and ended, with the pauses in it: ISO 8601 in UTC. */
   startedAt: string
   endedAt: string
   /** The IANA name of the zone the session began in; its days are the ones of this zone. */
   timeZone: string
-  /** The time of work in whole seconds, without pauses and breaks. */
-  activeSeconds: number
   fullPomodoros: number
   endReason: 'stopped' | 'owner_completed' | 'finished'
   /** The settings a pomodoro was started with; null for another tool. */
@@ -37,7 +37,10 @@ export type FinishedSession = {
 }
 
 export type TimeResult = FinishedSession & {
+  /** The one of the session: a session leaves one result, however many times it is written. */
   id: string
+  /** The time of work in whole seconds, without pauses and breaks. */
+  activeSeconds: number
   /** Why Focus finally refused it; it stays on this device. Null for any other result. */
   refused: RefusalReason | null
 }
@@ -56,19 +59,50 @@ export type TimeResultsFilter = {
 /** A row of `time_tool_results` with why Focus refused it. */
 export type TimeResultRow = Record<string, StoredValue> & { id: string }
 
-/** A result as `time_tool_results` stores it, without `id` and `owner_id`. */
+const ms = (iso: string) => Date.parse(iso)
+
+/** The time of work in ms, without pauses and breaks. */
+const workMs = (segments: readonly TimeSegment[]) =>
+  segments
+    .filter(({ kind }) => kind === 'work')
+    .reduce((sum, { startedAt, endedAt }) => sum + ms(endedAt) - ms(startedAt), 0)
+
+/** The time of work in whole seconds: of all the parts together, so none of them is cut off. */
+export const activeSecondsOf = (segments: readonly TimeSegment[]) =>
+  Math.floor(workMs(segments) / 1000)
+
+/**
+ * The segments and the end of a result with no moment before the one ahead of it. Focus finally refuses
+ * any other, and the clock of a device may go back in between. What a segment lasted stays.
+ */
+function inOrder({ startedAt, endedAt, segments }: FinishedSession) {
+  let last = ms(startedAt)
+  const iso = (moment: number) => new Date(moment).toISOString()
+  const ordered = segments.map(({ kind, ...segment }) => {
+    const start = Math.max(last, ms(segment.startedAt))
+    last = start + Math.max(0, ms(segment.endedAt) - ms(segment.startedAt))
+    return { kind, startedAt: iso(start), endedAt: iso(last) }
+  })
+  return { segments: ordered, endedAt: iso(Math.max(last, ms(endedAt))) }
+}
+
+/**
+ * A result as `time_tool_results` stores it, without `id` and `owner_id`. Focus takes whatever comes from
+ * here: `contracts/examples/time-tool-results.json` is what both agree on.
+ */
 export function storedResult(result: FinishedSession): Record<string, StoredValue> {
-  const { owner, plan, segments } = result
+  const { owner, plan } = result
+  const { segments, endedAt } = inOrder(result)
   return {
     session_id: result.session,
     tool: result.tool,
     task_id: owner?.task ?? null,
     occurrence_id: owner?.occurrence ?? null,
-    task_title: owner?.title ?? null,
+    task_title: result.title,
     started_at: result.startedAt,
-    ended_at: result.endedAt,
-    time_zone: result.timeZone,
-    active_seconds: result.activeSeconds,
+    ended_at: endedAt,
+    time_zone: result.timeZone || 'UTC',
+    active_seconds: activeSecondsOf(segments),
     full_pomodoros: result.fullPomodoros,
     end_reason: result.endReason,
     plan: plan && JSON.stringify(plan),
@@ -85,25 +119,32 @@ export function storedResult(result: FinishedSession): Record<string, StoredValu
 /** A moment to milliseconds: PowerSync gives microseconds, which not every engine parses. */
 const moment = (value: unknown) => String(value).replace(/(\.\d{3})\d+/, '$1')
 
+/** What a JSON text tells, or `otherwise`: one unreadable result must not take the others along. */
+function parsed<T>(text: string | null, otherwise: T): T {
+  try {
+    return text === null ? otherwise : (JSON.parse(text) as T)
+  } catch {
+    return otherwise
+  }
+}
+
 export function readResult(row: TimeResultRow): TimeResult {
   const text = (name: string) => (row[name] ?? null) as string | null
   const task = text('task_id')
-  const segments = JSON.parse(text('segments') ?? '[]') as Record<string, string>[]
+  const segments = parsed<Record<string, string>[]>(text('segments'), [])
   return {
     id: row.id,
     session: text('session_id') ?? '',
     tool: text('tool') as TimeTool,
-    owner:
-      task === null
-        ? null
-        : { task, occurrence: text('occurrence_id'), title: text('task_title') ?? '' },
+    owner: task === null ? null : { task, occurrence: text('occurrence_id') },
+    title: text('task_title'),
     startedAt: moment(row.started_at),
     endedAt: moment(row.ended_at),
     timeZone: text('time_zone') ?? 'UTC',
     activeSeconds: Number(row.active_seconds ?? 0),
     fullPomodoros: Number(row.full_pomodoros ?? 0),
     endReason: text('end_reason') as TimeResult['endReason'],
-    plan: JSON.parse(text('plan') ?? 'null') as TimeResult['plan'],
+    plan: parsed<TimeResult['plan']>(text('plan'), null),
     segments: segments.map(({ kind, started_at: start, ended_at: end }) => ({
       kind: kind as TimeSegment['kind'],
       startedAt: moment(start),

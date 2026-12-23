@@ -183,32 +183,34 @@ export const schemaBeforeRepeats = new Schema({
   task_labels: linksBeforeRepeats,
 })
 
+const tasksOfSeries = new Table(
+  {
+    owner_id: column.text,
+    title: column.text,
+    priority: column.text,
+    note: column.text,
+    project_id: column.text,
+    parent_id: column.text,
+    recurrence: column.text,
+    created_at: column.text,
+    deleted_at: column.text,
+    title_revision: column.integer,
+    priority_revision: column.integer,
+    note_revision: column.integer,
+    project_revision: column.integer,
+    recurrence_revision: column.integer,
+    deleted_revision: column.integer,
+  },
+  { indexes: { series: ['recurrence'] }, trackMetadata: true },
+)
+
 /**
  * The task schema of c3cbad0, verbatim for the synced tables: the clients from before a series could
  * change (#166) and be once a week (#167), which know the days of repeating tasks.
  */
 export const schemaBeforeWeeks = new Schema({
   projects: tablesBeforeSubtasks.projects,
-  tasks: new Table(
-    {
-      owner_id: column.text,
-      title: column.text,
-      priority: column.text,
-      note: column.text,
-      project_id: column.text,
-      parent_id: column.text,
-      recurrence: column.text,
-      created_at: column.text,
-      deleted_at: column.text,
-      title_revision: column.integer,
-      priority_revision: column.integer,
-      note_revision: column.integer,
-      project_revision: column.integer,
-      recurrence_revision: column.integer,
-      deleted_revision: column.integer,
-    },
-    { indexes: { series: ['recurrence'] }, trackMetadata: true },
-  ),
+  tasks: tasksOfSeries,
   task_occurrences: new Table(
     {
       owner_id: column.text,
@@ -221,6 +223,40 @@ export const schemaBeforeWeeks = new Schema({
       planned_time: column.integer,
       completed: column.integer,
       completed_at: column.text,
+      schedule_revision: column.integer,
+      completed_revision: column.integer,
+    },
+    {
+      indexes: {
+        day: ['scheduled_on'],
+        parent: ['parent_occurrence_id'],
+        task: ['task_id'],
+        source: ['period', 'source_on'],
+      },
+      trackMetadata: true,
+    },
+  ),
+  labels: labelsBeforeRepeats,
+  task_labels: linksBeforeRepeats,
+})
+
+/** The task schema of 3f5c91a, verbatim for the synced tables: a build from before the time tools (#171). */
+export const schemaBeforeResults = new Schema({
+  projects: tablesBeforeSubtasks.projects,
+  tasks: tasksOfSeries,
+  task_occurrences: new Table(
+    {
+      owner_id: column.text,
+      task_id: column.text,
+      parent_occurrence_id: column.text,
+      period: column.text,
+      source_on: column.text,
+      time_zone: column.text,
+      scheduled_on: column.text,
+      planned_time: column.integer,
+      completed: column.integer,
+      completed_at: column.text,
+      skipped: column.integer,
       schedule_revision: column.integer,
       completed_revision: column.integer,
     },
@@ -396,6 +432,14 @@ export function openLegacyClient({
         ])
       })
     },
+    /** The rows the Sync Streams give this client for a table it does not have. */
+    unknown: async (table: string) =>
+      (
+        await database.get<{ count: number }>(
+          'SELECT count(*) AS count FROM ps_untyped WHERE type = ?',
+          [table],
+        )
+      ).count,
     unsent: async () => (await database.getUploadQueueStats()).count,
     close: () => database.close(),
   }
