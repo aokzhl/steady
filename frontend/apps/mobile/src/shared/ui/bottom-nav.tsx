@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
-import { Platform, Pressable, View } from 'react-native'
+import Ellipsis from 'lucide-react-native/icons/ellipsis'
+import { useEffect, useState } from 'react'
+import { BackHandler, Platform, Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
 import { dimensions, useColors, useColorTheme } from './theme'
@@ -27,20 +29,27 @@ export const useBottomNavHeight = () => buttonHeight + 2 * padding + border + us
 export type BottomNavItem<Key extends string> = { key: Key; label: string; icon: LucideIcon }
 
 /**
- * The bar at the bottom of the screen with its main places, the `current` one filled. It leaves the
- * room to the keyboard, which on iPhone covers it by itself.
+ * The bar at the bottom of the screen with its main places, the `current` one filled, and «Ещё», which opens
+ * the rest over them until one is chosen, the user taps elsewhere or goes back. It leaves the room to the
+ * keyboard, which on iPhone covers it by itself.
  */
 export function BottomNav<Key extends string>({
   label,
   items,
+  more,
   current,
+  active,
   onChange,
 }: {
   /** The name of the bar for assistive technologies. */
   label: string
   items: readonly BottomNavItem<Key>[]
+  /** The places «Ещё» opens over the others, with their names. */
+  more: readonly BottomNavItem<Key>[]
   /** Null while it is not known yet. */
   current: Key | null
+  /** Whether its screen is the one on top: under another one «Ещё» does not stay open. */
+  active: boolean
   onChange: (key: Key) => void
 }) {
   const colors = useColors()
@@ -48,86 +57,172 @@ export function BottomNav<Key extends string>({
   const insets = useSafeAreaInsets()
   const edge = useBottomEdge()
   const typing = useKeyboardShown()
+  const [open, setOpen] = useState(false)
+  if (open && !active) setOpen(false)
+  useEffect(() => {
+    if (!open) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpen(false)
+      return true
+    })
+    return () => back.remove()
+  }, [open])
+  function choose(key: Key) {
+    setOpen(false)
+    onChange(key)
+  }
   if (android && typing) return null
   const shadow = colors['shadow-color']
+  const inMore = more.some(({ key }) => key === current)
   return (
-    <View
-      accessibilityLabel={label}
-      testID="bottom-nav"
-      style={[
-        {
-          position: 'absolute',
-          flexDirection: 'row',
-          gap: 4,
-          paddingVertical: padding,
-          backgroundColor: colors.card,
-        },
-        android
-          ? {
-              left: 0,
-              right: 0,
-              bottom: 0,
-              paddingLeft: Math.max(insets.left, 12),
-              paddingRight: Math.max(insets.right, 12),
-              paddingBottom: padding + edge,
-              borderTopWidth: 1,
-              borderTopColor: colors.border,
-              boxShadow: `0 -4px 20px ${shadow}4F`,
-            }
-          : {
-              left: Math.max(insets.left, floatingMargin),
-              right: Math.max(insets.right, floatingMargin),
-              bottom: edge,
-              paddingHorizontal: padding,
-              borderWidth: 1,
-              borderColor: colors['shell-edge'],
-              borderRadius: 33,
-              boxShadow: `0 10px 32px ${shadow}${theme === 'dark' ? 'B0' : '45'}`,
-            },
-      ]}
+    <>
+      {open && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Закрыть «Ещё»"
+          testID="close-more"
+          onPress={() => setOpen(false)}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        />
+      )}
+      <View
+        accessibilityLabel={label}
+        testID="bottom-nav"
+        style={[
+          { position: 'absolute', gap: 5, paddingVertical: padding, backgroundColor: colors.card },
+          android
+            ? {
+                left: 0,
+                right: 0,
+                bottom: 0,
+                paddingLeft: Math.max(insets.left, 12),
+                paddingRight: Math.max(insets.right, 12),
+                paddingBottom: padding + edge,
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+                boxShadow: `0 -4px 20px ${shadow}4F`,
+              }
+            : {
+                left: Math.max(insets.left, floatingMargin),
+                right: Math.max(insets.right, floatingMargin),
+                bottom: edge,
+                paddingHorizontal: padding,
+                borderWidth: 1,
+                borderColor: colors['shell-edge'],
+                borderRadius: 33,
+                boxShadow: `0 10px 32px ${shadow}${theme === 'dark' ? 'B0' : '45'}`,
+              },
+        ]}
+      >
+        {open && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            {more.map(({ key, label: name, icon }) => (
+              <Place
+                key={key}
+                name={name}
+                icon={icon}
+                named
+                chosen={key === current}
+                testID={'nav-' + key}
+                onPress={() => choose(key)}
+              />
+            ))}
+          </View>
+        )}
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          {items.map(({ key, label: name, icon }) => (
+            <Place
+              key={key}
+              name={name}
+              icon={icon}
+              chosen={key === current}
+              testID={'nav-' + key}
+              onPress={() => choose(key)}
+            />
+          ))}
+          <Place
+            name="Ещё"
+            icon={Ellipsis}
+            chosen={inMore}
+            expanded={open}
+            testID="nav-more"
+            onPress={() => setOpen(!open)}
+          />
+        </View>
+      </View>
+    </>
+  )
+}
+
+/** One button of the bar; `named` shows its name beside the icon. */
+function Place({
+  name,
+  icon: Icon,
+  named = false,
+  chosen,
+  expanded,
+  testID,
+  onPress,
+}: {
+  name: string
+  icon: LucideIcon
+  named?: boolean
+  chosen: boolean
+  /** Whether what it opens is shown, for one that is no place itself. */
+  expanded?: boolean
+  testID: string
+  onPress: () => void
+}) {
+  const colors = useColors()
+  const color = chosen
+    ? colors.primary
+    : colors[android ? 'muted-foreground' : 'secondary-foreground']
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      accessibilityState={{ selected: chosen, ...(expanded === undefined ? {} : { expanded }) }}
+      // The largest text of iOS shows the name of a bar button under the finger instead.
+      accessibilityShowsLargeContentViewer
+      accessibilityLargeContentTitle={name}
+      testID={testID}
+      onPress={onPress}
+      style={{ flex: 1, height: buttonHeight, alignItems: 'center' }}
     >
-      {items.map(({ key, label: name, icon: Icon }) => {
-        const chosen = key === current
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="button"
-            accessibilityLabel={name}
-            accessibilityState={{ selected: chosen }}
-            // The largest text of iOS shows the name of a bar button under the finger instead.
-            accessibilityShowsLargeContentViewer
-            accessibilityLargeContentTitle={name}
-            testID={'nav-' + key}
-            onPress={() => onChange(key)}
-            style={{ flex: 1, height: buttonHeight, alignItems: 'center' }}
-          >
-            {({ pressed }) => (
-              <View
-                // Android loses the corners of a background that only changes its colour.
-                key={String(chosen)}
-                style={{
-                  height: android ? buttonHeight - 14 : buttonHeight,
-                  width: android ? 64 : '100%',
-                  marginVertical: android ? 7 : 0,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: 26,
-                  backgroundColor: chosen ? colors.active : pressed ? colors.accent : 'transparent',
-                }}
-              >
-                <Icon
-                  size={dimensions['icon-navigation']}
-                  color={
-                    chosen
-                      ? colors.primary
-                      : colors[android ? 'muted-foreground' : 'secondary-foreground']
-                  }
-                />
-              </View>
-            )}
-          </Pressable>
-        )
-      })}
-    </View>
+      {({ pressed }) => (
+        <View
+          // Android loses the corners of a background that only changes its colour.
+          key={String(chosen) + String(expanded)}
+          style={{
+            height: android ? buttonHeight - 14 : buttonHeight,
+            width: android && !named ? 64 : '100%',
+            marginVertical: android ? 7 : 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            borderRadius: 26,
+            backgroundColor: chosen
+              ? colors.active
+              : expanded
+                ? colors.secondary
+                : pressed
+                  ? colors.accent
+                  : 'transparent',
+          }}
+        >
+          <Icon size={dimensions['icon-navigation']} color={color} />
+          {named && (
+            <Text
+              maxFontSizeMultiplier={1.4}
+              numberOfLines={1}
+              style={{ flexShrink: 1, color, fontSize: 15, fontWeight: '500' }}
+            >
+              {name}
+            </Text>
+          )}
+        </View>
+      )}
+    </Pressable>
   )
 }

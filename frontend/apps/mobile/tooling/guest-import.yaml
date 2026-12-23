@@ -1,0 +1,150 @@
+appId: app.steady.mobile
+# A guest with a task, a saved session, settings of the pomodoro and a session that is on signs in and moves
+# into the account, with the stub of sso on both platforms: the files of the phone are the real ones. What
+# goes to Focus is checked on the stand (account-guest-import.yaml).
+tags:
+  - sso
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Гостевое письмо
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: 'Инструменты времени: Гостевое письмо'
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+# Less than a second of work leaves no result.
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 2500
+    optional: true
+- tapOn:
+    id: session-indicator
+- tapOn:
+    id: stop-session
+- assertNotVisible:
+    id: session-indicator
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: edit-settings
+- waitForAnimationToEnd
+- tapOn:
+    id: plan-work-more
+- tapOn:
+    id: save-plan
+- assertVisible:
+    id: focus-dial
+    text: Помодоро, 26:00, .*
+- tapOn:
+    id: nav-tasks
+- tapOn: 'Инструменты времени: Гостевое письмо'
+- tapOn:
+    id: start-stopwatch
+- assertVisible:
+    id: session-indicator
+    text: 'Секундомер, .*, идёт'
+
+# The stub knows an account once its password was changed.
+- tapOn: Войти
+- waitForAnimationToEnd
+- tapOn:
+    id: sign-in-email
+- waitForAnimationToEnd
+- inputText: anna@example.test
+- tapOn:
+    id: forgot-password
+- assertVisible: Восстановление пароля
+- waitForAnimationToEnd
+- tapOn:
+    id: request-code
+- extendedWaitUntil:
+    visible: Код из 6 цифр отправлен на anna@example.test.
+    timeout: 15000
+- waitForAnimationToEnd
+- inputText: '246810'
+- tapOn:
+    id: new-password
+- waitForAnimationToEnd
+- inputText: new-test-password
+- tapOn: Код из 6 цифр отправлен на.*
+- waitForAnimationToEnd
+- tapOn:
+    id: change-password
+# iOS may offer to save the password seconds after the form closes and cover the screen.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Not Now|Не сейчас
+          timeout: 15000
+          optional: true
+      - tapOn:
+          text: Not Now|Не сейчас
+          optional: true
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- assertVisible: 'Задачи: 1 задача'
+- assertVisible: 'Результаты: 1 результат'
+- assertVisible: 'Настройки помодоро: Перенести'
+- waitForAnimationToEnd
+- takeScreenshot: guest-import-offer
+- tapOn:
+    id: move-guest
+- extendedWaitUntil:
+    notVisible: Гостевые данные
+    timeout: 30000
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня.*
+    timeout: 15000
+- assertVisible: Аккаунт
+- assertNotVisible:
+    id: session-indicator
+- tapOn:
+    id: nav-focus
+- assertVisible:
+    id: focus-dial
+    text: Помодоро, 26:00, .*
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Гостевое письмо, Секундомер · .*'
+
+# A restart asks nothing and has everything.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+      text: Помодоро, 26:00, .*
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: last-result
+      text: 'Гостевое письмо, Секундомер · .*'
+- assertNotVisible: Перенести гостевые данные в аккаунт?
+
+# The guest is left with the session alone.
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- tapOn:
+    id: confirm-sign-out
+- extendedWaitUntil:
+    visible:
+      id: session-indicator
+      text: 'Секундомер, .*, на паузе'
+    timeout: 15000
+- tapOn:
+    id: nav-tasks
+- assertVisible: Задач пока нет

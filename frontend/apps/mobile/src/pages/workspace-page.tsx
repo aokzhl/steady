@@ -1,10 +1,11 @@
-import type { ViewModule } from '@steady/task-sync'
+import type { ReportPlace, ViewModule } from '@steady/task-sync'
+import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { Activity, useEffect, useState, type ReactNode } from 'react'
+import { Activity, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { BackHandler } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
@@ -26,6 +27,7 @@ import {
   TasksProvider,
   useRestoredTasks,
 } from '@/modules/tasks'
+import { ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
@@ -36,6 +38,11 @@ const modules: readonly BottomNavItem<ViewModule>[] = [
   { key: 'tasks', label: 'Задачи', icon: ListChecks },
   { key: 'calendar', label: 'Календарь', icon: CalendarDays },
   { key: 'focus', label: 'Фокус', icon: Timer },
+]
+
+/** The ones «Ещё» of the bar opens (M4 (#136)). */
+const moreModules: readonly BottomNavItem<ViewModule>[] = [
+  { key: 'report', label: 'Отчёт', icon: BarChart3 },
 ]
 
 /**
@@ -56,6 +63,9 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   const pathname = usePathname()
   const module = tasks?.module ?? null
   const showModule = tasks?.showModule
+  /** What of the report another module asked for last. */
+  const [requested, setRequested] = useState<ReportPlace | null>(null)
+  const forgetRequested = useCallback(() => setRequested(null), [])
   const leaves = module !== null && module !== 'tasks' && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
   useEffect(() => {
@@ -73,7 +83,9 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
         <BottomNav
           label="Разделы Steady"
           items={modules}
+          more={moreModules}
           current={module}
+          active={pathname === '/'}
           onChange={(next) => showModule?.(next)}
         />
       }
@@ -90,9 +102,31 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
       </Module>
       <Module open={module === 'focus'}>
         {tasks && (
-          <FocusScreen space={tasks.space} today={tasks.today} covered={covered}>
+          <FocusScreen
+            space={tasks.space}
+            today={tasks.today}
+            covered={covered}
+            onTimeline={() => {
+              setRequested({ period: 'day', day: null, view: 'timeline', tool: null })
+              tasks.showModule('report')
+            }}
+          >
             {problem}
           </FocusScreen>
+        )}
+      </Module>
+      <Module open={module === 'report'}>
+        {tasks && (
+          <ReportScreen
+            space={tasks.space}
+            requested={requested}
+            onFollowed={forgetRequested}
+            today={tasks.today}
+            covered={covered}
+            onSignIn={() => router.push('/account')}
+          >
+            {problem}
+          </ReportScreen>
         )}
       </Module>
       <FocusOver place={overModules} />

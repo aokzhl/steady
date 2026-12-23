@@ -80,6 +80,7 @@ export function TaskTools({
           value={plan ? 'own' : 'inherited'}
           disabled={disabled || (plan === null && inherited === null)}
           testID="plan-of-task"
+          maxTextScale={1.6}
           onChange={(value) => {
             onOpen()
             // What could not be kept is told by whoever keeps it.

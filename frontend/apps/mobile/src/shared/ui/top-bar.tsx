@@ -122,13 +122,28 @@ export function TopBar({
 }
 
 /** The top bar of a sub-page: «←» and the page title. */
-export function PageBar({ title, onBack }: { title: string; onBack: () => void }) {
+export function PageBar({
+  title,
+  disabled = false,
+  onBack,
+}: {
+  title: string
+  /** The page cannot be left now. */
+  disabled?: boolean
+  onBack: () => void
+}) {
   const colors = useColors()
   // «Восстановление» in letters any larger would break inside the word on an iPhone 320 pt wide.
   const narrow = useWindowDimensions().width < 360
   return (
     <Bar>
-      <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} testID="page-back" />
+      <IconButton
+        label="Назад"
+        icon={ArrowLeft}
+        onPress={onBack}
+        disabled={disabled}
+        testID="page-back"
+      />
       <Text
         accessibilityRole="header"
         maxFontSizeMultiplier={narrow ? 1.25 : 1.6}
