@@ -3,6 +3,7 @@ import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
 import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
+import { sessionOwnerProblem } from '../model/time-session.ts'
 import {
   anyTask,
   keptChange,
@@ -32,6 +33,7 @@ import {
   type Values,
 } from './task-space.ts'
 import { accountResults } from './time-results.ts'
+import { readSession } from './time-tools.ts'
 import {
   dropSettled,
   dropSettledIn,
@@ -163,6 +165,7 @@ async function discardRefused(tx: Transaction, task: string) {
     [task],
   )
   if (!refused) throw new Error(notRefused)
+  const owner = (await readSession(tx))?.owner
   const parts = await tx.getAll<{ id: string }>(
     `WITH gone (id) AS (
        SELECT ? UNION SELECT id FROM tasks WHERE parent_id = ?
@@ -177,6 +180,7 @@ async function discardRefused(tx: Transaction, task: string) {
        AND json_extract(local_values, '$.task_id') IN (SELECT id FROM gone)`,
     [task, task, task],
   )
+  if (parts.some(({ id }) => id === owner?.task)) throw new Error(sessionOwnerProblem)
   for (const { id } of parts) {
     await tx.execute('DELETE FROM unaccepted_changes WHERE row_id = ?', [id])
     await tx.execute('DELETE FROM field_changes WHERE row_id = ?', [id])
@@ -259,6 +263,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     owner,
     newId,
     now,
+    monotonic: ports.monotonic,
     writer: accountWriter(newId),
     hasActiveSession: ports.hasActiveSession,
     timeZone: ports.timeZone,

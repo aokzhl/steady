@@ -723,6 +723,13 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),
+    // The phone has no time tools until #220.
+    watchSession: (listener, onError) => watch(() => listener(null), onError),
+    watchTimeResults: (_filter, listener, onError) => watch(() => listener([]), onError),
+    startSession: () => Promise.reject(new Error('На телефоне ещё нет сессий.')),
+    pauseSession: async () => {},
+    resumeSession: async () => {},
+    stopSession: async () => {},
     async readViewState() {
       assertOpened()
       return {

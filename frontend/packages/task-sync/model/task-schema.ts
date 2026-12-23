@@ -85,6 +85,20 @@ const taskDraftTable = new Table(
   { localOnly: true },
 )
 
+/**
+ * The active session of a time tool, one local row, never sent; see `service/time-tools.ts`. Its end removes
+ * the row and writes the result in one transaction.
+ */
+const timeSessionTable = new Table(
+  {
+    /** The `TimeSession` as JSON. */
+    state: column.text,
+    /** The ISO 8601 UTC moment of the last write, up to which the time is known. */
+    checkpoint_at: column.text,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -121,6 +135,7 @@ export const taskSchema = new Schema({
   ),
   view_state: viewStateTable,
   task_draft: taskDraftTable,
+  time_session: timeSessionTable,
 })
 
 /**
@@ -134,6 +149,7 @@ export const guestTaskSchema = new Schema({
   ),
   view_state: viewStateTable,
   task_draft: taskDraftTable,
+  time_session: timeSessionTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */

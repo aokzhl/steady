@@ -11,6 +11,7 @@ import {
   type TaskChangeOperation,
   type TaskChangeOutcome,
   type TaskSpace,
+  type TaskSyncPorts,
 } from '../index.ts'
 import { labelLinkId, occurrenceId } from '../model/derived-id.ts'
 import { lastSource, mondayOf, readRule, weekDay } from '../model/recurrence.ts'
@@ -171,7 +172,11 @@ export type Focus = ReturnType<typeof fakeFocus>
 export const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
 
 /** One device of the account with a file of its own. */
-export function device(name: string, focus: Focus) {
+export function device(
+  name: string,
+  focus: Focus,
+  clocks: Pick<TaskSyncPorts, 'now' | 'monotonic'> = {},
+) {
   const database = new PowerSyncDatabase({
     schema: taskSchema,
     database: {
@@ -191,6 +196,7 @@ export function device(name: string, focus: Focus) {
       if (!focus.online) throw new Error('offline')
       return focus.respond?.(operations) ?? operations.map(focus.apply)
     },
+    ...clocks,
     syncDelays: { retryDelayMs: 50, crudUploadThrottleMs: 10 },
     // oxlint-disable-next-line no-restricted-globals -- the pause of the package, shortened
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),

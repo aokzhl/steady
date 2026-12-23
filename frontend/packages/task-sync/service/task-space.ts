@@ -119,8 +119,10 @@ import {
   type TimeResultRow,
   type TimeResultsFilter,
 } from '../model/time-results.ts'
+import { sessionOwnerProblem, type ActiveSession } from '../model/time-session.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
-import { resultsQuery } from './time-results.ts'
+import { insertResult, resultsQuery } from './time-results.ts'
+import { openTimeTools, readSession, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
 
@@ -296,7 +298,7 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   results: string
 }
 
-export type TaskSpace = {
+export type TaskSpace = SessionCommands & {
   /**
    * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
    * null, in one local transaction. `project` is the id of its project, none by default; an archived
@@ -320,7 +322,8 @@ export type TaskSpace = {
    * Undoes the creation of a task (`taskId`), whether by `createTask` or from the draft: the task
    * and its occurrence are gone for good, not moved to «Удалённые», with its subtasks and every change
    * made since, on another device too. An account sends the deletion to Focus after the creation if that
-   * still waits. Without such a task it does nothing, so it can be repeated.
+   * still waits. Without such a task it does nothing, so it can be repeated. Refused while the session is of
+   * it (`sessionOwnerProblem`): its time would be left without the task.
    */
   undoCreation(task: string): Promise<void>
   /**
@@ -350,6 +353,10 @@ export type TaskSpace = {
    * mark of a day of a series gives it a row; the other days stay as they are.
    * An account sends the change to Focus with the revision of the completion it was made on.
    * Setting the current value records nothing. A mark of a skipped week takes the skip back.
+   *
+   * A mark of the occurrence the session is of ends the session with it: both are written, with the time
+   * of work, or neither. The mark of any other one, also of its parent, leaves the session alone, and so
+   * does unmarking; no result goes with it.
    */
   setCompleted(occurrence: string, completed: boolean): Promise<void>
   /**
@@ -582,6 +589,11 @@ export type TaskSpace = {
    * command creates no second task.
    */
   createTaskFromDraft(): Promise<TaskOccurrence>
+  /** Calls `listener` with the active session of the space, null without one, after each change of it. */
+  watchSession(
+    listener: (session: ActiveSession | null) => void,
+    onError?: (error: Error) => void,
+  ): () => void
   /**
    * Calls `listener` with the results of the time tools of `filter`, the last ones first, live: the ones
    * of this device at once, whether Focus has them or refused them, and the ones of other devices as
@@ -710,6 +722,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   owner,
   newId,
   now,
+  monotonic,
   writer,
   listing,
   hasActiveSession = async () => false,
@@ -721,6 +734,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   owner: string | null
   newId: () => string
   now: () => Date
+  /** See `TaskSyncPorts.monotonic`. */
+  monotonic?: (() => number) | undefined
   writer: ChangeWriter
   listing: Listing<Row, EntityRow>
   hasActiveSession?: HasActiveSession | undefined
@@ -748,7 +763,29 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
+  const timeTools = openTimeTools({
+    now,
+    monotonic,
+    newId,
+    timeZone,
+    async write(command) {
+      assertOpen()
+      await opening
+      return write(command)
+    },
+    async ownerOf(tx, occurrence) {
+      const [shown] = await shownOccurrence(tx, occurrence)
+      if (!shown) throw new Error(notFound('tasks'))
+      assertTakesChanges(shown)
+      await keepRow(tx, occurrence)
+      return { task: shown.taskId, occurrence, title: shown.title }
+    },
+    titleOf: async (tx, occurrence) => (await shownOccurrence(tx, occurrence))[0]?.title ?? null,
+    insert: (tx, result) => insertResult(tx, writer, { id: newId(), owner }, result),
+  })
+
   const space: Omit<TaskSpace, 'discardRefused' | 'unsentChanges' | 'close'> = {
+    ...timeTools.commands,
     async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
       const name = validTitle(title)
@@ -803,6 +840,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         const own = await occurrencesOf('i.task_id = ?', task)
         const ids = JSON.stringify(own.map(({ id }) => id))
         const ofChildren = await occurrencesOf(among('i.parent_occurrence_id'), ids)
+        const working = (await readSession(tx))?.owner?.task
+        if (working === task || ofChildren.some((child) => child.task_id === working))
+          throw new Error(sessionOwnerProblem)
         // The subtasks first: they refer to the task.
         for (const [removed, occurrences] of [
           ...ofChildren.map((child) => [child.task_id, [child]] as const),
@@ -825,6 +865,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
     async setCompleted(occurrence, completed) {
       assertOpen()
+      const reading = timeTools.read()
       await opening
       await write(async (tx) => {
         const [shown] = await shownOccurrence(tx, occurrence)
@@ -838,6 +879,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
           // It takes the place of a skip, also of one that does not show any more.
           ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
         })
+        if (completed) await timeTools.completeOwner(tx, occurrence, reading)
       })
     },
     async setSkipped(occurrence, skipped) {
@@ -1293,6 +1335,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         watch.abort()
         watches.delete(watch)
       }
+    },
+    watchSession(listener, onError) {
+      return watchTables(
+        [['SELECT state FROM time_session'], [listing.query('1', byDay)]],
+        timeTools.readShown,
+        (read) => read && timeTools.shown(read),
+        listener,
+        onError,
+      )
     },
     watchTimeResults(filter, listener, onError) {
       const source = resultsQuery(listing.results, filter)
@@ -1923,7 +1974,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       },
     }
   }
-  const readCatalog = async (tx: Transaction) => toCatalog(await readCatalogRows(tx))
+  const readCatalog = async (tx: Pick<Transaction, 'getAll'>) =>
+    toCatalog(await readCatalogRows(tx))
 
   /** The labels tasks can get, see `takesLinks`; with `ids` only these. */
   const assignable = ({ labels }: Catalog, ids?: readonly string[]) =>
@@ -1967,7 +2019,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
   const shownTask = async (tx: Transaction, task: string) =>
     shownWith(await readFamily(tx, ofTask, [task], { children: false }), await readCatalog(tx))
-  async function shownOccurrence(tx: Transaction, occurrence: string, children = false) {
+  async function shownOccurrence(
+    tx: Pick<Transaction, 'getAll'>,
+    occurrence: string,
+    children = false,
+  ) {
     const family = await readFamily(tx, ...itemsOf(occurrence), { children })
     return shownAs(occurrence, family, shownWith(family, await readCatalog(tx)))
   }
@@ -2172,7 +2228,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   /** Watches what `readAll` reads in one transaction from the tables of `sources`, as `watchRead`. */
   function watchTables<T, R>(
     sources: readonly [query: string, params?: unknown[]][],
-    readAll: (tx: Pick<Transaction, 'getAll'>) => Promise<R>,
+    readAll: (tx: Pick<Transaction, 'getAll' | 'getOptional'>) => Promise<R>,
     present: (read: R) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,

@@ -29,6 +29,8 @@ export type GuestTaskPorts = {
   newId: () => string
   /** The current moment, for the moments of creation and completion; the clock by default. */
   now?: () => Date
+  /** See `TaskSyncPorts.monotonic`. */
+  monotonic?: () => number
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
   /** See `HasActiveSession`. */
@@ -160,6 +162,7 @@ export function openGuestTasks({
   database,
   newId,
   now,
+  monotonic,
   timeZone,
   hasActiveSession,
 }: GuestTaskPorts): TaskSpace {
@@ -168,6 +171,7 @@ export function openGuestTasks({
     owner: null,
     newId,
     now: now ?? (() => new Date()),
+    monotonic,
     timeZone,
     writer: guestWriter,
     hasActiveSession,

@@ -31,6 +31,7 @@ export type {
   TaskSchedule,
 } from './model/task-schedule.ts'
 export type { NoteLine, NoteSpan } from './model/task-note.ts'
+export type { ActiveSession, SessionOwner } from './model/time-session.ts'
 export type {
   FinishedSession,
   TimeResult,
