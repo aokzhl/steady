@@ -255,7 +255,9 @@ try {
   await app.close()
   await open()
   await expect(row(first + '!')).toHaveAccessibleDescription('Сегодня Приоритет: Самый высокий')
-  expect((await listed('today'))[0]).toEqual({ ...before, title: first + '!', priority: 'highest' })
+  await expect
+    .poll(async () => (await listed('today'))[0])
+    .toEqual({ ...before, title: first + '!', priority: 'highest' })
 
   // ⌘N opens the form with the focus in the title. An untouched one keeps no draft.
   await newTask()
@@ -275,7 +277,7 @@ try {
   await expect(form()).toBeHidden()
   await expect(details()).toBeVisible()
   await expect(page.locator('.task-open[aria-current=true]')).toBeFocused()
-  expect(await savedDraft()).toBeNull()
+  await expect.poll(() => savedDraft()).toBeNull()
 
   // The draft survives closing, choosing a task and a restart, which does not open the form.
   await link('Завтра').click()
@@ -308,7 +310,7 @@ try {
   await form().getByRole('button', { name: 'Закрыть', exact: true }).click()
   await expect(form()).toBeHidden()
   await expect(heading()).toHaveText('Завтра')
-  expect(await listed('tomorrow')).toEqual([])
+  await expect.poll(() => listed('tomorrow')).toEqual([])
   await link('Сегодня').click()
   await newTask()
   // The draft keeps its own day in another list.
@@ -331,7 +333,7 @@ try {
   await expect(question()).toBeVisible()
   await question().getByRole('button', { name: 'Оставить' }).click()
   await expect(newTitle()).toHaveValue('Купить подарок')
-  expect(await savedDraft()).toMatchObject({ title: 'Купить подарок', priority: 'high' })
+  await expect.poll(() => savedDraft()).toMatchObject({ title: 'Купить подарок', priority: 'high' })
 
   // Without a write the draft stays, also after the form is closed, and leaving the app asks.
   await whileLocked(guestFile, async () => {
@@ -407,8 +409,8 @@ try {
   await expect(row('Купить подарок папе')).toHaveAccessibleDescription(
     'Завтра, 09:30 Приоритет: Высокий',
   )
-  expect(await listed('tomorrow')).toHaveLength(1)
-  expect(await savedDraft()).toBeNull()
+  await expect.poll(() => listed('tomorrow')).toHaveLength(1)
+  await expect.poll(() => savedDraft()).toBeNull()
 
   // The next form is empty and takes the day of its list; deleting its draft clears it.
   await newTask()

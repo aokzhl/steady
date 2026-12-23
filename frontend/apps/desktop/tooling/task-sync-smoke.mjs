@@ -40,7 +40,10 @@ const storedInFocus = (title) =>
   focusSql(`SELECT t.owner_id || ' ' || o.scheduled_on FROM tasks t
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
-/** Sends an operation to Focus with a session of A of its own, as a second device would. */
+/**
+ * Sends an operation to Focus with a session of A of its own, as a second device would. A function
+ * makes the operation after the sign-in: the app may change the revision it names meanwhile.
+ */
 async function sendFromAnotherDevice(operation) {
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
     method: 'POST',
@@ -51,7 +54,9 @@ async function sendFromAnotherDevice(operation) {
   const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
-    body: JSON.stringify({ operations: [operation] }),
+    body: JSON.stringify({
+      operations: [typeof operation === 'function' ? operation() : operation],
+    }),
   })
   expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
 }
@@ -295,7 +300,7 @@ try {
       await app.close()
       return openToday(network === 'online' ? { ...process.env } : offlineEnv)
     },
-    changeTask: (task, data) => sendFromAnotherDevice(taskPatch(task, data)),
+    changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   }
   await checkTaskEditing({
     ...device,

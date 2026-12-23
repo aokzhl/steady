@@ -50,7 +50,11 @@ const details = () => page.getByRole('complementary', { name: 'Детали за
 const form = () => page.getByRole('complementary', { name: 'Новая задача' })
 const titleOfDetails = () => details().getByRole('textbox', { name: 'Название задачи' })
 const chip = () => page.getByRole('button', { name: /^Расписание: / })
-const chipReads = (label) => expect(chip()).toHaveAccessibleName('Расписание: ' + label)
+/** Also waits until «Расписание» is gone: the next click on the chip would only close it. */
+async function chipReads(label) {
+  await expect(chip()).toHaveAccessibleName('Расписание: ' + label)
+  await expect(schedule()).toBeHidden()
+}
 const schedule = () => page.getByRole('dialog', { name: 'Расписание' })
 const inSchedule = (name) => schedule().getByRole('button', { name, exact: true })
 const typedDay = () => schedule().getByRole('textbox', { name: 'Дата вручную' })
@@ -98,8 +102,10 @@ try {
   await row(task).press('Enter')
   await details().getByRole('button', { name: 'Выполнить', exact: true }).click()
   await expect(details().getByRole('button', { name: 'Выполнено', exact: true })).toBeVisible()
-  const { completedAt } = await planned('today', task)
-  expect(completedAt).toEqual(expect.any(String))
+  // The window shows a mark before it is written, so what is stored is waited for here and below.
+  const marked = async () => (await planned('today', task)).completedAt
+  await expect.poll(marked).toEqual(expect.any(String))
+  const completedAt = await marked()
 
   // The keyboard: Enter opens «Расписание» on the day, the arrows walk the grid, Tab goes on to the
   // time and the buttons and around to the presets and the field.
@@ -129,7 +135,7 @@ try {
     await expect(stop).toBeFocused()
   }
   // Nothing is applied before «Готово»; then the task goes to Tomorrow, still open in the details.
-  await chipReads('Сегодня')
+  await expect(chip()).toHaveAccessibleName('Расписание: Сегодня')
   await done().press('Enter')
   await expect(schedule()).toBeHidden()
   await expect(chip()).toBeFocused()
@@ -137,12 +143,14 @@ try {
   await expect(row(task)).toHaveCount(0)
   await expect(titleOfDetails()).toHaveValue(task)
   // The completion keeps its moment.
-  expect(await planned('tomorrow', task)).toEqual({
-    title: task,
-    scheduledOn: dayIn(1).iso,
-    plannedTime: null,
-    completedAt,
-  })
+  await expect
+    .poll(() => planned('tomorrow', task))
+    .toEqual({
+      title: task,
+      scheduledOn: dayIn(1).iso,
+      plannedTime: null,
+      completedAt,
+    })
   await details().getByRole('button', { name: 'Выполнено', exact: true }).click()
   await expect(link('Завтра')).toHaveAccessibleDescription('1')
 
@@ -251,10 +259,12 @@ try {
   await chipReads('Без даты')
   await expect(row('Купить хлеб')).toHaveCount(0)
   await expect(titleOfDetails()).toHaveValue('Купить хлеб')
-  expect(await planned('inbox', 'Купить хлеб')).toMatchObject({
-    scheduledOn: null,
-    plannedTime: null,
-  })
+  await expect
+    .poll(() => planned('inbox', 'Купить хлеб'))
+    .toMatchObject({
+      scheduledOn: null,
+      plannedTime: null,
+    })
   await chip().click()
   await timeRow().click()
   await inSchedule('09:00').click()
@@ -326,13 +336,17 @@ try {
   await expect(titleOfDetails()).toHaveValue('Из формы')
   await chipReads(dayIn(9).label + ' · 13:00')
   // A restart keeps every day and time.
-  expect(await planned('tomorrow', 'Купить хлеб')).toMatchObject({ plannedTime: 540 })
-  expect(await planned('next7', task)).toBeUndefined()
-  expect(await planned('all', task)).toMatchObject({ scheduledOn: dayIn(7).iso, plannedTime: null })
-  expect(await planned('all', 'Из формы')).toMatchObject({
-    scheduledOn: dayIn(9).iso,
-    plannedTime: 780,
-  })
+  await expect.poll(() => planned('tomorrow', 'Купить хлеб')).toMatchObject({ plannedTime: 540 })
+  await expect.poll(() => planned('next7', task)).toBeUndefined()
+  await expect
+    .poll(() => planned('all', task))
+    .toMatchObject({ scheduledOn: dayIn(7).iso, plannedTime: null })
+  await expect
+    .poll(() => planned('all', 'Из формы'))
+    .toMatchObject({
+      scheduledOn: dayIn(9).iso,
+      plannedTime: 780,
+    })
   console.log('Packaged Steady.app verified «Расписание» of the guest.')
 } finally {
   await app?.close()

@@ -3,6 +3,8 @@ node = "24.23.0"
 pnpm = "10.34.9"
 uv = "0.11.7"
 actionlint = "1.7.12"
+# actionlint checks the scripts of the workflows only where it finds this, as the runners do.
+shellcheck = "0.11.0"
 lefthook = "2.3.2"
 
 [env]
