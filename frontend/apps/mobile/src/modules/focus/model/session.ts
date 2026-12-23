@@ -2,7 +2,7 @@ import type { ActiveSession, SessionAction, SessionTool } from '@steady/task-syn
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { sessionTime } from '@steady/task-sync/time-session'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import { command, tasksFor, watchSpace } from '@/modules/task-space'
 import { steadyNow } from '@/shared/lib/steady-clock'
@@ -39,22 +39,19 @@ export function useSession(owner: string | null, opening: number): ShownSession 
  */
 export function usePassedMs(session: ShownSession): number {
   const [clock, setClock] = useState({ session, passed: 0 })
-  useEffect(() => {
+  // Before it is drawn: what appears, or is shown again, long after the space told the session.
+  useLayoutEffect(() => {
     if (!session.running) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    const passedNow = () => Math.max(0, steadyNow() - session.toldAt)
-    const wait = (passed: number) => {
+    const tick = () => {
+      clearTimeout(timer)
+      const passed = Math.max(0, steadyNow() - session.toldAt)
+      setClock({ session, passed })
       const { changesIn } = sessionTime(session, passed)
       // The end of a stage comes from the space.
       if (changesIn !== null) timer = setTimeout(tick, changesIn)
     }
-    const tick = () => {
-      clearTimeout(timer)
-      const passed = passedNow()
-      setClock({ session, passed })
-      wait(passed)
-    }
-    wait(passedNow())
+    tick()
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') tick()
     })

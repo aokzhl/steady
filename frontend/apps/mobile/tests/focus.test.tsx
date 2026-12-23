@@ -288,6 +288,15 @@ test('a pomodoro of a task opens over the whole screen and folds back', async ()
   expect(full()).toBeNull()
 })
 
+test('a dial opened later shows the time at once, also in a module shown again', async () => {
+  await open()
+  await press('Начать')
+  await act(() => fireEvent.press(screen.getByTestId('nav-tasks')))
+  sleep(10 * minute + 100)
+  await openFocus()
+  expect(dial()).toBe('Помодоро, 15:00, Интервал 1 из 4')
+})
+
 test('«Выполнить» of the task ends the pomodoro and takes the notification back', async () => {
   await startPomodoroOfTask()
   await press('Свернуть фокус')
