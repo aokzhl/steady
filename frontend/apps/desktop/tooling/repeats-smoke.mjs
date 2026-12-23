@@ -60,8 +60,8 @@ const weekDay = (number) =>
     .getByRole('group', { name: 'Дни недели' })
     .getByRole('button', { name: weekDays[number - 1], exact: true })
 const gridDay = (iso) => schedule().locator(`[data-day="${iso}"]`).getByRole('button')
-const isMarked = (iso) => expect(gridDay(iso)).toHaveAccessibleName(/, по повтору/)
-const isNotMarked = (iso) => expect(gridDay(iso)).not.toHaveAccessibleName(/, по повтору/)
+const isMarked = (iso) => expect(gridDay(iso)).toHaveAccessibleName(/, день повтора/)
+const isNotMarked = (iso) => expect(gridDay(iso)).not.toHaveAccessibleName(/, день повтора/)
 const nextSubtask = (place = details()) => place.getByRole('textbox', { name: 'Новая подзадача' })
 const notice = () => page.getByRole('group', { name: 'Уведомление' })
 const undo = () => notice().getByRole('button', { name: 'Отменить' })
@@ -192,6 +192,27 @@ try {
   await expect.poll(() => days('next7', 'Бассейн')).toEqual([tomorrow])
   await expect.poll(() => days('today', 'Бассейн')).toEqual([])
 
+  // The draft keeps its repeat through closing the form and a restart, and a repeat chosen before a
+  // subtask came can be removed. Created by weekdays, it is there on each of them.
+  await page.keyboard.press('Meta+n')
+  await form().getByLabel('Название', { exact: true }).fill('Планёрка')
+  await chip(form()).click()
+  await chooseKind('По будням')
+  await inSchedule('Готово').click()
+  await expect
+    .poll(async () => (await elsewhere('readDraft'))?.repeat)
+    .toEqual({ kind: 'weekdays' })
+  await app.quit()
+  await app.quitted
+  await open()
+  await page.keyboard.press('Meta+n')
+  await expect(form().getByLabel('Название', { exact: true })).toHaveValue('Планёрка')
+  await chipReads('Сегодня, По будням', form())
+  await form().getByRole('button', { name: 'Создать задачу' }).click()
+  await expect(details().getByRole('textbox', { name: 'Название задачи' })).toHaveValue('Планёрка')
+  const workdays = [0, 1, 2, 3, 4, 5, 6].map(dayIn).filter(({ week }) => week <= 5)
+  await expect.poll(() => days('next7', 'Планёрка')).toEqual([workdays[0].iso])
+
   // A double click marks one day; the next one comes in its place and stays open.
   await link('Все задачи').click()
   await expect(rows('Зарядка')).toContainText('Сегодня')
@@ -223,6 +244,10 @@ try {
   await expect(checks('Зарядка')).toBeChecked()
   await link('Выполненные').click()
   await expect(rows('Зарядка')).toHaveCount(1)
+  // Each kind gives the same days as before.
+  await expect.poll(() => days('all', 'Бассейн')).toEqual([tomorrow])
+  await expect.poll(() => days('all', 'Планёрка')).toEqual([workdays[0].iso])
+  await expect.poll(() => days('all', 'Дневник')).toEqual([today])
 
   // An overdue task that begins to repeat leaves no debt either; its details go on with today.
   await link('Сегодня').click()
@@ -250,6 +275,8 @@ try {
   await expect(notice()).toContainText('Перенесено')
   await expect(page.getByRole('status').filter({ hasText: 'Перенесено' })).toHaveCount(1)
   await chipReads('Завтра, Каждый день')
+  // The day it is of stays beside the project.
+  await expect(details().getByText('· Сегодня')).toBeVisible()
   await expect(chip()).toBeFocused()
   await expect(rows('Дневник')).toHaveCount(0)
   await expect.poll(() => days('tomorrow', 'Дневник')).toEqual([tomorrow, tomorrow])
@@ -298,6 +325,9 @@ try {
   })
   await undo().click()
   await expect(notice()).toContainText('День уже изменили после переноса.')
+  // Another try would be refused too.
+  await expect(notice().getByRole('button')).toHaveCount(0)
+  await expect(chip()).toBeFocused()
   await expect.poll(async () => (await days('next7', 'Счёт')).includes(dayIn(2).iso)).toBe(true)
 
   // Another device makes the task repeat while «Расписание» is open: a new day still moves this one,
@@ -319,7 +349,9 @@ try {
   await expect(rows('Полив')).toContainText('Каждый день')
   await inSchedule('Готово').click()
   await expect(schedule().getByRole('alert')).toContainText('изменить время и повтор пока нельзя')
-  await expect(schedule().getByText('По будням')).toBeVisible()
+  // What the series has is read there.
+  await expect(schedule().getByText('Каждый день')).toBeVisible()
+  await expect(repeatRow()).toHaveCount(0)
   await inSchedule('Отмена').click()
 
   // Until #163 a task has either subtasks or a repeat. A title typed for a subtask stays with the
@@ -350,9 +382,17 @@ try {
   await expect(details().getByRole('button', { name: 'Открыть подзадачу Письмо' })).toBeVisible()
   await chip().click()
   await repeatRow().click()
-  await expect(kind()).toBeDisabled()
-  await expect(schedule().getByText(noRepeat)).toBeVisible()
+  await expect(kind()).toHaveAccessibleDescription(noRepeat)
+  await kind().click()
+  for (const name of ['Каждый день', 'По будням', 'По дням недели'])
+    await expect(kindItem(name)).toBeDisabled()
+  await expect(kindItem('Не повторять')).toBeEnabled()
+  // One Escape closes the menu, the next one «Расписание».
   await page.keyboard.press('Escape')
+  await expect(kindItem('Не повторять')).toHaveCount(0)
+  await expect(schedule()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(schedule()).toBeHidden()
 
   // A failed write keeps «Расписание» with the choice.
   await quickAdd('Чтение')

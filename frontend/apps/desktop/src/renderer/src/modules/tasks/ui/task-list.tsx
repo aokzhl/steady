@@ -514,7 +514,7 @@ function OpenList({ space }: { space: Space }) {
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
           openSubtask={openTask}
           openParent={parent && (() => openTask(parent))}
-          markFailed={notSaved.completed ?? null}
+          markFailed={notSaved.completed?.id ?? null}
           remove={{
             run() {
               // A second press of the same button is not for the task that has come under it.

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Clock3, Copy, Repeat2, X } from 'lucide-react'
-import { repeatLabel, sameRepeat } from '@steady/task-sync/recurrence'
-import { isGiven } from '@steady/task-sync/series'
+import { repeatLabel } from '@steady/task-sync/recurrence'
+import { givenDayLabel, isGiven, repeatName } from '@steady/task-sync/series'
 import { localDay } from '@steady/task-sync/task-list'
 import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import {
@@ -12,6 +12,7 @@ import {
   readDay,
   sameSchedule,
   schedulePresets,
+  scheduleToApply,
   timePresets,
   toggleWeekDay,
   typeDay,
@@ -38,6 +39,9 @@ type ScheduleFormProps = {
   onSave: (schedule: TaskSchedule, basedOn: number | undefined) => Promise<boolean>
   onClose: () => void
 }
+
+const timeLabel = (minutes: number | null) =>
+  minutes === null ? 'Не задано' : formatPlannedTime(minutes)
 
 /** Local midnight of `YYYY-MM-DD`, as the calendar takes a day. */
 function dateOf(day: string) {
@@ -87,18 +91,7 @@ export function ScheduleForm({
     // Nothing to apply, also over what another device changed meanwhile.
     const before = opened.schedule
     if (sameSchedule(chosen, before)) return onClose()
-    // Another device may have made the task repeat meanwhile: what the user left as it was is not a
-    // choice against that.
-    const wanted = {
-      day: chosen.day,
-      plannedTime:
-        chosen.plannedTime === before.plannedTime && series
-          ? schedule.plannedTime
-          : chosen.plannedTime,
-      repeat: sameRepeat(chosen.repeat ?? null, before.repeat ?? null)
-        ? (schedule.repeat ?? null)
-        : (chosen.repeat ?? null),
-    }
+    const wanted = scheduleToApply(chosen, before, { schedule, series })
     if (await onSave(wanted, opened.revision)) onClose()
   }
 
@@ -185,7 +178,7 @@ export function ScheduleForm({
             onMonthChange={(month) => setDraft({ ...draft, month: localDay(month) })}
             marked={{
               has: (date) => isGiven(localDay(date), { series }, draft.schedule),
-              label: 'по повтору',
+              label: givenDayLabel,
             }}
           />
           {series && (
@@ -199,17 +192,18 @@ export function ScheduleForm({
             </div>
           )}
           <div className="schedule-controls">
+            {/* The ones of a series are read here, also if it became one while this was open. */}
             <Option
               icon={<Clock3 />}
               name="Время"
-              value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+              value={timeLabel((series ? schedule : draft.schedule).plannedTime)}
               expanded={panel === 'time'}
               onToggle={series ? null : () => setPanel(panel === 'time' ? null : 'time')}
             />
             <Option
               icon={<Repeat2 />}
               name="Повтор"
-              value={repeatLabel(repeat?.kind ?? null)}
+              value={series ? repeatName({ series }) : repeatLabel(repeat?.kind ?? null)}
               expanded={panel === 'repeat'}
               onToggle={series ? null : () => setPanel(panel === 'repeat' ? null : 'repeat')}
             />
@@ -294,7 +288,8 @@ function Option({
 }: {
   icon: ReactNode
   name: string
-  value: string
+  /** Null when this version cannot name it. */
+  value: string | null
   expanded: boolean
   onToggle: (() => void) | null
 }) {

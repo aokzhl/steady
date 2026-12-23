@@ -35,6 +35,9 @@ import {
 /** What the user changes of a task in place, each by a command of its own. */
 type ChangedField = 'completed' | 'schedule' | 'title' | 'priority' | 'project' | 'labels'
 
+/** A change that was not saved: of which occurrence or task, and why the space refused it, if it did. */
+type FailedChange = { id: string; refusal: string | null }
+
 type FieldChange = {
   field: ChangedField
   /** The occurrence or the task it changes, by its id. */
@@ -60,10 +63,7 @@ function useListedChanges() {
   const [requested, setRequested] = useState<
     ReadonlyMap<string, { change: FieldChange; settled: boolean }>
   >(new Map())
-  /** The id each field was not saved for the last time. */
-  const [failed, setFailed] = useState<Partial<Record<ChangedField, string>>>({})
-  /** Why the space refused the last change that failed; null for another failure. */
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [failed, setFailed] = useState<Partial<Record<ChangedField, FailedChange>>>({})
   const { mutateAsync } = useMutation({
     mutationFn: ({ send }: FieldChange) => send(),
     onMutate(change) {
@@ -80,8 +80,10 @@ function useListedChanges() {
           : current,
       ),
     onError(error, change) {
-      setRefusal(refusalOf(error))
-      setFailed((current) => ({ ...current, [change.field]: change.id }))
+      setFailed((current) => ({
+        ...current,
+        [change.field]: { id: change.id, refusal: refusalOf(error) },
+      }))
       setRequested((current) => {
         const others = new Map(current)
         others.delete(changeKey(change))
@@ -135,7 +137,6 @@ function useListedChanges() {
       }
     },
     failed,
-    refusal,
   }
 }
 
@@ -180,7 +181,7 @@ export function useTaskSpace(
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
-  const { listed: changesListed, show, change, failed: notSaved, refusal } = useListedChanges()
+  const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
     return watchTaskList(
@@ -243,10 +244,8 @@ export function useTaskSpace(
     counts,
     create,
     opening,
-    /** The id the last change of each field was not saved for; none after a saved one. */
+    /** The last change of each field that was not saved; none after a saved one. */
     notSaved,
-    /** Why the last of them was refused; null for another failure. */
-    refusal,
     setCompleted: (id: string, completed: boolean) =>
       change({
         field: 'completed',

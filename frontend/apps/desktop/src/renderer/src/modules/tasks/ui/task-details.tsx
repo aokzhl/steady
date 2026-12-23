@@ -12,8 +12,7 @@ import {
 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
-import { repeatLabel } from '@steady/task-sync/recurrence'
-import { repeatOf } from '@steady/task-sync/series'
+import { repeatName, repeatOf } from '@steady/task-sync/series'
 import { restoreProblem } from '@steady/task-sync/subtask'
 import { repeatedParentProblem } from '@steady/task-sync/task-refusal'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
@@ -218,7 +217,8 @@ export function TaskDetails({
           <p className="meta-line project-caption">
             <ProjectDot project={task.project} />
             {task.project?.name ?? 'Входящие'}
-            {task.series && <span>· {dayLabel(task.scheduledOn, today)}</span>}
+            {/* The day of the rule, wherever this one was moved to: the chip has the planned one. */}
+            {task.series && <span>· {dayLabel(task.series.on, today)}</span>}
           </p>
         )}
         <TitleField
@@ -423,7 +423,7 @@ function ReadOnlyFields({
           {task.series && (
             <>
               <Repeat2 aria-hidden />
-              <span className="sr-only">{repeatLabel(repeatOf(task)?.kind ?? null)}</span>
+              <span className="sr-only">{repeatName(task)}</span>
             </>
           )}
         </strong>

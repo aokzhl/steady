@@ -1,6 +1,7 @@
 import { useId, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { CalendarDays, Repeat2 } from 'lucide-react'
 import { repeatLabel } from '@steady/task-sync/recurrence'
+import { repeatName } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import type { TaskOccurrence, TaskSchedule } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -79,6 +80,9 @@ export function SchedulePicker({
   const heading = useId()
   const label = scheduleChipLabel(schedule.plannedTime, { day: schedule.day, today })
   const repeats = series !== null || schedule.repeat != null
+  const repeat = series
+    ? repeatName({ series })
+    : schedule.repeat && repeatLabel(schedule.repeat.kind)
   const chip = (
     <Button
       ref={chipRef}
@@ -86,9 +90,7 @@ export function SchedulePicker({
       variant="secondary"
       size="sm"
       className="w-fit min-w-0 gap-2 text-xs"
-      aria-label={
-        'Расписание: ' + label + (repeats ? ', ' + repeatLabel(schedule.repeat?.kind ?? null) : '')
-      }
+      aria-label={['Расписание: ' + label, repeat].filter(Boolean).join(', ')}
     >
       <CalendarDays />
       <span className="truncate">{label}</span>

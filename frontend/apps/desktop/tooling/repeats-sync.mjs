@@ -166,7 +166,7 @@ export async function checkRepeats({ openToday, send }) {
 
 /** Creates a task of every day from today on by «Новая задача». */
 async function createDaily(page, title) {
-  await page.keyboard.press('Meta+n')
+  await main(page).getByRole('button', { name: 'Новая задача', exact: true }).click()
   const form = page.getByRole('complementary', { name: 'Новая задача' })
   await form.getByLabel('Название', { exact: true }).fill(title)
   await form.getByRole('button', { name: /^Расписание: / }).click()
