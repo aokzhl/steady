@@ -245,6 +245,9 @@ export function createTaskSpaces({
     setSchedule(owner: TaskOwner, occurrence: string, schedule: TaskSchedule, basedOn: BasedOn) {
       return open(owner).setSchedule(occurrence, schedule, basedOn)
     },
+    moveTask(owner: TaskOwner, move: Pick<MovedOccurrence, 'occurrence' | 'from' | 'to'>) {
+      return open(owner).moveTask(move)
+    },
     undoMove(owner: TaskOwner, moved: MovedOccurrence) {
       return open(owner).undoMove(moved)
     },

@@ -209,7 +209,6 @@ function Calendar({
             ),
         )}
       <OpenedDetails
-        undoMoves
         tasks={tasks}
         space={space}
         items={period && [...period.planned, ...period.undated, ...period.week]}

@@ -7,6 +7,7 @@ import { refusalOf } from '@steady/task-sync/task-refusal'
 import { normalTitle } from '@steady/task-sync/task-title'
 import {
   createTask,
+  moveTask,
   renameTask,
   reopenTasks,
   setTaskCompleted,
@@ -25,6 +26,7 @@ import {
   type TaskDetails,
   type ListContext,
   type ListFilter,
+  type MovedOccurrence,
   type TaskLabel,
   type TaskListCounts,
   type TaskListItem,
@@ -236,6 +238,8 @@ export function useTaskSpace(
     gcTime: 0,
     networkMode: 'always',
   })
+  // Without a list nobody follows its items: it is read anew when it is back.
+  if (place === null && listed !== null) setListed(null)
   // The items of another list are not shown while the new ones are read. The ones of this list under
   // another filter are: the list stays in its place, and so does the focus.
   const items = listed && place !== null && listed.place === place ? listed.items : null
@@ -290,6 +294,23 @@ export function useTaskSpace(
         },
       })
       return { saved, next: next as TaskOccurrence | null }
+    },
+    /** Moves an occurrence to another day, or to none, alone; the move to undo, null if it is not saved. */
+    async saveMove(move: MovedOccurrence) {
+      let made: MovedOccurrence | null = null
+      const { occurrence, from, to } = move
+      await change({
+        field: 'schedule',
+        id: occurrence,
+        shown: {
+          scheduledOn: to,
+          ...(move.plannedTime === undefined ? {} : { plannedTime: null }),
+        },
+        async send() {
+          made = await moveTask(scope, { occurrence, from, to })
+        },
+      })
+      return made as MovedOccurrence | null
     },
     // The title, the priority, the project and the labels are the task's, so their changes go by its id.
     saveTitle: (task: string, title: string, basedOn: number | undefined) =>

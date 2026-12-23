@@ -25,6 +25,12 @@ services:
     volumes:
       - ./postgres/provision-services.sql:/provision-services.sql:ro
 
+  # Catches the letters of sso: nothing leaves this machine. Only the web interface is published.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:${STEADY_MAIL_PORT:-8025}:8025"
+
   sso:
     build: ../backend/services/sso
     init: true
@@ -35,6 +41,9 @@ services:
         condition: service_completed_successfully
     environment:
       SSO_DATABASE_URL: postgresql+psycopg://sso:steady-local-sso@postgres:5432/sso
+      SSO_MAIL_TRANSPORT: smtp
+      SSO_MAIL_FROM: Steady <no-reply@steady.test>
+      SSO_SMTP_URL: smtp://mailpit:1025
       WATCHFILES_FORCE_POLLING: "true"
     command:
       - sh

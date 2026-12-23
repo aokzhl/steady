@@ -169,14 +169,11 @@ export function OpenedDetails({
   tasks: { commands, details, setDetails, open },
   space,
   items,
-  undoMoves = false,
 }: {
   tasks: OpenTasks
   space: Space
   /** The tasks that keep their details open; null until they are read. */
   items: readonly TaskListItem[] | null
-  /** Whether a move of a one-off task can be undone too, as where the days are what shows. */
-  undoMoves?: boolean
 }) {
   const { today } = useTasks()
   if (details === null) return null
@@ -191,7 +188,6 @@ export function OpenedDetails({
       // Another task may be open by the time this one is written.
       onClose={() => setDetails((shown) => (shown === details ? null : shown))}
       held={details.held}
-      undoMoves={undoMoves}
       onGoOn={(from, id) =>
         // They may show another task by now.
         setDetails((shown) => (shown?.id === from ? { ...shown, id } : shown))

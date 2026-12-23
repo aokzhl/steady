@@ -97,14 +97,17 @@ export function useNewTask(
     create,
     /**
      * Opens the form with the draft, which goes to the day `chosen` if it is given. An open one moves
-     * the focus to its title, and takes the day of the current list and date if it is empty.
+     * the focus to its title, keeps the day it was opened for, and without one takes the day of the
+     * current list and date if it is empty.
      */
-    open(chosen: string | null = null) {
-      setChosen(chosen)
+    open(day: string | null = null) {
+      const kept = shown ? chosen : null
+      const next = day ?? kept
+      setChosen(next)
       if (shown && ready) {
         const draft = form.getValues()
-        if (isEmptyDraft(draft)) return start(null, chosen)
-        if (chosen !== null) return start(draft, chosen)
+        if (isEmptyDraft(draft)) return start(null, next)
+        if (day !== null) return start(draft, day)
         return setFocusRequest((request) => request + 1)
       }
       setShown(true)
@@ -112,7 +115,7 @@ export function useNewTask(
       create.reset()
       // `stored` tells about a draft that could not be read.
       keeper.read().then(
-        (draft) => start(draft, chosen),
+        (draft) => start(draft, next),
         () => {},
       )
     },

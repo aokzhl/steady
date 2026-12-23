@@ -55,6 +55,7 @@ import { withTypedChild } from '@steady/task-sync/task-draft'
 import {
   endedSeriesProblem,
   movedElsewhereProblem,
+  movedMeanwhileProblem,
   repeatedParentProblem,
   seriesChildrenProblem,
   seriesDayProblem,
@@ -62,7 +63,7 @@ import {
   unknownRepeatProblem,
   weekDayProblem,
 } from '@steady/task-sync/task-refusal'
-import { isOutsideWeek } from '@steady/task-sync/task-schedule'
+import { isOutsideWeek, moveOf } from '@steady/task-sync/task-schedule'
 import { firstView } from '@steady/task-sync/view-state'
 
 /**
@@ -510,6 +511,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
             : (await update(id, { scheduledOn: day, plannedTime }), null)
       device.schedules.push({ ...written, basedOn })
       return next
+    },
+    async moveTask({ occurrence, from, to }) {
+      const task = occurrenceOf(occurrence)
+      if (!task || (task.scheduledOn ?? null) !== from) throw new Error(movedMeanwhileProblem)
+      if (to === null && task.series?.period === 'day') throw new Error(seriesDayProblem)
+      if (to !== null && isOutsideWeek(to, { series: task.series ?? null }))
+        throw new Error(weekDayProblem)
+      const moved = moveOf(task, to)
+      await update(occurrence, {
+        scheduledOn: to,
+        ...(moved.plannedTime === undefined ? {} : { plannedTime: null }),
+      })
+      return moved
     },
     async undoMove({ occurrence, from, to, plannedTime }) {
       if ((occurrenceOf(occurrence)?.scheduledOn ?? null) !== to)

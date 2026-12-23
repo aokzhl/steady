@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:https'
@@ -32,6 +32,10 @@ export async function startSessionFixture(directory) {
   )
   const accounts = ['a', 'b'].map((name) => ({ id: randomUUID(), email: name + '@example.test' }))
   const password = randomUUID()
+  // What sso knows of an email: its password, and whether its code has been entered.
+  const logins = new Map(accounts.map(({ email }) => [email, { password, confirmed: true }]))
+  const codes = new Map()
+  const letters = []
   const tokensByAccess = new Map()
   const tokensByRefresh = new Map()
   const refreshes = []
@@ -40,12 +44,49 @@ export async function startSessionFixture(directory) {
   let canRevoke = false
   let canSignIn = true
   let canRefresh = true
+  let canMail = true
+  let hourlyWait = 0
+  let losesAnswer = false
 
   function issue(account) {
     const tokens = { access_token: randomUUID(), refresh_token: randomUUID() }
     tokensByAccess.set(tokens.access_token, account)
     tokensByRefresh.set(tokens.refresh_token, account)
     return tokens
+  }
+
+  /** Answers a request for a code like sso: the same for a known and an unknown email. */
+  function requestCode(purpose, email, res) {
+    if (!canMail) return res.writeHead(503).end('{}')
+    const previous = codes.get(purpose + email)
+    const wait = previous ? Math.ceil((previous.sentAt + 60_000 - Date.now()) / 1000) : 0
+    const retryAfter = Math.max(wait, hourlyWait)
+    if (retryAfter > 0) return res.writeHead(429, { 'Retry-After': retryAfter }).end('{}')
+    const code = String(randomInt(1_000_000)).padStart(6, '0')
+    codes.set(purpose + email, { code, attempts: 0, sentAt: Date.now() })
+    if (logins.has(email)) letters.push({ purpose, email, code })
+    res.writeHead(202).end()
+  }
+
+  /** Ends the wait and the attempts of a code when it is right. */
+  function redeemCode(purpose, { email, code, password: chosen }, res) {
+    const sent = codes.get(purpose + email)
+    if (sent?.attempts >= 5) return res.writeHead(429).end('{}')
+    if (!sent || sent.code !== code) {
+      if (sent) sent.attempts += 1
+      return res.writeHead(400).end('{}')
+    }
+    codes.delete(purpose + email)
+    logins.set(email, { password: chosen, confirmed: true })
+    let owner = accounts.find((account) => account.email === email)
+    if (!owner) accounts.push((owner = { id: randomUUID(), email }))
+    for (const [token, account] of tokensByRefresh)
+      if (account.id === owner.id) tokensByRefresh.delete(token)
+    if (losesAnswer) {
+      losesAnswer = false
+      return res.destroy()
+    }
+    res.writeHead(204).end()
   }
 
   const server = createServer(
@@ -66,9 +107,21 @@ export async function startSessionFixture(directory) {
       const body = JSON.parse(input)
       if (req.url === '/sso/sessions') {
         if (!canSignIn) return json(503, {})
-        const owner = accounts.find((account) => account.email === body.email)
-        return owner && body.password === password ? json(200, issue(owner)) : json(401, {})
+        const login = logins.get(body.email)
+        if (login?.password !== body.password) return json(401, {})
+        if (!login.confirmed) return json(403, { detail: 'email_not_confirmed' })
+        return json(200, issue(accounts.find((account) => account.email === body.email)))
       }
+      if (req.url === '/sso/accounts') {
+        if (!logins.get(body.email)?.confirmed)
+          logins.set(body.email, { password: body.password, confirmed: false })
+        return requestCode('confirm', body.email, res)
+      }
+      if (req.url === '/sso/accounts/confirmation/code')
+        return requestCode('confirm', body.email, res)
+      if (req.url === '/sso/accounts/confirmation') return redeemCode('confirm', body, res)
+      if (req.url === '/sso/password-resets') return requestCode('reset', body.email, res)
+      if (req.url === '/sso/password-resets/confirmation') return redeemCode('reset', body, res)
       if (req.url === '/sso/sessions/refresh') {
         if (!canRefresh) return json(503, {})
         refreshes.push(body.refresh_token)
@@ -105,6 +158,11 @@ export async function startSessionFixture(directory) {
     expireAccess() {
       tokensByAccess.clear()
     },
+    /** Closes every session, as a password reset on another device does. */
+    closeSessions() {
+      tokensByAccess.clear()
+      tokensByRefresh.clear()
+    },
     acceptRevocations(accept) {
       canRevoke = accept
     },
@@ -113,6 +171,26 @@ export async function startSessionFixture(directory) {
     },
     acceptRefresh(accept) {
       canRefresh = accept
+    },
+    acceptMail(accept) {
+      canMail = accept
+    },
+    /** Refuses codes for this many seconds, as after five of them within an hour. */
+    limitCodes(seconds) {
+      hourlyWait = seconds
+    },
+    /** Loses the answer to the next code sso accepts. */
+    loseNextAnswer() {
+      losesAnswer = true
+    },
+    /** Passes the minute sso makes the next code wait. */
+    passMinute() {
+      for (const sent of codes.values()) sent.sentAt -= 60_000
+    },
+    /** The code of the last letter to `email`; undefined when none came. */
+    lastCode(purpose, email) {
+      return letters.findLast((letter) => letter.purpose === purpose && letter.email === email)
+        ?.code
     },
     refreshFor(owner) {
       return [...tokensByRefresh].find(([, account]) => account.id === owner.id)?.[0]
