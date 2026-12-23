@@ -79,9 +79,39 @@ Title = Annotated[
 # The Markdown subset the clients edit; Focus keeps it as text.
 Note = Annotated[str, StringConstraints(max_length=50_000, pattern=r"^[^\x00]*$")]
 Priority = Literal["highest", "high", "medium", "low", "lowest"]
+ProjectName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]*$"
+    ),
+]
+# The colours of the design tokens `project-*`, without the prefix.
+ProjectColor = Literal[
+    "studio", "personal", "learning", "violet", "rose", "teal", "amber"
+]
 MinuteOfDay = Annotated[int, Field(ge=0, le=1439)]
 
 TASK_TABLES = (
+    SyncedTable(
+        "projects",
+        columns=(
+            Column("name", ProjectName),
+            # NULL is «Без цвета».
+            Column("color", ProjectColor | None, default=None),
+            Column("archived", bool, default=False),
+            Column(
+                "created_at",
+                AwareDatetime,
+                default=None,
+                server=lambda _row, now: now,
+            ),
+        ),
+        groups=(
+            Group("name", "name_revision", ("name",)),
+            Group("color", "color_revision", ("color",)),
+            Group("archived", "archived_revision", ("archived",)),
+        ),
+    ),
     SyncedTable(
         "tasks",
         columns=(
@@ -90,6 +120,8 @@ TASK_TABLES = (
             Column("priority", Priority | None, default=None),
             # NULL is no note.
             Column("note", Note | None, default=None),
+            # NULL is «Без проекта», the group «Входящие».
+            Column("project_id", UUID | None, default=None),
             Column(
                 "created_at",
                 AwareDatetime,
@@ -103,9 +135,11 @@ TASK_TABLES = (
             Group("title", "title_revision", ("title",)),
             Group("priority", "priority_revision", ("priority",)),
             Group("note", "note_revision", ("note",)),
+            Group("project", "project_revision", ("project_id",)),
             # «Удалённые» and its restoration: a change like any other, not a `delete`.
             Group("deleted", "deleted_revision", ("deleted_at",)),
         ),
+        references={"project_id": "projects"},
         delete=True,
     ),
     SyncedTable(
