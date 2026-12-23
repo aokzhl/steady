@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
-import { Activity, CalendarDays, ListChecks, type LucideIcon } from 'lucide-react'
+import { Activity, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { AccountMenu, currentAccount } from '@/modules/account'
 import { SessionShelf } from '@/modules/focus'
@@ -20,12 +20,13 @@ import { mayLeave } from '@/shared/lib/unsaved-input'
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {
   module: ViewModule
-  path: '/' | '/calendar'
+  path: '/' | '/calendar' | '/focus'
   label: string
   Icon: LucideIcon
 }[] = [
   { module: 'tasks', path: '/', label: 'Задачи', Icon: ListChecks },
   { module: 'calendar', path: '/calendar', label: 'Календарь', Icon: CalendarDays },
+  { module: 'focus', path: '/focus', label: 'Фокус', Icon: Timer },
 ]
 
 /**
@@ -73,8 +74,16 @@ function PlacedSearch() {
 
 /** The session of the open space, under every module. */
 function PlacedShelf() {
-  const space = useRestoredTasks()?.space
-  return space ? <SessionShelf focus={space.focus} onStopped={space.focusList} /> : null
+  const tasks = useRestoredTasks()
+  const space = tasks?.space
+  if (!space) return null
+  return (
+    <SessionShelf
+      focus={space.focus}
+      onOpen={() => tasks.showModule('focus')}
+      onStopped={space.focusList}
+    />
+  )
 }
 
 function ModuleRail() {

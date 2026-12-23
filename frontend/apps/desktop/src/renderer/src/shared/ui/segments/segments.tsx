@@ -1,12 +1,13 @@
-import { useId, type ReactNode } from 'react'
+import { useId, type ComponentType, type ReactNode } from 'react'
 
 type SegmentsProps<Value extends string> = {
   /** What is chosen, for assistive technologies. */
   label: string
-  options: readonly { value: Value; name: string }[]
+  options: readonly { value: Value; name: string; Icon?: ComponentType<{ 'aria-hidden': true }> }[]
   /** The chosen one; none of the options while the choice is elsewhere, as in `children`. */
   value: string
   onChange: (value: Value) => void
+  disabled?: boolean
   /** What stands after the options in the same frame, as a menu with more of them. */
   children?: ReactNode
 }
@@ -17,6 +18,7 @@ export function Segments<Value extends string>({
   options,
   value,
   onChange,
+  disabled = false,
   children,
 }: SegmentsProps<Value>) {
   const group = useId()
@@ -29,8 +31,10 @@ export function Segments<Value extends string>({
               type="radio"
               name={group}
               checked={option.value === value}
+              disabled={disabled}
               onChange={() => onChange(option.value)}
             />
+            {option.Icon && <option.Icon aria-hidden />}
             {option.name}
           </label>
         ))}

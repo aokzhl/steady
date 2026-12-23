@@ -10,6 +10,8 @@ import {
 // What the time tools counted on one day (spec #142, «Итог дня»). Pure: no database, no platform.
 // `@steady/task-sync/focus-day` exports it for every client and for the report (#144).
 
+export { deviceTimeZone } from './calendar-day.ts'
+
 /** How many results «Последние записи» shows (Q12 (#136)). */
 export const lastResults = 5
 

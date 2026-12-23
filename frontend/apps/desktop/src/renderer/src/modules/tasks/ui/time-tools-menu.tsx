@@ -2,6 +2,7 @@ import { useId, useRef } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { sessionTitle } from '@steady/task-sync/time-session'
+import type { SessionTool } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -14,15 +15,9 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { useTasks } from './tasks-provider'
 
-/** The later items of the menu: they stay focusable, so that why they are unavailable can be read. */
-const pomodoro = [
-  { name: 'Помодоро', Icon: Timer },
-  { name: 'Настроить помодоро…', Icon: Settings2 },
-]
-
 /**
- * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. The stopwatch
- * starts for `occurrence`; the pomodoro comes in a later stage. While the space has a session, nothing
+ * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. A tool
+ * starts for `occurrence`; the settings of the pomodoro come in a later stage. While the space has a session, nothing
  * starts, and the menu leads to its task. `compact` leaves its icon alone in the details.
  */
 export function TimeToolsMenu({
@@ -100,11 +95,14 @@ function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () =>
   const { space } = useTasks()
   if (!space) return null
   const session = space.focus.shown?.session ?? null
+  // It stays focusable, so that why it is unavailable can be read.
   const unavailable = {
     'aria-disabled': true,
     'aria-describedby': note,
     onSelect: (event: Event) => event.preventDefault(),
   }
+  const start = (tool: SessionTool) =>
+    session ? unavailable : { onSelect: () => void space.startTool(tool, occurrence) }
   return (
     <>
       {session && (
@@ -115,20 +113,19 @@ function TimeTools({ occurrence, onLeave }: { occurrence: string; onLeave: () =>
           <DropdownMenuSeparator />
         </>
       )}
-      {pomodoro.map(({ name, Icon }) => (
-        <DropdownMenuItem key={name} {...unavailable}>
-          <Icon /> {name}
-        </DropdownMenuItem>
-      ))}
+      <DropdownMenuItem {...start('pomodoro')}>
+        <Timer /> Помодоро
+      </DropdownMenuItem>
+      <DropdownMenuItem {...unavailable}>
+        <Settings2 /> Настроить помодоро…
+      </DropdownMenuItem>
       {!session && (
         <DropdownMenuLabel id={note} className="text-xs font-normal text-muted-foreground">
           Появится позже
         </DropdownMenuLabel>
       )}
       <DropdownMenuSeparator />
-      <DropdownMenuItem
-        {...(session ? unavailable : { onSelect: () => void space.startStopwatch(occurrence) })}
-      >
+      <DropdownMenuItem {...start('stopwatch')}>
         <Clock3 /> Секундомер
       </DropdownMenuItem>
       {session?.owner && (
