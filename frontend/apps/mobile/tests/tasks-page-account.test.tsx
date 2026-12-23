@@ -24,6 +24,11 @@ jest.mock('@/modules/tasks', () => ({
   useRestoredTasks: () => ({ module: 'tasks' }),
 }))
 jest.mock('@/modules/calendar', () => ({ CalendarScreen: () => null }))
+jest.mock('@/modules/focus', () => ({
+  FocusProvider: ({ children }: { children: unknown }) => children,
+  SessionIndicator: () => null,
+  useFocus: () => ({ session: null }),
+}))
 const mockKeychain = jest.fn<Promise<string | null>, [string]>()
 jest.mock('expo-secure-store', () => ({
   getItemAsync: (key: string) => mockKeychain(key),

@@ -7,6 +7,7 @@ import { Activity, useEffect, useState, type ReactNode } from 'react'
 import { BackHandler } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
+import { FocusProvider, SessionIndicator, useFocus } from '@/modules/focus'
 import {
   ListHeading,
   ListsButton,
@@ -82,6 +83,42 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   )
 }
 
+/** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
+function FocusOfTasks({ children }: { children: ReactNode }) {
+  const space = useRestoredTasks()?.space ?? null
+  return (
+    <FocusProvider
+      owner={space?.owner ?? null}
+      opening={space?.opening ?? 0}
+      onOpenTask={(occurrence) =>
+        void space
+          ?.showOccurrence(occurrence)
+          .catch((error: unknown) => console.error('Steady session', error))
+      }
+    >
+      {children}
+    </FocusProvider>
+  )
+}
+
+/** The top bar with the session in the place of the logo while there is one. */
+function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
+  const { session } = useFocus()
+  return (
+    <TopBar
+      // The sign-in page would open under the drawer, so a closed session closes it.
+      menu={<ListsButton key={String(needsSignIn)} />}
+      centre={session && <SessionIndicator key={session.id} session={session} />}
+      action={
+        <>
+          <SearchButton key={String(needsSignIn)} />
+          <AccountAction onOpen={() => router.push('/account')} />
+        </>
+      }
+    />
+  )
+}
+
 /** The tasks of the guest or the account in the module the user left them at. */
 export const WorkspacePage = observer(function WorkspacePage() {
   const owner = accountStore.workspaceOwner
@@ -93,29 +130,20 @@ export const WorkspacePage = observer(function WorkspacePage() {
   }, [needsSignIn, pathname])
   return (
     <TasksProvider owner={owner} checking={!checkFailed}>
-      <Modules
-        bar={
-          <TopBar
-            // The sign-in page would open under the drawer, so a closed session closes it.
-            menu={<ListsButton key={String(needsSignIn)} />}
-            action={
-              <>
-                <SearchButton key={String(needsSignIn)} />
-                <AccountAction onOpen={() => router.push('/account')} />
-              </>
-            }
-          />
-        }
-        problem={
-          checkFailed ? (
-            <Action
-              label="Повторить проверку аккаунта"
-              testID="retry-account-check"
-              onPress={() => void accountStore.restore()}
-            />
-          ) : null
-        }
-      />
+      <FocusOfTasks>
+        <Modules
+          bar={<WorkspaceBar needsSignIn={needsSignIn} />}
+          problem={
+            checkFailed ? (
+              <Action
+                label="Повторить проверку аккаунта"
+                testID="retry-account-check"
+                onPress={() => void accountStore.restore()}
+              />
+            ) : null
+          }
+        />
+      </FocusOfTasks>
     </TasksProvider>
   )
 })
