@@ -1,11 +1,14 @@
-import type { TaskList } from '@steady/task-sync'
+import type { ListContext, TaskList, TaskProject } from '@steady/task-sync'
 import {
   emptyListTitle,
   firstLoadTitle,
   hasQuickAdd,
+  isArchived,
+  listKey,
   listSections,
   listTitle,
   quickAddDay,
+  rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
 import { useEffect, useRef, useState } from 'react'
@@ -15,6 +18,7 @@ import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
 import { dateCaption } from '../model/date-caption'
 import { useTaskList, type TaskStorage } from '../model/task-list'
+import { ArchiveBanner, ProjectHeading } from './project-heading'
 import { markFailed, notRestored, TaskDetails } from './task-details'
 import { EmptyList, ReadError, TaskGroup, TaskRow, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
@@ -23,7 +27,7 @@ import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
 const rowsMove = 500
 
 /** The name of the list region for assistive technologies. */
-const regionNames: Record<TaskList, string> = {
+const sharedRegions: Record<TaskList, string> = {
   all: 'Все задачи',
   today: 'Задачи на сегодня',
   tomorrow: 'Задачи на завтра',
@@ -33,23 +37,33 @@ const regionNames: Record<TaskList, string> = {
   deleted: 'Удалённые задачи',
 }
 
+const regionName = (list: ListContext, project: TaskProject | null) =>
+  typeof list === 'string' ? sharedRegions[list] : `Задачи проекта «${project?.name ?? ''}»`
+
 /**
  * What a list without tasks tells: that they are still to come from Focus, or what it lacks and
  * how to add a task, the first of all or one the list shows with its day.
  */
-function emptyList(list: TaskList, today: string, { empty, firstLoad }: TaskStorage) {
+function emptyList(
+  list: ListContext,
+  project: TaskProject | null,
+  today: string,
+  { empty, firstLoad }: TaskStorage,
+) {
   const loading = firstLoadTitle(firstLoad)
   if (loading !== null) return { title: loading, hint: null }
   const title = emptyListTitle(list, empty)
-  if (empty && hasQuickAdd(list)) return { title, hint: 'Добавьте первую задачу кнопкой ＋' }
+  if (empty && hasQuickAdd(list, project))
+    return { title, hint: 'Добавьте первую задачу кнопкой ＋' }
   return { title, hint: quickAddDay(list, today) === null ? null : 'Добавьте задачу кнопкой ＋' }
 }
 
-/** The current day above the title of the list; nothing until the current list is known. */
+/** The current day above the title of the list, or the heading of its project; nothing until the current list is known. */
 export function ListHeading() {
   const tasks = useRestoredTasks()
   if (!tasks) return null
-  const { list, today } = tasks
+  const { list, today, space } = tasks
+  if (typeof list !== 'string') return space && <ProjectHeading space={space} />
   return <ScreenHeading caption={dateCaption(today)} title={listTitle(list)} />
 }
 
@@ -57,7 +71,7 @@ export function ListHeading() {
 export function TaskListView() {
   const tasks = useRestoredTasks()
   // Another list starts anew: its errors, folded groups and open details are its own.
-  return tasks?.space && <OpenList key={tasks.list} space={tasks.space} />
+  return tasks?.space && <OpenList key={listKey(tasks.list)} space={tasks.space} />
 }
 
 /**
@@ -66,7 +80,7 @@ export function TaskListView() {
  */
 function OpenList({ space }: { space: Space }) {
   const { list, today } = useTasks()
-  const { added, clearAdded } = space
+  const { added, clearAdded, project } = space
   const scroll = useScreenScroll()
   const { items, day, failed, complete, restore } = useTaskList(
     space.owner,
@@ -116,20 +130,24 @@ function OpenList({ space }: { space: Space }) {
             : { at: item.deletedAt, restore: () => restoreRow(item.taskId) }
         }
         delivery={item.delivery}
+        project={rowProject(list, item)}
+        // A deleted task of an archived project can still be brought back.
+        readOnly={isArchived(item)}
         onCompletedChange={(completed) => complete.mutate({ id: item.id, completed })}
         onOpen={() => setOpenId(item.id)}
       />
     ))
   return (
     <>
+      <ArchiveBanner space={space} />
       {complete.isError && openId === null && <Alert>{markFailed}</Alert>}
       {restore.isError && openId === null && <Alert>{notRestored}</Alert>}
       {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
       {!unreadable && items?.length === 0 && space.storage && (
-        <EmptyList {...emptyList(list, today, space.storage)} />
+        <EmptyList {...emptyList(list, project, today, space.storage)} />
       )}
       {!unreadable && sections.length > 0 && (
-        <View accessibilityLabel={regionNames[list]} style={{ gap: spacing['space-3'] }}>
+        <View accessibilityLabel={regionName(list, project)} style={{ gap: spacing['space-3'] }}>
           {sections.map((section) =>
             section.title === null ? (
               <TaskRows key={section.key}>{rows(section)}</TaskRows>
@@ -137,6 +155,7 @@ function OpenList({ space }: { space: Space }) {
               <TaskGroup
                 key={section.key}
                 title={section.title}
+                project={section.project}
                 open={section.open}
                 expanded={!folded.includes(section.key)}
                 onToggle={() =>

@@ -1,8 +1,8 @@
 import type {
   FirstLoad,
+  ListContext,
   ProjectDelivery,
   TaskDraft,
-  TaskList,
   TaskOccurrence,
   TaskProject,
   TaskSchedule,
@@ -28,6 +28,8 @@ export const device = {
   files: new Map<string, StoredTask[]>(),
   /** The projects of each file, in the order they were created. */
   projects: new Map<string, TaskProject[]>(),
+  /** How far the changes of projects got; null as far as the tasks of their space. */
+  projectDelivery: null as ProjectDelivery | null,
   /** The names of projects written, each with the revision it was based on. */
   projectRenames: [] as { name: string; basedOn: number | undefined }[],
   /** The spaces opened on the files. */
@@ -35,7 +37,7 @@ export const device = {
   /** How far the first synchronization of an account got on this device. */
   firstLoad: 'loaded' as FirstLoad,
   /** The list the user left each file at. */
-  places: new Map<string, TaskList>(),
+  places: new Map<string, ListContext>(),
   /** The draft of «Новая задача» of each file. */
   drafts: new Map<string, TaskDraft>(),
   /** The revision of every title in Focus, as the phone knows it. */
@@ -63,6 +65,7 @@ export const device = {
   reset() {
     device.files = new Map()
     device.projects = new Map()
+    device.projectDelivery = null
     device.projectRenames = []
     device.spaces = []
     device.firstLoad = 'loaded'
@@ -223,7 +226,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
               .map((project) => ({
                 ...project,
                 open: listItems({ project: project.id }, '', stored()).length,
-                delivery: created as ProjectDelivery,
+                delivery: device.projectDelivery ?? (created as ProjectDelivery),
                 revisions: { name: 1 },
               })),
           ),
@@ -290,7 +293,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     async saveViewState({ list }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
-      if (typeof list === 'string') device.places.set(file, list)
+      if (list !== undefined) device.places.set(file, list)
     },
     async readDraft() {
       assertOpened()

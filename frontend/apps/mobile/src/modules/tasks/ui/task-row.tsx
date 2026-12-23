@@ -3,8 +3,9 @@ import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Inbox from 'lucide-react-native/icons/inbox'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
-import type { TaskDelivery, TaskPriority } from '@steady/task-sync'
+import type { TaskDelivery, TaskPriority, TaskProject } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import { projectLabel } from '@steady/task-sync/project'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -19,6 +20,7 @@ import {
   useColors,
 } from '@/shared/ui/theme'
 import { PriorityMark } from './priority'
+import { ProjectDot } from './project-dot'
 import { ToolMenu } from './tool-menu'
 
 type TaskRowProps = {
@@ -41,6 +43,10 @@ type TaskRowProps = {
   deleted?: { at: string; restore: () => void } | null
   /** How far the task's change got; a guest task is local and has no note. */
   delivery?: TaskDelivery
+  /** The project the row names; null where the list or its group tells it. */
+  project?: TaskProject | null
+  /** The task can only be read, as one of an archived project: it has no mark to change and no ▶. */
+  readOnly?: boolean
   onCompletedChange: (completed: boolean) => void
   /** Opens the task details from its title. */
   onOpen: () => void
@@ -60,6 +66,8 @@ export function TaskRow({
   completedAt = null,
   deleted = null,
   delivery,
+  project = null,
+  readOnly = false,
   onCompletedChange,
   onOpen,
 }: TaskRowProps) {
@@ -110,6 +118,24 @@ export function TaskRow({
             <Text style={[caption, { color: scheduleColor }]}>{meta.schedule}</Text>
           </View>
         )}
+        {project !== null && (
+          <View
+            style={{
+              flexShrink: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['space-1'],
+            }}
+          >
+            <ProjectDot color={project.color} size={6} />
+            <Text
+              numberOfLines={1}
+              style={[caption, { flexShrink: 1, color: colors['muted-foreground'] }]}
+            >
+              {projectLabel(project)}
+            </Text>
+          </View>
+        )}
         {meta.note && (
           <Text
             style={[
@@ -141,14 +167,16 @@ export function TaskRow({
           // The label carries the state too: Maestro on iOS matches labels, not checkbox states.
           label={phoneCompletionLabel({ title, completed, ...delivered })}
           checked={completed}
-          disabled={unaccepted}
+          disabled={unaccepted || readOnly}
           testID="task-checkbox"
           onCheckedChange={onCompletedChange}
         />
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={meta.schedule === null ? title : title + ', ' + meta.schedule}
+        accessibilityLabel={[title, meta.schedule, project && projectLabel(project)]
+          .filter((part) => part !== null)
+          .join(', ')}
         accessibilityHint="Открывает детали задачи"
         testID="task-title"
         onPress={onOpen}
@@ -164,8 +192,10 @@ export function TaskRow({
       {priority !== null && <PriorityMark priority={priority} />}
       {/* A completed task has no time to spend on it, as in the design; its flag stays in the
           column of the others. */}
-      {!completed && !deleted && <ToolMenu title={title} variant="row" />}
-      {completed && !deleted && priority !== null && <View style={{ width: touchTarget }} />}
+      {!completed && !deleted && !readOnly && <ToolMenu title={title} variant="row" />}
+      {completed && !deleted && !readOnly && priority !== null && (
+        <View style={{ width: touchTarget }} />
+      )}
     </View>
   )
 }
@@ -213,12 +243,15 @@ export function TaskRows({ children }: PropsWithChildren) {
 /** A card with a titled group of rows, «Просроченные» or a project; its heading folds it. */
 export function TaskGroup({
   title,
+  project = null,
   open,
   expanded,
   onToggle,
   children,
 }: PropsWithChildren<{
   title: string
+  /** The project of the group, whose dot stands before its name. */
+  project?: TaskProject | null
   /** The number of open tasks in the group. */
   open: number
   expanded: boolean
@@ -253,8 +286,13 @@ export function TaskGroup({
           backgroundColor: pressed ? colors.accent : 'transparent',
         })}
       >
-        <Inbox size={15} color={colors.primary} />
+        {project ? (
+          <ProjectDot color={project.color} />
+        ) : (
+          <Inbox size={15} color={colors.primary} />
+        )}
         <Text
+          numberOfLines={2}
           style={{
             flex: 1,
             color: colors.foreground,

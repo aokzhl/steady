@@ -46,6 +46,10 @@ export function useTaskChanges(
     mutationFn: (value: TaskPriority | null) => tasksFor(owner).setPriority(taskId, value),
     ...command,
   })
+  const project = useMutation({
+    mutationFn: (value: string | null) => tasksFor(owner).setTaskProject(taskId, value),
+    ...command,
+  })
   const remove = useMutation({
     mutationFn: () => tasksFor(owner).deleteTask(taskId),
     onSuccess: onDeleted,
@@ -63,6 +67,8 @@ export function useTaskChanges(
     saveSchedule: (value: TaskSchedule, basedOn: number | undefined) =>
       written(schedule.mutateAsync({ value, basedOn })),
     priority,
+    /** Moves the task to a project by its id, or to «Без проекта» with null. */
+    project,
     /** Moves the task to «Удалённые». */
     remove,
     /** Removes a task whose creation Focus refused from this device for good. */

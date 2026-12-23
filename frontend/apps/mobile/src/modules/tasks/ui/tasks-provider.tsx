@@ -1,9 +1,11 @@
-import type { TaskList, TaskOccurrence } from '@steady/task-sync'
-import { listAfterAdding } from '@steady/task-sync/task-list'
+import type { ListContext, ProjectListItem, TaskOccurrence } from '@steady/task-sync'
+import { listAfterAdding, listKey } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NoticeBar, useNotice } from '@/shared/ui/notice'
 import { useLastList } from '../model/last-list'
+import { useProjectNames, type ProjectNames } from '../model/project-names'
+import { useProjectChanges, useProjects } from '../model/projects'
 import { useStorage, type TaskStorage } from '../model/task-list'
 import { restoreTask } from '../model/task-note'
 import { useToday } from '../model/today'
@@ -29,8 +31,16 @@ export type Space = {
   retrying: boolean
   /** The task just added, until its list has brought it into view or opened its details. */
   added: AddedTask | null
+  /** Every project, the archived ones too; null until they are read. */
+  projects: readonly ProjectListItem[] | null
+  /** The project whose list is open; null for a shared list and until it is known. */
+  project: ProjectListItem | null
+  /** The names of projects the user is typing. */
+  names: ProjectNames
+  projectChanges: ReturnType<typeof useProjectChanges>
   /**
-   * Shows a task just added, in «Входящие» if the current list has no place for it, and offers to
+   * Shows a task just added, in the list of its project or «Входящие» if the current list has no
+   * place for it, and offers to
    * undo it.
    */
   showAdded: (task: TaskOccurrence, options?: { details: boolean }) => void
@@ -45,8 +55,8 @@ export type Space = {
 type Tasks = {
   /** The current local day, which the lists are watched for. */
   today: string
-  list: TaskList
-  showList: (list: TaskList) => void
+  list: ListContext
+  showList: (list: ListContext) => void
   /** Null while the account cannot be read, so there are no tasks to show. */
   space: Space | null
 }
@@ -95,7 +105,7 @@ export function TasksProvider({
 /** The lists while the account cannot be read: nothing is in them and no list is kept. */
 function NoSpace({ children }: { children: ReactNode }) {
   const today = useToday()
-  const [list, showList] = useState(firstView.list)
+  const [list, showList] = useState<ListContext>(firstView.list)
   return <TasksContext value={{ today, list, showList, space: null }}>{children}</TasksContext>
 }
 
@@ -105,6 +115,23 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
   const { storage, unreadable, opening, reopen } = useStorage(owner)
   const [added, setAdded] = useState<AddedTask | null>(null)
   const notice = useNotice()
+  const projects = useProjects(owner, opening)
+  const names = useProjectNames(owner, projects)
+  const projectChanges = useProjectChanges(owner)
+  const project =
+    list === null || typeof list === 'string'
+      ? null
+      : (projects?.find(({ id }) => id === list.project) ?? null)
+  /** The project of the list is none of this space, as one whose creation the server refused. */
+  const unknownProject =
+    list !== null &&
+    typeof list !== 'string' &&
+    projects !== null &&
+    project === null &&
+    storage?.firstLoad === 'loaded'
+  useEffect(() => {
+    if (unknownProject) show(firstView.list)
+  })
   // A task may be written after its sheet was closed and another list opened.
   const current = useRef(list)
   useEffect(() => {
@@ -119,12 +146,14 @@ function OpenTasks({ owner, children }: { owner: string; children: ReactNode }) 
     retry: () => reopen.mutate(restore),
     retrying: reopen.isPending,
     added,
+    projects,
+    project,
+    names,
+    projectChanges,
     showAdded(task, { details } = { details: false }) {
       const shown = current.current ?? list
-      const after = listAfterAdding(shown, today, task)
-      // No task added on the phone has a project until #209.
-      const next = typeof after === 'string' ? after : 'inbox'
-      if (next !== shown) show(next)
+      const next = listAfterAdding(shown, today, task)
+      if (listKey(next) !== listKey(shown)) show(next)
       setAdded({ id: task.id, details })
       notice.show({
         label: 'Задача создана',
