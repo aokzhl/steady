@@ -4,6 +4,7 @@ import { runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
 import { GuestImportPage, guestImports } from '@/modules/guest-import'
 import { followWorkspaceTasks, guestMoveEnds } from '@/modules/task-space'
+import { Window } from '@/shared/ui/window'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -69,6 +70,17 @@ async function startApp() {
   await act(async () => {
     stops = [followWorkspaceTasks(), guestImports.follow()]
   })
+}
+/** The system ends the app and it starts again, with a store of its own. */
+async function restartApp() {
+  await screen.unmount()
+  await stopApp()
+  Object.assign(guestImports, { asksGuest: false, lookedAt: null, before: null })
+  runInAction(() => {
+    guestImports.shown = null
+  })
+  await startApp()
+  await act(async () => guestImports.looked())
 }
 async function stopApp() {
   stops.reverse().forEach((stop) => stop())
@@ -153,6 +165,48 @@ test('left with the guest nothing is moved, and the next sign-in asks again', as
   expect(mockPackage.move).not.toHaveBeenCalled()
 })
 
+test('a question the system closed with the app is asked again, until it is answered', async () => {
+  await startApp()
+  await signIn(a)
+  await restartApp()
+  expect(title()).toBe('Перенести гостевые данные в аккаунт?')
+  await tap('leave-guest')
+  await restartApp()
+  expect(page()).toBeNull()
+
+  // It is of the account the guest signed in to.
+  await signIn(null)
+  await signIn(a)
+  await restartApp()
+  await tap('move-guest')
+  expect(mockKept.size).toBe(0)
+  await restartApp()
+  expect(page()).toBeNull()
+})
+
+test('the page waits until the sheets are closed, and stays once it is open', async () => {
+  jest.useFakeTimers()
+  await startApp()
+  const withSheet = (
+    <>
+      <GuestImportPage />
+      <Window visible />
+    </>
+  )
+  await screen.rerender(withSheet)
+  await signIn(a)
+  expect(page()).toBeNull()
+  await screen.rerender(<GuestImportPage />)
+  expect(page()).toBeNull()
+  await act(async () => void jest.advanceTimersByTime(1000))
+  expect(title()).toBe('Перенести гостевые данные в аккаунт?')
+  await screen.rerender(withSheet)
+  expect(page()).not.toBeNull()
+  await screen.rerender(<GuestImportPage />)
+  await act(async () => void jest.advanceTimersByTime(1000))
+  jest.useRealTimers()
+})
+
 test('a guest with nothing, and one who had signed in before, are not asked', async () => {
   mockPackage.status.mockResolvedValue(nothing)
   await startApp()
@@ -180,7 +234,7 @@ test('nothing closes the page in the middle of a move, and a failure is told', a
   expect(screen.getByRole('button', { name: 'Переносим…' })).toBeDisabled()
   expect(screen.getByTestId('page-back')).toBeDisabled()
   expect(screen.getByTestId('leave-guest')).toBeDisabled()
-  expect(mockKept.size).toBe(1)
+  expect([...mockKept.keys()]).toContain('steady.guest-import')
   // The system back asks for the same.
   await act(async () => guestImports.close())
   expect(page()).not.toBeNull()
