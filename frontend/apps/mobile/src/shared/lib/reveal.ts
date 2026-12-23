@@ -1,5 +1,11 @@
-import { createContext, use, type RefObject } from 'react'
-import type { HostInstance } from 'react-native'
+import { createContext, use, useCallback, useRef, type RefObject } from 'react'
+import type {
+  HostInstance,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  ScrollViewInstance,
+} from 'react-native'
+import { spacing } from '@/shared/ui/theme'
 
 /** Scrolls a part of the content into the space the keyboard leaves. */
 export type Reveal = (part: RefObject<HostInstance | null>) => void
@@ -7,7 +13,34 @@ export type Reveal = (part: RefObject<HostInstance | null>) => void
 export const RevealContext = createContext<Reveal>(() => {})
 
 /**
- * Brings a part of the sheet around into view, as a field that moved down under the keyboard: iOS
- * scrolls to a field neither when it takes the focus nor when it moves.
+ * Brings a part of the sheet or the screen around into view, as a field that moved down under the
+ * keyboard: iOS scrolls to a field neither when it takes the focus nor when it moves.
  */
 export const useReveal = () => use(RevealContext)
+
+/** Scrolls the content so that a part of it stands clear of the edges; see `useReveal`. */
+export function useContentReveal(content: RefObject<ScrollViewInstance | null>) {
+  const viewport = useRef<HostInstance>(null)
+  const offset = useRef(0)
+  const reveal = useCallback<Reveal>(
+    (part) =>
+      part.current?.measureInWindow((_x, y, _width, height) =>
+        viewport.current?.measureInWindow((_left, top, _across, room) => {
+          const margin = spacing['space-3']
+          const below = y + height + margin - (top + room)
+          const above = top + margin - y
+          if (below <= 0 && above <= 0) return
+          const next = offset.current + (below > 0 ? below : -above)
+          content.current?.scrollTo({ y: Math.max(0, next), animated: true })
+        }),
+      ),
+    [content],
+  )
+  return {
+    viewport,
+    reveal,
+    onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
+      offset.current = nativeEvent.contentOffset.y
+    },
+  }
+}

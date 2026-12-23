@@ -2,7 +2,7 @@ import Activity from 'lucide-react-native/icons/activity'
 import type { LucideIcon } from 'lucide-react-native'
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import type { ReactNode } from 'react'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IconButton } from './icon-button'
 import { spacing, touchTarget, typography, useColors } from './theme'
@@ -108,12 +108,14 @@ export function TopBar({ menu, action }: { menu?: ReactNode; action?: ReactNode 
 /** The top bar of a sub-page: «←» and the page title. */
 export function PageBar({ title, onBack }: { title: string; onBack: () => void }) {
   const colors = useColors()
+  // «Восстановление» in letters any larger would break inside the word on an iPhone 320 pt wide.
+  const narrow = useWindowDimensions().width < 360
   return (
     <Bar>
       <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} testID="page-back" />
       <Text
         accessibilityRole="header"
-        maxFontSizeMultiplier={1.6}
+        maxFontSizeMultiplier={narrow ? 1.25 : 1.6}
         style={{
           flex: 1,
           marginLeft: spacing['space-2'],

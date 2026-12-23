@@ -151,7 +151,16 @@ async function resetWithCode(page, fixture, email, oldPassword, password) {
   await leaving.getByRole('button', { name: 'Отмена' }).click()
   await expect(lapsed).toContainText('Пароль изменён. Войдите с новым паролем.')
   await expect(lapsed.getByLabel('Email')).toHaveValue(other)
+  // The answer is lost and another password typed: the account has the first one, which signs in.
+  fixture.loseNextAnswer()
   await enterResetCode(page, fixture, email, password)
+  const form = step(page, 'Восстановление пароля')
+  await expect(form.getByRole('alert')).toHaveText('Не удалось проверить код. Повторите попытку.')
+  await form.getByLabel('Новый пароль').fill(password + '-other')
+  await form.getByRole('button', { name: 'Сменить пароль' }).click()
+  const account = step(page, 'Аккаунт Steady')
+  await expect(account.getByRole('status')).toHaveText('Действует пароль, введённый в первый раз.')
+  await account.getByRole('button', { name: 'Готово' }).click()
   await expectSignedIn(page, email)
   await expect(page.getByRole('checkbox', { name: 'Выполнено: ' + unsentTask })).toBeVisible()
 

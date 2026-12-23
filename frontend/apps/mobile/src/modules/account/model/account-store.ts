@@ -1,4 +1,4 @@
-import type { Account, Credentials } from '@steady/native-session'
+import { EmailNotConfirmed, type Account, type Credentials } from '@steady/native-session'
 import { makeAutoObservable, runInAction } from 'mobx'
 import { mobileSession, readLocalAccount, signOutDevice } from '../service/mobile-session'
 
@@ -14,6 +14,8 @@ class AccountStore {
   needsSignIn = false
   /** Why signing in or out failed. */
   error = ''
+  /** Whether the last sign-in failed because sso refused it, not for want of an answer. */
+  refused = false
   /** Why the account could not be read on the device or checked with Focus. Signing out does
    * not need that check, so its confirmation leaves this out. */
   checkError = ''
@@ -77,6 +79,7 @@ class AccountStore {
     ++this.revision
     this.restoring = null
     this.busy = true
+    this.refused = false
     this.error = ''
     this.checkError = ''
     try {
@@ -88,13 +91,17 @@ class AccountStore {
           this.confirmed = true
           this.needsSignIn = false
         } else {
+          this.refused = true
           this.error = 'Неверный email или пароль.'
         }
       })
       return !!owner
-    } catch {
+    } catch (error) {
       runInAction(() => {
-        this.error = 'Не удалось войти. Проверьте соединение и попробуйте ещё раз.'
+        this.refused = error instanceof EmailNotConfirmed
+        this.error = this.refused
+          ? 'Подтвердите email в Steady для Mac.'
+          : 'Не удалось войти. Проверьте соединение и попробуйте ещё раз.'
       })
       return false
     } finally {
