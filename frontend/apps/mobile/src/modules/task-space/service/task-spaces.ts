@@ -20,6 +20,9 @@ function close() {
   void closing?.tasks.close().catch((error: unknown) => console.error('Steady task space', error))
 }
 
+/** The system ends the app in the background by itself, and the session goes on (M2 (#136)). */
+const overRestart = 'goOn'
+
 /**
  * One open task space at a time: the guest's file `guest/tasks.sqlite`, never connected, or an
  * account's `accounts/<id>/tasks.sqlite`, synced through PowerSync. Opening one closes the other.
@@ -29,11 +32,12 @@ function open(owner: TaskOwner) {
   close()
   const tasks =
     owner === 'guest'
-      ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID })
+      ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID, overRestart })
       : openAccountTasks({
           database: openAccountTaskDatabase(owner),
           owner,
           newId: randomUUID,
+          overRestart,
           ...taskSyncSession,
         })
   current = { owner, tasks }
