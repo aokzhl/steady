@@ -1,9 +1,17 @@
 import { newPasswordProblem } from '@steady/native-session'
 import { useCallback, useEffect, useRef, type ComponentProps, type PropsWithChildren } from 'react'
 import { Controller, type RegisterOptions, type UseFormReturn } from 'react-hook-form'
-import { Keyboard, Text, TextInput, View, type HostInstance } from 'react-native'
+import {
+  Keyboard,
+  Text,
+  TextInput,
+  View,
+  type HostInstance,
+  type TextInputInstance,
+} from 'react-native'
 import { announce } from '@/shared/lib/announcement'
 import { useReveal } from '@/shared/lib/reveal'
+import { showKeyboard } from '@/shared/lib/show-keyboard'
 import { TextField } from '@/shared/ui/text-field'
 import { typography, useColors } from '@/shared/ui/theme'
 
@@ -54,11 +62,13 @@ function AccountField({
   rules,
   clean = (text) => text,
   error,
+  autoFocus,
   onChangeText,
   onFocus,
   ...props
 }: AccountFieldProps) {
   const part = useRef<HostInstance>(null)
+  const input = useRef<TextInputInstance>(null)
   const focused = useRef(false)
   const reveal = useReveal()
   const show = useCallback(() => {
@@ -68,6 +78,9 @@ function AccountField({
     const shown = Keyboard.addListener('keyboardDidShow', show)
     return () => shown.remove()
   }, [show])
+  useEffect(() => {
+    if (autoFocus) showKeyboard(input)
+  }, [autoFocus])
   return (
     <Controller
       control={form.control}
@@ -79,7 +92,11 @@ function AccountField({
             autoCapitalize="none"
             autoCorrect={false}
             {...props}
-            ref={field.ref}
+            autoFocus={autoFocus}
+            ref={(instance) => {
+              input.current = instance
+              field.ref(instance)
+            }}
             value={field.value}
             error={fieldState.error?.message ?? error}
             onChangeText={(text) => {

@@ -255,9 +255,11 @@ test('the password of a lost answer signs in and is named when another was typed
     passwords[accountB.email] = newPassword
     return offline()
   }
-  answers['/password-resets/confirmation'] = [accept, offline, () => answer(400)]
+  // Another one was tried before, and only its answer tells that sso does not have it.
+  answers['/password-resets/confirmation'] = [offline, accept, offline, () => answer(400)]
   const { close, holdScreen } = await openAccount()
   await getCode()
+  await changePassword('246810', 'typed before')
   await changePassword()
   await changePassword('246810', 'typed the second time')
   await press('change-password')

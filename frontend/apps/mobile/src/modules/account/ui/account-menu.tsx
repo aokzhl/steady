@@ -164,13 +164,17 @@ export const AccountMenu = observer(function AccountMenu({
       setEarlierPassword(true)
       announce(earlierPasswordNote)
       reset.end()
-    } else if (reset.step !== null) leaveReset(store.refused)
+    } else if (reset.step !== null) {
+      const next = leaveReset(store.refused)
+      if (next !== null) await signIn({ ...credentials, password: next })
+    }
   }
   /** An accepted code is spent: its password waits in the form for «Войти». */
   function leaveReset(refused: boolean) {
-    reset.notSignedIn(refused)
+    const next = reset.notSignedIn(refused)
     if (reset.step === null) form.resetField('code')
     else store.dismissSignIn()
+    return next
   }
   function giveUpSignIn() {
     setWarning(null)
@@ -283,6 +287,8 @@ export const AccountMenu = observer(function AccountMenu({
           requestSignIn={requestSignIn}
           checking={checking}
           onForgotten={() => {
+            // Android would close the keyboard of the next field together with this one.
+            Keyboard.dismiss()
             // The password that did not come to mind is not the new one.
             form.resetField('password')
             form.clearErrors()

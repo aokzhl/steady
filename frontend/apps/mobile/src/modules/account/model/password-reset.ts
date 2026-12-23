@@ -173,14 +173,23 @@ export class PasswordReset {
     })
   }
 
-  /** The sign-in after `redeem` failed or was given up; `refused` when sso refused the password. */
+  /**
+   * The sign-in after `redeem` failed or was given up; `refused` when sso refused the password.
+   * Another password whose answer was lost is to be tried next.
+   */
   notSignedIn(refused: boolean) {
     // An accepted code does not work again, so the user signs in from here.
-    if (!this.doubt) return this.show(null)
-    this.doubt = false
+    if (!this.doubt) {
+      this.show(null)
+      return null
+    }
     if (refused) this.unanswered.shift()
+    const [next] = this.unanswered
+    if (refused && next !== undefined) return next
+    this.doubt = false
     this.problem = refused
       ? { field: 'code', text: refusals.wrongCode }
       : { field: 'form', text: notChecked }
+    return null
   }
 }
