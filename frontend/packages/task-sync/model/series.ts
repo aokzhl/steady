@@ -5,6 +5,7 @@ import {
   newRule,
   nextGivenDay,
   readRule,
+  repeatLabel,
   ruleOn,
   seriesStart,
   type Recurrence,
@@ -184,6 +185,18 @@ export function shownWithin<Occurrence extends TaskOccurrence>(
 /** The repeat of an occurrence for «Расписание» and its icon; null for a one-off task. */
 export const repeatOf = ({ series }: Pick<TaskOccurrence, 'series'>): Repeat | null =>
   series ? ruleOn(series.rule, series.on).repeat : null
+
+/**
+ * How a task repeats in words, for its icon and a screen reader: «Каждый день». Null for a one-off task
+ * and for a repeat of a later version, which this one cannot name.
+ */
+export function repeatName(occurrence: Pick<TaskOccurrence, 'series'>): string | null {
+  const repeat = repeatOf(occurrence)
+  return repeat && repeatLabel(repeat.kind)
+}
+
+/** What a marked day of the grid says after its name. */
+export const givenDayLabel = 'день повтора'
 
 /** Whether «Расписание» marks `day` in its month: the rule of the series, or the one being chosen, gives it. */
 export function isGiven(
