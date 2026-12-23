@@ -169,7 +169,8 @@ export function NewPasswordField(props: FieldProps) {
       }}
       secureTextEntry
       autoComplete="new-password"
-      // As a new password, iOS offers one of its own here and drops what is typed meanwhile.
+      // Not `newPassword`, which `autoComplete` would give on iPhone: iOS 27 then dropped what was
+      // typed here. The price is that it offers no strong password of its own (#234).
       textContentType="password"
       returnKeyType="done"
     />
