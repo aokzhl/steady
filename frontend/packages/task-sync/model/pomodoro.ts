@@ -94,8 +94,9 @@ export const mostAdjustment = 20
 /** The change offered first. */
 export const firstAdjustment = 5
 
+/** Whether one change can be of so many minutes: whole ones, and at least one of them. */
 export const isAdjustment = (minutes: number): boolean =>
-  Number.isInteger(minutes) && Math.abs(minutes) <= mostAdjustment
+  Number.isInteger(minutes) && minutes !== 0 && Math.abs(minutes) <= mostAdjustment
 
 /**
  * The work interval with `minutes` more or less of it, `passed` ms since `leftMs` was told. With nothing

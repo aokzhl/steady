@@ -280,7 +280,7 @@ export const canAdjust = ({ pomodoro }: Pick<ActiveSession, 'pomodoro'>): boolea
 /** The session with another end of its work interval; any other stage stays as it is. */
 function withAdjusted(session: TimeSession, minutes: number, at: number): TimeSession {
   const { pomodoro, running } = session
-  if (!pomodoro || pomodoro.stage !== 'work' || pomodoro.waiting || minutes === 0) return session
+  if (!pomodoro || pomodoro.stage !== 'work' || pomodoro.waiting) return session
   const next = adjusted(pomodoro, minutes, running ? at - running.startedAt : 0)
   return next.ended
     ? { ...paused(session, at), pomodoro: next.pomodoro }

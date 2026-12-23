@@ -121,6 +121,9 @@ async function readStored(tx: Pick<Transaction, 'getOptional'>) {
   )
 }
 
+/** See `ActivePomodoro.adjustment`: one for the whole app, whatever space is open, while it runs. */
+let adjustment = firstAdjustment
+
 /** The session with another owner. */
 const owned = <S extends TimeSession | null>(session: S, owner: SessionOwner): S =>
   session && { ...session, owner }
@@ -198,8 +201,6 @@ export function openTimeTools({
   const asked: Reading[] = []
   /** Another owner of the session, given in a transaction that is not over yet. */
   let newOwner: SessionOwner | null = null
-  /** See `ActivePomodoro.adjustment`; kept while the app runs. */
-  let adjustment = firstAdjustment
   /** See `Around`; as the last command or watch read it. */
   let ownerOpen = true
   let closed = false
@@ -277,6 +278,12 @@ export function openTimeTools({
     const next = on.finished ? on : applyCommand(on.session, command, at, around(on.cycle))
     attempt = { on, at, next }
     await save(tx, on, next, { at, reading })
+  }
+
+  /** Whether a command changed the session apart from the stages that ended by then. */
+  function adjusts({ on, at, next }: { on: Applied; at: number; next: Applied | null }) {
+    const settled = applyCommand(on.session, { name: 'settle' }, at, around(on.cycle))
+    return JSON.stringify(next?.session) !== JSON.stringify(settled.session)
   }
 
   function keep(next: Applied) {
@@ -409,9 +416,10 @@ export function openTimeTools({
     adjustSession(session, minutes) {
       const reading = clock.read()
       return inTurn(async () => {
-        if (!isAdjustment(minutes)) throw new Error('Остаток меняется на целое число минут до 20.')
+        if (!isAdjustment(minutes))
+          throw new Error('Остаток меняется на целое число минут от 1 до 20.')
         await command({ name: 'adjust', minutes }, reading, session)
-        if (current()?.id === session) adjustment = minutes
+        if (attempt && adjusts(attempt)) adjustment = minutes
       }, reading)
     },
     pauseSession: (session) => changeSession(session, 'pause'),

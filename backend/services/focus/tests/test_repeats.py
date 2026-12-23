@@ -245,7 +245,15 @@ def test_the_values_of_an_occurrence_of_a_series_make_sense_together(
     assert len(rows(STORED, task=task)) == 1
 
 
-GROUPS = ("title", "priority", "note", "project", "recurrence", "deleted")
+GROUPS = (
+    "title",
+    "priority",
+    "note",
+    "project",
+    "recurrence",
+    "pomodoro_plan",
+    "deleted",
+)
 
 
 def test_b_neither_changes_nor_detects_the_series_of_a(
