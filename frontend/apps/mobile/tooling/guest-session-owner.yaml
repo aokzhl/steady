@@ -65,7 +65,7 @@ appId: app.steady.mobile
 - tapOn:
     id: project-menu
 - waitForAnimationToEnd
-- assertVisible: В проекте идёт сессия. Сначала закончите её.
+- assertVisible: В архив, в проекте идёт сессия.*
 - takeScreenshot: project-with-session
 - tapOn:
     id: open-session-task
