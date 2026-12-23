@@ -254,7 +254,7 @@ describe('«Раз в неделю»', () => {
     listen()
     await openWeekDetails()
     await press('Эта неделя, Раз в неделю')
-    expect(button('Убрать день')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Убрать день' })).toBeNull()
     const told = 'День не выбран: дело видно в «Сегодня» всю неделю. Доступны дни 21–27 дек.'
     expect(screen.getByText(told)).toBeVisible()
     const outside = 'понедельник, 28 декабря 2026 г., вне недели дела'

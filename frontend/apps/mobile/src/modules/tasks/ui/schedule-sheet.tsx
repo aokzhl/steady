@@ -80,6 +80,9 @@ function timeOfDay(minutes: number) {
 /** How far the mockups draw the month and the lines from the edges of the sheet. */
 const edge = 13
 
+/** Whether the largest text has no room beside another one. */
+const useStacked = () => useWindowDimensions().fontScale > 1.6
+
 /** One of a few values to choose at once: the current one is filled and told as selected. */
 function Preset({
   label,
@@ -97,6 +100,7 @@ function Preset({
   onPress: () => void
 }) {
   const colors = useColors()
+  const grows = !useStacked() && !chip
   const surface = chip
     ? selected
       ? colors.primary
@@ -112,7 +116,7 @@ function Preset({
       onPress={onPress}
       hitSlop={chip ? { top: 6, bottom: 8 } : touchSlop}
       style={({ pressed }) => ({
-        flex: chip ? undefined : 1,
+        flex: grows ? 1 : undefined,
         minHeight: chip ? 30 : controlHeight,
         alignItems: 'center',
         justifyContent: 'center',
@@ -168,8 +172,7 @@ function ScheduleRow({
   testID: string
 }) {
   const colors = useColors()
-  // Beside its name the largest text would have room for a few letters.
-  const stacked = useWindowDimensions().fontScale > 1.6
+  const stacked = useStacked()
   const row = {
     minHeight: touchTarget,
     flexDirection: 'row',
@@ -321,7 +324,8 @@ export function ScheduleSheet({
   onClose: () => void
 }) {
   const colors = useColors()
-  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions })
+  const stacked = useStacked()
+  const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions, series })
   // The details may be read only after «Расписание» was opened.
   const known = withRevisions(opened, schedule, revisions)
   if (known !== opened) setOpened(known)
@@ -426,15 +430,26 @@ export function ScheduleSheet({
       onClose={onClose}
       scroller={scroller}
       action={
-        (series === null || isWeek) && (
-          <IconButton
-            label={isWeek ? 'Убрать день' : 'Убрать дату'}
-            icon={X}
-            disabled={day === null}
-            iconSize={dimensions['icon-small']}
+        // A day of a series always has a date, and a week only its day (Q8 (#136)).
+        isWeek && day !== null && !stacked ? (
+          <Action
+            label="Убрать день"
+            variant="quiet"
+            centered
             testID="clear-day"
             onPress={() => choose(null)}
           />
+        ) : (
+          (isWeek ? day !== null : series === null) && (
+            <IconButton
+              label={isWeek ? 'Убрать день' : 'Убрать дату'}
+              icon={X}
+              disabled={day === null}
+              iconSize={dimensions['icon-small']}
+              testID="clear-day"
+              onPress={() => choose(null)}
+            />
+          )
         )
       }
       footer={
@@ -462,7 +477,13 @@ export function ScheduleSheet({
       }
     >
       <View style={{ marginHorizontal: edge - spacing['space-5'], gap: spacing['space-2'] }}>
-        <View style={{ flexDirection: 'row', gap: spacing['space-1'], paddingHorizontal: 7 }}>
+        <View
+          style={{
+            flexDirection: stacked ? 'column' : 'row',
+            gap: spacing['space-1'],
+            paddingHorizontal: 7,
+          }}
+        >
           {schedulePresets(today).map((preset) => (
             <Preset
               key={preset.label}
