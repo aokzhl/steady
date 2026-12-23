@@ -1,0 +1,152 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# A project is narrowed by a period and by two labels with «Все», and a restart brings the same list
+# back; «Сбросить фильтры» gives them up. The screenshots are for comparing with the references of
+# #212.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: new-project
+- waitForAnimationToEnd
+- inputText: Студия
+- pressKey: Enter
+- tapOn:
+    id: project
+    text: Студия
+
+# One task with two labels, one with the first of them.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Собрать выводы
+- tapOn:
+    id: full-form
+- assertVisible:
+    id: add-label
+- waitForAnimationToEnd
+# «Метки» are under the keyboard of the title.
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: add-label
+- assertVisible:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: дизайн
+- pressKey: Enter
+- assertVisible:
+    id: label-choice
+    text: дизайн
+- tapOn:
+    id: label-name
+- waitForAnimationToEnd
+- inputText: важное
+- pressKey: Enter
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- tapOn:
+    id: create-from-draft
+- assertVisible: Детали задачи
+- tapOn: Назад
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: label
+    text: дизайн
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Обновить библиотеку
+- tapOn:
+    id: create-task
+- assertVisible: 'Обновить библиотеку, Метка: дизайн'
+
+# The list of a label is widened by another label, then narrowed to the tasks with both.
+- assertVisible: 2 задачи
+- tapOn:
+    id: label-filter
+- assertVisible:
+    id: labels-done
+- waitForAnimationToEnd
+- tapOn:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: match-all
+- waitForAnimationToEnd
+- takeScreenshot: filters-labels-all
+- tapOn:
+    id: labels-done
+- assertVisible: '#дизайн и #важное'
+- assertVisible: 1 задача
+- assertNotVisible: Обновить библиотеку.*
+
+# The period of a project.
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- tapOn:
+    id: project
+    text: 'Студия.*'
+- assertVisible: 1 задача
+- tapOn:
+    id: period-tomorrow
+- assertVisible: 'Завтра: задач нет'
+- assertVisible: Студия · Завтра
+- tapOn:
+    id: more-periods
+- assertVisible: Без даты
+- waitForAnimationToEnd
+- takeScreenshot: filters-project-period
+- tapOn: Без даты
+- assertVisible: Студия · Без даты
+- assertVisible: 1 задача
+- tapOn:
+    id: period-all
+- assertVisible: Студия
+- tapOn:
+    id: label-filter
+- assertVisible:
+    id: labels-done
+- waitForAnimationToEnd
+- tapOn:
+    id: label-choice
+    text: дизайн
+- tapOn:
+    id: labels-done
+- assertVisible: 'Студия · #дизайн'
+- waitForAnimationToEnd
+- tapOn:
+    id: more-periods
+- assertVisible: Без даты
+- waitForAnimationToEnd
+- tapOn: Без даты
+- assertVisible: 'Студия · Без даты · #дизайн'
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'Студия · Без даты · #дизайн'
+    timeout: 30000
+- assertVisible: 'Собрать выводы.*'
+- assertNotVisible:
+    id: labels-done
+- tapOn:
+    id: period-tomorrow
+- assertVisible: Нет задач по выбранным фильтрам
+- waitForAnimationToEnd
+- takeScreenshot: filters-no-matches
+- tapOn:
+    id: reset-filters
+- assertVisible: 'Собрать выводы.*'
+- assertVisible: 1 задача

@@ -34,7 +34,7 @@ export function useProjects(owner: string, opening: number, onRestored: () => vo
             {},
             (projects) => {
               setAll(projects)
-              names.know(projects.map(({ id }) => id))
+              names.know(projects)
             },
             onError,
           ),
@@ -52,7 +52,7 @@ export function useProjects(owner: string, opening: number, onRestored: () => vo
     },
     ...command,
   })
-  const onMovingRow = useMovingRows()
+  const rows = useMovingRows()
   return {
     /** Every project in order, the archived ones too; null until they are read. */
     all,
@@ -64,7 +64,7 @@ export function useProjects(owner: string, opening: number, onRestored: () => vo
     archive: (project: string) => mutate({ kind: 'archive', project }),
     /** Brings a project back from the archive with its tasks; tells whether it is written. */
     restore: (project: string) =>
-      onMovingRow(() =>
+      rows.run(() =>
         mutateAsync({ kind: 'restore', project }).then(
           () => true,
           () => false,

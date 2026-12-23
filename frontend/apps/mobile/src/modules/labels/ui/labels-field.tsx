@@ -1,40 +1,41 @@
 import type { TaskLabel } from '@steady/task-sync'
 import Plus from 'lucide-react-native/icons/plus'
-import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { Alert } from '@/shared/ui/alert'
 import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
-import type { Labels } from '../model/labels'
+import type { LabelPicker } from '../model/label-picker'
 import { LabelChips } from './label-chips'
-import { LabelsSheet, type SetLabel } from './labels-sheet'
+import { createFailed, LabelsSheet } from './labels-sheet'
 
-/** The section «Метки» of the details and the full form: the chips of the labels and «＋ Метка». */
+/**
+ * The section «Метки» of the details and the full form: the chips of the labels and «＋ Метка», which
+ * opens the sheet of `picker`. A name typed there that is no label yet is told here once the sheet is
+ * closed.
+ */
 export function LabelsField({
   value,
-  labels,
+  picker,
   disabled = false,
-  readOnly = false,
+  blocked = null,
   onOpen,
-  onSet,
 }: {
   /** The labels the task has. */
   value: readonly TaskLabel[]
-  labels: Labels
+  picker: LabelPicker
   disabled?: boolean
-  /** The task takes no changes: only its labels show, if it has any. */
-  readOnly?: boolean
+  /** Why the task takes no changes: only its labels show then, if it has any. */
+  blocked?: string | null
   onOpen: () => void
-  onSet: SetLabel
 }) {
   const colors = useColors()
-  const [choosing, setChoosing] = useState(false)
   const small = {
     color: colors['muted-foreground'],
     fontSize: typography.label.size - 1,
     fontWeight: '500',
   } as const
-  // A task that takes no changes any more has no choice open once it takes them again.
-  if (choosing && (readOnly || disabled)) setChoosing(false)
-  if (readOnly && value.length === 0) return null
+  const unsaved = picker.open || picker.creating ? null : picker.unsaved
+  if (blocked !== null && value.length === 0 && unsaved === null) return null
+  const problem = blocked ?? (picker.failed ? createFailed : null)
   return (
     <View
       style={{
@@ -53,9 +54,9 @@ export function LabelsField({
       <LabelChips
         labels={value}
         disabled={disabled}
-        onRemove={readOnly ? null : (label) => onSet(label, false)}
+        onRemove={blocked === null ? (label) => picker.set(label, false) : null}
       >
-        {!readOnly && (
+        {blocked === null && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Добавить метку"
@@ -65,7 +66,7 @@ export function LabelsField({
             testID="add-label"
             onPress={() => {
               onOpen()
-              setChoosing(true)
+              picker.show()
             }}
             style={({ pressed }) => ({
               minHeight: touchTarget,
@@ -81,14 +82,13 @@ export function LabelsField({
           </Pressable>
         )}
       </LabelChips>
-      {choosing && (
-        <LabelsSheet
-          value={value}
-          labels={labels}
-          onSet={onSet}
-          onClose={() => setChoosing(false)}
-        />
+      {unsaved !== null && (
+        <>
+          {problem !== null && <Alert>{problem}</Alert>}
+          <Text style={{ color: colors.foreground }}>{'Не сохранено: ' + unsaved}</Text>
+        </>
       )}
+      {picker.open && <LabelsSheet value={value} picker={picker} />}
     </View>
   )
 }

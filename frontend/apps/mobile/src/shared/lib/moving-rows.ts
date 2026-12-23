@@ -1,20 +1,37 @@
-import { useCallback, useRef } from 'react'
+import { useState } from 'react'
 
 /** How long after a row left its list the next one may be under the same finger, in ms. */
 const rowsMove = 500
 
 /**
- * For a command that takes its own row, chip or button away: the returned function runs it, but not
- * for a second quick tap, which would act on what moved to the place of the first. The command tells
- * whether it was done, and the function whether it ran and was.
+ * For commands that move the rows, chips or buttons of a list: a second quick tap would act on what
+ * came to the place of the first.
  */
 export function useMovingRows() {
-  const from = useRef(-Infinity)
-  return useCallback(async (act: () => Promise<boolean>) => {
-    if (Date.now() < from.current) return false
-    from.current = Infinity
-    const done = await act()
-    from.current = done ? Date.now() + rowsMove : -Infinity
-    return done
-  }, [])
+  const [rows] = useState(() => {
+    let stillFrom = -Infinity
+    const still = () => Date.now() >= stillFrom
+    const moved = () => {
+      stillFrom = Date.now() + rowsMove
+    }
+    return {
+      /** Whether a tap means what is under it. */
+      still,
+      /** The rows have just moved. */
+      moved,
+      /**
+       * Runs a command that takes its own row away, one at a time, unless the rows have just moved.
+       * The command tells whether it was done, and this whether it ran and was.
+       */
+      async run(act: () => Promise<boolean>) {
+        if (!still()) return false
+        stillFrom = Infinity
+        const done = await act()
+        stillFrom = -Infinity
+        if (done) moved()
+        return done
+      },
+    }
+  })
+  return rows
 }

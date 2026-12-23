@@ -16,6 +16,7 @@ export function Segment({
   expanded,
   icon,
   minWidth = touchTarget,
+  disabled = false,
   testID,
   onPress,
   ref,
@@ -27,6 +28,7 @@ export function Segment({
   expanded?: boolean
   icon?: ReactNode
   minWidth?: number
+  disabled?: boolean
   testID?: string
   onPress: () => void
   ref?: Ref<HostInstance>
@@ -38,8 +40,11 @@ export function Segment({
       accessibilityRole={expanded === undefined ? 'radio' : 'button'}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={
-        expanded === undefined ? { checked: chosen } : { selected: chosen, expanded }
+        expanded === undefined
+          ? { checked: chosen, disabled }
+          : { selected: chosen, expanded, disabled }
       }
+      disabled={disabled}
       testID={testID}
       onPress={onPress}
       style={{ minWidth, minHeight: touchTarget, justifyContent: 'center' }}
@@ -80,6 +85,8 @@ export function Segments<Value extends string>({
   options,
   value,
   minWidth,
+  disabled = false,
+  testID,
   onChange,
   children,
 }: {
@@ -87,6 +94,9 @@ export function Segments<Value extends string>({
   options: readonly { value: Value; name: string }[]
   value: Value
   minWidth?: number
+  disabled?: boolean
+  /** Each choice has it with its value: `period-today`. */
+  testID: string
   onChange: (value: Value) => void
   children?: ReactNode
 }) {
@@ -95,7 +105,13 @@ export function Segments<Value extends string>({
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 1, paddingHorizontal: 2 }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 1,
+        paddingHorizontal: 2,
+        opacity: disabled ? 0.5 : 1,
+      }}
     >
       <View
         // The surface is drawn as high as the mockups draw it, inside the touch targets.
@@ -114,6 +130,8 @@ export function Segments<Value extends string>({
           key={option.value}
           label={option.name}
           chosen={option.value === value}
+          testID={testID + '-' + option.value}
+          disabled={disabled}
           {...(minWidth === undefined ? {} : { minWidth })}
           onPress={() => {
             if (option.value !== value) onChange(option.value)

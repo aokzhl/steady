@@ -60,6 +60,8 @@ export const device = {
   noteRevision: 1,
   /** The notes written, each with the revision it was based on. */
   notes: [] as { note: string | null; basedOn: number | undefined }[],
+  /** The new names of projects and labels are written but not listed yet. */
+  holdNames: false,
   /** The details of a task are not read yet, as from a slow disk. */
   holdDetails: false,
   /** Files opened now cannot be opened, as one another process locks. */
@@ -87,6 +89,7 @@ export const device = {
     device.schedules = []
     device.noteRevision = 1
     device.notes = []
+    device.holdNames = false
     device.holdDetails = false
     device.failOpening = false
     device.failPlaces = false
@@ -268,17 +271,16 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       )
     },
     watchLabels: (listener, onError) =>
-      watch(
-        () =>
-          listener(
-            labels().map((label) => ({
-              ...label,
-              delivery: created as ProjectDelivery & { state: 'local' },
-              revisions: { name: 1 },
-            })),
-          ),
-        onError,
-      ),
+      watch(() => {
+        if (device.holdNames) return
+        listener(
+          labels().map((label) => ({
+            ...label,
+            delivery: created as ProjectDelivery & { state: 'local' },
+            revisions: { name: 1 },
+          })),
+        )
+      }, onError),
     async createProject({ name, color = null }) {
       await write((all) => all)
       const project = {
@@ -300,20 +302,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     archiveProject: (id) => updateProject(id, { archived: true }),
     restoreProject: (id) => updateProject(id, { archived: false }),
     watchProjects: ({ archived }, listener, onError) =>
-      watch(
-        () =>
-          listener(
-            projects()
-              .filter((project) => archived === undefined || project.archived === archived)
-              .map((project) => ({
-                ...project,
-                open: listItems({ project: project.id }, '', stored()).length,
-                delivery: device.projectDelivery ?? (created as ProjectDelivery),
-                revisions: { name: 1 },
-              })),
-          ),
-        onError,
-      ),
+      watch(() => {
+        if (device.holdNames) return
+        listener(
+          projects()
+            .filter((project) => archived === undefined || project.archived === archived)
+            .map((project) => ({
+              ...project,
+              open: listItems({ project: project.id }, '', stored()).length,
+              delivery: device.projectDelivery ?? (created as ProjectDelivery),
+              revisions: { name: 1 },
+            })),
+        )
+      }, onError),
     deleteTask: (taskId) => updateTask(taskId, { deletedAt: new Date().toISOString() }),
     restoreTask: (taskId) => updateTask(taskId, { deletedAt: null }),
     watchTask: (id, listener, onError) =>

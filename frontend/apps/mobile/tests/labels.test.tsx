@@ -447,3 +447,156 @@ test('a name typed while another device deleted the label can still be read', as
   await press('Скрыть несохранённое название')
   expect(screen.queryByText(/^Не сохранено/)).toBeNull()
 })
+
+/** Another device takes `labels` away from the only task. */
+const relabel = (labels: (typeof design)[]) =>
+  device.files.set(
+    'guest',
+    stored().map((task) => ({ ...task, labels })),
+  )
+
+test('the sheet stays open with the typed name when another device takes the task off the list', async () => {
+  await openLists([{ title: 'Макет', labels: [design] }], [], [design])
+  await showList('дизайн')
+  await press(/^Макет/)
+  await press('Добавить метку')
+  await type(search, 'важное')
+  await otherDevice(() => relabel([]))
+  expect(screen.getByLabelText(search)).toHaveDisplayValue('важное')
+  await press('Создать метку «важное»')
+  expect(given()).toEqual([['важное']])
+  await press('Готово')
+  expect(header('Детали задачи')).toBeVisible()
+})
+
+test('a name typed for a task another device deleted can still be read', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [], [design])
+  await press('Макет, Сегодня')
+  await press('Добавить метку')
+  await type(search, 'важное')
+  await otherDevice(() =>
+    device.files.set(
+      'guest',
+      stored().map((task) => ({ ...task, deletedAt: new Date().toISOString() })),
+    ),
+  )
+  expect(screen.queryByTestId('labels-sheet')).toBeNull()
+  expect(header('Детали задачи')).toBeVisible()
+  expect(screen.getByText('Не сохранено: важное')).toBeVisible()
+  expect(screen.getAllByText('Задача удалена на другом устройстве.')).not.toHaveLength(0)
+})
+
+test('two quick taps on a label give it and take it away', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [], [design, urgent])
+  await press('Макет, Сегодня')
+  await press('Добавить метку')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await toggle('дизайн')
+  expect(option('дизайн')).toBeChecked()
+  await toggle('важное')
+  await toggle('дизайн')
+  expect(option('дизайн')).not.toBeChecked()
+  await act(async () => written())
+  expect(given()).toEqual([['важное']])
+  expect(option('дизайн')).not.toBeChecked()
+  expect(option('важное')).toBeChecked()
+  // What another device changes later shows, whatever was chosen here.
+  await otherDevice(() => relabel([design]))
+  expect(option('дизайн')).toBeChecked()
+  expect(option('важное')).not.toBeChecked()
+})
+
+test('a choice that could not be written is taken back and told', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [], [design])
+  await press('Макет, Сегодня')
+  await press('Добавить метку')
+  device.failWrites = true
+  await toggle('дизайн')
+  expect(
+    await screen.findByText('Не удалось изменить метки. Повторите попытку.', {
+      includeHiddenElements: true,
+    }),
+  ).toBeOnTheScreen()
+  expect(option('дизайн')).not.toBeChecked()
+})
+
+test('other labels are chosen while one is being created', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [], [design])
+  await press('Макет, Сегодня')
+  await press('Добавить метку')
+  await type(search, 'диз')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Создать метку «диз»')
+  await toggle('дизайн')
+  await act(async () => written())
+  expect(given()).toEqual([['дизайн', 'диз']])
+})
+
+test('a label that could not be created after the sheet was closed keeps its name', async () => {
+  await openLists([{ title: 'Макет', scheduledOn: today() }], [], [design])
+  await press('Макет, Сегодня')
+  await press('Добавить метку')
+  await type(search, 'важное')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Создать метку «важное»')
+  await press('Готово')
+  device.failWrites = true
+  await act(async () => written())
+  const failed = 'Не удалось создать метку. Повторите попытку.'
+  expect(await screen.findByText(failed)).toBeVisible()
+  expect(screen.getByText('Не сохранено: важное')).toBeVisible()
+
+  device.failWrites = false
+  await press('Добавить метку')
+  expect(screen.getByLabelText(search)).toHaveDisplayValue('важное')
+  // The failure is of the name that was tried.
+  await type(search, 'важные')
+  expect(screen.queryByText(failed)).toBeNull()
+  await press('Создать метку «важные»')
+  await press('Готово')
+  expect(given()).toEqual([['важные']])
+  expect(screen.queryByText(/^Не сохранено/)).toBeNull()
+})
+
+test('a new name shows in the details, the sheet and the rows', async () => {
+  await openLists([{ title: 'Макет', labels: [design] }], [], [design])
+  await showList(/^Входящие/)
+  await press(/^Макет/)
+  await otherDevice(() => device.labels.set('guest', [{ ...design, name: 'макеты' }]))
+  expect(screen.getByLabelText('Метка: макеты')).toBeVisible()
+  await press('Добавить метку')
+  expect(options()).toEqual(['макеты'])
+  await press('Готово')
+  await press('Назад')
+  expect(screen.getByRole('button', { name: 'Макет, Метка: макеты' })).toBeVisible()
+})
+
+test('a long name of a label gives way to a short one and stays in one line of the row', async () => {
+  const long = aLabel('чтение и долгие разговоры о прекрасном')
+  await openLists([{ title: 'Макет', labels: [design, long] }], [], [design, long])
+  await showList(/^Входящие/)
+  const row = within(screen.getByRole('button', { name: 'Макет, Метки: дизайн, ' + long.name }))
+  expect(row.getByText(long.name)).toHaveProp('numberOfLines', 1)
+  expect(row.getByText(long.name).parent).not.toHaveStyle({ flexShrink: 0 })
+  expect(row.getByText('дизайн').parent).toHaveStyle({ flexShrink: 0 })
+})
+
+test('the old name does not come back between the writing of a new one and its listing', async () => {
+  await openLists([], [], [design])
+  await showList('дизайн')
+  await press('Меню метки дизайн')
+  await choose('Переименовать')
+  await type(name, 'макеты')
+  device.holdNames = true
+  await submit(name)
+  expect(names()).toEqual(['макеты'])
+  expect(screen.getByLabelText(name)).toHaveDisplayValue('макеты')
+  expect(header('#дизайн')).toBeNull()
+  await otherDevice(() => {
+    device.holdNames = false
+  })
+  expect(header('#макеты')).toBeVisible()
+})

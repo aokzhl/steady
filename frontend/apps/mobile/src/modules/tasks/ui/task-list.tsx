@@ -7,8 +7,10 @@ import {
   listHeading,
   listKey,
   listLabel,
+  listProject,
   listSections,
   quickAddDay,
+  rowCompletedAt,
   rowProject,
   type TaskListSection,
 } from '@steady/task-sync/task-list'
@@ -83,19 +85,19 @@ function OpenListHeading({ list, filter, today, space }: ReturnType<typeof useTa
     project: space?.project ?? null,
     labels: space?.labels.all ?? [],
   })
-  if (listLabel(list) !== null)
+  if (listLabel(list) !== null && space?.label)
     return (
-      space?.label && (
-        <LabelHeading
-          label={space.label}
-          labels={space.labels}
-          caption={caption}
-          title={title}
-          narrowed={narrowed}
-        />
-      )
+      <LabelHeading
+        label={space.label}
+        labels={space.labels}
+        caption={caption}
+        title={title}
+        narrowed={narrowed}
+      />
     )
-  if (typeof list !== 'string')
+  // The name is read a moment after the list is known, unless the file cannot be read.
+  if (listLabel(list) !== null && !space?.unreadable) return null
+  if (listProject(list) !== null)
     return (
       space && (
         <ProjectHeading
@@ -139,9 +141,9 @@ function OpenList({ space }: { space: Space }) {
     complete,
     restore,
   } = useTaskList(space.owner, { list, filter }, today, space.opening)
-  const onMovingRow = useMovingRows()
+  const moving = useMovingRows()
   const restoreRow = (taskId: string) =>
-    void onMovingRow(() =>
+    void moving.run(() =>
       restore.mutateAsync(taskId).then(
         () => true,
         () => false,
@@ -166,8 +168,6 @@ function OpenList({ space }: { space: Space }) {
     if (!added.details) scroll.toEnd()
     clearAdded()
   }, [scroll, addedTo, added, clearAdded])
-  /** The list tells when its tasks were completed instead of their day. */
-  const byCompletion = list === 'completed' || working.period === 'completed'
   const rows = (section: TaskListSection) =>
     section.items.map((item) => (
       <TaskRow
@@ -178,7 +178,7 @@ function OpenList({ space }: { space: Space }) {
         day={item.scheduledOn}
         today={day}
         minutes={item.plannedTime}
-        completedAt={byCompletion ? item.completedAt : null}
+        completedAt={rowCompletedAt(list, working, item)}
         deleted={
           item.deletedAt === null
             ? null
