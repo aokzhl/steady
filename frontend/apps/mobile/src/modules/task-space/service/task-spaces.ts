@@ -2,6 +2,7 @@ import { openAccountTasks, openGuestTasks, type TaskSpace } from '@steady/task-s
 import { randomUUID } from 'expo-crypto'
 import { reaction } from 'mobx'
 import { accountStore, taskSyncSession } from '@/modules/account'
+import { steadyNow } from '@/shared/lib/steady-clock'
 import { removeDemoTasks } from '../api/demo-task-storage'
 import { openAccountTaskDatabase, openGuestTaskDatabase } from '../api/task-database'
 
@@ -20,8 +21,11 @@ function close() {
   void closing?.tasks.close().catch((error: unknown) => console.error('Steady task space', error))
 }
 
-/** The system ends the app in the background by itself, and the session goes on (M2 (#136)). */
-const overRestart = 'goOn'
+/**
+ * How the session of a space goes on the phone: the system ends the app in the background by itself, and
+ * the session goes on (M2 (#136)); a clock moved meanwhile changes nothing of its time.
+ */
+const session = { overRestart: 'goOn', monotonic: steadyNow } as const
 
 /**
  * One open task space at a time: the guest's file `guest/tasks.sqlite`, never connected, or an
@@ -32,12 +36,12 @@ function open(owner: TaskOwner) {
   close()
   const tasks =
     owner === 'guest'
-      ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID, overRestart })
+      ? openGuestTasks({ database: openGuestTaskDatabase(), newId: randomUUID, ...session })
       : openAccountTasks({
           database: openAccountTaskDatabase(owner),
           owner,
           newId: randomUUID,
-          overRestart,
+          ...session,
           ...taskSyncSession,
         })
   current = { owner, tasks }
