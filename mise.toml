@@ -103,6 +103,10 @@ run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth sync"
 description = "Проверить задачи аккаунта в собранном Steady.app через PowerSync"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh sync desktop"
 
+[tasks."desktop:sync-scenario"]
+description = "Выполнить только названные сценарии из desktop:sync-smoke"
+run = "tooling/one-at-a-time.sh bash tooling/stand.sh desktop"
+
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
 run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
