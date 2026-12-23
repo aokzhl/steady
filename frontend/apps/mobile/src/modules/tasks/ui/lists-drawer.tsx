@@ -14,7 +14,7 @@ import Plus from 'lucide-react-native/icons/plus'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import Trash from 'lucide-react-native/icons/trash-2'
 import { useRef, useState } from 'react'
-import { View, type HostInstance } from 'react-native'
+import { useWindowDimensions, View, type HostInstance } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { Drawer, DrawerDivider, DrawerHeading, DrawerItem } from '@/shared/ui/drawer'
 import { IconButton } from '@/shared/ui/icon-button'
@@ -141,6 +141,18 @@ function Projects({
     ({ id, archived }) => !archived || names.edits[id]?.place === 'drawer',
   )
   const archived = projects.filter((project) => !active.includes(project))
+  // Beside the heading the largest text would have room for a few letters.
+  const stacked = useWindowDimensions().fontScale > 1.6
+  const newName = names.edits[newProject] && (
+    <ProjectNameField
+      names={names}
+      id={newProject}
+      place="drawer"
+      label="Название нового проекта"
+      placeholder="Название"
+      height={34}
+    />
+  )
   const item = (project: ProjectListItem) => (
     <ProjectItem
       key={project.id}
@@ -153,15 +165,8 @@ function Projects({
   return (
     <>
       <DrawerHeading title="Проекты">
-        {names.edits[newProject] ? (
-          <ProjectNameField
-            names={names}
-            id={newProject}
-            place="drawer"
-            label="Название нового проекта"
-            placeholder="Название"
-            height={34}
-          />
+        {newName ? (
+          !stacked && newName
         ) : (
           <View style={{ marginVertical: (34 - touchTarget) / 2 }}>
             <IconButton
@@ -176,6 +181,7 @@ function Projects({
           </View>
         )}
       </DrawerHeading>
+      {stacked && newName}
       {problem !== null && failed && <Alert>{`«${failed.name}». ${problem.text}`}</Alert>}
       {active.map(item)}
       {archived.length > 0 && (
