@@ -1,6 +1,8 @@
 import { addDays, isCalendarDay } from './calendar-day.ts'
 import {
   changeStart,
+  changedRule,
+  dropsUnseen,
   mondayOf,
   sameRepeat,
   weekDay,
@@ -141,6 +143,25 @@ export type OpenedSchedule = {
   schedule: TaskSchedule
   /** Undefined until they are known, and for a task not created yet. */
   revisions: ScheduleRevisions | undefined
+  /** What the occurrence of a series was of, with its rule: what is after it goes with a change. */
+  series?: SeriesPlace | null | undefined
+  /** What the user has chosen since, as in `ScheduleDraft`. */
+  chosen?: ChosenFields | undefined
+}
+
+/** What the user has chosen in «Расписание», also when it is what was there before. */
+export type ChosenFields = { [Field in 'day' | 'plannedTime' | 'repeat']?: true }
+
+/** Which of the fields of `next` are a choice: a value of its own, or one chosen again. */
+function choicesOf(
+  next: TaskSchedule,
+  { schedule: before, chosen = {} }: Pick<OpenedSchedule, 'schedule' | 'chosen'>,
+) {
+  return {
+    day: chosen.day ?? next.day !== before.day,
+    time: chosen.plannedTime ?? next.plannedTime !== before.plannedTime,
+    repeat: chosen.repeat ?? !sameRepeat(next.repeat ?? null, before.repeat ?? null),
+  }
 }
 
 /**
@@ -173,28 +194,39 @@ export type AppliedSchedule = { schedule: TaskSchedule; basedOn: BasedOn }
  */
 export function scheduleToApply(
   chosen: TaskSchedule,
-  { schedule: before, revisions }: OpenedSchedule,
+  opened: OpenedSchedule,
   current: { schedule: TaskSchedule } & Pick<TaskOccurrence, 'series' | 'ended'>,
 ): AppliedSchedule {
+  const { schedule: before, revisions, series: seen } = opened
   const { schedule: now, series, ended } = current
   const { schedule: day, recurrence } = revisions ?? {}
   if (!series && !ended) return { schedule: chosen, basedOn: { schedule: day, recurrence } }
-  const sameTime = chosen.plannedTime === before.plannedTime
-  const same = sameRepeat(chosen.repeat ?? null, before.repeat ?? null)
+  const choices = choicesOf(chosen, opened)
   const schedule = {
-    day: chosen.day === before.day ? now.day : chosen.day,
-    plannedTime: sameTime ? now.plannedTime : chosen.plannedTime,
-    repeat: (same ? now.repeat : chosen.repeat) ?? null,
+    day: choices.day ? chosen.day : now.day,
+    plannedTime: choices.time ? chosen.plannedTime : now.plannedTime,
+    repeat: (choices.repeat ? chosen.repeat : now.repeat) ?? null,
   }
+  const sameTime = schedule.plannedTime === now.plannedTime
+  const same = sameRepeat(schedule.repeat, now.repeat ?? null)
   /** Whether the user and another device left what was there for two different values. */
   const both =
-    (now.plannedTime !== before.plannedTime && schedule.plannedTime !== now.plannedTime) ||
-    (!sameRepeat(now.repeat ?? null, before.repeat ?? null) &&
-      !sameRepeat(schedule.repeat, now.repeat ?? null))
+    (!sameTime && now.plannedTime !== before.plannedTime) ||
+    (!same && !sameRepeat(now.repeat ?? null, before.repeat ?? null))
+  /** Whether it takes away what another device has changed from a later day on. */
+  const unseen =
+    series != null &&
+    !(sameTime && same) &&
+    dropsUnseen(
+      changedRule(series.rule, series, { repeat: schedule.repeat, time: schedule.plannedTime }),
+      series.rule,
+      series,
+      seen?.rule ?? null,
+    )
   return {
     // A one-off task without a date has no time either.
     schedule: series ? schedule : withDay(schedule, schedule.day),
-    basedOn: { schedule: day, recurrence: both ? recurrence : undefined },
+    basedOn: { schedule: day, recurrence: both || unseen ? recurrence : undefined },
   }
 }
 
@@ -215,6 +247,8 @@ export type ScheduleDraft = {
    * or none, and nothing chooses a day by itself. Null for a one-off task and a new one.
    */
   series: SeriesPlace | null
+  /** What the user has chosen; without a field it is as it was opened. */
+  chosen?: ChosenFields
 }
 
 /** The draft of «Расписание» for a one-off task, or for an occurrence of `series`. */
@@ -244,7 +278,7 @@ export function draftOver(
 ): ScheduleDraft {
   const series = current.series ?? null
   if (!series && !current.ended) return { ...draft, series }
-  const { schedule } = scheduleToApply(draft.schedule, opened, current)
+  const { schedule } = scheduleToApply(draft.schedule, { ...opened, chosen: draft.chosen }, current)
   const isRead = draft.typed === typedDay(draft.schedule.day)
   return { ...draft, schedule, series, typed: isRead ? typedDay(schedule.day) : draft.typed }
 }
@@ -255,27 +289,39 @@ export function draftOver(
  * and is made on what the user sees. A client keeps it with each change of the draft that `draftOver` gave.
  */
 export function openedOver(
-  { schedule: chosen }: Pick<ScheduleDraft, 'schedule'>,
+  { schedule: next, chosen }: Pick<ScheduleDraft, 'schedule' | 'chosen'>,
   opened: OpenedSchedule,
   current: Parameters<typeof scheduleToApply>[2] & { revisions: ScheduleRevisions | undefined },
 ): OpenedSchedule {
   const { schedule: now, revisions, series, ended } = current
   const { schedule: before } = opened
   if (!series && !ended) return opened
-  const sameDay = chosen.day === before.day
-  const sameTime = chosen.plannedTime === before.plannedTime
-  const same = sameRepeat(chosen.repeat ?? null, before.repeat ?? null)
+  const choices = choicesOf(next, { schedule: before, chosen })
+  /** Whether the rule is still as the user last saw it, so that it may be the one of now. */
+  const follows = !choices.time && !choices.repeat
   return {
     schedule: {
-      day: (sameDay ? now : before).day,
-      plannedTime: (sameTime ? now : before).plannedTime,
-      repeat: (same ? now : before).repeat ?? null,
+      day: (choices.day ? before : now).day,
+      plannedTime: (choices.time ? before : now).plannedTime,
+      repeat: (choices.repeat ? before : now).repeat ?? null,
     },
     revisions: opened.revisions &&
       revisions && {
-        schedule: (sameDay ? revisions : opened.revisions).schedule,
-        recurrence: (sameTime && same ? revisions : opened.revisions).recurrence,
+        schedule: (choices.day ? opened.revisions : revisions).schedule,
+        recurrence: (follows ? revisions : opened.revisions).recurrence,
       },
+    series: follows ? (series ?? ended) : opened.series,
+    chosen,
+  }
+}
+
+/** `chosen` with the fields in which `next` differs from what the user saw. */
+function withChosen({ schedule, chosen }: ScheduleDraft, next: TaskSchedule): ChosenFields {
+  return {
+    ...chosen,
+    ...(next.day !== schedule.day ? { day: true } : {}),
+    ...(next.plannedTime !== schedule.plannedTime ? { plannedTime: true } : {}),
+    ...(sameRepeat(next.repeat ?? null, schedule.repeat ?? null) ? {} : { repeat: true }),
   }
 }
 
@@ -289,6 +335,7 @@ function moved(draft: ScheduleDraft, schedule: TaskSchedule, chosen = false): Sc
     typed: typedDay(day),
     problem: null,
     month: follows ? day : draft.month,
+    chosen: withChosen(draft, schedule),
   }
 }
 
@@ -367,7 +414,8 @@ export function toggleWeekDay(draft: ScheduleDraft, day: number): ScheduleDraft 
   const others = repeat.days.filter((other) => other !== day)
   if (others.length === 0) return draft
   const days = repeat.days.includes(day) ? others : [...others, day].sort((a, b) => a - b)
-  return { ...draft, schedule: { ...draft.schedule, repeat: { ...repeat, days } } }
+  const schedule = { ...draft.schedule, repeat: { ...repeat, days } }
+  return { ...draft, schedule, chosen: withChosen(draft, schedule) }
 }
 
 function chosen(
@@ -379,7 +427,7 @@ function chosen(
   const schedule = take(read.schedule)
   return read.problem === null
     ? moved(read, withNeededDay(read, schedule, today))
-    : { ...read, schedule }
+    : { ...read, schedule, chosen: withChosen(read, schedule) }
 }
 
 /** What a line under the month tells: as it is, of what was chosen, or why a day was not taken. */

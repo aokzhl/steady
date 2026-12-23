@@ -1,6 +1,10 @@
 import { useMemo } from 'react'
+import { sameRepeat } from '@steady/task-sync/recurrence'
+import { repeatOf } from '@steady/task-sync/series'
 import { asListItem } from '@steady/task-sync/task-list'
 import type {
+  BasedOn,
+  ScheduleRevisions,
   TaskDetails,
   ListContext,
   TaskLabel,
@@ -35,8 +39,9 @@ export type TaskFields = {
     onEdit: (edit: TitleEdit | null) => void
   }
   schedule: {
-    revision: Revision
-    save: (schedule: TaskSchedule, basedOn: Revision) => Promise<boolean>
+    /** Of its day and of its repeat; undefined as a `Revision`. */
+    revisions: ScheduleRevisions | undefined
+    save: (schedule: TaskSchedule, basedOn: BasedOn) => Promise<boolean>
     /** Why it was not saved the last time; null otherwise. */
     failure: string | null
   }
@@ -70,9 +75,9 @@ type SelectedTaskProps = {
   notes: Notes
   subtasks: Subtasks
   onTitleEdit: (edit: TitleEdit | null) => void
-  /** The task has become a series; its details go on with `next`. */
+  /** The task repeats so that this occurrence is no more; its details go on with `next`. */
   onReplaced: (next: TaskOccurrence) => void
-  /** One day of a series was moved. */
+  /** One occurrence of a series was moved. */
   onMoved: (moved: MovedOccurrence) => void
 }
 
@@ -110,7 +115,9 @@ export function useSelectedTask({
   const { id, taskId, series, scheduledOn } = selected
   // The list and the details arrive apart: a revision belongs to its own value only.
   const sameSchedule =
-    details?.scheduledOn === selected.scheduledOn && details.plannedTime === selected.plannedTime
+    details?.scheduledOn === selected.scheduledOn &&
+    details.plannedTime === selected.plannedTime &&
+    sameRepeat(repeatOf(details), repeatOf(selected))
   return {
     selected,
     fields: {
@@ -121,14 +128,14 @@ export function useSelectedTask({
         onEdit: onTitleEdit,
       },
       schedule: {
-        revision: sameSchedule ? details.revisions.schedule : undefined,
+        revisions: sameSchedule ? details.revisions : undefined,
         async save(schedule, basedOn) {
           // On another day the task leaves the list, but not the details.
           hold(id)
           const { saved, next } = await space.saveSchedule(id, schedule, basedOn)
           if (next) onReplaced(next)
           const { day } = schedule
-          if (saved && series && scheduledOn !== null && day !== null && day !== scheduledOn)
+          if (saved && series && day !== scheduledOn)
             onMoved({ occurrence: id, from: scheduledOn, to: day })
           return saved
         },

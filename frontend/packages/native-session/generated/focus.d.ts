@@ -94,7 +94,8 @@ export interface components {
         };
         /**
          * Conflict
-         * @description A changed group moved on since the expected revision; nothing was applied.
+         * @description A changed group moved on since the expected revision, or does not go with another row that did;
+         *     nothing was applied.
          */
         Conflict: {
             /**

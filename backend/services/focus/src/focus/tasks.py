@@ -57,7 +57,8 @@ class Rejected(BaseModel):
 
 
 class Conflict(BaseModel):
-    """A changed group moved on since the expected revision; nothing was applied."""
+    """A changed group moved on since the expected revision, or does not go with another row that did;
+    nothing was applied."""
 
     id: UUID
     status: Literal["conflict"]
@@ -228,7 +229,7 @@ class AccountChanges:
             return target.rejected("invalid")
         if not self.refers_to_own(table, row):
             return target.rejected("refused")
-        if not self.agrees(row, table, *table.groups):
+        if not self.agrees(row, table):
             return target.rejected("invalid")
         computed = table.computed(row)
         stored = {**row, **(computed or {})}
@@ -303,7 +304,8 @@ class AccountChanges:
         changed: Mapping[str, Any],
         expected: Mapping[str, int | None],
     ) -> Applied | Rejected | Conflict:
-        """Applies a change if every changed group still has the revision it was made on."""
+        """Applies a change if every changed group still has the revision it was made on and goes with the
+        rows it refers to."""
         table = target.table
         groups = [group for group in table.groups if set(changed) & set(group.columns)]
         if not groups or any(expected.get(group.name) is None for group in groups):
@@ -312,7 +314,16 @@ class AccountChanges:
         if current is None or not self.refers_to_own(table, changed):
             return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
-        if any(revision != expected[name] for name, revision in revisions.items()):
+        row = {name: current[name] for group in groups for name in group.columns}
+        row.update(changed)
+        self.fill_server_values(table, row, list(row), changed)
+        whole = {**current, **row}
+        moved_on = any(
+            revision != expected[name] for name, revision in revisions.items()
+        )
+        if not moved_on and not all(check.valid(whole) for check in (table, *groups)):
+            return target.rejected("invalid")
+        if moved_on or not self.agrees(whole, *groups):
             # A server value the operation did not send stays out of the answer, as earlier
             # clients read only the values they change.
             confirmed = {
@@ -327,14 +338,6 @@ class AccountChanges:
                 confirmed=confirmed,
                 revisions=revisions,
             )
-        row = {name: current[name] for group in groups for name in group.columns}
-        row.update(changed)
-        self.fill_server_values(table, row, list(row), changed)
-        whole = {**current, **row}
-        if not all(check.valid(whole) for check in (table, *groups)) or not self.agrees(
-            whole, *groups
-        ):
-            return target.rejected("invalid")
         version = current["version"] + 1
         assignments = [f"{name} = :{name}" for name in row]
         assignments += [f"{group.revision} = :version" for group in groups]

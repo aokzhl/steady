@@ -51,7 +51,8 @@ class Group:
     """Whether the values of the group make sense together; otherwise `invalid`."""
     agrees: str | None = None
     """An SQL condition between the values of the row and the rows it refers to, checked when the group
-    changes; otherwise `invalid`."""
+    changes. Another device may have changed these rows meanwhile, so otherwise it is a conflict: the row
+    stays as it is, and its other groups still change."""
 
     def same(self, a: Row, b: Row) -> bool:
         return all(a[name] == b[name] for name in self.compare or self.columns)

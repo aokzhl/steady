@@ -8,15 +8,17 @@ import {
   LayoutGrid,
   Repeat2,
   RotateCcw,
+  SkipForward,
   Trash2,
+  Undo2,
 } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
-import { repeatName, repeatOf } from '@steady/task-sync/series'
+import { isOfWeek, repeatName, repeatOf } from '@steady/task-sync/series'
 import { restoreProblem } from '@steady/task-sync/subtask'
 import { repeatedParentProblem } from '@steady/task-sync/task-refusal'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
-import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
+import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
 import { LabelPicker, type Labels } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import type { TaskDetails as Details, TaskLabel, TaskListItem, TaskProject } from '@/shared/api'
@@ -59,6 +61,8 @@ type TaskDetailsProps = {
   /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
   setCompleted: (completed: boolean) => void
+  /** Skips an occurrence of a week, or takes the skip back. */
+  setSkipped: (skipped: boolean) => void
   /** Opens the details of a subtask of the task. */
   openSubtask: (subtask: TaskListItem) => void
   /** Opens the task a subtask belongs to; null for any other. */
@@ -125,6 +129,7 @@ export function TaskDetails({
   focusRequest,
   takeFocus,
   setCompleted,
+  setSkipped,
   openSubtask,
   openParent,
   markFailed,
@@ -135,7 +140,8 @@ export function TaskDetails({
   onExit,
   onLeave,
 }: TaskDetailsProps) {
-  const { title, completed } = task
+  const { title, completed, skipped } = task
+  const ofWeek = isOfWeek(task)
   const { deliveries, schedule, priority, hold } = fields
   const [scheduling, setScheduling] = useState(false)
   const deleted = isDeleted(task)
@@ -217,8 +223,8 @@ export function TaskDetails({
           <p className="meta-line project-caption">
             <ProjectDot project={task.project} />
             {task.project?.name ?? 'Входящие'}
-            {/* The day of the rule, wherever this one was moved to: the chip has the planned one. */}
-            {task.series && <span>· {dayLabel(task.series.on, today)}</span>}
+            {/* What of the rule it is, wherever it was moved to: the chip has the planned day. */}
+            {task.series && <span>· {seriesPlaceLabel(task, today)}</span>}
           </p>
         )}
         <TitleField
@@ -241,8 +247,9 @@ export function TaskDetails({
                 repeat: repeatOf(task),
               }}
               series={task.series}
+              ended={task.ended}
               noRepeat={task.children.length > 0 ? repeatedParentProblem : null}
-              revision={schedule.revision}
+              revisions={schedule.revisions}
               today={today}
               open={scheduling}
               onOpenChange={(open) => {
@@ -348,25 +355,50 @@ export function TaskDetails({
         discardable && <div className="detail-actions">{discardTask}</div>
       ) : (
         <div className="detail-actions">
-          <TimeToolsMenu title={title} variant="details" />
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            disabled={awaitsChoice(task.delivery)}
-            // A double click is one press: another task may have come under it.
-            onClick={(event) => event.detail <= 1 && setCompleted(!completed)}
-          >
-            {completed ? (
-              <>
-                Выполнено <Check />
-              </>
-            ) : (
-              <>
-                <Check /> Выполнить
-              </>
-            )}
-          </Button>
+          {/* The three actions of a week fit the inspector only so. */}
+          <TimeToolsMenu title={title} variant="details" compact={ofWeek} />
+          {skipped ? (
+            <span className="skip-status">
+              <SkipForward aria-hidden /> Пропущено
+            </span>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={awaitsChoice(task.delivery)}
+              // A double click is one press: another task may have come under it.
+              onClick={(event) => event.detail <= 1 && setCompleted(!completed)}
+            >
+              {completed ? (
+                <>
+                  Выполнено <Check />
+                </>
+              ) : (
+                <>
+                  <Check /> Выполнить
+                </>
+              )}
+            </Button>
+          )}
+          {/* One button, so it keeps the focus as the week is skipped and taken back. */}
+          {ofWeek && !completed && (
+            <Button
+              key="skip"
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={awaitsChoice(task.delivery)}
+              onClick={(event) => {
+                if (event.detail > 1) return
+                // The next week takes its row in the lists of all days.
+                hold()
+                setSkipped(!skipped)
+              }}
+            >
+              {skipped ? <Undo2 /> : <SkipForward />} {skipped ? 'Вернуть' : 'Пропустить'}
+            </Button>
+          )}
           {discardable ? (
             discardTask
           ) : (
@@ -419,7 +451,11 @@ function ReadOnlyFields({
           <CalendarDays aria-hidden /> Расписание
         </span>
         <strong>
-          {scheduleChipLabel(task.plannedTime, { day: task.scheduledOn, today })}
+          {scheduleChipLabel(task.plannedTime, {
+            day: task.scheduledOn,
+            today,
+            series: task.series,
+          })}
           {task.series && (
             <>
               <Repeat2 aria-hidden />

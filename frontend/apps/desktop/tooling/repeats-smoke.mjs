@@ -260,12 +260,11 @@ try {
   await expect(overdue()).toHaveCount(0)
   await expect.poll(() => days('today', 'Счёт')).toEqual([today])
 
-  // Moving one day: nothing but the day can be changed, and it goes alone.
+  // A new day moves this one alone, and it always has one.
   await row('Дневник').click()
   await chip().click()
   await expect(inSchedule('Убрать дату')).toHaveCount(0)
-  await expect(repeatRow()).toHaveCount(0)
-  await expect(schedule().getByText('Каждый день')).toBeVisible()
+  await expect(repeatRow()).toContainText('Каждый день')
   await expect(schedule().getByText('Новый день перенесёт только это выполнение')).toBeVisible()
   await isMarked(dayIn(-1).iso)
   await gridDay(today).press('ArrowRight')
@@ -330,8 +329,8 @@ try {
   await expect(chip()).toBeFocused()
   await expect.poll(async () => (await days('next7', 'Счёт')).includes(dayIn(2).iso)).toBe(true)
 
-  // Another device makes the task repeat while «Расписание» is open: a new day still moves this one,
-  // and another repeat is refused with its reason, not lost.
+  // Another device makes the task repeat with a time while «Расписание» is open: the repeat chosen here
+  // changes the series, and the time nobody chose here stays.
   await quickAdd('Полив')
   await row('Полив').click()
   await expect.poll(() => days('today', 'Полив')).toEqual([today])
@@ -343,16 +342,14 @@ try {
   await chooseKind('По будням')
   await elsewhere('setTaskSchedule', plant, {
     day: today,
-    plannedTime: null,
+    plannedTime: 540,
     repeat: { kind: 'daily' },
   })
   await expect(rows('Полив')).toContainText('Каждый день')
+  await expect(schedule().getByRole('button', { name: /^Время / })).toContainText('09:00')
+  await expect(kind()).toHaveAccessibleName('Правило повторения: По будням')
   await inSchedule('Готово').click()
-  await expect(schedule().getByRole('alert')).toContainText('изменить время и повтор пока нельзя')
-  // What the series has is read there.
-  await expect(schedule().getByText('Каждый день')).toBeVisible()
-  await expect(repeatRow()).toHaveCount(0)
-  await inSchedule('Отмена').click()
+  await expect(chip()).toHaveAccessibleName(/ · 09:00, По будням$/)
 
   // Until #163 a task has either subtasks or a repeat. A title typed for a subtask stays with the
   // reason when another device makes the task repeat.
@@ -384,7 +381,7 @@ try {
   await repeatRow().click()
   await expect(kind()).toHaveAccessibleDescription(noRepeat)
   await kind().click()
-  for (const name of ['Каждый день', 'По будням', 'По дням недели'])
+  for (const name of ['Каждый день', 'По будням', 'По дням недели', 'Раз в неделю'])
     await expect(kindItem(name)).toBeDisabled()
   await expect(kindItem('Не повторять')).toBeEnabled()
   // One Escape closes the menu, the next one «Расписание».

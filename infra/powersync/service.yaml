@@ -29,7 +29,7 @@ sync_config:
         queries:
           - SELECT id, owner_id, name, color, archived, created_at, name_revision, color_revision, archived_revision FROM projects WHERE owner_id = auth.user_id()
           - SELECT id, owner_id, title, priority, note, project_id, parent_id, recurrence, created_at, deleted_at, title_revision, priority_revision, note_revision, project_revision, recurrence_revision, deleted_revision FROM tasks WHERE owner_id = auth.user_id() AND parent_id IS NULL AND recurrence IS NULL AND deleted_at IS NULL
-          - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND parent_occurrence_id IS NULL AND period IS NULL
+          - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND parent_occurrence_id IS NULL AND period IS NULL AND skipped = false
           - SELECT id, owner_id, name, color, created_at, deleted_at, name_revision, color_revision, deleted_revision FROM labels WHERE owner_id = auth.user_id()
           - SELECT id, owner_id, task_id, label_id FROM task_labels WHERE owner_id = auth.user_id()
       # The deleted tasks go only to clients that know about deletion and pass the parameter. An
@@ -54,10 +54,13 @@ sync_config:
           - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period = 'day' AND connection.parameter('series') = '1'
       # The occurrences of weeks go only to clients that know that a series may be of weeks and that a
       # week may be skipped. An earlier client would take the Monday for its day and a skipped week for
-      # an open one. It has the task itself, whose rule gives it no days.
+      # an open one: also the first week of a task that was a one-off one, whose row has no period. It has
+      # the task itself, whose rule gives it no days.
       weeks:
         auto_subscribe: true
-        query: SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period = 'week' AND connection.parameter('weeks') = '1'
+        queries:
+          - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period = 'week' AND connection.parameter('weeks') = '1'
+          - SELECT id, task_id, owner_id, parent_occurrence_id, period, source_on, time_zone, scheduled_on, planned_time, completed, completed_at, skipped, schedule_revision, completed_revision FROM task_occurrences WHERE owner_id = auth.user_id() AND period IS NULL AND skipped = true AND connection.parameter('weeks') = '1'
 
 telemetry:
   disable_telemetry_sharing: true

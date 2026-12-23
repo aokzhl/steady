@@ -68,10 +68,13 @@ function placed<Occurrence extends TaskOccurrence>(
   const place = { period, on, rule }
   const own = occurrence.scheduledOn ?? null
   const time = ruleOn(rule, place).time ?? occurrence.plannedTime ?? null
+  // Only a week is skipped: the first day of a series that was of weeks before may still say so.
+  const skipped = period === 'week' && (occurrence.skipped ?? false)
   if (sameSource(lastSource(rule), place))
     return { ...occurrence, skipped: false, plannedTime: own && time, series: null, ended: place }
   return {
     ...occurrence,
+    skipped,
     scheduledOn: own ?? ownDay(place),
     plannedTime: time,
     series: place,
@@ -281,16 +284,18 @@ export function currentOccurrence<Occurrence extends TaskOccurrence>(
   )
 }
 
-/** The occurrences planned for a period that a list of it shows: the nearest open one and the pinned. */
+/**
+ * The occurrences planned for a period that a list of it shows: the nearest open one that has a day in
+ * it and the pinned.
+ */
 export function shownWithin<Occurrence extends TaskOccurrence>(
   series: Series<Occurrence>,
   from: string,
   through: string,
 ): Occurrence[] {
-  const nearest = nearestOpen(series, from)
-  return occurrencesBetween(series, from, through).filter(
-    (each) => each.id === nearest?.id || isPinned(each),
-  )
+  const within = occurrencesBetween(series, from, through)
+  const nearest = within.find((each) => !each.completed && !each.skipped)
+  return within.filter((each) => each === nearest || isPinned(each))
 }
 
 /** The repeat of an occurrence for «Расписание» and its icon; null for a one-off task. */
