@@ -870,13 +870,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const shown = detailsOf(occurrence, family, await readCatalog(tx))
       return shown && (shown.pomodoroPlan ?? shown.parentPlan)
     },
-    async setPlan(tx, task, plan) {
+    async setPlan(tx, task, plan, basedOn) {
       await writer.change(tx, {
         table: 'tasks',
         rowId: task,
         group: 'pomodoro_plan',
         values: { pomodoro_plan: storedPlan(plan) },
         joinUnaccepted: true,
+        basedOn,
       })
     },
     async ownerNow(tx, session) {
