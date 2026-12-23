@@ -164,7 +164,10 @@ export function ReportWorkspace({
               {inOrder(projects).map((each) => (
                 <DropdownMenuRadioItem key={each.id} value={each.id}>
                   <ProjectDot project={each} />
-                  <span className="truncate">{reportProjectLabel(each.id, projects)}</span>
+                  <span className="truncate">{each.name}</span>
+                  {each.archived && (
+                    <span className="flex-none text-muted-foreground">в архиве</span>
+                  )}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

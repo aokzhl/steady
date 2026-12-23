@@ -10,14 +10,15 @@ type Watched = { scope: string; /** A new opening of the space reads it anew. */
  */
 export function useReport({ scope, opening }: Watched, request: ReportRequest) {
   const { period, day, tool, project, labels, match } = { ...noReportFilter, ...request }
+  const { strict = false } = request
   const [read, setRead] = useState<{ of: string; report: TimeReport | null } | null>(null)
   const chosen = labels.join()
-  const of = [scope, opening, period, day, tool, project, chosen, match].join()
+  const of = [scope, opening, period, day, tool, project, chosen, match, strict].join()
   useEffect(() => {
     const labels = chosen === '' ? [] : chosen.split(',')
-    const request = { period, day, tool, project, labels, match }
+    const request = { period, day, tool, project, labels, match, strict }
     return watchReport(scope, request, (report) => setRead({ of, report }))
-  }, [scope, period, day, tool, project, chosen, match, of])
+  }, [scope, period, day, tool, project, chosen, match, strict, of])
   return {
     report: read?.report ?? null,
     reading: read?.of !== of,

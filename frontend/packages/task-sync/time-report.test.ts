@@ -400,6 +400,10 @@ test('a project and labels narrow the report, and count a task with several of t
   expect(emptyReport(empty, 'summary')).toBe('filter')
   // What the space does not have narrows nothing.
   expect(total({ labels: ['deleted'], project: 'nowhere' })).toBe(80)
+  // The week of a project that is not here yet is empty, and not the one of all of them.
+  const unknown = reportOf(all, projectWeek('nowhere', '2026-12-24'), known)
+  expect(projectWeekLabel(unknown)).toBe('За неделю записей нет')
+  expect(reportOf(all, projectWeek('studio', '2026-12-24'), known).seconds).toBe(25 * 60)
   const filter = { project: 'nowhere', labels: ['deleted', 'study'] }
   expect(workingReport(filter, [], [{ id: 'study' }])).toEqual({ project: null, labels: ['study'] })
   const mark = {

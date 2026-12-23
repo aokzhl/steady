@@ -52,6 +52,11 @@ export type ReportRequest = {
   period: ReportPeriod
   /** Any day of the period. */
   day: string
+  /**
+   * Whether a project the space does not have yet has nothing in it, as for its own summary; without it such a
+   * project narrows nothing, as the choice of a report that is not there any more.
+   */
+  strict?: boolean
 } & Pick<ReportFilter, 'tool'> &
   Partial<ReportFilter>
 
@@ -303,12 +308,12 @@ const withoutTask = 'Без задачи'
 
 /** The report of a period: what the results and the marks of `source` have in it. */
 export function timeReport(
-  { period, day, ...asked }: ReportRequest,
+  { period, day, strict = false, ...asked }: ReportRequest,
   { results, marks, tasks, projects, labels, hasHistory, timeZone }: ReportSource,
 ): TimeReport {
   const filter = working(
     { ...noReportFilter, ...asked },
-    (id) => projects.has(id),
+    (id) => strict || projects.has(id),
     (id) => labels.has(id),
   )
   const { tool } = filter
@@ -487,7 +492,7 @@ export function reportProjectLabel(
 
 /** The report whose whole is told over the list of a project: the week of `today`. */
 export const projectWeek = (project: string, today: string): ReportRequest => ({
-  ...{ period: 'week', day: today, tool: null, project },
+  ...{ period: 'week', day: today, tool: null, project, strict: true },
 })
 
 const fullPomodoros = countOf('полный помодоро', 'полных помодоро', 'полных помодоро')

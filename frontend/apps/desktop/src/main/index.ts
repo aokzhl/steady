@@ -541,6 +541,7 @@ function startApplication() {
     project: reportFilter.project.exactOptional(),
     labels: reportFilter.labels.exactOptional(),
     match: reportFilter.match.exactOptional(),
+    strict: z.boolean().exactOptional(),
   } satisfies Record<keyof ReportRequest, z.ZodType>)
   ipcMain.handle(watchReportChannel, (event, scope: unknown, request: unknown, id: unknown) => {
     assertTrustedSender(event)
