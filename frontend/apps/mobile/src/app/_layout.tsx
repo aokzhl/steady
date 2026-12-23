@@ -5,10 +5,14 @@ import { LogBox, StatusBar } from 'react-native'
 
 import { useSessionLifecycle } from '@/modules/account'
 import { GuestImportPage, guestImports } from '@/modules/guest-import'
+import { themeChoice } from '@/modules/settings'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { useColors, useColorTheme } from '@/shared/ui/theme'
 
 const queryClient = new QueryClient()
+
+// Before the first frame, which would show the theme of the system.
+themeChoice.restore()
 
 // `mise run mobile:smoke` checks a dev build, where LogBox notices would cover the screen.
 if (process.env.EXPO_PUBLIC_STEADY_SMOKE) LogBox.ignoreAllLogs()

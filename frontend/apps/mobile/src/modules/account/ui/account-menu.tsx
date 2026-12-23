@@ -1,7 +1,7 @@
 import type { Credentials } from '@steady/native-session'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { BackHandler, Keyboard, Text } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
@@ -183,6 +183,13 @@ export const AccountMenu = observer(function AccountMenu({
     else store.dismissSignIn()
     return next
   }
+  const latestSignOut = useRef(requestSignOut)
+  useEffect(() => {
+    latestSignOut.current = requestSignOut
+  })
+  useEffect(() => {
+    if (store.takeSignOutAsked()) void latestSignOut.current()
+  }, [])
   function giveUpSignIn() {
     setWarning(null)
     if (reset.step !== null) leaveReset(false)

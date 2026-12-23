@@ -156,6 +156,20 @@ test('the account shows what of it waits to be sent', async () => {
   await accountStore.signOut()
 })
 
+test('«Выйти» of the settings asks the same and signs out only then', async () => {
+  accountStore.askSignOut()
+  const close = await openMenu(async () => 1)
+  expect(await screen.findByText(warning)).toBeVisible()
+  expect(accountStore.workspaceOwner).toBe(accountA.id)
+  await act(() => fireEvent.press(screen.getByTestId('cancel-sign-out')))
+  // It is asked once.
+  expect(screen.queryByText(warning)).toBeNull()
+  await act(() => fireEvent.press(screen.getByTestId('sign-out')))
+  await act(() => fireEvent.press(screen.getByTestId('confirm-sign-out')))
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalled()
+})
+
 test('an account check that Focus cannot answer still shows on the account screen', async () => {
   // Focus answers but cannot tell the account; sso still accepts the sign-out.
   mockRequest.mockImplementation(async (request) =>
