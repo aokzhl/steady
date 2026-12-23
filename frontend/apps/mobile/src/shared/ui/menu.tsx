@@ -310,6 +310,7 @@ export function MenuItem({
       <Icon size={dimensions['icon-small']} color={colors['muted-foreground']} />
       <View style={{ flex: 1 }}>
         <Text
+          maxFontSizeMultiplier={maxTextScale}
           style={{
             color: colors['popover-foreground'],
             fontSize: typography.body.size + 1,
@@ -320,6 +321,7 @@ export function MenuItem({
         </Text>
         {caption && (
           <Text
+            maxFontSizeMultiplier={maxTextScale}
             style={{
               color: colors['muted-foreground'],
               fontSize: typography.caption.size,
