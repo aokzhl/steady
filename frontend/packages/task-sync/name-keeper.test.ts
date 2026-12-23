@@ -104,6 +104,33 @@ test('while a name is being written it takes no changes and cannot be given up',
   expect(names.state()).toMatchObject({ name: 'Студия дизайна', saving: false })
 })
 
+test('a name given up with its space does not come back when its write fails', async () => {
+  const { file, names, slow } = setUp()
+  await names.start(studio, 'sidebar')
+  names.change('Другое')
+  const written = slow()
+  const saved = names.save(true)
+  names.end()
+  file.broken = true
+  written()
+  await saved
+  expect(names.state()).toBeNull()
+  expect(file.held).toBe(0)
+})
+
+test('a name that could not be saved moves to where its field is opened again', async () => {
+  const { file, names } = setUp()
+  expect(await names.start(studio, 'heading')).toBe(true)
+  names.change('Студия дизайна')
+  file.broken = true
+  await names.save(false)
+  expect(await names.start(studio, 'sidebar')).toBe(true)
+  expect(names.state()).toMatchObject({ place: 'sidebar', name: 'Студия дизайна' })
+  // The field of another name does not open over it.
+  expect(await names.start(null, 'heading')).toBe(false)
+  expect(names.state()).toMatchObject({ id: 'studio', place: 'sidebar' })
+})
+
 test('a name can be given up, also with its space', async () => {
   const { file, names } = setUp()
   await names.start(studio, 'sidebar')

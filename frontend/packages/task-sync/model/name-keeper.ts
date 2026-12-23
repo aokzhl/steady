@@ -90,7 +90,9 @@ export function createNameKeeper<Place extends string = string>({
       set(null)
       return true
     } catch {
-      set({ ...current, problem: notSaved, saving: false })
+      // Given up meanwhile with its space.
+      if (edit === null) return true
+      set({ ...edit, problem: notSaved, saving: false })
       return false
     }
   }
@@ -103,10 +105,15 @@ export function createNameKeeper<Place extends string = string>({
     },
     /**
      * Opens the field at `place` for the name of `thing`, or of a new one with null, once the
-     * previous name is saved; one that cannot be saved stays.
+     * previous name is saved; true once it is open. A name that cannot be saved stays: its own field
+     * moves to `place` with it, and the field of another one does not open.
      */
-    async start(thing: Original | null, place: Place) {
-      if (!(await save(false))) return
+    async start(thing: Original | null, place: Place): Promise<boolean> {
+      if (!(await save(false))) {
+        if (edit?.id !== (thing?.id ?? null)) return false
+        set({ ...edit, place })
+        return true
+      }
       original = thing
       set({
         id: thing?.id ?? null,
@@ -115,6 +122,7 @@ export function createNameKeeper<Place extends string = string>({
         problem: null,
         saving: false,
       })
+      return true
     },
     change(name: string) {
       if (edit && !edit.saving) set({ ...edit, name, problem: null })
