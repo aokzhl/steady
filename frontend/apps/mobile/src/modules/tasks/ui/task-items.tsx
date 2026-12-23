@@ -113,6 +113,7 @@ export const TaskItem = memo(function TaskItem({
   return (
     <>
       <TaskRow
+        occurrence={item.id}
         title={item.title}
         parent={item.parent}
         progress={item.progress}
@@ -196,6 +197,10 @@ export function OpenedDetails({
         setDetails((shown) => (shown?.id === from ? { ...shown, id } : shown))
       }
       onOpenParent={({ id }) => open(id, true)}
+      onLeave={(next) => {
+        setDetails(null)
+        next()
+      }}
     />
   )
 }

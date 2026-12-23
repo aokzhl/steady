@@ -25,6 +25,7 @@ import { pathLabel, restoreProblem, subtaskProgress } from '@steady/task-sync/su
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
 import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
 import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { ToolMenu } from '@/modules/focus'
 import { LabelBadges } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
@@ -40,7 +41,6 @@ import {
 } from '@/shared/ui/theme'
 import { PriorityMark } from './priority'
 import { RepeatMark } from './schedule-sheet'
-import { ToolMenu } from './tool-menu'
 
 /** How much of a task shows that is in the list only to tell where its subtask belongs. */
 const contextOpacity = 0.55
@@ -57,6 +57,8 @@ const caption = {
 } as const
 
 type TaskRowProps = {
+  /** The occurrence of the row, which ▶ starts a time tool for. */
+  occurrence: string
   title: string
   /** What a subtask that was deleted by itself belongs to; it stands before the title. */
   parent?: TaskParent | null
@@ -104,6 +106,7 @@ type TaskRowProps = {
  * the title over its metadata line, the flag of its priority and ▶. Only the checkbox changes the completion.
  */
 export function TaskRow({
+  occurrence,
   title,
   parent = null,
   progress = null,
@@ -332,7 +335,7 @@ export function TaskRow({
           column of the others. */}
       {!stacked && unskip}
       {!completed && !skipped && !deleted && !readOnly && !contextOnly && (
-        <ToolMenu title={title} variant="row" />
+        <ToolMenu title={title} occurrence={occurrence} variant="row" />
       )}
       {(completed || contextOnly) && !deleted && !readOnly && priority !== null && (
         <View style={{ width: touchTarget }} />

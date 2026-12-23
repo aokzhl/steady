@@ -31,6 +31,18 @@ export function useTaskDetails(owner: string, id: string, opening: number) {
   return details
 }
 
+/** One occurrence as it is now; null once it is gone. */
+export async function readTask(owner: string, id: string) {
+  let stop = () => {}
+  try {
+    return await new Promise<TaskDetails | null>((resolve, reject) => {
+      stop = tasksFor(owner).watchTask(id, resolve, reject)
+    })
+  } finally {
+    stop()
+  }
+}
+
 /**
  * The changes of a task in its details; each shows through the live details and lists.
  * `onDeleted` and `onDiscarded` hear of it even if the details closed with the task.

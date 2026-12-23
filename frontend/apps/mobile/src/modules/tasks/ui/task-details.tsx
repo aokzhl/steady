@@ -36,6 +36,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native'
+import { FocusHistory, ToolMenu } from '@/modules/focus'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import { useLeftField } from '@/shared/lib/left-field'
@@ -60,7 +61,6 @@ import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { SubtasksField } from './subtasks-field'
 import type { Space } from './tasks-provider'
-import { ToolMenu } from './tool-menu'
 
 export const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
 export const skipFailed = 'Не удалось изменить пропуск. Повторите попытку.'
@@ -86,6 +86,8 @@ type DetailsProps = TaskCommands & {
   onGoOn?: (from: string, next: string) => void
   /** Goes to the task of a subtask once its own details are closed. */
   onOpenParent: (parent: TaskParent) => void
+  /** Goes on to `next`, another task, once these details are closed. */
+  onLeave: (next: () => void) => void
 }
 
 /**
@@ -440,6 +442,7 @@ function OpenDetails({
   onClose,
   onGoOn,
   onOpenParent,
+  onLeave,
 }: DetailsProps & { task: TaskOccurrence | Details; listed: boolean }) {
   const colors = useColors()
   const [scheduling, setScheduling] = useState(false)
@@ -731,6 +734,14 @@ function OpenDetails({
       }}
     />
   )
+  const toolMenu = (variant: 'compact' | 'details') => (
+    <ToolMenu
+      title={task.title}
+      occurrence={task.id}
+      variant={variant}
+      onLeave={(next) => void close(() => onLeave(next))}
+    />
+  )
   const deleteButton = (
     <IconButton
       label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
@@ -781,7 +792,7 @@ function OpenDetails({
                   const icons = level < 2
                   return (
                     <>
-                      <ToolMenu title={task.title} variant="compact" />
+                      {toolMenu('compact')}
                       {skipped ? (
                         <SkippedMark icon={icons} room={room} />
                       ) : (
@@ -806,7 +817,7 @@ function OpenDetails({
               </FittedRow>
             ) : (
               <>
-                <ToolMenu title={task.title} variant="details" />
+                {toolMenu('details')}
                 {completeButton()}
                 <View style={{ marginLeft: 'auto' }}>{deleteButton}</View>
               </>
@@ -916,6 +927,7 @@ function OpenDetails({
       {/* The mockups draw the labels of a subtask over its note. */}
       {parent ? labelsField : noteField}
       {parent ? noteField : labelsField}
+      <FocusHistory owner={space.owner} task={task.taskId} opening={space.opening} />
       {deliveries && <DeliveryNotes deliveries={deliveries} />}
       {priority.isError && <Alert>Не удалось изменить приоритет. Повторите попытку.</Alert>}
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
@@ -975,6 +987,10 @@ function OpenDetails({
             setChildId((shown) => (shown === childId ? null : shown))
           }}
           onOpenParent={() => setChildId(null)}
+          onLeave={(next) => {
+            setChildId(null)
+            void close(() => onLeave(next))
+          }}
         />
       )}
     </Sheet>
