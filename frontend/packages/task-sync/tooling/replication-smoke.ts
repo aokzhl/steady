@@ -2379,7 +2379,10 @@ try {
     await untilFirstLoad(macA)
     const [from, into] = [guestFile(), mac.databaseOf(accountA.id)]
     const files = { guest: from, account: into }
-    assert.deepEqual(await guestImportOffer(files), { tasks: 302, results: 1, settings: false })
+    assert.deepEqual(await guestImportOffer(files), {
+      ...{ tasks: 302, deleted: 1, projects: 1, labels: 1 },
+      ...{ results: 1, settings: false },
+    })
     await importGuest({ ...files, owner: accountA.id, newId: randomUUID })
     assert.equal(await guestImportOffer(files), null)
     await from.close()
@@ -2394,15 +2397,12 @@ try {
     const guests = (items: TaskListItem[]) =>
       items.filter(({ title }) => title.startsWith('Гость '))
     for (const tasks of [macA, phoneA]) {
-      const inProject = await listed(
-        tasks,
-        { project: project.id },
-        (items) =>
-          guests(items).length === 300 &&
-          items.every(({ delivery }) => delivery.state === 'confirmed'),
-      )
-      assert.equal(inProject.filter(({ completed }) => completed).length, 100)
-      assert.ok(inProject.every(({ labels }) => labels?.[0]?.id === label.id))
+      const isWhole = (count: number) => (items: TaskListItem[]) =>
+        guests(items).length === count &&
+        items.every(({ delivery }) => delivery.state === 'confirmed')
+      const open = await listed(tasks, { project: project.id }, isWhole(200))
+      const done = await listed(tasks, 'completed', isWhole(100))
+      assert.ok(guests([...open, ...done]).every(({ labels }) => labels?.[0]?.id === label.id))
       const [time] = await resultsOf(tasks, child.taskId, (results) => results.length === 1)
       assert.equal(time!.title, 'Гостевая часть')
       const moved = await details(tasks, ({ completed }) => completed, series.id)

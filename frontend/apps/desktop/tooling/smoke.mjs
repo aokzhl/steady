@@ -61,7 +61,8 @@ try {
 
   // The first run opens Today of an empty storage: no demo task, and its file is gone.
   const empty = window.getByRole('heading', { name: 'Задач пока нет' })
-  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Сегодня')
+  // The first start of all on a machine of CI: its files are not in memory yet.
+  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Сегодня', { timeout: 30_000 })
   await expect(empty).toBeVisible()
   await expect(window.getByText('Добавьте первую задачу в строке выше')).toBeVisible()
   await expect(window.getByRole('checkbox')).toHaveCount(0)
