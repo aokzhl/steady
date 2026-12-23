@@ -33,6 +33,8 @@ import {
   archiveProjectChannel,
   restoreProjectChannel,
   setTaskLabelChannel,
+  searchTasksChannel,
+  watchSearchedChannel,
   createLabelChannel,
   renameLabelChannel,
   deleteLabelChannel,
@@ -98,6 +100,8 @@ const api: DesktopApi = {
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
   watchProjects: (scope, listener) => watch(watchProjectsChannel, [scope], listener),
   watchLabels: (scope, listener) => watch(watchLabelsChannel, [scope], listener),
+  searchTasks: (scope, search) => ipcRenderer.invoke(searchTasksChannel, scope, search),
+  watchSearched: (scope, listener) => watch(watchSearchedChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
   renameTask: (scope, task, title, basedOn) =>

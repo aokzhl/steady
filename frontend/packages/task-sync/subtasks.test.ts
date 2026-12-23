@@ -9,7 +9,13 @@ import {
   subtaskProgress,
   withExpanded,
 } from '@steady/task-sync/subtask'
-import { isEmptyDraft, newDraft, withTypedChild } from '@steady/task-sync/task-draft'
+import {
+  draftChildProblem,
+  isEmptyDraft,
+  newChildProblem,
+  newDraft,
+  withTypedChild,
+} from '@steady/task-sync/task-draft'
 import { foundCount, listSections } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { childOccurrenceId } from './model/derived-id.ts'
@@ -347,6 +353,17 @@ test('the form keeps what is typed for a subtask', () => {
   expect(withTypedChild(draft, 'child')).toBe(draft)
   const long = { ...draft, newChild: 'я'.repeat(501) }
   expect(withTypedChild(long, 'child')).toBe(long)
+})
+
+test('the form tells what to correct in a subtask before the task is created', () => {
+  const long = 'я'.repeat(501)
+  expect(draftChildProblem({ title: 'Шаг', note: null })).toBeNull()
+  expect(draftChildProblem({ title: ' ', note: null })).toContain('название')
+  expect(draftChildProblem({ title: long, note: null })).toContain('500')
+  expect(draftChildProblem({ title: 'Шаг', note: 'я'.repeat(50_001) })).not.toBeNull()
+  // Nothing typed for the next one is no problem.
+  expect(newChildProblem('  ')).toBeNull()
+  expect(newChildProblem(long)).toContain('500')
 })
 
 test('the outline of a row: how many are done, and when they show', () => {

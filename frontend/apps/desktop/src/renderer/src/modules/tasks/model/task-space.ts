@@ -93,15 +93,28 @@ function useListedChanges() {
       setRequested((current) => new Map([...current].filter(([_key, { settled }]) => !settled))),
     [],
   )
-  /** The listed task with what was requested of it. */
+  /** The listed task with what was requested of it and of its subtasks. */
   const show = useCallback(
-    (item: TaskListItem) =>
-      [...requested.values()]
-        .filter(({ change }) => change.id === item.id || change.id === item.taskId)
-        .reduce((shown, { change }) => {
-          const requested = typeof change.shown === 'function' ? change.shown(shown) : change.shown
-          return { ...shown, ...requested }
-        }, item),
+    (item: TaskListItem) => {
+      const own = (item: TaskListItem) =>
+        [...requested.values()]
+          .filter(({ change }) => change.id === item.id || change.id === item.taskId)
+          .reduce((shown, { change }) => {
+            const requested =
+              typeof change.shown === 'function' ? change.shown(shown) : change.shown
+            return { ...shown, ...requested }
+          }, item)
+      if (requested.size === 0) return item
+      const children = item.children.map(own)
+      const marked = (items: readonly TaskListItem[]) =>
+        items.filter(({ completed }) => completed).length
+      // A filter may leave some of the subtasks out, which are counted too.
+      const progress = item.progress && {
+        ...item.progress,
+        done: item.progress.done + marked(children) - marked(item.children),
+      }
+      return { ...own(item), children, progress }
+    },
     [requested],
   )
   return {

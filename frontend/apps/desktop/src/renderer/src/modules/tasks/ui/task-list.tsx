@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -25,11 +26,12 @@ import {
   rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
+import { useCommandKey } from '@/shared/lib/shortcut'
 import { Button } from '@/shared/ui/button'
-import { isCreateShortcut } from '../model/create-shortcut'
 import { AppNotice, NoticeStatus } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { EmptyList } from './empty-list'
@@ -37,6 +39,7 @@ import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
 import { NewTaskForm } from './new-task-form'
 import { NoDetails, notRestored, TaskDetails } from './task-details'
+import { SubtaskRow } from './subtask-row'
 import { TaskRow } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
@@ -223,29 +226,8 @@ export function TaskWorkspace() {
   )
 }
 
-/**
- * Calls `create` for ⌘N anywhere in the window but over an open dialog or menu, which keep the
- * keyboard to themselves.
- */
-function useCreateShortcut(create: () => void) {
-  const latest = useRef(create)
-  useEffect(() => {
-    latest.current = create
-  })
-  useEffect(() => {
-    const pressed = (event: KeyboardEvent) => {
-      if (!isCreateShortcut(event) || event.defaultPrevented) return
-      event.preventDefault()
-      const layer = ':is([role=dialog], [role=menu])[data-state=open]'
-      if (!document.querySelector(layer)) latest.current()
-    }
-    window.addEventListener('keydown', pressed)
-    return () => window.removeEventListener('keydown', pressed)
-  }, [])
-}
-
 function OpenList({ space }: { space: Space }) {
-  const { list, filter, sidebarHidden, visit } = useTasks()
+  const { list, filter, sidebarHidden, visit, expanded, expand } = useTasks()
   const draft = useForm<Draft>({ defaultValues: { title: '' } })
   const { items, day, failed, empty, firstLoad, notSaved, selected, select, newTask } = space
   const details = useDetailsFocus(selected?.id ?? null, visit)
@@ -259,7 +241,7 @@ function OpenList({ space }: { space: Space }) {
       setFormVisit(visit)
       newTask.open()
     })
-  useCreateShortcut(openForm)
+  useCommandKey('n', openForm)
   const region = useRef<HTMLElement>(null)
   const [listFocus, setListFocus] = useState(0)
   /** Moves the focus to the list, once it is back if the details took its place. */
@@ -267,6 +249,15 @@ function OpenList({ space }: { space: Space }) {
   useLayoutEffect(() => {
     if (listFocus > 0) (region.current ?? addButton.current)?.focus({ preventScroll: true })
   }, [listFocus])
+  // A task found by the search opens once its list shows it.
+  const { found, foundOpened } = space
+  const { open: openDetails } = details
+  const selectedId = selected?.id
+  useEffect(() => {
+    if (found === null || found !== selectedId) return
+    openDetails(found)
+    foundOpened()
+  }, [found, selectedId, openDetails, foundOpened])
   const { project, projects, labels } = space
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
@@ -287,11 +278,53 @@ function OpenList({ space }: { space: Space }) {
     const back = details.trigger.current ?? addButton.current
     back?.focus()
   }, [newTask.shown, details.trigger])
-  const row = (item: TaskListItem) => (
+  /** Opens the details of a task or of a subtask, which then shows under its task. */
+  const openTask = ({ id, parent }: Pick<TaskListItem, 'id' | 'parent'>) =>
+    space.afterTitle(() => {
+      newTask.close()
+      select(id, parent?.taskId)
+      details.open(id)
+    })
+  /** The task of the selected subtask, if the list has it. */
+  const parentRow = items?.find(({ id }) => id === selected?.parent?.id) ?? null
+  // Without its own row a subtask has the one of its task to go back to.
+  const parentClosed = parentRow !== null && !childrenShown(parentRow, expanded)?.open
+  const focusRow = parentClosed ? parentRow.id : selected?.id
+  const detailsOf = (item: TaskListItem) => ({
+    ref: item.id === focusRow ? details.trigger : null,
+    selected: item.id === selected?.id,
+    open: () => openTask(item),
+  })
+  const row = (item: TaskListItem) => {
+    const subtasks = childrenShown(item, expanded)
+    return (
+      <Fragment key={item.id}>
+        {taskRow(item, subtasks)}
+        {subtasks?.open && (
+          <div role="group" aria-label={'Подзадачи: ' + item.title}>
+            {item.children.map((child) => (
+              <SubtaskRow
+                key={child.id}
+                data-task-id={child.id}
+                subtask={child}
+                readOnly={isArchived(child)}
+                onCompletedChange={(completed) => void space.setCompleted(child.id, completed)}
+                details={detailsOf(child)}
+              />
+            ))}
+          </div>
+        )}
+      </Fragment>
+    )
+  }
+  const taskRow = (item: TaskListItem, subtasks: ReturnType<typeof childrenShown>) => (
     <TaskRow
-      key={item.id}
       data-task-id={item.id}
-      title={item.title}
+      // A deleted subtask is a row of its own, with its path.
+      title={pathLabel(item)}
+      progress={item.progress}
+      subtasks={subtasks && { ...subtasks, onToggle: () => expand(item.taskId, !subtasks.open) }}
+      contextOnly={item.contextOnly}
       priority={item.priority}
       project={rowProject(list, item)}
       labels={item.labels}
@@ -307,6 +340,7 @@ function OpenList({ space }: { space: Space }) {
           ? null
           : {
               at: item.deletedAt,
+              problem: restoreProblem(item),
               restore: async () => {
                 // The row goes away with its button.
                 if (await space.restore.run(item)) focusList()
@@ -314,16 +348,7 @@ function OpenList({ space }: { space: Space }) {
             }
       }
       delivery={item.delivery}
-      details={{
-        ref: item.id === selected?.id ? details.trigger : null,
-        selected: item.id === selected?.id,
-        open: () =>
-          space.afterTitle(() => {
-            newTask.close()
-            select(item.id)
-            details.open(item.id)
-          }),
-      }}
+      details={detailsOf(item)}
     />
   )
   return (
@@ -448,10 +473,14 @@ function OpenList({ space }: { space: Space }) {
           focusRequest={details.focusRequest}
           takeFocus={details.takeFocus}
           setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
+          openSubtask={openTask}
+          openParent={parentRow && (() => openTask(parentRow))}
           remove={{
             run: () =>
               space.afterTitle(async () => {
                 if (!(await space.remove.run(selected))) return
+                // The task of a removed subtask takes its place.
+                if (parentRow) select(parentRow.id)
                 details.close()
                 focusList()
               }),

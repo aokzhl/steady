@@ -7,6 +7,7 @@ vi.mock('@/shared/api', () => ({ setUnsavedInput: vi.fn() }))
 // The editor of the note works only in a window.
 vi.mock('./note-field', () => ({ TaskNote: () => null }))
 
+import { createSubtaskKeeper } from '@steady/task-sync/subtask-keeper'
 import { createNotes } from '../model/notes'
 import { TaskDetails } from './task-details'
 
@@ -57,6 +58,7 @@ function buttons(deliveries: Details['deliveries']) {
         priority: { save, failed: false },
         project: { save, failed: false },
         labels: { save, failed: false },
+        subtasks: { typed: createSubtaskKeeper({ add: async () => {} }), setCompleted: vi.fn() },
         note: { notes: createNotes(async () => {}), stored: { note: null, revision: 1 } },
         hold: vi.fn(),
       },
@@ -66,6 +68,8 @@ function buttons(deliveries: Details['deliveries']) {
       focusRequest: 0,
       takeFocus: () => false,
       setCompleted: vi.fn(),
+      openSubtask: vi.fn(),
+      openParent: null,
       remove: command,
       discard: { run: save, failed: false },
       restore: command,
