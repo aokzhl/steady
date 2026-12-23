@@ -168,8 +168,8 @@ export type AppliedSchedule = { schedule: TaskSchedule; basedOn: BasedOn }
 /**
  * What «Готово» applies of the `chosen` schedule, over the one the task has now. In a series the day,
  * the time and the repeat change apart: what the user left as it was is no choice against another
- * device, so it is the one of now. What both changed is based on the opened one, and Focus finds the
- * conflict. The day and the time of a one-off task are one choice.
+ * device, so it is the one of now. What both changed, each to a value of its own, is based on the
+ * opened one, and Focus finds the conflict. The day and the time of a one-off task are one choice.
  */
 export function scheduleToApply(
   chosen: TaskSchedule,
@@ -186,9 +186,11 @@ export function scheduleToApply(
     plannedTime: sameTime ? now.plannedTime : chosen.plannedTime,
     repeat: (same ? now.repeat : chosen.repeat) ?? null,
   }
+  /** Whether the user and another device left what was there for two different values. */
   const both =
-    (!sameTime && now.plannedTime !== before.plannedTime) ||
-    (!same && !sameRepeat(now.repeat ?? null, before.repeat ?? null))
+    (now.plannedTime !== before.plannedTime && schedule.plannedTime !== now.plannedTime) ||
+    (!sameRepeat(now.repeat ?? null, before.repeat ?? null) &&
+      !sameRepeat(schedule.repeat, now.repeat ?? null))
   return {
     // A one-off task without a date has no time either.
     schedule: series ? schedule : withDay(schedule, schedule.day),
@@ -229,6 +231,22 @@ export function openSchedule(
     month: schedule.day ?? week ?? today,
     series,
   }
+}
+
+/**
+ * The draft over the occurrence as it is now. In a series what the user left as it was follows another
+ * device, as `scheduleToApply` takes it; the draft of a one-off task stays as it was opened.
+ */
+export function draftOver(
+  draft: ScheduleDraft,
+  opened: OpenedSchedule,
+  current: Parameters<typeof scheduleToApply>[2],
+): ScheduleDraft {
+  const series = current.series ?? null
+  if (!series && !current.ended) return { ...draft, series }
+  const { schedule } = scheduleToApply(draft.schedule, opened, current)
+  const isRead = draft.typed === typedDay(draft.schedule.day)
+  return { ...draft, schedule, series, typed: isRead ? typedDay(schedule.day) : draft.typed }
 }
 
 /** The draft with `schedule`, whose day is in view if it is `chosen` or another one. */

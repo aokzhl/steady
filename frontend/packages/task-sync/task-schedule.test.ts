@@ -7,6 +7,7 @@ import {
   chooseRepeat,
   chooseTime,
   dayProblem,
+  draftOver,
   enteredDay,
   monthDays,
   openSchedule,
@@ -368,6 +369,29 @@ describe('the repeat of «Расписание»', () => {
       schedule: chosen,
       basedOn: revisions,
     })
+  })
+
+  test('the draft of a series follows another device where the user chose nothing', () => {
+    const before = { day: today, plannedTime: null, repeat: { kind: 'daily' } } as const
+    const opened = { schedule: before, revisions: { schedule: 1, recurrence: 2 } }
+    const series = { period: 'day', on: today, rule: newRule(today, before.repeat, 540) } as const
+    const now = { ...before, day: thursday, plannedTime: 540 }
+    const draft = openSchedule(before, today, series)
+    const weekly = chooseRepeat(draft, 'weekly', today)
+    expect(draftOver(weekly, opened, { schedule: now, series })).toMatchObject({
+      schedule: { ...now, repeat: { kind: 'weekly' } },
+      typed: '24.12.2026',
+    })
+    // What is typed stays, and the draft of a one-off task is as it was opened.
+    const typed = typeDay(draft, '25.12')
+    expect(draftOver(typed, opened, { schedule: now, series }).typed).toBe('25.12')
+    expect(draftOver(draft, opened, { schedule: now, series: null })).toEqual({
+      ...draft,
+      series: null,
+    })
+    // The same choice on both devices is no conflict.
+    const same = scheduleToApply({ ...before, plannedTime: 540 }, opened, { schedule: now, series })
+    expect(same.basedOn).toEqual({ schedule: 1, recurrence: undefined })
   })
 
   test('a series takes the time and the repeat of two devices, each its own field', () => {
