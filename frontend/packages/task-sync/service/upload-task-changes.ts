@@ -65,7 +65,9 @@ const requestSize = 100
  * operations that depend on the outcome of another (`onlyWith`): without it they are left out. A
  * request that fails is repeated without the ones answered before, which `outcomes` has; after a restart they
  * all go again, and Focus answers what it has already seen with the stored outcomes. Null and `invalid` are as in
- * `TaskSyncPorts.applyTaskChanges`; `invalid` is of its own request alone.
+ * `TaskSyncPorts.applyTaskChanges`. Focus answers `invalid` for a whole request and applies none of it, so
+ * its halves go again in the same order, until the refusal is of one operation: the others are not lost with
+ * it, and what refers to it is refused by itself.
  */
 async function send(
   prepared: readonly Prepared[],
@@ -75,14 +77,22 @@ async function send(
   let part: TaskChangeOperation[] = []
   /** Sends what is collected; false without a session. */
   async function flush() {
-    const sent = part
+    const collected = part
     part = []
-    if (sent.length === 0) return true
+    return sendPart(collected)
+  }
+  async function sendPart(sent: TaskChangeOperation[]): Promise<boolean> {
+    const [first] = sent
+    if (!first) return true
     const answer = await request(sent)
     if (answer === null) return false
+    if (answer === 'invalid' && sent.length > 1) {
+      const half = Math.ceil(sent.length / 2)
+      return (await sendPart(sent.slice(0, half))) && (await sendPart(sent.slice(half)))
+    }
     const answers =
       answer === 'invalid'
-        ? sent.map(({ id }) => ({ id, status: 'rejected', reason: 'invalid' }) as const)
+        ? [{ id: first.id, status: 'rejected', reason: 'invalid' } as const]
         : answer
     for (const outcome of answers) outcomes.set(outcome.id, outcome)
     return true
@@ -115,7 +125,8 @@ function unlessClosed<T>(request: () => Promise<T>, closing: AbortSignal) {
 /**
  * The results of the time tools Focus refused with their task, to be sent without it: the task may be
  * gone for good since, undone on another device, and its time must not stay on this one alone. The title
- * stays with the time. A task that only this device has keeps its results here.
+ * stays with the time. A task that only this device has, also as Focus has just refused it, keeps its
+ * results here.
  */
 async function withoutTasks(
   database: CommonPowerSyncDatabase,
@@ -124,12 +135,21 @@ async function withoutTasks(
   answers: ReadonlyMap<string, TaskChangeOutcome>,
 ) {
   const again: { refused: string; sent: Prepared & { operation: TaskChangeOperation } }[] = []
+  const refusedNow = new Set(
+    prepared.flatMap(({ operation }) =>
+      operation?.table === 'tasks' &&
+      operation.op === 'put' &&
+      answers.get(operation.id)?.status === 'rejected'
+        ? operation.row_id
+        : [],
+    ),
+  )
   for (const { metadata, operation } of prepared) {
     if (operation?.table !== 'time_tool_results' || operation.op !== 'put') continue
     const answer = answers.get(operation.id)
     if (answer?.status !== 'rejected' || (answer.reason ?? 'refused') !== 'refused') continue
     const { task_id: task, occurrence_id: _occurrence, ...data } = operation.data
-    if (!task || (await isRefusedTask(database, task))) continue
+    if (!task || refusedNow.has(task) || (await isRefusedTask(database, task))) continue
     const sent = { metadata, operation: { ...operation, id: newId(), data } }
     again.push({ refused: operation.id, sent })
   }
