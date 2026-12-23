@@ -1,0 +1,79 @@
+appId: app.steady.mobile
+# «Расписание» of a day of a repeating task moves this day alone: «Отменить» brings it back, a moved
+# day stands beside the one of the series, and a restart keeps it. The screenshots are for the
+# reference of #216.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Прогулка перед работой
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Каждый день
+- waitForAnimationToEnd
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Каждый день
+
+# The day moves alone, and «Отменить» brings it back.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- assertVisible: Новый день перенесёт только это выполнение
+- assertNotVisible: Убрать дату
+- takeScreenshot: schedule-occurrence
+- tapOn: Завтра
+- assertVisible: Перенесёт только это выполнение
+- takeScreenshot: schedule-occurrence-moved
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: notice-undo
+- assertVisible: Сегодня, Каждый день
+
+# Moved again, it leaves today and stands beside the day of the series.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn: Завтра
+- tapOn:
+    id: save-schedule
+    waitToSettleTimeoutMs: 500
+- assertVisible: Перенесено
+- takeScreenshot: moved-notice
+- assertVisible: Завтра, Каждый день
+- tapOn: Назад
+- assertVisible: На сегодня задач нет
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: На сегодня задач нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible:
+    text: Прогулка перед работой, Завтра, Каждый день
+    index: 1
+- tapOn:
+    id: task-checkbox
+    index: 0
+- assertVisible: Прогулка перед работой, выполнено
+- assertVisible: Прогулка перед работой

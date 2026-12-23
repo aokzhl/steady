@@ -164,10 +164,13 @@ function OpenList({ space }: { space: Space }) {
     moving.moved()
   })
   const unreadable = failed || space.unreadable
-  /** Whose details are open; `held` for a task opened from its subtask, which the list may not show. */
-  const [details, setDetails] = useState<{ id: string; held: boolean } | null>(null)
+  /**
+   * Whose details are open; `held` for a task opened from its subtask, which the list may not show.
+   * They stay the same ones, `opened` for the first id, when they go on with another day of a series.
+   */
+  const [details, setDetails] = useState<{ opened: string; id: string; held: boolean } | null>(null)
   const openId = details?.id ?? null
-  const open = (id: string, held = false) => setDetails({ id, held })
+  const open = (id: string, held = false) => setDetails({ opened: id, id, held })
   const [folded, setFolded] = useState<readonly string[]>([])
   const opened = listed?.find((item) => item.id === openId) ?? null
   const sections = items ? listSections(list, items) : []
@@ -212,6 +215,7 @@ function OpenList({ space }: { space: Space }) {
             day={item.scheduledOn}
             today={day}
             minutes={item.plannedTime}
+            series={item.series}
             completedAt={rowCompletedAt(list, working, item)}
             deleted={
               item.deletedAt === null
@@ -285,7 +289,7 @@ function OpenList({ space }: { space: Space }) {
       )}
       {details !== null && (
         <TaskDetails
-          key={details.id}
+          key={details.opened}
           id={details.id}
           listed={opened}
           space={space}
@@ -295,6 +299,7 @@ function OpenList({ space }: { space: Space }) {
           // Another task may be open by the time this one is written.
           onClose={() => setDetails((shown) => (shown === details ? null : shown))}
           held={details.held}
+          onGoOn={(id) => setDetails((shown) => (shown === details ? { ...shown, id } : shown))}
           onOpenParent={({ id }) => open(id, true)}
         />
       )}

@@ -1,0 +1,102 @@
+appId: app.steady.mobile
+# A task repeats: «Расписание» gives it a repeat, each day has a mark of its own that a restart keeps,
+# a repeating task takes no subtasks and one with subtasks no repeat. The screenshots are for the
+# references of #215.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Прогулка перед работой
+- tapOn:
+    id: create-task
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+
+# «По дням недели» begins with the day of the week of today, and the last chosen one stays.
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: По будням
+- waitForAnimationToEnd
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- takeScreenshot: schedule-repeat
+- tapOn: По дням недели
+- waitForAnimationToEnd
+# Monday to Friday come from «По будням».
+- tapOn:
+    id: weekday-6
+- waitForAnimationToEnd
+- takeScreenshot: schedule-repeat-days
+- tapOn:
+    id: repeat-kind
+- waitForAnimationToEnd
+- tapOn: Каждый день
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: weekday-6
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Каждый день
+- assertVisible: Подзадачи у повторяющейся задачи появятся позже.
+- waitForAnimationToEnd
+- takeScreenshot: today-recurring
+- tapOn: Назад
+- assertVisible: Прогулка перед работой, Сегодня, Каждый день
+- waitForAnimationToEnd
+- takeScreenshot: today-list
+
+# The mark of today leaves tomorrow open.
+- tapOn:
+    id: task-checkbox
+- assertVisible: Прогулка перед работой, выполнено
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Прогулка перед работой, выполнено
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: Прогулка перед работой, Завтра, Каждый день
+- assertNotVisible: Прогулка перед работой, выполнено
+# One row stands for the series where all days are.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- assertVisible: Прогулка перед работой, Завтра, Каждый день
+
+# The full form: a subtask of the draft leaves no repeat.
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Переезд
+- tapOn: Подробнее
+- waitForAnimationToEnd
+- tapOn:
+    id: new-subtask
+- waitForAnimationToEnd
+- inputText: Коробки
+- pressKey: Enter
+- assertVisible: Коробки
+- tapOn:
+    id: schedule-chip
+- waitForAnimationToEnd
+- tapOn:
+    id: schedule-repeat
+- waitForAnimationToEnd
+- assertVisible: Задача с подзадачами пока не может повторяться.
+- tapOn: Отмена
