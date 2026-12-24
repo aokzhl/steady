@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { childrenShown } from '@steady/task-sync/subtask'
 import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
+import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import type { TaskListItem } from '@/shared/api'
 import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { isMoving } from '@/shared/lib/motion'
@@ -162,12 +163,28 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
   const [stood, setStood] = useState(() => reading && !isMoving())
   if (!reading && stood !== wanted) setStood(wanted)
   const waits = !wanted && reading && stood
-  /** Closes the details: beside a list they stay closed until a task is opened. */
-  const leave = () =>
-    space.afterTitle(() => {
-      if (details.inDetails) details.leave()
+  /**
+   * Closes the details: beside a list they stay closed until a task is opened. The focus goes back to the
+   * row only from them. In a wide window a note that could not be saved keeps them open, as a title does,
+   * but for a task that takes no changes, whose note nothing could save.
+   */
+  const leave = () => {
+    const isInside = document.activeElement?.closest('[data-inspector], .app-notice') != null
+    space.afterTitle(async () => {
+      const task =
+        selected && !isDeleted(selected) && !isArchived(selected) ? selected.taskId : null
+      if (
+        task !== null &&
+        space.fields &&
+        isWide() &&
+        !(await space.fields.note.notes.save([task]))
+      )
+        return document.querySelector<HTMLElement>('[data-inspector] .tiptap')?.focus()
+      if (isInside) details.leave()
+      else details.close()
       if (docked && isWide()) space.showDetails(false)
     })
+  }
   // Escape in the list closes them too, but for a field, which has a use of its own for it.
   const latest = useRef({ leave, closes: false })
   useEffect(() => {
@@ -207,7 +224,9 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
               if (stays) closeForm()
               else newTask.close()
               space.created(task)
-              if (!stays) details.open(task.id)
+              if (stays) return
+              space.showDetails(true)
+              details.open(task.id)
             }}
           />
         ) : shown ? (

@@ -58,7 +58,16 @@ export function startFrom(element: HTMLElement, from: { [name in Moved]?: string
   for (const name of names) style[name] = ''
 }
 
-const marks = ['id', 'role', 'data-task-id', 'data-focus', 'data-task-list', 'data-inspector']
+/** `name` as well: a copied radio button would take the choice from the real ones of its group. */
+const marks = [
+  'id',
+  'name',
+  'role',
+  'data-task-id',
+  'data-focus',
+  'data-task-list',
+  'data-inspector',
+]
 
 /** Takes from the copy of an element what others would find it by, and the keyboard and the mouse with it. */
 export function silence(copy: HTMLElement) {

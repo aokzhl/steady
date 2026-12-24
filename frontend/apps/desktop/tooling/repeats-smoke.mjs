@@ -291,9 +291,8 @@ try {
   await expect(chip()).toBeFocused()
   await expect(rows('Дневник')).toHaveCount(0)
   await expect.poll(() => days('tomorrow', 'Дневник')).toEqual([tomorrow, tomorrow])
-  // «Отменить» by the keyboard gives the focus back to the details.
-  await page.keyboard.press('Shift+Tab')
-  await page.keyboard.press('Shift+Tab')
+  // «Отменить», before the title and × of the details, gives the focus back to them.
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('Shift+Tab')
   await expect(undo()).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(notice()).toHaveCount(0)

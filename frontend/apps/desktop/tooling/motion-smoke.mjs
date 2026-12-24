@@ -5,10 +5,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
-import { unavailableServices } from './guest-fixtures.mjs'
+import { newTitle, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-motion-'))
+const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
 const services = await unavailableServices()
 const env = {
   ...process.env,
@@ -39,6 +40,7 @@ const line = () => page.getByRole('textbox', { name: 'Новая задача' }
 const details = () => page.getByRole('complementary', { name: 'Детали задачи' })
 const form = () => page.getByRole('complementary', { name: 'Новая задача' })
 const titleField = () => details().getByRole('textbox', { name: 'Название задачи' })
+const note = () => details().getByRole('textbox', { name: 'Заметка' })
 const close = () => details().getByRole('button', { name: 'Закрыть панель' })
 const period = (name) => main().getByRole('radio', { name, exact: true })
 
@@ -167,12 +169,12 @@ try {
   await close().click()
   await expect(details()).toHaveCount(0)
   await row('Купить билеты домой').click()
-  await details().getByRole('textbox', { name: 'Заметка' }).click()
+  await note().click()
   await page.keyboard.type('У окна')
   await close().click()
   await expect(details()).toHaveCount(0)
   await row('Купить билеты домой').click()
-  await expect(details().getByRole('textbox', { name: 'Заметка' })).toHaveText('У окна')
+  await expect(note()).toHaveText('У окна')
   await titleField().fill(' ')
   await close().click()
   await expect(details().getByRole('alert')).toHaveText('Введите название задачи.')
@@ -182,6 +184,46 @@ try {
   await expect(titleField()).toHaveValue('Купить билеты домой')
   await page.keyboard.press('Escape')
   await expect(details()).toHaveCount(0)
+
+  // Escape leaves the note too, and the note stays: with its text selected only at the second press.
+  await row('Купить билеты домой').click()
+  await note().click()
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.press('Escape')
+  await expect(note()).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(details()).toHaveCount(0)
+  await expect(row('Купить билеты домой')).toBeFocused()
+  // From the list Escape closes them and leaves the focus where it is.
+  await row('Купить билеты домой').click()
+  await check('Позвонить врачу').focus()
+  await page.keyboard.press('Escape')
+  await expect(details()).toHaveCount(0)
+  await expect(check('Позвонить врачу')).toBeFocused()
+  // A note that could not be written keeps them open with the reason.
+  await row('Купить билеты домой').click()
+  await whileLocked(guestFile, async () => {
+    await note().click()
+    await page.keyboard.type('!')
+    await close().click()
+    await expect(details().getByRole('alert')).toHaveText('Не сохранено', { timeout: 15_000 })
+    await expect(note()).toBeFocused()
+    await expect(close()).toBeVisible()
+  })
+  await close().click()
+  await expect(details()).toHaveCount(0)
+  // Closed there, they open in place of the list of a narrow window with a new task.
+  await page.setViewportSize({ width: 900, height: 820 })
+  await page.keyboard.press('Meta+n')
+  await newTitle(page).fill('Забрать посылку')
+  await page.keyboard.press('Enter')
+  await expect(titleField()).toHaveValue('Забрать посылку')
+  await expect(details().getByRole('button', { name: /^Расписание: / })).toBeFocused()
+  await details().getByRole('button', { name: 'Назад' }).click()
+  await expect(row('Забрать посылку')).toBeFocused()
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await expect(details()).toBeVisible()
+  await close().click()
 
   // Quick changes of mind go on from where the sheet is and end where the last one leads.
   await settled()
@@ -193,11 +235,29 @@ try {
   await expect(titleField()).toHaveValue('Собрать отчёт')
   expect(await edges()).toEqual(opened)
 
+  // What is left of a page as another one opens does not take the choice of its period.
+  for (const name of ['Второй', 'Пустой']) {
+    await sidebar().getByRole('button', { name: 'Новый проект' }).click()
+    await sidebar().getByRole('textbox', { name: 'Название нового проекта' }).fill(name)
+    await page.keyboard.press('Enter')
+    await expect(link(name)).toBeVisible()
+  }
+  await link('Второй').click()
+  await expect(period('Все')).toBeChecked()
+  await settled()
+  const checked = await link('Пустой').evaluate(async (target) => {
+    const counts = []
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    target.click()
+    for (let frame = 0; frame < 12; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      counts.push(document.querySelectorAll('main [role=radiogroup] :checked').length)
+    }
+    return counts
+  })
+  expect(checked).toEqual(checked.map(() => 1))
+
   // #280: an empty project shows nothing of the task before, whatever its period, nor do quick lists.
-  await sidebar().getByRole('button', { name: 'Новый проект' }).click()
-  await sidebar().getByRole('textbox', { name: 'Название нового проекта' }).fill('Пустой')
-  await page.keyboard.press('Enter')
-  await link('Пустой').click()
   await expect(heading()).toHaveText('Пустой')
   await expect(details()).toHaveCount(0)
   await watchTitles()

@@ -32,6 +32,10 @@ export function NoteEditor({
   describedBy,
 }: NoteEditorProps) {
   const [linking, setLinking] = useState(false)
+  const isLinking = useRef(linking)
+  useEffect(() => {
+    isLinking.current = linking
+  }, [linking])
   /** The note the text was opened with, whose lines keep their source. */
   const opened = useRef(note)
   /** The note as the editor gave it last. */
@@ -45,6 +49,14 @@ export function NoteEditor({
         'aria-labelledby': labelledBy,
         ...(readOnly ? { 'aria-readonly': 'true' } : {}),
         ...(describedBy ? { 'aria-describedby': describedBy, 'aria-invalid': 'true' } : {}),
+      },
+      handleDOMEvents: {
+        // The editor takes every Escape for its own; one with nothing to put away leaves the task.
+        keydown: (view, event) =>
+          event.key === 'Escape' &&
+          !event.isComposing &&
+          !isLinking.current &&
+          view.state.selection.empty,
       },
       handleKeyDown(_view, event) {
         // ⌘⇧K, also from a layout without Latin letters.
