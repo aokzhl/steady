@@ -104,7 +104,8 @@ appId: app.steady.mobile
 # A week without a day is of no day of the month.
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Сегодня
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Сегодня'
 - waitForAnimationToEnd
 - inputText: Подвести итоги
 - tapOn:

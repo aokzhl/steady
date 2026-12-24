@@ -24,7 +24,8 @@ tags:
     timeout: 15000
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Без даты
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Без даты'
 - inputText: Разобрать фотографии
 - tapOn:
     id: create-task

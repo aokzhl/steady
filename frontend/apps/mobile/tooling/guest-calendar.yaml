@@ -21,7 +21,8 @@ appId: app.steady.mobile
     id: new-task-title
 - tapOn:
     id: new-task
-- assertVisible: Входящие · 15 .*
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: 15 .*'
 - waitForAnimationToEnd
 - takeScreenshot: calendar-create
 - inputText: Прогулка
@@ -82,7 +83,8 @@ appId: app.steady.mobile
 - tapOn: Задачи на 15 .*
 - tapOn:
     id: new-task
-- assertVisible: Входящие · 15 .*
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: 15 .*'
 - waitForAnimationToEnd
 - inputText: Отправить письмо
 - tapOn:

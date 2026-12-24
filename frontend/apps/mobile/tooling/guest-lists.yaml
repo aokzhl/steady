@@ -46,7 +46,8 @@ appId: app.steady.mobile
 - assertVisible: Задач пока нет
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Завтра
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Завтра'
 - waitForAnimationToEnd
 - inputText: Провести ревью
 - tapOn:
@@ -65,7 +66,8 @@ appId: app.steady.mobile
 - assertVisible: На сегодня задач нет
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Сегодня
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Сегодня'
 - waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn:
@@ -85,7 +87,8 @@ appId: app.steady.mobile
 - assertVisible: Провести ревью, Завтра
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Без даты
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Без даты'
 - waitForAnimationToEnd
 - inputText: Разобрать фотографии
 - tapOn:
