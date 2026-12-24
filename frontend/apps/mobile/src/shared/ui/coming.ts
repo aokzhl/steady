@@ -31,9 +31,6 @@ export function useComing({ fades = false } = {}) {
       if (over && !before) scheduleOnRN(gone)
     },
   )
-  const still = useStill(() => {
-    'worklet'
-    return shown.get()
-  })
+  const still = useStill(shown)
   return { shown, slides: !fades && !reduced, still }
 }

@@ -203,10 +203,10 @@ export function useSheetMotion({
   }, [leaving, reduced, follows, closing, letGo, own])
 
   // Its own way and the one of the finger; the keyboard tells React itself.
-  const still = useStill(() => {
-    'worklet'
-    return Math.abs(pulled.get()) < 1 ? Math.min(own.get(), grown.get()) : 0
-  })
+  const arrived = useDerivedValue(() =>
+    Math.abs(pulled.get()) < 1 ? Math.min(own.get(), grown.get()) : 0,
+  )
+  const still = useStill(arrived)
 
   async function close() {
     await onClose()
