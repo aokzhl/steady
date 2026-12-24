@@ -77,6 +77,7 @@ import {
   type SeriesSubtask,
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
+import { createRecords, type SpaceRequest, type SpaceSnapshot } from '../model/space-snapshot.ts'
 import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
 import {
@@ -255,6 +256,8 @@ export type ListedRow = {
   /** The task a subtask belongs to, in the rows of `Listing.subtasks` alone. */
   parent_id?: string | null
 }
+
+type PeriodDays = { from: string; through: string }
 
 /** The occurrences of one-off tasks a list needs, and the repeating tasks. */
 type Listed = { tasks: ListedOccurrence[]; series: Series<ListedOccurrence>[] }
@@ -618,6 +621,15 @@ export type TaskSpace = SessionCommands & {
     period: { from: string; through: string },
     today: string,
     listener: (tasks: PeriodTasks) => void,
+    onError?: (error: Error) => void,
+  ): () => void
+  /**
+   * Calls `listener` with everything the open screens show, live, as one snapshot of one moment, see
+   * `SpaceSnapshot`: a change of anything in it gives one new snapshot. Another request takes a new watch.
+   */
+  watchSpace(
+    request: SpaceRequest,
+    listener: (snapshot: SpaceSnapshot) => void,
     onError?: (error: Error) => void,
   ): () => void
   /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
@@ -1325,14 +1337,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       })
     },
     watchLabels(listener, onError) {
-      return watchRows(
-        null,
-        [],
-        (_rows, { labels }) =>
-          labels.map(({ label, delivery, revisions }) => ({ ...label, delivery, revisions })),
-        listener,
-        onError,
-      )
+      return watchRows(null, [], (_rows, catalog) => labelItems(catalog), listener, onError)
     },
     async createProject({ name, color = null }) {
       assertOpen()
@@ -1385,18 +1390,10 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         () => listParams(listDays('all', localDay(now()))),
         { children: false },
         (family, catalog) => {
-          const { tasks, series } = listed(family, catalog)
-          const today = localDay(now())
-          return [...catalog.projects.values()]
-            .filter(({ project }) => archived === undefined || project.archived === archived)
-            .sort((a, b) => compareCreated(a.project, b.project))
-            .map(({ project, ...sent }) => ({
-              ...project,
-              ...sent,
-              open: listItems({ project: project.id }, today, tasks, noFilter, series).filter(
-                isOpen,
-              ).length,
-            }))
+          const projects = projectItems(localDay(now()), listed(family, catalog), catalog)
+          return projects.filter(
+            (project) => archived === undefined || project.archived === archived,
+          )
         },
         listener,
         onError,
@@ -1428,56 +1425,88 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       )
     },
     watchPeriod({ from, through }, today, listener, onError) {
-      for (const day of [from, through, today]) assertDay(day)
-      if (through < from || through >= addDays(from, longestPeriod))
-        throw new Error('Период должен быть не длиннее шести недель.')
-      const days = { ...listDays('today', from), to: through, openBefore: null, undated: true }
-      const shownItems = (occurrences: ListedOccurrence[]) =>
-        occurrences
-          .sort(compareListed)
-          .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown))
+      assertPeriod({ from, through }, today)
       return watchFamily(
-        listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
-        listParams({ ...days, week: mondayOf(today) }),
+        ...periodQuery({ from, through }, today),
         { children: true },
-        (family, catalog) => {
-          const { tasks, series } = listed(family, catalog)
-          const without = ({ scheduledOn = null, deletedAt = null, ...shown }: ListedOccurrence) =>
-            scheduledOn === null && deletedAt === null && hasOpen(shown) && !isArchived(shown)
-          return {
-            planned: shownItems(
-              plannedBetween({ tasks, series }, from, through).filter(
-                (shown) => shown.completed || !isArchived(shown),
-              ),
-            ),
-            undated: shownItems(tasks.filter(without)),
-            week: shownItems(
-              series
-                .flatMap((each) => {
-                  const current = undatedWeek(each, today)
-                  return current ? [withSubtasks(each, current)] : []
-                })
-                .filter(without),
-            ),
-          }
-        },
+        periodItems({ from, through }, today),
         listener,
         onError,
       )
     },
     watchList(list, today, listener, onError, filter = noFilter) {
-      if (!isListContext(list)) throw new Error('Неизвестный список задач.')
-      assertDay(today)
+      assertList(list, today)
       return watchFamily(
-        listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
-        listParams(listDays(list, today, filter)),
+        ...listQuery(list, today, filter),
         { children: true },
-        (family, catalog) => {
-          const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
-          const labels = catalog.labels.map(({ label }) => label)
-          const working = workingFilter(filter, list, labels, project)
-          const { tasks, series } = listed(family, catalog)
-          return listItems(list, today, tasks, working, series)
+        itemsIn(list, today, filter),
+        listener,
+        onError,
+      )
+    },
+    watchSpace({ today, list: open, period, occurrence }, listener, onError) {
+      assertDay(today)
+      if (open) assertList(open.list, today)
+      if (period) assertPeriod(period, today)
+      const counted = [listCondition(listing), listParams(countedDays(today))] as const
+      const { projects, labels, links } = listing.catalog
+      const family = (
+        tx: Pick<Transaction, 'getAll'>,
+        [where, params]: readonly [string, unknown[]],
+        children: boolean,
+      ) => readFamily(tx, where, params, { children })
+      return watchTables(
+        [
+          // The tables of every item: the other queries are of the same ones.
+          [listing.query(counted[0], byDay), counted[1]],
+          ...[projects, labels, links, listing.anyTask].map((query): [string] => [query]),
+        ],
+        async (tx) => ({
+          catalog: await readCatalogRows(tx),
+          open: await family(tx, counted, false),
+          list: open && (await family(tx, listQuery(open.list, today, open.filter), true)),
+          period: period && (await family(tx, periodQuery(period, today), true)),
+          details:
+            occurrence === null
+              ? null
+              : await readOccurrence(tx, occurrence, { children: true, note: true }),
+          any: await tx.getAll<{ present: number }>(listing.anyTask),
+        }),
+        (read): SpaceSnapshot => {
+          const catalog = toCatalog(read.catalog)
+          const opened = listed(read.open, catalog)
+          const records = createRecords()
+          const planned = period && read.period && periodItems(period, today)(read.period, catalog)
+          const shown =
+            occurrence !== null && read.details
+              ? detailsOf(occurrence, read.details, catalog)
+              : null
+          const list =
+            open && read.list
+              ? records.place(itemsIn(open.list, today, open.filter)(read.list, catalog))
+              : null
+          const calendar = planned && {
+            planned: records.place(planned.planned),
+            undated: records.place(planned.undated),
+            week: records.place(planned.week),
+          }
+          const details = shown && {
+            id: shown.id,
+            note: shown.note,
+            pomodoroPlan: shown.pomodoroPlan,
+            parentPlan: shown.parentPlan,
+            deliveries: shown.deliveries,
+            revisions: shown.revisions,
+            subtasks: records.place([asListItem('all', today, shown)])[0]!.children,
+          }
+          return {
+            projects: projectItems(today, opened, catalog),
+            labels: labelItems(catalog),
+            ...records.all,
+            ...{ list, calendar, details },
+            counts: listCounts(today, opened.tasks, opened.series),
+            empty: read.any[0]?.present !== 1,
+          }
         },
         listener,
         onError,
@@ -2732,6 +2761,85 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         occurrencesBetween(each, from, through).map((shown) => withSubtasks(each, shown)),
       ),
     ].filter((shown) => !isDeleted(shown))
+
+  /** Every project in order with its open tasks out of `opened`, which has all of them. */
+  const projectItems = (today: string, opened: Listed, { projects }: Catalog): ProjectListItem[] =>
+    [...projects.values()]
+      .sort((a, b) => compareCreated(a.project, b.project))
+      .map(({ project, ...sent }) => ({
+        ...project,
+        ...sent,
+        open: listItems(
+          { project: project.id },
+          today,
+          opened.tasks,
+          noFilter,
+          opened.series,
+        ).filter(isOpen).length,
+      }))
+  const labelItems = ({ labels }: Catalog): LabelListItem[] =>
+    labels.map(({ label, delivery, revisions }) => ({ ...label, delivery, revisions }))
+
+  function assertList(list: ListContext, today: string) {
+    if (!isListContext(list)) throw new Error('Неизвестный список задач.')
+    assertDay(today)
+  }
+  function assertPeriod({ from, through }: PeriodDays, today: string) {
+    for (const day of [from, through, today]) assertDay(day)
+    if (through < from || through >= addDays(from, longestPeriod))
+      throw new Error('Период должен быть не длиннее шести недель.')
+  }
+
+  /** The condition with its parameters of what a list may show, and what it shows out of that. */
+  const listQuery = (list: ListContext, today: string, filter: ListFilter): [string, unknown[]] => [
+    listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
+    listParams(listDays(list, today, filter)),
+  ]
+  const itemsIn =
+    (list: ListContext, today: string, filter: ListFilter) =>
+    (family: Family<Row>, catalog: Catalog) => {
+      const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
+      const labels = catalog.labels.map(({ label }) => label)
+      const working = workingFilter(filter, list, labels, project)
+      const { tasks, series } = listed(family, catalog)
+      return listItems(list, today, tasks, working, series)
+    }
+
+  /** The same for the days of the calendar. */
+  const periodQuery = ({ from, through }: PeriodDays, today: string): [string, unknown[]] => [
+    listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
+    listParams({
+      ...{ ...listDays('today', from), to: through, openBefore: null, undated: true },
+      week: mondayOf(today),
+    }),
+  ]
+  const periodItems =
+    ({ from, through }: PeriodDays, today: string) =>
+    (family: Family<Row>, catalog: Catalog): PeriodTasks => {
+      const shownItems = (occurrences: ListedOccurrence[]) =>
+        occurrences
+          .sort(compareListed)
+          .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown))
+      const { tasks, series } = listed(family, catalog)
+      const without = ({ scheduledOn = null, deletedAt = null, ...shown }: ListedOccurrence) =>
+        scheduledOn === null && deletedAt === null && hasOpen(shown) && !isArchived(shown)
+      return {
+        planned: shownItems(
+          plannedBetween({ tasks, series }, from, through).filter(
+            (shown) => shown.completed || !isArchived(shown),
+          ),
+        ),
+        undated: shownItems(tasks.filter(without)),
+        week: shownItems(
+          series
+            .flatMap((each) => {
+              const current = undatedWeek(each, today)
+              return current ? [withSubtasks(each, current)] : []
+            })
+            .filter(without),
+        ),
+      }
+    }
 
   /** `watchRows` for the items of `where` with what shows around them, see `readFamily`. */
   function watchFamily<T>(

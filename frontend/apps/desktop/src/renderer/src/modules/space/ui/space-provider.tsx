@@ -1,5 +1,6 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { SpaceStore } from '@steady/stores'
+import { localDay } from '@steady/task-sync/task-list'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 import { spaceApi } from '../api/space-api'
 
@@ -24,6 +25,8 @@ export const SpaceProvider = ({ scope, children }: SpaceProviderProps) => {
       new SpaceStore<NamePlace>(spaceApi(scope), {
         hold: holdUnsavedInput,
         projectGone: 'Проекта больше нет.',
+        today: localDay(new Date()),
+        monotonic: () => performance.now(),
       }),
   )
   useEffect(() => () => space.end(), [space])

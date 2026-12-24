@@ -13,6 +13,8 @@
     "@steady/task-sync": "workspace:*"
   },
   "devDependencies": {
+    "@powersync/common": "2.5.1",
+    "@powersync/node": "1.4.0",
     "@types/node": "24.19.4",
     "mobx": "7.1.8",
     "typescript": "6.0.3",

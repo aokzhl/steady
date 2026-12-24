@@ -1,31 +1,21 @@
 import type { ProjectColor, ProjectListItem } from '@steady/task-sync'
-import { activeSessionProblem } from '@steady/task-sync/project'
 import { computed, computedStruct, makeObservable } from 'mobx'
-import type { Commands } from './command-runner.ts'
+import type { CommandRunner } from './command-runner.ts'
 import { OptimisticRecord } from './optimistic-record.ts'
 import type { ProjectsApi } from './projects.ts'
-
-/**
- * A refusal because of an active session says itself what to do first, anything else is `failure`.
- * Electron puts its own words before the message of main.
- */
-const refusedOr = (failure: string) => (error: unknown) =>
-  error instanceof Error && error.message.includes(activeSessionProblem)
-    ? activeSessionProblem
-    : failure
 
 /** A project of the space, archived or not, with its commands. */
 export class Project implements ProjectListItem {
   readonly id: string
   private readonly record: OptimisticRecord<ProjectListItem>
   private readonly api: ProjectsApi
-  private readonly commands: Commands
+  private readonly runner: CommandRunner
 
-  constructor(data: ProjectListItem, api: ProjectsApi, commands: Commands) {
+  constructor(data: ProjectListItem, api: ProjectsApi, runner: CommandRunner) {
     this.id = data.id
     this.record = new OptimisticRecord(data)
     this.api = api
-    this.commands = commands
+    this.runner = runner
     makeObservable(this, {
       name: computed,
       color: computed,
@@ -74,7 +64,7 @@ export class Project implements ProjectListItem {
 
   setColor(color: ProjectColor | null) {
     return this.run('Не удалось изменить цвет проекта. Повторите попытку.', () =>
-      this.record.applyChange({ color }, () => this.api.setColor(this.id, color)),
+      this.record.applyChange('color', { color }, () => this.api.setColor(this.id, color)),
     )
   }
   /** Refused while a task of it has a session, so it shows only once it is done. */
@@ -90,6 +80,6 @@ export class Project implements ProjectListItem {
   }
 
   private async run(failure: string, send: () => Promise<void>) {
-    return (await this.commands.run(this.id, send, refusedOr(failure))) !== null
+    return (await this.runner.run({ kind: 'project', id: this.id, failure, send })) !== null
   }
 }

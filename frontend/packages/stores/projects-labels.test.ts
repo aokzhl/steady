@@ -1,56 +1,18 @@
-import type { DeletedLabel, LabelListItem, ProjectListItem } from '@steady/task-sync'
+import type { LabelListItem, ProjectListItem } from '@steady/task-sync'
 import { autorun } from 'mobx'
-import { expect, test, vi } from 'vitest'
-import { SpaceStore, type SpaceApi } from './index.ts'
-
-const project = (id: string, name: string, more: Partial<ProjectListItem> = {}) =>
-  ({
-    ...{ id, name, color: null, archived: false, createdAt: null, open: 0 },
-    ...{ delivery: { state: 'local' }, revisions: { name: 1 } },
-    ...more,
-  }) satisfies ProjectListItem as ProjectListItem
-const label = (id: string, name: string, more: Partial<LabelListItem> = {}): LabelListItem => ({
-  ...{ id, name, color: null, createdAt: null },
-  ...{ delivery: { state: 'local' }, revisions: { name: 1 } },
-  ...more,
-})
+import { expect, test } from 'vitest'
+import { createFakeSpace, label, project } from './tooling/fake-space.ts'
 
 /** A space whose lists the test sends itself. */
 function openSpace(projects = [project('home', 'Дом'), project('work', 'Работа')]) {
-  let sendProjects: (projects: ProjectListItem[] | null) => void = () => {}
-  let sendLabels: (labels: LabelListItem[] | null) => void = () => {}
-  const deleted: DeletedLabel = { label: 'urgent', tasks: ['task'] }
-  const api = {
-    projects: {
-      watch: (listener) => {
-        sendProjects = listener
-        return () => (sendProjects = () => {})
-      },
-      create: vi.fn(async () => {}),
-      rename: vi.fn(async () => {}),
-      setColor: vi.fn(async () => {}),
-      archive: vi.fn(async () => {}),
-      restore: vi.fn(async () => {}),
-    },
-    labels: {
-      watch: (listener) => {
-        sendLabels = listener
-        return () => (sendLabels = () => {})
-      },
-      create: vi.fn(async (name: string) => label('urgent', name)),
-      rename: vi.fn(async () => {}),
-      remove: vi.fn(async () => deleted),
-      undoRemove: vi.fn(async () => {}),
-    },
-  } satisfies SpaceApi
-  const space = new SpaceStore(api, { hold: () => () => {}, projectGone: 'Проекта больше нет.' })
-  const stop = space.watch()
-  sendProjects(projects)
-  sendLabels([label('urgent', 'срочно')])
+  const fake = createFakeSpace()
+  const stop = fake.space.watch()
+  fake.send({ projects, labels: [label('urgent', 'срочно')] })
   return {
-    ...{ space, api, stop, deleted },
-    listProjects: (next: ProjectListItem[] | null) => sendProjects(next),
-    listLabels: (next: LabelListItem[] | null) => sendLabels(next),
+    ...fake,
+    stop,
+    listProjects: (next: ProjectListItem[]) => fake.send({ projects: next }),
+    listLabels: (next: LabelListItem[]) => fake.send({ labels: next }),
   }
 }
 
@@ -82,8 +44,9 @@ test('only what shows a changed project hears of it', () => {
 })
 
 test('a list that cannot be read leaves the projects as they were', () => {
-  const { space, listProjects } = openSpace()
-  listProjects(null)
+  const { space, send } = openSpace()
+  send(null)
+  expect(space.isUnreadable).toBe(true)
   expect(space.projects.all?.map(({ name }) => name)).toEqual(['Дом', 'Работа'])
 })
 
@@ -93,7 +56,7 @@ test('nothing is known before the first list, nor followed after the stop', () =
   stop()
   listProjects([project('home', 'Дом')])
   expect(space.projects.all).toEqual([])
-  const { projects } = new SpaceStore(openSpace().api, { hold: () => () => {}, projectGone: '' })
+  const { projects } = createFakeSpace().space
   expect([projects.all, projects.active]).toEqual([null, []])
 })
 
@@ -122,6 +85,7 @@ test('a colour that is not saved goes back and tells it until the next command',
   expect(space.projects.problem).toEqual({
     id: 'home',
     text: 'Не удалось изменить цвет проекта. Повторите попытку.',
+    refused: false,
   })
   await home.setColor('amber')
   expect(space.projects.problem).toBeNull()
@@ -211,11 +175,11 @@ test('a new name gives its label once', async () => {
 })
 
 test('a deleted label is given back, and one that stays tells why', async () => {
-  const { space, api, deleted } = openSpace()
+  const { space, api } = openSpace()
   const urgent = space.labels.find('urgent')!
   const undo = await urgent.remove()
   await undo?.()
-  expect(api.labels.undoRemove).toHaveBeenCalledWith(deleted)
+  expect(api.labels.undoRemove).toHaveBeenCalledWith({ label: 'urgent', tasks: ['task'] })
   api.labels.remove.mockRejectedValueOnce(new Error('disk'))
   expect(await urgent.remove()).toBeNull()
   expect(space.labels.problem?.text).toBe('Не удалось удалить метку. Повторите попытку.')

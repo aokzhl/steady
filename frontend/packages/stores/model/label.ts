@@ -1,6 +1,6 @@
 import type { LabelListItem } from '@steady/task-sync'
 import { computed, computedStruct, makeObservable } from 'mobx'
-import type { Commands } from './command-runner.ts'
+import type { CommandRunner } from './command-runner.ts'
 import type { LabelsApi } from './labels.ts'
 import { OptimisticRecord } from './optimistic-record.ts'
 
@@ -9,13 +9,13 @@ export class Label implements LabelListItem {
   readonly id: string
   private readonly record: OptimisticRecord<LabelListItem>
   private readonly api: LabelsApi
-  private readonly commands: Commands
+  private readonly runner: CommandRunner
 
-  constructor(data: LabelListItem, api: LabelsApi, commands: Commands) {
+  constructor(data: LabelListItem, api: LabelsApi, runner: CommandRunner) {
     this.id = data.id
     this.record = new OptimisticRecord(data)
     this.api = api
-    this.commands = commands
+    this.runner = runner
     makeObservable(this, {
       name: computed,
       delivery: computedStruct,
@@ -55,11 +55,10 @@ export class Label implements LabelListItem {
    * why is in `LabelsStore.problem`.
    */
   async remove() {
-    const deleted = await this.commands.run(
-      this.id,
-      () => this.api.remove(this.id),
-      () => 'Не удалось удалить метку. Повторите попытку.',
-    )
+    const deleted = await this.runner.run({
+      ...{ kind: 'label', id: this.id, failure: 'Не удалось удалить метку. Повторите попытку.' },
+      send: () => this.api.remove(this.id),
+    })
     return deleted && (() => this.api.undoRemove(deleted.result))
   }
 }
