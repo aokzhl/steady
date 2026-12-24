@@ -36,28 +36,20 @@ export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>)
   )
 }
 
-/**
- * The top bar of a screen and `nav` at its bottom around what changes between them, one
- * `ScreenContent` at a time.
- */
-export function ScreenFrame({
-  bar,
-  nav,
-  children,
-}: PropsWithChildren<{ bar: ReactNode; nav?: ReactNode }>) {
+/** The top bar of a screen over what changes under it, one `ScreenContent` at a time. */
+export function ScreenFrame({ bar, children }: PropsWithChildren<{ bar: ReactNode }>) {
   const colors = useColors()
   return (
     <View style={{ flex: 1, backgroundColor: colors.workspace }}>
       {bar}
       {children}
-      {nav}
     </View>
   )
 }
 
 /**
  * The scrolled content of a screen; the keyboard shortens it. `floating` stays over the content in the bottom right corner, which scrolls clear of it,
- * and `notice` beside it. `covered` is how high the frame's `nav` stands over the bottom of it all.
+ * and `notice` beside it. `covered` is how high the bar of the places stands over the bottom of it all.
  * Inside a hidden `Activity` it keeps its place for when it is shown again.
  */
 export function ScreenContent({

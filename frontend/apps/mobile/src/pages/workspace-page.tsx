@@ -8,7 +8,7 @@ import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { BackHandler, View } from 'react-native'
+import { BackHandler } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
 import {
@@ -34,7 +34,7 @@ import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
 import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
-import { Place as ScreenPlace } from '@/shared/ui/places'
+import { Places } from '@/shared/ui/places'
 import { PageBar, TopBar } from '@/shared/ui/top-bar'
 import { WindowHost } from '@/shared/ui/window'
 
@@ -79,10 +79,6 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
     [],
   )
   const here: Place | null = settings === null ? last : 'settings'
-  const place = (key: Place) => {
-    const side = here === null ? 0 : Math.sign(order.indexOf(key) - order.indexOf(here))
-    return { open: key === here, side: side as -1 | 0 | 1 }
-  }
   const leaves = (settings !== null || (last !== null && last !== 'tasks')) && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
   useEffect(() => {
@@ -103,53 +99,55 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           <PageBar title={settingsTitles[settings]} onBack={leaveSettings} />
         )
       }
-      nav={
-        <BottomNav
-          label="Разделы Steady"
-          items={modules}
-          more={morePlaces}
-          current={here}
-          active={pathname === '/'}
-          onChange={(next: Place) => {
-            setSettings(next === 'settings' ? 'main' : null)
-            if (next !== 'settings') showModule?.(next)
-          }}
-        />
-      }
     >
-      <View style={{ flex: 1 }}>
-        <ScreenPlace {...place('tasks')}>
-          <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
-            <ListHeading
-              projectSummary={
-                space?.project && (
-                  <ProjectSummary
-                    key={space.project.id}
-                    owner={space.owner}
-                    opening={space.opening}
-                    project={space.project.id}
-                    today={tasks!.today}
-                    onOpen={() =>
-                      openReport({
-                        period: 'week',
-                        view: 'summary',
-                        group: 'tasks',
-                        project: space.project!.id,
-                      })
-                    }
-                  />
-                )
-              }
-            />
-            {problem}
-            <TaskListView />
-          </ScreenContent>
-        </ScreenPlace>
-        <ScreenPlace {...place('calendar')}>
-          <CalendarScreen covered={covered}>{problem}</CalendarScreen>
-        </ScreenPlace>
-        <ScreenPlace {...place('focus')}>
-          {tasks && (
+      <Places
+        order={order}
+        here={here}
+        forgotten="settings"
+        onGo={(next) => {
+          setSettings(next === 'settings' ? 'main' : null)
+          if (next !== 'settings') showModule?.(next)
+        }}
+        nav={(current, onChange) => (
+          <BottomNav
+            label="Разделы Steady"
+            items={modules}
+            more={morePlaces}
+            current={current}
+            active={pathname === '/'}
+            onChange={onChange}
+          />
+        )}
+        screens={{
+          tasks: (
+            <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
+              <ListHeading
+                projectSummary={
+                  space?.project && (
+                    <ProjectSummary
+                      key={space.project.id}
+                      owner={space.owner}
+                      opening={space.opening}
+                      project={space.project.id}
+                      today={tasks!.today}
+                      onOpen={() =>
+                        openReport({
+                          period: 'week',
+                          view: 'summary',
+                          group: 'tasks',
+                          project: space.project!.id,
+                        })
+                      }
+                    />
+                  )
+                }
+              />
+              {problem}
+              <TaskListView />
+            </ScreenContent>
+          ),
+          calendar: <CalendarScreen covered={covered}>{problem}</CalendarScreen>,
+          focus: tasks && (
             <FocusScreen
               space={tasks.space}
               today={tasks.today}
@@ -158,10 +156,8 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
             >
               {problem}
             </FocusScreen>
-          )}
-        </ScreenPlace>
-        <ScreenPlace {...place('report')}>
-          {tasks && (
+          ),
+          report: tasks && (
             <ReportScreen
               space={tasks.space}
               requested={requested}
@@ -172,10 +168,8 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
             >
               {problem}
             </ReportScreen>
-          )}
-        </ScreenPlace>
-        <ScreenPlace {...place('settings')} forgotten>
-          {settings !== null && (
+          ),
+          settings: settings !== null && (
             <SettingsScreen
               space={tasks?.space ?? null}
               page={settings}
@@ -184,9 +178,9 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
               onSaved={() => setSettings((page) => (page === 'profile' ? 'main' : page))}
               onAccount={() => router.push('/account')}
             />
-          )}
-        </ScreenPlace>
-      </View>
+          ),
+        }}
+      />
       <FocusOver place={overModules} />
     </ScreenFrame>
   )

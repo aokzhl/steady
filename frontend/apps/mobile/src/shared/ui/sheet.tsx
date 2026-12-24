@@ -249,7 +249,7 @@ function OpenSheet({
                   minHeight: touchTarget + spacing['space-2'],
                 },
                 wasBar && surface,
-                wasBar && !isBar && { borderColor: 'transparent' },
+                wasBar && !isBar && { borderColor: colors.card },
               ]}
             >
               <View
