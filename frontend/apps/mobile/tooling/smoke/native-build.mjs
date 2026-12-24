@@ -75,17 +75,24 @@ async function buildAndroid(output, log, configuration) {
   const cwd = join(mobile, 'android')
   const abi = arm ? 'arm64-v8a' : 'x86_64'
   // A Gradle daemon would hold gigabytes of memory for hours after a rare build.
-  await run(
-    './gradlew',
-    [
-      `:app:assemble${configuration}`,
-      `-PreactNativeArchitectures=${abi}`,
-      '--build-cache',
-      '--no-daemon',
-      '--console=plain',
-    ],
-    { cwd, log },
-  )
+  const gradle = [
+    `:app:assemble${configuration}`,
+    `-PreactNativeArchitectures=${abi}`,
+    '--build-cache',
+    '--no-daemon',
+    '--console=plain',
+  ]
+  for (let attempt = 1; ; attempt += 1)
+    try {
+      await run('./gradlew', gradle, { cwd, log })
+      break
+    } catch (error) {
+      // The repository of Gradle plugins refuses a request now and then, and the build stops at once.
+      const isOffline = /could not (resolve|get|download)|was not found in any/i.test(error.message)
+      if (!isOffline || attempt === 3) throw error
+      say(`android: Gradle не скачал зависимость, попытка ${attempt + 1}`)
+      await new Promise((resolve) => setTimeout(resolve, 20_000))
+    }
   const variant = configuration.toLowerCase()
   copyFileSync(
     join(cwd, `app/build/outputs/apk/${variant}/app-${variant}.apk`),
