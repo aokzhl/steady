@@ -38,8 +38,8 @@ const letGoFast = 550
  * and the keyboard covers its end, `overflow`: its footer shifts up by that, and its content scrolls there.
  *
  * It comes from under the screen and leaves the same way. One that opens with its field ready to type in,
- * `typesFirst`, goes with the keyboard, and so does any sheet that is closed under it. On iPhone the
- * keyboard tells its end once, inside the animation of the system, which then moves both as one; on Android
+ * `typesFirst`, comes on top of the keyboard, its end at the edge of it in every frame, and any sheet that is
+ * closed over the keyboard leaves with it. On iPhone the keyboard tells its end once, inside the animation of the system, which then moves both as one; on Android
  * it tells every frame.
  *
  * The finger pulls the sheet down by its header, and by its content while that is at its start: let go,
@@ -65,17 +65,28 @@ export function useSheetMotion({
   onClose: () => unknown
 }) {
   const reduced = useReducedMotion()
-  const { leaving, gone } = useLeaving()
+  const { leaving, gone } = useLeaving({ types: true })
   const { bottom } = useSafeAreaInsets()
   const room = useWindowDimensions().height - topGap - bottom
   const { progress, height: keyboardHeight } = useReanimatedKeyboardAnimation()
-  /** How far the keyboard stands over the home indicator. */
-  const risen = useDerivedValue(() => Math.max(0, -keyboardHeight.get() - bottom))
   /** How far the sheet came by itself, from 0 to 1. */
   const own = useSharedValue(instant ? 1 : 0)
   /** Whether it goes with the keyboard: up, until both are there, and down. */
   const follows = useSharedValue(typesFirst && !Keyboard.isVisible())
   const closing = useSharedValue(false)
+  /**
+   * The keyboard brings the sheet, which only fades in on top of it. It waits there from the start: on iPhone
+   * the system moves it from where it stands as the keyboard starts.
+   */
+  const brought = useDerivedValue(
+    () => follows.get() && !closing.get() && (progress.get() > 0 || own.get() === 0),
+  )
+  /** How far the keyboard stands over the home indicator, below which only one it brings is. */
+  const risen = useDerivedValue(() => {
+    const over = -keyboardHeight.get() - bottom
+    return brought.get() ? over : Math.max(0, over)
+  })
+  const faded = useSharedValue(typesFirst && !instant ? 0 : 1)
   /** The finger let the sheet go away, so `pulled` takes it to the end. */
   const letGo = useSharedValue(false)
   /** How far the finger holds the sheet from its place, in points. */
@@ -83,12 +94,23 @@ export function useSheetMotion({
   const pulledFrom = useSharedValue(0)
   /** How high the panel is, on its way to a new height too. */
   const height = useSharedValue(0)
+  /** The same without the way. */
+  const newHeight = useSharedValue(0)
   const [laidOut, setLaidOut] = useState(0)
 
   function layOut(next: number) {
     if (next === laidOut) return
     setLaidOut(next)
-    height.set(laidOut === 0 || reduced || instant ? next : withSpring(next, shiftSpring))
+    newHeight.set(next)
+    if (laidOut === 0 || reduced || instant) return height.set(next)
+    // Higher than its room it would seem to be there halfway.
+    const end = Math.min(next, room - Math.max(0, risen.get()))
+    height.set(
+      withSpring(end, shiftSpring, (over) => {
+        'worklet'
+        if (over) height.set(next)
+      }),
+    )
   }
   // The keyboard may start to move before the panel tells its height by itself.
   useLayoutEffect(() => {
@@ -100,16 +122,24 @@ export function useSheetMotion({
 
   const shown = useDerivedValue(() => {
     if (closing.get()) return follows.get() ? Math.min(own.get(), progress.get()) : own.get()
-    return follows.get() ? Math.max(own.get(), progress.get()) : own.get()
+    return brought.get() ? progress.get() : own.get()
   })
+  /** How far the sheet is still under its place by its own way, from 0 to 1. */
+  const under = useDerivedValue(() => (brought.get() ? 0 : 1 - shown.get()))
   /** How much of the sheet stands over the bottom of the screen. */
   const seen = useDerivedValue(() => Math.min(height.get() + risen.get(), room))
   useAnimatedReaction(
-    () => !closing.get() && follows.get() && progress.get() >= 1,
-    (together) => {
-      if (!together) return
+    () => brought.get() && progress.get() > 0,
+    (starts, before) => {
+      if (!starts || before) return
       own.set(1)
-      follows.set(false)
+      faded.set(withTiming(1, fade))
+    },
+  )
+  useAnimatedReaction(
+    () => brought.get() && progress.get() >= 1,
+    (there) => {
+      if (there) follows.set(false)
     },
   )
   useAnimatedReaction(
@@ -124,7 +154,9 @@ export function useSheetMotion({
   useEffect(() => {
     if (instant) return
     const come = reduced ? withTiming(1, fade) : withSpring(1, sheetSpring)
-    own.set(follows.get() ? withDelay(keyboardComes, come) : come)
+    if (!follows.get()) return own.set(come)
+    own.set(withDelay(keyboardComes, come))
+    faded.set(withDelay(keyboardComes, withTiming(1, fade)))
     // Only as it opens: a change of the setting moves nothing.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -208,28 +240,50 @@ export function useSheetMotion({
       shown.get() * (1 - Math.min(1, Math.max(0, pulled.get()) / Math.max(1, seen.get() + bottom))),
   }))
   const place = useAnimatedStyle(() => {
-    const away = reduced ? 0 : (1 - shown.get()) * (seen.get() + bottom)
+    const away = reduced ? 0 : under.get() * (seen.get() + bottom)
     return {
-      opacity: reduced ? shown.get() : 1,
       transform: [{ translateY: room - seen.get() + away + pulled.get() }],
     }
   })
+  // On another view than the shift, which the system moves on iPhone.
+  const visible = useAnimatedStyle(() => ({
+    opacity: Math.min(faded.get(), reduced ? 1 - under.get() : 1),
+  }))
+  // It stands at the end of what is seen of the panel at once, whatever comes between it and the top.
   const footerPlace = useAnimatedStyle(() => ({
-    transform: [{ translateY: -Math.max(0, height.get() + risen.get() - room) }],
+    transform: [{ translateY: seen.get() - risen.get() - newHeight.get() }],
   }))
 
   const keyboard = useKeyboard()
+  const covers = keyboard.height > 0
+  /** The keyboard has stood still for a moment. */
+  const [settled, setSettled] = useState(false)
+  if (settled && (keyboard.moves || !covers)) setSettled(false)
+  useEffect(() => {
+    if (keyboard.moves || !covers) return
+    const timer = setTimeout(() => setSettled(true), 100)
+    return () => clearTimeout(timer)
+  }, [keyboard.moves, covers])
   /** The same as the shift of the footer once the keyboard is there; known as it starts to move. */
   const overflow = Math.max(0, laidOut + Math.max(0, keyboard.height - bottom) - room)
   return {
     room,
     laidOut,
-    overflow: keyboard.height > 0 ? overflow : 0,
-    keyboardMoves: keyboard.moves,
+    /** How much of the content the keyboard and the footer over it cover. */
+    covered: covers && keyboard.moves ? overflow : 0,
+    overflow: covers ? overflow : 0,
+    /** By how much the scroll of the content is shorter, so that the caret is kept over the keyboard. */
+    shorter: covers && !keyboard.moves ? overflow : 0,
+    /**
+     * By how much the content goes on after its end. It takes the place of `shorter` before that and a moment
+     * after, or the scroll would lose its place in between.
+     */
+    longer: covers && !settled ? overflow : 0,
     byHeader,
     byContent,
     dimmed,
     place,
+    visible,
     footerPlace,
     onLayout: ({ nativeEvent }: LayoutChangeEvent) => layOut(nativeEvent.layout.height),
   }

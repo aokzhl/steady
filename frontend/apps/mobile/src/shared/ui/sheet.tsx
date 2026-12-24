@@ -103,10 +103,9 @@ function OpenSheet({
   const lined = page || action === null
   const topGap = insets.top + (fill ? spacing['space-3'] : spacing['space-6'])
   const motion = useSheetMotion({ panel, topGap, typesFirst, bar, scrolled, onClose })
-  const { overflow, keyboardMoves } = motion
   const { viewport, reveal } = useContentReveal(content, {
     scrolled,
-    covered: keyboardMoves ? overflow : 0,
+    covered: motion.covered,
   })
   const scrolling = useAnimatedScrollHandler((event) => {
     scrolled.set(event.contentOffset.y)
@@ -126,160 +125,160 @@ function OpenSheet({
           style={{ flex: 1 }}
         />
       </Animated.View>
-      <Animated.View
-        ref={panel}
-        testID={testID}
-        accessibilityViewIsModal
-        {...(bar ? { accessibilityLabel: title } : {})}
-        // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
-        onAccessibilityEscape={() => void onClose()}
-        onLayout={motion.onLayout}
-        style={[
-          {
-            position: 'absolute',
-            top: topGap,
-            left: 0,
-            right: 0,
-            // While the keyboard covers its end, the panel does not get higher with the room for that.
-            height: fill ? motion.room : overflow > 0 ? motion.laidOut : undefined,
-            maxHeight: motion.room,
-            borderTopLeftRadius: dimensions['dialog-radius'],
-            borderTopRightRadius: dimensions['dialog-radius'],
-            borderWidth: 1,
-            borderBottomWidth: 0,
-            borderColor: colors['shell-edge'],
-            backgroundColor: colors.card,
-          },
-          motion.place,
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: '100%',
-            left: -1,
-            right: -1,
-            height: under,
-            backgroundColor: colors.card,
-          }}
-        />
-        {!bar && (
-          <GestureDetector gesture={motion.byHeader}>
-            <View collapsable={false}>
-              <Grabber />
+      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, motion.visible]}>
+        <Animated.View
+          ref={panel}
+          testID={testID}
+          accessibilityViewIsModal
+          {...(bar ? { accessibilityLabel: title } : {})}
+          // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
+          onAccessibilityEscape={() => void onClose()}
+          onLayout={motion.onLayout}
+          style={[
+            {
+              position: 'absolute',
+              top: topGap,
+              left: 0,
+              right: 0,
+              // While the keyboard covers its end, the panel does not get higher with the room for that.
+              height: fill ? motion.room : motion.overflow > 0 ? motion.laidOut : undefined,
+              maxHeight: motion.room,
+              borderTopLeftRadius: dimensions['dialog-radius'],
+              borderTopRightRadius: dimensions['dialog-radius'],
+              borderWidth: 1,
+              borderBottomWidth: 0,
+              borderColor: colors['shell-edge'],
+              backgroundColor: colors.card,
+            },
+            motion.place,
+          ]}
+        >
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: '100%',
+              left: -1,
+              right: -1,
+              height: under,
+              backgroundColor: colors.card,
+            }}
+          />
+          {!bar && (
+            <GestureDetector gesture={motion.byHeader}>
+              <View collapsable={false}>
+                <Grabber />
+                <View
+                  style={{
+                    // As high without a button at its end as with one.
+                    minHeight: touchTarget,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: spacing['space-2'],
+                    paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
+                    paddingRight: page ? spacing['space-4'] : spacing['space-2'],
+                    paddingBottom: lined ? spacing['space-2'] : 0,
+                    borderBottomWidth: lined ? 1 : 0,
+                    borderBottomColor: colors.border,
+                  }}
+                >
+                  {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
+                  <Text
+                    accessibilityRole="header"
+                    style={{
+                      flex: 1,
+                      color: colors.foreground,
+                      fontSize: lined ? 16 : 15,
+                      fontWeight: '700',
+                      letterSpacing: -0.3,
+                    }}
+                  >
+                    {title}
+                  </Text>
+                  {!page &&
+                    (action === undefined ? (
+                      <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
+                    ) : (
+                      action
+                    ))}
+                </View>
+              </View>
+            </GestureDetector>
+          )}
+          <GestureDetector gesture={motion.byContent}>
+            <Body row={bar}>
               <View
+                ref={viewport}
+                collapsable={false}
                 style={{
-                  // As high without a button at its end as with one.
-                  minHeight: touchTarget,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: spacing['space-2'],
-                  paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
-                  paddingRight: page ? spacing['space-4'] : spacing['space-2'],
-                  paddingBottom: lined ? spacing['space-2'] : 0,
-                  borderBottomWidth: lined ? 1 : 0,
-                  borderBottomColor: colors.border,
+                  flexGrow: fill ? 1 : 0,
+                  flexShrink: 1,
+                  // The content behind the footer and the keyboard scrolls out from there once both are
+                  // still; until then it stays drawn there, for the footer moves over it.
+                  marginBottom: motion.shorter,
                 }}
               >
-                {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
-                <Text
-                  accessibilityRole="header"
-                  style={{
-                    flex: 1,
-                    color: colors.foreground,
-                    fontSize: lined ? 16 : 15,
-                    fontWeight: '700',
-                    letterSpacing: -0.3,
-                  }}
-                >
-                  {title}
-                </Text>
-                {!page &&
-                  (action === undefined ? (
-                    <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
-                  ) : (
-                    action
-                  ))}
+                <GestureDetector gesture={scroll}>
+                  <Animated.ScrollView
+                    ref={content}
+                    onScroll={scrolling}
+                    scrollEventThrottle={16}
+                    alwaysBounceVertical={false}
+                    keyboardShouldPersistTaps="handled"
+                    style={fill ? { flex: 1 } : { flexGrow: 0 }}
+                    contentContainerStyle={{
+                      paddingHorizontal: bar ? spacing['space-4'] : spacing['space-5'],
+                      paddingTop: bar ? spacing['space-3'] : spacing[page ? 'space-5' : 'space-3'],
+                      paddingBottom: spacing[page && !bar ? 'space-5' : 'space-3'] + motion.longer,
+                      gap: bar ? spacing['space-2'] : spacing['space-4'],
+                    }}
+                  >
+                    <RevealContext value={reveal}>{children}</RevealContext>
+                  </Animated.ScrollView>
+                </GestureDetector>
               </View>
-            </View>
+            </Body>
           </GestureDetector>
-        )}
-        <GestureDetector gesture={motion.byContent}>
-          <Body row={bar}>
-            <View
-              ref={viewport}
-              collapsable={false}
-              style={{
-                flexGrow: fill ? 1 : 0,
-                flexShrink: 1,
-                // The content behind the footer and the keyboard scrolls out from there once both are
-                // still; until then it stays drawn there, for the footer moves over it.
-                marginBottom: keyboardMoves ? 0 : overflow,
-              }}
-            >
-              <GestureDetector gesture={scroll}>
-                <Animated.ScrollView
-                  ref={content}
-                  onScroll={scrolling}
-                  scrollEventThrottle={16}
-                  alwaysBounceVertical={false}
-                  keyboardShouldPersistTaps="handled"
-                  style={fill ? { flex: 1 } : { flexGrow: 0 }}
-                  contentContainerStyle={{
-                    paddingHorizontal: bar ? spacing['space-4'] : spacing['space-5'],
-                    paddingTop: bar ? spacing['space-3'] : spacing[page ? 'space-5' : 'space-3'],
-                    paddingBottom:
-                      spacing[page && !bar ? 'space-5' : 'space-3'] +
-                      (keyboardMoves ? overflow : 0),
-                    gap: bar ? spacing['space-2'] : spacing['space-4'],
-                  }}
-                >
-                  <RevealContext value={reveal}>{children}</RevealContext>
-                </Animated.ScrollView>
-              </GestureDetector>
-            </View>
-          </Body>
-        </GestureDetector>
-        <Animated.View style={[{ backgroundColor: colors.card }, motion.footerPlace]}>
-          {notice && (
-            <View
-              pointerEvents="box-none"
-              style={[
-                { alignItems: 'flex-start' },
-                fill
-                  ? {
-                      position: 'absolute',
-                      left: spacing['space-4'],
-                      right: spacing['space-4'],
-                      bottom: '100%',
-                      paddingBottom: spacing['space-3'],
-                    }
-                  : notice.text !== null && {
-                      paddingHorizontal: spacing['space-4'],
-                      paddingBottom: spacing['space-3'],
-                    },
-              ]}
-            >
-              <NoticeBar notice={notice} sheet />
-            </View>
-          )}
-          {keyboardBar || footer ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: spacing['space-2'],
-                paddingHorizontal: spacing['space-4'],
-                paddingVertical: spacing[keyboardBar ? 'space-1' : 'space-2'],
-                borderTopWidth: 1,
-                borderTopColor: colors.border,
-              }}
-            >
-              {keyboardBar || footer}
-            </View>
-          ) : null}
+          <Animated.View style={[{ backgroundColor: colors.card }, motion.footerPlace]}>
+            {notice && (
+              <View
+                pointerEvents="box-none"
+                style={[
+                  { alignItems: 'flex-start' },
+                  fill
+                    ? {
+                        position: 'absolute',
+                        left: spacing['space-4'],
+                        right: spacing['space-4'],
+                        bottom: '100%',
+                        paddingBottom: spacing['space-3'],
+                      }
+                    : notice.text !== null && {
+                        paddingHorizontal: spacing['space-4'],
+                        paddingBottom: spacing['space-3'],
+                      },
+                ]}
+              >
+                <NoticeBar notice={notice} sheet />
+              </View>
+            )}
+            {keyboardBar || footer ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: spacing['space-2'],
+                  paddingHorizontal: spacing['space-4'],
+                  paddingVertical: spacing[keyboardBar ? 'space-1' : 'space-2'],
+                  borderTopWidth: 1,
+                  borderTopColor: colors.border,
+                }}
+              >
+                {keyboardBar || footer}
+              </View>
+            ) : null}
+          </Animated.View>
         </Animated.View>
       </Animated.View>
     </>

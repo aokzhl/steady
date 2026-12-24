@@ -77,14 +77,6 @@ function createWindows() {
       const entry = find(id)
       if (!entry || entry.leaving) return
       if (entry.holds === 0) return remove(id)
-      // What is typed in it goes nowhere any more. The keyboard starts to go once the window has drawn
-      // itself as leaving: a drawing of React in the same moment would keep the window from joining the
-      // animation of the system, and it would jump.
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          if (find(id)?.leaving) void KeyboardController.dismiss()
-        }),
-      )
       change(id, { leaving: true, timer: setTimeout(() => remove(id), longestLeave) })
     },
     hold(id: string) {
@@ -112,11 +104,21 @@ export const useIsInWindow = () => use(PlaceContext) !== nowhere
 
 /**
  * For what moves away before its window is gone: `leaving` tells that the window was closed, and the
- * content stays as it was drawn last until `gone` is called.
+ * content stays as it was drawn last until `gone` is called. The keyboard goes with a window that `types`;
+ * under a menu it stays.
  */
-export function useLeaving() {
+export function useLeaving({ types }: { types: boolean }) {
   const { leaving, hold, gone } = use(PlaceContext)
   useLayoutEffect(() => (instant ? undefined : hold()), [hold])
+  useEffect(() => {
+    if (!types || !leaving) return
+    // Once the window has drawn itself as leaving: a drawing of React in the same moment would keep it from
+    // joining the animation of the system.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void KeyboardController.dismiss())
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [types, leaving])
   return { leaving, gone }
 }
 

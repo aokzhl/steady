@@ -309,6 +309,8 @@ function NewTaskSheet({
   }
 
   function askToDiscard() {
+    // The keyboard would come back after the dialog, over a form that is closing.
+    leaveFields()
     SystemDialog.alert(
       'Удалить черновик?',
       'Название, расписание, приоритет, проект, подзадачи, метки, параметры помодоро и заметка новой задачи будут удалены.',
@@ -322,6 +324,7 @@ function NewTaskSheet({
             // An open note would come back with the next letter.
             editor.abandon()
             form.discard()
+            void close()
           },
         },
       ],

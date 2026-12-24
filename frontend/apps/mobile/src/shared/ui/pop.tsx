@@ -31,7 +31,7 @@ export function Pop({
   origin: { x: number; y: number }
 }) {
   const reduced = useReducedMotion()
-  const { leaving, gone } = useLeaving()
+  const { leaving, gone } = useLeaving({ types: false })
   const seen = useSharedValue(instant ? 1 : 0)
   const grown = useSharedValue(instant ? 1 : 0)
   useEffect(() => {

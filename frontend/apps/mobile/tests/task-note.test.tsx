@@ -662,7 +662,6 @@ test('«Удалить черновик» closes a note that is still open after
   await answer('Удалить')
   expect(screen.queryByText('Собрать цифры')).toBeNull()
   expect(screen.queryByLabelText('Заметка')).toBeNull()
-  expect(screen.getByText('Добавить заметку')).toBeVisible()
   expect(device.drafts.get('guest')).toBeUndefined()
 })
 

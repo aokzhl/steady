@@ -15,7 +15,7 @@ import { useLeaving } from './window'
  */
 export function useComing({ fades = false } = {}) {
   const reduced = useReducedMotion()
-  const { leaving, gone } = useLeaving()
+  const { leaving, gone } = useLeaving({ types: true })
   const shown = useSharedValue(instant ? 1 : 0)
   const closing = useSharedValue(false)
   useEffect(() => {
