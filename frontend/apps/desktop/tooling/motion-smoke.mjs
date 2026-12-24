@@ -175,10 +175,20 @@ try {
   await expect(details()).toHaveCount(0)
   await row('Купить билеты домой').click()
   await expect(note()).toHaveText('У окна')
+  // The bar of a mouse takes room, and the error that comes under the press makes one appear: × stays there.
+  await page.evaluate(() => {
+    const bars = new CSSStyleSheet()
+    bars.replaceSync('::-webkit-scrollbar { width: 15px }')
+    document.adoptedStyleSheets = [bars]
+  })
+  const overflows = () => details().evaluate((aside) => aside.scrollHeight > aside.clientHeight)
   await titleField().fill(' ')
+  expect(await overflows()).toBe(false)
   await close().click()
   await expect(details().getByRole('alert')).toHaveText('Введите название задачи.')
   await expect(titleField()).toBeFocused()
+  expect(await overflows()).toBe(true)
+  await page.evaluate(() => (document.adoptedStyleSheets = []))
   // Escape gives the edit up first.
   await page.keyboard.press('Escape')
   await expect(titleField()).toHaveValue('Купить билеты домой')
