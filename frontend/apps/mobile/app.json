@@ -2,6 +2,7 @@
   "expo": {
     "name": "Steady",
     "slug": "steady-mobile",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "steady",
     "version": "0.1.0",
@@ -11,6 +12,11 @@
     },
     "android": {
       "package": "app.steady.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "monochromeImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#365098"
+      },
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.USE_EXACT_ALARM"

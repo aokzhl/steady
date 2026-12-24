@@ -16,6 +16,7 @@ const executablePath = join(bundle, 'Contents/MacOS/Steady')
 // What the packaged app is built from: its own sources, the workspace packages and the build.
 const sources = [
   join(desktop, 'src'),
+  join(desktop, 'build'),
   join(desktop, '../../packages'),
   join(desktop, 'package.json'),
   join(desktop, 'electron-builder.yml'),
@@ -70,6 +71,9 @@ process.on('unhandledRejection', (error) => {
 let launches = 0
 
 export async function openPackagedApp(scratch, env) {
+  // Without the addresses of a stand the packaged app goes to production.
+  for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
+    if (!env?.[name]) throw new Error('A check must name ' + name)
   freshBundle()
   launches += 1
   const output = join(results, 'launch-' + launches)

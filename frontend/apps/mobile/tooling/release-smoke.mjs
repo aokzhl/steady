@@ -30,7 +30,15 @@ const results = join(mobile, 'test-results/release', platform)
 const native = join(results, 'native', product[platform])
 const repacked = join(results, 'repacked', product[platform])
 
+/** The app under test looks for its services on this machine: a release build knows only production. */
+function nameServices() {
+  const host = platform === 'android' ? '10.0.2.2' : 'localhost'
+  for (const [index, name] of ['SSO', 'FOCUS', 'SYNC'].entries())
+    process.env[`EXPO_PUBLIC_STEADY_${name}_ORIGIN`] = `https://${host}:${8001 + index}`
+}
+
 async function build() {
+  nameServices()
   rmSync(join(results, 'repacked'), { recursive: true, force: true })
   if (!existsSync(native)) {
     emptyDirectory(join(results, 'native'))
