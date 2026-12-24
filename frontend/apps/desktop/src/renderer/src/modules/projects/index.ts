@@ -1,5 +1,5 @@
-export { useProjects, type OpenProjects, type Projects } from './model/projects'
 export { ArchiveBanner, ProjectHeading, ProjectHeadingMenu } from './ui/project-heading'
 export { ProjectDot } from './ui/project-dot'
+export type { ProjectSession } from './ui/project-menu'
 export { ProjectPicker } from './ui/project-picker'
 export { ProjectsSection } from './ui/projects-section'

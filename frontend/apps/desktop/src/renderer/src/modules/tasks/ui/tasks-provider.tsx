@@ -8,6 +8,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { observer } from 'mobx-react-lite'
+import type { Label } from '@steady/stores'
 import { takesTasks } from '@steady/task-sync/project'
 import { noFilter, openedFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { firstView } from '@steady/task-sync/view-state'
@@ -27,11 +29,10 @@ import { moveOf } from '@steady/task-sync/task-schedule'
 import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { PomodoroLauncher, useFocusSession, type FocusSession } from '@/modules/focus'
-import { useLabels, type Labels } from '@/modules/labels'
-import { useProjects, type OpenProjects } from '@/modules/projects'
+import type { ProjectSession } from '@/modules/projects'
+import { SpaceProvider, useSpace } from '@/modules/space'
 import type {
   CalendarView,
-  LabelListItem,
   ListContext,
   ListFilter,
   PomodoroLaunch,
@@ -44,6 +45,7 @@ import type {
   ViewModule,
   ViewState,
 } from '@/shared/api'
+import { knownLists, type KnownLabels, type KnownProjects } from '../model/known-lists'
 import { useNewTask } from '../model/new-task'
 import { useNotes } from '../model/notes'
 import { useNotice } from '../model/notice'
@@ -96,10 +98,12 @@ type Navigation = {
 const pomodoroStarted = 'Помодоро началось'
 
 type OpenSpace = ReturnType<typeof useTaskSpace> & {
-  projects: OpenProjects
+  projects: KnownProjects
+  /** What the session means for the projects. */
+  projectSession: ProjectSession
   /** The project whose list is open; null for a shared list, or until it is known. */
   project: ProjectListItem | null
-  labels: Labels
+  labels: KnownLabels
   /** The session of a time tool, whatever is open. */
   focus: FocusSession
   /** Starts a tool for an occurrence, or without a task, and tells it, or why it did not start. */
@@ -115,7 +119,7 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
   /** Narrows the open list. */
   narrow: (filter: ListFilter) => void
   /** Deletes a label and tells it with «Отменить»; true once it is gone. */
-  removeLabel: (label: LabelListItem) => Promise<boolean>
+  removeLabel: (label: Label) => Promise<boolean>
   /**
    * The selected task: the last selected one while the list shows it. Without it the first task
    * takes its place and is selected from then on. A task the user still works with stays selected
@@ -242,9 +246,9 @@ type TasksProviderProps = {
 export function TasksProvider({ scope, checking, children }: TasksProviderProps) {
   if (scope)
     return (
-      <OpenTasks key={scope} scope={scope}>
-        {children}
-      </OpenTasks>
+      <SpaceProvider key={scope} scope={scope}>
+        <OpenTasks scope={scope}>{children}</OpenTasks>
+      </SpaceProvider>
     )
   if (checking) return <TasksContext value={null}>{children}</TasksContext>
   return <NoSpace>{children}</NoSpace>
@@ -309,7 +313,9 @@ function NoSpace({ children }: { children: ReactNode }) {
   return <TasksContext value={{ ...navigation, space: null }}>{children}</TasksContext>
 }
 
-function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) {
+type OpenTasksProps = { scope: string; children: ReactNode }
+
+const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProps) {
   const { view, known, restore: restoreView, move } = useViewState(scope)
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today, calendar, visit } = navigation
@@ -318,8 +324,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   const aside = navigation.module !== 'tasks'
   const kept = navigation.filter
   const space = useTaskSpace(scope, view && !aside ? list : null, kept, today)
-  const projects = useProjects(scope, space.opening)
-  const labels = useLabels(scope, space.opening)
+  const stores = useSpace()
+  useEffect(() => stores.watch(), [stores, space.opening])
+  const { projects, labels } = knownLists(stores)
   const focus = useFocusSession(scope, space.opening)
   const project = projects.find(listProject(list))
   // A kept place may name a project this file does not have: Today opens instead.
@@ -488,10 +495,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
           focusList,
           listFocus,
           openFound,
-          projects: {
-            ...projects,
-            session: { project: working?.project ?? null, open: openSession },
-          },
+          projects,
+          projectSession: { project: working?.project ?? null, open: openSession },
           project,
           labels,
           focus,
@@ -506,8 +511,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
               selection.choose(null)
               move({ filter: next })
             }),
-          async removeLabel({ id }) {
-            const undo = await labels.remove(id)
+          async removeLabel(label) {
+            const undo = await label.remove()
             if (undo)
               notice.show({
                 label: 'Метка удалена',
@@ -598,4 +603,4 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
       )}
     </TasksContext>
   )
-}
+})

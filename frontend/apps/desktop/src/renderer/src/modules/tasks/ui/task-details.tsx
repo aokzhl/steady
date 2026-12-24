@@ -17,10 +17,11 @@ import { isOfWeek, repeatName, repeatOf } from '@steady/task-sync/series'
 import { restoreProblem } from '@steady/task-sync/subtask'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
-import { LabelPicker, type Labels } from '@/modules/labels'
+import { LabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
 import type { TaskDetails as Details, TaskLabel, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import type { KnownLabels } from '../model/known-lists'
 import type { TaskFields } from '../model/selected-task'
 import { DiscardTask } from './discard-task'
 import { Inspector } from './inspector'
@@ -51,7 +52,7 @@ type TaskDetailsProps = {
   /** The projects the task can go to. */
   projects: readonly TaskProject[]
   /** The labels it can get. */
-  labels: Pick<Labels, 'offered' | 'create'>
+  labels: Pick<KnownLabels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */

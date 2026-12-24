@@ -152,7 +152,7 @@ export function TaskSidebar() {
       </nav>
       {space && (
         <ProjectsSection
-          projects={space.projects}
+          session={space.projectSession}
           current={listProject(list)}
           mark={listMark(module)}
           onOpen={(project) => showList({ project })}
@@ -160,7 +160,6 @@ export function TaskSidebar() {
       )}
       {space && (
         <LabelsSection
-          labels={space.labels}
           current={listLabel(list)}
           mark={listMark(module)}
           onOpen={(label) => showList({ label })}
@@ -187,7 +186,7 @@ export function TaskSidebar() {
  */
 export function ListsMenu() {
   const { list, showList, space } = useTasks()
-  const projects = space?.projects.active ?? []
+  const projects = space?.projects.all?.filter(({ archived }) => !archived) ?? []
   const labels = space?.labels.all ?? []
   const { title } = listHeading(list, noFilter, { project: space?.project ?? null, labels })
   const item = (offered: TaskList) => {

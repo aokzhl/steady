@@ -1,17 +1,20 @@
-import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, Hash, Plus, Search, Tag, X } from 'lucide-react'
 import { hasLabel, labelChoices, labelNameProblem } from '@steady/task-sync/label'
 import type { TaskLabel } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
-import type { Labels } from '../model/labels'
 
 type LabelPickerProps = {
   heading?: string
   /** The labels of the task. */
   value: readonly TaskLabel[]
-  labels: Pick<Labels, 'offered' | 'create'>
+  labels: {
+    /** The ones to choose from. */
+    offered: readonly TaskLabel[]
+    /** Creates a label, or gives the one with this name. */
+    create: (name: string) => Promise<TaskLabel>
+  }
   /** Gives the task a label or takes it away. */
   onChange: (label: TaskLabel, given: boolean) => void
   /** The user opened the choice, where they may type a name, or closed it. */
@@ -23,14 +26,14 @@ type LabelPickerProps = {
  * «Метки» of the details and the new task: the given ones, each with ×, and «＋ Метка», which opens
  * the choice of others with a field to find or create them.
  */
-export function LabelPicker({
+export const LabelPicker = ({
   heading = 'Метки',
   value,
   labels,
   onChange,
   onOpenChange,
   disabled = false,
-}: LabelPickerProps) {
+}: LabelPickerProps) => {
   const id = useId()
   const [open, setOpen] = useState(false)
   const add = useRef<HTMLButtonElement>(null)
@@ -95,24 +98,25 @@ type LabelChoiceProps = {
  * The field and the labels it finds. The focus stays in the field: the arrows move over the options
  * and Enter takes one, as in any combobox.
  */
-function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
+const LabelChoice = ({ value, labels, onChange }: LabelChoiceProps) => {
   const id = useId()
   /** The typed text with the number of the option Enter takes. */
   const [{ typed, active }, setField] = useState({ typed: '', active: 0 })
   const setActive = (active: number) => setField((field) => ({ ...field, active }))
   const list = useRef<HTMLDivElement>(null)
   const { matches, create } = labelChoices(labels.offered, typed)
-  const creation = useMutation({
-    mutationFn: ({ name }: { name: string; from: string }) => labels.create(name),
-    onSuccess(label, { from }) {
-      onChange(label, true)
-      // The user may be typing the next name already.
-      setField((field) => (field.typed === from ? { typed: '', active: 0 } : field))
-    },
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
+  /** The last label being created, or the one that could not be; null without one. */
+  const [creation, setCreation] = useState<{ name: string; failed: boolean } | null>(null)
+  async function createLabel(name: string) {
+    const own = { name, failed: false }
+    setCreation(own)
+    const label = await labels.create(name).catch(() => null)
+    setCreation((last) => (last !== own ? last : label ? null : { name, failed: true }))
+    if (!label) return
+    onChange(label, true)
+    // The user may be typing the next name already.
+    setField((field) => (field.typed === typed ? { typed: '', active: 0 } : field))
+  }
   const options = [
     ...matches.map((label) => ({
       key: label.id,
@@ -127,8 +131,8 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
             label: null,
             // Enter again while it is being created must not create it twice.
             take: () => {
-              if (creation.isPending && creation.variables.name === create) return
-              creation.mutate({ name: create, from: typed })
+              if (creation?.name === create && !creation.failed) return
+              void createLabel(create)
             },
           },
         ]),
@@ -165,7 +169,7 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
           onChange={(event) => {
             setField({ typed: event.target.value, active: 0 })
             // A failure still has to be told, of a label that is being created too.
-            if (!creation.isPending) creation.reset()
+            if (creation?.failed) setCreation(null)
           }}
           onKeyDown={onKeyDown}
         />
@@ -196,10 +200,10 @@ function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
           </div>
         ))}
       </div>
-      {(options.length === 0 || creation.isError) && (
-        <p role="status" className="label-hint" data-failed={creation.isError || undefined}>
-          {creation.isError
-            ? `Не удалось создать метку «${creation.variables.name}». Повторите попытку.`
+      {(options.length === 0 || creation?.failed) && (
+        <p role="status" className="label-hint" data-failed={creation?.failed || undefined}>
+          {creation?.failed
+            ? `Не удалось создать метку «${creation.name}». Повторите попытку.`
             : (problem ?? 'Меток пока нет. Введите название, чтобы создать первую.')}
         </p>
       )}

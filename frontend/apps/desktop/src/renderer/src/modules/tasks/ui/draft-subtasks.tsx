@@ -3,11 +3,12 @@ import { ChevronRight, X } from 'lucide-react'
 import { draftChildProblem, newChildProblem } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { LabelPicker, type Labels } from '@/modules/labels'
+import { LabelPicker } from '@/modules/labels'
 import { PlanSection } from '@/modules/focus'
 import type { DraftChild, PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
+import type { KnownLabels } from '../model/known-lists'
 import { NoteField } from './note-field'
 import { NewSubtask, SubtasksHeading } from './subtasks'
 
@@ -22,7 +23,7 @@ type DraftSubtasksProps = {
   onType: (text: string) => void
   /** Makes what is typed one more subtask. */
   onAdd: () => void
-  labels: Labels
+  labels: KnownLabels
   /** The pomodoro settings they go by without their own; null until they are read. */
   plan: PomodoroPlan | null
   /** While the task is being created. */

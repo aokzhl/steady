@@ -25,7 +25,12 @@ type ProjectPickerProps = {
 }
 
 /** «Проект» of the details and the new task: «Входящие» and the projects with their dots. */
-export function ProjectPicker({ value, offered, onChange, disabled = false }: ProjectPickerProps) {
+export const ProjectPicker = ({
+  value,
+  offered,
+  onChange,
+  disabled = false,
+}: ProjectPickerProps) => {
   const id = useId()
   return (
     <div className="detail-project">

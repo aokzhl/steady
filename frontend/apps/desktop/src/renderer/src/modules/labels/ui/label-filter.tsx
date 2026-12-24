@@ -26,7 +26,7 @@ type LabelFilterProps = {
 }
 
 /** The labels of a filter with «Любая / Все»; the menu stays open while the user chooses several. */
-export function LabelFilter({
+export const LabelFilter = ({
   chosen,
   own = null,
   match,
@@ -34,7 +34,7 @@ export function LabelFilter({
   onToggle,
   onMatch,
   large = false,
-}: LabelFilterProps) {
+}: LabelFilterProps) => {
   if (labels.length === 0) return null
   const known = chosen.flatMap((id) => labels.filter((label) => label.id === id))
   const names = known.map(labelTag).join(', ')

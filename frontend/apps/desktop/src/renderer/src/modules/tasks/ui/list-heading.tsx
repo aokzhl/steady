@@ -38,12 +38,7 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
         </div>
         {space && project ? (
           <>
-            <ProjectHeading
-              project={project}
-              projects={space.projects}
-              narrowed={context}
-              menu={menu}
-            />
+            <ProjectHeading project={project.id} narrowed={context} menu={menu} />
             <ProjectWeek
               scope={space.scope}
               opening={space.opening}
@@ -68,8 +63,8 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
       <div className="heading-actions">
         {space && project && !project.archived && (
           <ProjectHeadingMenu
-            project={project}
-            projects={space.projects}
+            project={project.id}
+            session={space.projectSession}
             menu={menu}
             onArchived={() => onArchived?.()}
           />
