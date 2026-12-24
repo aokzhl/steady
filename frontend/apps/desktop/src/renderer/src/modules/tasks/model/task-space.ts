@@ -171,7 +171,10 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
   useEffect(() => {
     if (id !== null) return watchTask(scope, id, setDetails)
   }, [scope, id, opening])
-  return details !== null && details.id === id ? details : null
+  if (details === null || details.id === id) return details
+  // What was read of the task before is old once it is selected again.
+  setDetails(null)
+  return null
 }
 
 /**
