@@ -147,6 +147,8 @@ export async function startSessionFixture(directory) {
       STEADY_API_CA_FILE: cert,
       STEADY_SSO_ORIGIN: base + '/sso',
       STEADY_FOCUS_ORIGIN: base + '/focus',
+      // Nothing answers there: these checks are not about synchronisation.
+      STEADY_SYNC_ORIGIN: 'http://127.0.0.1:8003',
       STEADY_TEST_EMAIL: accounts[0].email,
       STEADY_TEST_ACCOUNT_ID: accounts[0].id,
       STEADY_TEST_PASSWORD: password,

@@ -15,6 +15,7 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from 'electron'
+import { productionOrigins } from '@steady/native-session'
 
 import { createDesktopSession } from './modules/account'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
@@ -146,11 +147,20 @@ import {
   importGuestChannel,
 } from '../ipc'
 
+// A packaged app goes to production, a development run to the services on this machine. The checks name
+// the addresses of their stand.
+const known = app.isPackaged
+  ? productionOrigins
+  : {
+      sso: 'http://127.0.0.1:8001',
+      focus: 'http://127.0.0.1:8002',
+      sync: 'http://127.0.0.1:8003',
+    }
 const origins = {
-  sso: process.env.STEADY_SSO_ORIGIN ?? 'http://127.0.0.1:8001',
-  focus: process.env.STEADY_FOCUS_ORIGIN ?? 'http://127.0.0.1:8002',
+  sso: process.env.STEADY_SSO_ORIGIN ?? known.sso,
+  focus: process.env.STEADY_FOCUS_ORIGIN ?? known.focus,
 }
-const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? 'http://127.0.0.1:8003'
+const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? known.sync
 // Stand checks run the packaged app while the developer works in other apps: it must not take
 // the focus, switch screens or show up in the Dock.
 const background = process.env.STEADY_BACKGROUND === '1'

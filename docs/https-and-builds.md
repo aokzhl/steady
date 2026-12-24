@@ -62,6 +62,10 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 Сквозные проверки запускают приложение с временным профилем и тестовым Keychain Electron. Запуск в режиме разработки тоже использует тестовый Keychain: неподписанный Electron иначе спрашивает пароль от Связки ключей при каждом запуске. Упакованный Steady использует системную Связку ключей macOS. Поэтому у них разные папки данных: `~/Library/Application Support/Steady` у упакованного приложения и `~/Library/Application Support/@steady/desktop` у запуска в режиме разработки.
 
+## Адреса серверов
+
+Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN` и `STEADY_SYNC_ORIGIN` при запуске; проверки без них не начинаются, чтобы не писать в production.
+
 ## Подпись Steady.app
 
 Связка ключей узнаёт упакованный Steady от сборки к сборке только по постоянной подписи. `mise run desktop:package` подписывает приложение первым сертификатом Apple Development из Связки ключей. Другой сертификат задаёт `STEADY_SIGNING_IDENTITY` — его имя или SHA-1 из `security find-identity -v -p codesigning`.
@@ -74,7 +78,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Готовая мобильная сборка
 
-Expo читает `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` и `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` во время сборки. Для тестового устройства укажите доступные ему HTTPS-адреса. Запускайте команды из корня репозитория.
+Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` и `EXPO_PUBLIC_STEADY_SYNC_ORIGIN`: устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
 
 ```sh
 # Собрать iOS .app для симулятора
