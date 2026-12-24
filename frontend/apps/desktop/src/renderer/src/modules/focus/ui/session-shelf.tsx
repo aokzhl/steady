@@ -1,9 +1,16 @@
 import { Timer } from 'lucide-react'
 import { sessionStatus, sessionTitle } from '@steady/task-sync/time-session'
+import { moving } from '@/shared/lib/motion'
 import type { FocusSession } from '../model/session'
 import { SaveError, SessionActions } from './session-actions'
 import { SessionTime } from './session-time'
 import { TimeAdjustment } from './time-adjustment'
+
+const rises = moving({
+  to: { opacity: '0', translate: '0 42px' },
+  motion: '--motion-sheet',
+  fade: '--motion-appear',
+})
 
 type SessionShelfProps = {
   focus: FocusSession
@@ -19,7 +26,7 @@ export function SessionShelf({ focus, onOpen, onStopped }: SessionShelfProps) {
   if (!shown) return null
   const title = sessionTitle(shown.session)
   return (
-    <section aria-label="Активная сессия фокуса" className="focus-shelf">
+    <section ref={rises} aria-label="Активная сессия фокуса" className="focus-shelf">
       <button type="button" className="focus-owner" title={title} onClick={onOpen}>
         <Timer aria-hidden />
         <span>

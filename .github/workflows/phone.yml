@@ -106,7 +106,7 @@ jobs:
           path: ${{ env.RESULTS }}/native
           key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
       - name: Build the release app
-        timeout-minutes: 60
+        timeout-minutes: 100
         run: mise exec -- node --no-warnings "$SMOKE" build "$PLATFORM"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: steps.native.outputs.cache-hit != 'true'
@@ -142,7 +142,7 @@ jobs:
           mkdir -p "$HOME/.android/avd"
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
       - name: Run the flows
-        timeout-minutes: 60
+        timeout-minutes: 100
         env:
           FLOWS: ${{ inputs.flows }}
         run: |

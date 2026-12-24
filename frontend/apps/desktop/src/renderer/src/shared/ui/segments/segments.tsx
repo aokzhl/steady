@@ -1,4 +1,5 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
+import { Mark } from '@/shared/ui/motion'
 
 type SegmentsProps<Value extends string> = {
   /** What is chosen, for assistive technologies. */
@@ -24,6 +25,11 @@ export function Segments<Value extends string>({
   const group = useId()
   return (
     <div className="segments">
+      <Mark
+        className="segments-mark"
+        at=".segment:has(:checked), .segment-menu[data-chosen]"
+        of={value}
+      />
       <div role="radiogroup" aria-label={label} className="contents">
         {options.map((option) => (
           <label key={option.value} className="segment">

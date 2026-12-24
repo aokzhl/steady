@@ -10,6 +10,7 @@
     "./dialog": "./ui/dialog.tsx",
     "./theme.css": "./theme.css",
     "./utils": "./lib/utils.ts",
+    "./motion": "./lib/motion.ts",
     "./checkbox": "./ui/checkbox.tsx",
     "./popover": "./ui/popover.tsx",
     "./dropdown-menu": "./ui/dropdown-menu.tsx",

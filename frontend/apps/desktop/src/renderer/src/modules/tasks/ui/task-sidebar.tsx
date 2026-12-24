@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import {
   Archive,
   CalendarDays,
@@ -15,11 +15,19 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { listHeading, listLabel, listProject, listTitle } from '@steady/task-sync/task-list'
+import {
+  listHeading,
+  listKey,
+  listLabel,
+  listProject,
+  listTitle,
+} from '@steady/task-sync/task-list'
 import { LabelsSection } from '@/modules/labels'
 import { ProjectDot, ProjectsSection } from '@/modules/projects'
 import type { TaskList, ViewModule } from '@/shared/api'
+import { moving } from '@/shared/lib/motion'
 import { Button } from '@/shared/ui/button'
+import { Mark } from '@/shared/ui/motion'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +39,13 @@ import {
 import { AppNotice } from './app-notice'
 import { LeaveDialog } from './leave-dialog'
 import { useRestoredTasks, useTasks } from './tasks-provider'
+
+const slides = moving({
+  to: { translate: '-100% 0' },
+  motion: '--motion-sheet',
+  // Another space has a sidebar of its own.
+  unless: '.sidebar:not([data-copy])',
+})
 
 /** The lists of open tasks at the top of the sidebar and the lists menu. */
 const openLists: readonly TaskList[] = ['all', 'today', 'tomorrow', 'next7', 'inbox']
@@ -54,7 +69,11 @@ const icons: Record<TaskList, LucideIcon> = {
 export function TasksWindow({ children }: { children: ReactNode }) {
   const tasks = useRestoredTasks()
   return (
-    <div className="today-window" data-sidebar-hidden={tasks?.sidebarHidden || undefined}>
+    <div
+      className="today-window"
+      data-window=""
+      data-sidebar-hidden={tasks?.sidebarHidden || undefined}
+    >
       {children}
       <LeaveDialog />
     </div>
@@ -112,11 +131,20 @@ function SidebarLink({ list }: { list: TaskList }) {
  */
 export function TaskSidebar() {
   const tasks = useRestoredTasks()
+  /** Whether it was hidden, so that it comes back and is not just there with the window. */
+  const [wasHidden, setWasHidden] = useState(false)
+  if (tasks?.sidebarHidden && !wasHidden) setWasHidden(true)
   if (!tasks) return <div className="sidebar" />
   if (tasks.sidebarHidden) return null
   const { list, showList, module, space } = tasks
   return (
-    <aside aria-label="Списки и проекты" className="sidebar">
+    <aside
+      ref={slides}
+      aria-label="Списки и проекты"
+      className="sidebar"
+      data-placed={!wasHidden || undefined}
+    >
+      <Mark className="side-mark" at=".side-link[aria-current]" of={listKey(list)} />
       <nav aria-label="Списки" className="sidebar-nav">
         {openLists.map((list) => (
           <SidebarLink key={list} list={list} />

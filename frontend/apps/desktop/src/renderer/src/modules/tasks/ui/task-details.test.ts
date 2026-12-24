@@ -104,8 +104,8 @@ function buttons(deliveries: Details['deliveries']) {
 }
 
 test('a refused task of an archived project can only be removed from this Mac', () => {
-  expect(buttons(every(delivery))).toEqual(['Удалить задачу'])
-  expect(buttons(every({ state: 'confirmed' }))).toEqual([])
+  expect(buttons(every(delivery))).toEqual(['Закрыть панель', 'Удалить задачу'])
+  expect(buttons(every({ state: 'confirmed' }))).toEqual(['Закрыть панель'])
 })
 
 test('a week of the session is not skipped, and one skipped on the phone meanwhile can be brought back', () => {

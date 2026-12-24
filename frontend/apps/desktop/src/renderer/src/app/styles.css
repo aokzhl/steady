@@ -24,20 +24,14 @@
   height: 100vh;
   overflow: hidden;
   background: var(--background);
+  --inspector-width: max(310px, 27vw);
 }
-.today-window:has([data-inspector]) {
-  grid-template-areas:
-    'title title title title'
-    'rail sidebar workspace inspector'
-    'rail sidebar shelf shelf';
-  grid-template-columns: 56px 192px minmax(0, 1fr) minmax(310px, 27%);
+:root:not([data-keys]) .today-window {
+  transition: grid-template-columns var(--motion-sheet);
 }
 /* A hidden sidebar gives its column to the list. */
 .today-window[data-sidebar-hidden] {
   grid-template-columns: 56px 0 minmax(0, 1fr);
-}
-.today-window[data-sidebar-hidden]:has([data-inspector]) {
-  grid-template-columns: 56px 0 minmax(0, 1fr) minmax(310px, 27%);
 }
 
 /* The window drags by its title bar; the traffic lights of hiddenInset sit at its left. */
@@ -213,6 +207,8 @@
 }
 
 .rail {
+  position: relative;
+  z-index: 2;
   grid-area: rail;
   display: flex;
   flex-direction: column;
@@ -239,7 +235,20 @@
 }
 .module-button[aria-current='page'] {
   color: var(--primary);
+}
+/* The mark of the chosen one of several is one element, which moves to the next one: see `Mark`. */
+:is(.rail-mark, .side-mark, .segments-mark) {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-md);
   background: var(--active);
+  transition:
+    translate var(--motion-shift),
+    width var(--motion-shift),
+    height var(--motion-shift);
+  pointer-events: none;
 }
 .module-button svg {
   width: 17px;
@@ -247,13 +256,23 @@
   stroke-width: var(--icon-stroke);
 }
 
+/* It slides in and out from under the rail, as wide as it is, with its column. */
 .sidebar {
+  position: relative;
+  z-index: 1;
   grid-area: sidebar;
+  width: 192px;
+  transition: translate var(--motion-sheet);
   min-height: 0;
   overflow: auto;
   padding: 15px 10px 20px;
   border-right: 1px solid var(--border);
   background: var(--side);
+}
+@starting-style {
+  .sidebar:is(aside):not([data-still], [data-placed]) {
+    translate: -100% 0;
+  }
 }
 .sidebar-nav {
   display: flex;
@@ -288,7 +307,7 @@
   outline-offset: -1px;
 }
 .side-link[aria-current] {
-  background: var(--active);
+  background: none;
   color: var(--foreground);
 }
 .side-link svg {
@@ -385,6 +404,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
   user-select: text;
+}
+.side-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-group > :empty {
+  display: none;
 }
 .side-row {
   position: relative;
@@ -620,6 +647,11 @@
   color: var(--muted-foreground);
   font-size: 12px;
 }
+.calendar-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
 .calendar-layout {
   display: grid;
   flex: 1 0 auto;
@@ -698,6 +730,14 @@
   padding-inline: 8px;
   font-size: 12px;
   font-weight: 500;
+}
+@starting-style {
+  :is(.month-task, .calendar-side-task) {
+    opacity: 0;
+  }
+}
+:is(.month-task, .calendar-side-task) {
+  transition: opacity var(--motion-appear);
 }
 .month-task:hover,
 .month-more:hover,
@@ -873,7 +913,41 @@
   }
 }
 
-.task-group + .task-group {
+/* One of `Rows`. Only a row that comes or goes is clipped: the arrow of its subtasks is in the margin. */
+.fold:is([data-coming], [data-leaving]) {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.fold:is([data-coming], [data-leaving]) > .fold-content {
+  min-height: 0;
+  overflow-y: clip;
+}
+.fold[data-coming] {
+  transition:
+    grid-template-rows var(--motion-shift),
+    opacity var(--motion-appear);
+}
+.fold[data-coming] > .fold-content > .task-row {
+  animation: glow 1190ms ease-out;
+}
+@keyframes glow {
+  0%,
+  30% {
+    background: var(--active);
+  }
+}
+/* What was in a place until now: see `Swap`. */
+.swap-cover {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.swap-cover[data-page='true'] {
+  z-index: 2;
+}
+
+.fold + .fold > .fold-content > .task-group {
   margin-top: 19px;
 }
 .group-heading {
@@ -901,6 +975,9 @@
   min-height: var(--row-compact);
   padding: 5px 9px;
   border-radius: 8px;
+}
+:root:not([data-keys]) .task-row {
+  transition: background-color var(--motion-appear);
 }
 .task-row:hover {
   background: color-mix(in srgb, var(--secondary) 83%, transparent);
@@ -959,6 +1036,21 @@
   line-height: 1.35;
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+/* The line grows from the start of the title, over all of its lines. */
+.struck {
+  background: linear-gradient(currentColor, currentColor) 0 58% / 0 1.4px no-repeat;
+}
+.struck[data-done] {
+  background-size: 100% 1.4px;
+}
+.struck[data-own] {
+  transition: background-size var(--motion-strike) 50ms;
+}
+@starting-style {
+  .struck[data-own][data-done] {
+    background-size: 0 1.4px;
+  }
 }
 .task-meta {
   display: flex;
@@ -1197,6 +1289,8 @@
   margin: -6px 0 16px;
 }
 .segments {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 1px;
@@ -1233,8 +1327,10 @@
 }
 .segment:has(:checked),
 .segment-menu[data-chosen] {
-  background: var(--card);
   color: var(--foreground);
+}
+.segments-mark {
+  background: var(--card);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent);
 }
 .segment:has(:focus-visible) {
@@ -1292,9 +1388,18 @@
   background: var(--popover);
   box-shadow: 0 8px 26px #07081055;
   font-size: 12px;
+  transition:
+    translate var(--motion-shift),
+    opacity var(--motion-appear);
+}
+@starting-style {
+  .app-notice:not([data-still], [data-placed]) {
+    opacity: 0;
+    translate: 0 14px;
+  }
 }
 /* It leaves the session and its buttons in sight. */
-.today-window:has(.focus-shelf) .app-notice {
+.today-window:has(.focus-shelf:not([data-copy])) .app-notice {
   bottom: 62px;
 }
 .focus-shelf {
@@ -1306,6 +1411,15 @@
   padding: 7px 14px;
   border-top: 1px solid var(--border);
   background: var(--side);
+  transition:
+    translate var(--motion-sheet),
+    opacity var(--motion-appear);
+}
+@starting-style {
+  .focus-shelf:not([data-still]) {
+    opacity: 0;
+    translate: 0 42px;
+  }
 }
 .focus-owner {
   display: flex;
@@ -1400,6 +1514,13 @@
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--card);
+}
+.focus-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 17px;
+  width: 100%;
 }
 .focus-card .segments {
   padding: 3px;
@@ -1946,12 +2067,60 @@
   color: var(--destructive);
 }
 
+/*
+ * The details over the right end of the workspace, which gives them its room: the sheet slides in and
+ * out of the window, see `DetailsPlace`. It clips without scrolling to what takes the focus in the sheet.
+ */
+.inspector-place {
+  z-index: 3;
+  grid-area: workspace;
+  justify-self: end;
+  width: var(--inspector-width);
+  min-height: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+/* What the keyboard or another device has opened, see `moving`: also once its motion has begun. */
+:is(.inspector-sheet, .focus-shelf, .app-notice, .sidebar)[data-still] {
+  transition: none;
+}
+.inspector-sheet {
+  z-index: 3;
+  display: flex;
+  height: 100%;
+  pointer-events: auto;
+  transition:
+    translate var(--motion-sheet),
+    opacity var(--motion-appear);
+}
+@starting-style {
+  .inspector-sheet:not([data-still]) {
+    translate: 100% 0;
+  }
+}
+.today-window:has(.inspector-place > .inspector-sheet) .workspace {
+  margin-right: var(--inspector-width);
+}
+.today-window:has(.inspector-place[data-moving]) .workspace {
+  transition: margin-right var(--motion-sheet);
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .inspector-sheet:not([data-still]) {
+      translate: none;
+      opacity: 0;
+    }
+  }
+}
 .today-inspector {
-  grid-area: inspector;
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  /* With a mouse the bar takes room. One that came under a press, as with an error, would move × from it. */
+  scrollbar-gutter: stable;
   border-left: 1px solid var(--border);
   background: var(--inspector);
 }
@@ -2524,17 +2693,12 @@
     display: block;
     flex-basis: 100%;
   }
-  .today-window,
-  .today-window:has([data-inspector]) {
-    grid-template-areas:
-      'title title title'
-      'rail sidebar workspace'
-      'rail sidebar shelf';
-    grid-template-columns: 56px 192px minmax(0, 1fr);
+  .inspector-place,
+  .inspector-sheet {
+    display: contents;
   }
-  .today-window[data-sidebar-hidden],
-  .today-window[data-sidebar-hidden]:has([data-inspector]) {
-    grid-template-columns: 56px 0 minmax(0, 1fr);
+  .today-window:has(.inspector-place > .inspector-sheet) .workspace {
+    margin-right: 0;
   }
   /* The details take the place of the list while the user works in them. */
   .today-window:has([data-inspector][data-open]) [data-task-list],
@@ -2559,9 +2723,7 @@
     display: none;
   }
   .today-window,
-  .today-window:has([data-inspector]),
-  .today-window[data-sidebar-hidden],
-  .today-window[data-sidebar-hidden]:has([data-inspector]) {
+  .today-window[data-sidebar-hidden] {
     grid-template-areas:
       'title'
       'workspace'

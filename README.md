@@ -51,7 +51,7 @@ mise run desktop:sync-smoke  # упакованный Steady.app на стенд
 mise run desktop:sync-scenario subtasks  # только названные сценарии из desktop:sync-smoke
 ```
 
-`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, `--except` – все, кроме названных, а неизвестное имя выводит их список. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
+`mise run desktop:smoke task-note auth` прогоняет только названные сценарии, `--except` – все, кроме названных, а неизвестное имя выводит их список. Сценарии идут с «Уменьшением движения», чтобы ничего не ждать; само движение проверяет только `motion`. При падении снимки окон, консоль, лог приложения и трейс Playwright (без него `auth`: трейс хранит введённый пароль) остаются в `frontend/apps/desktop/test-results/smoke/<сценарий>/launch-<запуск>/`, CI прикладывает их к прогону как `desktop-smoke`.
 
 `desktop:sync-smoke` целиком идёт на GitHub каждую ночь на `main`, а для ветки его запускает `gh workflow run night-sync.yml --ref <ветка>`: около 35 минут, зато Mac свободен. Новый сценарий сначала доводят отдельно командой `desktop:sync-scenario`.
 

@@ -81,6 +81,20 @@ export function NoteField({
   )
 }
 
+/** The place of a note that is being read: what is under it does not move away from a press. */
+function ReadingNote() {
+  return (
+    <div aria-hidden className="detail-section">
+      <div className="note-heading">
+        <h3>Заметка</h3>
+      </div>
+      <div className="note-editor">
+        <div className="tiptap" />
+      </div>
+    </div>
+  )
+}
+
 type TaskNoteProps = {
   notes: Notes
   /** The id of the task. */
@@ -114,7 +128,7 @@ export function TaskNote({ notes, task, stored, onEdit, readOnly, blocked }: Tas
     if (wasMet.current && blocked === null) void keeper.save()
     wasMet.current = met
   }, [met, blocked, keeper])
-  if (!stored && status === 'saved') return null
+  if (!stored && status === 'saved') return blocked === null && <ReadingNote />
   if (blocked !== null && note === '') return null
   return (
     <NoteField
