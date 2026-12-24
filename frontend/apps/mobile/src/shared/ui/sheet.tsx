@@ -9,10 +9,9 @@ import {
   type HostInstance,
   type ScrollViewInstance,
 } from 'react-native'
-import { GestureDetector, useNativeGesture } from 'react-native-gesture-handler'
+import { GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { instant, makingRoom, useReducedMotion } from '@/shared/lib/motion'
 import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
@@ -30,7 +29,10 @@ type SheetProps = PropsWithChildren<{
   onBack?: () => void
   /** Keeps a page as high as its content, such as a short form. */
   fit?: boolean
-  /** Only the content, as a row that stands on the keyboard: without a header, whose title is spoken. */
+  /**
+   * Only the content, as a row that stands on the keyboard, while it is true: the header waits behind it. A
+   * sheet that is never a row has none of it.
+   */
   bar?: boolean
   /** The sheet opens with one of its fields ready to type in, so it comes with the keyboard. */
   typesFirst?: boolean
@@ -66,13 +68,15 @@ export function Sheet(props: SheetProps) {
 
 /** How far the panel goes on under its content: behind the keyboard, its round corners and the footer. */
 const under = 1200
+/** More than a footer of one line is high, and less than a row under its round corners. */
+const footerRoom = 80
 
 function OpenSheet({
   title,
   onClose,
   onBack,
   fit = false,
-  bar = false,
+  bar,
   typesFirst = false,
   action,
   scroller,
@@ -82,18 +86,30 @@ function OpenSheet({
   testID,
   children,
 }: SheetProps) {
+  const isBar = bar === true
+  /** The sheet began as a row, so its header comes out from behind the content. */
+  const wasBar = bar !== undefined
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const ownScroller = useRef<ScrollViewInstance>(null)
   const content = scroller ?? ownScroller
   const panel = useRef<HostInstance>(null)
+  const header = useRef<HostInstance>(null)
   const scrolled = useSharedValue(0)
   const page = onBack !== undefined
   const fill = page && !fit
   // A header that only names the sheet is drawn as the one of a page.
   const lined = page || action === null
   const topGap = insets.top + (fill ? spacing['space-3'] : spacing['space-6'])
-  const motion = useSheetMotion({ panel, topGap, typesFirst, bar, scrolled, onClose })
+  const motion = useSheetMotion({
+    panel,
+    header,
+    topGap,
+    typesFirst,
+    bar: isBar,
+    scrolled,
+    onClose,
+  })
   const { viewport, reveal } = useContentReveal(content, {
     scrolled,
     covered: motion.covered,
@@ -101,7 +117,14 @@ function OpenSheet({
   const scrolling = useAnimatedScrollHandler((event) => {
     scrolled.set(event.contentOffset.y)
   })
-  const scroll = useNativeGesture({})
+  const surface = {
+    borderTopLeftRadius: dimensions['dialog-radius'],
+    borderTopRightRadius: dimensions['dialog-radius'],
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors['shell-edge'],
+    backgroundColor: colors.card,
+  }
   return (
     <>
       <Animated.View
@@ -120,8 +143,9 @@ function OpenSheet({
         <Animated.View
           ref={panel}
           testID={testID}
+          pointerEvents="box-none"
           accessibilityViewIsModal
-          {...(bar ? { accessibilityLabel: title } : {})}
+          {...(isBar ? { accessibilityLabel: title } : {})}
           // VoiceOver reaches only the panel, so its escape gesture closes the sheet.
           onAccessibilityEscape={() => void onClose()}
           onLayout={motion.onLayout}
@@ -134,13 +158,9 @@ function OpenSheet({
               // While the keyboard covers its end, the panel does not get higher with the room for that.
               height: fill ? motion.room : motion.overflow > 0 ? motion.laidOut : undefined,
               maxHeight: motion.room,
-              borderTopLeftRadius: dimensions['dialog-radius'],
-              borderTopRightRadius: dimensions['dialog-radius'],
-              borderWidth: 1,
-              borderBottomWidth: 0,
-              borderColor: colors['shell-edge'],
-              backgroundColor: colors.card,
             },
+            // The header and the content of a row are each a surface of its own.
+            !wasBar && surface,
             motion.place,
           ]}
         >
@@ -149,55 +169,89 @@ function OpenSheet({
             style={{
               position: 'absolute',
               top: '100%',
-              left: -1,
-              right: -1,
+              // Also where the footer of a row has left its place, which has no surface of the panel.
+              marginTop: wasBar ? -footerRoom : 0,
+              left: wasBar ? 0 : -1,
+              right: wasBar ? 0 : -1,
               height: under,
               backgroundColor: colors.card,
             }}
           />
-          {!bar && (
-            <GestureDetector gesture={motion.byHeader}>
-              <View collapsable={false}>
-                <Grabber />
+          <GestureDetector gesture={motion.byHeader}>
+            <Animated.View
+              ref={header}
+              collapsable={false}
+              pointerEvents={isBar ? 'none' : 'auto'}
+              accessibilityElementsHidden={isBar}
+              importantForAccessibility={isBar ? 'no-hide-descendants' : 'auto'}
+              onLayout={motion.onHeaderLayout}
+              style={[wasBar && surface, motion.headerPlace]}
+            >
+              {wasBar && (
                 <View
+                  // Behind the round corners of the content.
                   style={{
-                    // As high without a button at its end as with one.
-                    minHeight: touchTarget,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: spacing['space-2'],
-                    paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
-                    paddingRight: page ? spacing['space-4'] : spacing['space-2'],
-                    paddingBottom: lined ? spacing['space-2'] : 0,
-                    borderBottomWidth: lined ? 1 : 0,
-                    borderBottomColor: colors.border,
+                    position: 'absolute',
+                    top: '100%',
+                    left: -1,
+                    right: -1,
+                    height: dimensions['dialog-radius'],
+                    backgroundColor: colors.card,
+                  }}
+                />
+              )}
+              <Grabber />
+              <View
+                style={{
+                  // As high without a button at its end as with one.
+                  minHeight: touchTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: spacing['space-2'],
+                  paddingLeft: page ? spacing['space-2'] : spacing['space-5'],
+                  paddingRight: page ? spacing['space-4'] : spacing['space-2'],
+                  paddingBottom: lined ? spacing['space-2'] : 0,
+                  borderBottomWidth: lined ? 1 : 0,
+                  borderBottomColor: colors.border,
+                }}
+              >
+                {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    flex: 1,
+                    color: colors.foreground,
+                    fontSize: lined ? 16 : 15,
+                    fontWeight: '700',
+                    letterSpacing: -0.3,
                   }}
                 >
-                  {page && <IconButton label="Назад" icon={ArrowLeft} onPress={onBack} />}
-                  <Text
-                    accessibilityRole="header"
-                    style={{
-                      flex: 1,
-                      color: colors.foreground,
-                      fontSize: lined ? 16 : 15,
-                      fontWeight: '700',
-                      letterSpacing: -0.3,
-                    }}
-                  >
-                    {title}
-                  </Text>
-                  {!page &&
-                    (action === undefined ? (
-                      <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
-                    ) : (
-                      action
-                    ))}
-                </View>
+                  {title}
+                </Text>
+                {!page &&
+                  (action === undefined ? (
+                    <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
+                  ) : (
+                    action
+                  ))}
               </View>
-            </GestureDetector>
-          )}
+            </Animated.View>
+          </GestureDetector>
           <GestureDetector gesture={motion.byContent}>
-            <Body row={bar}>
+            <View
+              collapsable={false}
+              style={[
+                {
+                  flexGrow: 1,
+                  flexShrink: 1,
+                  // Android takes the focus from a field in a view without a height, so a keyboard that
+                  // leaves the sheet no room must not close it up.
+                  minHeight: touchTarget + spacing['space-2'],
+                },
+                wasBar && surface,
+                wasBar && !isBar && { borderColor: 'transparent' },
+              ]}
+            >
               <View
                 ref={viewport}
                 collapsable={false}
@@ -209,7 +263,7 @@ function OpenSheet({
                   marginBottom: motion.shorter,
                 }}
               >
-                <GestureDetector gesture={scroll}>
+                <GestureDetector gesture={motion.scroll}>
                   <Animated.ScrollView
                     ref={content}
                     onScroll={scrolling}
@@ -218,17 +272,19 @@ function OpenSheet({
                     keyboardShouldPersistTaps="handled"
                     style={fill ? { flex: 1 } : { flexGrow: 0 }}
                     contentContainerStyle={{
-                      paddingHorizontal: bar ? spacing['space-4'] : spacing['space-5'],
-                      paddingTop: bar ? spacing['space-3'] : spacing[page ? 'space-5' : 'space-3'],
-                      paddingBottom: spacing[page && !bar ? 'space-5' : 'space-3'] + motion.longer,
-                      gap: bar ? spacing['space-2'] : spacing['space-4'],
+                      // What is in a row stays in its place in the sheet.
+                      paddingHorizontal: spacing[wasBar ? 'space-4' : 'space-5'],
+                      paddingTop: spacing[page && !wasBar ? 'space-5' : 'space-3'],
+                      paddingBottom:
+                        spacing[page && !isBar ? 'space-5' : 'space-3'] + motion.longer,
+                      gap: isBar ? spacing['space-2'] : spacing['space-4'],
                     }}
                   >
                     <RevealContext value={reveal}>{children}</RevealContext>
                   </Animated.ScrollView>
                 </GestureDetector>
               </View>
-            </Body>
+            </View>
           </GestureDetector>
           <Animated.View style={[{ backgroundColor: colors.card }, motion.footerPlace]}>
             {notice && (
@@ -273,34 +329,6 @@ function OpenSheet({
         </Animated.View>
       </Animated.View>
     </>
-  )
-}
-
-/**
- * The part of the panel with the content. The header that comes over a row slides out from behind it, and
- * the title stays where the eye is.
- */
-function Body({ row, children }: PropsWithChildren<{ row: boolean }>) {
-  const colors = useColors()
-  const reduced = useReducedMotion()
-  const radius = row ? dimensions['dialog-radius'] : 0
-  return (
-    <Animated.View
-      collapsable={false}
-      {...(instant || reduced ? {} : { layout: makingRoom })}
-      style={{
-        flexGrow: 1,
-        flexShrink: 1,
-        // Android takes the focus from a field in a view without a height, so a keyboard that leaves the
-        // sheet no room must not close it up.
-        minHeight: touchTarget + spacing['space-2'],
-        borderTopLeftRadius: radius,
-        borderTopRightRadius: radius,
-        backgroundColor: colors.card,
-      }}
-    >
-      {children}
-    </Animated.View>
   )
 }
 

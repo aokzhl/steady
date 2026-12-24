@@ -456,7 +456,7 @@ function NewTaskSheet({
         <View
           style={{
             flexDirection: 'row',
-            // «Продолжить черновик» and the largest text take a line of their own.
+            // The largest text takes more lines.
             flexWrap: 'wrap',
             alignItems: 'center',
             gap: spacing['space-2'],
@@ -487,15 +487,19 @@ function NewTaskSheet({
           {form.hasDraft !== null && (
             <View style={{ marginLeft: 'auto' }}>
               <Action
-                label={form.hasDraft ? 'Продолжить черновик' : 'Подробнее'}
+                // As short as «Подробнее»: the row must not get another line as the draft is found.
+                label={form.hasDraft ? 'Черновик' : 'Подробнее'}
+                accessibilityLabel={form.hasDraft ? 'Продолжить черновик' : 'Подробнее'}
                 variant="text"
                 room="narrow"
                 testID="full-form"
                 disabled={creating}
                 onPress={() => {
                   openForm()
-                  // The keyboard stays: the title is the same field in both.
-                  field.current?.focus()
+                  // The keyboard stays for the title, which is the same field in both. A draft has more to
+                  // look at than the keyboard leaves room for.
+                  if (form.hasDraft) Keyboard.dismiss()
+                  else field.current?.focus()
                 }}
               />
             </View>

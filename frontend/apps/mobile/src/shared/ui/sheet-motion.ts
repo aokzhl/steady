@@ -5,7 +5,7 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
 } from 'react-native'
-import { usePanGesture } from 'react-native-gesture-handler'
+import { useNativeGesture, usePanGesture } from 'react-native-gesture-handler'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import {
   useAnimatedReaction,
@@ -48,6 +48,7 @@ const letGoFast = 550
  */
 export function useSheetMotion({
   panel,
+  header,
   topGap,
   typesFirst,
   bar,
@@ -55,10 +56,15 @@ export function useSheetMotion({
   onClose,
 }: {
   panel: RefObject<HostInstance | null>
+  header: RefObject<HostInstance | null>
   /** How far from the top of the screen the highest sheet stays. */
   topGap: number
   typesFirst: boolean
-  /** The sheet is a row on the keyboard, so typing does not keep the finger from pulling it. */
+  /**
+   * The sheet is a row on the keyboard, so typing does not keep the finger from pulling it. Its header waits
+   * behind the content, and slides out over it once the sheet is no row any more: the content stays where the
+   * eye is.
+   */
   bar: boolean
   /** How far the content is scrolled. */
   scrolled: SharedValue<number>
@@ -112,8 +118,24 @@ export function useSheetMotion({
       }),
     )
   }
+  /** How far the header is behind the content. */
+  const hidden = useSharedValue(0)
+  const headerHeight = useRef(0)
+  function layOutHeader(next: number) {
+    if (headerHeight.current === next) return
+    headerHeight.current = next
+    if (bar) hidden.set(next)
+  }
+  const wasBar = useRef(bar)
+  useEffect(() => {
+    if (wasBar.current === bar) return
+    wasBar.current = bar
+    const to = bar ? headerHeight.current : 0
+    hidden.set(reduced || instant ? to : withSpring(to, shiftSpring))
+  }, [bar, reduced, hidden])
   // The keyboard may start to move before the panel tells its height by itself.
   useLayoutEffect(() => {
+    header.current?.measure((_x, _y, _width, measured) => layOutHeader(measured))
     panel.current?.measure((_x, _y, _width, measured) => {
       if (measured > 0) layOut(measured)
     })
@@ -126,8 +148,9 @@ export function useSheetMotion({
   })
   /** How far the sheet is still under its place by its own way, from 0 to 1. */
   const under = useDerivedValue(() => (brought.get() ? 0 : 1 - shown.get()))
-  /** How much of the sheet stands over the bottom of the screen. */
-  const seen = useDerivedValue(() => Math.min(height.get() + risen.get(), room))
+  /** How far the panel reaches up over the bottom of the screen, and how much of that is seen. */
+  const top = useDerivedValue(() => Math.min(height.get() + risen.get(), room))
+  const seen = useDerivedValue(() => top.get() - hidden.get())
   useAnimatedReaction(
     () => brought.get() && progress.get() > 0,
     (starts, before) => {
@@ -216,8 +239,11 @@ export function useSheetMotion({
     },
   })
   const isAtStart = useDerivedValue(() => scrolled.get() <= 0 && (bar || risen.get() === 0))
+  // The scroll waits for it, or it would pull the content down in the sheet.
+  const scroll = useNativeGesture({})
   const byContent = usePanGesture({
     enabled: isAtStart,
+    block: scroll,
     activeOffsetY: bar ? 12 : 8,
     failOffsetY: -8,
     failOffsetX: [-14, 14],
@@ -242,7 +268,7 @@ export function useSheetMotion({
   const place = useAnimatedStyle(() => {
     const away = reduced ? 0 : under.get() * (seen.get() + bottom)
     return {
-      transform: [{ translateY: room - seen.get() + away + pulled.get() }],
+      transform: [{ translateY: room - top.get() + away + pulled.get() }],
     }
   })
   // On another view than the shift, which the system moves on iPhone.
@@ -251,8 +277,10 @@ export function useSheetMotion({
   }))
   // It stands at the end of what is seen of the panel at once, whatever comes between it and the top.
   const footerPlace = useAnimatedStyle(() => ({
-    transform: [{ translateY: seen.get() - risen.get() - newHeight.get() }],
+    transform: [{ translateY: top.get() - risen.get() - newHeight.get() }],
   }))
+
+  const headerPlace = useAnimatedStyle(() => ({ transform: [{ translateY: hidden.get() }] }))
 
   const keyboard = useKeyboard()
   const covers = keyboard.height > 0
@@ -281,10 +309,13 @@ export function useSheetMotion({
     longer: covers && !settled ? overflow : 0,
     byHeader,
     byContent,
+    scroll,
     dimmed,
     place,
     visible,
     footerPlace,
+    headerPlace,
     onLayout: ({ nativeEvent }: LayoutChangeEvent) => layOut(nativeEvent.layout.height),
+    onHeaderLayout: ({ nativeEvent }: LayoutChangeEvent) => layOutHeader(nativeEvent.layout.height),
   }
 }

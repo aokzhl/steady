@@ -44,7 +44,6 @@ appId: app.steady.mobile
     id: list-tomorrow
 - tapOn:
     id: new-task
-# The sheet rises with the keyboard.
 - waitForAnimationToEnd
 - tapOn: Продолжить черновик
 - assertVisible: Позвонить в банк
@@ -71,8 +70,9 @@ appId: app.steady.mobile
 - tapOn: Подробнее
 - tapOn: Удалить черновик
 - tapOn: (?i)Удалить
-- assertNotVisible: Лишнее
-- tapOn: Назад
+# The form closes with it.
+- assertNotVisible: Удалить черновик
 - tapOn:
     id: new-task
+- assertNotVisible: Лишнее
 - assertVisible: Подробнее
