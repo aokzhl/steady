@@ -48,6 +48,11 @@ async function quickAdd(title) {
   await expect(row(title)).toBeVisible()
 }
 
+/** Presses what is on its way, where the mouse of a check would wait for it to stand. */
+async function pressMoving(target) {
+  await target.dispatchEvent('pointerdown')
+  await target.dispatchEvent('click')
+}
 /** Waits until nothing moves and nothing is left of what has moved. */
 async function settled() {
   await expect
@@ -160,8 +165,8 @@ try {
   await settled()
   await row('Позвонить врачу').click()
   for (let count = 0; count < 3; count += 1) {
-    await close().click({ force: true })
-    await row('Собрать отчёт').click({ force: true })
+    await pressMoving(close())
+    await pressMoving(row('Собрать отчёт'))
   }
   await expect(titleField()).toHaveValue('Собрать отчёт')
   expect(await edges()).toEqual(opened)

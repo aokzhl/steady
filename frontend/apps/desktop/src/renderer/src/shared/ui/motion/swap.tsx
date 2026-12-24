@@ -40,13 +40,16 @@ function coverOf(region: HTMLElement, isPage: boolean) {
   cover.className = 'swap-cover'
   cover.dataset.page = String(isPage)
   Object.assign(cover.style, {
-    ...{ left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` },
+    // What comes is lifted from below, so it may reach under the place.
+    ...{ left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height + 8}px` },
     background: backgroundOf(region),
   })
   // Less motion leaves only what appears.
   if (!isCalm()) {
     const copy = copyOf(region)
-    Object.assign(copy.style, { width: '100%', height: '100%', margin: '0', transition: 'none' })
+    Object.assign(copy.style, {
+      ...{ width: '100%', height: `${height}px`, margin: '0', transition: 'none' },
+    })
     cover.append(copy)
   }
   silence(cover)

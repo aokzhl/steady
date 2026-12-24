@@ -37,7 +37,7 @@ export function useTaskDesk(
   formBack: () => HTMLElement | null,
   { childRows = true }: { childRows?: boolean } = {},
 ) {
-  const { sidebarHidden, detailsHidden, module, visit, expanded } = useTasks()
+  const { sidebarHidden, detailsHidden, module, visit, expanded, expand } = useTasks()
   const { selected, select, showDetails, newTask, focusList } = space
   const details = useDetailsFocus(selected?.id ?? null, visit, focusList)
   const formClosed = useRef(false)
@@ -105,8 +105,14 @@ export function useTaskDesk(
       childrenShown(parentRow, expanded)?.open &&
       parentRow.children.some(({ id }) => id === selected?.id))
   const focusRow = hasRow ? selected?.id : parentRow.id
+  /** What the rows do, as it is now, for the ones that are not drawn again with every change. */
+  const work = useRef({ space, openTask, expand })
+  useLayoutEffect(() => {
+    work.current = { space, openTask, expand }
+  })
   return {
     space,
+    work,
     details,
     notice,
     /** The task whose row or preview takes the focus back from the details, by its occurrence. */

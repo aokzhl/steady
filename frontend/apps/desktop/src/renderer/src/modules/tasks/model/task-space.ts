@@ -67,6 +67,18 @@ const changeKey = ({ field, id, part = '' }: Pick<FieldChange, 'field' | 'id' | 
   `${field === 'skipped' ? 'completed' : field}/${id}/${part}`
 
 /**
+ * `next` with the items of `before` that are the same: every list comes whole, and only the rows of what has
+ * changed are drawn again.
+ */
+export function withSame(before: readonly TaskListItem[], next: TaskListItem[]) {
+  const known = new Map(before.map((item) => [item.id, item]))
+  return next.map((item) => {
+    const same = known.get(item.id)
+    return same && JSON.stringify(same) === JSON.stringify(item) ? same : item
+  })
+}
+
+/**
  * The changes of tasks whose result arrives through the live list, all in one collection. Until
  * then the screen keeps showing the requested values instead of flipping back; a failed command
  * drops its own and reports itself.
@@ -124,7 +136,10 @@ function useListedChanges() {
               typeof change.shown === 'function' ? change.shown(shown) : change.shown
             return { ...shown, ...requested }
           }, item)
-      if (requested.size === 0) return item
+      const isAsked = ({ id, taskId }: TaskListItem) =>
+        [...requested.values()].some(({ change }) => change.id === id || change.id === taskId)
+      // The others are the same ones, so their rows are not drawn again.
+      if (requested.size === 0 || ![item, ...item.children].some(isAsked)) return item
       const children = item.children.map(own)
       const marked = (items: readonly TaskListItem[]) =>
         items.filter(({ completed }) => completed).length
@@ -222,7 +237,10 @@ export function useTaskSpace(
       (next) => {
         setFailed(next === null)
         if (!next) return
-        setListed({ place, narrowed, day: today, items: next })
+        setListed((before) => ({
+          ...{ place, narrowed, day: today },
+          items: before ? withSame(before.items, next) : next,
+        }))
         changesListed()
       },
       filter,
