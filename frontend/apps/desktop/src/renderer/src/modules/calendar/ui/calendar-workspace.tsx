@@ -8,6 +8,7 @@ import {
   monthOf,
   monthTitle,
   shiftMonth,
+  shownMonth,
 } from '@steady/task-sync/calendar'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
 import {
@@ -16,7 +17,6 @@ import {
   NoticeStatus,
   ReadError,
   skipNotSaved,
-  usePeriodTasks,
   useRestoredTasks,
   useTaskDesk,
   useTasks,
@@ -25,7 +25,7 @@ import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Swap } from '@/shared/ui/motion'
-import { emptyMonthNote, keptMonth, shownMonth } from '../model/month'
+import { emptyMonthNote, keptMonth } from '../model/month'
 import { useTaskDrag } from '../model/task-drag'
 import { DayList } from './day-list'
 import { MonthGrid } from './month-grid'
@@ -54,8 +54,7 @@ function OpenCalendar({ space }: { space: Space }) {
   const { day, completed } = calendar
   const month = shownMonth(calendar, today)
   const days = useMemo(() => monthDays(month), [month])
-  const period = { from: days[0]!, through: days.at(-1)! }
-  const { items, reading, failed } = usePeriodTasks(space.scope, space, period, today)
+  const { items, reading, failed } = space.period
   const planned = useMemo(
     () => byDay((items?.planned ?? []).filter((item) => isInCalendar(item, completed))),
     [items, completed],

@@ -45,6 +45,11 @@ export class Task {
     return this.record.current
   }
 
+  /** The record as the space listed it, without what the user has changed since. */
+  get listed() {
+    return this.record.listed
+  }
+
   get title() {
     return this.record.current.title
   }

@@ -91,9 +91,12 @@ export class Occurrence {
   get isMarking() {
     return this.record.isPending('mark')
   }
-  /** Whether the last list had it completed: what a list counted, it counted by that. */
-  get listedCompleted() {
-    return this.record.listed.completed
+  /**
+   * The record as the space listed it, without what the user has changed since: what a list counted, it
+   * counted by that, and a revision is of these values.
+   */
+  get listed() {
+    return this.record.listed
   }
 
   // A mark and a skip are one choice: the later of them is what shows, so both are the change `mark`.

@@ -1,11 +1,5 @@
-import { isInCalendar, monthDays, monthOf } from '@steady/task-sync/calendar'
-import type { CalendarView, TaskListItem } from '@/shared/api'
-
-/** The month on screen: the one the user chose, else of today, and always the one of the open day. */
-export function shownMonth({ month, day }: Pick<CalendarView, 'month' | 'day'>, today: string) {
-  const shown = month ?? monthOf(today)
-  return day !== null && !monthDays(shown).includes(day) ? monthOf(day) : shown
-}
+import { isInCalendar, monthOf } from '@steady/task-sync/calendar'
+import type { TaskListItem } from '@/shared/api'
 
 /** How `month` is kept: the one of today as such, so it goes on with the days. */
 export const keptMonth = (month: string, today: string) => (month === monthOf(today) ? null : month)

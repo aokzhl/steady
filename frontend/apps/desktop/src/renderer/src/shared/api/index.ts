@@ -12,6 +12,8 @@ export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, l
   window.steady.watchTaskList(scope, list, today, listener, filter)
 export const watchPeriod: DesktopApi['watchPeriod'] = (scope, period, today, listener) =>
   window.steady.watchPeriod(scope, period, today, listener)
+export const watchSpace: DesktopApi['watchSpace'] = (scope, request, listener) =>
+  window.steady.watchSpace(scope, request, listener)
 export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
   window.steady.watchTaskCounts(scope, today, listener)
 export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
@@ -173,6 +175,7 @@ export type {
   FirstLoad,
   GuestImportStatus,
   LabelListItem,
+  ListedRecord,
   ListFilter,
   MovedOccurrence,
   PeriodTasks,

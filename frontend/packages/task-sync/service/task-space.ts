@@ -903,6 +903,28 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   const watches = new Set<AbortController>()
   const listings = new Set<() => void>()
   let closed = false
+  /**
+   * What `watchSpace` read last of each part, by what it was read for, until the file changes: another
+   * task opened beside a list reads the task alone. A write tells of itself before its command is done, so
+   * nothing the user has just changed comes back as it was. A change begins new reads: a transaction that
+   * began before it goes on with the old ones, which nobody asks any more.
+   */
+  type Reads = Map<string, { of: string; read: Promise<unknown> }>
+  let lastReads: Reads = new Map()
+  const stopForgetting = database.database.registerListener({
+    tablesUpdated: () => (lastReads = new Map()),
+  })
+  function readOnce<T>(reads: Reads, part: string, of: unknown, read: () => Promise<T>) {
+    const key = JSON.stringify(of)
+    const last = reads.get(part)
+    if (last?.of === key) return last.read as Promise<T>
+    const own = { of: key, read: read() }
+    reads.set(part, own)
+    own.read.catch(() => {
+      if (reads.get(part) === own) reads.delete(part)
+    })
+    return own.read
+  }
   // PowerSync leaves the watches of a file it cannot open without an answer, so every command
   // and watch waits for the opening and reports its failure itself.
   const opening = database
@@ -1452,25 +1474,31 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const { projects, labels, links } = listing.catalog
       const family = (
         tx: Pick<Transaction, 'getAll'>,
+        reads: Reads,
+        part: string,
         [where, params]: readonly [string, unknown[]],
         children: boolean,
-      ) => readFamily(tx, where, params, { children })
+      ) => readOnce(reads, part, params, () => readFamily(tx, where, params, { children }))
       return watchTables(
         [
           // The tables of every item: the other queries are of the same ones.
           [listing.query(counted[0], byDay), counted[1]],
           ...[projects, labels, links, listing.anyTask].map((query): [string] => [query]),
         ],
-        async (tx) => ({
-          catalog: await readCatalogRows(tx),
-          open: await family(tx, counted, false),
-          list: open && (await family(tx, listQuery(open.list, today, open.filter), true)),
-          period: period && (await family(tx, periodQuery(period, today), true)),
+        async (tx, reads) => ({
+          catalog: await readOnce(reads, 'catalog', null, () => readCatalogRows(tx)),
+          open: await family(tx, reads, 'open', counted, false),
+          list:
+            open &&
+            (await family(tx, reads, 'list', listQuery(open.list, today, open.filter), true)),
+          period: period && (await family(tx, reads, 'period', periodQuery(period, today), true)),
           details:
             occurrence === null
               ? null
               : await readOccurrence(tx, occurrence, { children: true, note: true }),
-          any: await tx.getAll<{ present: number }>(listing.anyTask),
+          any: await readOnce(reads, 'any', null, () =>
+            tx.getAll<{ present: number }>(listing.anyTask),
+          ),
         }),
         (read): SpaceSnapshot => {
           const catalog = toCatalog(read.catalog)
@@ -2906,7 +2934,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
    */
   function watchTables<T, R>(
     sources: readonly [query: string, params?: unknown[]][],
-    readAll: (tx: Pick<Transaction, 'getAll' | 'getOptional'>) => Promise<R>,
+    /** `reads` are the ones of the moment before the transaction, see `readOnce`. */
+    readAll: (tx: Pick<Transaction, 'getAll' | 'getOptional'>, reads: Reads) => Promise<R>,
     present: (read: R) => T,
     listener: (value: T) => void,
     onError?: (error: Error) => void,
@@ -2927,7 +2956,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async function onChange() {
       if (watch.signal.aborted) return
       try {
-        read = { all: await database.readTransaction(readAll) }
+        const reads = lastReads
+        read = { all: await database.readTransaction((tx) => readAll(tx, reads)) }
       } catch (error) {
         return failed(error)
       }
@@ -2971,6 +3001,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     end() {
       closed = true
       timeTools.end()
+      stopForgetting()
+      lastReads = new Map()
       searchListeners.clear()
       searched = null
       texts = new Map()

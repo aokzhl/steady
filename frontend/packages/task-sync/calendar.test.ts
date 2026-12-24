@@ -10,6 +10,7 @@ import {
   monthDays,
   monthTitle,
   shiftMonth,
+  shownMonth,
 } from '@steady/task-sync/calendar'
 import {
   movedElsewhereProblem,
@@ -19,6 +20,19 @@ import {
 } from '@steady/task-sync/task-refusal'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, calendarOf, daysOf, detailsOf, itemsOf } from './tooling/watches.ts'
+
+test('the month follows today until the user chooses another one', () => {
+  expect(shownMonth({ month: null, day: null }, '2026-12-31')).toBe('2026-12')
+  expect(shownMonth({ month: null, day: null }, '2027-01-01')).toBe('2027-01')
+  expect(shownMonth({ month: '2026-11', day: null }, '2027-01-01')).toBe('2026-11')
+})
+
+test('an open day keeps the month it was opened in, else it has its own', () => {
+  // The last days of November are in the grid of December.
+  expect(shownMonth({ month: '2026-12', day: '2026-11-30' }, '2026-12-23')).toBe('2026-12')
+  // After midnight the month of today no longer has the open day in its grid.
+  expect(shownMonth({ month: null, day: '2027-01-31' }, '2027-02-01')).toBe('2027-01')
+})
 
 describe('the grid of a month', () => {
   test.each([

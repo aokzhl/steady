@@ -53,6 +53,7 @@ import type {
   PomodoroPlan,
   ReportPlace,
   ReportRequest,
+  SpaceRequest,
   SessionAction,
   SessionTool,
   TaskSchedule,
@@ -73,6 +74,7 @@ import {
   newPasswordProblem,
   watchTaskListChannel,
   watchPeriodChannel,
+  watchSpaceChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   searchTasksChannel,
@@ -368,6 +370,24 @@ function startApplication() {
       })
     },
   )
+  const spaceRequest = z.tuple([
+    z.strictObject({
+      today: z.iso.date(),
+      list: z.strictObject({ list: listContext, filter: listFilter }).nullable(),
+      period: z.strictObject({ from: z.iso.date(), through: z.iso.date() }).nullable(),
+      occurrence: z.uuid().nullable(),
+    } satisfies Record<keyof SpaceRequest, z.ZodType>),
+    z.uuid(),
+  ])
+  ipcMain.handle(watchSpaceChannel, (event, scope: unknown, request: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = spaceRequest.parse([request, id])
+    const sender = event.sender
+    spaces.watchSpace(owner, shown, watch, (snapshot) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, snapshot)
+    })
+  })
   const countsRequest = z.tuple([z.iso.date(), z.uuid()])
   ipcMain.handle(watchTaskCountsChannel, (event, scope: unknown, today: unknown, id: unknown) => {
     assertTrustedSender(event)

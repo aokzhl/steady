@@ -29,24 +29,15 @@ import {
   setTaskSkipped,
   startSession,
   undoDeleteLabel,
-  watchLabels,
   watchPomodoroSettings,
   watchProfile,
-  watchProjects,
   watchSession,
+  watchSpace,
 } from '@/shared/api'
 
 /** The space of `scope` in main, for the stores of the window. */
 export const spaceApi = (scope: string): SpaceApi => ({
-  // The screens of the tasks still follow theirs by themselves, so only the rest comes here. With them
-  // main will send one snapshot of `TaskSpace.watchSpace` instead.
-  watch(_request, listener) {
-    const stops = [
-      watchProjects(scope, (projects) => listener(projects && { projects })),
-      watchLabels(scope, (labels) => listener(labels && { labels })),
-    ]
-    return () => stops.forEach((stop) => stop())
-  },
+  watch: (request, listener) => watchSpace(scope, request, listener),
   projects: {
     create: (name) => createProject(scope, name),
     rename: (project, name, basedOn) => renameProject(scope, project, name, basedOn),

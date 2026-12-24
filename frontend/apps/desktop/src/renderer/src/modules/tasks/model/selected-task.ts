@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
+import type { TasksStore } from '@steady/stores'
 import { storedRule } from '@steady/task-sync/recurrence'
 import { moveOf } from '@steady/task-sync/task-schedule'
-import { asListItem } from '@steady/task-sync/task-list'
 import type {
   BasedOn,
   ScheduleRevisions,
@@ -18,7 +18,7 @@ import type {
 import type { Notes } from './notes'
 import type { useSelection } from './selection'
 import type { Subtasks } from './subtasks'
-import { useSelectedDetails, type useTaskSpace } from './task-space'
+import type { useTaskSpace } from './task-space'
 import type { TitleEdit } from './title-edit'
 
 /** A revision is undefined until it is known, and belongs to the shown value only. */
@@ -67,7 +67,7 @@ export type TaskFields = {
 }
 
 type SelectedTaskProps = {
-  scope: string
+  tasks: TasksStore
   list: ListContext
   today: string
   space: ReturnType<typeof useTaskSpace>
@@ -84,12 +84,12 @@ type SelectedTaskProps = {
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 
 /** The whole rule of a series, also of one that ended; its later changes are not in the fields. */
-const ruleOf = ({ series, ended }: TaskListItem | TaskDetails) =>
+const ruleOf = ({ series, ended }: Pick<TaskListItem, 'series' | 'ended'>) =>
   storedRule((series ?? ended)?.rule ?? [])
 
 /** The task the details show with its fields, both null without one. */
 export function useSelectedTask({
-  scope,
+  tasks,
   list,
   today,
   space,
@@ -101,12 +101,16 @@ export function useSelectedTask({
   onMoved,
 }: SelectedTaskProps): { selected: TaskListItem | null; fields: TaskFields | null } {
   const { selected: listed, standsIn, hold } = selection
-  const details = useSelectedDetails(scope, listed?.id ?? null, space.opening)
+  const open = tasks.openDetails
+  // The ones of the task before stay until the new ones are read.
+  const details = open !== null && open.id === listed?.id ? open : null
+  const note = details?.note ?? null
+  const noteRevision = details?.revisions.note
   const stored = useMemo(
-    () => details && { note: details.note, revision: details.revisions.note },
-    [details],
+    () => (noteRevision === undefined ? null : { note, revision: noteRevision }),
+    [note, noteRevision],
   )
-  const read = details && space.withRequested(asListItem(list, today, details))
+  const read = details?.item(list, today) ?? null
   // The list does not follow a task it does not show; the details do. Under a filter that keeps only
   // its subtasks the list has some of them, and the details all.
   const selected =
@@ -117,17 +121,17 @@ export function useSelectedTask({
         : listed
   if (!selected) return { selected, fields: null }
   const { id, taskId, series, scheduledOn } = selected
-  // The list and the details arrive apart: a revision belongs to its own value only.
+  // A revision belongs to the value it was listed with, not to one the user has just changed.
   const sameSchedule =
-    details?.scheduledOn === selected.scheduledOn &&
-    details.plannedTime === selected.plannedTime &&
-    ruleOf(details) === ruleOf(selected)
+    details?.listed.scheduledOn === selected.scheduledOn &&
+    details.listed.plannedTime === selected.plannedTime &&
+    ruleOf(details.listed) === ruleOf(selected)
   return {
     selected,
     fields: {
       deliveries: details?.deliveries ?? null,
       title: {
-        revision: details?.title === selected.title ? details.revisions.title : undefined,
+        revision: details?.listed.title === selected.title ? details.revisions.title : undefined,
         save: (title, basedOn) => space.saveTitle(taskId, title, basedOn),
         onEdit: onTitleEdit,
       },
