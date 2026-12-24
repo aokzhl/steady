@@ -41,7 +41,8 @@ tags:
 - waitForAnimationToEnd
 - takeScreenshot: new-task-subtasks
 
-# A subtask of the form has a label and a note of its own.
+# A subtask of the form has a label and a note of its own. On Android the sheet behind has the same
+# buttons, so they are looked for in the upper one.
 - tapOn:
     id: subtask-title
     text: Собрать черновик
@@ -50,6 +51,8 @@ tags:
 - waitForAnimationToEnd
 - tapOn:
     id: add-label
+    childOf:
+      id: draft-subtask
 - assertVisible:
     id: label-name
 - waitForAnimationToEnd
@@ -63,7 +66,10 @@ tags:
     id: labels-done
 - assertVisible: Убрать метку важное
 - waitForAnimationToEnd
-- tapOn: Добавить заметку
+- tapOn:
+    text: Добавить заметку
+    childOf:
+      id: draft-subtask
 - waitForAnimationToEnd
 - inputText: ${output.note}
 - waitForAnimationToEnd
@@ -102,7 +108,10 @@ tags:
     id: open-parent
 - assertVisible: Проект и расписание задаёт родитель.
 - assertVisible: Убрать метку важное
-- assertNotVisible: 'Приоритет: Без приоритета'
+- assertNotVisible:
+    text: 'Приоритет: Без приоритета'
+    childOf:
+      id: child-details
 - waitForAnimationToEnd
 - takeScreenshot: child-details
 - tapOn:
@@ -180,6 +189,8 @@ tags:
 - waitForAnimationToEnd
 - tapOn:
     id: add-label
+    childOf:
+      id: child-details
 - assertVisible:
     id: label-choice
     text: важное
