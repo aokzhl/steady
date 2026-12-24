@@ -16,10 +16,6 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   usePathname: () => mockPath.now,
 }))
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getAllKeys: async () => [],
-  multiRemove: async () => {},
-}))
 // Nobody is signed in: the report of the guest follows the same rules as an account's.
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async () => null,

@@ -137,7 +137,8 @@ export async function checkAccount({ accountA }) {
     await registration.getByLabel('Пароль').fill(accountC.password)
     await registration.getByRole('button', { name: 'Создать аккаунт' }).click()
     const confirmation = step(page, 'Подтвердите email')
-    await expect(confirmation).toContainText(accountC.email)
+    // sso hashes the password and sends the letter: seconds on the machines of CI.
+    await expect(confirmation).toContainText(accountC.email, { timeout: 30_000 })
     await confirmation
       .getByLabel('Код')
       .fill(await codeFor(accountC.email, 'Подтвердите email в Steady'))

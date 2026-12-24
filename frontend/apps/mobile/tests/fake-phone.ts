@@ -18,6 +18,8 @@ export const phone = {
   /** What the user answers, or answered, to the question about notifications. */
   answer: 'granted' as 'granted' | 'denied',
   permission: 'undetermined' as 'undetermined' | 'granted' | 'denied',
+  /** Android calls the permission denied before anyone was asked. */
+  deniedAtFirst: false,
   /** The system answers about the permission after it. */
   answering: Promise.resolve(),
   /** The user answers after it. */
@@ -34,6 +36,7 @@ export const phone = {
     phone.clockMoved = 0
     phone.answer = 'granted'
     phone.permission = 'undetermined'
+    phone.deniedAtFirst = false
     phone.answering = Promise.resolve()
     phone.deciding = Promise.resolve()
     phone.asked = 0
@@ -66,7 +69,11 @@ export function fakeAppState() {
 }
 
 let ids = 0
-const permission = () => ({ status: phone.permission, granted: phone.permission === 'granted' })
+const permission = () => ({
+  status: phone.deniedAtFirst && phone.permission === 'undetermined' ? 'denied' : phone.permission,
+  granted: phone.permission === 'granted',
+  canAskAgain: phone.permission !== 'denied',
+})
 
 /** `expo-notifications` as far as the app uses it. */
 export const notifications = {
@@ -104,4 +111,13 @@ export const notifications = {
   async dismissAllNotificationsAsync() {
     phone.dismissed++
   },
+}
+
+/** `AsyncStorage` as far as the app uses it. */
+export const storage = {
+  getAllKeys: async () => [...phone.kept.keys()],
+  getItem: async (key: string) => phone.kept.get(key) ?? null,
+  setItem: async (key: string, value: string) => void phone.kept.set(key, value),
+  removeItem: async (key: string) => void phone.kept.delete(key),
+  multiRemove: async (keys: string[]) => keys.forEach((key) => phone.kept.delete(key)),
 }

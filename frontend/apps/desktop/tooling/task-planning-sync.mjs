@@ -127,13 +127,20 @@ export async function checkTaskPlanning({ openToday, changeTask, send }) {
   // Nor is a note that comes while the user types: the typed one stays here with the conflict.
   await note(page).click()
   await page.keyboard.press('Meta+a')
+  let arrived = false
   const typing = (async () => {
     for (const part of ['С ', 'M', 'a', 'c', ' и ', 'дальше']) {
       await page.keyboard.type(part)
       await page.waitForTimeout(300)
     }
+    // On a slow machine the other note is still on its way: a pause here would save the typed one first.
+    while (!arrived) {
+      await page.keyboard.type('!')
+      await page.keyboard.press('Backspace')
+      await page.waitForTimeout(200)
+    }
   })()
-  await changeTask(task, { note: 'С телефона' })
+  await changeTask(task, { note: 'С телефона' }).finally(() => (arrived = true))
   await typing
   await eventually(async () =>
     (await details(page).getByText('Конфликт: на сервере другая заметка').count()) > 0

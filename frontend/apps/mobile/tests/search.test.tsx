@@ -7,10 +7,6 @@ import { aLabel, aProject, openLists, press, showList, stopApp } from './task-pa
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getAllKeys: async () => [],
-  multiRemove: async () => {},
-}))
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async () => null,
   setItemAsync: async () => {},

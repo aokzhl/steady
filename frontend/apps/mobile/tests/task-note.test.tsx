@@ -9,10 +9,6 @@ import { openLists, press, restartApp, showList, stopApp, systemBack } from './t
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getAllKeys: async () => [],
-  multiRemove: async () => {},
-}))
 // Nobody is signed in: the note of the guest follows the same rules as an account's.
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async () => null,

@@ -497,7 +497,8 @@ const labelNames = (task: TaskOccurrence) => (task.labels ?? []).map(({ name }) 
 
 async function delivered(tasks: AccountTasks) {
   for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
-    if (i > 300) throw new Error('The queue was not delivered to Focus')
+    // The machines of CI take over ten seconds for a request of a hundred changes.
+    if (i > 1800) throw new Error('The queue was not delivered to Focus')
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
