@@ -249,8 +249,9 @@ function Place({
                 ? colors.active
                 : expanded
                   ? colors.secondary
-                  : pressed
-                    ? colors.accent
+                  : pressed && named
+                    ? // In the bar itself the light goes over at once, and two would shine.
+                      colors.accent
                     : 'transparent',
           }}
         >

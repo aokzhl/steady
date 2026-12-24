@@ -21,7 +21,7 @@ type Sheet = {
 
 export const SheetContext = createContext<Sheet | null>(null)
 
-/** What moves under the finger by itself, as the wheel of a time: the finger does not pull its sheet. */
+/** What moves under the finger by itself, as the wheel of a time: the finger does not pull the sheet there. */
 export function OwnMoves({ children }: PropsWithChildren) {
   const sheet = use(SheetContext)
   const part = useRef<HostInstance>(null)

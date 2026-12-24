@@ -254,7 +254,11 @@ export function useSheetMotion({
   })
   const isAtStart = useDerivedValue(() => scrolled.get() <= 0 && (bar || risen.get() === 0))
   // The scroll waits for it, or it would pull the content down in the sheet.
-  const scroll = useNativeGesture({})
+  const scroll = useNativeGesture({
+    // As without gestures: what scrolls by itself in the content, as the wheel of a time, hears of the
+    // finger at once and before the content does.
+    delaysChildPressedState: false,
+  })
   const ownMoves = useSharedValue<Area | null>(null)
   const byContent = usePanGesture({
     enabled: isAtStart,
