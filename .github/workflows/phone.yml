@@ -77,7 +77,7 @@ jobs:
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
     # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
     # the report would miss it.
-    timeout-minutes: 120
+    timeout-minutes: 190
     permissions:
       contents: read
     env:
@@ -106,7 +106,7 @@ jobs:
           path: ${{ env.RESULTS }}/native
           key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
       - name: Build the release app
-        timeout-minutes: 100
+        timeout-minutes: 60
         run: mise exec -- node --no-warnings "$SMOKE" build "$PLATFORM"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: steps.native.outputs.cache-hit != 'true'
