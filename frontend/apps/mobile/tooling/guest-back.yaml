@@ -1,15 +1,8 @@
 appId: app.steady.mobile
-# The system back of Android closes what is on top: a menu, the sheet under it, the drawer, the search.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
     timeout: 30000
-- tapOn:
-    id: open-lists
-- waitForAnimationToEnd
-- pressKey: back
-- waitForAnimationToEnd
-- takeScreenshot: 1-drawer-back
 - tapOn:
     id: new-task
 - waitForAnimationToEnd
@@ -20,16 +13,38 @@ appId: app.steady.mobile
 - tapOn:
     id: task-title
 - waitForAnimationToEnd
+# The keyboard goes with Enter.
+- tapOn:
+    id: details-title
+- inputText: Bread
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: 1-entered
 - tapOn:
     id: priority-flag
 - waitForAnimationToEnd
-- takeScreenshot: 2-menu
 - back
 - waitForAnimationToEnd
-- takeScreenshot: 3-menu-back
+- takeScreenshot: 2-enter-menu-back
 - back
 - waitForAnimationToEnd
-- takeScreenshot: 4-menu-back-again
+- takeScreenshot: 3-again
+- launchApp
+- waitForAnimationToEnd
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+# The keyboard goes with the tap on another control.
+- tapOn:
+    id: details-title
+- inputText: Bread
+- tapOn:
+    id: priority-flag
+- waitForAnimationToEnd
+- takeScreenshot: 4-tapped
 - back
 - waitForAnimationToEnd
-- takeScreenshot: 5-back-once-more
+- takeScreenshot: 5-tap-menu-back
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 6-again
