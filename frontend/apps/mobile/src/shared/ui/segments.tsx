@@ -1,9 +1,13 @@
-import type { ReactNode, Ref } from 'react'
-import { Pressable, Text, View, type HostInstance } from 'react-native'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Pressable, Text, View, type HostInstance, type LayoutChangeEvent } from 'react-native'
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import { instant, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
 import { spacing, touchTarget, typography, useColors } from './theme'
 
 /** How high the phone mockups draw a choice; its touch target is the platform's. */
 export const segmentHeight = 34
+
+const raisedShadow = (color: string) => `0 1px 2px ${color}2E`
 
 /**
  * One choice of `Segments`, or a control that stands among them, such as «Ещё ▾»: the chosen one is
@@ -18,8 +22,10 @@ export function Segment({
   minWidth = touchTarget,
   maxTextScale,
   disabled = false,
+  raised = true,
   testID,
   onPress,
+  onLayout,
   ref,
 }: {
   label: string
@@ -32,8 +38,11 @@ export function Segment({
   /** How large the text grows at most, where the choices would leave the screen. */
   maxTextScale?: number | undefined
   disabled?: boolean
+  /** Draws itself raised when it is chosen; `Segments` raises its own ones. */
+  raised?: boolean
   testID?: string
   onPress: () => void
+  onLayout?: (event: LayoutChangeEvent) => void
   ref?: Ref<HostInstance>
 }) {
   const colors = useColors()
@@ -50,6 +59,7 @@ export function Segment({
       disabled={disabled}
       testID={testID}
       onPress={onPress}
+      onLayout={onLayout}
       style={{ minWidth, minHeight: touchTarget, justifyContent: 'center' }}
     >
       {({ pressed }) => (
@@ -62,8 +72,9 @@ export function Segment({
             gap: spacing['space-1'],
             paddingHorizontal: 11,
             borderRadius: 10,
-            backgroundColor: chosen ? colors.card : pressed ? colors.accent : 'transparent',
-            boxShadow: chosen ? `0 1px 2px ${colors['shadow-color']}2E` : undefined,
+            backgroundColor:
+              chosen && raised ? colors.card : pressed && !chosen ? colors.accent : 'transparent',
+            boxShadow: chosen && raised ? raisedShadow(colors['shadow-color']) : undefined,
           }}
         >
           <Text
@@ -108,6 +119,7 @@ export function Segments<Value extends string>({
   children?: ReactNode
 }) {
   const colors = useColors()
+  const [places, setPlaces] = useState<Partial<Record<Value, Spot>>>({})
   return (
     <View
       accessibilityRole="radiogroup"
@@ -132,6 +144,7 @@ export function Segments<Value extends string>({
           backgroundColor: colors.secondary + '8C',
         }}
       />
+      <Raised to={places[value] ?? null} />
       {options.map((option) => (
         <Segment
           key={option.value}
@@ -139,6 +152,11 @@ export function Segments<Value extends string>({
           chosen={option.value === value}
           testID={testID + '-' + option.value}
           disabled={disabled}
+          // Until the place of the raised one is known, and in tests.
+          raised={places[value] === undefined}
+          onLayout={({ nativeEvent: { layout } }) =>
+            setPlaces((all) => ({ ...all, [option.value]: { x: layout.x, width: layout.width } }))
+          }
           maxTextScale={maxTextScale}
           {...(minWidth === undefined ? {} : { minWidth })}
           onPress={() => {
@@ -148,5 +166,45 @@ export function Segments<Value extends string>({
       ))}
       {children}
     </View>
+  )
+}
+
+type Spot = { x: number; width: number }
+
+/** The surface under the chosen one, which goes over to the next. */
+function Raised({ to }: { to: Spot | null }) {
+  const colors = useColors()
+  const reduced = useReducedMotion()
+  const left = useSharedValue(0)
+  const width = useSharedValue(0)
+  const placed = useRef(false)
+  useEffect(() => {
+    if (to === null) return
+    const moves = placed.current && !reduced && !instant
+    placed.current = true
+    left.set(moves ? withSpring(to.x, shiftSpring) : to.x)
+    width.set(moves ? withSpring(to.width, shiftSpring) : to.width)
+  }, [to, reduced, left, width])
+  const spot = useAnimatedStyle(() => ({
+    width: width.get(),
+    transform: [{ translateX: left.get() }],
+  }))
+  if (to === null) return null
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          top: (touchTarget - segmentHeight) / 2,
+          left: 0,
+          height: segmentHeight,
+          borderRadius: 10,
+          backgroundColor: colors.card,
+          boxShadow: raisedShadow(colors['shadow-color']),
+        },
+        spot,
+      ]}
+    />
   )
 }

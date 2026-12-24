@@ -17,18 +17,13 @@ import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { useRef, useState } from 'react'
-import {
-  Alert as SystemDialog,
-  Keyboard,
-  Pressable,
-  View,
-  type TextInputInstance,
-} from 'react-native'
+import { Alert as SystemDialog, Keyboard, View, type TextInputInstance } from 'react-native'
 import { TaskTools } from '@/modules/focus'
 import { LabelChips, LabelsField, useLabelPicker } from '@/modules/labels'
 import { ProjectChip, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { Press } from '@/shared/ui/press'
 import { Select } from '@/shared/ui/select'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
@@ -529,7 +524,7 @@ function NewTaskSheet({
 function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
   const colors = useColors()
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel="Готово"
       accessibilityState={{ disabled }}
@@ -548,7 +543,7 @@ function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () =>
       })}
     >
       <ArrowUp size={dimensions['icon-control']} color={colors['primary-foreground']} />
-    </Pressable>
+    </Press>
   )
 }
 
@@ -610,7 +605,7 @@ function NewTaskButton({
   if (!sheet && (!available || space.unreadable)) return null
   return (
     <>
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={label}
         testID="new-task"
@@ -630,7 +625,7 @@ function NewTaskButton({
         })}
       >
         <Plus size={25} color={colors['primary-foreground']} />
-      </Pressable>
+      </Press>
       {sheet && (
         <NewTaskSheet
           space={space}

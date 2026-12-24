@@ -4,8 +4,10 @@ import { childrenShown } from '@steady/task-sync/subtask'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo } from 'react-native'
+import { checkDelay, strike } from '@/shared/lib/motion'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
+import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import { useTaskCommands } from '../model/task-list'
 import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
 import { ChildRow, TaskRow } from './task-row'
@@ -16,7 +18,8 @@ const flat = (items: readonly TaskListItem[]) => items.flatMap((item) => [item, 
 
 /** What the rows of tasks do; the same object as long as their screen is there. */
 type RowActions = {
-  mark: (id: string, completed: boolean) => void
+  /** False if it was not meant for this row; `onFailed` hears of a mark that could not be written. */
+  mark: (id: string, completed: boolean, onFailed: () => void) => boolean
   /** Takes the skip of a week back. */
   unskip: (id: string) => void
   /** Brings a deleted task back by its `taskId`. */
@@ -62,10 +65,11 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
     latestExpand.current = expand
   })
   const [actions] = useState<RowActions>(() => ({
-    mark(id, completed) {
-      if (!moving.still()) return
+    mark(id, completed, onFailed) {
+      if (!moving.still()) return false
       marked.current = id
-      complete({ id, completed })
+      complete({ id, completed }, { onError: onFailed })
+      return true
     },
     unskip(id) {
       if (!moving.still()) return
@@ -90,6 +94,27 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
 
 type OpenTasks = ReturnType<typeof useOpenTasks>
 
+/** How long a row that a mark takes away stays for the mark to be seen, in ms. */
+const markSeen = checkDelay + strike.duration!
+
+/**
+ * The mark of a row as the user has just made it, until the list comes with it: the row may leave with that,
+ * and the mark is seen first.
+ */
+function useMark(id: string, completed: boolean, mark: RowActions['mark']) {
+  const [made, setMade] = useState<boolean | null>(null)
+  const staysFor = useStaying()
+  if (made !== null && made === completed) setMade(null)
+  return {
+    completed: made ?? completed,
+    onChange(next: boolean) {
+      if (!mark(id, next, () => setMade(null))) return
+      staysFor(markSeen)
+      setMade(next)
+    },
+  }
+}
+
 /** A task of a list with its subtasks under it while they are shown. */
 export const TaskItem = memo(function TaskItem({
   item,
@@ -110,6 +135,7 @@ export const TaskItem = memo(function TaskItem({
   actions: RowActions
 }) {
   const shown = childrenShown(item, expanded)
+  const mark = useMark(item.id, item.completed, actions.mark)
   return (
     <>
       <TaskRow
@@ -120,7 +146,7 @@ export const TaskItem = memo(function TaskItem({
         subtasks={shown && { ...shown, onToggle: () => actions.expand(item.taskId, !shown.open) }}
         contextOnly={item.contextOnly}
         priority={item.priority ?? null}
-        completed={item.completed}
+        completed={mark.completed}
         skipped={item.skipped}
         day={item.scheduledOn}
         today={today}
@@ -137,23 +163,40 @@ export const TaskItem = memo(function TaskItem({
         labels={item.labels}
         // A deleted task of an archived project can still be brought back.
         readOnly={isArchived(item)}
-        onCompletedChange={(completed) => actions.mark(item.id, completed)}
+        onCompletedChange={mark.onChange}
         onUnskip={() => actions.unskip(item.id)}
         onOpen={() => actions.open(item.id)}
       />
-      {shown?.open &&
-        item.children.map((child) => (
-          <ChildRow
-            key={child.id}
-            child={child}
-            readOnly={isArchived(item)}
-            onCompletedChange={(completed) => actions.mark(child.id, completed)}
-            onOpen={() => actions.open(child.id)}
-          />
-        ))}
+      <Fold open={shown?.open ?? false}>
+        <FoldingRows glows>
+          {item.children.map((child) => (
+            <ChildItem key={child.id} child={child} readOnly={isArchived(item)} actions={actions} />
+          ))}
+        </FoldingRows>
+      </Fold>
     </>
   )
 })
+
+function ChildItem({
+  child,
+  readOnly,
+  actions,
+}: {
+  child: TaskListItem
+  readOnly: boolean
+  actions: RowActions
+}) {
+  const mark = useMark(child.id, child.completed, actions.mark)
+  return (
+    <ChildRow
+      child={mark.completed === child.completed ? child : { ...child, completed: mark.completed }}
+      readOnly={readOnly}
+      onCompletedChange={mark.onChange}
+      onOpen={() => actions.open(child.id)}
+    />
+  )
+}
 
 /** What could not be done with a row; the details tell it themselves while they are open. */
 export function TaskProblems({ tasks: { commands, details } }: { tasks: OpenTasks }) {

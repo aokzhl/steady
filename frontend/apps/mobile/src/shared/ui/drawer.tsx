@@ -17,6 +17,7 @@ import { useComing } from './coming'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { backdrop, dimensions, spacing, touchTarget, typography, useColors } from './theme'
+import { Turned } from './turned'
 import { Window } from './window'
 
 /** How high the phone mockups draw an item; the touch target reaches past it on Android. */
@@ -265,9 +266,9 @@ export function DrawerItem({
       })}
     >
       {Icon && (
-        <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+        <Turned by={expanded ? 90 : 0}>
           <Icon size={15} color={color} />
-        </View>
+        </Turned>
       )}
       {glyph}
       <View style={{ flex: 1 }}>

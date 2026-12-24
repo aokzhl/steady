@@ -11,6 +11,7 @@ import type { Projects } from '@/modules/projects'
 import { useLastPlace } from '@/modules/task-space'
 import { whileStale } from '@/shared/lib/shown-again'
 import { Action } from '@/shared/ui/action'
+import { Appear } from '@/shared/ui/appear'
 import { IconButton } from '@/shared/ui/icon-button'
 import { ScreenContent, ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { Segments } from '@/shared/ui/segments'
@@ -225,18 +226,19 @@ function ShownReport({
       ) : (
         report && (
           <View style={whileStale(stale)}>
-            <ReportCard
-              // Another view, grouping or period begins with its first rows.
-              key={[view, group, shown].join(' ')}
-              report={report}
-              reading={reading}
-              view={view}
-              group={group}
-              today={today}
-              onView={(next) => onMove({ view: next })}
-              onGroup={(next) => onMove({ group: next })}
-              onReset={() => onMove(noReportFilter)}
-            />
+            {/* Another view, grouping or period begins with its first rows. */}
+            <Appear key={[view, group, shown].join(' ')}>
+              <ReportCard
+                report={report}
+                reading={reading}
+                view={view}
+                group={group}
+                today={today}
+                onView={(next) => onMove({ view: next })}
+                onGroup={(next) => onMove({ group: next })}
+                onReset={() => onMove(noReportFilter)}
+              />
+            </Appear>
           </View>
         )
       )}

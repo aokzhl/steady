@@ -7,8 +7,8 @@ import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { Activity, useCallback, useEffect, useState, type ReactNode } from 'react'
-import { BackHandler } from 'react-native'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { BackHandler, View } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
 import {
@@ -34,6 +34,7 @@ import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
 import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
+import { Place as ScreenPlace } from '@/shared/ui/places'
 import { PageBar, TopBar } from '@/shared/ui/top-bar'
 import { WindowHost } from '@/shared/ui/window'
 
@@ -53,16 +54,8 @@ const morePlaces: readonly BottomNavItem<Place>[] = [
   { key: 'settings', label: 'Настройки', icon: Settings },
 ]
 
-/**
- * A module on screen while it is `open`. It is there from the first time on: behind another one it
- * watches nothing and keeps its state and its place.
- */
-function Module({ open, children }: { open: boolean; children: ReactNode }) {
-  const [opened, setOpened] = useState(open)
-  if (open && !opened) setOpened(true)
-  if (!opened && !open) return null
-  return <Activity mode={open ? 'visible' : 'hidden'}>{children}</Activity>
-}
+/** The places in the order of the bar. */
+const order: readonly Place[] = [...modules, ...morePlaces].map(({ key }) => key)
 
 /** The modules over the bar that switches them. */
 function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
@@ -71,8 +64,6 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   const pathname = usePathname()
   const [settings, setSettings] = useState<SettingsPage | null>(null)
   const last = tasks?.module ?? null
-  /** The module on screen; none under the settings. */
-  const module = settings === null ? last : null
   const showModule = tasks?.showModule
   /** What of the report another module asked for last. */
   const [requested, setRequested] = useState<Partial<ReportPlace> | null>(null)
@@ -87,6 +78,11 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
     () => setSettings((page) => (page === null || page === 'main' ? null : 'main')),
     [],
   )
+  const here: Place | null = settings === null ? last : 'settings'
+  const place = (key: Place) => {
+    const side = here === null ? 0 : Math.sign(order.indexOf(key) - order.indexOf(here))
+    return { open: key === here, side: side as -1 | 0 | 1 }
+  }
   const leaves = (settings !== null || (last !== null && last !== 'tasks')) && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
   useEffect(() => {
@@ -112,7 +108,7 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           label="Разделы Steady"
           items={modules}
           more={morePlaces}
-          current={settings === null ? last : 'settings'}
+          current={here}
           active={pathname === '/'}
           onChange={(next: Place) => {
             setSettings(next === 'settings' ? 'main' : null)
@@ -121,72 +117,76 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
         />
       }
     >
-      <Module open={module === 'tasks'}>
-        <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
-          <ListHeading
-            projectSummary={
-              space?.project && (
-                <ProjectSummary
-                  key={space.project.id}
-                  owner={space.owner}
-                  opening={space.opening}
-                  project={space.project.id}
-                  today={tasks!.today}
-                  onOpen={() =>
-                    openReport({
-                      period: 'week',
-                      view: 'summary',
-                      group: 'tasks',
-                      project: space.project!.id,
-                    })
-                  }
-                />
-              )
-            }
-          />
-          {problem}
-          <TaskListView />
-        </ScreenContent>
-      </Module>
-      <Module open={module === 'calendar'}>
-        <CalendarScreen covered={covered}>{problem}</CalendarScreen>
-      </Module>
-      <Module open={module === 'focus'}>
-        {tasks && (
-          <FocusScreen
-            space={tasks.space}
-            today={tasks.today}
-            covered={covered}
-            onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
-          >
+      <View style={{ flex: 1 }}>
+        <ScreenPlace {...place('tasks')}>
+          <ScreenContent covered={covered} floating={<NewTask />} notice={<TaskNotice />}>
+            <ListHeading
+              projectSummary={
+                space?.project && (
+                  <ProjectSummary
+                    key={space.project.id}
+                    owner={space.owner}
+                    opening={space.opening}
+                    project={space.project.id}
+                    today={tasks!.today}
+                    onOpen={() =>
+                      openReport({
+                        period: 'week',
+                        view: 'summary',
+                        group: 'tasks',
+                        project: space.project!.id,
+                      })
+                    }
+                  />
+                )
+              }
+            />
             {problem}
-          </FocusScreen>
-        )}
-      </Module>
-      <Module open={module === 'report'}>
-        {tasks && (
-          <ReportScreen
-            space={tasks.space}
-            requested={requested}
-            onFollowed={forgetRequested}
-            today={tasks.today}
-            covered={covered}
-            onSignIn={() => router.push('/account')}
-          >
-            {problem}
-          </ReportScreen>
-        )}
-      </Module>
-      {settings !== null && (
-        <SettingsScreen
-          space={tasks?.space ?? null}
-          page={settings}
-          covered={covered}
-          onPage={setSettings}
-          onSaved={() => setSettings((page) => (page === 'profile' ? 'main' : page))}
-          onAccount={() => router.push('/account')}
-        />
-      )}
+            <TaskListView />
+          </ScreenContent>
+        </ScreenPlace>
+        <ScreenPlace {...place('calendar')}>
+          <CalendarScreen covered={covered}>{problem}</CalendarScreen>
+        </ScreenPlace>
+        <ScreenPlace {...place('focus')}>
+          {tasks && (
+            <FocusScreen
+              space={tasks.space}
+              today={tasks.today}
+              covered={covered}
+              onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
+            >
+              {problem}
+            </FocusScreen>
+          )}
+        </ScreenPlace>
+        <ScreenPlace {...place('report')}>
+          {tasks && (
+            <ReportScreen
+              space={tasks.space}
+              requested={requested}
+              onFollowed={forgetRequested}
+              today={tasks.today}
+              covered={covered}
+              onSignIn={() => router.push('/account')}
+            >
+              {problem}
+            </ReportScreen>
+          )}
+        </ScreenPlace>
+        <ScreenPlace {...place('settings')} forgotten>
+          {settings !== null && (
+            <SettingsScreen
+              space={tasks?.space ?? null}
+              page={settings}
+              covered={covered}
+              onPage={setSettings}
+              onSaved={() => setSettings((page) => (page === 'profile' ? 'main' : page))}
+              onAccount={() => router.push('/account')}
+            />
+          )}
+        </ScreenPlace>
+      </View>
       <FocusOver place={overModules} />
     </ScreenFrame>
   )
@@ -219,7 +219,7 @@ function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
     <TopBar
       // The sign-in page would open under the drawer, so a closed session closes it.
       menu={<ListsButton key={String(needsSignIn)} />}
-      centre={session && <SessionIndicator key={session.id} session={session} />}
+      centre={session && { id: session.id, content: <SessionIndicator session={session} /> }}
       action={
         <>
           <SearchButton key={String(needsSignIn)} />

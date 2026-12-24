@@ -18,6 +18,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
+import { Appear } from '@/shared/ui/appear'
+import { FoldingRows } from '@/shared/ui/fold'
 import { LostName } from '@/shared/ui/name-field'
 import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
 import { whileStale } from '@/shared/lib/shown-again'
@@ -199,45 +201,49 @@ function OpenList({ space }: { space: Space }) {
       ? emptyList(list, readFilter, space, today, space.storage)
       : null
   return (
-    <View style={[{ gap: spacing['space-4'] }, !unreadable && whileStale(stale)]}>
-      <ArchiveBanner project={project} projects={space.projects} />
-      {!unreadable && <ListFilters space={space} items={items} />}
-      <TaskProblems tasks={tasks} />
-      {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
-      {empty && (
-        <EmptyList
-          title={empty.title}
-          hint={empty.hint}
-          onReset={empty.reset ? () => narrow(noFilter) : null}
-        />
-      )}
-      {!unreadable && sections.length > 0 && (
-        <View accessibilityLabel={regionName(list, space)} style={{ gap: spacing['space-3'] }}>
-          {sections.map((section) =>
-            section.title === null ? (
-              <TaskRows key={section.key}>{rows(section)}</TaskRows>
-            ) : (
-              <TaskGroup
-                key={section.key}
-                title={section.title}
-                project={section.project}
-                open={section.open}
-                expanded={!folded.includes(section.key)}
-                onToggle={() =>
-                  setFolded((keys) =>
-                    keys.includes(section.key)
-                      ? keys.filter((key) => key !== section.key)
-                      : [...keys, section.key],
-                  )
-                }
-              >
-                {rows(section)}
-              </TaskGroup>
-            ),
-          )}
-        </View>
-      )}
-      <OpenedDetails tasks={tasks} space={space} items={items} />
-    </View>
+    <Appear>
+      <View style={[{ gap: spacing['space-4'] }, !unreadable && whileStale(stale)]}>
+        <ArchiveBanner project={project} projects={space.projects} />
+        {!unreadable && <ListFilters space={space} items={items} />}
+        <TaskProblems tasks={tasks} />
+        {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
+        {empty && (
+          <EmptyList
+            title={empty.title}
+            hint={empty.hint}
+            onReset={empty.reset ? () => narrow(noFilter) : null}
+          />
+        )}
+        {!unreadable && sections.length > 0 && (
+          <View accessibilityLabel={regionName(list, space)}>
+            <FoldingRows between={<View style={{ height: spacing['space-3'] }} />}>
+              {sections.map((section) =>
+                section.title === null ? (
+                  <TaskRows key={section.key}>{rows(section)}</TaskRows>
+                ) : (
+                  <TaskGroup
+                    key={section.key}
+                    title={section.title}
+                    project={section.project}
+                    open={section.open}
+                    expanded={!folded.includes(section.key)}
+                    onToggle={() =>
+                      setFolded((keys) =>
+                        keys.includes(section.key)
+                          ? keys.filter((key) => key !== section.key)
+                          : [...keys, section.key],
+                      )
+                    }
+                  >
+                    {rows(section)}
+                  </TaskGroup>
+                ),
+              )}
+            </FoldingRows>
+          </View>
+        )}
+        <OpenedDetails tasks={tasks} space={space} items={items} />
+      </View>
+    </Appear>
   )
 }

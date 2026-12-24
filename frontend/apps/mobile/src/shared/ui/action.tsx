@@ -1,6 +1,7 @@
 import type { LucideProps } from 'lucide-react-native'
 import type { ComponentType, Ref } from 'react'
-import { Pressable, Text, View, type HostInstance } from 'react-native'
+import { Text, View, type HostInstance } from 'react-native'
+import { Press } from './press'
 import {
   controlHeight,
   dimensions,
@@ -72,7 +73,7 @@ export function Action({
   const quiet = variant === 'quiet'
   const link = variant === 'link'
   return (
-    <Pressable
+    <Press
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -118,6 +119,6 @@ export function Action({
           <Trailing size={dimensions['icon-small'] - 2} color={surface.foreground} />
         </View>
       )}
-    </Pressable>
+    </Press>
   )
 }

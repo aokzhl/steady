@@ -2,6 +2,9 @@ import { useSyncExternalStore } from 'react'
 import { AccessibilityInfo } from 'react-native'
 import {
   Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
   ReduceMotion,
   type WithSpringConfig,
   type WithTimingConfig,
@@ -51,6 +54,11 @@ export const menuOut = timing(120)
 export const pressing = timing(140)
 export const checkDraw = timing(230)
 export const strike = timing(320)
+/** The square of the check mark is there before the mark is drawn in it. */
+export const checkDelay = 70
+
+/** The light on a new row. */
+export const glowing = { stays: 360, goes: timing(830) }
 
 /** How small a menu starts, a pressed button gets, and the check mark starts. */
 export const menuScale = 0.96
@@ -58,6 +66,16 @@ export const pressScale = 0.98
 export const checkScale = 0.72
 /** How far what changes its place in the same frame comes from, in points. */
 export const shiftBy = 14
+
+/** What comes, goes and makes room among a few others, as the buttons of the session. */
+export const coming = FadeIn.delay(swapOut.duration!)
+  .duration(fade.duration!)
+  .reduceMotion(ReduceMotion.Never)
+export const going = FadeOut.duration(swapOut.duration!).reduceMotion(ReduceMotion.Never)
+export const makingRoom = LinearTransition.springify()
+  .mass(shiftSpring.mass!)
+  .stiffness(shiftSpring.stiffness!)
+  .damping(shiftSpring.damping!)
 
 let reduced = false
 const listeners = new Set<() => void>()

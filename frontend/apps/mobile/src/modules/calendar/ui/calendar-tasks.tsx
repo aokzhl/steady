@@ -6,6 +6,7 @@ import { memo, useMemo, useState, type ComponentProps, type RefObject } from 're
 import { Text, View, type HostInstance } from 'react-native'
 import { TaskGroup, TaskItem, TaskRows } from '@/modules/tasks'
 import { Action } from '@/shared/ui/action'
+import { Appear } from '@/shared/ui/appear'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import { weekDayNames, weekDayOf } from '../model/week-days'
 
@@ -100,7 +101,10 @@ export function DayTasks({ day, ...rows }: RowsProps & { day: string }) {
           {weekDay[0]!.toUpperCase() + weekDay.slice(1)}
         </Text>
       </View>
-      <Rows {...rows} />
+      {/* Another day is another list, whose rows do not come one by one. */}
+      <Appear key={day}>
+        <Rows {...rows} />
+      </Appear>
     </View>
   )
 }

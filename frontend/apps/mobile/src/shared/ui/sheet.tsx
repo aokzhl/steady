@@ -10,13 +10,9 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import { GestureDetector, useNativeGesture } from 'react-native-gesture-handler'
-import Animated, {
-  LinearTransition,
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated'
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { instant, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
+import { instant, makingRoom, useReducedMotion } from '@/shared/lib/motion'
 import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
@@ -67,11 +63,6 @@ export function Sheet(props: SheetProps) {
     </Window>
   )
 }
-
-const sliding = LinearTransition.springify()
-  .mass(shiftSpring.mass!)
-  .stiffness(shiftSpring.stiffness!)
-  .damping(shiftSpring.damping!)
 
 /** How far the panel goes on under its content: behind the keyboard, its round corners and the footer. */
 const under = 1200
@@ -296,7 +287,7 @@ function Body({ row, children }: PropsWithChildren<{ row: boolean }>) {
   return (
     <Animated.View
       collapsable={false}
-      {...(instant || reduced ? {} : { layout: sliding })}
+      {...(instant || reduced ? {} : { layout: makingRoom })}
       style={{
         flexGrow: 1,
         flexShrink: 1,

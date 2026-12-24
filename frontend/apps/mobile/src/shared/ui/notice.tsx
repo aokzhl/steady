@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { AccessibilityInfo, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Swap } from './appear'
 import { spacing, touchTarget, useColors } from './theme'
 
 /** What a command just did, with the way to undo it, or why it did nothing. */
@@ -109,46 +110,47 @@ export function NoticeBar({
     setInSheet(true)
     return () => setInSheet(false)
   }, [sheet, setInSheet])
-  if (text === null || inSheet !== sheet) return null
   const font = { color: colors['popover-foreground'], fontSize: 12, lineHeight: 18 } as const
   return (
-    <View
-      testID="notice"
-      style={{
-        maxWidth: 290,
-        flexDirection: stacked ? 'column' : 'row',
-        alignItems: stacked ? 'flex-start' : 'center',
-        gap: stacked ? 0 : 10,
-        paddingVertical: 6,
-        paddingHorizontal: 10,
-        borderWidth: 1,
-        borderColor: colors['shell-edge'],
-        borderRadius: 10,
-        backgroundColor: colors.popover,
-        boxShadow: '0 8px 26px #07081055',
-      }}
-    >
-      <Text style={[font, { flexShrink: 1 }]}>{text}</Text>
-      {!final && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: pending }}
-          testID="notice-undo"
-          disabled={pending}
-          onPress={undo}
-          hitSlop={(touchTarget - undoHeight) / 2}
-          style={({ pressed }) => ({
-            minHeight: undoHeight,
-            justifyContent: 'center',
-            paddingHorizontal: spacing['space-2'],
-            borderRadius: 8,
-            backgroundColor: pressed ? colors.accent : 'transparent',
-            opacity: pending ? 0.5 : 1,
-          })}
-        >
-          <Text style={[font, { fontWeight: '500' }]}>{failed ? 'Повторить' : 'Отменить'}</Text>
-        </Pressable>
-      )}
-    </View>
+    <Swap id={text === null || inSheet !== sheet ? null : 'notice'} rises>
+      <View
+        testID="notice"
+        style={{
+          maxWidth: 290,
+          flexDirection: stacked ? 'column' : 'row',
+          alignItems: stacked ? 'flex-start' : 'center',
+          gap: stacked ? 0 : 10,
+          paddingVertical: 6,
+          paddingHorizontal: 10,
+          borderWidth: 1,
+          borderColor: colors['shell-edge'],
+          borderRadius: 10,
+          backgroundColor: colors.popover,
+          boxShadow: '0 8px 26px #07081055',
+        }}
+      >
+        <Text style={[font, { flexShrink: 1 }]}>{text}</Text>
+        {!final && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: pending }}
+            testID="notice-undo"
+            disabled={pending}
+            onPress={undo}
+            hitSlop={(touchTarget - undoHeight) / 2}
+            style={({ pressed }) => ({
+              minHeight: undoHeight,
+              justifyContent: 'center',
+              paddingHorizontal: spacing['space-2'],
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.accent : 'transparent',
+              opacity: pending ? 0.5 : 1,
+            })}
+          >
+            <Text style={[font, { fontWeight: '500' }]}>{failed ? 'Повторить' : 'Отменить'}</Text>
+          </Pressable>
+        )}
+      </View>
+    </Swap>
   )
 }
