@@ -2363,7 +2363,7 @@ try {
   }
 
   {
-    // A guest moves into A (#192, #193): 300 tasks go to Focus in several requests, each row once, and the
+    // A guest moves into A (#192, #193): the tasks go to Focus in several requests, each row once, and the
     // iPhone gets them with their marks, the days of a series and the time.
     const guestFile = () =>
       new PowerSyncDatabase({
@@ -2377,7 +2377,9 @@ try {
     const guest = openGuestTasks({ database: guestFile(), newId: randomUUID })
     const project = await guest.createProject({ name: 'Гостевой проект' })
     const label = await guest.createLabel({ name: 'гостевая' })
-    for (let count = 0; count < 300; count += 1) {
+    // Some three operations each, so more than one request takes; the machines of CI need seconds for one.
+    const [many, marked] = [60, 20]
+    for (let count = 0; count < many; count += 1) {
       const task = await guest.createTask({
         ...{ title: 'Гость ' + count, day, project: project.id, labels: [label.id] },
       })
@@ -2405,7 +2407,7 @@ try {
     const [from, into] = [guestFile(), mac.databaseOf(accountA.id)]
     const files = { guest: from, account: into }
     assert.deepEqual(await guestImportOffer(files), {
-      ...{ tasks: 302, deleted: 1, projects: 1, labels: 1 },
+      ...{ tasks: many + 2, deleted: 1, projects: 1, labels: 1 },
       ...{ results: 1, settings: false },
     })
     await importGuest({ ...files, owner: accountA.id, newId: randomUUID })
@@ -2418,15 +2420,16 @@ try {
           WHERE title LIKE 'Гост%' AND owner_id = '${accountA.id}') || ' ' ||
         (SELECT count(*) || ' ' || count(*) FILTER (WHERE completed) FROM task_occurrences o
           WHERE owner_id = '${accountA.id}' AND task_id IN (SELECT id FROM tasks WHERE title LIKE 'Гост%'))`)
-    assert.equal(rowsInFocus(), '304 1 304 102')
+    const rows = many + 4
+    assert.equal(rowsInFocus(), `${rows} 1 ${rows} ${marked + 2}`)
     const guests = (items: TaskListItem[]) =>
       items.filter(({ title }) => title.startsWith('Гость '))
     for (const tasks of [macA, phoneA]) {
       const isWhole = (count: number) => (items: TaskListItem[]) =>
         guests(items).length === count &&
         guests(items).every(({ delivery }) => delivery.state === 'confirmed')
-      const open = await listed(tasks, { project: project.id }, isWhole(200))
-      const done = await listed(tasks, 'completed', isWhole(100))
+      const open = await listed(tasks, { project: project.id }, isWhole(many - marked))
+      const done = await listed(tasks, 'completed', isWhole(marked))
       assert.ok(guests([...open, ...done]).every(({ labels }) => labels?.[0]?.id === label.id))
       const [time] = await resultsOf(tasks, child.taskId, (results) => results.length === 1)
       assert.equal(time!.title, 'Гостевая часть')
@@ -2440,7 +2443,7 @@ try {
     await phoneA.setCompleted(series.id, false)
     await details(macA, ({ completed }) => !completed, series.id)
     await delivered(phoneA)
-    assert.equal(rowsInFocus(), '304 1 304 101')
+    assert.equal(rowsInFocus(), `${rows} 1 ${rows} ${marked + 1}`)
   }
 
   {
