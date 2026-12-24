@@ -4,6 +4,26 @@ jest.mock(
   () =>
     jest.requireActual<{ default: unknown }>('react-native-safe-area-context/jest/mock').default,
 )
+// Every movement is at its end at once, and a window that was closed is gone.
+jest.mock('@/shared/lib/motion', () => ({
+  ...jest.requireActual<object>('@/shared/lib/motion'),
+  instant: true,
+}))
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'))
+jest.mock('react-native-keyboard-controller', () =>
+  jest.requireActual('react-native-keyboard-controller/jest'),
+)
+// Nothing is pulled with a finger here.
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: ({ children }: { children: unknown }) => children,
+  GestureDetector: ({ children }: { children: unknown }) => children,
+  usePanGesture: () => ({}),
+  useNativeGesture: () => ({}),
+}))
+jest.mock('react-native/Libraries/Utilities/BackHandler', () => ({
+  __esModule: true,
+  default: jest.requireActual('./fake-phone').backHandler,
+}))
 // The native editor of the note cannot be typed in; see `noteEditor` in the stand-in.
 jest.mock('react-native-enriched-html', () => jest.requireActual('./fake-note-editor'))
 // The native random numbers: every id is another one, as on a device.

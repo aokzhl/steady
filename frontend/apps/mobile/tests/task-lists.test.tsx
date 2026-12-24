@@ -2,7 +2,16 @@ import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
-import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+import {
+  expectPlace,
+  openLists,
+  press,
+  pressBack,
+  restartApp,
+  showList,
+  stopApp,
+  systemBack,
+} from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -178,14 +187,14 @@ test('the heading of a group folds its tasks', async () => {
   // A task added to a folded group shows at once.
   await press('Входящие, открытых: 1')
   expect(rows()).toEqual(['Прошлое'])
-  await addTask('Новое', 'Входящие · Сегодня')
+  await addTask('Новое', 'Сегодня')
   expect(rows()).toEqual(['Прошлое', 'Сегодняшнее', 'Новое'])
 })
 
 /** «＋» opens the create sheet, which tells where the task goes; «Готово» adds it. */
-async function addTask(title: string, where: string) {
+async function addTask(title: string, day: string) {
   await press('Новая задача')
-  expect(screen.getByText(where)).toBeVisible()
+  expectPlace('Входящие', day)
   await act(() => fireEvent.changeText(screen.getByLabelText('Название'), title))
   await press('Готово')
   expect(screen.queryByLabelText('Название')).toBeNull()
@@ -196,7 +205,7 @@ test('＋ in Tomorrow plans the task for tomorrow and the list shows it', async 
   await showList('Завтра')
   expect(screen.getByText('На завтра задач нет')).toBeVisible()
   expect(screen.getByText('Добавьте задачу кнопкой ＋')).toBeVisible()
-  await addTask('Провести ревью', 'Входящие · Завтра')
+  await addTask('Провести ревью', 'Завтра')
   expect(heading()).toHaveTextContent('Завтра')
   expect(rows()).toEqual(['Провести ревью'])
   expect(screen.getByRole('button', { name: 'Провести ревью, Завтра' })).toBeVisible()
@@ -208,7 +217,7 @@ test('＋ in Tomorrow plans the task for tomorrow and the list shows it', async 
 test('＋ in the next 7 days adds a task without a day and opens «Входящие», which shows it', async () => {
   await openLists([{ title: 'Сегодняшнее', scheduledOn: '2026-12-22' }])
   await showList(/^Следующие 7 дней/)
-  await addTask('Когда-нибудь', 'Входящие · Без даты')
+  await addTask('Когда-нибудь', 'Без даты')
   expect(heading()).toHaveTextContent('Входящие')
   expect(rows()).toEqual(['Сегодняшнее', 'Когда-нибудь'])
   expect(device.files.get('guest')).toContainEqual(
@@ -229,7 +238,7 @@ test('＋ in «Все задачи» and «Входящие» adds a task withou
   ])
   await showList('Все задачи, открытых: 3')
   expect(heading()).toHaveTextContent('Все задачи')
-  await addTask('Из всех задач', 'Входящие · Без даты')
+  await addTask('Из всех задач', 'Без даты')
   expect(heading()).toHaveTextContent('Все задачи')
   const all = within(screen.getByLabelText('Все задачи'))
   expect(all.getByRole('button', { name: 'Входящие, открытых: 4' })).toBeExpanded()
@@ -238,7 +247,7 @@ test('＋ in «Все задачи» and «Входящие» adds a task withou
   expect(screen.getByRole('button', { name: 'Из всех задач' })).toBeVisible()
 
   await showList('Входящие, открытых: 4')
-  await addTask('Из входящих', 'Входящие · Без даты')
+  await addTask('Из входящих', 'Без даты')
   expect(within(screen.getByLabelText('Входящие задачи')).getByText('Из входящих')).toBeVisible()
   expect(rows()).toEqual(['Прошлое', 'Завтрашнее', 'Когда-нибудь', 'Из всех задач', 'Из входящих'])
   expect(device.files.get('guest')!.slice(-2)).toEqual([
@@ -316,7 +325,7 @@ test('closing the create sheet while the task is written does not lose it', asyn
   let written = () => {}
   device.writing = new Promise((resolve) => (written = resolve))
   await press('Готово')
-  await press('Назад')
+  await pressBack()
   expect(heading()).toHaveTextContent('Следующие 7 дней')
   await act(async () => written())
   expect(heading()).toHaveTextContent('Входящие')
@@ -331,7 +340,7 @@ test('a task written after another list was opened stays in that list if it show
   let written = () => {}
   device.writing = new Promise((resolve) => (written = resolve))
   await press('Готово')
-  await press('Назад')
+  await pressBack()
   await showList('Все задачи')
   await act(async () => written())
   expect(heading()).toHaveTextContent('Все задачи')
@@ -363,7 +372,7 @@ test('the lists move on to the new day when the app comes back after midnight', 
   expect(screen.getByText('22 дек.')).toBeVisible()
   expect(rows()).toEqual(['Не сделано', 'На среду'])
   // ＋ follows the day too.
-  await addTask('Новое', 'Входящие · Сегодня')
+  await addTask('Новое', 'Сегодня')
   expect(device.files.get('guest')).toContainEqual(
     expect.objectContaining({ title: 'Новое', scheduledOn: '2026-12-23' }),
   )
@@ -456,7 +465,7 @@ test('a restart returns to the last list with the drawer and the details closed'
 
   // «Входящие» that ＋ opened is the last list as well.
   await showList('Следующие 7 дней, открытых: 2')
-  await addTask('Когда-нибудь', 'Входящие · Без даты')
+  await addTask('Когда-нибудь', 'Без даты')
   await press('Списки и проекты')
   await restartApp()
   expect(heading()).toHaveTextContent('Входящие')
@@ -484,7 +493,7 @@ test('an empty storage reads differently from an empty list', async () => {
 
   // A completed task is a task: the lists are empty, the storage is not.
   await showList('Завтра')
-  await addTask('Провести ревью', 'Входящие · Завтра')
+  await addTask('Провести ревью', 'Завтра')
   await tick('Провести ревью')
   await showList('Сегодня')
   expect(screen.getByText('На сегодня задач нет')).toBeVisible()
@@ -521,7 +530,7 @@ test('«Повторить» opens the last list once the file can be opened aga
   expect(device.spaces.filter(({ closed }) => !closed)).toHaveLength(1)
 
   // Everything works again, the kept place too.
-  await addTask('Новое', 'Входящие · Без даты')
+  await addTask('Новое', 'Без даты')
   expect(rows()).toEqual(['На среду', 'Без даты', 'Новое'])
   await showList('Завтра, открытых: 1')
   await restartApp()

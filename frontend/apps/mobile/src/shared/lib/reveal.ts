@@ -21,23 +21,30 @@ const margin = 12
 
 /**
  * Scrolls `content` inside `viewport` so that a part of it stands clear of the edges, and of the
- * `covered` points at its end that something stands over.
+ * `covered` points at its end that something stands over. `scrolled` tells how far the content is scrolled
+ * where the UI thread follows that; else it takes `onScroll`.
  */
-export function useContentReveal(content: RefObject<ScrollViewInstance | null>, covered = 0) {
+export function useContentReveal(
+  content: RefObject<ScrollViewInstance | null>,
+  { covered = 0, scrolled }: { covered?: number; scrolled?: { readonly value: number } } = {},
+) {
   const viewport = useRef<HostInstance>(null)
   const offset = useRef(0)
   const reveal = useCallback<Reveal>(
     (part) =>
       part.current?.measureInWindow((_x, y, _width, height) =>
         viewport.current?.measureInWindow((_left, top, _across, room) => {
+          // Of what does not fit the system shows the caret itself.
+          if (height + margin > room - covered) return
           const below = y + height + margin - (top + room - covered)
           const above = top + margin - y
           if (below <= 0 && above <= 0) return
-          const next = offset.current + (below > 0 ? below : -above)
+          const from = scrolled ? scrolled.value : offset.current
+          const next = from + (below > 0 ? below : -above)
           content.current?.scrollTo({ y: Math.max(0, next), animated: true })
         }),
       ),
-    [content, covered],
+    [content, covered, scrolled],
   )
   return {
     viewport,

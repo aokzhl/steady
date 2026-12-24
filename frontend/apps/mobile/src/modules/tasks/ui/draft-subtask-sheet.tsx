@@ -73,7 +73,7 @@ export function DraftSubtaskSheet({
   return (
     <Sheet
       title="Подзадача"
-      onClose={() => void close()}
+      onClose={close}
       onBack={() => void close()}
       fit
       testID="draft-subtask"

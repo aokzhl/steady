@@ -1,7 +1,8 @@
 import Minus from 'lucide-react-native/icons/minus'
 import Plus from 'lucide-react-native/icons/plus'
 import { useState } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Input } from './input'
 import { dimensions, touchTarget, useColors } from './theme'
 
 /** A whole number within `limits` between «−» and «+», typed as well; `text` is what is typed, valid or not. */
@@ -60,7 +61,7 @@ export function Stepper({
       }}
     >
       {button('Уменьшить', -1)}
-      <TextInput
+      <Input
         accessibilityLabel={label}
         testID={testID}
         value={text}

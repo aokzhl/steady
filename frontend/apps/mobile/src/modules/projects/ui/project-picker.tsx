@@ -18,15 +18,7 @@ function ProjectGlyph({ project }: { project: Pick<TaskProject, 'color'> | null 
   )
 }
 
-/** «Проект» of the details and the full form: «Входящие» or one of the projects that take tasks. */
-export function ProjectPicker({
-  value,
-  projects,
-  problem = null,
-  disabled = false,
-  onOpen,
-  onChange,
-}: {
+type Choosing = {
   /** The id of the project; null is «Без проекта», shown as «Входящие». */
   value: string | null
   /** Every project of the space, the archived ones too. */
@@ -34,15 +26,51 @@ export function ProjectPicker({
   /** Why the chosen project takes no tasks. */
   problem?: string | null
   disabled?: boolean
-  onOpen: () => void
+  onOpen?: () => void
   onChange: (project: string | null) => void
-}) {
-  const colors = useColors()
-  // Beside its label the largest text would have room for a few letters.
-  const stacked = useWindowDimensions().fontScale > 1.6
+}
+
+/** The field that opens the choice: «Входящие» or one of the projects that take tasks. */
+function ProjectSelect({
+  value,
+  projects,
+  problem = null,
+  onOpen,
+  ...props
+}: Choosing & { chip?: boolean; menuWidth?: number; testID: string }) {
   const chosen = projects.find(({ id }) => id === value) ?? null
   const inbox = listTitle('inbox')
   const choices = [null, ...projects.filter(takesTasks)]
+  return (
+    <Select
+      {...props}
+      label="Проект"
+      hint="Открывает выбор проекта"
+      value={value}
+      valueText={chosen ? projectLabel(chosen) : value === null ? inbox : 'Не найден'}
+      icon={<ProjectGlyph project={chosen} />}
+      choices={choices.map((project) => ({
+        value: project?.id ?? null,
+        label: project?.name ?? inbox,
+        icon: <ProjectGlyph project={project} />,
+      }))}
+      invalid={problem !== null}
+      {...(onOpen && { onOpen })}
+    />
+  )
+}
+
+/** The project of a task added with its title only, in the row under it. */
+export const ProjectChip = (props: Choosing) => (
+  <ProjectSelect {...props} chip menuWidth={224} testID="quick-project" />
+)
+
+/** «Проект» of the details and the full form. */
+export function ProjectPicker(props: Choosing) {
+  const { problem = null } = props
+  const colors = useColors()
+  // Beside its label the largest text would have room for a few letters.
+  const stacked = useWindowDimensions().fontScale > 1.6
   return (
     <View style={{ gap: spacing['space-2'] }}>
       <View
@@ -61,23 +89,7 @@ export function ProjectPicker({
           </Text>
         </View>
         <View style={{ flex: stacked ? 0 : 1.2 }}>
-          <Select
-            label="Проект"
-            hint="Открывает выбор проекта"
-            value={value}
-            valueText={chosen ? projectLabel(chosen) : value === null ? inbox : 'Не найден'}
-            icon={<ProjectGlyph project={chosen} />}
-            choices={choices.map((project) => ({
-              value: project?.id ?? null,
-              label: project?.name ?? inbox,
-              icon: <ProjectGlyph project={project} />,
-            }))}
-            invalid={problem !== null}
-            disabled={disabled}
-            testID="project-picker"
-            onOpen={onOpen}
-            onChange={onChange}
-          />
+          <ProjectSelect {...props} testID="project-picker" />
         </View>
       </View>
       {problem !== null && <Alert>{problem}</Alert>}

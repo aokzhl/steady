@@ -234,6 +234,8 @@ export function useNoteEditor(edited: EditedNote) {
   /** Ends the editing unless the keyboard returns. */
   const away = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [opened, setOpened] = useState<{ html: string } | null>(null)
+  /** The sheet draws the editor a moment after the note was opened. */
+  const [drawn, setDrawn] = useState(false)
   const [keyboardHidden, setKeyboardHidden] = useState(false)
   const [format, setFormat] = useState(noFormat)
   const [link, setLink] = useState<LinkInput | null>(null)
@@ -275,7 +277,7 @@ export function useNoteEditor(edited: EditedNote) {
     actions.current = { leave, read, linking }
   })
   useEffect(() => {
-    if (!editing) return
+    if (!editing || !drawn) return
     reader.attach(editor.current, {
       onNote: (note) => latest.current.change(note),
       onRead: () => setUnread(false),
@@ -328,7 +330,7 @@ export function useNoteEditor(edited: EditedNote) {
       clearTimeout(linkCloses.current)
       reader.close()
     }
-  }, [editing, reader])
+  }, [editing, drawn, reader])
   const { onReplaced } = edited
   useEffect(() => {
     if (!editing) return
@@ -357,6 +359,11 @@ export function useNoteEditor(edited: EditedNote) {
 
   return {
     editor,
+    /** The editor is on screen, until the returned function is called. */
+    draw: useCallback(() => {
+      setDrawn(true)
+      return () => setDrawn(false)
+    }, []),
     opened,
     editing,
     /** Whether `NoteBar` is shown: while the note is edited and the keyboard is not hidden. */

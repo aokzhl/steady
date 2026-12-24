@@ -1,11 +1,12 @@
+import ArrowUp from 'lucide-react-native/icons/arrow-up'
+import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Plus from 'lucide-react-native/icons/plus'
 import type { DraftChild, ProjectListItem, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { addToDayLabel } from '@steady/task-sync/calendar'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import {
+  addDays,
   hasQuickAdd,
-  listTitle,
-  quickAddContext,
   quickAddDay,
   quickAddLabels,
   quickAddProject,
@@ -20,22 +21,28 @@ import {
   Alert as SystemDialog,
   Keyboard,
   Pressable,
-  Text,
   View,
   type TextInputInstance,
 } from 'react-native'
 import { TaskTools } from '@/modules/focus'
 import { LabelChips, LabelsField, useLabelPicker } from '@/modules/labels'
-import { ProjectPicker } from '@/modules/projects'
-import { showKeyboard } from '@/shared/lib/show-keyboard'
+import { ProjectChip, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { Select } from '@/shared/ui/select'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
-import { floatingRadius, floatingSize, spacing, typography, useColors } from '@/shared/ui/theme'
+import {
+  dimensions,
+  floatingRadius,
+  floatingSize,
+  spacing,
+  touchTarget,
+  useColors,
+} from '@/shared/ui/theme'
 import { useNewTaskForm } from '../model/new-task'
 import { useNoteEditor } from '../model/note-editor'
-import { useCreateTask, type NewTaskPlace } from '../model/task-list'
+import { useCreateTask, type NewTaskPlace, type QuickTask } from '../model/task-list'
 import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
@@ -53,19 +60,25 @@ function DraftFields({
   projects,
   projectProblem,
   disabled,
+  schedules,
   onLeave,
+  onLeaveNote,
   onChange,
 }: {
   draft: TaskDraft
   projects: readonly ProjectListItem[]
   projectProblem: string | null
   disabled: boolean
+  /** The form opened for its schedule, which opens over it. */
+  schedules: boolean
   /** The user is done with the fields of the form. */
   onLeave: () => void
+  /** The user is done with the note; the keyboard of another field stays under a menu. */
+  onLeaveNote: () => void
   onChange: (change: Partial<TaskDraft>) => void
 }) {
   const { today } = useTasks()
-  const [scheduling, setScheduling] = useState(false)
+  const [scheduling, setScheduling] = useState(schedules)
   return (
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
@@ -81,7 +94,7 @@ function DraftFields({
         <PriorityPicker
           priority={draft.priority}
           disabled={disabled}
-          onOpen={onLeave}
+          onOpen={onLeaveNote}
           onChange={(priority) => onChange({ priority })}
         />
       </View>
@@ -90,7 +103,7 @@ function DraftFields({
         projects={projects}
         problem={projectProblem}
         disabled={disabled}
-        onOpen={onLeave}
+        onOpen={onLeaveNote}
         onChange={(project) => onChange({ project })}
       />
       {scheduling && (
@@ -108,16 +121,58 @@ function DraftFields({
   )
 }
 
+/** In place of a day: the full form with its schedule. */
+const anotherDay = 'another'
+
+/** The day of a task added with its title only; «Другой день…» is chosen in the full form. */
+function DayChip({
+  day,
+  list,
+  disabled,
+  onChange,
+  onAnother,
+}: {
+  day: string | null
+  /** The day of the screen the task is added in. */
+  list: string | null
+  disabled: boolean
+  onChange: (day: string | null) => void
+  /** Null while there is a draft, which has a day of its own. */
+  onAnother: (() => void) | null
+}) {
+  const colors = useColors()
+  const { today } = useTasks()
+  const icon = <CalendarDays size={dimensions['icon-small']} color={colors['muted-foreground']} />
+  const days = new Set([today, addDays(today, 1), list, null])
+  return (
+    <Select
+      chip
+      label="День"
+      hint="Открывает выбор дня"
+      value={day}
+      valueText={dayLabel(day, today)}
+      icon={icon}
+      choices={[
+        ...[...days].map((value) => ({ value, label: dayLabel(value, today), icon })),
+        ...(onAnother ? [{ value: anotherDay, label: 'Другой день…', icon }] : []),
+      ]}
+      menuWidth={208}
+      disabled={disabled}
+      testID="quick-day"
+      onChange={(value) => (value === anotherDay ? onAnother?.() : onChange(value))}
+    />
+  )
+}
+
 /**
- * «Новая задача». It opens as the minimal sheet: a title and «Готово», which adds the task to the
- * day, the project and the label of `place`; the label can be taken away. «Подробнее» turns the same
- * sheet into the full form with that title, and «Продолжить черновик» with the draft of the space,
+ * «Новая задача». It opens as a row on the keyboard: a title and «Готово», which adds the task to the
+ * day, the project and the label of `place`; each can be changed there. «Подробнее» turns the same
+ * sheet into the full form with all of it, and «Продолжить черновик» with the draft of the space,
  * which stays as it was left (M9 (#136)).
  */
 function NewTaskSheet({
   space,
   place,
-  context,
   firstTitle,
   onSetAside,
   onAdded,
@@ -125,8 +180,6 @@ function NewTaskSheet({
 }: {
   space: Space
   place: NewTaskPlace
-  /** What tells the user the place: «Входящие · Завтра». */
-  context: string
   firstTitle: string
   /** The draft opened instead of the title typed before it, which the next sheet starts with. */
   onSetAside: (title: string) => void
@@ -135,14 +188,19 @@ function NewTaskSheet({
 }) {
   const { today } = useTasks()
   const { list } = place
-  const colors = useColors()
   const field = useRef<TextInputInstance>(null)
   const [title, setTitle] = useState(firstTitle)
-  /** The labels of a task added with its title only, by their ids. */
-  const [quickLabels, setQuickLabels] = useState<readonly string[]>(() => quickAddLabels(list))
+  /** What a task added with its title only gets besides it. */
+  const [quickTask, setQuickTask] = useState<QuickTask>(() => ({
+    day: place.day,
+    project: quickAddProject(list),
+    labels: quickAddLabels(list),
+  }))
+  /** The full form is opened for a day its row does not offer. */
+  const [schedules, setSchedules] = useState(false)
   /** What to correct in the title the user tried to create a task with. */
   const [problem, setProblem] = useState<string | null>(null)
-  const quick = useCreateTask(space.owner, place, (task) => onAdded(task, { details: false }))
+  const quick = useCreateTask(space.owner, (task) => onAdded(task, { details: false }))
   const form = useNewTaskForm(space.owner, place, today, (task) => {
     onClose()
     onAdded(task, { details: true })
@@ -169,8 +227,7 @@ function NewTaskSheet({
     (space.labels.all ?? []).filter(({ id }) => ids.includes(id))
   const projects = space.projects.all
   /** Another device may archive the chosen project; what is typed waits for another one. */
-  const projectProblem =
-    projects && chosenProjectProblem(draft ? draft.project : quickAddProject(list), projects)
+  const projectProblem = projects && chosenProjectProblem((draft ?? quickTask).project, projects)
   const creating = quick.isPending || form.create.isPending
   const ready = typed.trim() !== '' && !creating
 
@@ -198,7 +255,12 @@ function NewTaskSheet({
   }
 
   function createQuickly() {
-    quick.mutate({ title, labels: quickLabels }, { onSuccess: onClose })
+    quick.mutate({ title, ...quickTask }, { onSuccess: onClose })
+  }
+
+  function openForm() {
+    quick.reset()
+    form.open({ title, ...quickTask }, { onSuccess: (stored) => stored && onSetAside(title) })
   }
 
   /** Closes the sheet once the draft is saved or the input that could not be is given up. */
@@ -270,10 +332,11 @@ function NewTaskSheet({
   return (
     <Sheet
       title="Новая задача"
-      onClose={() => void close()}
+      onClose={close}
       onBack={() => void close()}
       fit
-      onShow={() => showKeyboard(field)}
+      bar={!draft}
+      typesFirst
       keyboardBar={editor.bar && <NoteBar editor={editor} />}
       footer={
         draft && (
@@ -296,28 +359,39 @@ function NewTaskSheet({
         )
       }
     >
-      <TextField
-        ref={field}
-        label="Название"
-        placeholder="Что нужно сделать?"
-        value={typed}
-        error={problem ?? undefined}
-        onChangeText={type}
-        editable={!creating}
-        autoFocus
-        returnKeyType="done"
-        // In the form only «Создать задачу» creates the task.
-        submitBehavior={draft ? 'blurAndSubmit' : 'submit'}
-        onSubmitEditing={draft ? undefined : create}
-        testID="new-task-title"
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing['space-2'] }}>
+        <View style={{ flex: 1 }}>
+          <TextField
+            ref={field}
+            label="Название"
+            labelHidden
+            borderless={!draft}
+            placeholder="Что нужно сделать?"
+            value={typed}
+            error={problem ?? undefined}
+            onChangeText={type}
+            editable={!creating}
+            autoFocus
+            returnKeyType="done"
+            // In the form only «Создать задачу» creates the task.
+            submitBehavior={draft ? 'blurAndSubmit' : 'submit'}
+            onSubmitEditing={draft ? undefined : create}
+            testID="new-task-title"
+          />
+        </View>
+        {!draft && <CreateButton disabled={!ready} onPress={create} />}
+      </View>
       {draft && (
         <DraftFields
           draft={draft}
           projects={projects ?? []}
           projectProblem={projectProblem}
           disabled={creating}
+          schedules={schedules}
           onLeave={leaveFields}
+          onLeaveNote={() => {
+            if (editor.editing) leaveFields()
+          }}
           onChange={form.change}
         />
       )}
@@ -368,53 +442,66 @@ function NewTaskSheet({
       {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
       {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
       {!draft && projectProblem !== null && <Alert>{projectProblem}</Alert>}
-      {!draft && quickLabels.length > 0 && (
+      {!draft && quickTask.labels.length > 0 && (
         <LabelChips
-          labels={labelsOf(quickLabels)}
+          labels={labelsOf(quickTask.labels)}
           disabled={creating}
-          onRemove={({ id }) => setQuickLabels((labels) => labels.filter((label) => label !== id))}
+          onRemove={({ id }) =>
+            setQuickTask((task) => ({
+              ...task,
+              labels: task.labels.filter((label) => label !== id),
+            }))
+          }
         />
       )}
       {!draft && (
         <View
           style={{
             flexDirection: 'row',
-            // «Продолжить черновик» leaves no room for the day of the task, which goes above it.
+            // «Продолжить черновик» and the largest text take a line of their own.
             flexWrap: 'wrap',
             alignItems: 'center',
-            justifyContent: 'flex-end',
             gap: spacing['space-2'],
           }}
         >
-          <Text
-            style={{
-              flexGrow: 1,
-              paddingHorizontal: 2,
-              color: colors['muted-foreground'],
-              fontSize: typography.label.size,
-            }}
-          >
-            {context}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: spacing['space-2'] }}>
-            {form.hasDraft !== null && (
+          <DayChip
+            day={quickTask.day}
+            list={place.day}
+            disabled={creating}
+            onChange={(day) => setQuickTask((task) => ({ ...task, day }))}
+            onAnother={
+              form.hasDraft === false
+                ? () => {
+                    Keyboard.dismiss()
+                    setSchedules(true)
+                    openForm()
+                  }
+                : null
+            }
+          />
+          <ProjectChip
+            value={quickTask.project}
+            projects={projects ?? []}
+            problem={projectProblem}
+            disabled={creating}
+            onChange={(project) => setQuickTask((task) => ({ ...task, project }))}
+          />
+          {form.hasDraft !== null && (
+            <View style={{ marginLeft: 'auto' }}>
               <Action
                 label={form.hasDraft ? 'Продолжить черновик' : 'Подробнее'}
                 variant="text"
+                room="narrow"
                 testID="full-form"
                 disabled={creating}
                 onPress={() => {
-                  quick.reset()
-                  form.open(
-                    { title, labels: quickLabels },
-                    { onSuccess: (stored) => stored && onSetAside(title) },
-                  )
+                  openForm()
+                  // The keyboard stays: the title is the same field in both.
                   field.current?.focus()
                 }}
               />
-            )}
-            <Action label="Готово" testID="create-task" disabled={!ready} onPress={create} />
-          </View>
+            </View>
+          )}
         </View>
       )}
       {child && (
@@ -435,6 +522,33 @@ function NewTaskSheet({
   )
 }
 
+/** «Готово» beside the title: it adds the task. */
+function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  const colors = useColors()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Готово"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      testID="create-task"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        marginVertical: spacing['space-1'] / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: touchTarget / 2,
+        backgroundColor: colors.primary,
+        opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
+      })}
+    >
+      <ArrowUp size={dimensions['icon-control']} color={colors['primary-foreground']} />
+    </Pressable>
+  )
+}
+
 /** Hears of a task just created; `details` asks to open them, as after the full form. */
 type OnAdded = (task: TaskOccurrence, options: { details: boolean }) => void
 
@@ -451,7 +565,6 @@ export function NewTask() {
     <NewTaskButton
       space={space}
       place={{ list, day: quickAddDay(list, today) }}
-      context={quickAddContext(list, today, space.project)}
       available={hasQuickAdd(list, space.project)}
       onAdded={space.showAdded}
     />
@@ -466,7 +579,6 @@ export function NewTaskOn({ day, onAdded }: { day: string; onAdded: OnAdded }) {
     <NewTaskButton
       space={space}
       place={{ list: 'inbox', day }}
-      context={listTitle('inbox') + ' · ' + dayLabel(day, today)}
       label={addToDayLabel(day, today)}
       onAdded={onAdded}
     />
@@ -476,14 +588,12 @@ export function NewTaskOn({ day, onAdded }: { day: string; onAdded: OnAdded }) {
 function NewTaskButton({
   space,
   place,
-  context,
   label = 'Новая задача',
   available = true,
   onAdded,
 }: {
   space: Space
   place: NewTaskPlace
-  context: string
   label?: string
   /** Whether the place takes a new task. */
   available?: boolean
@@ -522,7 +632,6 @@ function NewTaskButton({
         <NewTaskSheet
           space={space}
           place={place}
-          context={context}
           firstTitle={sheet.firstTitle}
           onSetAside={keepAside}
           onAdded={onAdded}

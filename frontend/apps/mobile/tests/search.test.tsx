@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { accountStore } from '@/modules/account'
+import { goBack } from './fake-phone'
 import { device, type fakeSpace } from './fake-task-space'
 import { aLabel, aProject, openLists, press, showList, stopApp } from './task-page'
 
@@ -130,10 +131,7 @@ test('a found subtask opens its details, and its row shows under its task', asyn
 
 test.each([
   ['«Отмена»', () => press('Отмена')],
-  [
-    'the system back',
-    () => act(async () => void fireEvent(screen.getByTestId('search'), 'requestClose')),
-  ],
+  ['the system back', () => act(async () => void goBack())],
 ])('%s leaves the list with its filter as it was', async (_, close) => {
   await openStudio()
   await showList('дизайн')

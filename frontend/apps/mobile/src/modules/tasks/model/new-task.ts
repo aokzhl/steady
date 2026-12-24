@@ -10,7 +10,7 @@ import { useMutation } from '@tanstack/react-query'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
-import type { NewTaskPlace } from './task-list'
+import type { NewTaskPlace, QuickTask } from './task-list'
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is
@@ -65,7 +65,7 @@ export function useNewTaskForm(
   }
 
   const opening = useMutation({
-    mutationFn: async (_typed: Pick<TaskDraft, 'title' | 'labels'>) => keeper.read(),
+    mutationFn: async (_typed: QuickTask & Pick<TaskDraft, 'title'>) => keeper.read(),
     onSuccess(stored, typed) {
       // The stored draft stays as it is, whatever was typed before.
       if (stored) open(stored)

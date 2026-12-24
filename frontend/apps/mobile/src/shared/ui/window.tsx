@@ -1,43 +1,217 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import { Modal, type ModalProps } from 'react-native'
+import {
+  createContext,
+  Fragment,
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react'
+import { BackHandler, StyleSheet, View } from 'react-native'
+import { KeyboardController } from 'react-native-keyboard-controller'
+import { instant } from '@/shared/lib/motion'
 
-/** How long the system still closes the last window after it is gone from the tree, in ms. */
-const closing = 600
+/** After how long what does not tell that it is gone is taken away, in ms. */
+const longestLeave = 1_500
 
-let open = 0
-let clear = true
-let timer: ReturnType<typeof setTimeout> | undefined
-const listeners = new Set<() => void>()
-function tell(next: boolean) {
-  if (clear === next) return
-  clear = next
-  for (const listener of listeners) listener()
+type Shown = { content: ReactNode; onRequestClose: () => void }
+type Entry = {
+  id: string
+  shown: Shown
+  /** Its owner closed it, and it is still moving away. */
+  leaving: boolean
+  /** How many parts of it have to move away first. */
+  holds: number
+  timer?: ReturnType<typeof setTimeout>
 }
-function opened() {
-  clearTimeout(timer)
-  open++
-  tell(false)
-  return () => {
-    open--
-    if (open === 0) timer = setTimeout(() => tell(true), closing)
+
+/** How many windows of the app are there, those that are moving away too. */
+let count = 0
+const counting = new Set<() => void>()
+function counted(change: 1 | -1) {
+  count += change
+  for (const listener of counting) listener()
+}
+
+/** The windows of a screen in the order they were opened, the last on top. */
+function createWindows() {
+  let entries: readonly Entry[] = []
+  const listeners = new Set<() => void>()
+  const find = (id: string) => entries.find((entry) => entry.id === id)
+  function put(next: readonly Entry[]) {
+    entries = next
+    for (const listener of listeners) listener()
   }
-}
-
-/** The `Modal` of a sheet, a menu or a screen over the others, known to `useNoWindows` while it is there. */
-export function Window(props: ModalProps) {
-  useEffect(opened, [])
-  return <Modal {...props} />
-}
-
-/**
- * Whether no `Window` is open: iPhone shows a second one only over the first, and React Native takes one it
- * did not show for shown. What opens by itself waits for it.
- */
-export const useNoWindows = (): boolean =>
-  useSyncExternalStore(
-    (listener) => {
+  /** Another object, so that what draws the entry sees the change. */
+  const change = (id: string, part: Partial<Entry>) =>
+    put(entries.map((entry) => (entry.id === id ? { ...entry, ...part } : entry)))
+  function remove(id: string) {
+    const entry = find(id)
+    if (!entry) return
+    clearTimeout(entry.timer)
+    put(entries.filter((other) => other !== entry))
+    counted(-1)
+  }
+  return {
+    subscribe(listener: () => void) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    () => clear,
+    entries: () => entries,
+    find,
+    remove,
+    /** Shows a window or what is new in it; one that was moving away comes back. */
+    show(id: string, shown: Shown) {
+      const entry = find(id)
+      clearTimeout(entry?.timer)
+      if (entry) return change(id, { shown, leaving: false })
+      counted(1)
+      put([...entries, { id, shown, leaving: false, holds: 0 }])
+    },
+    leave(id: string) {
+      const entry = find(id)
+      if (!entry || entry.leaving) return
+      if (entry.holds === 0) return remove(id)
+      // What is typed in it goes nowhere any more. The keyboard starts to go once the window has drawn
+      // itself as leaving: a drawing of React in the same moment would keep the window from joining the
+      // animation of the system, and it would jump.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (find(id)?.leaving) void KeyboardController.dismiss()
+        }),
+      )
+      change(id, { leaving: true, timer: setTimeout(() => remove(id), longestLeave) })
+    },
+    hold(id: string) {
+      const by = (change: 1 | -1) => {
+        const entry = find(id)
+        // It changes nothing on screen.
+        if (entry) entry.holds += change
+      }
+      by(1)
+      return () => by(-1)
+    },
+  }
+}
+
+type Windows = ReturnType<typeof createWindows>
+const WindowsContext = createContext<Windows | null>(null)
+
+/** What a `Window` draws knows of it. */
+type Place = { leaving: boolean; hold: () => () => void; gone: () => void }
+const nowhere: Place = { leaving: false, hold: () => () => {}, gone() {} }
+const PlaceContext = createContext<Place>(nowhere)
+
+/** Whether this is drawn by a `Window`, a moment after its owner. */
+export const useIsInWindow = () => use(PlaceContext) !== nowhere
+
+/**
+ * For what moves away before its window is gone: `leaving` tells that the window was closed, and the
+ * content stays as it was drawn last until `gone` is called.
+ */
+export function useLeaving() {
+  const { leaving, hold, gone } = use(PlaceContext)
+  useLayoutEffect(() => (instant ? undefined : hold()), [hold])
+  return { leaving, gone }
+}
+
+function Slot({ windows, entry, covered }: { windows: Windows; entry: Entry; covered: boolean }) {
+  const { id, leaving } = entry
+  const hold = useCallback(() => windows.hold(id), [windows, id])
+  const gone = useCallback(() => {
+    if (windows.find(id)?.leaving) windows.remove(id)
+  }, [windows, id])
+  const place = useMemo(() => ({ leaving, hold, gone }), [leaving, hold, gone])
+  return (
+    <View
+      collapsable={false}
+      pointerEvents={leaving ? 'none' : 'box-none'}
+      accessibilityElementsHidden={covered || leaving}
+      importantForAccessibility={covered || leaving ? 'no-hide-descendants' : 'auto'}
+      style={StyleSheet.absoluteFill}
+    >
+      <PlaceContext value={place}>{entry.shown.content}</PlaceContext>
+    </View>
+  )
+}
+
+/**
+ * Where the windows of the screen inside it stand: over all of it, in the window of the app. A `Modal`
+ * would be a window of its own, which takes the keyboard away from the one under it and lets nothing
+ * be touched until the system has closed it. While `active`, the system back closes the last one.
+ */
+export function WindowHost({ active, children }: PropsWithChildren<{ active: boolean }>) {
+  const [windows] = useState(createWindows)
+  const entries = useSyncExternalStore(windows.subscribe, windows.entries)
+  const open = entries.filter(({ leaving }) => !leaving)
+  const top = open.at(-1)?.id ?? null
+  useEffect(() => {
+    if (!active || top === null) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      windows.find(top)?.shown.onRequestClose()
+      return true
+    })
+    return () => back.remove()
+  }, [active, windows, top])
+  // The next screen of the app starts without the ones of this.
+  useEffect(() => () => windows.entries().forEach(({ id }) => windows.remove(id)), [windows])
+  return (
+    <WindowsContext value={windows}>
+      <View
+        collapsable={false}
+        accessibilityElementsHidden={top !== null}
+        importantForAccessibility={top === null ? 'auto' : 'no-hide-descendants'}
+        style={{ flex: 1 }}
+      >
+        {children}
+      </View>
+      {entries.map((entry) => (
+        <Slot key={entry.id} windows={windows} entry={entry} covered={entry.id !== top} />
+      ))}
+    </WindowsContext>
+  )
+}
+
+/**
+ * A sheet, a menu or a screen over the others. Its content is drawn by the `WindowHost` around, so a
+ * field in it has to keep what is typed by itself until its owner has it: see `Input`.
+ */
+export function Window({
+  onRequestClose,
+  children,
+}: PropsWithChildren<{
+  /** The system back. */
+  onRequestClose: () => void
+}>) {
+  const windows = use(WindowsContext)
+  // One that was opened from another leaves with it.
+  const { leaving } = use(PlaceContext)
+  const id = useId()
+  // Each time it is drawn, before the screen shows it.
+  useLayoutEffect(() => {
+    if (leaving) windows?.leave(id)
+    else windows?.show(id, { content: children, onRequestClose })
+  })
+  useLayoutEffect(() => () => windows?.leave(id), [windows, id])
+  useEffect(() => {
+    if (windows) return
+    counted(1)
+    return () => counted(-1)
+  }, [windows])
+  return windows ? null : <Fragment>{children}</Fragment>
+}
+
+/** Whether no `Window` is open. What opens by itself, as a `Modal` of its own, waits for it. */
+export const useNoWindows = (): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      counting.add(listener)
+      return () => void counting.delete(listener)
+    },
+    () => count === 0,
   )

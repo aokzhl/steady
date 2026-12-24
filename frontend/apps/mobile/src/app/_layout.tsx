@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { useEffect } from 'react'
 import { LogBox, StatusBar } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 
 import { useSessionLifecycle } from '@/modules/account'
 import { GuestImportPage, guestImports } from '@/modules/guest-import'
@@ -28,18 +30,22 @@ export function AppLayout() {
   useEffect(() => guestImports.follow(), [])
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Screens draw their own top bars under a status bar that follows the system theme. */}
-      <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.background },
-        }}
-      >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="account" />
-      </Stack>
-      <GuestImportPage />
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <KeyboardProvider>
+          {/* Screens draw their own top bars under a status bar that follows the system theme. */}
+          <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.background },
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="account" />
+          </Stack>
+          <GuestImportPage />
+        </KeyboardProvider>
+      </GestureHandlerRootView>
     </QueryClientProvider>
   )
 }

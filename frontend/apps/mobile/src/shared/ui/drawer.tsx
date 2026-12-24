@@ -1,105 +1,90 @@
 import type { LucideIcon } from 'lucide-react-native'
 import X from 'lucide-react-native/icons/x'
-import { useEffect, useState, type PropsWithChildren, type ReactNode, type Ref } from 'react'
+import { type PropsWithChildren, type ReactNode, type Ref } from 'react'
 import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   useWindowDimensions,
   View,
   type HostInstance,
 } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useComing } from './coming'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
-import { backdrop, dimensions, motion, spacing, touchTarget, typography, useColors } from './theme'
+import { backdrop, dimensions, spacing, touchTarget, typography, useColors } from './theme'
 import { Window } from './window'
 
 /** How high the phone mockups draw an item; the touch target reaches past it on Android. */
 const itemHeight = 44
 
-/**
- * A panel from the left edge of the screen over a dimmed backdrop, such as the lists of the
- * tasks. ×, a tap on the backdrop and the system back close it; `onBack` can give the back another
- * meaning. The keyboard shortens it, so a field in it stays in view.
- */
-export function Drawer({
-  title,
-  closeLabel,
-  onClose,
-  onBack = onClose,
-  notice,
-  children,
-}: PropsWithChildren<{
+type DrawerProps = PropsWithChildren<{
   title: string
   closeLabel: string
   onClose: () => void
   onBack?: () => void
   /** The notice of the screen, which the drawer shows at its bottom while it covers the screen. */
   notice?: ReturnType<typeof useNotice>
-}>) {
+}>
+
+/**
+ * A panel from the left edge of the screen over a dimmed backdrop, such as the lists of the
+ * tasks. ×, a tap on the backdrop and the system back close it; `onBack` can give the back another
+ * meaning. The keyboard shortens it, so a field in it stays in view.
+ */
+export function Drawer(props: DrawerProps) {
+  return (
+    <Window onRequestClose={props.onBack ?? props.onClose}>
+      <OpenDrawer {...props} />
+    </Window>
+  )
+}
+
+function OpenDrawer({ title, closeLabel, onClose, notice, children }: DrawerProps) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const width = Math.min(window.width * 0.86, 356) + insets.left
-  const [hidden] = useState(() => new Animated.Value(1))
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) =>
-      Animated.timing(hidden, {
-        toValue: 0,
-        duration: reduced ? 0 : motion['motion-disclosure'],
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start(),
-    )
-  }, [hidden])
+  const { shown, slides } = useComing()
+  const dimmed = useAnimatedStyle(() => ({ opacity: shown.get() }))
+  const place = useAnimatedStyle(() => ({
+    opacity: slides ? 1 : shown.get(),
+    transform: [{ translateX: slides ? (shown.get() - 1) * width : 0 }],
+  }))
   return (
-    <Window
-      visible
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onBack}
-    >
-      <Pressable
-        // Screen readers close the drawer with its own ×, so the backdrop stays silent.
-        accessible={false}
-        importantForAccessibility="no"
-        onPress={onClose}
-        testID="drawer-backdrop"
-        style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          backgroundColor: backdrop,
-        }}
-      />
+    <>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: backdrop }, dimmed]}>
+        <Pressable
+          // Screen readers close the drawer with its own ×, so the backdrop stays silent.
+          accessible={false}
+          importantForAccessibility="no"
+          onPress={onClose}
+          testID="drawer-backdrop"
+          style={{ flex: 1 }}
+        />
+      </Animated.View>
       <Animated.View
         accessibilityViewIsModal
         // VoiceOver reaches only the panel, so its escape gesture closes the drawer.
         onAccessibilityEscape={onClose}
-        style={{
-          flex: 1,
-          width,
-          paddingTop: insets.top + spacing['space-2'],
-          paddingLeft: insets.left,
-          borderTopRightRadius: 22,
-          borderBottomRightRadius: 22,
-          borderRightWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.card,
-          transform: [
-            { translateX: hidden.interpolate({ inputRange: [0, 1], outputRange: [0, -width] }) },
-          ],
-        }}
+        style={[
+          {
+            flex: 1,
+            width,
+            paddingTop: insets.top + spacing['space-2'],
+            paddingLeft: insets.left,
+            borderTopRightRadius: 22,
+            borderBottomRightRadius: 22,
+            borderRightWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.card,
+          },
+          place,
+        ]}
       >
         <View
           style={{
@@ -131,10 +116,7 @@ export function Drawer({
             testID="close-drawer"
           />
         </View>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={{ flex: 1 }}
-        >
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <ScrollView
             // A tap on an item opens it at once, also while a name is typed.
             keyboardShouldPersistTaps="handled"
@@ -163,7 +145,7 @@ export function Drawer({
           )}
         </KeyboardAvoidingView>
       </Animated.View>
-    </Window>
+    </>
   )
 }
 

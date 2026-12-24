@@ -10,7 +10,7 @@ const portion = 50
 /**
  * A field that holds one of its values: it shows the current one and opens the menu of all of them, as
  * wide as the field; a long one goes on with «Показать ещё». A screen reader reads its `label` with the
- * value.
+ * value. As a `chip` it is as wide as its value and stands in a row with others.
  */
 export function Select<Value extends string | null>({
   label,
@@ -20,6 +20,7 @@ export function Select<Value extends string | null>({
   icon = null,
   choices,
   menuWidth = 0,
+  chip = false,
   invalid = false,
   disabled = false,
   testID,
@@ -35,6 +36,7 @@ export function Select<Value extends string | null>({
   choices: readonly { value: Value; label: string; icon?: ReactNode }[]
   /** How wide the menu is at least, where the field is narrower than its choices. */
   menuWidth?: number
+  chip?: boolean
   invalid?: boolean
   disabled?: boolean
   testID: string
@@ -70,20 +72,32 @@ export function Select<Value extends string | null>({
           gap: spacing['space-2'],
           paddingHorizontal: spacing['space-3'],
           borderWidth: 1,
-          borderColor: invalid ? colors.destructive : colors.input,
-          borderRadius: 8,
-          backgroundColor: pressed ? colors.accent : colors.card,
+          borderColor: invalid ? colors.destructive : chip ? 'transparent' : colors.input,
+          borderRadius: chip ? 12 : 8,
+          backgroundColor: pressed ? colors.accent : chip ? colors.secondary : colors.card,
           opacity: disabled ? 0.5 : 1,
+          ...(chip && { flexShrink: 1 }),
         })}
       >
         {icon}
         <Text
           numberOfLines={lines}
-          style={{ flex: 1, color: colors.foreground, fontSize: typography.body.size + 1 }}
+          style={
+            chip
+              ? {
+                  flexShrink: 1,
+                  color: colors['secondary-foreground'],
+                  fontSize: typography.body.size,
+                  fontWeight: '500',
+                }
+              : { flex: 1, color: colors.foreground, fontSize: typography.body.size + 1 }
+          }
         >
           {valueText}
         </Text>
-        <ChevronDown size={dimensions['icon-small']} color={colors['muted-foreground']} />
+        {!chip && (
+          <ChevronDown size={dimensions['icon-small']} color={colors['muted-foreground']} />
+        )}
       </Pressable>
       {menu.open && (
         <Menu

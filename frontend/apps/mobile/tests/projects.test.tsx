@@ -7,6 +7,7 @@ import { noteInput } from './fake-note-editor'
 import { device, type fakeSpace } from './fake-task-space'
 import {
   aProject,
+  expectPlace,
   menuChoices,
   openLists,
   press,
@@ -245,7 +246,7 @@ test('«＋» in a project gives the task its project, which the form can change
   await openLists([], [studio, personal])
   await showList('Студия')
   await press('Новая задача')
-  expect(screen.getByText('Студия · Без даты')).toBeVisible()
+  expectPlace('Студия', 'Без даты')
   await type('Название', 'Макет')
   await press('Готово')
   expect(stored()).toMatchObject([{ title: 'Макет', project: { id: 'Студия' } }])
@@ -368,15 +369,14 @@ test('a long press or the action of a screen reader opens the menu of a project 
 test('the colour of a project is chosen from the palette by its name', async () => {
   await openLists([], [studio])
   await showList('Студия')
-  const periods = menuChoices().length
   await press('Меню проекта Студия')
   await choose('Цвет')
   const color = (color: string) => screen.getByRole('radio', { name: color })
-  expect(menuChoices()).toHaveLength(periods + 8)
+  expect(menuChoices()).toHaveLength(8)
   expect(color('Синий')).toBeChecked()
   await act(async () => void fireEvent.press(color('Без цвета')))
   expect(device.projects.get('guest')).toMatchObject([{ color: null }])
-  expect(menuChoices()).toHaveLength(periods)
+  expect(screen.queryByRole('radio', { name: 'Синий' })).toBeNull()
   await press('Меню проекта Студия')
   await choose('Цвет')
   expect(color('Без цвета')).toBeChecked()

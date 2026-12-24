@@ -30,7 +30,10 @@ const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
 const openURL = jest.spyOn(Linking, 'openURL')
 /** Who follows the app going to the background and back. */
 const appStateListeners = new Set<(state: AppStateStatus) => void>()
-const keyboardListeners = new Map<string, () => void>()
+const keyboardListeners = new Map<string, Set<() => void>>()
+/** The keyboard tells everyone who follows it. */
+const keyboard = (event: string) =>
+  act(async () => keyboardListeners.get(event)!.forEach((listener) => listener()))
 
 beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 22, 10, 0) })
@@ -41,8 +44,9 @@ beforeEach(async () => {
     } as ReturnType<typeof AppState.addEventListener>
   })
   jest.spyOn(Keyboard, 'addListener').mockImplementation((event, listener) => {
-    keyboardListeners.set(event, listener as () => void)
-    return { remove: () => keyboardListeners.delete(event) } as unknown as ReturnType<
+    const listeners = keyboardListeners.get(event) ?? new Set()
+    keyboardListeners.set(event, listeners.add(listener as () => void))
+    return { remove: () => listeners.delete(listener as () => void) } as unknown as ReturnType<
       typeof Keyboard.addListener
     >
   })
@@ -132,7 +136,7 @@ test.each([
   ['«Назад»', () => press('Назад')],
   ['the system back', () => systemBack('Детали задачи')],
   ['the app leaving the foreground', () => appBecomes('background')],
-  ['the keyboard going away', () => act(async () => keyboardListeners.get('keyboardDidHide')!())],
+  ['the keyboard going away', () => keyboard('keyboardDidHide')],
   ['another field', () => act(async () => fireEvent(noteInput(), 'blur'))],
   ['the schedule', () => press('Сегодня')],
   ['the space closing', async () => void (await screen.unmount())],
@@ -148,7 +152,6 @@ test.each([
 test('the bar goes with the keyboard, and the note stays open while the keyboard is changed', async () => {
   await openTask()
   await tap('Добавить заметку')
-  const keyboard = (event: string) => act(async () => keyboardListeners.get(event)!())
   await keyboard('keyboardDidShow')
   await typeNote('Собрать')
   await keyboard('keyboardDidHide')
@@ -654,7 +657,7 @@ test('«Удалить черновик» closes a note that is still open after
   await press('Подробнее')
   await tap('Добавить заметку')
   await typeNote('Собрать цифры')
-  await act(async () => keyboardListeners.get('keyboardDidHide')!())
+  await keyboard('keyboardDidHide')
   await press('Удалить черновик')
   await answer('Удалить')
   expect(screen.queryByText('Собрать цифры')).toBeNull()

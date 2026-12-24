@@ -3,7 +3,7 @@ import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
-import { aProject, openLists, press, showList, stopApp } from './task-page'
+import { aProject, openLists, press, showList, stopApp, underSheets } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -46,10 +46,12 @@ afterEach(() => {
 })
 
 const pass = (ms: number) => act(() => jest.advanceTimersByTime(ms))
-const tap = (id: string) => act(() => fireEvent.press(screen.getByTestId(id)))
+const tap = (id: string) => act(() => fireEvent.press(screen.getByTestId(id, underSheets)))
 const choose = (name: string) => act(() => fireEvent.press(screen.getByRole('menuitem', { name })))
 const told = () =>
-  screen.queryByTestId('session-indicator')?.props.accessibilityLabel as string | undefined
+  screen.queryByTestId('session-indicator', underSheets)?.props.accessibilityLabel as
+    | string
+    | undefined
 const answer = (name: string) =>
   act(async () => alert.mock.lastCall![2]!.find(({ text }) => text === name)!.onPress?.())
 const deleted = (title: string) =>

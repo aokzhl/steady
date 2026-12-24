@@ -35,6 +35,7 @@ import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/b
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
 import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
 import { PageBar, TopBar } from '@/shared/ui/top-bar'
+import { WindowHost } from '@/shared/ui/window'
 
 /** The modules the phone has, in the order of the bar (M4 (#136)). */
 const modules: readonly BottomNavItem<Place>[] = [
@@ -241,18 +242,20 @@ export const WorkspacePage = observer(function WorkspacePage() {
   return (
     <TasksProvider owner={owner} checking={!checkFailed}>
       <FocusOfTasks>
-        <Modules
-          bar={<WorkspaceBar needsSignIn={needsSignIn} />}
-          problem={
-            checkFailed ? (
-              <Action
-                label="Повторить проверку аккаунта"
-                testID="retry-account-check"
-                onPress={() => void accountStore.restore()}
-              />
-            ) : null
-          }
-        />
+        <WindowHost active={pathname === '/'}>
+          <Modules
+            bar={<WorkspaceBar needsSignIn={needsSignIn} />}
+            problem={
+              checkFailed ? (
+                <Action
+                  label="Повторить проверку аккаунта"
+                  testID="retry-account-check"
+                  onPress={() => void accountStore.restore()}
+                />
+              ) : null
+            }
+          />
+        </WindowHost>
       </FocusOfTasks>
     </TasksProvider>
   )

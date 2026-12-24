@@ -1,13 +1,7 @@
 import { useEffect, useState, type Ref } from 'react'
-import {
-  Platform,
-  Text,
-  TextInput,
-  View,
-  type TextInputInstance,
-  type TextInputProps,
-} from 'react-native'
+import { Platform, Text, View, type TextInputInstance, type TextInputProps } from 'react-native'
 import { announce } from '@/shared/lib/announcement'
+import { Input } from './input'
 import { spacing, touchTarget, typography, useColors } from './theme'
 
 /** The ring around a focused field, as the mockups draw `--ring` around an input. */
@@ -71,7 +65,7 @@ export function TextField({
           borderColor: focused && !error ? colors.ring + '59' : 'transparent',
         }}
       >
-        <TextInput
+        <Input
           placeholderTextColor={colors['muted-foreground']}
           {...props}
           returnKeyType={returnKey(returnKeyType, focused)}

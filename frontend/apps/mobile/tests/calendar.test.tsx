@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { AccessibilityInfo, AppState, BackHandler, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
-import { aProject, openLists, press, restartApp, showList, stopApp } from './task-page'
+import { aProject, expectPlace, openLists, press, restartApp, showList, stopApp } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -229,7 +229,7 @@ test('«＋» adds a task to the chosen day and offers to undo it', async () => 
   await chooseDay('2026-12-28')
   expect(screen.getByTestId('new-task')).toHaveAccessibleName('Добавить задачу на 28 декабря')
   await act(() => fireEvent.press(screen.getByTestId('new-task')))
-  expect(screen.getByText('Входящие · 28 дек.')).toBeVisible()
+  expectPlace('Входящие', '28 дек.')
   await act(() => fireEvent.changeText(screen.getByTestId('new-task-title'), 'Банк'))
   await act(() => fireEvent.press(screen.getByTestId('create-task')))
   expect(dayRows().getByText('Банк')).toBeVisible()

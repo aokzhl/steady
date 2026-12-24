@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { accountStore } from '@/modules/account'
 import { fakeAppState, phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
-import { openLists, press, restartApp, stopApp } from './task-page'
+import { openLists, press, restartApp, stopApp, underSheets } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -55,7 +55,7 @@ async function start(title: string) {
   await tools(title)
   await choose('Секундомер')
 }
-const indicator = () => screen.queryByTestId('session-indicator')
+const indicator = () => screen.queryByTestId('session-indicator', underSheets)
 /** What the top bar tells of the session. */
 const told = () => indicator()?.props.accessibilityLabel as string | undefined
 const openPanel = () => act(() => fireEvent.press(indicator()!))
