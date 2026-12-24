@@ -1,7 +1,7 @@
 import { Platform, useColorScheme } from 'react-native'
 import tokens from '../../../../../../design/steady-focus/shadcn-prototype/src/design-tokens-platforms.json'
 
-export const { dimensions, motion, spacing, typography } = tokens
+export const { dimensions, spacing, typography } = tokens
 
 /** The touch target of the platform: 44 pt on iOS, 48 dp on Android. */
 export const touchTarget =
