@@ -67,13 +67,19 @@ async function prepare(database: CommonPowerSyncDatabase, entry: CrudEntry): Pro
 /** What is known of a transaction whose sending failed in the middle, for its repeat. */
 export type SendingProgress = {
   outcomes: Map<string, TaskChangeOutcome>
-  /** The most operations a request may have with this one: a larger one with it was refused as a whole. */
+  /**
+   * The most operations a request may have with this one: a larger one with it was refused as a whole, or
+   * got no answer in time.
+   */
   sizes: Map<string, number>
 }
 export const newProgress = (): SendingProgress => ({ outcomes: new Map(), sizes: new Map() })
 
 /** The most operations Focus takes in one request. */
 const requestSize = 100
+
+/** A request that fails after this many ms was too long for the network or for Focus, not refused by them. */
+const slowRequest = 5000
 
 /**
  * Sends one queue transaction in order and gives the outcomes by the ids of the operations. A larger
@@ -105,10 +111,16 @@ async function send(
       (await sendPart(sent.slice(0, half))) && (await sendPart(sent.slice(half)))
     // Known from before the failure: asked again on a poor network it would never end.
     if (sent.some(({ id }) => sent.length > (sizes.get(id) ?? sent.length))) return inHalves()
-    const answer = await request(sent)
+    const smaller = () => sent.forEach(({ id }) => sizes.set(id, half))
+    const started = performance.now()
+    const answer = await request(sent).catch((error: unknown) => {
+      // As long a request would run out of time again and hold back the whole queue.
+      if (sent.length > 1 && performance.now() - started >= slowRequest) smaller()
+      throw error
+    })
     if (answer === null) return false
     if (answer === 'invalid' && sent.length > 1) {
-      for (const { id } of sent) sizes.set(id, half)
+      smaller()
       return inHalves()
     }
     const answers =

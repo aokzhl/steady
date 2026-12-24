@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { StageEnd } from '@steady/task-sync'
 import * as Notifications from 'expo-notifications'
 import { AppState, Platform } from 'react-native'
@@ -101,6 +102,8 @@ async function schedule(plan: typeof last, done: { id: string; at: number }[]) {
 }
 
 let asking = false
+/** Kept once the user refused: Android would let the app ask again at the next pomodoro. */
+const refusedKey = 'steady.notifications-refused'
 
 /**
  * Asks the user once whether the notifications may show, the first time there is one, and plans the last ones
@@ -112,11 +115,13 @@ async function askToNotify(problem: unknown) {
   try {
     const known = await Notifications.getPermissionsAsync()
     if (known.granted && problem !== null) report(problem)
-    if (known.granted || known.status !== 'undetermined') return
+    // Android says «denied» also before it was ever asked, so whether it may be asked tells.
+    if (known.granted || !known.canAskAgain || (await AsyncStorage.getItem(refusedKey))) return
     const answer = await Notifications.requestPermissionsAsync({
       ios: { allowAlert: true, allowSound: true, allowBadge: false },
     })
     if (answer.granted) void planNotifications(last.ends, last.asked)
+    else await AsyncStorage.setItem(refusedKey, 'yes')
   } catch (error) {
     report(error)
   } finally {

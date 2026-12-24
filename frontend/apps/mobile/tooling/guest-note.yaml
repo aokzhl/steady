@@ -90,6 +90,13 @@ appId: app.steady.mobile
 - inputText: Банк
 - tapOn: Подробнее
 - waitForAnimationToEnd
+# The keyboard of Android stays and covers the note.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - waitForAnimationToEnd
 - tapOn: Добавить заметку
 - assertVisible: Жирный
 - waitForAnimationToEnd

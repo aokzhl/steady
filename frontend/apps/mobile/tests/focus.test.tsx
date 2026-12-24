@@ -9,10 +9,6 @@ import { openLists, press, restartApp, stopApp } from './task-page'
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getAllKeys: async () => [],
-  multiRemove: async () => {},
-}))
 // Nobody is signed in: «Фокус» of the guest follows the same rules as an account's.
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async () => null,
@@ -223,6 +219,14 @@ test('without the permission a pomodoro goes on, and nobody is asked twice', asy
   expect(dial()).toBe('Помодоро, 24:00, Интервал 1 из 4')
   expect([phone.asked, phone.scheduled]).toEqual([1, []])
   expect(failed).not.toHaveBeenCalled()
+})
+
+test('Android, which calls the permission denied before anyone was asked, is asked for it', async () => {
+  phone.deniedAtFirst = true
+  await open()
+  await press('Начать')
+  expect(phone.asked).toBe(1)
+  expect(planned()).toEqual([[25, 'Пора начать короткий отдых.']])
 })
 
 test('a slow answer about the permission holds back neither a notification nor a pause', async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import type { TaskChangeOperation } from './index.ts'
 import { newDraft } from './model/task-draft.ts'
@@ -46,6 +46,27 @@ test('one row Focus does not take is refused alone, and the others arrive', asyn
   await sync(phone, focus)
   const [seen] = await itemsOf(phone, today, 'today')
   expect(seen!.children.map(({ title }) => title)).toEqual(titles.filter((each) => each !== wrong))
+})
+
+test('a request that runs out of time goes again in smaller ones', async () => {
+  const focus = fakeFocus()
+  const mac = device('mac', focus)
+  const titles = Array.from({ length: 20 }, (_, index) => 'Дело ' + index)
+  let clock = 0
+  const time = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  const sent: number[] = []
+  focus.respond = (operations) => {
+    sent.push(operations.length)
+    if (operations.length <= 12) return null
+    clock += 10_000
+    throw new Error('timeout')
+  }
+  await createWith(mac, titles)
+  await sync(mac, focus)
+  expect(sent.slice(0, 3)).toEqual([42, 21, 11])
+  expect(await mac.unsentChanges()).toBe(0)
+  expect(new Set(focus.received.map(({ id }) => id)).size).toBe(focus.received.length)
+  time.mockRestore()
 })
 
 test('a request that was refused as a whole is not asked again after a failure', async () => {
