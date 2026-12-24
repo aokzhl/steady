@@ -24,6 +24,9 @@ tags:
 - eraseText: 13
 - waitForAnimationToEnd
 - inputText: Купить билеты в театр
+# The note is under the keyboard of the title.
+- pressKey: Enter
+- waitForAnimationToEnd
 - tapOn: Добавить заметку
 - assertVisible: Жирный
 - waitForAnimationToEnd
