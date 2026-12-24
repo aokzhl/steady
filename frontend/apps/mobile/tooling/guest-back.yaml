@@ -1,0 +1,35 @@
+appId: app.steady.mobile
+# The system back of Android closes what is on top: a menu, the sheet under it, the drawer, the search.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: open-lists
+- waitForAnimationToEnd
+- pressKey: back
+- waitForAnimationToEnd
+- takeScreenshot: 1-drawer-back
+- tapOn:
+    id: new-task
+- waitForAnimationToEnd
+- inputText: Milk
+- tapOn:
+    id: create-task
+- waitForAnimationToEnd
+- tapOn:
+    id: task-title
+- waitForAnimationToEnd
+- tapOn:
+    id: priority-flag
+- waitForAnimationToEnd
+- takeScreenshot: 2-menu
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 3-menu-back
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 4-menu-back-again
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 5-back-once-more
