@@ -40,8 +40,14 @@ function labelPatch(label, group, data) {
 /** Gives the open task `title` a label by its name, a new one if there is none. */
 async function give(page, title, name) {
   await expect(details(page).getByRole('textbox', { name: 'Название задачи' })).toHaveValue(title)
-  await details(page).getByRole('button', { name: 'Метка', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Найти или создать метку' }).fill(name)
+  // «Ожидает отправки» of a new task goes away as Focus takes it, and the button moves up under the press.
+  const search = page.getByRole('combobox', { name: 'Найти или создать метку' })
+  await expect(async () => {
+    if (!(await search.isVisible()))
+      await details(page).getByRole('button', { name: 'Метка', exact: true }).click()
+    await expect(search).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
+  await search.fill(name)
   await page.keyboard.press('Enter')
   await expect(details(page).locator('.label-chip').filter({ hasText: name })).toBeVisible()
   await page.keyboard.press('Escape')

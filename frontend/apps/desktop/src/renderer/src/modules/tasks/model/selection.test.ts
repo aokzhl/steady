@@ -95,6 +95,18 @@ test('a task the details showed stays while the list is narrowed', () => {
   expect(window.shown()).toEqual(['call', 'call', 'report'])
 })
 
+test('a new task is the same one before and after the list shows it', () => {
+  const place = { occurrence: 'gift', editing: false, narrowing: false }
+  const created = { ...nothingChosen, last: gift, awaited: 'gift' }
+  const before = { ...place, items: [report] }
+  expect(selectionAt(afterItems(created, before), before).selected?.id).toBe('gift')
+  const listed = { ...place, items: [report, task('gift')] }
+  const after = afterItems(afterItems(created, before), listed)
+  expect(selectionAt(after, listed).selected?.id).toBe('gift')
+  // From now on it goes with its row.
+  expect(selectionAt(after, before).selected?.id).toBe('report')
+})
+
 test('a held task stays without its row until another list is chosen', () => {
   const window = windowAt([report, call])
   window.select(call, true)
