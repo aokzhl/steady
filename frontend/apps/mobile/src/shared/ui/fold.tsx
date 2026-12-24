@@ -2,10 +2,13 @@ import {
   Children,
   createContext,
   isValidElement,
+  memo,
   use,
+  useCallback,
   useEffect,
   useRef,
   useState,
+  type ComponentType,
   type PropsWithChildren,
   type ReactNode,
 } from 'react'
@@ -147,13 +150,13 @@ type Item = { key: string; element: ReactNode; leaves: boolean; appears: boolean
 
 /**
  * Rows by their keys: one that comes later opens among the others, and one that is gone closes first.
- * `between` stands before each but the first.
+ * `Between` stands before each but the first. A list may have hundreds: only the ones that changed are drawn.
  */
 export function FoldingRows({
-  between = null,
+  between: Between,
   glows = false,
   children,
-}: PropsWithChildren<{ between?: ReactNode; glows?: boolean }>) {
+}: PropsWithChildren<{ between?: ComponentType; glows?: boolean }>) {
   const next = Children.toArray(children).map((element, index) => ({
     key: isValidElement(element) && element.key !== null ? element.key : String(index),
     element,
@@ -168,19 +171,51 @@ export function FoldingRows({
     shown = merged(items, next)
     setItems(shown)
   }
-  return shown.map(({ key, element, leaves, appears }, index) => (
-    <Fold
-      key={key}
-      open={!leaves}
-      appears={appears}
-      glows={glows}
-      onShut={() => setItems((all) => all.filter((item) => item.key !== key || !item.leaves))}
-    >
-      {index > 0 && between}
-      {element}
-    </Fold>
+  const onShut = useCallback(
+    (key: string) => setItems((all) => all.filter((item) => item.key !== key || !item.leaves)),
+    [],
+  )
+  return shown.map(({ key, ...item }, index) => (
+    <Row key={key} {...item} name={key} glows={glows} onShut={onShut}>
+      {index > 0 && Between ? Between : null}
+    </Row>
   ))
 }
+
+type RowProps = Omit<Item, 'key'> & {
+  name: string
+  glows: boolean
+  /** What stands before it. */
+  children: ComponentType | null
+  onShut: (key: string) => void
+}
+
+/** Whether two elements draw the same: their owner makes them anew each time it draws itself. */
+function isSame(a: ReactNode, b: ReactNode) {
+  if (a === b) return true
+  if (!isValidElement<object>(a) || !isValidElement<object>(b) || a.type !== b.type) return false
+  const [before, after] = [Object.entries(a.props), new Map(Object.entries(b.props))]
+  return (
+    before.length === after.size &&
+    before.every(([name, value]) => after.has(name) && Object.is(after.get(name), value))
+  )
+}
+
+const Row = memo(
+  function Row({ name, element, leaves, appears, glows, children: Before, onShut }: RowProps) {
+    return (
+      <Fold open={!leaves} appears={appears} glows={glows} onShut={() => onShut(name)}>
+        {Before && <Before />}
+        {element}
+      </Fold>
+    )
+  },
+  ({ element: before, ...a }, { element: after, ...b }) =>
+    isSame(before, after) &&
+    a.leaves === b.leaves &&
+    a.appears === b.appears &&
+    a.children === b.children,
+)
 
 /** The rows of `next` with the ones that are still going, each after the row it stood after. */
 function merged(

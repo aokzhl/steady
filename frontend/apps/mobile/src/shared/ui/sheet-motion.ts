@@ -98,25 +98,26 @@ export function useSheetMotion({
   /** How far the finger holds the sheet from its place, in points. */
   const pulled = useSharedValue(0)
   const pulledFrom = useSharedValue(0)
-  /** How high the panel is, on its way to a new height too. */
+  /** How high the panel is, how high it was before, and how far it is on its way between them. */
   const height = useSharedValue(0)
-  /** The same without the way. */
-  const newHeight = useSharedValue(0)
+  const lastHeight = useSharedValue(0)
+  const grown = useSharedValue(1)
+  /** How far the panel reaches up over the bottom of the screen. */
+  const top = useDerivedValue(() => {
+    const to = Math.min(height.get() + risen.get(), room)
+    const from = Math.min(lastHeight.get() + risen.get(), room)
+    return from + (to - from) * grown.get()
+  })
   const [laidOut, setLaidOut] = useState(0)
 
   function layOut(next: number) {
     if (next === laidOut) return
     setLaidOut(next)
-    newHeight.set(next)
-    if (laidOut === 0 || reduced || instant) return height.set(next)
-    // Higher than its room it would seem to be there halfway.
-    const end = Math.min(next, room - Math.max(0, risen.get()))
-    height.set(
-      withSpring(end, shiftSpring, (over) => {
-        'worklet'
-        if (over) height.set(next)
-      }),
-    )
+    lastHeight.set(top.get() - risen.get())
+    height.set(next)
+    if (laidOut === 0 || reduced || instant) return grown.set(1)
+    grown.set(0)
+    grown.set(withSpring(1, shiftSpring))
   }
   /** How far the header is behind the content. */
   const hidden = useSharedValue(0)
@@ -148,8 +149,7 @@ export function useSheetMotion({
   })
   /** How far the sheet is still under its place by its own way, from 0 to 1. */
   const under = useDerivedValue(() => (brought.get() ? 0 : 1 - shown.get()))
-  /** How far the panel reaches up over the bottom of the screen, and how much of that is seen. */
-  const top = useDerivedValue(() => Math.min(height.get() + risen.get(), room))
+  /** How much of the panel is seen over the bottom of the screen: not the header behind a row. */
   const seen = useDerivedValue(() => top.get() - hidden.get())
   useAnimatedReaction(
     () => brought.get() && progress.get() > 0,
@@ -277,7 +277,7 @@ export function useSheetMotion({
   }))
   // It stands at the end of what is seen of the panel at once, whatever comes between it and the top.
   const footerPlace = useAnimatedStyle(() => ({
-    transform: [{ translateY: top.get() - risen.get() - newHeight.get() }],
+    transform: [{ translateY: top.get() - risen.get() - height.get() }],
   }))
 
   const headerPlace = useAnimatedStyle(() => ({ transform: [{ translateY: hidden.get() }] }))

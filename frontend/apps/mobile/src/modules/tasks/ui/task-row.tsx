@@ -505,12 +505,16 @@ export function ChildRow({
   )
 }
 
+function Separator() {
+  const colors = useColors()
+  return <View style={{ height: 1, backgroundColor: colors.border }} />
+}
+
 /** The rows of a list, a separator between each two. */
 export function TaskRows({ children }: PropsWithChildren) {
-  const colors = useColors()
   return (
     <View>
-      <FoldingRows glows between={<View style={{ height: 1, backgroundColor: colors.border }} />}>
+      <FoldingRows glows between={Separator}>
         {children}
       </FoldingRows>
     </View>

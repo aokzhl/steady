@@ -31,6 +31,8 @@ import { OpenedDetails, TaskItem, TaskProblems, useOpenTasks } from './task-item
 import { EmptyList, ReadError, TaskGroup, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks, useWorkingFilter, type Space } from './tasks-provider'
 
+const GroupGap = () => <View style={{ height: spacing['space-3'] }} />
+
 /** The name of the list region for assistive technologies. */
 const sharedRegions: Record<TaskList, string> = {
   all: 'Все задачи',
@@ -216,7 +218,7 @@ function OpenList({ space }: { space: Space }) {
         )}
         {!unreadable && sections.length > 0 && (
           <View accessibilityLabel={regionName(list, space)}>
-            <FoldingRows between={<View style={{ height: spacing['space-3'] }} />}>
+            <FoldingRows between={GroupGap}>
               {sections.map((section) =>
                 section.title === null ? (
                   <TaskRows key={section.key}>{rows(section)}</TaskRows>

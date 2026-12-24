@@ -287,6 +287,18 @@ function OpenSheet({
             </View>
           </GestureDetector>
           <Animated.View style={[{ backgroundColor: colors.card }, motion.footerPlace]}>
+            <View
+              pointerEvents="none"
+              // Nothing of the content shows between the footer and a keyboard that moves.
+              style={{
+                position: 'absolute',
+                top: '100%',
+                left: 0,
+                right: 0,
+                height: under,
+                backgroundColor: colors.card,
+              }}
+            />
             {notice && (
               <View
                 pointerEvents="box-none"
