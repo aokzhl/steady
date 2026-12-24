@@ -1,6 +1,8 @@
 appId: app.steady.mobile
 # «Раз в неделю»: a week without a day is in «Сегодня», takes only a day of its own week and loses it
 # again, and «Пропустить» is no completion. The screenshots are for the references of #218.
+#
+# «Сегодня» is looked for in «Расписание»: on Android the screen behind it has one of its own.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
@@ -43,7 +45,10 @@ appId: app.steady.mobile
 - tapOn: Через неделю.*
 - assertVisible: Недельное дело можно перенести только на день его недели.*
 - takeScreenshot: schedule-week-outside
-- tapOn: Сегодня
+- tapOn:
+    text: Сегодня
+    childOf:
+      id: schedule
 - assertVisible: День выбран внутри недели.*
 - assertNotVisible: Недельное дело можно перенести.*
 - takeScreenshot: schedule-week-day

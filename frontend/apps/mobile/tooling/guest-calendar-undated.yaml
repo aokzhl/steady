@@ -2,6 +2,8 @@ appId: app.steady.mobile
 # «Без даты» and «На этой неделе · день не выбран» under the day of the calendar: they are in every
 # month, and «Расписание» moves a task from them to a day and back with an undo. Only today is chosen
 # as the day, which is in the grid on any day of a run.
+#
+# «Сегодня» is looked for in «Расписание»: on Android the screen behind it has one of its own.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
@@ -35,7 +37,10 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-chip
 - waitForAnimationToEnd
-- tapOn: Сегодня
+- tapOn:
+    text: Сегодня
+    childOf:
+      id: schedule
 - tapOn:
     id: save-schedule
     waitToSettleTimeoutMs: 500
@@ -46,7 +51,10 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-chip
 - waitForAnimationToEnd
-- tapOn: Сегодня
+- tapOn:
+    text: Сегодня
+    childOf:
+      id: schedule
 - tapOn:
     id: save-schedule
     waitToSettleTimeoutMs: 500
@@ -170,7 +178,10 @@ appId: app.steady.mobile
 - tapOn:
     id: schedule-chip
 - waitForAnimationToEnd
-- tapOn: Сегодня
+- tapOn:
+    text: Сегодня
+    childOf:
+      id: schedule
 - tapOn:
     id: save-schedule
     waitToSettleTimeoutMs: 500
