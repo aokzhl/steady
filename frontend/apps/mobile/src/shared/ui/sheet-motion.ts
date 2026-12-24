@@ -5,7 +5,7 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
 } from 'react-native'
-import { useNativeGesture, usePanGesture } from 'react-native-gesture-handler'
+import { GestureStateManager, useNativeGesture, usePanGesture } from 'react-native-gesture-handler'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import {
   useAnimatedReaction,
@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { fade, instant, sheetSpring, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
 import { useKeyboard } from '@/shared/lib/keyboard-shown'
+import type { Area } from './own-moves'
+import { useStill } from './still'
 import { useLeaving } from './window'
 
 /** How long a sheet that opens with the keyboard waits for it before it comes by itself, in ms. */
@@ -30,6 +32,12 @@ const keyboardGoes = 200
 /** How far a sheet is pulled, in points, or how fast it is let go, in points a second, to close. */
 const pulledFar = 110
 const letGoFast = 550
+
+/** Whether nothing of a sheet is left on screen: it went by itself, or the finger threw it `pulled` points down. */
+export function isGone(own: number, pulled: number, seen: number) {
+  'worklet'
+  return own < 0.002 || (pulled > 0 && pulled >= seen - 1)
+}
 
 /**
  * How a sheet stands and moves. Its panel is laid out from its top down, as high as its content up to the
@@ -71,7 +79,7 @@ export function useSheetMotion({
   onClose: () => unknown
 }) {
   const reduced = useReducedMotion()
-  const { leaving, gone } = useLeaving({ types: true })
+  const { leaving, gone } = useLeaving()
   const { bottom } = useSafeAreaInsets()
   const room = useWindowDimensions().height - topGap - bottom
   const { progress, height: keyboardHeight } = useReanimatedKeyboardAnimation()
@@ -168,7 +176,7 @@ export function useSheetMotion({
   useAnimatedReaction(
     () =>
       // `own` goes to its end also after the keyboard, whose animation may still run when it tells its own.
-      closing.get() && (own.get() < 0.002 || (letGo.get() && pulled.get() > seen.get())),
+      closing.get() && isGone(own.get(), letGo.get() ? pulled.get() : 0, seen.get()),
     (over, before) => {
       if (over && !before) scheduleOnRN(gone)
     },
@@ -193,6 +201,12 @@ export function useSheetMotion({
     const go = reduced ? withTiming(0, fade) : withSpring(0, sheetSpring)
     own.set(follows.get() ? withDelay(keyboardGoes, go) : go)
   }, [leaving, reduced, follows, closing, letGo, own])
+
+  // Its own way and the one of the finger; the keyboard tells React itself.
+  const still = useStill(() => {
+    'worklet'
+    return Math.abs(pulled.get()) < 1 ? Math.min(own.get(), grown.get()) : 0
+  })
 
   async function close() {
     await onClose()
@@ -241,9 +255,17 @@ export function useSheetMotion({
   const isAtStart = useDerivedValue(() => scrolled.get() <= 0 && (bar || risen.get() === 0))
   // The scroll waits for it, or it would pull the content down in the sheet.
   const scroll = useNativeGesture({})
+  const ownMoves = useSharedValue<Area | null>(null)
   const byContent = usePanGesture({
     enabled: isAtStart,
     block: scroll,
+    onTouchesDown: (event) => {
+      'worklet'
+      const area = ownMoves.get()
+      const y = event.changedTouches[0]?.y ?? 0
+      if (area !== null && y >= area.from && y <= area.to)
+        GestureStateManager.fail(event.handlerTag)
+    },
     activeOffsetY: bar ? 12 : 8,
     failOffsetY: -8,
     failOffsetX: [-14, 14],
@@ -310,6 +332,9 @@ export function useSheetMotion({
     byHeader,
     byContent,
     scroll,
+    /** Where the content moves under the finger by itself while it is at its start, see `OwnMoves`. */
+    ownMoves,
+    still,
     dimmed,
     place,
     visible,

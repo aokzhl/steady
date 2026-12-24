@@ -74,6 +74,8 @@ type TaskRowProps = {
   /** The flag shows only a chosen priority. */
   priority?: TaskPriority | null
   completed: boolean
+  /** The mark the user has just asked for in the row, see `useAsked`. */
+  asked: boolean | null
   /** The user skipped the week: the row tells it in place of the checkbox and takes it back. */
   skipped?: boolean
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
@@ -117,6 +119,7 @@ export function TaskRow({
   contextOnly = false,
   priority = null,
   completed,
+  asked,
   skipped = false,
   day,
   today,
@@ -159,6 +162,7 @@ export function TaskRow({
     <>
       <StruckText
         struck={completed}
+        asked={asked}
         style={{
           color: completed || skipped ? colors['muted-foreground'] : colors.foreground,
           fontSize: typography.body.size,
@@ -429,11 +433,13 @@ function SubtasksArrow({
  */
 export function ChildRow({
   child,
+  asked,
   readOnly,
   onCompletedChange,
   onOpen,
 }: {
   child: TaskListItem
+  asked: boolean | null
   readOnly: boolean
   onCompletedChange: (completed: boolean) => void
   onOpen: () => void
@@ -479,6 +485,7 @@ export function ChildRow({
         >
           <StruckText
             struck={completed}
+            asked={asked}
             style={{
               color: completed ? colors['muted-foreground'] : colors.foreground,
               fontSize: 13.5,

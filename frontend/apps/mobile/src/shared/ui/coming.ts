@@ -7,6 +7,7 @@ import {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { fade, instant, sheetSpring, useReducedMotion } from '@/shared/lib/motion'
+import { useStill } from './still'
 import { useLeaving } from './window'
 
 /**
@@ -15,7 +16,7 @@ import { useLeaving } from './window'
  */
 export function useComing({ fades = false } = {}) {
   const reduced = useReducedMotion()
-  const { leaving, gone } = useLeaving({ types: true })
+  const { leaving, gone } = useLeaving()
   const shown = useSharedValue(instant ? 1 : 0)
   const closing = useSharedValue(false)
   useEffect(() => {
@@ -30,5 +31,9 @@ export function useComing({ fades = false } = {}) {
       if (over && !before) scheduleOnRN(gone)
     },
   )
-  return { shown, slides: !fades && !reduced }
+  const still = useStill(() => {
+    'worklet'
+    return shown.get()
+  })
+  return { shown, slides: !fades && !reduced, still }
 }

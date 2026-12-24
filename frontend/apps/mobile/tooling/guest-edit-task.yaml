@@ -21,6 +21,8 @@ appId: app.steady.mobile
 - eraseText: 16
 - inputText: Написать в страховую
 - pressKey: Enter
+# Until the keyboard of Android is gone, the system back is for it.
+- waitForAnimationToEnd
 - tapOn:
     id: priority-flag
 - assertVisible: Без приоритета

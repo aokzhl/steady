@@ -21,6 +21,9 @@ appId: app.steady.mobile
     when:
       platform: Android
     commands:
+      # The keyboard stays under the menu of the priority, and the system back would only close it.
+      - hideKeyboard
+      - waitForAnimationToEnd
       - back
 - runFlow:
     when:

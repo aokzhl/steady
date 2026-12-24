@@ -1,6 +1,6 @@
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import X from 'lucide-react-native/icons/x'
-import { useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
+import { useMemo, useRef, type PropsWithChildren, type ReactNode, type RefObject } from 'react'
 import {
   Pressable,
   StyleSheet,
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
+import { SheetContext } from './own-moves'
 import { useSheetMotion } from './sheet-motion'
 import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
 import { Window } from './window'
@@ -117,6 +118,11 @@ function OpenSheet({
   const scrolling = useAnimatedScrollHandler((event) => {
     scrolled.set(event.contentOffset.y)
   })
+  const { ownMoves } = motion
+  const context = useMemo(
+    () => ({ viewport, scrolled, area: ownMoves }),
+    [viewport, scrolled, ownMoves],
+  )
   const surface = {
     borderTopLeftRadius: dimensions['dialog-radius'],
     borderTopRightRadius: dimensions['dialog-radius'],
@@ -142,6 +148,7 @@ function OpenSheet({
       <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, motion.visible]}>
         <Animated.View
           ref={panel}
+          nativeID={motion.still}
           testID={testID}
           pointerEvents="box-none"
           accessibilityViewIsModal
@@ -280,7 +287,9 @@ function OpenSheet({
                       gap: isBar ? spacing['space-2'] : spacing['space-4'],
                     }}
                   >
-                    <RevealContext value={reveal}>{children}</RevealContext>
+                    <SheetContext value={context}>
+                      <RevealContext value={reveal}>{children}</RevealContext>
+                    </SheetContext>
                   </Animated.ScrollView>
                 </GestureDetector>
               </View>

@@ -1,7 +1,6 @@
 import type { NameEdit } from '@steady/task-sync/name-keeper'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  BackHandler,
   Keyboard,
   Pressable,
   Text,
@@ -15,6 +14,7 @@ import { Action } from './action'
 import { Alert } from './alert'
 import { TextField } from './text-field'
 import { spacing, touchTarget, useColors } from './theme'
+import { useScreenBack } from './window'
 
 type NameFieldProps = {
   names: TypedName
@@ -77,15 +77,8 @@ function OpenField({
   }, [opened])
   // The drawer or the list was closed with the field in it.
   useEffect(() => () => names.leave(id, place), [names, id, place])
-  useEffect(() => {
-    if (place !== 'heading') return
-    // The system back gives up the name instead of leaving the app; the drawer asks for it itself.
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      names.cancel()
-      return true
-    })
-    return () => back.remove()
-  }, [names, place])
+  // The system back gives up the name instead of leaving the app; the drawer asks for it itself.
+  useScreenBack(place === 'heading', names.cancel)
   return (
     <View
       style={{

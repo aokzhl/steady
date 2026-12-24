@@ -1,7 +1,7 @@
 import type { TaskLabel } from '@steady/task-sync'
 import Hash from 'lucide-react-native/icons/hash'
 import { Pressable, Text } from 'react-native'
-import { CheckboxSquare } from '@/shared/ui/checkbox'
+import { CheckboxSquare, useAsked } from '@/shared/ui/checkbox'
 import { dimensions, spacing, touchTarget, useColors } from '@/shared/ui/theme'
 
 /** A label in a sheet that chooses among them: the whole row is its checkbox. */
@@ -20,6 +20,7 @@ export function LabelRow({
   onPress: () => void
 }) {
   const colors = useColors()
+  const [asked, ask] = useAsked()
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -27,7 +28,10 @@ export function LabelRow({
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       testID="label-choice"
-      onPress={onPress}
+      onPress={() => {
+        ask(!checked)
+        onPress()
+      }}
       style={({ pressed }) => ({
         minHeight: touchTarget,
         flexDirection: 'row',
@@ -44,7 +48,7 @@ export function LabelRow({
     >
       <Hash size={dimensions['icon-small']} color={colors['muted-foreground']} />
       <Text style={{ flex: 1, color: colors.foreground, fontSize: 15 }}>{label.name}</Text>
-      <CheckboxSquare checked={checked} />
+      <CheckboxSquare checked={checked} asked={asked} />
     </Pressable>
   )
 }

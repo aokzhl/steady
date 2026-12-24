@@ -7,6 +7,7 @@ import { AccessibilityInfo } from 'react-native'
 import { checkDelay, strike } from '@/shared/lib/motion'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
+import { useAsked } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import { useTaskCommands } from '../model/task-list'
 import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
@@ -18,8 +19,8 @@ const flat = (items: readonly TaskListItem[]) => items.flatMap((item) => [item, 
 
 /** What the rows of tasks do; the same object as long as their screen is there. */
 type RowActions = {
-  /** False if it was not meant for this row; `onFailed` hears of a mark that could not be written. */
-  mark: (id: string, completed: boolean, onFailed: () => void) => boolean
+  /** Tells whether the mark was written; null if the tap was not meant for this row. */
+  mark: (id: string, completed: boolean) => Promise<boolean> | null
   /** Takes the skip of a week back. */
   unskip: (id: string) => void
   /** Brings a deleted task back by its `taskId`. */
@@ -38,7 +39,7 @@ type RowActions = {
 export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null) {
   const { expand } = useTasks()
   const commands = useTaskCommands(space.owner)
-  const { mutate: complete } = commands.complete
+  const { mutateAsync: complete } = commands.complete
   const { mutate: skip } = commands.skip
   const { mutateAsync: restore } = commands.restore
   const moving = useMovingRows()
@@ -65,11 +66,13 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
     latestExpand.current = expand
   })
   const [actions] = useState<RowActions>(() => ({
-    mark(id, completed, onFailed) {
-      if (!moving.still()) return false
+    mark(id, completed) {
+      if (!moving.still()) return null
       marked.current = id
-      complete({ id, completed }, { onError: onFailed })
-      return true
+      return complete({ id, completed }).then(
+        () => true,
+        () => false,
+      )
     },
     unskip(id) {
       if (!moving.still()) return
@@ -97,20 +100,35 @@ type OpenTasks = ReturnType<typeof useOpenTasks>
 /** How long a row that a mark takes away stays for the mark to be seen, in ms. */
 const markSeen = checkDelay + strike.duration!
 
+/** A mark the user has just made, on the `item` of the last list; `written` once the file has it. */
+type Made = { completed: boolean; written: TaskListItem | null }
+
 /**
- * The mark of a row as the user has just made it, until the list comes with it: the row may leave with that,
- * and the mark is seen first.
+ * The mark of a row as the user has just made it, until the list tells its own: the row may leave with the
+ * mark, which is seen first. After the mark is written the first list tells what holds, whatever that is.
  */
-function useMark(id: string, completed: boolean, mark: RowActions['mark']) {
-  const [made, setMade] = useState<boolean | null>(null)
+function useMark(item: TaskListItem, mark: RowActions['mark']) {
+  const [made, setMade] = useState<Made | null>(null)
+  const [asked, ask] = useAsked()
   const staysFor = useStaying()
-  if (made !== null && made === completed) setMade(null)
+  const latest = useRef(item)
+  useEffect(() => {
+    latest.current = item
+  })
+  if (made && (made.completed === item.completed || (made.written && made.written !== item)))
+    setMade(null)
   return {
-    completed: made ?? completed,
-    onChange(next: boolean) {
-      if (!mark(id, next, () => setMade(null))) return
+    completed: made?.completed ?? item.completed,
+    asked,
+    onChange(completed: boolean) {
+      const next: Made = { completed, written: null }
+      const own = (change: Made | null) => setMade((last) => (last === next ? change : last))
+      const done = mark(item.id, completed)
+      if (done === null) return
       staysFor(markSeen)
+      ask(completed)
       setMade(next)
+      void done.then((written) => own(written ? { completed, written: latest.current } : null))
     },
   }
 }
@@ -135,7 +153,7 @@ export const TaskItem = memo(function TaskItem({
   actions: RowActions
 }) {
   const shown = childrenShown(item, expanded)
-  const mark = useMark(item.id, item.completed, actions.mark)
+  const mark = useMark(item, actions.mark)
   return (
     <>
       <TaskRow
@@ -147,6 +165,7 @@ export const TaskItem = memo(function TaskItem({
         contextOnly={item.contextOnly}
         priority={item.priority ?? null}
         completed={mark.completed}
+        asked={mark.asked}
         skipped={item.skipped}
         day={item.scheduledOn}
         today={today}
@@ -187,10 +206,11 @@ function ChildItem({
   readOnly: boolean
   actions: RowActions
 }) {
-  const mark = useMark(child.id, child.completed, actions.mark)
+  const mark = useMark(child, actions.mark)
   return (
     <ChildRow
       child={mark.completed === child.completed ? child : { ...child, completed: mark.completed }}
+      asked={mark.asked}
       readOnly={readOnly}
       onCompletedChange={mark.onChange}
       onOpen={() => actions.open(child.id)}

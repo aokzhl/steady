@@ -35,13 +35,30 @@ type CheckboxProps = {
 
 const size = dimensions['checkbox-touch']
 
-/** The square of a checkbox alone, for a row that is a checkbox as a whole. */
-export function CheckboxSquare({ checked }: { checked: boolean }) {
+/**
+ * What the user has just asked a mark for, by tapping it: the mark that comes as it was asked for is theirs,
+ * and moves. One that another device made only stands there.
+ */
+export function useAsked() {
+  return useState<boolean | null>(null)
+}
+
+/** The square of a checkbox alone, for a row that is a checkbox as a whole; see `useAsked`. */
+export function CheckboxSquare({
+  checked,
+  asked = null,
+}: {
+  checked: boolean
+  asked?: boolean | null
+}) {
   const colors = useColors()
-  // Most of a list never changes, so only a mark made on screen gets what moves it.
-  const [first] = useState(checked)
+  // Most of a list never changes, so only a mark made here gets what moves it.
+  const [before, setBefore] = useState(checked)
   const [moves, setMoves] = useState(false)
-  if (!moves && checked !== first && !instant) setMoves(true)
+  if (before !== checked) {
+    setBefore(checked)
+    setMoves(asked === checked && !instant)
+  }
   const filled = checked && !moves
   return (
     <View
@@ -130,6 +147,7 @@ export function Checkbox({
   width = controlHeight,
   testID,
 }: CheckboxProps) {
+  const [asked, ask] = useAsked()
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -137,7 +155,10 @@ export function Checkbox({
       accessibilityState={{ checked, disabled: !!disabled }}
       testID={testID}
       disabled={disabled}
-      onPress={() => onCheckedChange(!checked)}
+      onPress={() => {
+        ask(!checked)
+        onCheckedChange(!checked)
+      }}
       hitSlop={touchSlop}
       style={{
         width,
@@ -147,7 +168,7 @@ export function Checkbox({
         opacity: disabled ? 0.5 : 1,
       }}
     >
-      <CheckboxSquare checked={checked} />
+      <CheckboxSquare checked={checked} asked={asked} />
     </Pressable>
   )
 }

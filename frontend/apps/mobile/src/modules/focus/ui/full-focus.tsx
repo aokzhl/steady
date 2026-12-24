@@ -35,13 +35,14 @@ function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () =>
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const { pomodoro } = session
-  const { shown, slides } = useComing()
+  const { shown, slides, still } = useComing()
   const place = useAnimatedStyle(() => ({
     opacity: slides ? 1 : shown.get(),
     transform: [{ translateY: slides ? `${(1 - shown.get()) * 100}%` : 0 }],
   }))
   return (
     <Animated.View
+      nativeID={still}
       accessibilityViewIsModal
       onAccessibilityEscape={onClose}
       testID="full-focus"

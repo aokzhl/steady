@@ -1,9 +1,19 @@
 import { dayTasksLabel } from '@steady/task-sync/calendar'
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
-import { AccessibilityInfo, AppState, BackHandler, type AppStateStatus } from 'react-native'
+import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
+import { goBack } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
-import { aProject, expectPlace, openLists, press, restartApp, showList, stopApp } from './task-page'
+import {
+  aProject,
+  expectPlace,
+  openLists,
+  press,
+  pressBack,
+  restartApp,
+  showList,
+  stopApp,
+} from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -35,8 +45,6 @@ jest.mock('@steady/task-sync/calendar', () => {
 })
 
 const appStateListeners = new Set<(state: AppStateStatus) => void>()
-type BackListener = Parameters<typeof BackHandler.addEventListener>[1]
-const backListeners: BackListener[] = []
 let announced: jest.SpyInstance
 
 beforeEach(async () => {
@@ -48,11 +56,6 @@ beforeEach(async () => {
     return {
       remove: () => appStateListeners.delete(listener as (state: AppStateStatus) => void),
     } as ReturnType<typeof AppState.addEventListener>
-  })
-  backListeners.length = 0
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, listener) => {
-    backListeners.push(listener)
-    return { remove: () => void backListeners.splice(backListeners.indexOf(listener), 1) }
   })
   announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions')
   await accountStore.restore()
@@ -138,6 +141,17 @@ test('a mark in the calendar shows in the list, and the other way round', async 
   await act(() => fireEvent.press(inList))
   await press('Календарь')
   expect(dayRows().getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
+})
+
+test('the system back closes the details over the calendar and only then leaves it', async () => {
+  await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
+  await act(() => fireEvent.press(dayRows().getByRole('button', { name: /^Врач/ })))
+  await pressBack()
+  expect(screen.queryByRole('header', { name: 'Детали задачи' })).toBeNull()
+  expect(dayRows().getByText('Врач')).toBeVisible()
+  await pressBack()
+  expect(screen.queryByTestId('calendar-agenda')).toBeNull()
+  expect(screen.getByRole('header', { name: 'Сегодня' })).toBeVisible()
 })
 
 test('a module shown again shows no tasks until it has read what changed meanwhile', async () => {
@@ -309,18 +323,20 @@ test('the modules keep their state, and the system back leaves the calendar for 
     { title: 'Врач', scheduledOn: '2026-12-23' },
     { title: 'Прошлое', scheduledOn: '2026-12-20' },
   ])
-  expect(backListeners).toHaveLength(0)
+  // The system back is the one of the phone, which leaves the app.
+  expect(goBack()).toBe(false)
   await press(/^Просроченные/)
   expect(screen.queryByText('Прошлое')).toBeNull()
   await press('Календарь')
   expect(screen.queryByText('Просроченные')).toBeNull()
   await chooseDay('2026-12-20')
   expect(dayRows().getByText('Прошлое')).toBeVisible()
-  await act(() => void backListeners.at(-1)!({} as Parameters<BackListener>[0]))
+  await pressBack()
   expect(screen.getByRole('button', { name: 'Задачи' })).toBeSelected()
   expect(screen.getByText('Просроченные')).toBeVisible()
   expect(screen.queryByText('Прошлое')).toBeNull()
-  expect(backListeners).toHaveLength(0)
+  // The system back is the one of the phone, which leaves the app.
+  expect(goBack()).toBe(false)
   await press('Календарь')
   expect(day('2026-12-20')).toBeSelected()
 })

@@ -50,7 +50,7 @@ function OpenDrawer({ title, closeLabel, onClose, notice, children }: DrawerProp
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const width = Math.min(window.width * 0.86, 356) + insets.left
-  const { shown, slides } = useComing()
+  const { shown, slides, still } = useComing()
   const dimmed = useAnimatedStyle(() => ({ opacity: shown.get() }))
   const place = useAnimatedStyle(() => ({
     opacity: slides ? 1 : shown.get(),
@@ -69,6 +69,7 @@ function OpenDrawer({ title, closeLabel, onClose, notice, children }: DrawerProp
         />
       </Animated.View>
       <Animated.View
+        nativeID={still}
         accessibilityViewIsModal
         // VoiceOver reaches only the panel, so its escape gesture closes the drawer.
         onAccessibilityEscape={onClose}

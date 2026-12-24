@@ -13,16 +13,23 @@ type Line = TextLayoutEvent['nativeEvent']['lines'][number]
 
 /**
  * The title of what can be done: then it is muted and struck through. The line is drawn as that happens on
- * screen, over one line of the text after another; before and after it is the one of the system.
+ * screen, over one line of the text after another; before and after it is the one of the system. `asked` is
+ * what the user has just asked for, see `useAsked`.
  */
-export function StruckText({ struck, style, children, ...props }: TextProps & { struck: boolean }) {
+export function StruckText({
+  struck,
+  asked,
+  style,
+  children,
+  ...props
+}: TextProps & { struck: boolean; asked: boolean | null }) {
   const reduced = useReducedMotion()
   const [before, setBefore] = useState(struck)
   const [draws, setDraws] = useState(false)
   const [lines, setLines] = useState<readonly Line[]>([])
   if (before !== struck) {
     setBefore(struck)
-    setDraws(struck && !instant && !reduced)
+    setDraws(struck && asked === true && !instant && !reduced)
     setLines([])
   }
   useEffect(() => {

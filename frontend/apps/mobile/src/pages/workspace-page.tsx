@@ -8,7 +8,6 @@ import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { BackHandler } from 'react-native'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
 import {
@@ -36,7 +35,7 @@ import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
 import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
 import { Places } from '@/shared/ui/places'
 import { PageBar, TopBar } from '@/shared/ui/top-bar'
-import { WindowHost } from '@/shared/ui/window'
+import { useScreenBack, WindowHost } from '@/shared/ui/window'
 
 /** The modules the phone has, in the order of the bar (M4 (#136)). */
 const modules: readonly BottomNavItem<Place>[] = [
@@ -81,15 +80,10 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
   const here: Place | null = settings === null ? last : 'settings'
   const leaves = (settings !== null || (last !== null && last !== 'tasks')) && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
-  useEffect(() => {
-    if (!leaves) return
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (settings !== null) leaveSettings()
-      else showModule?.('tasks')
-      return true
-    })
-    return () => back.remove()
-  }, [leaves, settings, leaveSettings, showModule])
+  useScreenBack(leaves, () => {
+    if (settings !== null) leaveSettings()
+    else showModule?.('tasks')
+  })
   return (
     <ScreenFrame
       bar={

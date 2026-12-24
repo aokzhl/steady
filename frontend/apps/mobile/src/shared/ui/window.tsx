@@ -7,6 +7,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -38,6 +39,29 @@ function counted(change: 1 | -1) {
   for (const listener of counting) listener()
 }
 
+/** The windows that are open, by their ids: one that is moving away is not. */
+const opened = new Set<string>()
+
+/**
+ * What the system back does on a screen while `active`: `act` does it. A window over the screen closes
+ * first, however late the screen drew itself, for the last one to listen is heard first.
+ */
+export function useScreenBack(active: boolean, act: () => void) {
+  const latest = useRef(act)
+  useEffect(() => {
+    latest.current = act
+  })
+  useEffect(() => {
+    if (!active) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (opened.size > 0) return false
+      latest.current()
+      return true
+    })
+    return () => back.remove()
+  }, [active])
+}
+
 /** The windows of a screen in the order they were opened, the last on top. */
 function createWindows() {
   let entries: readonly Entry[] = []
@@ -54,6 +78,7 @@ function createWindows() {
     const entry = find(id)
     if (!entry) return
     clearTimeout(entry.timer)
+    opened.delete(id)
     put(entries.filter((other) => other !== entry))
     counted(-1)
   }
@@ -69,6 +94,7 @@ function createWindows() {
     show(id: string, shown: Shown) {
       const entry = find(id)
       clearTimeout(entry?.timer)
+      opened.add(id)
       if (entry) return change(id, { shown, leaving: false })
       counted(1)
       put([...entries, { id, shown, leaving: false, holds: 0 }])
@@ -77,6 +103,7 @@ function createWindows() {
       const entry = find(id)
       if (!entry || entry.leaving) return
       if (entry.holds === 0) return remove(id)
+      opened.delete(id)
       change(id, { leaving: true, timer: setTimeout(() => remove(id), longestLeave) })
     },
     hold(id: string) {
@@ -95,8 +122,14 @@ type Windows = ReturnType<typeof createWindows>
 const WindowsContext = createContext<Windows | null>(null)
 
 /** What a `Window` draws knows of it. */
-type Place = { leaving: boolean; hold: () => () => void; gone: () => void }
-const nowhere: Place = { leaving: false, hold: () => () => {}, gone() {} }
+type Place = {
+  leaving: boolean
+  hold: () => () => void
+  gone: () => void
+  /** Whether a field in it has the focus. */
+  types: () => boolean
+}
+const nowhere: Place = { leaving: false, hold: () => () => {}, gone() {}, types: () => false }
 const PlaceContext = createContext<Place>(nowhere)
 
 /** Whether this is drawn by a `Window`, a moment after its owner. */
@@ -104,18 +137,21 @@ export const useIsInWindow = () => use(PlaceContext) !== nowhere
 
 /**
  * For what moves away before its window is gone: `leaving` tells that the window was closed, and the
- * content stays as it was drawn last until `gone` is called. The keyboard goes with a window that `types`;
- * under a menu it stays.
+ * content stays as it was drawn last until `gone` is called. The keyboard goes with the window whose field it
+ * is for; that of another one stays.
  */
-export function useLeaving({ types }: { types: boolean }) {
-  const { leaving, hold, gone } = use(PlaceContext)
+export function useLeaving() {
+  const { leaving, hold, gone, types } = use(PlaceContext)
   useLayoutEffect(() => (instant ? undefined : hold()), [hold])
   useEffect(() => {
-    if (!types || !leaving) return
+    if (!leaving || !types()) return
     // Once the window has drawn itself as leaving: a drawing of React in the same moment would keep it from
     // joining the animation of the system.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => void KeyboardController.dismiss())
+      frame = requestAnimationFrame(() => {
+        // Another window may have taken the focus meanwhile.
+        if (types()) void KeyboardController.dismiss()
+      })
     })
     return () => cancelAnimationFrame(frame)
   }, [types, leaving])
@@ -128,10 +164,18 @@ function Slot({ windows, entry, covered }: { windows: Windows; entry: Entry; cov
   const gone = useCallback(() => {
     if (windows.find(id)?.leaving) windows.remove(id)
   }, [windows, id])
-  const place = useMemo(() => ({ leaving, hold, gone }), [leaving, hold, gone])
+  const focused = useRef(false)
+  const types = useCallback(() => focused.current, [])
+  const place = useMemo(() => ({ leaving, hold, gone, types }), [leaving, hold, gone, types])
   return (
     <View
       collapsable={false}
+      onFocusCapture={() => {
+        focused.current = true
+      }}
+      onBlurCapture={() => {
+        focused.current = false
+      }}
       pointerEvents={leaving ? 'none' : 'box-none'}
       accessibilityElementsHidden={covered || leaving}
       importantForAccessibility={covered || leaving ? 'no-hide-descendants' : 'auto'}

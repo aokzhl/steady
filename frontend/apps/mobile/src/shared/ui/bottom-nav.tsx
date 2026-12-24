@@ -1,13 +1,14 @@
 import type { LucideIcon } from 'lucide-react-native'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import { useEffect, useRef, useState } from 'react'
-import { BackHandler, Platform, Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
 import { instant, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
 import { Fold } from './fold'
 import { dimensions, useColors, useColorTheme } from './theme'
+import { useScreenBack } from './window'
 
 const android = Platform.OS === 'android'
 
@@ -64,14 +65,7 @@ export function BottomNav<Key extends string>({
   const [open, setOpen] = useState(false)
   if (open && !active) setOpen(false)
   const [width, setWidth] = useState(0)
-  useEffect(() => {
-    if (!open) return
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpen(false)
-      return true
-    })
-    return () => back.remove()
-  }, [open])
+  useScreenBack(open, () => setOpen(false))
   function choose(key: Key) {
     setOpen(false)
     onChange(key)
