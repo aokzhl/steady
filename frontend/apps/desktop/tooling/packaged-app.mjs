@@ -70,7 +70,11 @@ process.on('unhandledRejection', (error) => {
 })
 let launches = 0
 
-export async function openPackagedApp(scratch, env) {
+/**
+ * The app asks for less motion, so that a check never waits for what moves or meets it halfway; `moves`
+ * leaves it all, for the check of the motion itself.
+ */
+export async function openPackagedApp(scratch, env, { moves = false } = {}) {
   // Without the addresses of a stand the packaged app goes to production.
   for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
     if (!env?.[name]) throw new Error('A check must name ' + name)
@@ -164,6 +168,8 @@ export async function openPackagedApp(scratch, env) {
     }
     const window = await pageAt('index')
     const panel = await pageAt('panel')
+    if (!moves)
+      for (const page of [window, panel]) await page.emulateMedia({ reducedMotion: 'reduce' })
     /**
      * Asks the app to quit as ⌘Q does, without waiting: the app may ask about unsaved input. Once
      * for each run: the next signal ends the process at once.

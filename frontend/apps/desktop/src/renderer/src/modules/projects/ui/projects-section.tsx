@@ -3,6 +3,7 @@ import { ChevronRight, CircleAlert, Ellipsis, Plus, RotateCcw } from 'lucide-rea
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import type { ProjectListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { Fold, Rows } from '@/shared/ui/motion'
 import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
 import type { OpenProjects } from '../model/projects'
 import { ProjectDot } from './project-dot'
@@ -109,7 +110,13 @@ export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSec
             <span>Архив проектов</span>
             <small>{archived.length}</small>
           </button>
-          {archiveOpen && archived.map(row)}
+          <Rows of="archive">
+            {archiveOpen && (
+              <Fold id="archive">
+                <div className="side-rows">{archived.map(row)}</div>
+              </Fold>
+            )}
+          </Rows>
         </>
       )}
     </section>

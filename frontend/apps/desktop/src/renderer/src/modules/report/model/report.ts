@@ -21,6 +21,8 @@ export function useReport({ scope, opening }: Watched, request: ReportRequest) {
   }, [scope, period, day, tool, project, chosen, match, strict, of])
   return {
     report: read?.report ?? null,
+    /** What the report is of, which is not the request yet while it is read. */
+    of: read?.of ?? '',
     reading: read?.of !== of,
     failed: read !== null && read.of === of && read.report === null,
   }

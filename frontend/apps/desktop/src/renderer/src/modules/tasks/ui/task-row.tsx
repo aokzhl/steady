@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type Ref } from 'react'
 import {
   CalendarDays,
   ChevronRight,
@@ -24,6 +24,23 @@ import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
 import { TimeToolsMenu } from './time-tools-menu'
 
+/** Whether the mark a row shows is of this user, so that it is drawn: `marking` as it changed. */
+export function useOwnMark(completed: boolean, marking: boolean) {
+  const [mark, setMark] = useState({ completed, own: false })
+  if (mark.completed === completed) return mark.own
+  setMark({ completed, own: marking })
+  return marking
+}
+
+/** A title, struck through from its start once it is done. */
+export function Struck({ done, own, children }: { done: boolean; own: boolean; children: string }) {
+  return (
+    <span className="struck" data-done={done || undefined} data-own={own || undefined}>
+      {children}
+    </span>
+  )
+}
+
 type TaskRowProps = {
   /** Its id, for the time tools. */
   occurrence: string
@@ -36,6 +53,8 @@ type TaskRowProps = {
   /** Whether the task can only be read, as in an archived project. */
   readOnly?: boolean
   completed: boolean
+  /** Whether the user is marking it now, here or in its details. */
+  marking?: boolean
   onCompletedChange: (completed: boolean) => void
   /** An occurrence of a week, which can be skipped, and whether it is; null for any other. */
   skip?: {
@@ -88,6 +107,7 @@ export function TaskRow({
   labels = [],
   readOnly = false,
   completed,
+  marking = false,
   onCompletedChange,
   skip = null,
   day,
@@ -115,6 +135,7 @@ export function TaskRow({
     ...(delivery ? { delivery } : {}),
   })
   const skipped = skip?.on ?? false
+  const own = useOwnMark(completed, marking)
   const back = useRef<HTMLButtonElement>(null)
   const checkbox = useRef<HTMLButtonElement>(null)
   /** Whether the week was just skipped by the menu, which goes away with its button and the focus. */
@@ -130,16 +151,11 @@ export function TaskRow({
     <>
       <span
         id={id + 'title'}
-        className={
-          'task-title ' +
-          (completed
-            ? 'text-muted-foreground line-through'
-            : skipped
-              ? 'text-muted-foreground'
-              : '')
-        }
+        className={'task-title ' + (completed || skipped ? 'text-muted-foreground' : '')}
       >
-        {title}
+        <Struck done={completed} own={own}>
+          {title}
+        </Struck>
       </span>
       <span id={id + 'meta'} className="task-meta">
         {meta.schedule !== null && (
@@ -234,6 +250,7 @@ export function TaskRow({
           ref={checkbox}
           aria-label={completionLabel(title)}
           checked={completed}
+          own={own}
           disabled={unaccepted || readOnly || contextOnly}
           aria-describedby={meta.note ? id + 'note' : undefined}
           // A double click is one press: another task may have come under it.

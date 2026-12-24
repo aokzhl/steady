@@ -618,6 +618,7 @@ function startApplication() {
     filter: listFilter.exactOptional(),
     occurrence: z.uuid().nullable().exactOptional(),
     sidebarHidden: z.boolean().exactOptional(),
+    detailsHidden: z.boolean().exactOptional(),
     expanded: z.array(z.uuid()).readonly().exactOptional(),
     // The package tells whether the month is one.
     calendar: z

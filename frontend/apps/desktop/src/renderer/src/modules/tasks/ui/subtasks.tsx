@@ -1,4 +1,4 @@
-import { useId, useRef, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { newSubtaskNote } from '@steady/task-sync/series'
@@ -10,6 +10,7 @@ import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
 import type { Subtasks } from '../model/subtasks'
+import { Struck } from './task-row'
 
 export const markNotSaved = 'Не удалось изменить отметку. Повторите попытку.'
 
@@ -159,6 +160,8 @@ export function SubtasksSection({
   const entered = useSyncExternalStore(typed.subscribe, read, read)
   const takesMore = blocked === null && !refused
   const hasTyped = entered.text.trim() !== ''
+  /** The ones marked here, whose titles are struck through in sight. */
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   /** A day of a series that is over takes no new ones, the next days do. */
   const elsewhere = takesMore ? newSubtaskNote(task, today) : null
   if (!takesMore && !hasTyped && task.children.length === 0) return null
@@ -175,7 +178,10 @@ export function SubtasksSection({
                   aria-label={completionLabel(child.title)}
                   checked={child.completed}
                   disabled={blocked !== null || awaitsChoice(child.delivery)}
-                  onCheckedChange={(checked) => setCompleted(child.id, checked === true)}
+                  onCheckedChange={(checked) => {
+                    setMarked((ids) => new Set([...ids, child.id]))
+                    setCompleted(child.id, checked === true)
+                  }}
                 />
                 <button
                   type="button"
@@ -183,8 +189,10 @@ export function SubtasksSection({
                   aria-describedby={note ? id + child.id : undefined}
                   onClick={() => onOpen(child)}
                 >
-                  <span className={child.completed ? 'text-muted-foreground line-through' : ''}>
-                    {child.title}
+                  <span className={child.completed ? 'text-muted-foreground' : ''}>
+                    <Struck done={child.completed} own={marked.has(child.id)}>
+                      {child.title}
+                    </Struck>
                   </span>
                   <ChevronRight aria-hidden />
                 </button>

@@ -1,6 +1,9 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import type { ComponentProps } from 'react'
+import { moving, menuExit } from '../lib/motion'
 import { cn } from '../lib/utils'
+
+const popoverMoves = moving(menuExit)
 
 export const Popover = PopoverPrimitive.Root
 export const PopoverTrigger = PopoverPrimitive.Trigger
@@ -14,6 +17,7 @@ export function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        ref={popoverMoves}
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}

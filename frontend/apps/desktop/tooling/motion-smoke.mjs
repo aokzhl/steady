@@ -1,0 +1,252 @@
+// The motion of the window as it is: the details that close and open beside the list, what stands once
+// everything has arrived, and that nothing of a task is seen after its list was left (#280, #281). The
+// other scenarios ask for less motion. Run by `run-smoke.mjs`.
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect } from '@playwright/test'
+import { unavailableServices } from './guest-fixtures.mjs'
+import { openPackagedApp } from './packaged-app.mjs'
+
+const scratch = await mkdtemp(join(tmpdir(), 'steady-motion-'))
+const services = await unavailableServices()
+const env = {
+  ...process.env,
+  STEADY_SSO_ORIGIN: services.origin,
+  STEADY_FOCUS_ORIGIN: services.origin,
+  STEADY_SYNC_ORIGIN: services.origin,
+}
+let app
+let page
+
+async function open() {
+  app = await openPackagedApp(scratch, env, { moves: true })
+  page = app.window
+  page.setDefaultTimeout(15_000)
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
+}
+
+const sidebar = () => page.getByRole('complementary', { name: 'Списки и проекты' })
+const link = (name) => sidebar().getByRole('button', { name, exact: true })
+const rail = (name) =>
+  page.getByRole('navigation', { name: 'Разделы Steady' }).getByRole('button', { name })
+const heading = () => page.getByRole('heading', { level: 1 })
+const main = () => page.getByRole('main')
+const row = (title) => main().getByRole('button', { name: title, exact: true })
+const check = (title) => main().getByRole('checkbox', { name: 'Выполнено: ' + title })
+const line = () => page.getByRole('textbox', { name: 'Новая задача' })
+const details = () => page.getByRole('complementary', { name: 'Детали задачи' })
+const form = () => page.getByRole('complementary', { name: 'Новая задача' })
+const titleField = () => details().getByRole('textbox', { name: 'Название задачи' })
+const close = () => details().getByRole('button', { name: 'Закрыть панель' })
+const period = (name) => main().getByRole('radio', { name, exact: true })
+
+async function quickAdd(title) {
+  await line().fill(title)
+  await line().press('Enter')
+  await expect(row(title)).toBeVisible()
+}
+
+/** Waits until nothing moves and nothing is left of what has moved. */
+async function settled() {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.getAnimations().length +
+          document.querySelectorAll('[data-copy], .swap-cover, [data-leaving], [data-coming]')
+            .length,
+      ),
+    )
+    .toBe(0)
+}
+/** The right end of the list and of the details once they stand. */
+async function edges() {
+  await settled()
+  const [list, sheet] = await Promise.all([main().boundingBox(), details().count()])
+  const box = sheet === 0 ? null : await details().boundingBox()
+  return { list: Math.round(list.x + list.width), details: box && Math.round(box.x + box.width) }
+}
+const closed = { list: 1280, details: null }
+const opened = { list: 1280 - Math.round(1280 * 0.27), details: 1280 }
+
+/** Notes every title the details show from now on; `titlesSeen` gives them. */
+const watchTitles = () =>
+  page.evaluate(() => {
+    const seen = new Set()
+    const note = () => {
+      const title = document.querySelector('[data-inspector] h2')?.textContent
+      if (title) seen.add(title)
+    }
+    window.titlesSeen?.observer.disconnect()
+    const observer = new MutationObserver(note)
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+    window.titlesSeen = { seen, observer }
+  })
+const titlesSeen = () => page.evaluate(() => [...window.titlesSeen.seen])
+
+try {
+  await open()
+  await expect(details()).toHaveCount(0)
+  for (const title of ['Позвонить врачу', 'Купить билеты', 'Собрать отчёт']) await quickAdd(title)
+  await expect(titleField()).toHaveValue('Собрать отчёт')
+  expect(await edges()).toEqual(opened)
+
+  // × closes the details, the list takes their place, and the focus returns to the row.
+  await close().click()
+  await expect(details()).toHaveCount(0)
+  await expect(row('Собрать отчёт')).toBeFocused()
+  expect(await edges()).toEqual(closed)
+  await expect(main().locator('[aria-current]')).toHaveCount(0)
+  // They stay closed in another list, with a new task, after a new form and after a restart.
+  await link('Завтра').click()
+  await quickAdd('Подарок')
+  await expect(details()).toHaveCount(0)
+  await link('Сегодня').click()
+  await expect(row('Купить билеты')).toBeVisible()
+  await main().getByRole('button', { name: 'Новая задача' }).click()
+  await expect(form().getByRole('textbox', { name: 'Название' })).toBeFocused()
+  await settled()
+  await page.keyboard.type('Полить цветы')
+  await page.keyboard.press('Enter')
+  await expect(form()).toHaveCount(0)
+  await expect(row('Полить цветы')).toBeVisible()
+  expect(await edges()).toEqual(closed)
+  await app.close()
+  await open()
+  await expect(row('Купить билеты')).toBeVisible()
+  expect(await edges()).toEqual(closed)
+
+  // A click opens them, Escape closes them from their fields and from the list, Enter opens them at once.
+  await row('Купить билеты').click()
+  await expect(titleField()).toHaveValue('Купить билеты')
+  expect(await edges()).toEqual(opened)
+  await page.keyboard.press('Escape')
+  await expect(details()).toHaveCount(0)
+  await expect(row('Купить билеты')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(titleField()).toHaveValue('Купить билеты')
+  expect(await details().evaluate((aside) => Math.round(aside.getBoundingClientRect().right))).toBe(
+    1280,
+  )
+  await row('Купить билеты').focus()
+  await page.keyboard.press('Escape')
+  await expect(details()).toHaveCount(0)
+
+  // What is typed is saved as they close; a title that is not valid keeps them open.
+  await row('Купить билеты').click()
+  await titleField().fill('Купить билеты домой')
+  await close().click()
+  await expect(details()).toHaveCount(0)
+  await row('Купить билеты домой').click()
+  await details().getByRole('textbox', { name: 'Заметка' }).click()
+  await page.keyboard.type('У окна')
+  await close().click()
+  await expect(details()).toHaveCount(0)
+  await row('Купить билеты домой').click()
+  await expect(details().getByRole('textbox', { name: 'Заметка' })).toHaveText('У окна')
+  await titleField().fill(' ')
+  await close().click()
+  await expect(details().getByRole('alert')).toHaveText('Введите название задачи.')
+  await expect(titleField()).toBeFocused()
+  // Escape gives the edit up first.
+  await page.keyboard.press('Escape')
+  await expect(titleField()).toHaveValue('Купить билеты домой')
+  await page.keyboard.press('Escape')
+  await expect(details()).toHaveCount(0)
+
+  // Quick changes of mind go on from where the sheet is and end where the last one leads.
+  await settled()
+  await row('Позвонить врачу').click()
+  for (let count = 0; count < 3; count += 1) {
+    await close().click({ force: true })
+    await row('Собрать отчёт').click({ force: true })
+  }
+  await expect(titleField()).toHaveValue('Собрать отчёт')
+  expect(await edges()).toEqual(opened)
+
+  // #280: an empty project shows nothing of the task before, whatever its period, nor do quick lists.
+  await sidebar().getByRole('button', { name: 'Новый проект' }).click()
+  await sidebar().getByRole('textbox', { name: 'Название нового проекта' }).fill('Пустой')
+  await page.keyboard.press('Enter')
+  await link('Пустой').click()
+  await expect(heading()).toHaveText('Пустой')
+  await expect(details()).toHaveCount(0)
+  await watchTitles()
+  for (const name of ['Сегодня', 'Завтра', 'Все']) {
+    await period(name).click()
+    await expect(period(name)).toBeChecked()
+    await settled()
+  }
+  expect(await titlesSeen()).toEqual([])
+  for (const name of ['Завтра', 'Пустой', 'Завтра', 'Пустой', 'Завтра']) await link(name).click()
+  await expect(titleField()).toHaveValue('Подарок')
+  await link('Пустой').click()
+  await rail('Календарь').click()
+  await rail('Задачи').click()
+  await expect(heading()).toHaveText('Пустой')
+  await settled()
+  expect(await titlesSeen()).toEqual(['Подарок'])
+
+  // A done task leaves its list and comes back by its mark, and the rows close over it.
+  await link('Все задачи').click()
+  await settled()
+  const height = () =>
+    main()
+      .locator('.task-list')
+      .evaluate((list) => list.offsetHeight)
+  const before = await height()
+  await check('Позвонить врачу').click()
+  await expect(check('Позвонить врачу')).toHaveCount(0)
+  await settled()
+  expect(before - (await height())).toBe(46)
+  await link('Выполненные').click()
+  await check('Позвонить врачу').click()
+  await expect(check('Позвонить врачу')).toHaveCount(0)
+  await link('Все задачи').click()
+  await expect(row('Позвонить врачу')).toBeVisible()
+  await settled()
+  expect(await height()).toBe(before)
+
+  // The other modules, a menu and the session come to rest as well.
+  await main().getByRole('button', { name: 'Инструменты времени: Подарок' }).click()
+  await page.getByRole('menuitem', { name: 'Секундомер' }).click()
+  const shelf = page.getByRole('region', { name: 'Активная сессия фокуса' })
+  await expect(shelf).toBeVisible()
+  for (const name of ['Отчёт', 'Фокус', 'Календарь']) {
+    await rail(name).click()
+    await settled()
+    await expect(rail(name)).toHaveAttribute('aria-current', 'page')
+  }
+  await expect(details()).toHaveCount(0)
+  await main().locator('.month-task').first().click()
+  expect(await edges()).toEqual(opened)
+  await close().click()
+  expect(await edges()).toEqual(closed)
+  await shelf.getByRole('button', { name: 'Стоп' }).click()
+  await expect(shelf).toHaveCount(0)
+  await settled()
+
+  // Less motion: the details are where they belong at once.
+  await rail('Задачи').click()
+  await settled()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const left = await page.evaluate(async () => {
+    document.querySelector('.inspector-close').click()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    return document.querySelectorAll('[data-copy], .inspector-sheet').length
+  })
+  expect(left).toBe(0)
+  expect(await edges()).toEqual(closed)
+  console.log(
+    'Packaged Steady.app: the details closed, stayed closed and opened again with nothing typed lost, no list showed a task of the one before, and everything that moved came to rest',
+  )
+} catch (error) {
+  await page?.screenshot({ path: join(tmpdir(), 'steady-motion-failure.png') }).catch(() => {})
+  throw error
+} finally {
+  await app?.close()
+  services.close()
+  await rm(scratch, { recursive: true, force: true })
+}

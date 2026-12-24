@@ -53,3 +53,209 @@
     @apply bg-background font-sans text-foreground antialiased;
   }
 }
+
+/*
+ * The motion of Steady («Движение» of the design system). A spring takes half as long again as it seems to:
+ * 320 ms of a shift are 480 here. `--spring` stops without a bounce, `--spring-lively` is of the check mark alone;
+ * both are the points of the formula in design/steady-focus/motion/mac.html.
+ */
+:root {
+  --spring: linear(
+    0,
+    0.0169,
+    0.0596,
+    0.1183,
+    0.186,
+    0.2575,
+    0.3294,
+    0.3993,
+    0.4656,
+    0.5273,
+    0.584,
+    0.6355,
+    0.6819,
+    0.7233,
+    0.7601,
+    0.7925,
+    0.821,
+    0.846,
+    0.8677,
+    0.8866,
+    0.9029,
+    0.9171,
+    0.9292,
+    0.9397,
+    0.9487,
+    0.9564,
+    0.963,
+    0.9686,
+    0.9734,
+    0.9775,
+    0.9809,
+    0.9839,
+    0.9864,
+    0.9885,
+    0.9903,
+    0.9918,
+    0.9931,
+    0.9942,
+    0.9951,
+    0.9959,
+    0.9966,
+    0.9971,
+    0.9976,
+    0.998,
+    0.9983,
+    0.9986,
+    0.9988,
+    0.999,
+    1
+  );
+  --spring-lively: linear(
+    0,
+    0.0179,
+    0.0663,
+    0.1375,
+    0.2247,
+    0.3218,
+    0.4235,
+    0.5253,
+    0.6238,
+    0.7161,
+    0.8003,
+    0.8751,
+    0.9396,
+    0.9937,
+    1.0375,
+    1.0715,
+    1.0965,
+    1.1132,
+    1.1228,
+    1.1263,
+    1.1247,
+    1.1191,
+    1.1105,
+    1.0998,
+    1.0877,
+    1.0749,
+    1.062,
+    1.0494,
+    1.0376,
+    1.0268,
+    1.0172,
+    1.0088,
+    1.0018,
+    0.996,
+    0.9916,
+    0.9882,
+    0.986,
+    0.9846,
+    0.9841,
+    0.9842,
+    0.9848,
+    0.9858,
+    0.9872,
+    0.9887,
+    0.9903,
+    0.9919,
+    0.9935,
+    0.995,
+    1
+  );
+  --ease-quick: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-shift: 480ms var(--spring);
+  --motion-sheet: 630ms var(--spring);
+  --motion-menu: 360ms var(--spring);
+  --motion-appear: 170ms ease-out;
+  --motion-leave: 120ms ease-out;
+  --motion-press: 140ms var(--ease-quick);
+  --motion-check: 230ms var(--ease-quick);
+  --motion-strike: 320ms var(--ease-quick);
+  /* Less motion takes the shifts and the scale away; what appears still does so softly. */
+  --menu-scale: 0.96;
+  --press-scale: 0.98;
+  --check-scale: 0.72;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-shift: 0ms;
+    --motion-sheet: 0ms;
+    --menu-scale: 1;
+    --press-scale: 1;
+    --check-scale: 1;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes grow {
+  from {
+    scale: var(--menu-scale);
+  }
+}
+@keyframes check {
+  from {
+    scale: var(--check-scale);
+  }
+}
+
+/* `data-still` is on what the keyboard or another device has opened, see `moving`. */
+:is(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='popover-content'],
+    [data-slot='dialog-content']
+  )[data-state='open']:not([data-still]) {
+  animation:
+    appear var(--motion-appear),
+    grow var(--motion-menu);
+}
+[data-slot='dialog-overlay'][data-state='open']:not([data-still]) {
+  animation: appear var(--motion-appear);
+}
+
+[data-slot='button'] {
+  transition:
+    scale var(--motion-press),
+    color 150ms,
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms,
+    opacity 150ms;
+}
+/* `data-keys` is on the root while the keyboard is used, see `followInput`. */
+:root:not([data-keys]) [data-slot='button']:active:not([aria-disabled='true']) {
+  scale: var(--press-scale);
+}
+
+[data-slot='checkbox'] path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+[data-slot='checkbox']:not([data-state='checked']) path {
+  opacity: 0;
+}
+[data-slot='checkbox'][data-state='checked'] path {
+  stroke-dashoffset: 0;
+}
+/* Only a mark of this user moves: `data-own` is not on one from another device or of a task just listed. */
+[data-slot='checkbox'][data-own] {
+  transition:
+    background-color var(--motion-appear),
+    border-color var(--motion-appear),
+    box-shadow 150ms;
+}
+[data-slot='checkbox'][data-own][data-state='checked'] {
+  animation: check 630ms var(--spring-lively);
+}
+[data-slot='checkbox'][data-own][data-state='checked'] path {
+  transition: stroke-dashoffset var(--motion-check) 50ms;
+}
+@starting-style {
+  [data-slot='checkbox'][data-own][data-state='checked'] path {
+    stroke-dashoffset: 1;
+  }
+}

@@ -1,6 +1,15 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { moving } from '@/shared/lib/motion'
 import { Button } from '@/shared/ui/button'
 import type { useNotice } from '../model/notice'
+
+const rises = moving({
+  to: { opacity: '0', translate: '0 14px' },
+  motion: '--motion-shift',
+  fade: '--motion-appear',
+  // It may only go on in another place of the page.
+  unless: '.app-notice:not([data-copy])',
+})
 
 type AppNoticeProps = {
   notice: ReturnType<typeof useNotice>
@@ -27,6 +36,8 @@ export function NoticeStatus({ notice: { notice, failure } }: Pick<AppNoticeProp
  */
 export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
   const { notice, failure, refused, pending, hold, undo } = shown
+  /** Whether it has just come, and not from another place of the page. */
+  const [isNew] = useState(() => performance.now() - shown.shownAt < 100)
   /** The field the user came to «Отменить» from. */
   const field = useRef<HTMLInputElement>(null)
   // Taken away with the focus on it, it gets no blur.
@@ -34,6 +45,8 @@ export function AppNotice({ notice: shown, focusBack }: AppNoticeProps) {
   return (
     notice && (
       <div
+        ref={rises}
+        data-placed={!isNew || undefined}
         role="group"
         aria-label="Уведомление"
         className="app-notice"

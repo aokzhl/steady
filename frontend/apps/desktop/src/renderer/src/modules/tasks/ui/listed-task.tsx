@@ -2,6 +2,7 @@ import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { isArchived } from '@steady/task-sync/task-list'
 import type { TaskListItem, TaskProject } from '@/shared/api'
+import { Fold, Rows } from '@/shared/ui/motion'
 import { SubtaskRow } from './subtask-row'
 import type { TaskDesk } from './task-desk'
 import { TaskRow } from './task-row'
@@ -19,13 +20,16 @@ type ListedTaskProps = {
   completedAt?: string | null
 }
 
-/** A task as every place lists it: its row with its commands, and its subtasks under it when open. */
+/**
+ * A task as every place lists it, one of its `Rows`: its row with its commands, and its subtasks under it
+ * when open.
+ */
 export function ListedTask({ item, desk, today, project, completedAt = null }: ListedTaskProps) {
   const { expanded, expand } = useTasks()
   const { space, detailsOf } = desk
   const subtasks = childrenShown(item, expanded)
   return (
-    <>
+    <Fold id={item.id}>
       <TaskRow
         data-task-id={item.id}
         occurrence={item.id}
@@ -39,6 +43,7 @@ export function ListedTask({ item, desk, today, project, completedAt = null }: L
         labels={item.labels}
         readOnly={isArchived(item)}
         completed={item.completed}
+        marking={space.isMarking(item.id)}
         onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
         skip={
           isOfWeek(item)
@@ -70,20 +75,32 @@ export function ListedTask({ item, desk, today, project, completedAt = null }: L
         delivery={item.delivery}
         details={detailsOf(item)}
       />
-      {subtasks?.open && (
-        <div role="group" aria-label={'Подзадачи: ' + item.title}>
-          {item.children.map((child) => (
-            <SubtaskRow
-              key={child.id}
-              data-task-id={child.id}
-              subtask={child}
-              readOnly={isArchived(child)}
-              onCompletedChange={(completed) => void space.setCompleted(child.id, completed)}
-              details={detailsOf(child)}
-            />
-          ))}
-        </div>
+      {subtasks && (
+        <Rows of={item.id}>
+          {subtasks.open && (
+            <Fold id="subtasks">
+              <div role="group" aria-label={'Подзадачи: ' + item.title}>
+                <Rows of={item.id}>
+                  {item.children.map((child) => (
+                    <Fold key={child.id} id={child.id}>
+                      <SubtaskRow
+                        data-task-id={child.id}
+                        subtask={child}
+                        readOnly={isArchived(child)}
+                        marking={space.isMarking(child.id)}
+                        onCompletedChange={(completed) =>
+                          void space.setCompleted(child.id, completed)
+                        }
+                        details={detailsOf(child)}
+                      />
+                    </Fold>
+                  ))}
+                </Rows>
+              </div>
+            </Fold>
+          )}
+        </Rows>
       )}
-    </>
+    </Fold>
   )
 }

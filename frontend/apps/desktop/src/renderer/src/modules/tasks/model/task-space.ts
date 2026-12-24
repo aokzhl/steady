@@ -63,7 +63,7 @@ type FieldChange = {
 }
 
 /** A mark and a skip are one choice: the later of them is what shows. */
-const changeKey = ({ field, id, part = '' }: FieldChange) =>
+const changeKey = ({ field, id, part = '' }: Pick<FieldChange, 'field' | 'id' | 'part'>) =>
   `${field === 'skipped' ? 'completed' : field}/${id}/${part}`
 
 /**
@@ -137,9 +137,15 @@ function useListedChanges() {
     },
     [requested],
   )
+  /** Whether the mark of the occurrence `id` is requested here, and not one of another device. */
+  const isMarking = useCallback(
+    (id: string) => requested.has(changeKey({ field: 'completed', id })),
+    [requested],
+  )
   return {
     listed,
     show,
+    isMarking,
     /** Sends the change; true once the local copy holds it. */
     async change(change: FieldChange) {
       try {
@@ -206,7 +212,7 @@ export function useTaskSpace(
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
-  const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
+  const { listed: changesListed, show, isMarking, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
     return watchTaskList(
@@ -260,6 +266,9 @@ export function useTaskSpace(
     items: shown,
     /** Whether the items are still of the previous filter, while the ones of this one are read. */
     narrowing: items !== null && listed?.narrowed !== narrowed,
+    /** Which list, filter and day the items are of. */
+    itemsOf: items && listed ? [listed.place, listed.narrowed, listed.day].join(' ') : '',
+    isMarking,
     /** A task the list does not show, with what was requested of it. */
     withRequested: show,
     /** The day the items were read for, which their days read relative to. */

@@ -23,6 +23,7 @@ const firstView: ViewState = {
   filter: { period: 'all', labels: [], match: 'any' },
   occurrence: null,
   sidebarHidden: false,
+  detailsHidden: false,
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
@@ -118,6 +119,22 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
       sidebarHidden: true,
       expanded,
     })
+  })
+
+  test('keeps the details closed, and a file of the version before opens them', async () => {
+    const tasks = open(owner)
+    await tasks.saveViewState({ list: 'inbox', detailsHidden: true })
+    // Another list says nothing about them.
+    await tasks.saveViewState({ list: 'all' })
+    await closeAll()
+    const reopened = open(owner)
+    expect(await reopened.readViewState()).toEqual({
+      ...firstView,
+      list: 'all',
+      detailsHidden: true,
+    })
+    await databases.get(reopened)!.execute('UPDATE view_state SET details_hidden = NULL')
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'all' })
   })
 
   test('forgets the opened tasks that are gone for good', async () => {

@@ -26,12 +26,13 @@ import { ArchiveBanner, ProjectDot } from '@/modules/projects'
 import { titleProblem } from '@steady/task-sync/task-title'
 import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { Fold, Rows, Swap } from '@/shared/ui/motion'
 import { NoticeStatus } from './app-notice'
 import { EmptyList } from './empty-list'
 import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
 import { ListedTask } from './listed-task'
-import { NoDetails, notRestored } from './task-details'
+import { notRestored } from './task-details'
 import { markNotSaved, skipNotSaved } from './subtasks'
 import { DeskInspector, useTaskDesk } from './task-desk'
 import { useRestoredTasks, useTasks } from './tasks-provider'
@@ -154,11 +155,14 @@ function TaskGroup({
   project,
   open,
   children,
+  of,
 }: {
   title: string
   /** The project of the group, null for «Входящие»; without it the group has no dot. */
   project: TaskProject | null | undefined
   open: number
+  /** The list its rows are of. */
+  of: string
   children: ReactNode
 }) {
   const id = useId()
@@ -172,7 +176,7 @@ function TaskGroup({
           {open}
         </small>
       </div>
-      {children}
+      <Rows of={of}>{children}</Rows>
     </section>
   )
 }
@@ -208,18 +212,15 @@ export function TaskWorkspace() {
   if (tasks?.space) return <OpenList space={tasks.space} />
   // Without a space, as while the account context is checked, there is nothing to list.
   return (
-    <>
-      <main data-task-list="" className="workspace">
-        {tasks && <ListHeading />}
-      </main>
-      <NoDetails />
-    </>
+    <main data-task-list="" className="workspace">
+      {tasks && <ListHeading />}
+    </main>
   )
 }
 
 function OpenList({ space }: { space: Space }) {
   const { list, filter } = useTasks()
-  const { items, day, failed, empty, firstLoad, notSaved, focusList, listFocus } = space
+  const { items, itemsOf, day, failed, empty, firstLoad, notSaved, focusList, listFocus } = space
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
   const desk = useTaskDesk(
@@ -345,25 +346,31 @@ function OpenList({ space }: { space: Space }) {
                   }}
                 />
               )}
-              {listSections(list, items).map((section) =>
-                section.title === null ? (
-                  section.items.map(row)
-                ) : (
-                  <TaskGroup
-                    key={section.key}
-                    title={section.title}
-                    project={section.key === 'overdue' ? undefined : section.project}
-                    open={section.open}
-                  >
-                    {section.items.map(row)}
-                  </TaskGroup>
-                ),
-              )}
+              <Swap of={itemsOf}>
+                <Rows of={itemsOf}>
+                  {listSections(list, items).map((section) =>
+                    section.title === null ? (
+                      section.items.map(row)
+                    ) : (
+                      <Fold key={section.key} id={section.key}>
+                        <TaskGroup
+                          title={section.title}
+                          project={section.key === 'overdue' ? undefined : section.project}
+                          open={section.open}
+                          of={itemsOf}
+                        >
+                          {section.items.map(row)}
+                        </TaskGroup>
+                      </Fold>
+                    ),
+                  )}
+                </Rows>
+              </Swap>
             </section>
           )}
         </div>
       </main>
-      <DeskInspector desk={desk} today={day} docked={{ choose: !failed && items !== null }} />
+      <DeskInspector desk={desk} today={day} docked={{ reading: items === null && !failed }} />
     </>
   )
 }

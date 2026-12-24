@@ -58,6 +58,7 @@ const viewStateTable = new Table(
     occurrence_child: column.text,
     occurrence_parent: column.text,
     sidebar_hidden: column.integer,
+    details_hidden: column.integer,
     // The ids of the tasks whose subtasks show, as a JSON array.
     expanded: column.text,
     // The month (`YYYY-MM`) and the open day of the calendar, null for the one of today and for none.

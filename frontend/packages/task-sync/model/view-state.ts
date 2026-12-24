@@ -66,6 +66,8 @@ export type ViewState = {
   /** The occurrence the user selected, which its list may no longer show; null for none. */
   occurrence: string | null
   sidebarHidden: boolean
+  /** Whether the user closed the details beside the lists; the calendar opens its own each time. */
+  detailsHidden: boolean
   /** The tasks whose subtasks show under them, by the ids of the tasks; see `childrenShown`. */
   expanded: readonly string[]
   calendar: CalendarView
@@ -81,6 +83,7 @@ export const firstView: ViewState & { list: TaskList } = {
   filter: noFilter,
   occurrence: null,
   sidebarHidden: false,
+  detailsHidden: false,
   expanded: [],
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
@@ -98,6 +101,7 @@ export type StoredView = {
   filter_match: string | null
   occurrence: string | null
   sidebar_hidden: number | null
+  details_hidden: number | null
   expanded: string | null
   calendar_month: string | null
   calendar_day: string | null
@@ -131,6 +135,7 @@ export function readView(row: StoredView | null): ViewState {
     },
     occurrence: row.occurrence,
     sidebarHidden: row.sidebar_hidden === null ? firstView.sidebarHidden : row.sidebar_hidden === 1,
+    detailsHidden: row.details_hidden === 1,
     expanded: readIds(row.expanded),
     calendar: readCalendar(row),
     focusTool: sessionTools.find((known) => known === row.focus_tool) ?? firstView.focusTool,
@@ -172,7 +177,7 @@ function readList({ list, project, label }: StoredView): ListContext {
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
   const { module, list, filter, occurrence, sidebarHidden, expanded, calendar, focusTool } = change
-  const { report } = change
+  const { report, detailsHidden } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
   if (focusTool !== undefined && !sessionTools.includes(focusTool))
@@ -212,6 +217,7 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
       : {}),
     ...(occurrence !== undefined ? { occurrence } : {}),
     ...(sidebarHidden !== undefined ? { sidebar_hidden: sidebarHidden ? 1 : 0 } : {}),
+    ...(detailsHidden !== undefined ? { details_hidden: detailsHidden ? 1 : 0 } : {}),
     ...(expanded !== undefined ? { expanded: JSON.stringify(expanded) } : {}),
     ...(calendar !== undefined
       ? {

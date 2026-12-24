@@ -86,6 +86,8 @@ type Navigation = {
   visit: number
   sidebarHidden: boolean
   toggleSidebar: () => void
+  /** Whether the user closed the details beside the lists. */
+  detailsHidden: boolean
   /** The tasks whose subtasks show under them, by the ids of the tasks. */
   expanded: readonly string[]
   expand: (task: string, shown: boolean) => void
@@ -125,6 +127,11 @@ type OpenSpace = ReturnType<typeof useTaskSpace> & {
    * once the list no longer shows it.
    */
   select: (item: TaskListItem, keep?: boolean) => void
+  /**
+   * Opens or closes the details beside the lists, which stay so also in another list and after a restart.
+   * The other modules open theirs for one task at a time.
+   */
+  showDetails: (shown: boolean) => void
   scope: string
   /** Opens a task or a subtask the search found, in the list it leads to. */
   openFound: (result: SearchResult) => void
@@ -289,6 +296,7 @@ function useNavigation(
     visit,
     sidebarHidden: view.sidebarHidden,
     toggleSidebar: () => move({ sidebarHidden: !view.sidebarHidden }),
+    detailsHidden: view.detailsHidden,
     expanded: view.expanded,
     expand: (task, shown) => move({ expanded: withExpanded(view.expanded, task, shown) }),
   }
@@ -368,7 +376,8 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
   function goOnWith(next: TaskOccurrence) {
     selection.create(asListItem(list, today, next))
     move({ occurrence: next.id })
-    setFound(next.id)
+    // Closed details stay closed.
+    if (aside || !view?.detailsHidden) setFound(next.id)
   }
   const { selected, fields } = useSelectedTask({
     scope,
@@ -520,6 +529,9 @@ function OpenTasks({ scope, children }: { scope: string; children: ReactNode }) 
               ...(expanded === view.expanded ? {} : { expanded }),
             }
             if (Object.keys(change).length > 0) move(change)
+          },
+          showDetails(shown) {
+            if (!aside && view.detailsHidden === shown) move({ detailsHidden: !shown })
           },
           fields,
           newTask,

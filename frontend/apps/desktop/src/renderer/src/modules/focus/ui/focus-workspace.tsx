@@ -11,6 +11,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import { Swap } from '@/shared/ui/motion'
 import { Segments } from '@/shared/ui/segments'
 import { useFocusDay, usePomodoroSettings } from '../model/focus-day'
 import type { FocusSession } from '../model/session'
@@ -122,88 +123,94 @@ function FocusCard({
         onChange={onTool}
         disabled={session !== null}
       />
-      {shown ? (
-        <div className="focus-dial">
-          <SessionTime shown={shown} className="focus-clock" />
-          <TimeAdjustment focus={focus} shown={shown} />
-        </div>
-      ) : (
-        <span className="focus-clock">
-          {/* The place stays while the settings are read. */}
-          {current === 'stopwatch' ? clockText(0) : plan ? clockText(plan.work * 60_000) : '\u00a0'}
-        </span>
-      )}
-      <p className="focus-status">{status ?? '\u00a0'}</p>
-      {current === 'pomodoro' && atWork && plan && plan.intervals > 1 && settings && (
-        <CycleReset scope={scope} cycle={settings.cycle} plan={plan} onProblem={onProblem} />
-      )}
-      {shown && <SaveError focus={focus} shown={shown} />}
-      {shown ? (
-        <>
-          <p className="focus-task-name" title={sessionTitle(shown.session)}>
-            {sessionTitle(shown.session)}
-          </p>
-          <SessionActions focus={focus} shown={shown} onStopped={onStopped} />
-        </>
-      ) : (
-        <>
-          <TaskChoice tasks={tasks} task={task} onChange={setChosen} />
-          <div className="focus-actions">
-            <Button
-              ref={start}
-              type="button"
-              aria-disabled={starting || undefined}
-              onClick={async () => {
-                if (starting) return
-                setStarting(true)
-                await onStart(tool, task?.id ?? null)
-                setStarting(false)
-              }}
-            >
-              <Play />
-              Начать
-            </Button>
-            {current === 'pomodoro' && (
-              <Button
-                type="button"
-                variant="secondary"
-                // They are being read.
-                aria-disabled={next ? undefined : true}
-                onClick={() =>
-                  next &&
-                  setConfiguring(
-                    task && taskPlan
-                      ? {
-                          ...{ plan: next, title: task.title },
-                          ...{ task: taskPlan.task, revision: taskPlan.revision },
-                        }
-                      : 'general',
-                  )
-                }
-              >
-                <Settings2 />
-                Параметры
-              </Button>
-            )}
+      <Swap of={current + (session ? ' on' : '')} className="focus-body">
+        {shown ? (
+          <div className="focus-dial">
+            <SessionTime shown={shown} className="focus-clock" />
+            <TimeAdjustment focus={focus} shown={shown} />
           </div>
-          {configuring === 'general' && settings && (
-            <GeneralPlanDialog
-              scope={scope}
-              settings={settings}
-              onProblem={onProblem}
-              onClose={() => setConfiguring(null)}
-            />
-          )}
-          {configuring && configuring !== 'general' && (
-            <PlanDialog
-              plan={configuring.plan}
-              title={configuring.title}
-              onSave={(chosen) => savePlan(scope, configuring.task, chosen, configuring.revision)}
-              onClose={() => setConfiguring(null)}
-            />
-          )}
-        </>
-      )}
+        ) : (
+          <span className="focus-clock">
+            {/* The place stays while the settings are read. */}
+            {current === 'stopwatch'
+              ? clockText(0)
+              : plan
+                ? clockText(plan.work * 60_000)
+                : '\u00a0'}
+          </span>
+        )}
+        <p className="focus-status">{status ?? '\u00a0'}</p>
+        {current === 'pomodoro' && atWork && plan && plan.intervals > 1 && settings && (
+          <CycleReset scope={scope} cycle={settings.cycle} plan={plan} onProblem={onProblem} />
+        )}
+        {shown && <SaveError focus={focus} shown={shown} />}
+        {shown ? (
+          <>
+            <p className="focus-task-name" title={sessionTitle(shown.session)}>
+              {sessionTitle(shown.session)}
+            </p>
+            <SessionActions focus={focus} shown={shown} onStopped={onStopped} />
+          </>
+        ) : (
+          <>
+            <TaskChoice tasks={tasks} task={task} onChange={setChosen} />
+            <div className="focus-actions">
+              <Button
+                ref={start}
+                type="button"
+                aria-disabled={starting || undefined}
+                onClick={async () => {
+                  if (starting) return
+                  setStarting(true)
+                  await onStart(tool, task?.id ?? null)
+                  setStarting(false)
+                }}
+              >
+                <Play />
+                Начать
+              </Button>
+              {current === 'pomodoro' && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  // They are being read.
+                  aria-disabled={next ? undefined : true}
+                  onClick={() =>
+                    next &&
+                    setConfiguring(
+                      task && taskPlan
+                        ? {
+                            ...{ plan: next, title: task.title },
+                            ...{ task: taskPlan.task, revision: taskPlan.revision },
+                          }
+                        : 'general',
+                    )
+                  }
+                >
+                  <Settings2 />
+                  Параметры
+                </Button>
+              )}
+            </div>
+            {configuring === 'general' && settings && (
+              <GeneralPlanDialog
+                scope={scope}
+                settings={settings}
+                onProblem={onProblem}
+                onClose={() => setConfiguring(null)}
+              />
+            )}
+            {configuring && configuring !== 'general' && (
+              <PlanDialog
+                plan={configuring.plan}
+                title={configuring.title}
+                onSave={(chosen) => savePlan(scope, configuring.task, chosen, configuring.revision)}
+                onClose={() => setConfiguring(null)}
+              />
+            )}
+          </>
+        )}
+      </Swap>
     </div>
   )
 }
