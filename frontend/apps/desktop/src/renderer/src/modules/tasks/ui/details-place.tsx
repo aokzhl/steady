@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { isCalm, isMoving, motionOf, moving } from '@/shared/lib/motion'
+import { isCalm, isMoving, motionOf, moving, startFrom } from '@/shared/lib/motion'
 
 /** The sheet goes to the right; one that comes meanwhile goes on from where it is. */
 const slides = moving({ to: { translate: '100% 0' }, motion: '--motion-sheet' }, (sheet) => {
   const leaving = document.querySelector<HTMLElement>('.inspector-sheet[data-copy]')
   if (!leaving) return
-  sheet.style.setProperty('--sheet-from', getComputedStyle(leaving).translate)
+  startFrom(sheet, { translate: getComputedStyle(leaving).translate })
   leaving.remove()
 })
 

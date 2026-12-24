@@ -927,12 +927,6 @@
     grid-template-rows var(--motion-shift),
     opacity var(--motion-appear);
 }
-@starting-style {
-  .fold[data-coming] {
-    grid-template-rows: var(--fold-from, 0fr);
-    opacity: 0;
-  }
-}
 .fold[data-coming] > .fold-content > .task-row {
   animation: glow 1190ms ease-out;
 }
@@ -2086,6 +2080,10 @@
   overflow: clip;
   pointer-events: none;
 }
+/* What the keyboard or another device has opened, see `moving`: also once its motion has begun. */
+:is(.inspector-sheet, .focus-shelf, .app-notice, .sidebar)[data-still] {
+  transition: none;
+}
 .inspector-sheet {
   z-index: 3;
   display: flex;
@@ -2097,7 +2095,7 @@
 }
 @starting-style {
   .inspector-sheet:not([data-still]) {
-    translate: var(--sheet-from, 100% 0);
+    translate: 100% 0;
   }
 }
 .today-window:has(.inspector-place > .inspector-sheet) .workspace {

@@ -40,6 +40,24 @@ export function motionOf(name: string) {
   return { duration: Number(time) * (unit === 's' ? 1000 : 1), easing: easing.trim() || 'linear' }
 }
 
+type Moved = 'gridTemplateRows' | 'opacity' | 'translate'
+
+/**
+ * Puts an element where its motion begins, and the transition of its styles takes it from there. What
+ * reads the styles of a new element, as Radix does, comes before `@starting-style` could know of a place
+ * that is only found now.
+ */
+export function startFrom(element: HTMLElement, from: { [name in Moved]?: string }) {
+  const { style } = element
+  const names = Object.keys(from) as Moved[]
+  style.transition = 'none'
+  for (const name of names) style[name] = from[name] ?? ''
+  // Reading a style makes the browser take the place in.
+  void getComputedStyle(element).opacity
+  style.transition = ''
+  for (const name of names) style[name] = ''
+}
+
 const marks = ['id', 'role', 'data-task-id', 'data-focus', 'data-task-list', 'data-inspector']
 
 /** Takes from the copy of an element what others would find it by, and the keyboard and the mouse with it. */

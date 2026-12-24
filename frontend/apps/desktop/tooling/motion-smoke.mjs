@@ -48,6 +48,22 @@ async function quickAdd(title) {
   await expect(row(title)).toBeVisible()
 }
 
+/** Notes the styles that move from now on; `moved` gives them with where the sheet began. */
+const watchMotion = () =>
+  page.evaluate(() => {
+    window.moved = []
+    window.noteMotion ??= document.addEventListener(
+      'transitionrun',
+      ({ target, propertyName }) => {
+        const name = target.classList?.[0]
+        if (['fold', 'workspace', 'inspector-sheet'].includes(name))
+          window.moved.push(`${name} ${propertyName}`)
+      },
+      true,
+    )
+  })
+const moved = () => page.evaluate(() => [...new Set(window.moved)].sort())
+
 /** Presses what is on its way, where the mouse of a check would wait for it to stand. */
 async function pressMoving(target) {
   await target.dispatchEvent('pointerdown')
@@ -94,7 +110,11 @@ const titlesSeen = () => page.evaluate(() => [...window.titlesSeen.seen])
 try {
   await open()
   await expect(details()).toHaveCount(0)
-  for (const title of ['Позвонить врачу', 'Купить билеты', 'Собрать отчёт']) await quickAdd(title)
+  await quickAdd('Позвонить врачу')
+  await watchMotion()
+  for (const title of ['Купить билеты', 'Собрать отчёт']) await quickAdd(title)
+  // The rows make room for a new one, typed as it is.
+  expect(await moved()).toEqual(['fold grid-template-rows', 'fold opacity'])
   await expect(titleField()).toHaveValue('Собрать отчёт')
   expect(await edges()).toEqual(opened)
 
@@ -123,10 +143,12 @@ try {
   await expect(row('Купить билеты')).toBeVisible()
   expect(await edges()).toEqual(closed)
 
-  // A click opens them, Escape closes them from their fields and from the list, Enter opens them at once.
+  // A click slides them in, Escape closes them from their fields and from the list, Enter opens them at once.
+  await watchMotion()
   await row('Купить билеты').click()
   await expect(titleField()).toHaveValue('Купить билеты')
   expect(await edges()).toEqual(opened)
+  expect(await moved()).toEqual(['inspector-sheet translate', 'workspace margin-right'])
   await page.keyboard.press('Escape')
   await expect(details()).toHaveCount(0)
   await expect(row('Купить билеты')).toBeFocused()

@@ -1,5 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react'
-import { endWith, isCalm, motionOf, silence } from '@/shared/lib/motion'
+import { endWith, isCalm, motionOf, silence, startFrom } from '@/shared/lib/motion'
 
 /** More rows than these at once are another list, which does not move row by row. */
 const mostRows = 12
@@ -26,8 +26,8 @@ type Before = { folds: HTMLElement[]; opening: ReadonlyMap<HTMLElement, number> 
 
 /** Opens a fold that has come, from the part `from` of its height. */
 function open(fold: HTMLElement, from: number) {
-  fold.style.setProperty('--fold-from', `${from}fr`)
   fold.dataset.coming = ''
+  startFrom(fold, { gridTemplateRows: `${from}fr`, opacity: '0' })
   const stay = () => delete fold.dataset.coming
   const animations = fold.getAnimations({ subtree: true })
   void Promise.all(animations.map(({ finished }) => finished)).then(stay, stay)
