@@ -17,7 +17,7 @@ import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
 import { SheetContext } from './own-moves'
 import { useSheetMotion } from './sheet-motion'
-import { backdrop, dimensions, spacing, touchTarget, useColors } from './theme'
+import { backdrop, dimensions, leastScroll, spacing, touchTarget, useColors } from './theme'
 import { Window } from './window'
 
 type SheetProps = PropsWithChildren<{
@@ -251,9 +251,7 @@ function OpenSheet({
                 {
                   flexGrow: 1,
                   flexShrink: 1,
-                  // Android takes the focus from a field in a view without a height, so a keyboard that
-                  // leaves the sheet no room must not close it up.
-                  minHeight: touchTarget + spacing['space-2'],
+                  minHeight: leastScroll,
                 },
                 wasBar && surface,
                 wasBar && !isBar && { borderColor: colors.card },
@@ -265,6 +263,7 @@ function OpenSheet({
                 style={{
                   flexGrow: fill ? 1 : 0,
                   flexShrink: 1,
+                  minHeight: leastScroll,
                   // The content behind the footer and the keyboard scrolls out from there once both are
                   // still; until then it stays drawn there, for the footer moves over it.
                   marginBottom: motion.shorter,

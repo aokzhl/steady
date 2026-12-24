@@ -12,7 +12,7 @@ import { Keyboard, Platform, ScrollView, Text, View, type ScrollViewInstance } f
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RevealContext, useContentReveal, type Reveal } from '@/shared/lib/reveal'
-import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
+import { floatingSize, leastScroll, screenTitle, spacing, typography, useColors } from './theme'
 import { useNoWindows } from './window'
 
 type ScreenScroll = {
@@ -112,7 +112,7 @@ export function ScreenContent({
         enabled={uncovered}
         style={{ flex: 1 }}
       >
-        <View ref={viewport} collapsable={false} style={{ flex: 1 }}>
+        <View ref={viewport} collapsable={false} style={{ flex: 1, minHeight: leastScroll }}>
           <ScrollView
             ref={content}
             onScroll={onScroll}

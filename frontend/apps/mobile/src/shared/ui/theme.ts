@@ -16,6 +16,12 @@ export const touchTarget =
 export const controlHeight = 40
 export const touchSlop = (touchTarget - controlHeight) / 2
 
+/**
+ * How much of a scrolled content is there at least, however high the keyboard is: Android takes the focus
+ * from a field in a view without a height, and with it what is typed.
+ */
+export const leastScroll = touchTarget + spacing['space-2']
+
 /** The floating «＋» of a list, as the phone mockups draw it on each platform. */
 export const floatingSize = Platform.OS === 'android' ? 56 : 54
 export const floatingRadius = Platform.OS === 'android' ? 17 : 19

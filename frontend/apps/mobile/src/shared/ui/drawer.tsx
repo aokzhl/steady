@@ -16,7 +16,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useComing } from './coming'
 import { IconButton } from './icon-button'
 import { NoticeBar, type useNotice } from './notice'
-import { backdrop, dimensions, spacing, touchTarget, typography, useColors } from './theme'
+import {
+  backdrop,
+  dimensions,
+  leastScroll,
+  spacing,
+  touchTarget,
+  typography,
+  useColors,
+} from './theme'
 import { Turned } from './turned'
 import { Window } from './window'
 
@@ -120,6 +128,7 @@ function OpenDrawer({ title, closeLabel, onClose, notice, children }: DrawerProp
         </View>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <ScrollView
+            style={{ minHeight: leastScroll }}
             // A tap on an item opens it at once, also while a name is typed.
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
