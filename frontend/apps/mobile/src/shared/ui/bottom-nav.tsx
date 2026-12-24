@@ -1,16 +1,21 @@
 import type { LucideIcon } from 'lucide-react-native'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
-import { useEffect, useState } from 'react'
-import { BackHandler, Platform, Pressable, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Platform, Pressable, Text, View } from 'react-native'
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
+import { instant, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
+import { Fold } from './fold'
 import { dimensions, useColors, useColorTheme } from './theme'
+import { useScreenBack } from './window'
 
 const android = Platform.OS === 'android'
 
 /** How high the mockups draw a button, and the room around the buttons. */
 const buttonHeight = 50
 const padding = 6
+const gap = 4
 const border = android ? 1 : 2
 /** How far the bar floats from the edges of an iPhone; the home indicator stays under it. */
 const floatingMargin = 15
@@ -59,14 +64,8 @@ export function BottomNav<Key extends string>({
   const typing = useKeyboardShown()
   const [open, setOpen] = useState(false)
   if (open && !active) setOpen(false)
-  useEffect(() => {
-    if (!open) return
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpen(false)
-      return true
-    })
-    return () => back.remove()
-  }, [open])
+  const [width, setWidth] = useState(0)
+  useScreenBack(open, () => setOpen(false))
   function choose(key: Key) {
     setOpen(false)
     onChange(key)
@@ -74,6 +73,9 @@ export function BottomNav<Key extends string>({
   if (android && typing) return null
   const shadow = colors['shadow-color']
   const inMore = more.some(({ key }) => key === current)
+  const own = items.findIndex(({ key }) => key === current)
+  /** Where the current place is in the bar; those of «Ещё» are under it. */
+  const at = own >= 0 ? own : inMore ? items.length : null
   return (
     <>
       {open && (
@@ -89,7 +91,7 @@ export function BottomNav<Key extends string>({
         accessibilityLabel={label}
         testID="bottom-nav"
         style={[
-          { position: 'absolute', gap: 5, paddingVertical: padding, backgroundColor: colors.card },
+          { position: 'absolute', paddingVertical: padding, backgroundColor: colors.card },
           android
             ? {
                 left: 0,
@@ -114,8 +116,8 @@ export function BottomNav<Key extends string>({
               },
         ]}
       >
-        {open && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+        <Fold open={open}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingBottom: 5 }}>
             {more.map(({ key, label: name, icon }) => (
               <Place
                 key={key}
@@ -128,8 +130,12 @@ export function BottomNav<Key extends string>({
               />
             ))}
           </View>
-        )}
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+        </Fold>
+        <View
+          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          style={{ flexDirection: 'row', gap }}
+        >
+          <Highlight at={at} of={items.length + 1} width={width} />
           {items.map(({ key, label: name, icon }) => (
             <Place
               key={key}
@@ -151,6 +157,42 @@ export function BottomNav<Key extends string>({
         </View>
       </View>
     </>
+  )
+}
+
+/** The light under the current place, which goes over to the next one. */
+function Highlight({ at, of, width }: { at: number | null; of: number; width: number }) {
+  const colors = useColors()
+  const reduced = useReducedMotion()
+  const slot = (width - gap * (of - 1)) / of
+  const own = android ? 64 : slot
+  const to = at === null ? 0 : at * (slot + gap) + (slot - own) / 2
+  const left = useSharedValue(to)
+  const placed = useRef(false)
+  useEffect(() => {
+    if (width === 0 || at === null) return
+    // It comes from another place, and not from where it has never been.
+    left.set(placed.current && !reduced && !instant ? withSpring(to, shiftSpring) : to)
+    placed.current = true
+  }, [to, width, at, reduced, left])
+  const shift = useAnimatedStyle(() => ({ transform: [{ translateX: left.get() }] }))
+  if (at === null || width === 0) return null
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          top: android ? 7 : 0,
+          left: 0,
+          width: own,
+          height: android ? buttonHeight - 14 : buttonHeight,
+          borderRadius: 26,
+          backgroundColor: colors.active,
+        },
+        shift,
+      ]}
+    />
   )
 }
 
@@ -202,13 +244,15 @@ function Place({
             justifyContent: 'center',
             gap: 10,
             borderRadius: 26,
-            backgroundColor: chosen
-              ? colors.active
-              : expanded
-                ? colors.secondary
-                : pressed
-                  ? colors.accent
-                  : 'transparent',
+            backgroundColor:
+              chosen && named
+                ? colors.active
+                : expanded
+                  ? colors.secondary
+                  : pressed && named
+                    ? // In the bar itself the light goes over at once, and two would shine.
+                      colors.accent
+                    : 'transparent',
           }}
         >
           <Icon size={dimensions['icon-navigation']} color={color} />

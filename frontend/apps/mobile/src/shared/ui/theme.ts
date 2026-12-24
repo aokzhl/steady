@@ -1,7 +1,7 @@
 import { Platform, useColorScheme } from 'react-native'
 import tokens from '../../../../../../design/steady-focus/shadcn-prototype/src/design-tokens-platforms.json'
 
-export const { dimensions, motion, spacing, typography } = tokens
+export const { dimensions, spacing, typography } = tokens
 
 /** The touch target of the platform: 44 pt on iOS, 48 dp on Android. */
 export const touchTarget =
@@ -15,6 +15,12 @@ export const touchTarget =
  */
 export const controlHeight = 40
 export const touchSlop = (touchTarget - controlHeight) / 2
+
+/**
+ * How much of a scrolled content is there at least, however high the keyboard is: Android takes the focus
+ * from a field in a view without a height, and with it what is typed.
+ */
+export const leastScroll = touchTarget + spacing['space-2']
 
 /** The floating «＋» of a list, as the phone mockups draw it on each platform. */
 export const floatingSize = Platform.OS === 'android' ? 56 : 54

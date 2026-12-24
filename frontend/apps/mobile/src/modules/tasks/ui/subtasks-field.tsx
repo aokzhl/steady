@@ -17,7 +17,9 @@ import { useLeftField } from '@/shared/lib/left-field'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { useReveal } from '@/shared/lib/reveal'
 import { Alert } from '@/shared/ui/alert'
-import { Checkbox, CheckboxSquare } from '@/shared/ui/checkbox'
+import { Checkbox, CheckboxSquare, useAsked } from '@/shared/ui/checkbox'
+import { FoldingRows } from '@/shared/ui/fold'
+import { StruckText } from '@/shared/ui/struck-text'
 import { TextField } from '@/shared/ui/text-field'
 import { dimensions, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
 
@@ -54,6 +56,7 @@ function SubtaskItem({
   onMark: ((completed: boolean) => void) | null
 }) {
   const colors = useColors()
+  const [asked, ask] = useAsked()
   const { title, completed = false, delivery, problem = null } = subtask
   const note = delivery ? deliveryNote(delivery) : null
   const unaccepted = delivery ? awaitsChoice(delivery) : false
@@ -68,7 +71,10 @@ function SubtaskItem({
             disabled={disabled || unaccepted}
             width={touchTarget}
             testID="subtask-checkbox"
-            onCheckedChange={onMark}
+            onCheckedChange={(next) => {
+              ask(next)
+              onMark(next)
+            }}
           />
         )}
       </View>
@@ -97,16 +103,17 @@ function SubtaskItem({
           </View>
         )}
         <View style={{ flex: 1 }}>
-          <Text
+          <StruckText
+            struck={completed}
+            asked={asked}
             style={{
               color: completed ? colors['muted-foreground'] : colors.foreground,
               fontSize: typography.body.size,
               lineHeight: typography.body.lineHeight,
-              textDecorationLine: completed ? 'line-through' : 'none',
             }}
           >
             {title}
-          </Text>
+          </StruckText>
           {(problem ?? note) && (
             <Text
               style={{
@@ -291,22 +298,24 @@ export function SubtasksField({
         )}
       </View>
       <View>
-        {items.map((subtask) => (
-          <SubtaskItem
-            key={subtask.id}
-            subtask={subtask}
-            disabled={disabled || blocked !== null}
-            onOpen={() => {
-              if (rows.still()) onOpen(subtask.id)
-            }}
-            onMark={
-              onMark &&
-              ((completed) => {
-                if (rows.still()) onMark(subtask.id, completed)
-              })
-            }
-          />
-        ))}
+        <FoldingRows glows>
+          {items.map((subtask) => (
+            <SubtaskItem
+              key={subtask.id}
+              subtask={subtask}
+              disabled={disabled || blocked !== null}
+              onOpen={() => {
+                if (rows.still()) onOpen(subtask.id)
+              }}
+              onMark={
+                onMark &&
+                ((completed) => {
+                  if (rows.still()) onMark(subtask.id, completed)
+                })
+              }
+            />
+          ))}
+        </FoldingRows>
         {failure !== null && <Alert>{failure}</Alert>}
         {blocked === null ? (
           <NewSubtask

@@ -122,7 +122,10 @@ tags:
     id: clear-search
 - waitForAnimationToEnd
 - inputText: limit
-- assertNotVisible: Подготовить первый экран лендинга
+# On Android the list behind the search has the task too.
+- assertNotVisible:
+    id: search-result
+    text: Подготовить первый экран лендинга
 - tapOn:
     id: search-result
     text: Позвонить в банк

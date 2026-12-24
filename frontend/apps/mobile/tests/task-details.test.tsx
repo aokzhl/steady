@@ -1,6 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { Alert, AppState, type AppStateStatus } from 'react-native'
 import { accountStore } from '@/modules/account'
+import { goBack } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
 import {
   menuChoices,
@@ -10,6 +11,7 @@ import {
   showList,
   stopApp,
   systemBack,
+  underSheets,
 } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -173,7 +175,7 @@ test('a typed title that could not be kept outlives the task leaving the list', 
   await typeTitle(' ')
   // «Входящие» lists only open tasks.
   await press('Выполнить')
-  expect(screen.getByText('Здесь пока пусто')).toBeVisible()
+  expect(screen.getByText('Здесь пока пусто', underSheets)).toBeOnTheScreen()
   expect(title()).toHaveDisplayValue(' ')
   await typeTitle('Позвонить в страховую')
   await submitTitle()
@@ -313,7 +315,7 @@ test('the flag opens the six priorities, and the chosen one stays after a restar
   expect(screen.getByRole('radio', { name: 'Высокий' })).not.toBeChecked()
 
   // The system back closes the menu first, then the details.
-  await act(() => fireEvent(screen.getByLabelText('Приоритет'), 'requestClose'))
+  await act(() => void goBack())
   expect(menuChoices()).toEqual([])
   expect(detailsAreOpen()).toBe(true)
 

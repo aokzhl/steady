@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
+import { goBack } from './fake-phone'
 import { device } from './fake-task-space'
 
 // How the tests of the tasks page start the app and use it. A test file brings the mocks of the
@@ -93,7 +94,10 @@ export const press = (name: string | RegExp) =>
 
 /** The system back while the sheet or the drawer with the heading `name` is open. */
 export const systemBack = (name: string) =>
-  act(() => fireEvent(screen.getByRole('header', { name }), 'requestClose'))
+  act(() => {
+    screen.getByRole('header', { name })
+    goBack()
+  })
 
 /** ☰ opens the drawer and its item `name` shows that list. */
 export async function showList(name: string | RegExp) {
@@ -108,3 +112,15 @@ export const menuChoices = () =>
     .queryAllByRole('radio')
     .map((choice) => choice.props.accessibilityLabel as string)
     .filter((name) => !['Общие', 'Свои'].includes(name))
+
+/** The day and the project «＋» adds a task to, as the row under its title tells them. */
+export function expectPlace(project: string, day: string) {
+  expect(screen.getByRole('button', { name: 'Проект: ' + project })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'День: ' + day })).toBeVisible()
+}
+
+/** What is on screen, also under an open sheet, where no user could reach it. */
+export const underSheets = { includeHiddenElements: true }
+
+/** The system back over whatever is open, as a sheet without a header. */
+export const pressBack = () => act(() => void goBack())

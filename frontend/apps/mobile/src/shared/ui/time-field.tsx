@@ -2,6 +2,7 @@ import DateTimePicker from '@expo/ui/community/datetime-picker'
 import Clock from 'lucide-react-native/icons/clock'
 import { useState, type ReactNode } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
+import { OwnMoves } from './own-moves'
 import { controlHeight, dimensions, spacing, touchSlop, useColors, useColorTheme } from './theme'
 
 /**
@@ -73,16 +74,18 @@ export function TimeField({
         {beside}
       </View>
       {open && wheel && (
-        <DateTimePicker
-          testID="time-picker"
-          value={value ?? initial}
-          mode="time"
-          display="spinner"
-          locale="ru_RU"
-          themeVariant={theme}
-          accentColor={colors.primary}
-          onValueChange={(_, time) => onChange(time)}
-        />
+        <OwnMoves>
+          <DateTimePicker
+            testID="time-picker"
+            value={value ?? initial}
+            mode="time"
+            display="spinner"
+            locale="ru_RU"
+            themeVariant={theme}
+            accentColor={colors.primary}
+            onValueChange={(_, time) => onChange(time)}
+          />
+        </OwnMoves>
       )}
       {open && !wheel && (
         <DateTimePicker

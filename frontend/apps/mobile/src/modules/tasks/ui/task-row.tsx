@@ -23,13 +23,16 @@ import { rowLabels } from '@steady/task-sync/label'
 import { projectLabel } from '@steady/task-sync/project'
 import { pathLabel, restoreProblem, subtaskProgress } from '@steady/task-sync/subtask'
 import { phoneCompletionLabel, taskRowMeta } from '@steady/task-sync/task-row'
-import { Children, Fragment, isValidElement, type PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
 import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { ToolMenu } from '@/modules/focus'
 import { LabelBadges } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
+import { Fold, FoldingRows } from '@/shared/ui/fold'
+import { StruckText } from '@/shared/ui/struck-text'
+import { Turned } from '@/shared/ui/turned'
 import {
   controlHeight,
   dimensions,
@@ -71,6 +74,8 @@ type TaskRowProps = {
   /** The flag shows only a chosen priority. */
   priority?: TaskPriority | null
   completed: boolean
+  /** The mark the user has just asked for in the row, see `useAsked`. */
+  asked: boolean | null
   /** The user skipped the week: the row tells it in place of the checkbox and takes it back. */
   skipped?: boolean
   /** The planned day, `YYYY-MM-DD`, or null without a date. */
@@ -114,6 +119,7 @@ export function TaskRow({
   contextOnly = false,
   priority = null,
   completed,
+  asked,
   skipped = false,
   day,
   today,
@@ -154,13 +160,14 @@ export function TaskRow({
   const kept = deleted && restoreProblem({ parent })
   const text = (
     <>
-      <Text
+      <StruckText
+        struck={completed}
+        asked={asked}
         style={{
           color: completed || skipped ? colors['muted-foreground'] : colors.foreground,
           fontSize: typography.body.size,
           lineHeight: typography.body.lineHeight,
           fontWeight: '600',
-          textDecorationLine: completed ? 'line-through' : 'none',
           opacity: dimmed,
         }}
       >
@@ -170,7 +177,7 @@ export function TaskRow({
           </Text>
         )}
         {title}
-      </Text>
+      </StruckText>
       <View
         style={{
           opacity: dimmed,
@@ -413,9 +420,9 @@ function SubtasksArrow({
         opacity: fixed || pressed ? 0.5 : 1,
       })}
     >
-      <View style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
+      <Turned by={open ? 90 : 0}>
         <ChevronRight size={15} color={colors['muted-foreground']} />
-      </View>
+      </Turned>
     </Pressable>
   )
 }
@@ -426,11 +433,13 @@ function SubtasksArrow({
  */
 export function ChildRow({
   child,
+  asked,
   readOnly,
   onCompletedChange,
   onOpen,
 }: {
   child: TaskListItem
+  asked: boolean | null
   readOnly: boolean
   onCompletedChange: (completed: boolean) => void
   onOpen: () => void
@@ -474,17 +483,18 @@ export function ChildRow({
             paddingVertical: spacing['space-1'],
           }}
         >
-          <Text
+          <StruckText
+            struck={completed}
+            asked={asked}
             style={{
               color: completed ? colors['muted-foreground'] : colors.foreground,
               fontSize: 13.5,
               lineHeight: 19,
               fontWeight: '500',
-              textDecorationLine: completed ? 'line-through' : 'none',
             }}
           >
             {title}
-          </Text>
+          </StruckText>
           <LabelBadges labels={labels} />
           {note && (
             <Text
@@ -502,17 +512,18 @@ export function ChildRow({
   )
 }
 
+function Separator() {
+  const colors = useColors()
+  return <View style={{ height: 1, backgroundColor: colors.border }} />
+}
+
 /** The rows of a list, a separator between each two. */
 export function TaskRows({ children }: PropsWithChildren) {
-  const colors = useColors()
   return (
     <View>
-      {Children.toArray(children).map((row, index) => (
-        <Fragment key={isValidElement(row) && row.key !== null ? row.key : index}>
-          {index > 0 && <View style={{ height: 1, backgroundColor: colors.border }} />}
-          {row}
-        </Fragment>
-      ))}
+      <FoldingRows glows between={Separator}>
+        {children}
+      </FoldingRows>
     </View>
   )
 }
@@ -602,11 +613,13 @@ export function TaskGroup({
             {open}
           </Text>
         </View>
-        <View style={{ transform: [{ rotate: expanded ? '0deg' : '-90deg' }] }}>
+        <Turned by={expanded ? 0 : -90}>
           <ChevronDown size={15} color={colors['muted-foreground']} />
-        </View>
+        </Turned>
       </Pressable>
-      {expanded && <TaskRows>{children}</TaskRows>}
+      <Fold open={expanded}>
+        <TaskRows>{children}</TaskRows>
+      </Fold>
     </View>
   )
 }

@@ -14,6 +14,7 @@ import { accountStore } from '@/modules/account'
 import { guestMoveEnds, followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
 import { device, fakeSpace } from './fake-task-space'
+import { expectPlace, pressBack, underSheets } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -135,7 +136,7 @@ test('the guest starts with an empty Today and adds a task for today with ＋', 
   expect(screen.getByText('Добавьте первую задачу кнопкой ＋')).toBeVisible()
 
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Новая задача' })))
-  expect(screen.getByText('Входящие · Сегодня')).toBeVisible()
+  expectPlace('Входящие', 'Сегодня')
   // «Готово» waits for a title.
   expect(screen.getByRole('button', { name: 'Готово' })).toBeDisabled()
   await act(() => fireEvent.changeText(screen.getByLabelText('Название'), '   '))
@@ -447,19 +448,21 @@ test('the details of an account tell how far a title and a priority got', async 
   ])
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Правка в пути, Сегодня' })))
   // One note in the row and one in the details, not one for each field.
-  expect(screen.getAllByText('Ожидает отправки')).toHaveLength(2)
+  expect(screen.getAllByText('Ожидает отправки', underSheets)).toHaveLength(2)
   expect(screen.getByRole('button', { name: 'Приоритет: Высокий' })).toBeEnabled()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Назад' })))
 
   // Another title in Focus leaves the local one free to change.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Другое название, Сегодня' })))
-  expect(screen.getAllByText('Конфликт: на сервере другое название')).toHaveLength(2)
+  expect(screen.getAllByText('Конфликт: на сервере другое название', underSheets)).toHaveLength(2)
   expect(screen.getByLabelText('Название задачи')).toBeEnabled()
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Назад' })))
 
   // A task Focus refused can no longer be changed.
   await act(() => fireEvent.press(screen.getByRole('button', { name: 'Чужая задача, Сегодня' })))
-  expect(screen.getAllByText('Не отправлено: сервер отклонил изменение')).toHaveLength(2)
+  expect(screen.getAllByText('Не отправлено: сервер отклонил изменение', underSheets)).toHaveLength(
+    2,
+  )
   expect(screen.getByLabelText('Название задачи')).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Приоритет: Без приоритета' })).toBeDisabled()
 })
@@ -544,7 +547,7 @@ test('a title typed before «Продолжить черновик» does not mo
   await signIn()
   await press('Новая задача')
   expect(typed()).toHaveDisplayValue('')
-  await press('Назад')
+  await pressBack()
   await act(() => accountStore.signOut())
   await press('Новая задача')
   expect(typed()).toHaveDisplayValue('')

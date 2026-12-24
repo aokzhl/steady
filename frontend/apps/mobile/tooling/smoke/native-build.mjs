@@ -24,8 +24,18 @@ export async function fingerprint(platform) {
   // Loaded late: the command installs the dependencies first.
   const load = createRequire(join(mobile, 'package.json'))
   const { createFingerprintAsync, SourceSkips } = load('expo/fingerprint')
+  // The flags of Reanimated in `package.json` are compiled in, and Expo does not know them.
+  const { reanimated = {} } = load('./package.json')
   const { hash } = await createFingerprintAsync(mobile, {
     platforms: [platform],
+    extraSources: [
+      {
+        type: 'contents',
+        id: 'reanimated',
+        contents: JSON.stringify(reanimated),
+        reasons: ['reanimated'],
+      },
+    ],
     // Neither package scripts nor what an earlier prebuild left behind change the build.
     sourceSkips: SourceSkips.PackageJsonScriptsAll,
     ignorePaths: ['ios/**', 'android/**'],

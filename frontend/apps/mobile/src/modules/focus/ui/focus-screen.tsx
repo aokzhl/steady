@@ -8,6 +8,7 @@ import { Text, View } from 'react-native'
 import { useLastPlace } from '@/modules/task-space'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { Appear } from '@/shared/ui/appear'
 import { ScreenContent, ScreenHeading } from '@/shared/ui/screen'
 import { Select } from '@/shared/ui/select'
 import { useColors } from '@/shared/ui/theme'
@@ -98,24 +99,29 @@ function Focus({
   )
 }
 
+/** What stands under the dial: it changes as the session starts and ends, and the dial stays. */
+const under = { width: '100%', alignItems: 'center', gap: 15 } as const
+
 function Running({ session }: { session: ShownSession }) {
   const colors = useColors()
   const { pomodoro } = session
   return (
     <>
       <SessionDial session={session} width={244} />
-      <TimeAdjustment session={session} />
-      {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
-        <CycleReset plan={pomodoro.plan} />
-      )}
-      <Text
-        testID="focus-owner"
-        numberOfLines={2}
-        style={{ maxWidth: 330, textAlign: 'center', color: colors.foreground, fontSize: 15 }}
-      >
-        {sessionTitle(session)}
-      </Text>
-      <SessionActions session={session} />
+      <Appear style={under}>
+        <TimeAdjustment session={session} />
+        {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
+          <CycleReset plan={pomodoro.plan} />
+        )}
+        <Text
+          testID="focus-owner"
+          numberOfLines={2}
+          style={{ maxWidth: 330, textAlign: 'center', color: colors.foreground, fontSize: 15 }}
+        >
+          {sessionTitle(session)}
+        </Text>
+        <SessionActions session={session} />
+      </Appear>
     </>
   )
 }
@@ -147,56 +153,58 @@ function Start({
   return (
     <>
       <IdleDial tool={tool} plan={plan} />
-      {tool === 'pomodoro' && plan && plan.intervals > 1 && <CycleReset plan={plan} />}
-      {tool === 'pomodoro' && settingsFailed && (
-        <View style={{ alignItems: 'center', gap: 8 }}>
-          <Alert>Не удалось прочитать параметры помодоро. Повторите попытку.</Alert>
-          <Action
-            label="Повторить"
-            variant="secondary"
-            centered
-            testID="retry-settings"
-            onPress={onRetry}
+      <Appear style={under}>
+        {tool === 'pomodoro' && plan && plan.intervals > 1 && <CycleReset plan={plan} />}
+        {tool === 'pomodoro' && settingsFailed && (
+          <View style={{ alignItems: 'center', gap: 8 }}>
+            <Alert>Не удалось прочитать параметры помодоро. Повторите попытку.</Alert>
+            <Action
+              label="Повторить"
+              variant="secondary"
+              centered
+              testID="retry-settings"
+              onPress={onRetry}
+            />
+          </View>
+        )}
+        <View style={{ width: '100%', maxWidth: 260 }}>
+          <Select
+            label="Задача для фокуса"
+            hint="Открывает список задач"
+            value={task?.occurrence ?? null}
+            valueText={task?.title ?? 'Без задачи'}
+            choices={[
+              { value: null, label: 'Без задачи' },
+              ...tasks.map(({ occurrence, title }) => ({ value: occurrence, label: title })),
+            ]}
+            testID="focus-task"
+            onChange={setChosen}
           />
         </View>
-      )}
-      <View style={{ width: '100%', maxWidth: 260 }}>
-        <Select
-          label="Задача для фокуса"
-          hint="Открывает список задач"
-          value={task?.occurrence ?? null}
-          valueText={task?.title ?? 'Без задачи'}
-          choices={[
-            { value: null, label: 'Без задачи' },
-            ...tasks.map(({ occurrence, title }) => ({ value: occurrence, label: title })),
-          ]}
-          testID="focus-task"
-          onChange={setChosen}
-        />
-      </View>
-      {start.isError && <Alert>{startProblem(start)}</Alert>}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
-        <Action
-          label="Начать"
-          icon={Play}
-          centered
-          testID="start-session"
-          disabled={!known || start.isPending}
-          onPress={() => start.mutate({ tool, occurrence: task?.occurrence ?? null })}
-        />
-        {tool === 'pomodoro' && (
+        {start.isError && <Alert>{startProblem(start)}</Alert>}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
           <Action
-            label="Параметры"
-            accessibilityLabel="Параметры помодоро"
-            icon={Settings2}
-            variant="secondary"
+            label="Начать"
+            icon={Play}
             centered
-            testID="edit-settings"
-            disabled={!known || plan === null || settingsFailed}
-            onPress={() => plan && setEditing({ plan, task: ofTask })}
+            testID="start-session"
+            disabled={!known || start.isPending}
+            onPress={() => start.mutate({ tool, occurrence: task?.occurrence ?? null })}
           />
-        )}
-      </View>
+          {tool === 'pomodoro' && (
+            <Action
+              label="Параметры"
+              accessibilityLabel="Параметры помодоро"
+              icon={Settings2}
+              variant="secondary"
+              centered
+              testID="edit-settings"
+              disabled={!known || plan === null || settingsFailed}
+              onPress={() => plan && setEditing({ plan, task: ofTask })}
+            />
+          )}
+        </View>
+      </Appear>
       {editing && (
         <PlanSheet
           plan={editing.plan}

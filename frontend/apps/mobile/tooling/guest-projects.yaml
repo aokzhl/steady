@@ -52,7 +52,8 @@ tags:
     id: list-today
 - tapOn:
     id: new-task
-- assertVisible: Студия · Без даты
+- assertVisible: 'Проект: Студия'
+- assertVisible: 'День: Без даты'
 - waitForAnimationToEnd
 - inputText: Собрать выводы
 - tapOn:

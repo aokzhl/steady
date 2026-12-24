@@ -8,6 +8,8 @@ import Play from 'lucide-react-native/icons/play'
 import Square from 'lucide-react-native/icons/square'
 import { useEffect, useRef } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
+import Animated from 'react-native-reanimated'
+import { coming, going, makingRoom } from '@/shared/lib/motion'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
@@ -76,20 +78,27 @@ export function SessionActions({
         }}
       >
         {actions.map((action, index) => (
-          <Action
-            key={action}
-            label={sessionActionLabels[action]}
-            icon={icons[action]}
-            variant={index === 0 && action !== 'stop' ? 'filled' : 'text'}
-            pill={panel}
-            // So «Начать отдых», «К работе» and «Стоп» stand in one row.
-            room={index === 0 ? 'normal' : 'narrow'}
-            // The main action pauses and goes on, whatever it is called now.
-            testID={
-              action === 'stop' ? 'stop-session' : index === 0 ? 'toggle-session' : 'change-stage'
-            }
-            onPress={() => run(action)}
-          />
+          <Animated.View
+            // The main one stays the same button, whatever it is called now.
+            key={index === 0 && action !== 'stop' ? 'main' : action}
+            layout={makingRoom}
+            entering={coming}
+            exiting={going}
+          >
+            <Action
+              label={sessionActionLabels[action]}
+              icon={icons[action]}
+              variant={index === 0 && action !== 'stop' ? 'filled' : 'text'}
+              pill={panel}
+              // So «Начать отдых», «К работе» and «Стоп» stand in one row.
+              room={index === 0 ? 'normal' : 'narrow'}
+              // The main action pauses and goes on, whatever it is called now.
+              testID={
+                action === 'stop' ? 'stop-session' : index === 0 ? 'toggle-session' : 'change-stage'
+              }
+              onPress={() => run(action)}
+            />
+          </Animated.View>
         ))}
       </View>
     </>

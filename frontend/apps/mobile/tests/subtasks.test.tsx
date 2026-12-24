@@ -12,6 +12,7 @@ import {
   showList,
   stopApp,
   systemBack,
+  underSheets,
 } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -72,7 +73,7 @@ const tap = (label: string | RegExp) =>
 /** The rows of the list from the top: every task, and under an open one its subtasks. */
 const rows = () =>
   screen
-    .queryAllByTestId(/^(task|child)-title$/)
+    .queryAllByTestId(/^(task|child)-title$/, underSheets)
     .map((row) => (row.props.accessibilityLabel as string).split(',')[0])
 const arrow = (title: string) => screen.getByRole('button', { name: 'Подзадачи: ' + title })
 /** Answers the system dialog on screen. */

@@ -130,7 +130,7 @@ export function PlanSheet({
                 gap: spacing['space-2'],
               }}
             >
-              <CheckboxSquare checked={remember} />
+              <CheckboxSquare checked={remember} asked={remember} />
               <Text
                 style={{
                   flex: 1,

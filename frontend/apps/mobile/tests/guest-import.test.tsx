@@ -190,15 +190,13 @@ test('the page waits until the sheets are closed, and stays once it is open', as
   const withSheet = (
     <>
       <GuestImportPage />
-      <Window visible />
+      <Window onRequestClose={() => {}} />
     </>
   )
   await screen.rerender(withSheet)
   await signIn(a)
   expect(page()).toBeNull()
   await screen.rerender(<GuestImportPage />)
-  expect(page()).toBeNull()
-  await act(async () => void jest.advanceTimersByTime(1000))
   expect(title()).toBe('Перенести гостевые данные в аккаунт?')
   await screen.rerender(withSheet)
   expect(page()).not.toBeNull()

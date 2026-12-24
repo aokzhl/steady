@@ -1,7 +1,8 @@
 import { useState, type PropsWithChildren } from 'react'
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Rect } from './menu'
+import { Pop } from './pop'
 import { useColors, useColorTheme } from './theme'
 import { Window } from './window'
 
@@ -39,21 +40,16 @@ export function Popover({
   )
   const top = anchor ? anchor.y + anchor.height + gap : insets.top
   return (
-    <Window
-      visible
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onClose}
-    >
+    <Window onRequestClose={onClose}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Закрыть панель"
         onPress={onClose}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
       />
-      <View
+      <Pop
+        ready={anchor !== null && drawn}
+        origin={{ x: centre - left, y: 0 }}
         accessibilityLabel={label}
         onAccessibilityEscape={onClose}
         onLayout={() => setDrawn(true)}
@@ -68,14 +64,12 @@ export function Popover({
           borderRadius: 23,
           backgroundColor: colors.popover,
           boxShadow: `0 10px 32px ${colors['shadow-color']}${theme === 'dark' ? 'B0' : '45'}`,
-          // Shown once its place is known, so it never flashes at the wrong spot.
-          opacity: anchor !== null && drawn ? 1 : 0,
         }}
       >
         <ScrollView alwaysBounceVertical={false} contentContainerStyle={{ padding: 14 }}>
           {children}
         </ScrollView>
-      </View>
+      </Pop>
     </Window>
   )
 }

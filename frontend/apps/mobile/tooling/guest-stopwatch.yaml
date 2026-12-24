@@ -114,6 +114,9 @@ tags:
     text: Подготовить первый экран лендинга
 - tapOn: Подготовить первый экран лендинга, Сегодня
 - assertVisible: Детали задачи
+- waitForAnimationToEnd
+# Android tells what is under the buttons of the details as visible, so a scroll comes first.
+- scroll
 - scrollUntilVisible:
     element:
       id: focus-result
@@ -138,6 +141,7 @@ tags:
 - tapOn:
     id: complete-task
 - assertVisible: Выполнено
+- scroll
 - assertVisible:
     id: focus-result
     index: 1

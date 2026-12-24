@@ -21,6 +21,9 @@ appId: app.steady.mobile
     when:
       platform: Android
     commands:
+      # The keyboard stays under the menu of the priority, and the system back would only close it.
+      - hideKeyboard
+      - waitForAnimationToEnd
       - back
 - runFlow:
     when:
@@ -44,7 +47,6 @@ appId: app.steady.mobile
     id: list-tomorrow
 - tapOn:
     id: new-task
-# The sheet rises with the keyboard.
 - waitForAnimationToEnd
 - tapOn: Продолжить черновик
 - assertVisible: Позвонить в банк
@@ -71,8 +73,9 @@ appId: app.steady.mobile
 - tapOn: Подробнее
 - tapOn: Удалить черновик
 - tapOn: (?i)Удалить
-- assertNotVisible: Лишнее
-- tapOn: Назад
+# The form closes with it.
+- assertNotVisible: Удалить черновик
 - tapOn:
     id: new-task
+- assertNotVisible: Лишнее
 - assertVisible: Подробнее

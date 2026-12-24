@@ -3,7 +3,6 @@ import { labelChoices, labelNamed, labelNameProblem } from '@steady/task-sync/la
 import Plus from 'lucide-react-native/icons/plus'
 import { useRef, useState } from 'react'
 import { Keyboard, Pressable, Text, View, type TextInputInstance } from 'react-native'
-import { showKeyboard } from '@/shared/lib/show-keyboard'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { Sheet } from '@/shared/ui/sheet'
@@ -92,9 +91,7 @@ export function LabelsSheet({
       onClose={picker.close}
       action={null}
       testID="labels-sheet"
-      onShow={() => {
-        if (typesFirst) showKeyboard(field)
-      }}
+      typesFirst={typesFirst}
       footer={
         <View style={{ flex: 1 }}>
           <Action wide label="Готово" testID="labels-done" onPress={picker.close} />

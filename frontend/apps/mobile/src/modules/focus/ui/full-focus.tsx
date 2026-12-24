@@ -1,7 +1,9 @@
 import { sessionTitle } from '@steady/task-sync/time-session'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import { Platform, ScrollView, Text, View } from 'react-native'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useComing } from '@/shared/ui/coming'
 import { BarIcon } from '@/shared/ui/top-bar'
 import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
 import type { ShownSession } from '../model/session'
@@ -22,98 +24,95 @@ const android = Platform.OS === 'android'
 export function FullFocus({ place }: { place: string }) {
   const { session, full, closeFull } = useFocus()
   if (!isOfTask(session) || full?.place !== place || full.session !== session.id) return null
-  return <OpenFocus session={session} onClose={closeFull} />
+  return (
+    <Window onRequestClose={closeFull}>
+      <OpenFocus session={session} onClose={closeFull} />
+    </Window>
+  )
 }
 
 function OpenFocus({ session, onClose }: { session: ShownSession; onClose: () => void }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const { pomodoro } = session
+  const { shown, slides, still } = useComing()
+  const place = useAnimatedStyle(() => ({
+    opacity: slides ? 1 : shown.get(),
+    transform: [{ translateY: slides ? `${(1 - shown.get()) * 100}%` : 0 }],
+  }))
   return (
-    <Window
-      visible
-      animationType="slide"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onClose}
+    <Animated.View
+      nativeID={still}
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
+      testID="full-focus"
+      style={[{ flex: 1, backgroundColor: colors.background }, place]}
     >
       <View
-        accessibilityViewIsModal
-        onAccessibilityEscape={onClose}
-        testID="full-focus"
-        style={{ flex: 1, backgroundColor: colors.background }}
+        style={{
+          paddingTop: insets.top + spacing['space-2'],
+          paddingBottom: spacing['space-2'],
+          paddingLeft: Math.max(insets.left, android ? spacing['space-2'] : spacing['space-4']),
+          paddingRight: Math.max(insets.right, android ? spacing['space-2'] : spacing['space-4']),
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: android ? colors.card : colors.background,
+          borderBottomWidth: android ? 1 : 0,
+          borderBottomColor: colors.border,
+        }}
       >
-        <View
+        <BarIcon label="Свернуть фокус" icon={ChevronDown} testID="close-focus" onPress={onClose} />
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
           style={{
-            paddingTop: insets.top + spacing['space-2'],
-            paddingBottom: spacing['space-2'],
-            paddingLeft: Math.max(insets.left, android ? spacing['space-2'] : spacing['space-4']),
-            paddingRight: Math.max(insets.right, android ? spacing['space-2'] : spacing['space-4']),
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: android ? colors.card : colors.background,
-            borderBottomWidth: android ? 1 : 0,
-            borderBottomColor: colors.border,
+            flex: 1,
+            marginRight: touchTarget,
+            textAlign: 'center',
+            color: colors.foreground,
+            fontSize: 17,
+            fontWeight: '700',
+            letterSpacing: -0.4,
           }}
         >
-          <BarIcon
-            label="Свернуть фокус"
-            icon={ChevronDown}
-            testID="close-focus"
-            onPress={onClose}
-          />
-          <Text
-            accessibilityRole="header"
-            maxFontSizeMultiplier={1.6}
-            style={{
-              flex: 1,
-              marginRight: touchTarget,
-              textAlign: 'center',
-              color: colors.foreground,
-              fontSize: 17,
-              fontWeight: '700',
-              letterSpacing: -0.4,
-            }}
-          >
-            Фокус
-          </Text>
-        </View>
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerStyle={{
-            flexGrow: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 17,
-            paddingTop: spacing['space-4'],
-            paddingBottom: insets.bottom + 26,
-            paddingLeft: Math.max(insets.left, spacing['space-4']),
-            paddingRight: Math.max(insets.right, spacing['space-4']),
-          }}
-        >
-          <Text
-            testID="session-title"
-            numberOfLines={3}
-            maxFontSizeMultiplier={1.8}
-            style={{
-              maxWidth: '90%',
-              textAlign: 'center',
-              color: colors.foreground,
-              fontSize: 19,
-              lineHeight: 28,
-              fontWeight: '600',
-            }}
-          >
-            {sessionTitle(session)}
-          </Text>
-          <SessionDial session={session} width={272} />
-          <TimeAdjustment session={session} />
-          {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
-            <CycleReset plan={pomodoro.plan} />
-          )}
-          <SessionActions session={session} />
-        </ScrollView>
+          Фокус
+        </Text>
       </View>
-    </Window>
+      <ScrollView
+        alwaysBounceVertical={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 17,
+          paddingTop: spacing['space-4'],
+          paddingBottom: insets.bottom + 26,
+          paddingLeft: Math.max(insets.left, spacing['space-4']),
+          paddingRight: Math.max(insets.right, spacing['space-4']),
+        }}
+      >
+        <Text
+          testID="session-title"
+          numberOfLines={3}
+          maxFontSizeMultiplier={1.8}
+          style={{
+            maxWidth: '90%',
+            textAlign: 'center',
+            color: colors.foreground,
+            fontSize: 19,
+            lineHeight: 28,
+            fontWeight: '600',
+          }}
+        >
+          {sessionTitle(session)}
+        </Text>
+        <SessionDial session={session} width={272} />
+        <TimeAdjustment session={session} />
+        {pomodoro?.stage === 'work' && pomodoro.plan.intervals > 1 && (
+          <CycleReset plan={pomodoro.plan} />
+        )}
+        <SessionActions session={session} />
+      </ScrollView>
+    </Animated.View>
   )
 }

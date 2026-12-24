@@ -33,7 +33,6 @@ import {
   Platform,
   Pressable,
   Text,
-  TextInput,
   View,
   type TextInputInstance,
 } from 'react-native'
@@ -46,6 +45,7 @@ import { Action, type ActionProps } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { FittedRow } from '@/shared/ui/fitted-row'
 import { IconButton } from '@/shared/ui/icon-button'
+import { Input } from '@/shared/ui/input'
 import { Sheet } from '@/shared/ui/sheet'
 import { returnKey } from '@/shared/ui/text-field'
 import { dimensions, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
@@ -340,7 +340,7 @@ function TitleField({
           borderColor: edit.problem ? colors.destructive : focused ? colors.ring : 'transparent',
         }}
       >
-        <TextInput
+        <Input
           ref={ref}
           accessibilityLabel={label}
           accessibilityHint={edit.problem ?? undefined}
@@ -790,7 +790,7 @@ function OpenDetails({
   return (
     <Sheet
       title="Детали задачи"
-      onClose={() => void close()}
+      onClose={() => close()}
       onBack={() => void close()}
       fit={blocked !== null || parent !== null}
       // The details of a subtask over these show it instead.

@@ -1,7 +1,8 @@
 import Check from 'lucide-react-native/icons/check'
-import { useMemo } from 'react'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { useEffect, useMemo, useRef } from 'react'
+import { Platform, Pressable, Text, View, type HostInstance } from 'react-native'
 import { EnrichedTextInput } from 'react-native-enriched-html'
+import { useReveal } from '@/shared/lib/reveal'
 import { Alert } from '@/shared/ui/alert'
 import { noteMarkers, spacing, typography, useColors } from '@/shared/ui/theme'
 import type { NoteEditor } from '../model/note-editor'
@@ -71,7 +72,15 @@ export function NoteField({
   onRetry?: (() => void) | null
 }) {
   const colors = useColors()
-  const { opened, marker } = note
+  const { opened, marker, draw } = note
+  const isOpen = opened !== null
+  useEffect(() => (isOpen ? draw() : undefined), [isOpen, draw])
+  const box = useRef<HostInstance>(null)
+  const reveal = useReveal()
+  useEffect(() => {
+    // As it is opened, and once more as the keyboard comes over it.
+    if (isOpen) reveal(box)
+  }, [isOpen, reveal])
   // The same object keeps the editor from styling the whole note anew with every letter.
   const htmlStyle = useMemo(
     () => ({
@@ -110,6 +119,7 @@ export function NoteField({
         </View>
       ) : (
         <Pressable
+          ref={box}
           // The lines are what a screen reader reads and opens.
           accessible={false}
           testID="note"

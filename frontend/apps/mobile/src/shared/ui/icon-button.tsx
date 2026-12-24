@@ -1,6 +1,7 @@
 import type { LucideProps } from 'lucide-react-native'
 import type { ComponentType, Ref } from 'react'
-import { Pressable, type HostInstance } from 'react-native'
+import { type HostInstance } from 'react-native'
+import { Press } from './press'
 import { controlHeight, dimensions, touchSlop, touchTarget, useColors } from './theme'
 
 /** How wide the phone mockups draw the button on a surface; its touch target is larger. */
@@ -34,7 +35,7 @@ export function IconButton({
   const colors = useColors()
   const slop = (touchTarget - filledWidth) / 2
   return (
-    <Pressable
+    <Press
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -54,6 +55,6 @@ export function IconButton({
       })}
     >
       <Icon size={iconSize} color={subtle ? colors['muted-foreground'] : colors.foreground} />
-    </Pressable>
+    </Press>
   )
 }

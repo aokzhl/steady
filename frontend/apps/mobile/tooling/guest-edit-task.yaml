@@ -21,20 +21,11 @@ appId: app.steady.mobile
 - eraseText: 16
 - inputText: Написать в страховую
 - pressKey: Enter
+- waitForAnimationToEnd
 - tapOn:
     id: priority-flag
 - assertVisible: Без приоритета
 - assertVisible: Самый низкий
-# The system back closes the menu and leaves the details open.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - back
-      - assertNotVisible: Самый низкий
-      - assertVisible: Детали задачи
-      - tapOn:
-          id: priority-flag
 - tapOn: Высокий
 - assertNotVisible: Самый низкий
 - assertVisible: 'Приоритет: Высокий'
@@ -48,10 +39,25 @@ appId: app.steady.mobile
     visible: Написать в страховую, Сегодня
     timeout: 30000
 - assertVisible: 'Приоритет: Высокий'
-
-# Closing with an empty title offers to correct it or to give the change up.
 - tapOn:
     id: task-title
+
+# The system back closes the menu and leaves the details open. Nothing is typed before it: Maestro
+# types Cyrillic with a keyboard of its own, which stays after the field and takes the back.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          id: priority-flag
+      - assertVisible: Самый низкий
+      - waitForAnimationToEnd
+      - back
+      - assertNotVisible: Самый низкий
+      - assertVisible: Детали задачи
+
+# Closing with an empty title offers to correct it or to give the change up.
 - tapOn:
     id: details-title
     point: '95%,50%'

@@ -8,18 +8,12 @@ import {
   type PropsWithChildren,
   type ReactNode,
 } from 'react'
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-  type ScrollViewInstance,
-} from 'react-native'
+import { Keyboard, Platform, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RevealContext, useContentReveal, type Reveal } from '@/shared/lib/reveal'
-import { floatingSize, screenTitle, spacing, typography, useColors } from './theme'
+import { floatingSize, leastScroll, screenTitle, spacing, typography, useColors } from './theme'
+import { useNoWindows } from './window'
 
 type ScreenScroll = {
   toStart: () => void
@@ -42,29 +36,20 @@ export function Screen({ bar, children }: PropsWithChildren<{ bar: ReactNode }>)
   )
 }
 
-/**
- * The top bar of a screen and `nav` at its bottom around what changes between them, one
- * `ScreenContent` at a time.
- */
-export function ScreenFrame({
-  bar,
-  nav,
-  children,
-}: PropsWithChildren<{ bar: ReactNode; nav?: ReactNode }>) {
+/** The top bar of a screen over what changes under it, one `ScreenContent` at a time. */
+export function ScreenFrame({ bar, children }: PropsWithChildren<{ bar: ReactNode }>) {
   const colors = useColors()
   return (
     <View style={{ flex: 1, backgroundColor: colors.workspace }}>
       {bar}
       {children}
-      {nav}
     </View>
   )
 }
 
 /**
- * The scrolled content of a screen; the keyboard shortens it on iOS, and Android resizes the window
- * for it. `floating` stays over the content in the bottom right corner, which scrolls clear of it,
- * and `notice` beside it. `covered` is how high the frame's `nav` stands over the bottom of it all.
+ * The scrolled content of a screen; the keyboard shortens it. `floating` stays over the content in the bottom right corner, which scrolls clear of it,
+ * and `notice` beside it. `covered` is how high the bar of the places stands over the bottom of it all.
  * Inside a hidden `Activity` it keeps its place for when it is shown again.
  */
 export function ScreenContent({
@@ -74,11 +59,12 @@ export function ScreenContent({
   children,
 }: PropsWithChildren<{ covered?: number; floating?: ReactNode; notice?: ReactNode }>) {
   const insets = useSafeAreaInsets()
+  const uncovered = useNoWindows()
   const content = useRef<ScrollViewInstance>(null)
   const under = covered ?? insets.bottom
   const cornerBottom = under + spacing['space-4']
   const end = under + (floating ? floatingSize + spacing['space-4'] : 0)
-  const { viewport, reveal, onScroll, offset } = useContentReveal(content, end)
+  const { viewport, reveal, onScroll, offset } = useContentReveal(content, { covered: end })
   const corner = {
     right: Math.max(insets.right, spacing['space-5']),
     bottom: cornerBottom,
@@ -121,10 +107,12 @@ export function ScreenContent({
   return (
     <>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        // Under a sheet the content stays as it was: the keyboard is not its own.
+        enabled={uncovered}
         style={{ flex: 1 }}
       >
-        <View ref={viewport} collapsable={false} style={{ flex: 1 }}>
+        <View ref={viewport} collapsable={false} style={{ flex: 1, minHeight: leastScroll }}>
           <ScrollView
             ref={content}
             onScroll={onScroll}

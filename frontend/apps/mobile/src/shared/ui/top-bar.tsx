@@ -2,9 +2,11 @@ import Activity from 'lucide-react-native/icons/activity'
 import type { LucideIcon } from 'lucide-react-native'
 import ArrowLeft from 'lucide-react-native/icons/arrow-left'
 import type { ReactNode } from 'react'
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Platform, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Swap } from './appear'
 import { IconButton } from './icon-button'
+import { Press } from './press'
 import { spacing, touchTarget, typography, useColors } from './theme'
 
 const android = Platform.OS === 'android'
@@ -86,7 +88,8 @@ export function TopBar({
 }: {
   menu?: ReactNode
   action?: ReactNode
-  centre?: ReactNode
+  /** Another `id` is another thing in its place. */
+  centre?: { id: string; content: ReactNode } | null
 }) {
   // As wide as the end, so that the middle is in the middle; a phone 320 pt wide has no room for it.
   const even = useWindowDimensions().width >= 360
@@ -103,9 +106,13 @@ export function TopBar({
         }}
       >
         {menu}
-        {android && centre === null && <Brand />}
+        {android && (
+          <Swap id={centre === null ? 'brand' : null}>{centre === null && <Brand />}</Swap>
+        )}
       </View>
-      {centre ?? (!android && <Brand />)}
+      <Swap id={centre ? centre.id : android ? null : 'brand'}>
+        {centre ? centre.content : !android && <Brand />}
+      </Swap>
       <View
         style={{
           flex: 1,
@@ -178,7 +185,7 @@ export function BarIcon({
 }) {
   const colors = useColors()
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
@@ -195,6 +202,6 @@ export function BarIcon({
       })}
     >
       <Icon size={android ? 21 : 19} color={colors.foreground} />
-    </Pressable>
+    </Press>
   )
 }

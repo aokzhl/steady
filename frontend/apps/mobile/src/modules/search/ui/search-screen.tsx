@@ -11,25 +11,18 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import SearchIcon from 'lucide-react-native/icons/search'
 import X from 'lucide-react-native/icons/x'
 import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react'
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-  type TextInputInstance,
-} from 'react-native'
+import { Keyboard, Pressable, ScrollView, Text, View, type TextInputInstance } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ProjectDot } from '@/modules/projects'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
 import { useMovingRows } from '@/shared/lib/moving-rows'
-import { showKeyboard } from '@/shared/lib/show-keyboard'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
+import { useComing } from '@/shared/ui/coming'
 import { IconButton } from '@/shared/ui/icon-button'
+import { Input } from '@/shared/ui/input'
 import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { useSearch, type SearchPlace, type ShownResults } from '../model/search'
 import { Window } from '@/shared/ui/window'
@@ -169,20 +162,7 @@ function Message({
   )
 }
 
-/**
- * The search over the whole screen (M8 (#136)): first through the open list, `place`, and with
- * «Искать во всех задачах» through every task. It changes nothing; «Отмена» and the system back
- * leave everything as it was.
- */
-export function SearchScreen({
-  owner,
-  place,
-  opening,
-  storageEmpty,
-  loading,
-  onChoose,
-  onClose,
-}: {
+type SearchProps = {
   owner: string
   place: SearchPlace
   /** Counts the openings of the file, see `useSearch`. */
@@ -194,12 +174,37 @@ export function SearchScreen({
   /** The user chose a result; the search closes with it. */
   onChoose: (result: SearchResult) => void
   onClose: () => void
-}) {
+}
+
+/**
+ * The search over the whole screen (M8 (#136)): first through the open list, `place`, and with
+ * «Искать во всех задачах» through every task. It changes nothing; «Отмена» and the system back
+ * leave everything as it was.
+ */
+export function SearchScreen(props: SearchProps) {
+  return (
+    <Window onRequestClose={props.onClose}>
+      <OpenSearch {...props} />
+    </Window>
+  )
+}
+
+function OpenSearch({
+  owner,
+  place,
+  opening,
+  storageEmpty,
+  loading,
+  onChoose,
+  onClose,
+}: SearchProps) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const field = useRef<TextInputInstance>(null)
   const { query, type, everywhere, widen, shown, failed, again } = useSearch(owner, place, opening)
   const keyboardShown = useKeyboardShown()
+  const coming = useComing({ fades: true })
+  const seen = useAnimatedStyle(() => ({ opacity: coming.shown.get() }))
   const rows = useMovingRows()
   /** A second tap on a result, before the screen is gone, chooses nothing more. */
   const chosen = useRef(false)
@@ -221,18 +226,8 @@ export function SearchScreen({
       ? emptySearchText({ list: place.list, everywhere, storageEmpty })
       : { title: loading, hint: null }
   return (
-    <Window
-      visible
-      animationType="fade"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onClose}
-      onShow={() => showKeyboard(field)}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, backgroundColor: colors.background }}
-      >
+    <Animated.View style={[{ flex: 1, backgroundColor: colors.background }, seen]}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <View
           testID="search"
           accessibilityViewIsModal
@@ -252,7 +247,7 @@ export function SearchScreen({
             }}
           >
             <SearchIcon size={16} color={colors['muted-foreground']} />
-            <TextInput
+            <Input
               ref={field}
               accessibilityLabel="Поиск задач"
               accessibilityHint="Ищет в названиях и заметках"
@@ -355,6 +350,6 @@ export function SearchScreen({
           <View style={{ height: keyboardShown ? 0 : insets.bottom }} />
         </View>
       </KeyboardAvoidingView>
-    </Window>
+    </Animated.View>
   )
 }

@@ -1,9 +1,16 @@
 import type { PomodoroPlan, SessionTool } from '@steady/task-sync'
 import { clockText, planLabel, sessionStatus, sessionTime } from '@steady/task-sync/time-session'
 import { timeToolName } from '@steady/task-sync/time-results'
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedProps,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg'
+import { instant, useReducedMotion } from '@/shared/lib/motion'
 import { typography, useColors } from '@/shared/ui/theme'
 import { usePassedMs, type ShownSession } from '../model/session'
 
@@ -37,7 +44,6 @@ function Dial({
   const size = Math.min(width, window.width - 48)
   const centre = size / 2
   const radius = centre - ringInset
-  const round = 2 * Math.PI * radius
   const captionText = (
     <Text
       testID="dial-caption"
@@ -90,16 +96,7 @@ function Dial({
             strokeWidth={ringWidth}
           />
           {progress > 0 && (
-            <Circle
-              cx={centre}
-              cy={centre}
-              r={radius}
-              fill="none"
-              stroke={color}
-              strokeWidth={ringWidth}
-              strokeDasharray={[round * progress, round]}
-              transform={`rotate(-90 ${centre} ${centre})`}
-            />
+            <Arc centre={centre} radius={radius} progress={progress} color={color} />
           )}
         </Svg>
         <Text maxFontSizeMultiplier={1.6} style={{ color, fontSize: 12, fontWeight: '600' }}>
@@ -127,6 +124,46 @@ function Dial({
       </View>
       {large && captionText}
     </View>
+  )
+}
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle)
+
+/** How much of the ring has passed. The time comes once a second, and the ring goes on evenly between. */
+function Arc({
+  centre,
+  radius,
+  progress,
+  color,
+}: {
+  centre: number
+  radius: number
+  progress: number
+  color: string
+}) {
+  const reduced = useReducedMotion()
+  const passed = useSharedValue(progress)
+  const round = 2 * Math.PI * radius
+  useEffect(() => {
+    passed.set(
+      instant || reduced
+        ? progress
+        : withTiming(progress, { duration: 1000, easing: Easing.linear }),
+    )
+  }, [progress, reduced, passed])
+  const drawn = useAnimatedProps(() => ({ strokeDashoffset: round * (1 - passed.get()) }))
+  return (
+    <AnimatedCircle
+      cx={centre}
+      cy={centre}
+      r={radius}
+      fill="none"
+      stroke={color}
+      strokeWidth={ringWidth}
+      strokeDasharray={[round, round]}
+      animatedProps={drawn}
+      transform={`rotate(-90 ${centre} ${centre})`}
+    />
   )
 }
 

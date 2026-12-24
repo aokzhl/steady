@@ -16,7 +16,8 @@ appId: app.steady.mobile
 - assertVisible: Все задачи
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Без даты
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Без даты'
 - waitForAnimationToEnd
 - inputText: Разобрать фотографии с поездки, отобрать лучшие для альбома и отправить их родителям
 - tapOn:
@@ -47,7 +48,8 @@ appId: app.steady.mobile
     id: list-inbox
 - tapOn:
     id: new-task
-- assertVisible: Входящие · Без даты
+- assertVisible: 'Проект: Входящие'
+- assertVisible: 'День: Без даты'
 - waitForAnimationToEnd
 - inputText: Купить билеты
 - tapOn:

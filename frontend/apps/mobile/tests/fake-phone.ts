@@ -121,3 +121,17 @@ export const storage = {
   removeItem: async (key: string) => void phone.kept.delete(key),
   multiRemove: async (keys: string[]) => keys.forEach((key) => phone.kept.delete(key)),
 }
+
+const backs: (() => boolean | null | undefined)[] = []
+
+/** `BackHandler` of Android, which the one of iPhone is not. */
+export const backHandler = {
+  exitApp() {},
+  addEventListener(_event: string, listener: (typeof backs)[number]) {
+    backs.push(listener)
+    return { remove: () => void backs.splice(backs.indexOf(listener), 1) }
+  },
+}
+
+/** The system back: the last listener that takes it ends it. */
+export const goBack = () => backs.toReversed().some((listener) => listener())

@@ -4,8 +4,11 @@ import { childrenShown } from '@steady/task-sync/subtask'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo } from 'react-native'
+import { checkDelay, strike } from '@/shared/lib/motion'
 import { useMovingRows } from '@/shared/lib/moving-rows'
 import { Alert } from '@/shared/ui/alert'
+import { useAsked } from '@/shared/ui/checkbox'
+import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import { useTaskCommands } from '../model/task-list'
 import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
 import { ChildRow, TaskRow } from './task-row'
@@ -16,7 +19,8 @@ const flat = (items: readonly TaskListItem[]) => items.flatMap((item) => [item, 
 
 /** What the rows of tasks do; the same object as long as their screen is there. */
 type RowActions = {
-  mark: (id: string, completed: boolean) => void
+  /** Tells whether the mark was written; null if the tap was not meant for this row. */
+  mark: (id: string, completed: boolean) => Promise<boolean> | null
   /** Takes the skip of a week back. */
   unskip: (id: string) => void
   /** Brings a deleted task back by its `taskId`. */
@@ -35,7 +39,7 @@ type RowActions = {
 export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null) {
   const { expand } = useTasks()
   const commands = useTaskCommands(space.owner)
-  const { mutate: complete } = commands.complete
+  const { mutateAsync: complete } = commands.complete
   const { mutate: skip } = commands.skip
   const { mutateAsync: restore } = commands.restore
   const moving = useMovingRows()
@@ -63,9 +67,12 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
   })
   const [actions] = useState<RowActions>(() => ({
     mark(id, completed) {
-      if (!moving.still()) return
+      if (!moving.still()) return null
       marked.current = id
-      complete({ id, completed })
+      return complete({ id, completed }).then(
+        () => true,
+        () => false,
+      )
     },
     unskip(id) {
       if (!moving.still()) return
@@ -90,6 +97,42 @@ export function useOpenTasks(space: Space, rows: readonly TaskListItem[] | null)
 
 type OpenTasks = ReturnType<typeof useOpenTasks>
 
+/** How long a row that a mark takes away stays for the mark to be seen, in ms. */
+const markSeen = checkDelay + strike.duration!
+
+/** A mark the user has just made, on the `item` of the last list; `written` once the file has it. */
+type Made = { completed: boolean; written: TaskListItem | null }
+
+/**
+ * The mark of a row as the user has just made it, until the list tells its own: the row may leave with the
+ * mark, which is seen first. After the mark is written the first list tells what holds, whatever that is.
+ */
+function useMark(item: TaskListItem, mark: RowActions['mark']) {
+  const [made, setMade] = useState<Made | null>(null)
+  const [asked, ask] = useAsked()
+  const staysFor = useStaying()
+  const latest = useRef(item)
+  useEffect(() => {
+    latest.current = item
+  })
+  if (made && (made.completed === item.completed || (made.written && made.written !== item)))
+    setMade(null)
+  return {
+    completed: made?.completed ?? item.completed,
+    asked,
+    onChange(completed: boolean) {
+      const next: Made = { completed, written: null }
+      const own = (change: Made | null) => setMade((last) => (last === next ? change : last))
+      const done = mark(item.id, completed)
+      if (done === null) return
+      staysFor(markSeen)
+      ask(completed)
+      setMade(next)
+      void done.then((written) => own(written ? { completed, written: latest.current } : null))
+    },
+  }
+}
+
 /** A task of a list with its subtasks under it while they are shown. */
 export const TaskItem = memo(function TaskItem({
   item,
@@ -110,6 +153,7 @@ export const TaskItem = memo(function TaskItem({
   actions: RowActions
 }) {
   const shown = childrenShown(item, expanded)
+  const mark = useMark(item, actions.mark)
   return (
     <>
       <TaskRow
@@ -120,7 +164,8 @@ export const TaskItem = memo(function TaskItem({
         subtasks={shown && { ...shown, onToggle: () => actions.expand(item.taskId, !shown.open) }}
         contextOnly={item.contextOnly}
         priority={item.priority ?? null}
-        completed={item.completed}
+        completed={mark.completed}
+        asked={mark.asked}
         skipped={item.skipped}
         day={item.scheduledOn}
         today={today}
@@ -137,23 +182,41 @@ export const TaskItem = memo(function TaskItem({
         labels={item.labels}
         // A deleted task of an archived project can still be brought back.
         readOnly={isArchived(item)}
-        onCompletedChange={(completed) => actions.mark(item.id, completed)}
+        onCompletedChange={mark.onChange}
         onUnskip={() => actions.unskip(item.id)}
         onOpen={() => actions.open(item.id)}
       />
-      {shown?.open &&
-        item.children.map((child) => (
-          <ChildRow
-            key={child.id}
-            child={child}
-            readOnly={isArchived(item)}
-            onCompletedChange={(completed) => actions.mark(child.id, completed)}
-            onOpen={() => actions.open(child.id)}
-          />
-        ))}
+      <Fold open={shown?.open ?? false}>
+        <FoldingRows glows>
+          {item.children.map((child) => (
+            <ChildItem key={child.id} child={child} readOnly={isArchived(item)} actions={actions} />
+          ))}
+        </FoldingRows>
+      </Fold>
     </>
   )
 })
+
+function ChildItem({
+  child,
+  readOnly,
+  actions,
+}: {
+  child: TaskListItem
+  readOnly: boolean
+  actions: RowActions
+}) {
+  const mark = useMark(child, actions.mark)
+  return (
+    <ChildRow
+      child={mark.completed === child.completed ? child : { ...child, completed: mark.completed }}
+      asked={mark.asked}
+      readOnly={readOnly}
+      onCompletedChange={mark.onChange}
+      onOpen={() => actions.open(child.id)}
+    />
+  )
+}
 
 /** What could not be done with a row; the details tell it themselves while they are open. */
 export function TaskProblems({ tasks: { commands, details } }: { tasks: OpenTasks }) {

@@ -178,7 +178,6 @@ test.each([
     async () => {
       await press('Удалить черновик')
       await answer('Удалить')
-      await press('Назад')
     },
   ],
 ])('a title typed before «Продолжить черновик» is back in «＋» after %s', async (_, leave) => {
@@ -207,7 +206,7 @@ test.each([
   expect(title()).toHaveDisplayValue('')
 })
 
-test('«Удалить черновик» asks first: «Оставить» keeps the values, «Удалить» clears them', async () => {
+test('«Удалить черновик» asks first: «Оставить» keeps the values, «Удалить» closes the form', async () => {
   await openLists()
   await press('Новая задача')
   await typeTitle('Позвонить в банк')
@@ -221,10 +220,11 @@ test('«Удалить черновик» asks first: «Оставить» keeps
 
   await press('Удалить черновик')
   await answer('Удалить')
-  expect(title()).toHaveDisplayValue('')
-  expect(screen.getByRole('button', { name: 'Приоритет: Без приоритета' })).toBeVisible()
+  expect(formIsOpen()).toBe(false)
   expect(draft()).toBeUndefined()
   expect(stored()).toEqual([])
+  await press('Новая задача')
+  expect(screen.getByRole('button', { name: 'Подробнее' })).toBeVisible()
 })
 
 test('input that could not be saved stays, and closing the form asks what to do with it', async () => {

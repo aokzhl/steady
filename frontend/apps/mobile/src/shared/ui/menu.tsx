@@ -2,7 +2,15 @@ import type { LucideIcon } from 'lucide-react-native'
 import Check from 'lucide-react-native/icons/check'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
-import { useState, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react'
 import {
   Pressable,
   ScrollView,
@@ -11,7 +19,10 @@ import {
   View,
   type HostInstance,
 } from 'react-native'
+import { KeyboardEvents } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useKeyboardHeight } from '@/shared/lib/keyboard-shown'
+import { Pop } from './pop'
 import {
   controlHeight,
   dimensions,
@@ -29,13 +40,24 @@ export type Rect = { x: number; y: number; width: number; height: number }
 export function useMenuAnchor(trigger: RefObject<HostInstance | null>) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState<Rect | null>(null)
+  const measure = useCallback(
+    () =>
+      trigger.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height })),
+    [trigger],
+  )
+  useEffect(() => {
+    if (!open) return
+    // The trigger went down with the sheet that stood on the keyboard.
+    const hidden = KeyboardEvents.addListener('keyboardDidHide', measure)
+    return () => hidden.remove()
+  }, [open, measure])
   return {
     open,
     anchor,
     show() {
       setAnchor(null)
       setOpen(true)
-      trigger.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }))
+      measure()
     },
     close: () => setOpen(false),
   }
@@ -86,13 +108,20 @@ function Panel({
   const below = anchor
     ? anchor.y + (beside ? -spacing['space-1'] : anchor.height + gap)
     : insets.top + spacing['space-8']
-  const bottom = window.height - insets.bottom
+  // The keyboard may stay open under the finger, and nothing shows behind it.
+  const bottom = window.height - Math.max(insets.bottom, useKeyboardHeight())
   const top =
     height === null || anchor === null || below + height <= bottom
       ? below
       : Math.max(insets.top, beside ? bottom - height : anchor.y - gap - height)
+  const isAbove = anchor !== null && top < anchor.y && !beside
   return (
-    <View
+    <Pop
+      ready={anchor !== null && height !== null}
+      origin={{
+        x: beside ? menuWidth : (end ?? menuWidth) - left,
+        y: isAbove ? (height ?? 0) : 0,
+      }}
       accessibilityRole="menu"
       accessibilityLabel={label}
       onAccessibilityEscape={onClose}
@@ -102,7 +131,7 @@ function Panel({
         top,
         left,
         width: menuWidth,
-        maxHeight: window.height - insets.top - insets.bottom,
+        maxHeight: bottom - insets.top,
         borderWidth: 1,
         borderColor: colors.border,
         borderRadius: 10,
@@ -112,8 +141,6 @@ function Panel({
         shadowRadius: 12,
         shadowOffset: { width: 0, height: 4 },
         elevation: 6,
-        // Shown once its place is known, so it never flashes at the wrong spot.
-        opacity: anchor !== null && height !== null ? 1 : 0,
       }}
     >
       <ScrollView
@@ -123,7 +150,7 @@ function Panel({
       >
         {children}
       </ScrollView>
-    </View>
+    </Pop>
   )
 }
 
@@ -148,14 +175,7 @@ export function Menu({
   onClose: () => void
 }>) {
   return (
-    <Window
-      visible
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onClose}
-    >
+    <Window onRequestClose={onClose}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Закрыть меню"
