@@ -62,7 +62,7 @@ export function NewTaskForm({
   onCreated,
 }: NewTaskFormProps) {
   return (
-    <Inspector label="Новая задача" caption="Новая задача" open={open} onLeave={onClose} closable>
+    <Inspector label="Новая задача" caption="Новая задача" open={open} onLeave={onClose}>
       {newTask.unreadable && (
         <div className="empty-state read-error">
           <h2 role="alert">Не удалось открыть черновик</h2>

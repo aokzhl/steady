@@ -124,7 +124,7 @@ export function ReportWorkspace({
   // What is chosen and not there any more narrows nothing, and comes back with it.
   const shown = workingReport(place, projects, labels)
   const { day } = shownReport(place, today)
-  const { report, reading, failed } = useReport(
+  const { report, of, reading, failed } = useReport(
     { scope, opening },
     { period, day, tool, match, project: place.project, labels: place.labels },
   )
@@ -217,6 +217,7 @@ export function ReportWorkspace({
       {(failed || report) && (
         <ReportCard
           report={failed ? null : report}
+          of={of}
           reading={reading}
           view={view}
           group={group}

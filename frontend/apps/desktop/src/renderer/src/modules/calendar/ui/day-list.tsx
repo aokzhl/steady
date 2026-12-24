@@ -4,6 +4,7 @@ import { rowProject } from '@steady/task-sync/task-list'
 import { ListedTask, type TaskDesk } from '@/modules/tasks'
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { Rows } from '@/shared/ui/motion'
 
 type DayListProps = {
   day: string
@@ -32,15 +33,17 @@ export function DayList({ day, today, items, loaded, desk }: DayListProps) {
         // A row that goes away takes the focus without leaving the day.
         onBlur={(event) => (focused.current = !event.target.isConnected)}
       >
-        {items?.map((item) => (
-          <ListedTask
-            key={item.id}
-            item={item}
-            desk={desk}
-            today={today}
-            project={rowProject('next7', item)}
-          />
-        ))}
+        <Rows of={items ? day : ''}>
+          {items?.map((item) => (
+            <ListedTask
+              key={item.id}
+              item={item}
+              desk={desk}
+              today={today}
+              project={rowProject('next7', item)}
+            />
+          ))}
+        </Rows>
       </div>
       {count === 0 && loaded && <p className="calendar-note">На этот день задач нет</p>}
       <Button

@@ -63,8 +63,20 @@ type FieldChange = {
 }
 
 /** A mark and a skip are one choice: the later of them is what shows. */
-const changeKey = ({ field, id, part = '' }: FieldChange) =>
+const changeKey = ({ field, id, part = '' }: Pick<FieldChange, 'field' | 'id' | 'part'>) =>
   `${field === 'skipped' ? 'completed' : field}/${id}/${part}`
+
+/**
+ * `next` with the items of `before` that are the same: every list comes whole, and only the rows of what has
+ * changed are drawn again.
+ */
+export function withSame(before: readonly TaskListItem[], next: TaskListItem[]) {
+  const known = new Map(before.map((item) => [item.id, item]))
+  return next.map((item) => {
+    const same = known.get(item.id)
+    return same && JSON.stringify(same) === JSON.stringify(item) ? same : item
+  })
+}
 
 /**
  * The changes of tasks whose result arrives through the live list, all in one collection. Until
@@ -124,7 +136,10 @@ function useListedChanges() {
               typeof change.shown === 'function' ? change.shown(shown) : change.shown
             return { ...shown, ...requested }
           }, item)
-      if (requested.size === 0) return item
+      const isAsked = ({ id, taskId }: TaskListItem) =>
+        [...requested.values()].some(({ change }) => change.id === id || change.id === taskId)
+      // The others are the same ones, so their rows are not drawn again.
+      if (requested.size === 0 || ![item, ...item.children].some(isAsked)) return item
       const children = item.children.map(own)
       const marked = (items: readonly TaskListItem[]) =>
         items.filter(({ completed }) => completed).length
@@ -137,9 +152,15 @@ function useListedChanges() {
     },
     [requested],
   )
+  /** Whether the mark of the occurrence `id` is requested here, and not one of another device. */
+  const isMarking = useCallback(
+    (id: string) => requested.has(changeKey({ field: 'completed', id })),
+    [requested],
+  )
   return {
     listed,
     show,
+    isMarking,
     /** Sends the change; true once the local copy holds it. */
     async change(change: FieldChange) {
       try {
@@ -171,7 +192,10 @@ export function useSelectedDetails(scope: string, id: string | null, opening: nu
   useEffect(() => {
     if (id !== null) return watchTask(scope, id, setDetails)
   }, [scope, id, opening])
-  return details !== null && details.id === id ? details : null
+  if (details === null || details.id === id) return details
+  // What was read of the task before is old once it is selected again.
+  setDetails(null)
+  return null
 }
 
 /**
@@ -203,7 +227,7 @@ export function useTaskSpace(
   /** The openings of the space by `reopen`; each one starts the watches anew. */
   const [opening, setOpening] = useState(0)
   const [counts, setCounts] = useState<TaskListCounts | null>(null)
-  const { listed: changesListed, show, change, failed: notSaved } = useListedChanges()
+  const { listed: changesListed, show, isMarking, change, failed: notSaved } = useListedChanges()
   useEffect(() => {
     if (list === null) return
     return watchTaskList(
@@ -213,7 +237,10 @@ export function useTaskSpace(
       (next) => {
         setFailed(next === null)
         if (!next) return
-        setListed({ place, narrowed, day: today, items: next })
+        setListed((before) => ({
+          ...{ place, narrowed, day: today },
+          items: before ? withSame(before.items, next) : next,
+        }))
         changesListed()
       },
       filter,
@@ -257,6 +284,9 @@ export function useTaskSpace(
     items: shown,
     /** Whether the items are still of the previous filter, while the ones of this one are read. */
     narrowing: items !== null && listed?.narrowed !== narrowed,
+    /** Which list, filter and day the items are of. */
+    itemsOf: items && listed ? [listed.place, listed.narrowed, listed.day].join(' ') : '',
+    isMarking,
     /** A task the list does not show, with what was requested of it. */
     withRequested: show,
     /** The day the items were read for, which their days read relative to. */

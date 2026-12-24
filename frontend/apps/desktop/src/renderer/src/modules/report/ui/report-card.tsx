@@ -16,6 +16,7 @@ import { ResultDeliveryNote } from '@/modules/focus'
 import { ProjectDot } from '@/modules/projects'
 import type { ReportPlace, TimeReport } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
+import { Swap } from '@/shared/ui/motion'
 import { Segments } from '@/shared/ui/segments'
 
 const views = [
@@ -32,6 +33,8 @@ const summaryNames: Record<ReportPlace['group'], string> = {
 type ReportCardProps = {
   /** Null when it could not be read. */
   report: TimeReport | null
+  /** The period and the filter it is of, as a key. */
+  of: string
   /** Whether it is still the one of the period before. */
   reading: boolean
   view: ReportPlace['view']
@@ -48,6 +51,7 @@ type ReportCardProps = {
 /** The active time of a period with «Сводка» or «Хронология» of it, or why there is nothing. */
 export function ReportCard({
   report,
+  of,
   reading,
   view,
   group,
@@ -73,29 +77,33 @@ export function ReportCard({
       <h2>
         <BarChart3 aria-hidden /> Активное время
       </h2>
-      <p className="report-stats">
-        <strong>{durationLabel(report.seconds)}</strong>
-        <span>Полные помодоро · {report.fullPomodoros}</span>
-      </p>
+      <Swap of={of}>
+        <p className="report-stats">
+          <strong>{durationLabel(report.seconds)}</strong>
+          <span>Полные помодоро · {report.fullPomodoros}</span>
+        </p>
+      </Swap>
       <div className="report-views">
         <Segments label="Вид отчёта" options={views} value={view} onChange={onView} />
         {view === 'summary' && (
           <Segments label="Группировка" options={groups} value={group} onChange={onGroup} />
         )}
       </div>
-      {empty ? (
-        <ReportNote kind={empty}>
-          {empty === 'filter' && (
-            <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
-              Сбросить фильтры
-            </Button>
-          )}
-        </ReportNote>
-      ) : view === 'summary' ? (
-        <Summary report={report} group={group} />
-      ) : (
-        <Timeline report={report} today={today} />
-      )}
+      <Swap of={[of, view, group].join()}>
+        {empty ? (
+          <ReportNote kind={empty}>
+            {empty === 'filter' && (
+              <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
+                Сбросить фильтры
+              </Button>
+            )}
+          </ReportNote>
+        ) : view === 'summary' ? (
+          <Summary report={report} group={group} />
+        ) : (
+          <Timeline report={report} today={today} />
+        )}
+      </Swap>
     </section>
   )
 }

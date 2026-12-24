@@ -1,0 +1,134 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Движение в Steady: Mac</title><style>*{box-sizing:border-box}
+body{margin:0;padding:4px;font:14px/1.45 var(--font-sans,-apple-system,"SF Pro Text",Inter,system-ui,sans-serif);background:var(--background,#fff);color:var(--foreground,#171717)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:0 0 14px}
+.seg{display:flex;padding:3px;border-radius:10px;background:var(--muted,#f1f1f3)}
+.seg button{border:0;background:none;color:var(--muted-foreground,#666);font:inherit;padding:6px 12px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--background,#fff);color:var(--foreground,#171717);font-weight:600;box-shadow:0 1px 3px #0002}
+.go{border:1px solid var(--border,#ddd);background:var(--secondary,#f4f4f5);color:var(--secondary-foreground,#171717);font:inherit;font-weight:600;border-radius:9px;padding:7px 14px;cursor:pointer}
+.bar label{display:flex;gap:7px;align-items:center;cursor:pointer;color:var(--muted-foreground,#666)}
+.say{color:var(--muted-foreground,#666);margin:0 0 12px;max-width:70ch}
+.say b{color:var(--foreground,#171717)}
+button:focus-visible,input:focus-visible{outline:2px solid #4764c7;outline-offset:2px}
+.try{margin:0;padding:0;list-style:none;display:grid;gap:8px;align-content:start}
+.try li{display:grid;grid-template-columns:22px 1fr;gap:8px;color:var(--muted-foreground,#666)}
+.try li b{color:var(--foreground,#171717);display:block}
+.try li::before{content:"";width:16px;height:16px;border-radius:5px;border:1.5px solid var(--border,#bbb);margin-top:2px;transition:background .2s,border-color .2s}
+.try li.ok::before{background:#365098;border-color:#365098}
+/* the mock-up: the light palette of Steady */
+.mock{--fg:#20253a;--mut:#535e78;--card:#fff;--pri:#365098;--act:#dfe7fd;--sec:#e9edf6;--line:#232f551f;--bg:#f7f8fc;--work:#f1f3fa;--red:#a02944;color:var(--fg);-webkit-user-select:none;user-select:none;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.mock button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+.mock svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.press{transition:transform 140ms cubic-bezier(.23,1,.32,1)}
+.press:active{transform:scale(var(--press,1))}
+.fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--tm) var(--em),opacity var(--tf) ease-out}
+.fold>*{min-height:0;overflow:hidden}
+.fold.shut{grid-template-rows:0fr;opacity:0}
+.chk{flex:none;width:18px;height:18px;border-radius:5px;position:relative}
+.chk i{position:absolute;inset:0;border-radius:inherit;border:1.6px solid #7d869f;transition:border-color var(--tf),background var(--tf)}
+.chk svg{position:absolute;inset:2px;width:14px;height:14px;color:#fff;stroke-width:3;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset var(--tk) cubic-bezier(.23,1,.32,1)}
+.row.done .chk i{background:var(--pri);border-color:var(--pri)}
+.row.done .chk svg{stroke-dashoffset:0;transition-delay:var(--dk)}
+.t{background:linear-gradient(currentColor,currentColor) 0 58%/0 1.4px no-repeat;transition:background-size var(--tl) cubic-bezier(.23,1,.32,1),color var(--tl)}
+.row.done .t{background-size:100% 1.4px;color:var(--mut);transition-delay:var(--dk)}
+.row.new{animation:glow calc(var(--tf)*7 + 1ms) ease-out}
+@keyframes glow{0%,30%{background:var(--act)}100%{background:transparent}}
+.chev{transition:transform var(--tm) var(--em)}
+.shutg .chev{transform:rotate(-90deg)}
+.pop{position:absolute;z-index:30;background:#fff;border:1px solid var(--line);border-radius:12px;padding:5px;box-shadow:0 12px 32px #65709140;opacity:0;visibility:hidden;transform:scale(var(--pops));transition:transform var(--tpx) ease-out,opacity var(--tpx) ease-out,visibility 0s var(--tpx)}
+.pop.on{opacity:1;visibility:visible;transform:none;transition:transform var(--tp) var(--ep),opacity var(--tf) ease-out,visibility 0s}
+.pop button{display:flex;gap:9px;align-items:center;width:100%;padding:8px 12px 8px 9px;border-radius:8px;white-space:nowrap}
+.pop button:hover{background:var(--work)}
+.toast{position:absolute;z-index:25;background:#20253a;color:#fff;border-radius:12px;padding:9px 14px;display:flex;gap:14px;font-size:13px;opacity:0;visibility:hidden;transform:translate(-50%,var(--rise));transition:transform var(--tm) var(--em),opacity var(--tf),visibility 0s var(--tm)}
+.toast.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:transform var(--tm) var(--em),opacity var(--tf),visibility 0s}
+.toast button{color:#b8c6ff;font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.fit{position:relative;width:100%;overflow:hidden}
+.win{position:relative;width:960px;height:600px;transform-origin:0 0;border-radius:12px;overflow:hidden;border:1px solid #232f552c;background:var(--bg);display:grid;grid-template-rows:42px 1fr;font-size:13px}
+.top{display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);font-weight:700}.top i{width:11px;height:11px;border-radius:9px;background:#ed6a5e}.top i+i{background:#f4bf4f}.top i+i+i{background:#61c554;margin-right:14px}
+.top span{width:22px;height:22px;border-radius:7px;background:#e6ebfb;color:var(--pri);display:grid;place-items:center}
+.body{display:grid;grid-template-columns:46px 176px 1fr var(--insp,0px);min-height:0;transition:grid-template-columns var(--ts) var(--es)}
+.rail{background:#e9ecf7;border-right:1px solid var(--line);padding:10px 7px;position:relative}.rail button{position:relative;width:32px;height:32px;display:grid;place-items:center;margin-bottom:8px}
+.mark{position:absolute;left:0;border-radius:8px;background:var(--act);transform:translateY(var(--y,0));transition:transform var(--tm) var(--em),height var(--tm) var(--em)}
+.rail .mark{left:7px;width:32px;height:32px;top:10px}
+.side{border-right:1px solid var(--line);padding:10px;position:relative}.side .mark{left:10px;right:10px;height:32px;top:10px}
+.side button{position:relative;display:flex;gap:9px;align-items:center;width:100%;height:32px;padding:0 9px;margin-bottom:3px;border-radius:8px;font-weight:550}.side button em{margin-left:auto;font-style:normal;color:var(--mut);font-size:11px}
+.main{position:relative;background:var(--work);overflow:hidden;min-width:0}
+.page{position:absolute;inset:0;padding:22px 28px;overflow:auto;opacity:0;visibility:hidden;transform:translateY(calc(var(--shift)*.5));transition:transform 0s var(--to),opacity var(--to),visibility 0s var(--to);scrollbar-width:none}
+.page.on{opacity:1;visibility:visible;transform:none;transition:transform var(--tm) var(--em) var(--to),opacity var(--tf) var(--to),visibility 0s}
+.page h2{margin:0 0 14px;font-size:30px;line-height:34px;letter-spacing:-.035em}
+.quick{display:flex;gap:10px;align-items:center;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:0 6px 0 11px;margin-bottom:14px;color:var(--mut)}.quick input{flex:1;border:0;background:none;font:inherit;color:var(--fg);outline:0;min-width:0}.quick:focus-within{box-shadow:0 0 0 2px #4764c766}
+.quick button{background:var(--pri);color:#fff;border-radius:7px;height:27px;padding:0 11px;font-weight:600}
+.row{display:flex;gap:11px;align-items:center;min-height:44px;padding:5px 8px;border-radius:8px;position:relative;transition:background var(--tf)}
+.row:hover{background:#e8ecf7}.row.sel{background:var(--act)}
+.row .tx{flex:1;min-width:0;cursor:pointer}.row .t{font-weight:600}.row small{display:flex;gap:5px;align-items:center;color:var(--mut);font-size:11px}
+.row .pl{width:28px;height:28px;display:grid;place-items:center;color:var(--mut);border-radius:7px}
+.row .ex{width:18px;height:18px;margin:0 -6px 0 -8px;color:var(--mut);display:grid;place-items:center}
+.sub{margin-left:32px}.chk{width:16px;height:16px;border-radius:4.5px}.chk svg{width:12px;height:12px}
+.insp{border-left:1px solid var(--line);overflow:hidden;background:var(--bg)}.insp>div{width:270px;height:100%;padding:16px 18px;display:flex;flex-direction:column}
+.insp h3{margin:10px 0 12px;font-size:18px;line-height:23px;letter-spacing:-.02em}.insp .what{flex:1}
+.kv{background:var(--work);border-radius:9px;padding:9px 11px;display:grid;gap:6px}.kv p{margin:0;display:flex;justify-content:space-between}.kv span{color:var(--mut)}
+.box{background:var(--work);border-radius:9px;padding:11px;min-height:70px;color:var(--mut);margin-top:12px}
+.acts{display:flex;gap:6px;border-top:1px solid var(--line);margin:0 -18px;padding:11px 18px 0}.b{height:31px;border-radius:8px;padding:0 11px!important;font-weight:600!important;display:flex!important;gap:7px;align-items:center}.b.s{background:var(--sec)!important}.acts .b:last-child{margin-left:auto}
+.shelf{position:absolute;left:18px;right:18px;bottom:16px;height:56px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 12px 30px #65709138;display:flex;gap:12px;align-items:center;padding:0 10px 0 16px;z-index:6;opacity:0;visibility:hidden;transform:translateY(calc(var(--rise)*3));transition:transform var(--ts) var(--es),opacity var(--tf),visibility 0s var(--tf)}
+.shelf.on{opacity:1;visibility:visible;transform:none;transition:transform var(--ts) var(--es),opacity var(--tf),visibility 0s}.shelf b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf strong{font-size:20px;color:var(--pri)}
+.toast{left:50%;bottom:86px;width:max-content}
+.try{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:16px}
+</style></head><body><div class="bar"><div class="seg" role="group" aria-label="Вариант"><button data-m="now">Как сейчас</button><button data-m="calm">А. Спокойно</button><button data-m="live">Б. Живо</button></div><button class="go">Показать само</button><label><input type="checkbox" id="slow"> Замедлить в 4 раза</label></div>
+<p class="say"></p>
+<div class="fit"><div class="win mock"><div class="top"><i></i><i></i><i></i><span></span>Steady</div><div class="body"><nav class="rail"><i class="mark"></i></nav><aside class="side"><i class="mark"></i></aside><main class="main"><div class="shelf"><b></b><strong class="num">24:59</strong><button class="b s press" data-a="stop">Стоп</button></div></main><aside class="insp"><div><div style="color:var(--mut);display:flex;justify-content:space-between">Детали<button data-a="shut" aria-label="Закрыть детали"></button></div><div class="what"></div><div class="acts"><button class="b s press" data-a="focus">Фокус</button><button class="b press" data-a="done">Выполнить</button><button class="b press" data-a="del" aria-label="Удалить"></button></div></div></aside></div><div class="pop" id="pop"></div><div class="toast"></div></div></div>
+<ol class="try"><li data-n="1"><span><b>Отметьте задачу</b>Галочка рисуется, текст зачёркивается.</span></li><li data-n="2"><span><b>Выберите задачу</b>Детали выезжают справа, у следующей меняется только содержимое.</span></li><li data-n="3"><span><b>Переключите список слева</b>Подсветка переезжает, экран мягко сменяется.</span></li><li data-n="4"><span><b>Добавьте задачу</b>Строка раздвигает список и гаснет подсветкой.</span></li><li data-n="5"><span><b>Раскройте подзадачи</b>Стрелка у «Первого экрана».</span></li><li data-n="6"><span><b>Нажмите ▶</b>Меню растёт из кнопки, панель времени всплывает снизу.</span></li><li data-n="7"><span><b>Удалите задачу</b>Строка складывается, «Отменить» разворачивает её обратно.</span></li></ol>
+<script>const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)]
+const I={check:'<path pathLength="1" d="M4 12.5l5.2 5L20 6.5"/>',cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',timer:'<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',dots:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',play:'<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',plus:'<path d="M12 5v14M5 12h14"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',find:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',pulse:'<path d="M2 12h4l3-9 6 18 3-9h4"/>',down:'<path d="M6 9l6 6 6-6"/>',list:'<path d="M3 5l2 2 3-4M3 17l2 2 3-4M12 6h9M12 18h9M12 12h9"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>',inbox:'<path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',bin:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',watch:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',layers:'<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',chart:'<path d="M4 4v16h16M9 16v-5M13 16V8M17 16v-3"/>',flag:'<path d="M5 21V4c5-3 8 3 14 0v10c-6 3-9-3-14 0"/>'}
+const ic=(n,s=16)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${I[n]}</svg>`
+// A spring as Apple describes it: perceived duration in seconds and bounce; sampled into linear().
+function spring(d,b){const w=2*Math.PI/d,z=1-b,n=48,T=1.5*d,p=[];for(let i=0;i<=n;i++){const t=T*i/n;let x;if(z>=1)x=1-(1+w*t)*Math.exp(-w*t);else{const q=w*Math.sqrt(1-z*z);x=1-Math.exp(-z*w*t)*(Math.cos(q*t)+z*w/q*Math.sin(q*t))}p.push(i===n?1:+x.toFixed(4))}return[T*1000,`linear(${p.join(',')})`]}
+const modes={
+ now:{tm:[0,'linear'],ts:[0,'linear'],tp:[0,'linear'],tpx:0,tf:0,tk:0,dk:0,tl:0,press:1,pops:1,rise:'0px',shift:'0px'},
+ calm:{tm:spring(.32,0),ts:spring(.42,0),tp:spring(.24,0),tpx:120,tf:170,tk:200,dk:50,tl:260,press:.98,pops:.96,rise:'14px',shift:'14px'},
+ live:{tm:spring(.4,.18),ts:spring(.46,.14),tp:spring(.32,.28),tpx:130,tf:180,tk:230,dk:70,tl:320,press:.95,pops:.88,rise:'26px',shift:'26px'}}
+const say={now:'<b>Как сейчас.</b> Меню, списки и разделы меняются за один кадр.',calm:'<b>А. Спокойно.</b> Всё мягко доезжает и останавливается без отскока.',live:'<b>Б. Живо.</b> Движение чуть заметнее, у меню и галочки лёгкий отскок.'}
+let mode='calm',slow=1
+const root=$('.mock')
+function apply(){const m=modes[mode],set=(k,v)=>root.style.setProperty('--'+k,v),ms=v=>v*slow+'ms'
+ set('tm',ms(m.tm[0]));set('em',m.tm[1]);set('ts',ms(m.ts[0]));set('es',m.ts[1]);set('tp',ms(m.tp[0]));set('ep',m.tp[1])
+ for(const k of['tpx','tf','tk','dk','tl'])set(k,ms(m[k]));set('to',ms(m.tf?70:0));for(const k of['press','pops','rise','shift'])set(k,m[k])
+ root.dataset.mode=mode;$$('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));$('.say').innerHTML=say[mode]}
+$$('.seg button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;apply()})
+$('#slow').onchange=e=>{slow=e.target.checked?4:1;apply()}
+const wait=ms=>new Promise(r=>setTimeout(r,ms*(slow>1?2.4:1)))
+const tried=n=>$(`.try li[data-n="${n}"]`)?.classList.add('ok')
+const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+let toastTimer;function toast(text,undo){const t=$('.toast');t.innerHTML=`<span>${text}</span><button>Отменить</button>`;t.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),3200*slow);$('button',t).onclick=()=>{t.classList.remove('on');undo()}}
+let playing=false;$('.go').onclick=async()=>{if(playing)return;playing=true;$('.go').textContent='Показываю…';try{await demo()}finally{playing=false;$('.go').textContent='Показать само'}}
+const open=(rowHtml,after)=>{const f=document.createElement('div');f.className='fold shut';f.innerHTML=`<div>${rowHtml}</div>`;after(f);return frame().then(()=>{f.classList.remove('shut');return f})}
+$('.top span').innerHTML=ic('pulse',14);$('[data-a=shut]').innerHTML=ic('x',15);$('[data-a=del]').innerHTML=ic('bin',15);$('[data-a=focus]').insertAdjacentHTML('afterbegin',ic('play',12))
+const win=$('.win'),fit=$('.fit'),pop=$('#pop'),shelf=$('.shelf');let scale=1
+const size=()=>{scale=Math.min(1,fit.clientWidth/960);win.style.transform=`scale(${scale})`;fit.style.height=600*scale+'px'};new ResizeObserver(size).observe(fit);size()
+const T=[['Подготовить первый экран лендинга','Сегодня, 13:00',['Подобрать референсы','Собрать черновик','Отправить на ревью']],['Собрать выводы из интервью','Сегодня'],['Подвести итоги недели','Эта неделя'],['Записаться на осмотр','Сегодня'],['Прогулка перед работой','Сегодня']]
+const L=[['sun','Сегодня',T],['layers','Все задачи',[['Отправить прототип команде','19 дек.'],...T,['Обновить библиотеку иконок','28 дек.']]],['cal','Завтра',[['Провести дизайн-ревью','Завтра'],['Купить подарки','Завтра']]],['inbox','Входящие',[['Прочитать главу про дизайн-системы','Без даты']]]]
+const rowHtml=(t,d,kids,cls='')=>`<div class="row ${cls}">${kids?`<button class="ex" aria-label="Подзадачи"><span class="chev" style="transform:rotate(-90deg)">${ic('down',14)}</span></button>`:''}<button class="chk" aria-label="Выполнить: ${t}"><i></i>${ic('check')}</button><div class="tx"><span class="t">${t}</span>${d?`<small>${ic('cal',11)}${d}</small>`:''}</div>${d?`<button class="pl press" aria-label="Инструменты">${ic('play',13)}</button>`:''}</div>${kids?`<div class="fold shut kids"><div class="sub">${kids.map(k=>rowHtml(k,'')).join('')}</div></div>`:''}`
+$('.rail').insertAdjacentHTML('beforeend',['list','cal','timer','chart'].map(n=>`<button aria-label="Раздел">${ic(n,17)}</button>`).join(''))
+$('.side').insertAdjacentHTML('beforeend',L.map(([i,n,r])=>`<button>${ic(i,16)}${n}<em>${r.length}</em></button>`).join(''))
+$('.main').insertAdjacentHTML('afterbegin',L.map(([,n,r],i)=>`<section class="page ${i?'':'on'}"><h2>${n}</h2><form class="quick">${ic('plus',16)}<input aria-label="Новая задача" placeholder="Добавить задачу…"><button class="press">Добавить</button></form><div class="rows">${r.map(x=>`<div class="fold"><div>${rowHtml(...x)}</div></div>`).join('')}</div></section>`).join('')+['Календарь','Фокус','Отчёт'].map(n=>`<section class="page mod"><h2>${n}</h2><div class="box" style="background:#fff;height:220px">Экран «${n}»</div></section>`).join(''))
+const pages=$$('.page');let list=0,sel=null
+const go=i=>pages.forEach((p,k)=>p.classList.toggle('on',k===i)),mark=(m,y)=>m.style.setProperty('--y',y+'px')
+function pick(i){list=i;mark($('.side .mark'),i*35);$('.side .mark').style.opacity=1;mark($('.rail .mark'),0);go(i);tried(3)}
+$$('.side button').forEach((b,i)=>b.onclick=()=>pick(i));$$('.rail button').forEach((b,i)=>b.onclick=()=>{mark($('.rail .mark'),i*40);go(i?3+i:list);$('.side .mark').style.opacity=i?0:1})
+function choose(row){$$('.row.sel').forEach(r=>r.classList.remove('sel'));row.classList.add('sel');const was=$('.body').style.getPropertyValue('--insp')==='270px',w=$('.what');sel=row;const html=`<h3>${$('.t',row).textContent}</h3><div class="kv"><p><span>Расписание</span>Сегодня</p><p><span>Проект</span>Студия</p></div><div class="box">Добавить заметку</div>`;w.innerHTML=html;if(was&&mode!=='now')w.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:180*slow,easing:'cubic-bezier(.23,1,.32,1)'});$('.body').style.setProperty('--insp','270px');tried(2)}
+function shut(){$('.body').style.setProperty('--insp','0px');$$('.row.sel').forEach(r=>r.classList.remove('sel'))}
+function tick(row){row.classList.toggle('done');if(mode==='live'&&row.classList.contains('done')){const[d,e]=spring(.42,.45);$('.chk',row).animate([{transform:'scale(.72)'},{transform:'none'}],{duration:d*slow,easing:e})}tried(1)}
+function menu(btn){const p=win.getBoundingClientRect(),b=btn.getBoundingClientRect();pop.innerHTML=`<button data-a="run">${ic('timer',15)}Помодоро · 25 мин</button><button data-a="run">${ic('watch',15)}Секундомер</button>`;pop.style.cssText=`right:${(p.right-b.right)/scale}px;top:${(b.bottom-p.top)/scale+3}px;transform-origin:calc(100% - 14px) 0`;pop.classList.add('on');menu.of=btn.closest('.row')}
+let left=1499,clock;function run(row){$('b',shelf).textContent=$('.t',row).textContent;shelf.classList.add('on');clearInterval(clock);left=1499;const f=()=>$('strong',shelf).textContent=`${left/60|0}:${String(left%60).padStart(2,0)}`;f();clock=setInterval(()=>{left--;f()},1000);tried(6)}
+function stop(){clearInterval(clock);shelf.classList.remove('on')}
+const count=()=>$$('.side em')[list].textContent=$$('.rows>.fold:not(.shut)',pages[list]).length
+function remove(row){const f=row.closest('.rows>.fold')||row.closest('.fold');shut();f.classList.add('shut');count();toast('Задача удалена',()=>{f.classList.remove('shut');count()});tried(7)}
+async function add(text){await open(rowHtml(text.replace(/[<>&]/g,''),'Сегодня',null,'new'),f=>$('.rows',pages[list]).prepend(f));count();tried(4)}
+$$('.quick').forEach(f=>f.onsubmit=e=>{e.preventDefault();const i=$('input',f);add(i.value.trim()||'Купить билеты');i.value=''})
+win.addEventListener('click',e=>{const t=e.target,a=t.closest('[data-a]')?.dataset.a,row=t.closest('.row');if(a){pop.classList.remove('on');if(a==='run')run(menu.of);if(a==='focus'&&sel)run(sel);if(a==='done'&&sel)tick(sel);if(a==='del'&&sel)remove(sel);if(a==='stop')stop();if(a==='shut')shut();return}
+ if(t.closest('.pl'))return menu(t.closest('.pl'));pop.classList.remove('on');if(!row)return
+ const x=t.closest('.ex');if(x){const k=row.nextElementSibling,o=k.classList.toggle('shut');$('.chev',x).style.transform=o?'rotate(-90deg)':'none';return tried(5)}
+ if(t.closest('.chk'))return tick(row);choose(row)})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){pop.classList.remove('on')}})
+async function demo(){const rows=()=>$$('.rows>.fold:not(.shut) .row',pages[list]).filter(r=>!r.closest('.sub'));shut();pick(0);await wait(500);$('.tx',rows()[1]).click();await wait(1000);$('.tx',rows()[3]).click();await wait(900);$('.chk',rows()[1]).click();await wait(1000);$('.ex').click();await wait(1200);$('.ex').click();await wait(700);await add('Купить билеты');await wait(1300);$('.pl',rows()[1]).click();await wait(900);$('#pop [data-a=run]').click();await wait(1300);pick(1);await wait(900);pick(2);await wait(900);pick(0);await wait(900);$('.tx',rows()[0]).click();await wait(700);$('[data-a=del]').click();await wait(1800);stop();await wait(500)}
+apply()
+</script></body></html>

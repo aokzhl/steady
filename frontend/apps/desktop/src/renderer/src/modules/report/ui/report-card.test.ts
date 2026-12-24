@@ -87,6 +87,7 @@ function shown(
   const markup = renderToStaticMarkup(
     createElement(ReportCard, {
       report,
+      of: '',
       reading: false,
       view,
       today,

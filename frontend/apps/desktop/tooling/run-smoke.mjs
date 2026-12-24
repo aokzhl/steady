@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 const scenarios = [
   'base',
+  'motion',
   'task-editing',
   'task-schedule',
   'task-note',

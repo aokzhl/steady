@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Folder,
   Hash,
-  LayoutGrid,
   Repeat2,
   RotateCcw,
   SkipForward,
@@ -55,8 +54,6 @@ type TaskDetailsProps = {
   labels: Pick<Labels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
-  /** Whether a wide window shows × for `onLeave`, as beside the calendar. */
-  closable?: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
@@ -88,25 +85,13 @@ type TaskDetailsProps = {
   onEnter: () => void
   /** The focus went elsewhere without leaving the details. */
   onExit: () => void
-  /** Escape or «Назад»: the focus goes back to the row. */
+  /** Escape, × or «Назад»: the focus goes back to the row. */
   onLeave: () => void
 }
 
-/**
- * The inspector without a task: it keeps its place in a wide window, and with `choose`, in an
- * empty list, says what it is for.
- */
-export function NoDetails({ choose = false }: { choose?: boolean }) {
-  return (
-    <Inspector label="Детали задачи" caption="Детали">
-      {choose && (
-        <div className="empty-state">
-          <LayoutGrid aria-hidden />
-          <h2>Выберите задачу</h2>
-        </div>
-      )}
-    </Inspector>
-  )
+/** The inspector while the tasks of another list are read: it keeps its place, and nothing of the last task. */
+export function ReadingDetails({ onLeave }: { onLeave: () => void }) {
+  return <Inspector label="Детали задачи" caption="Детали" onLeave={onLeave} />
 }
 
 /** What to tell about the delivery of each field: one that all of them share is told once. */
@@ -122,8 +107,8 @@ function deliveryNotes(deliveries: Details['deliveries'] | null) {
 }
 
 /**
- * The inspector of the selected task, guest or account: always docked beside the list in a wide
- * window, in place of the list below 1080 px while open. Every change is saved at once. A deleted
+ * The inspector of the selected task, guest or account: beside the list in a wide window until the
+ * user closes it, in place of the list below 1080 px while open. Every change is saved at once. A deleted
  * task can only be read and restored, one of an archived project only read (Q6 (#136)), and removed from this Mac if Focus refused it.
  */
 export function TaskDetails({
@@ -133,7 +118,6 @@ export function TaskDetails({
   projects,
   labels,
   open,
-  closable = false,
   focusRequest,
   takeFocus,
   setCompleted,
@@ -217,7 +201,6 @@ export function TaskDetails({
       caption="Детали"
       open={open}
       onLeave={onLeave}
-      closable={closable}
       onFocus={onEnter}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onExit()

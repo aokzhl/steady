@@ -71,8 +71,9 @@ try {
   expect(existsSync(guestFile)).toBe(true)
   // «Выполненные» adds no tasks, so it has no quick add, and names its own empty state.
   await window.setViewportSize({ width: 1280, height: 820 })
-  const choose = window.getByRole('heading', { name: 'Выберите задачу' })
-  await expect(choose).toBeVisible()
+  // Without a task there are no details, and the list has the whole width.
+  const beside = window.getByRole('complementary', { name: 'Детали задачи' })
+  await expect(beside).toHaveCount(0)
   await window.getByRole('button', { name: 'Выполненные', exact: true }).press('Enter')
   await expect(window.getByRole('heading', { name: 'Нет выполненных задач' })).toBeVisible()
   await expect(window.getByLabel('Новая задача')).toHaveCount(0)
@@ -99,7 +100,7 @@ try {
   await quickAdd.press('Enter')
   await expect(quickAdd).toHaveValue('')
   await expect(empty).toBeHidden()
-  await expect(choose).toBeHidden()
+  await expect(beside).toBeVisible()
   // The guest has nothing to send.
   expect(await window.evaluate(() => window.steady.readUnsentTaskChanges())).toBe(0)
 
@@ -117,7 +118,7 @@ try {
   // A guest task has no delivery note.
   await expect(title).toHaveAccessibleDescription('Сегодня')
   await expect(window.locator('[data-delivery]')).toHaveCount(0)
-  // A wide window always shows the details of the selected task beside the list. The window
+  // A wide window shows the details of the selected task beside the list until they are closed. The window
   // opens at 1280×820, but a smaller screen (as on CI runners) can make it narrower.
   await window.setViewportSize({ width: 1280, height: 820 })
   await expect(details).toBeVisible()
@@ -175,8 +176,9 @@ try {
   await expect(chip).toBeFocused()
   await expect(chip).toHaveAccessibleName('Расписание: Сегодня · ' + changedTime)
   await chip.press('Escape')
+  // Escape closes the details and returns to the row.
   await expect(title).toBeFocused()
-  await expect(details).toBeVisible()
+  await expect(details).toHaveCount(0)
   await expect(title).toHaveAccessibleDescription('Сегодня, ' + changedTime)
 
   // «Выполнить» in the details marks and unmarks the task together with its checkbox.
@@ -281,7 +283,7 @@ try {
   await expect(window.getByRole('button', { name: /^Расписание: / })).toHaveAccessibleName(
     'Расписание: Сегодня · ' + changedTime,
   )
-  await restarted.press('Escape')
+  await restarted.focus()
 
   // The sidebar lists Today, Tomorrow and the next 7 days with their open tasks.
   const line = window.getByLabel('Новая задача')
@@ -305,7 +307,7 @@ try {
   await expect(todayLink).not.toHaveAttribute('aria-current')
   // An empty list reads differently from an empty storage.
   await expect(window.getByRole('heading', { name: 'На завтра задач нет' })).toBeVisible()
-  await expect(window.getByRole('heading', { name: 'Выберите задачу' })).toBeVisible()
+  await expect(inspector).toHaveCount(0)
   await expect(window.getByRole('heading', { name: 'Задач пока нет' })).toHaveCount(0)
   await expect(window.getByText('Входящие · Завтра')).toBeVisible()
   await line.fill(gift)
@@ -651,7 +653,7 @@ try {
     const failure = next.page.getByRole('alert')
     await expect(failure).toHaveText('Не удалось открыть задачи')
     await expect(next.page.getByRole('heading', { name: 'Задач пока нет' })).toHaveCount(0)
-    await expect(next.page.getByRole('heading', { name: 'Выберите задачу' })).toHaveCount(0)
+    await expect(next.details).toHaveCount(0)
     const retry = next.page.getByRole('button', { name: 'Повторить' })
     await retry.press('Enter')
     // The second opening fails as well before the lock is gone.

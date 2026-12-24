@@ -15,9 +15,11 @@ import {
   useRestoredTasks,
   useSearchPlace,
 } from '@/modules/tasks'
+import { listKey } from '@steady/task-sync/task-list'
 import { onSettingsAsked, type ViewModule } from '@/shared/api'
 import { hasOpenLayer } from '@/shared/lib/shortcut'
 import { mayLeave } from '@/shared/lib/unsaved-input'
+import { Mark, Swap } from '@/shared/ui/motion'
 
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {
@@ -134,6 +136,7 @@ function ModuleRail() {
   const tasks = useRestoredTasks()
   return (
     <nav aria-label="Разделы Steady" className="rail">
+      <Mark className="rail-mark" at="[aria-current]" of={tasks?.module ?? ''} />
       {modules.map(({ module, label, Icon }) => (
         <button
           key={module}
@@ -156,7 +159,8 @@ function ModuleRail() {
  * router follows it: also as another account opens at its own.
  */
 function ModulePage() {
-  const open = useRestoredTasks()?.module ?? 'tasks'
+  const tasks = useRestoredTasks()
+  const open = tasks?.module ?? 'tasks'
   const { path } = modules.find(({ module }) => module === open)!
   const shown = useLocation({ select: ({ pathname }) => pathname })
   const navigate = useNavigate()
@@ -164,5 +168,9 @@ function ModulePage() {
     if (shown !== path) void navigate({ to: path, replace: true })
   }, [shown, path, navigate])
   // The page of before knows nothing of this place.
-  return shown === path ? <Outlet /> : <main className="workspace" />
+  return (
+    <Swap page of={open === 'tasks' && tasks ? listKey(tasks.list) : open}>
+      {shown === path ? <Outlet /> : <main className="workspace" />}
+    </Swap>
+  )
 }

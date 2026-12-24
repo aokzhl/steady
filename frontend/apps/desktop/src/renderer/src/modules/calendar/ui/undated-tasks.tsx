@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { taskCountLabel } from '@steady/task-sync/task-list'
 import { useTasks, type TaskDesk } from '@/modules/tasks'
 import type { CalendarGroup, PeriodTasks, TaskListItem } from '@/shared/api'
+import { Fold, Rows } from '@/shared/ui/motion'
 import type { TaskDrag } from '../model/task-drag'
 import { TaskPreview } from './task-preview'
 
@@ -86,32 +87,36 @@ function Group({
           <small>{items?.length}</small>
         </button>
       </h2>
-      {open && items && (
-        <div className="calendar-group-items">
-          {items.length === 0 && loaded && <p className="calendar-group-empty">{empty}</p>}
-          {items.slice(0, limit).map((item) => (
-            <TaskPreview
-              key={item.id}
-              item={item}
-              className="calendar-side-task"
-              details={desk.detailsOf(item, true)}
-              selected={desk.details.inDetails && item.id === selected?.id}
-              data-moved={notice.notice?.moved === item.id || undefined}
-              {...drag.source(item)}
-            />
-          ))}
-          {hidden > 0 && (
-            <button
-              type="button"
-              className="month-more"
-              aria-label={`Ещё ${taskCountLabel(hidden)}: ${title}`}
-              onClick={() => setLimit(limit + portion)}
-            >
-              Ещё {hidden}
-            </button>
-          )}
-        </div>
-      )}
+      <Rows of={items ? group : ''}>
+        {open && items && (
+          <Fold id={group}>
+            <div className="calendar-group-items">
+              {items.length === 0 && loaded && <p className="calendar-group-empty">{empty}</p>}
+              {items.slice(0, limit).map((item) => (
+                <TaskPreview
+                  key={item.id}
+                  item={item}
+                  className="calendar-side-task"
+                  details={desk.detailsOf(item, true)}
+                  selected={desk.details.inDetails && item.id === selected?.id}
+                  data-moved={notice.notice?.moved === item.id || undefined}
+                  {...drag.source(item)}
+                />
+              ))}
+              {hidden > 0 && (
+                <button
+                  type="button"
+                  className="month-more"
+                  aria-label={`Ещё ${taskCountLabel(hidden)}: ${title}`}
+                  onClick={() => setLimit(limit + portion)}
+                >
+                  Ещё {hidden}
+                </button>
+              )}
+            </div>
+          </Fold>
+        )}
+      </Rows>
     </section>
   )
 }

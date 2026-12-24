@@ -29,6 +29,12 @@ const shownFor = 5500
 export function useNotice() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [held, setHeld] = useState(false)
+  /** When it was shown, for one that only moves to another place of the page. */
+  const [shownAt, setShownAt] = useState(0)
+  const show = useCallback((next: Notice) => {
+    setShownAt(performance.now())
+    setNotice(next)
+  }, [])
   const undoing = useMutation({
     mutationFn: async ({ undo }: Notice) => undo?.run(),
     onSuccess: (_result, undone) => setNotice((shown) => (shown === undone ? null : shown)),
@@ -63,7 +69,8 @@ export function useNotice() {
     /** Whether the space refused the undo: another try would be refused as well. */
     refused: refusal !== null,
     pending,
-    show: setNotice,
+    show,
+    shownAt,
     /** Keeps the notice while the focus is on it. */
     hold: setHeld,
     undo,

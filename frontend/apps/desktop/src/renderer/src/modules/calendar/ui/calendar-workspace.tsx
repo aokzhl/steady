@@ -24,6 +24,7 @@ import {
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
+import { Swap } from '@/shared/ui/motion'
 import { emptyMonthNote, keptMonth, shownMonth } from '../model/month'
 import { useTaskDrag } from '../model/task-drag'
 import { DayList } from './day-list'
@@ -179,29 +180,31 @@ function OpenCalendar({ space }: { space: Space }) {
                 {alert}
               </p>
             ))}
-            {day === null ? (
-              <div className="calendar-layout" {...drag.targets}>
-                <MonthGrid
-                  month={month}
-                  days={days}
+            <Swap of={day ?? month} className="calendar-body">
+              {day === null ? (
+                <div className="calendar-layout" {...drag.targets}>
+                  <MonthGrid
+                    month={month}
+                    days={days}
+                    today={today}
+                    itemsOf={itemsOf}
+                    desk={desk}
+                    drag={drag}
+                    onOpenDay={openDay}
+                  />
+                  <UndatedTasks items={items} loaded={loaded} desk={desk} drag={drag} />
+                </div>
+              ) : (
+                <DayList
+                  key={day}
+                  day={day}
                   today={today}
-                  itemsOf={itemsOf}
+                  items={reading ? null : itemsOf(day)}
+                  loaded={loaded}
                   desk={desk}
-                  drag={drag}
-                  onOpenDay={openDay}
                 />
-                <UndatedTasks items={items} loaded={loaded} desk={desk} drag={drag} />
-              </div>
-            ) : (
-              <DayList
-                key={day}
-                day={day}
-                today={today}
-                items={reading ? null : itemsOf(day)}
-                loaded={loaded}
-                desk={desk}
-              />
-            )}
+              )}
+            </Swap>
           </>
         )}
       </main>
@@ -232,7 +235,7 @@ function CalendarHeading({
           </Button>
         )}
         <h1 ref={ref} tabIndex={-1}>
-          {day === null ? monthTitle(month) : dayTitle(day, today)}
+          <Swap of={day ?? month}>{day === null ? monthTitle(month) : dayTitle(day, today)}</Swap>
         </h1>
       </div>
       <div className="heading-actions">
