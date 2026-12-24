@@ -2119,6 +2119,8 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  /* With a mouse the bar takes room. One that came under a press, as with an error, would move × from it. */
+  scrollbar-gutter: stable;
   border-left: 1px solid var(--border);
   background: var(--inspector);
 }

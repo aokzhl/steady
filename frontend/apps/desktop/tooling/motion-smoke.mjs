@@ -175,10 +175,20 @@ try {
   await expect(details()).toHaveCount(0)
   await row('Купить билеты домой').click()
   await expect(note()).toHaveText('У окна')
+  // The bar of a mouse takes room, and the error that comes under the press makes one appear: × stays there.
+  await page.evaluate(() => {
+    const bars = new CSSStyleSheet()
+    bars.replaceSync('::-webkit-scrollbar { width: 15px }')
+    document.adoptedStyleSheets = [bars]
+  })
+  const overflows = () => details().evaluate((aside) => aside.scrollHeight > aside.clientHeight)
   await titleField().fill(' ')
+  expect(await overflows()).toBe(false)
   await close().click()
   await expect(details().getByRole('alert')).toHaveText('Введите название задачи.')
   await expect(titleField()).toBeFocused()
+  expect(await overflows()).toBe(true)
+  await page.evaluate(() => (document.adoptedStyleSheets = []))
   // Escape gives the edit up first.
   await page.keyboard.press('Escape')
   await expect(titleField()).toHaveValue('Купить билеты домой')
@@ -315,16 +325,19 @@ try {
   await expect(shelf).toHaveCount(0)
   await settled()
 
-  // Less motion: the details are where they belong at once.
+  // Less motion: the details go without anything sliding away.
   await rail('Задачи').click()
   await settled()
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const left = await page.evaluate(async () => {
-    document.querySelector('.inspector-close').click()
-    await new Promise((resolve) => requestAnimationFrame(resolve))
-    return document.querySelectorAll('[data-copy], .inspector-sheet').length
+  await page.evaluate(() => {
+    window.copies = 0
+    new MutationObserver(() => {
+      window.copies += document.querySelectorAll('[data-copy]').length
+    }).observe(document.body, { subtree: true, childList: true })
   })
-  expect(left).toBe(0)
+  await close().click()
+  await expect(details()).toHaveCount(0)
+  expect(await page.evaluate(() => window.copies)).toBe(0)
   expect(await edges()).toEqual(closed)
   console.log(
     'Packaged Steady.app: the details closed, stayed closed and opened again with nothing typed lost, no list showed a task of the one before, and everything that moved came to rest',
