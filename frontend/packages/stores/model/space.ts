@@ -1,7 +1,9 @@
-import type { SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
+import type { ListContext, ListFilter, SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
+import { filterKey } from '@steady/task-sync/list-filter'
 import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
-import { action, computedStruct, makeObservable, observable, reaction } from 'mobx'
+import { listKey } from '@steady/task-sync/task-list'
+import { action, computedStruct, makeObservable, observable, observableRef, reaction } from 'mobx'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
 import { LabelsStore, type LabelsApi } from './labels.ts'
 import { PlaceStore, type PlaceApi } from './place.ts'
@@ -39,6 +41,9 @@ export type SpacePorts = FocusPorts & {
   today: string
 }
 
+/** How many done tasks a list shows at first, and adds as its end is reached. */
+const partOfDone = 100
+
 /** Everything the screens share of one space, the guest's or an account's. Another space has another store. */
 export class SpaceStore<Place extends string = string> {
   readonly projects: ProjectsStore<Place>
@@ -53,6 +58,8 @@ export class SpaceStore<Place extends string = string> {
    * task instead of one it does not have. Undefined until a client tells it.
    */
   private opened: string | null | undefined = undefined
+  /** How many done tasks to show, once the user has reached the end of the list, for `partKey`. */
+  private part: { of: string; most: number } | null = null
   /** Whether the space could not be read the last time. */
   isUnreadable = false
   private readonly api: SpaceApi
@@ -66,9 +73,11 @@ export class SpaceStore<Place extends string = string> {
     this.focus = new FocusStore(api.focus, ports)
     this.profile = new ProfileStore(api.profile)
     this.place = new PlaceStore(api.place)
-    makeObservable<this, 'receive' | 'opened'>(this, {
+    makeObservable<this, 'receive' | 'opened' | 'part'>(this, {
       today: observable,
       opened: observable,
+      part: observableRef,
+      showMore: action,
       showDetailsOf: action,
       isUnreadable: observable,
       request: computedStruct,
@@ -86,10 +95,25 @@ export class SpaceStore<Place extends string = string> {
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
-      list: module === 'tasks' ? { list, filter } : null,
+      list: module === 'tasks' ? { list, filter, most: this.mostOf({ list, filter }) } : null,
       period: days && { from: days[0]!, through: days.at(-1)! },
       occurrence: this.opened === undefined ? occurrence : this.opened,
     }
+  }
+
+  /** The end of the open list was reached: reads its older done tasks too, if there are any. */
+  showMore() {
+    const { list } = this.request
+    const { rows, hasMore } = this.tasks
+    if (!list || !rows || !hasMore || !this.tasks.hasRowsOf(this.request)) return
+    this.part = { of: this.partKey(list), most: rows.length + partOfDone }
+  }
+  private mostOf(open: { list: ListContext; filter: ListFilter }) {
+    return this.part?.of === this.partKey(open) ? this.part.most : partOfDone
+  }
+  /** Another filter, and a list opened anew, begin from the last marked one. */
+  private partKey({ list, filter }: { list: ListContext; filter: ListFilter }) {
+    return [listKey(list), filterKey(filter), this.place.visit].join(' ')
   }
 
   /** Reads the details of an occurrence, or of none. */

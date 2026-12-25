@@ -756,13 +756,17 @@ const isLast = (rule: string, sourceOn: string) =>
 
 /**
  * Finds by the indexes the items a list may need: the days of a series done over the years, and the ones
- * of its subtasks, are read for no list but the one of the done. See `foundParams`.
+ * of its subtasks, are read for no list but the one of the done. With `+` SQLite goes by the moment of the
+ * mark, not by the index of the parent, which every own occurrence is under. See `foundParams`.
  */
 const isFound = ({ differing }: Pick<Listing<never, never>, 'differing'>) =>
   `i.id IN (SELECT id FROM task_occurrences WHERE period IS NULL AND parent_occurrence_id IS NULL
       UNION ALL SELECT id FROM task_occurrences WHERE period IN ('day', 'week') AND source_on BETWEEN ? AND ?
       UNION ALL SELECT id FROM task_occurrences WHERE scheduled_on BETWEEN ? AND ?
-      UNION ALL SELECT id FROM task_occurrences WHERE ? AND completed = 1 AND parent_occurrence_id IS NULL
+      UNION ALL SELECT id FROM task_occurrences
+        WHERE ? AND completed_at >= ? AND completed = 1 AND +parent_occurrence_id IS NULL
+      UNION ALL SELECT id FROM task_occurrences
+        WHERE ? AND completed_at IS NULL AND completed = 1 AND parent_occurrence_id IS NULL
       UNION ALL SELECT id FROM task_occurrences WHERE period = 'week' AND source_on = ?
       UNION ALL SELECT o.id FROM tasks t JOIN task_occurrences o ON o.task_id = t.id
         WHERE ? AND t.parent_id > '' AND t.deleted_at IS NOT NULL
@@ -770,14 +774,18 @@ const isFound = ({ differing }: Pick<Listing<never, never>, 'differing'>) =>
         WHERE t.recurrence > '' AND ${isLast('t.recurrence', 'o.source_on')}
       UNION ALL SELECT id FROM tasks WHERE recurrence > '' ${differing})`
 
+/** Done since a moment, see `ListDays.completed`. */
+const isDone = "(? AND i.completed = 1 AND COALESCE(i.completed_at, '') >= ?)"
+const doneParams = (since: string | null) => [flag(since !== null), since ?? '']
+
 /** The items a list stores, see `listDays`, and those whose shown values may differ. */
 const listCondition = (
   listing: Pick<Listing<never, never>, 'mayDiffer' | 'differing'>,
   isOpen = 'i.completed = 0',
 ) =>
   `${isFound(listing)} AND (
-    (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR (? AND i.scheduled_on IS NULL) OR i.scheduled_on < ?)) OR (? AND i.completed = 1))) OR (? AND i.deleted_at IS NOT NULL)))
-    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR (? AND i.completed = 1) OR i.source_on = ? OR ${isLast('i.recurrence', 'i.source_on')}))
+    (i.recurrence IS NULL AND ((i.deleted_at IS NULL AND i.parent_occurrence_id IS NULL AND ((i.scheduled_on BETWEEN ? AND ?) OR (${isOpen} AND (? OR (? AND i.scheduled_on IS NULL) OR i.scheduled_on < ?)) OR ${isDone})) OR (? AND i.deleted_at IS NOT NULL)))
+    OR (i.recurrence IS NOT NULL AND (i.period IS NULL OR i.source_on BETWEEN ? AND ? OR i.scheduled_on BETWEEN ? AND ? OR ${isDone} OR i.source_on = ? OR ${isLast('i.recurrence', 'i.source_on')}))
     OR ${listing.mayDiffer})`
 /** Items whose `column` is among the ids of a JSON array. */
 const among = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
@@ -786,7 +794,15 @@ const flag = (value: boolean) => (value ? 1 : 0)
 const foundParams = (
   days: string[],
   { completed, week, deleted }: Pick<ListDays, 'completed' | 'week' | 'deleted'>,
-) => [...days, ...days, flag(completed), week, flag(deleted)]
+) => [
+  ...days,
+  ...days,
+  ...doneParams(completed),
+  // The ones marked before moments were kept are the oldest.
+  flag(completed === ''),
+  week,
+  flag(deleted),
+]
 // No day is before '', so an empty bound keeps no overdue occurrences.
 function listParams(days: ListDays) {
   const { from, to, openBefore, open, undated, completed, deleted, week } = days
@@ -798,11 +814,11 @@ function listParams(days: ListDays) {
     flag(open),
     flag(undated),
     openBefore ?? '',
-    flag(completed),
+    ...doneParams(completed),
     flag(deleted),
     ...series,
     ...series,
-    flag(completed),
+    ...doneParams(completed),
     week,
   ]
 }
@@ -1479,27 +1495,40 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         [where, params]: readonly [string, unknown[]],
         children: boolean,
       ) => readOnce(reads, part, params, () => readFamily(tx, where, params, { children }))
+      /** The open list, with the part of it that is read if its done ones are. */
+      async function listOf(
+        tx: Pick<Transaction, 'getAll'>,
+        reads: Reads,
+        { list, filter, most }: NonNullable<SpaceRequest['list']>,
+        catalog: Catalog,
+      ) {
+        const read = (query: [string, unknown[]]) => family(tx, reads, 'list', query, true)
+        if (most === undefined || listDays(list, today, filter).completed === null)
+          return { family: await read(listQuery(list, today, filter)), part: null }
+        return readDone(tx, { list, filter, most }, today, read, catalog)
+      }
       return watchTables(
         [
           // The tables of every item: the other queries are of the same ones.
           [listing.query(counted[0], byDay), counted[1]],
           ...[projects, labels, links, listing.anyTask].map((query): [string] => [query]),
         ],
-        async (tx, reads) => ({
-          catalog: await readOnce(reads, 'catalog', null, () => readCatalogRows(tx)),
-          open: await family(tx, reads, 'open', counted, false),
-          list:
-            open &&
-            (await family(tx, reads, 'list', listQuery(open.list, today, open.filter), true)),
-          period: period && (await family(tx, reads, 'period', periodQuery(period, today), true)),
-          details:
-            occurrence === null
-              ? null
-              : await readOccurrence(tx, occurrence, { children: true, note: true }),
-          any: await readOnce(reads, 'any', null, () =>
-            tx.getAll<{ present: number }>(listing.anyTask),
-          ),
-        }),
+        async (tx, reads) => {
+          const catalog = await readOnce(reads, 'catalog', null, () => readCatalogRows(tx))
+          return {
+            catalog,
+            open: await family(tx, reads, 'open', counted, false),
+            list: open && (await listOf(tx, reads, open, toCatalog(catalog))),
+            period: period && (await family(tx, reads, 'period', periodQuery(period, today), true)),
+            details:
+              occurrence === null
+                ? null
+                : await readOccurrence(tx, occurrence, { children: true, note: true }),
+            any: await readOnce(reads, 'any', null, () =>
+              tx.getAll<{ present: number }>(listing.anyTask),
+            ),
+          }
+        },
         (read): SpaceSnapshot => {
           const catalog = toCatalog(read.catalog)
           const opened = listed(read.open, catalog)
@@ -1509,10 +1538,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
             occurrence !== null && read.details
               ? detailsOf(occurrence, read.details, catalog)
               : null
-          const list =
-            open && read.list
-              ? records.place(itemsIn(open.list, today, open.filter)(read.list, catalog))
-              : null
+          const items =
+            open && read.list && itemsIn(open.list, today, open.filter)(read.list.family, catalog)
+          const { items: shownItems, hasMore } =
+            items && read.list?.part ? partOf(items, read.list.part) : { items, hasMore: false }
+          const list = shownItems && records.place(shownItems)
           const calendar = planned && {
             planned: records.place(planned.planned),
             undated: records.place(planned.undated),
@@ -1531,7 +1561,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
             projects: projectItems(today, opened, catalog),
             labels: labelItems(catalog),
             ...records.all,
-            ...{ list, calendar, details },
+            ...{ list, hasMore, calendar, details },
             counts: listCounts(today, opened.tasks, opened.series),
             empty: read.any[0]?.present !== 1,
           }
@@ -1546,7 +1576,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertDay(search.today)
       await opening
       const { list, today } = search
-      const withDone = !search.everywhere && listDays(list, today, search.filter).completed
+      const withDone = !search.everywhere && listDays(list, today, search.filter).completed !== null
       if (searched?.today !== today || searched.withDone !== withDone)
         searched = { today, withDone, read: readSearched(today, withDone) }
       const reading = searched
@@ -2422,7 +2452,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await readFamily(
         tx,
         isFound(listing),
-        foundParams(days, { completed: withDone, week: null, deleted: true }),
+        foundParams(days, { completed: withDone ? '' : null, week: null, deleted: true }),
         { children: true, note: true },
       ),
       toCatalog(await readCatalogRows(tx)),
@@ -2819,10 +2849,19 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
 
   /** The condition with its parameters of what a list may show, and what it shows out of that. */
-  const listQuery = (list: ListContext, today: string, filter: ListFilter): [string, unknown[]] => [
-    listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
-    listParams(listDays(list, today, filter)),
-  ]
+  const listQuery = (
+    list: ListContext,
+    today: string,
+    filter: ListFilter,
+    /** The moment the done ones are read since, if the list has any; '' for all of them. */
+    since = '',
+  ): [string, unknown[]] => {
+    const days = listDays(list, today, filter)
+    return [
+      listCondition(listing, `(i.completed = 0 OR ${listing.hasOpenChildren})`),
+      listParams({ ...days, completed: days.completed === null ? null : since }),
+    ]
+  }
   const itemsIn =
     (list: ListContext, today: string, filter: ListFilter) =>
     (family: Family<Row>, catalog: Catalog) => {
@@ -2832,6 +2871,36 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const { tasks, series } = listed(family, catalog)
       return listItems(list, today, tasks, working, series)
     }
+
+  /** The items of a list of the done ones, `most` of the last marked at most, and whether there are older. */
+  const partOf = (items: TaskListItem[], { since, most }: { since: string; most: number }) => {
+    const read = items.filter(({ completedAt }) => (completedAt ?? '') >= since)
+    return { items: read.slice(0, most), hasMore: since !== '' || read.length > most }
+  }
+  /**
+   * Reads a list of the done ones back to the moment that gives `most` of them. The history grows for years,
+   * and each change reads the list anew: only a filter that finds little goes further back.
+   */
+  async function readDone(
+    tx: Pick<Transaction, 'getAll'>,
+    { list, filter, most }: { list: ListContext; filter: ListFilter; most: number },
+    today: string,
+    read: (query: [string, unknown[]]) => Promise<Family<Row>>,
+    catalog: Catalog,
+  ) {
+    for (let marks = most; ; marks *= 4) {
+      const [oldest] = await tx.getAll<{ completed_at: string }>(
+        `SELECT completed_at FROM task_occurrences
+          WHERE completed_at > '' AND completed = 1 AND +parent_occurrence_id IS NULL
+          ORDER BY completed_at DESC LIMIT 1 OFFSET ?`,
+        [marks],
+      )
+      const since = oldest?.completed_at ?? ''
+      const family = await read(listQuery(list, today, filter, since))
+      const { items } = partOf(itemsIn(list, today, filter)(family, catalog), { since, most })
+      if (since === '' || items.length === most) return { family, part: { since, most } }
+    }
+  }
 
   /** The same for the days of the calendar. */
   const periodQuery = ({ from, through }: PeriodDays, today: string): [string, unknown[]] => [
