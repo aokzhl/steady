@@ -3,12 +3,11 @@ import { useFormState, type UseFormReturn } from 'react-hook-form'
 
 import { newPasswordProblem } from '@/shared/api'
 import { Input } from '@/shared/ui/input'
+import type { AccountInput } from '../model/account-dialog'
 
-/** What the steps of the account dialog share. It lives only while the dialog is open. */
-export type AccountInput = { email: string; password: string; code: string }
 export type AccountForm = UseFormReturn<AccountInput>
 
-export function Alert({ id, children }: { id?: string; children: ReactNode }) {
+export const Alert = ({ id, children }: { id?: string; children: ReactNode }) => {
   return (
     <p id={id} role="alert" className="text-sm text-destructive">
       {children}
@@ -18,7 +17,7 @@ export function Alert({ id, children }: { id?: string; children: ReactNode }) {
 
 type FieldProps = { id: string; label: string; children: ReactNode }
 
-export function Field({ id, label, children }: FieldProps) {
+export const Field = ({ id, label, children }: FieldProps) => {
   return (
     <div className="grid gap-2">
       <label htmlFor={id} className="text-sm font-medium">
@@ -31,7 +30,7 @@ export function Field({ id, label, children }: FieldProps) {
 
 type EmailFieldProps = { form: AccountForm; problem?: string | undefined; onEdit?: () => void }
 
-export function EmailField({ form, problem, onEdit }: EmailFieldProps) {
+export const EmailField = ({ form, problem, onEdit }: EmailFieldProps) => {
   return (
     <Field id="account-email" label="Email">
       <Input
@@ -56,7 +55,7 @@ const newPasswordErrors = {
 }
 
 /** The password of a new account or after a reset. sso takes it by its length alone. */
-export function NewPasswordField({ form, label }: { form: AccountForm; label: string }) {
+export const NewPasswordField = ({ form, label }: { form: AccountForm; label: string }) => {
   const { errors } = useFormState({ control: form.control, name: 'password' })
   const error = errors.password
   return (

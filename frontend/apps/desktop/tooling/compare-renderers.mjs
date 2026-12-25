@@ -52,6 +52,7 @@ mkdirSync(results, { recursive: true })
 const members = [
   '',
   'apps/desktop',
+  'apps/mobile',
   ...readdirSync(join(frontend, 'packages')).map((name) => `packages/${name}`),
 ]
 
@@ -75,6 +76,19 @@ function checkOutBase() {
     const installed = join(frontend, member, 'node_modules')
     if (!existsSync(installed) || !existsSync(join(root, 'frontend', member))) continue
     const own = join(root, 'frontend', member, 'node_modules')
+    // One that this branch has taken away is still there for another client, or the build says it is not.
+    const { dependencies, devDependencies } = JSON.parse(
+      readFileSync(join(root, 'frontend', member, 'package.json'), 'utf8'),
+    )
+    for (const name of Object.keys({ ...dependencies, ...devDependencies })) {
+      if (existsSync(join(installed, name))) continue
+      const other = members
+        .map((one) => join(frontend, one, 'node_modules', name))
+        .find((path) => existsSync(path))
+      if (!other) continue
+      mkdirSync(dirname(join(own, name)), { recursive: true })
+      symlinkSync(realpathSync(other), join(own, name))
+    }
     for (const name of readdirSync(installed)) {
       if (name.startsWith('.')) continue
       const packages = name.startsWith('@')
@@ -106,6 +120,7 @@ async function serve(name, root) {
       plugins: [tailwindcss()],
       build: { outDir, emptyOutDir: true, minify: false },
       resolve: {
+        dedupe: ['react', 'react-dom'],
         alias: [
           {
             find: /^react-dom\/client$/,

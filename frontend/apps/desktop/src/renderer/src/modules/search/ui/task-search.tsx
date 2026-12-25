@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Search, X } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import {
   emptySearchText,
   moreResultsLabel,
@@ -12,7 +13,7 @@ import { useCommandKey } from '@/shared/lib/shortcut'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/shared/ui/dialog'
-import { useSearchResults } from '../model/results'
+import { FoundTasks, searchApi } from '../model/found-tasks'
 
 /** Where the search begins and what a result leads to. */
 export type SearchPlace = {
@@ -36,7 +37,7 @@ export type SearchPlace = {
  * one command. Closed without a choice it leaves the list, its filter, the selected task and the
  * focus as they were. Null `place` is a window without tasks to search.
  */
-export function TaskSearch({ place }: { place: SearchPlace | null }) {
+export const TaskSearch = ({ place }: { place: SearchPlace | null }) => {
   const [open, setOpen] = useState(false)
   const chosen = useRef<SearchResult | null>(null)
   /** Where the focus was: ⌘K may open the search from anywhere. */
@@ -104,7 +105,7 @@ const widening = 'everywhere'
  * «Искать во всех задачах» after them, and Enter takes one. Escape clears the field, and an empty one
  * closes the search.
  */
-function SearchField({
+const SearchField = observer(function SearchField({
   place,
   onChoose,
 }: {
@@ -126,8 +127,15 @@ function SearchField({
   const setActive = (active: string | null) => setField({ query, everywhere, active })
   const field = useRef<HTMLInputElement>(null)
   const options = useRef<HTMLDivElement>(null)
-  const search = useSearchResults(scope, { query, list, filter, today, everywhere })
-  const { data, stale, failed } = search
+  const [found] = useState(() => new FoundTasks(searchApi(scope)))
+  const search = useMemo(
+    () => ({ query, list, filter, today, everywhere }),
+    [query, list, filter, today, everywhere],
+  )
+  // It follows the tasks before the first search.
+  useEffect(() => found.watch(), [found])
+  useEffect(() => found.ask(search), [found, search])
+  const { data, isStale: stale, isFailed: failed } = found.stateOf(search)
   const results = data?.results ?? []
   const keys = [...results.map(({ item }) => item.id), ...(everywhere ? [] : [widening])]
   const current = Math.max(active === null ? 0 : keys.indexOf(active), 0)
@@ -220,7 +228,7 @@ function SearchField({
       {failed && (
         <div className="search-empty">
           <p role="alert">Не удалось выполнить поиск</p>
-          <Button type="button" variant="secondary" size="sm" onClick={search.retry}>
+          <Button type="button" variant="secondary" size="sm" onClick={found.retry}>
             Повторить
           </Button>
         </div>
@@ -268,10 +276,10 @@ function SearchField({
       </p>
     </>
   )
-}
+})
 
 /** One result: the project of the task and its title, a subtask after the one of its task. */
-function Result({
+const Result = ({
   id,
   result: { item },
   active,
@@ -283,7 +291,7 @@ function Result({
   active: boolean
   onPoint: () => void
   onTake: () => void
-}) {
+}) => {
   const { title, parent, project, completed, skipped } = item
   return (
     <div
