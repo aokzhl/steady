@@ -54,10 +54,13 @@ export function useTaskDesk(
   })
   // Its row may be far down the list, which may also come later than the details.
   const { trigger } = details
+  const { hasMore } = space.stores.tasks
   useLayoutEffect(() => {
-    if (revealed.current || !trigger.current) return
+    if (revealed.current) return
+    if (trigger.current) trigger.current.scrollIntoView({ block: 'nearest' })
+    // An old done task is further than the list was read: the list must not jump once it comes to it.
+    else if (items === null || !hasMore) return
     revealed.current = true
-    trigger.current.scrollIntoView({ block: 'nearest' })
   })
   const { near, takes } = space.notice.notice ?? {}
   /** The undo takes the task of the details away, so there is nothing to go back to in them. */

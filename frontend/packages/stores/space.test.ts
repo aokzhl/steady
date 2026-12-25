@@ -4,7 +4,7 @@ import { defaultPlan } from '@steady/task-sync/pomodoro'
 import { firstView } from '@steady/task-sync/view-state'
 import { expect, test } from 'vitest'
 import { PlaceStore } from './index.ts'
-import { createFakeSpace, snapshot, today } from './tooling/fake-space.ts'
+import { createFakeSpace, occurrence, row, snapshot, task, today } from './tooling/fake-space.ts'
 
 test('the space is asked only for what is on screen, anew with each place', async () => {
   const { space, requests } = createFakeSpace()
@@ -12,7 +12,10 @@ test('the space is asked only for what is on screen, anew with each place', asyn
   const nothing = { today, list: null, period: null, occurrence: null }
   expect(requests).toEqual([nothing])
   await space.place.restore()
-  expect(requests.at(-1)).toEqual({ ...nothing, list: { list: 'today', filter: noFilter } })
+  expect(requests.at(-1)).toEqual({
+    ...nothing,
+    list: { list: 'today', filter: noFilter, most: 100 },
+  })
   space.place.select('o1')
   expect(requests.at(-1)).toMatchObject({ occurrence: 'o1' })
   // The sidebar shows nothing else of the space.
@@ -232,4 +235,47 @@ test('a place that is known from the start is there at once', () => {
   place.openModule('calendar')
   expect(place.view!.module).toBe('calendar')
   expect(api.place.readViewState).not.toHaveBeenCalled()
+})
+
+test('a list of the done goes on by parts, each one from its beginning', async () => {
+  const { space, requests, send } = createFakeSpace({ view: { ...firstView, list: 'completed' } })
+  await space.place.restore()
+  space.watch()
+  const most = () => requests.at(-1)!.list!.most
+  const page = most()!
+  const rows = (count: number) => Array.from({ length: count }, (_, index) => row('o' + index))
+  const listed = (count: number, hasMore: boolean) => {
+    const list = rows(count)
+    const tasks = [task('t', 'Зарядка')]
+    const occurrences = list.map(({ id }) => occurrence(id, 't'))
+    send(snapshot({ list, hasMore, tasks, occurrences }))
+  }
+  listed(page, true)
+  space.showMore()
+  // While the next part is read, reaching the end again asks for the same.
+  space.showMore()
+  expect([most(), requests.length]).toEqual([page * 2, 2])
+  expect(space.tasks.rows!.length).toBe(page)
+  listed(page + 5, false)
+  space.showMore()
+  expect(most()).toBe(page * 2)
+  listed(page + 5, true)
+  space.place.narrow({ ...noFilter, labels: ['urgent'] })
+  expect(most()).toBe(page)
+  // The rows are still of the previous filter, and their end says nothing of this one.
+  space.showMore()
+  expect(most()).toBe(page)
+})
+
+test('a list of the done is as long as it was once the user comes back from another module', async () => {
+  const { space, requests, send } = createFakeSpace({ view: { ...firstView, list: 'completed' } })
+  await space.place.restore()
+  space.watch()
+  const occurrences = [occurrence('o', 't')]
+  send(snapshot({ list: [row('o')], hasMore: true, tasks: [task('t', 'Зарядка')], occurrences }))
+  space.showMore()
+  const { most } = requests.at(-1)!.list!
+  space.place.openModule('calendar')
+  space.place.openModule('tasks')
+  expect(requests.at(-1)!.list!.most).toBe(most)
 })

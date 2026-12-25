@@ -29,6 +29,7 @@ import {
   addDays,
   isDeleted,
   listCounts,
+  listDays,
   listItems,
   type ListedOccurrence,
 } from '@steady/task-sync/task-list'
@@ -964,7 +965,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const records = createRecords()
         const shown = occurrence === null ? null : detailsOf(occurrence)
         const { tasks: all, series } = listed()
-        const rows = list && records.place(listOf(list.list, today, list.filter))
+        const found = list && listOf(list.list, today, list.filter)
+        // Only the done ones are read in parts.
+        const isDone = list && listDays(list.list, today, list.filter).completed !== null
+        const most = (isDone && list.most) || Infinity
+        const rows = found && records.place(found.slice(0, most))
         const details = shown && {
           ...{ id: shown.id, note: shown.note, deliveries: shown.deliveries },
           ...{ pomodoroPlan: shown.pomodoroPlan, parentPlan: shown.parentPlan },
@@ -975,6 +980,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ...named,
           ...records.all,
           ...{ list: rows, calendar: null, details },
+          hasMore: found !== null && found.length > most,
           counts: listCounts(today, all, series),
           empty: tasks().every(isDeleted),
         })

@@ -90,6 +90,8 @@ export class TasksStore {
   counts: TaskListCounts | null = null
   /** Whether the space has no task at all; null until it is known. */
   empty: boolean | null = null
+  /** Whether there are done tasks older than the rows, see `SpaceStore.showMore`. */
+  hasMore = false
 
   constructor(api: TasksApi, relations: TaskRelations) {
     this.api = api
@@ -106,6 +108,7 @@ export class TasksStore {
       detailsOf: observableRef,
       counts: observableStruct,
       empty: observableRef,
+      hasMore: observableRef,
       rows: computed,
       items: computed,
       calendarItems: computed,
@@ -270,13 +273,14 @@ export class TasksStore {
   }
 
   receive(
-    { tasks, occurrences, list, calendar, details, counts, empty }: TasksSnapshot,
+    { tasks, occurrences, list, hasMore, calendar, details, counts, empty }: TasksSnapshot,
     request: SpaceRequest,
   ) {
     // An occurrence takes its task as it is made.
     this.tasks.update(tasks)
     this.occurrences.update(occurrences)
     this.receiveRows(list, request)
+    this.hasMore = hasMore
     this.calendar = calendar
     this.period = request.period?.from ?? null
     this.details = details
