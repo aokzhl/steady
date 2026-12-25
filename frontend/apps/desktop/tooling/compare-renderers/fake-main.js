@@ -1,0 +1,389 @@
+// Runs in the page in place of the preload: main with a space of `__size` tasks in memory. The steps
+// drive it through `__main`, and `__main.calls` has every command the renderer sent.
+;(() => {
+  const size = window.__size
+  // Both renderers get the same ids.
+  let ids = 0
+  crypto.randomUUID = () => 'id-' + ++ids
+  const moment = '2026-12-24T10:00:00.000Z'
+  const day = new Date().toLocaleDateString('sv')
+  const local = { state: 'local' }
+  const revisions = { title: 1, schedule: 1, recurrence: 1, note: 1, pomodoroPlan: 1 }
+  const fields = [
+    ...['title', 'priority', 'note', 'project', 'schedule', 'recurrence', 'pomodoro_plan'],
+    ...['deleted', 'completed', 'labels'],
+  ]
+  const plan = {
+    ...{ work: 25, shortBreak: 5, longBreak: 15, intervals: 4, longBreakAfter: 4 },
+    ...{ autoBreak: false, autoNext: false },
+  }
+
+  const main = (window.__main = {
+    calls: [],
+    /** A command that fails: its name, or `true` for each one. */
+    fails: null,
+    /** The words of the refusal, else the failure is of the disk. */
+    refusal: null,
+    /** How long a command takes, in ms. */
+    delay: 0,
+    sync: () => emit(),
+    change(change) {
+      change(data)
+      emit()
+    },
+    /** The same without telling the renderer. */
+    prepare: (change) => change(data),
+    leave: () => leaving.forEach((ask) => ask()),
+  })
+  const leaving = new Set()
+
+  const task = (id, more) => ({
+    ...{ id, title: id, priority: null, project: null, labels: [], parent: null, note: null },
+    ...{ deletedAt: null, revision: 1 },
+    ...more,
+  })
+  const data = {
+    projects: [
+      { id: 'p1', name: 'Дом', color: null, archived: false, createdAt: '2026-01-01' },
+      { id: 'p2', name: 'Работа', color: 'rose', archived: false, createdAt: '2026-01-02' },
+      { id: 'p3', name: 'Старый', color: null, archived: true, createdAt: '2026-01-03' },
+    ],
+    labels: [
+      { id: 'l1', name: 'срочно', color: null, createdAt: '2026-01-01' },
+      { id: 'l2', name: 'дома', color: null, createdAt: '2026-01-02' },
+    ],
+    tasks: Array.from({ length: size }, (_, index) =>
+      task('t' + index, {
+        title: 'Задача ' + index,
+        priority: index % 3 ? null : 'high',
+        project: index % 2 ? 'p1' : index % 5 ? null : 'p2',
+        labels: index % 4 ? [] : ['l1'],
+      }),
+    ),
+    marks: {},
+    session: null,
+    draft: null,
+    unreadable: false,
+  }
+  data.tasks.push(
+    task('s1', { title: 'Подзадача А', project: 'p1', parent: 't1' }),
+    task('s2', { title: 'Подзадача Б', project: 'p1', parent: 't1' }),
+    task('old', { title: 'Старая задача', project: 'p3', note: 'Из архива' }),
+  )
+  data.tasks.forEach(({ id }, index) => {
+    data.marks['o-' + id] = { completed: false, scheduledOn: index % 10 ? null : day, time: null }
+  })
+
+  const find = (id) => data.tasks.find((one) => one.id === id)
+  function itemOf(one) {
+    const id = 'o-' + one.id
+    const mark = data.marks[id]
+    const project = data.projects.find((own) => own.id === one.project) ?? null
+    const children = data.tasks
+      .filter(({ parent, deletedAt }) => parent === one.id && !deletedAt)
+      .map(itemOf)
+    const parent = one.parent && find(one.parent)
+    return {
+      ...{ id, taskId: one.id, title: one.title, priority: one.priority, project },
+      labels: data.labels.filter((label) => one.labels.includes(label.id)),
+      ...{ completed: mark.completed, completedAt: mark.completed ? moment : null },
+      ...{ skipped: false, scheduledOn: mark.scheduledOn, plannedTime: mark.time },
+      ...{ deletedAt: one.deletedAt, delivery: local, series: null, ended: null },
+      parent: parent
+        ? {
+            ...{ id: 'o-' + parent.id, taskId: parent.id, title: parent.title },
+            ...{ completed: data.marks['o-' + parent.id].completed, deletedAt: parent.deletedAt },
+          }
+        : null,
+      children,
+      progress: children.length
+        ? { done: children.filter(({ completed }) => completed).length, total: children.length }
+        : null,
+      group: { kind: 'project', project: project?.id ?? null },
+      ...{ contextOnly: false, keptForChildren: false },
+    }
+  }
+  const isListed = {
+    deleted: (item) => item.deletedAt !== null,
+    completed: (item) => item.completed,
+    all: (item) => !item.completed,
+    inbox: (item) => !item.completed && !item.project,
+    today: (item) => !item.completed && item.scheduledOn === day,
+    next7: (item) => !item.completed && item.scheduledOn === day,
+    tomorrow: () => false,
+  }
+  function inList(list, item) {
+    if ((item.deletedAt !== null) !== (list === 'deleted')) return false
+    if (typeof list === 'string') return item.project?.archived ? false : isListed[list](item)
+    if (item.completed) return false
+    if (list.project) return item.project?.id === list.project
+    return !item.project?.archived && item.labels.some(({ id }) => id === list.label)
+  }
+  const all = () => data.tasks.filter(({ parent }) => !parent).map(itemOf)
+  const listOf = (list, filter) =>
+    all().filter(
+      (item) =>
+        inList(list, item) &&
+        (!filter?.labels?.length ||
+          filter.labels.every((id) => item.labels.some((label) => label.id === id))),
+    )
+  function countsOf() {
+    const items = all()
+    const count = (list) => items.filter((item) => inList(list, item)).length
+    const next7 = count('today')
+    return { all: count('all'), today: next7, tomorrow: 0, next7, inbox: count('inbox') }
+  }
+  const projectsOf = () =>
+    data.projects.map((project) => ({
+      ...project,
+      open: listOf({ project: project.id }).length,
+      ...{ delivery: local, revisions: { name: 1 } },
+    }))
+  const labelsOf = () =>
+    data.labels.map((label) => ({ ...label, delivery: local, revisions: { name: 1 } }))
+  function detailsOf(id) {
+    const one = data.tasks.find((own) => 'o-' + own.id === id)
+    if (!one) return null
+    return {
+      ...itemOf(one),
+      ...{ note: one.note, pomodoroPlan: null, parentPlan: null },
+      deliveries: Object.fromEntries(fields.map((field) => [field, local])),
+      revisions: { ...revisions, title: one.revision },
+    }
+  }
+  function periodOf() {
+    const items = all().filter(({ deletedAt, project }) => !deletedAt && !project?.archived)
+    return {
+      planned: items.filter(({ scheduledOn }) => scheduledOn),
+      undated: items.filter(({ scheduledOn, completed }) => !scheduledOn && !completed),
+      week: [],
+    }
+  }
+  function snapshotOf({ list, period, occurrence }) {
+    const tasks = new Map()
+    const occurrences = new Map()
+    function place(item) {
+      const { title, priority, project, labels, children, progress, ...own } = item
+      const { group, contextOnly, keptForChildren, ...record } = own
+      tasks.set(item.taskId, {
+        ...{ id: item.taskId, title, priority, projectId: project?.id ?? null },
+        labelIds: labels.map(({ id }) => id),
+      })
+      occurrences.set(item.id, record)
+      const row = { id: item.id, group, progress, contextOnly, keptForChildren }
+      return { ...row, children: children.map(place) }
+    }
+    const rows = list && listOf(list.list, list.filter).map(place)
+    const shown = period && periodOf()
+    const calendar = shown && {
+      planned: shown.planned.map(place),
+      undated: shown.undated.map(place),
+      week: [],
+    }
+    const open = occurrence && detailsOf(occurrence)
+    let details = null
+    if (open) {
+      const { note, pomodoroPlan, parentPlan, deliveries, revisions, ...item } = open
+      const subtasks = place(item).children
+      const own = { note, pomodoroPlan, parentPlan, deliveries, revisions }
+      details = { id: open.id, ...own, subtasks }
+    }
+    return {
+      ...{ projects: projectsOf(), labels: labelsOf() },
+      ...{ tasks: [...tasks.values()], occurrences: [...occurrences.values()] },
+      ...{ list: rows, calendar, details, counts: countsOf(), empty: false },
+    }
+  }
+
+  const watches = new Set()
+  /** Follows what `read` gives, with the arguments of the watch before its listener. */
+  const watch =
+    (read, { isLive = true } = {}) =>
+    (...args) => {
+      const listener = args.find((argument) => typeof argument === 'function')
+      const own = {
+        isLive,
+        send: () =>
+          watches.has(own) && listener(data.unreadable ? null : structuredClone(read(...args))),
+      }
+      watches.add(own)
+      setTimeout(own.send, 3)
+      return () => watches.delete(own)
+    }
+  const once = (read) => watch(read, { isLive: false })
+  function emit() {
+    for (const own of watches) if (own.isLive) setTimeout(own.send, 5)
+  }
+
+  const tell = (argument) =>
+    typeof argument === 'object' ? JSON.stringify(argument) : String(argument)
+  const command =
+    (name, change) =>
+    async (_scope, ...args) => {
+      main.calls.push([name, ...args.map(tell)].join(' '))
+      if (main.delay) await new Promise((resolve) => setTimeout(resolve, main.delay))
+      if (main.fails === true || main.fails === name) throw new Error(main.refusal ?? 'disk')
+      const result = change(...args)
+      emit()
+      return result === undefined ? undefined : structuredClone(result)
+    }
+  const editTask = (id, change) => Object.assign(find(id), change)
+  const editMark = (id, change) => (data.marks[id] = { ...data.marks[id], ...change })
+  function editNamed(id, change) {
+    for (const one of [...data.projects, ...data.labels])
+      if (one.id === id) Object.assign(one, change)
+  }
+  function addTask(more, scheduledOn = null, time = null) {
+    const id = 'n' + data.tasks.length
+    data.tasks.push(task(id, more))
+    data.marks['o-' + id] = { completed: false, scheduledOn, time }
+    return itemOf(find(id))
+  }
+  const sessionOf = (tool, occurrence) => {
+    const one = occurrence && find(occurrence.slice(2))
+    return {
+      ...{ id: 'session', tool, parent: null, project: one?.project ?? null },
+      owner: one ? { task: one.id, occurrence } : null,
+      ...{ title: one?.title ?? null, running: false, activeMs: 60_000, unsaved: false },
+      pomodoro: null,
+    }
+  }
+  let deletedLabels = null
+
+  const place = {
+    ...{ module: 'tasks', list: 'all', filter: { period: 'all', labels: [], match: 'any' } },
+    ...{ occurrence: 'o-t0', sidebarHidden: false, detailsHidden: false, expanded: [] },
+    calendar: { month: null, day: null, completed: false, folded: [] },
+    focusTool: 'pomodoro',
+    report: {
+      ...{ period: 'week', day: null, view: 'summary', group: 'tasks', tool: null },
+      ...{ project: null, labels: [], match: 'any' },
+    },
+  }
+  const bridge = {
+    getAccountContext: async () =>
+      window.__noSpace
+        ? { kind: 'unavailable', account: null, scope: null }
+        : { kind: 'guest', scope: 'guest' },
+    readViewState: async () => structuredClone(place),
+    saveViewState: command('place', () => {}),
+    readDraft: async () => {
+      if (main.fails === 'readDraft') throw new Error('disk')
+      return structuredClone(data.draft)
+    },
+    saveDraft: command('saveDraft', (draft) => void (data.draft = structuredClone(draft))),
+    deleteDraft: command('deleteDraft', () => void (data.draft = null)),
+    createTaskFromDraft: command('createFromDraft', () => {
+      const { title, priority, note, project, labels, day, plannedTime, children } = data.draft
+      const { taskId } = addTask({ title, priority, note, project, labels }, day, plannedTime)
+      for (const { title, note, labels } of children)
+        addTask({ title, note, labels, project, parent: taskId }, day)
+      data.draft = null
+      return itemOf(find(taskId))
+    }),
+    readTheme: async () => 'light',
+    readGuestImport: async () => null,
+    readUnsentTaskChanges: async () => 0,
+    reopenTasks: command('reopen', () => {}),
+    setUnsavedInput: async (isUnsaved) => void main.calls.push('unsaved ' + isUnsaved),
+    onLeaveRequested(ask) {
+      leaving.add(ask)
+      return () => leaving.delete(ask)
+    },
+    answerLeave: async (leave) => void main.calls.push('leave ' + leave),
+    searchTasks: async (_scope, { query }) => {
+      const found = data.tasks.filter(
+        ({ title, deletedAt }) => !deletedAt && title.toLowerCase().includes(query.toLowerCase()),
+      )
+      const results = found.slice(0, 50).map((one) => {
+        const item = itemOf(one)
+        const opens = item.project?.archived ? { project: item.project.id } : null
+        return { item, opens }
+      })
+      return structuredClone({ results, total: found.length })
+    },
+    watchSpace: watch((_scope, request) => snapshotOf(request)),
+    watchTaskList: watch((_scope, list, _day, _listener, filter) => listOf(list, filter)),
+    watchTaskCounts: watch(countsOf),
+    watchProjects: watch(projectsOf),
+    watchLabels: watch(labelsOf),
+    watchTasksEmpty: watch(() => false),
+    watchTask: watch((_scope, id) => detailsOf(id)),
+    watchPeriod: watch(periodOf),
+    watchSession: watch(() => ({ session: data.session })),
+    watchFirstLoad: once(() => 'loaded'),
+    watchTimeResults: once(() => []),
+    watchPomodoroSettings: once(() => ({ plan, cycle: 0 })),
+    watchReport: once(() => null),
+    watchProfile: once(() => null),
+    watchResultsQueue: once(() => null),
+    startSession: command('startSession', (tool, occurrence) => {
+      data.session = sessionOf(tool, occurrence)
+    }),
+    changeSession: command('changeSession', (_id, action) => {
+      if (action === 'stop') data.session = null
+    }),
+    setTaskCompleted: command('mark', (id, completed) => void editMark(id, { completed })),
+    renameTask: command('rename', (id, title) => {
+      editTask(id, { title, revision: find(id).revision + 1 })
+    }),
+    setTaskPriority: command('priority', (id, priority) => void editTask(id, { priority })),
+    setTaskProject: command('project', (id, project) => void editTask(id, { project })),
+    setTaskNote: command('note', (id, note) => void editTask(id, { note })),
+    setTaskLabel: command('label', (id, label, given) => {
+      const others = find(id).labels.filter((own) => own !== label)
+      editTask(id, { labels: given ? [...others, label] : others })
+    }),
+    setTaskSchedule: command('schedule', (id, { day, plannedTime }) => {
+      editMark(id, { scheduledOn: day, time: plannedTime })
+      return null
+    }),
+    moveTask: command('move', (move) => {
+      editMark(move.occurrence, { scheduledOn: move.to })
+      return move
+    }),
+    undoTaskMove: command('undoMove', (move) => {
+      editMark(move.occurrence, { scheduledOn: move.from })
+      return null
+    }),
+    addChild: command('addChild', (parent, title) => {
+      const { project } = find(parent)
+      return addTask({ title, project, parent })
+    }),
+    deleteTask: command('delete', (id, stopSession) => {
+      editTask(id, { deletedAt: moment })
+      if (stopSession) data.session = null
+    }),
+    restoreTask: command('restore', (id) => void editTask(id, { deletedAt: null })),
+    createTask: command('create', ({ title, day, project, labels }) =>
+      addTask({ title, project, labels: [...labels] }, day),
+    ),
+    undoTaskCreation: command('undoCreate', (id) => {
+      data.tasks = data.tasks.filter((one) => one.id !== id && one.parent !== id)
+    }),
+    setProjectColor: command('color', (id, color) => editNamed(id, { color })),
+    renameProject: command('renameProject', (id, name) => editNamed(id, { name })),
+    archiveProject: command('archive', (id) => editNamed(id, { archived: true })),
+    restoreProject: command('restoreProject', (id) => editNamed(id, { archived: false })),
+    createProject: command('newProject', (name) => {
+      data.projects.push({ id: 'p9', name, color: null, archived: false, createdAt: '2026-02-01' })
+      return data.projects.at(-1)
+    }),
+    createLabel: command('newLabel', (name) => {
+      data.labels.push({ id: 'l9', name, color: null, createdAt: '2026-02-01' })
+      return data.labels.at(-1)
+    }),
+    renameLabel: command('renameLabel', (id, name) => editNamed(id, { name })),
+    deleteLabel: command('deleteLabel', (id) => {
+      deletedLabels = data.labels
+      data.labels = data.labels.filter((label) => label.id !== id)
+      return { label: id, tasks: [] }
+    }),
+    undoDeleteLabel: command('undoLabel', () => void (data.labels = deletedLabels)),
+  }
+  // What no step needs answers nothing.
+  window.steady = new Proxy(bridge, {
+    get: (known, name) =>
+      known[name] ?? (/^(on|watch)/.test(String(name)) ? () => () => {} : async () => null),
+  })
+})()
