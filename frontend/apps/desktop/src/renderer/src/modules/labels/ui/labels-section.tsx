@@ -1,7 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CircleAlert, Ellipsis, Hash, Pencil, Plus, Trash2 } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { Label } from '@steady/stores'
 import { labelDeliveryNote } from '@steady/task-sync/label'
-import type { LabelListItem } from '@/shared/api'
+import { useLabels } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import {
   DropdownMenu,
@@ -11,17 +13,15 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
-import type { Labels } from '../model/labels'
 
 type LabelsSectionProps = {
-  labels: Labels
   /** The label whose list is open; null for another list. */
   current: string | null
   /** What marks it for assistive technologies: `page` while it is on screen, not the calendar. */
   mark: 'page' | 'true'
   onOpen: (label: string) => void
   /** Deletes a label; true once it is gone. */
-  onDelete: (label: LabelListItem) => Promise<boolean>
+  onDelete: (label: Label) => Promise<boolean>
   /**
    * What tells about the deletion, next to «＋», which has the focus then: so the keyboard reaches
    * its «Отменить» at once. `focus` gives the focus back to «＋».
@@ -30,8 +30,7 @@ type LabelsSectionProps = {
 }
 
 /** «Метки» of the sidebar: every label with its menu, and «＋» with the field for a new one. */
-export function LabelsSection({
-  labels,
+export const LabelsSection = observer(function LabelsSection({
   current,
   mark,
   onOpen,
@@ -39,9 +38,9 @@ export function LabelsSection({
   notice,
 }: LabelsSectionProps) {
   const id = useId()
-  const { names } = labels
+  const labels = useLabels()
+  const { all, names } = labels
   const { edit, lost } = useTypedName(names)
-  const { all } = labels
   const section = useRef<HTMLElement>(null)
   /** What takes the focus once it shows: a label by its id, or «＋». */
   const [focus, setFocus] = useState<string | null>(null)
@@ -122,10 +121,10 @@ export function LabelsSection({
       )}
     </section>
   )
-}
+})
 
 type LabelRowProps = {
-  label: LabelListItem
+  label: Label
   current: LabelsSectionProps['mark'] | undefined
   onOpen: () => void
   onRename: () => void
@@ -133,7 +132,13 @@ type LabelRowProps = {
 }
 
 /** A label with its menu, which a right click opens too. */
-function LabelRow({ label, current, onOpen, onRename, onDelete }: LabelRowProps) {
+const LabelRow = observer(function LabelRow({
+  label,
+  current,
+  onOpen,
+  onRename,
+  onDelete,
+}: LabelRowProps) {
   const id = useId()
   const [menu, setMenu] = useState(false)
   /**
@@ -211,4 +216,4 @@ function LabelRow({ label, current, onOpen, onRename, onDelete }: LabelRowProps)
       </DropdownMenu>
     </div>
   )
-}
+})

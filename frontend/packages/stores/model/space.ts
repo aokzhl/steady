@@ -1,0 +1,126 @@
+import type { SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
+import { monthDays, monthOf } from '@steady/task-sync/calendar'
+import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
+import { action, computedStruct, makeObservable, observable, reaction } from 'mobx'
+import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
+import { LabelsStore, type LabelsApi } from './labels.ts'
+import { PlaceStore, type PlaceApi } from './place.ts'
+import { ProfileStore, type ProfileApi } from './profile.ts'
+import { ProjectsStore, type ProjectsApi } from './projects.ts'
+import { TasksStore, type TasksApi } from './tasks.ts'
+
+/**
+ * What a space tells of the open screens: a whole snapshot, or, while a client still reads some of it by
+ * itself, only the parts it has moved here. The parts of the tasks come together or not at all.
+ */
+export type SpaceUpdate =
+  | SpaceSnapshot
+  | (Partial<Pick<SpaceSnapshot, 'projects' | 'labels'>> & { tasks?: never })
+
+/** What the stores ask of a space. Each client gives its own, and a test a fake one. */
+export type SpaceApi = {
+  /** Follows what `request` names. Null tells that the space cannot be read. */
+  watch(request: SpaceRequest, listener: (update: SpaceUpdate | null) => void): () => void
+  projects: ProjectsApi
+  labels: LabelsApi
+  tasks: TasksApi
+  focus: FocusApi
+  profile: ProfileApi
+  place: PlaceApi
+}
+
+/** What differs from client to client besides the data. */
+export type SpacePorts = FocusPorts & {
+  /** Counts what is typed as input that is not saved, see `NameKeeperPorts.hold`. */
+  hold: NonNullable<NameKeeperPorts['hold']>
+  /** What to tell next to a name whose project was deleted while it was typed. */
+  projectGone: string
+  /** The current local day, `YYYY-MM-DD`; the client tells the next ones with `setToday`. */
+  today: string
+}
+
+/** Everything the screens share of one space, the guest's or an account's. Another space has another store. */
+export class SpaceStore<Place extends string = string> {
+  readonly projects: ProjectsStore<Place>
+  readonly labels: LabelsStore<Place>
+  readonly tasks: TasksStore
+  readonly focus: FocusStore
+  readonly profile: ProfileStore
+  readonly place: PlaceStore
+  today: string
+  /** Whether the space could not be read the last time. */
+  isUnreadable = false
+  private readonly api: SpaceApi
+
+  constructor(api: SpaceApi, ports: SpacePorts) {
+    this.api = api
+    this.today = ports.today
+    this.projects = new ProjectsStore(api.projects, ports)
+    this.labels = new LabelsStore(api.labels, ports)
+    this.tasks = new TasksStore(api.tasks, this)
+    this.focus = new FocusStore(api.focus, ports)
+    this.profile = new ProfileStore(api.profile)
+    this.place = new PlaceStore(api.place)
+    makeObservable<this, 'receive'>(this, {
+      today: observable,
+      isUnreadable: observable,
+      request: computedStruct,
+      setToday: action,
+      receive: action,
+    })
+  }
+
+  /** What the open screens show: another one is followed anew. */
+  get request(): SpaceRequest {
+    const { today } = this
+    const { view } = this.place
+    if (view === null) return { today, list: null, period: null, occurrence: null }
+    const { module, list, filter, occurrence, calendar } = view
+    const days = module === 'calendar' ? monthDays(calendar.month ?? monthOf(today)) : null
+    return {
+      today,
+      list: module === 'tasks' ? { list, filter } : null,
+      period: days && { from: days[0]!, through: days.at(-1)! },
+      occurrence,
+    }
+  }
+
+  setToday(today: string) {
+    this.today = today
+  }
+
+  /**
+   * Follows the records of the open screens until the returned stop is called; a file opened anew is
+   * watched anew. The session, the profile and the place are followed apart, by whoever shows them.
+   */
+  watch() {
+    let unwatch = () => {}
+    const stop = reaction(
+      () => this.request,
+      (request) => {
+        unwatch()
+        unwatch = this.api.watch(request, (update) => this.receive(update, request))
+      },
+      { fireImmediately: true },
+    )
+    return () => {
+      stop()
+      unwatch()
+    }
+  }
+
+  private receive(update: SpaceUpdate | null, request: SpaceRequest) {
+    this.isUnreadable = update === null
+    if (!update) return
+    // The relations first: the tasks refer to them.
+    if (update.projects) this.projects.receive(update.projects)
+    if (update.labels) this.labels.receive(update.labels)
+    if (update.tasks) this.tasks.receive(update, request)
+  }
+
+  /** Gives up what is typed with the space. */
+  end() {
+    this.projects.names.end()
+    this.labels.names.end()
+  }
+}

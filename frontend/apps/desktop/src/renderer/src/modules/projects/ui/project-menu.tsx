@@ -1,7 +1,9 @@
 import { useId, useRef, type ReactNode } from 'react'
 import { Archive, ArrowRight, Palette, Pencil } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { Project } from '@steady/stores'
 import { activeSessionProblem, projectColorName, projectColors } from '@steady/task-sync/project'
-import type { ProjectListItem } from '@/shared/api'
+import { useProjects, type NamePlace } from '@/modules/space'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,15 +17,22 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
-import type { NamePlace, OpenProjects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 
 /** Radix menus take only strings for the values of their items. */
 const none = 'none'
 
+/** What the session of a time tool means for the projects. */
+export type ProjectSession = {
+  /** The project the session is of, which stays out of the archive meanwhile; null for none. */
+  project: string | null
+  /** Opens the task of the session. */
+  open: () => void
+}
+
 type ProjectMenuProps = {
-  project: ProjectListItem
-  projects: OpenProjects
+  project: Project
+  session: ProjectSession
   /** Where «Переименовать» opens the field. */
   place: NamePlace
   /** The project is in the archive now, and this menu is gone with its focus. */
@@ -35,21 +44,22 @@ type ProjectMenuProps = {
 }
 
 /** «Переименовать», «Цвет» and «В архив» of a project. */
-export function ProjectMenu({
+export const ProjectMenu = observer(function ProjectMenu({
   project,
-  projects,
+  session,
   place,
   onArchived,
   children,
   ...menu
 }: ProjectMenuProps) {
+  const { names } = useProjects()
   /** The field takes the focus, so the menu does not give it back to its button. */
   const renaming = useRef(false)
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
   const note = useId()
   const { id, name, color, revisions } = project
-  const working = projects.session.project === id
+  const working = session.project === id
   return (
     <DropdownMenu {...menu}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
@@ -62,7 +72,7 @@ export function ProjectMenu({
           if (!renaming.current) return
           event.preventDefault()
           renaming.current = false
-          void projects.names.start({ id, name, revision: revisions.name }, place)
+          void names.start({ id, name, revision: revisions.name }, place)
         }}
       >
         <DropdownMenuItem
@@ -80,8 +90,7 @@ export function ProjectMenu({
             <DropdownMenuRadioGroup
               value={color ?? none}
               onValueChange={(chosen) =>
-                void projects.setColor(
-                  id,
+                void project.setColor(
                   projectColors.find((offered) => (offered ?? none) === chosen) ?? null,
                 )
               }
@@ -108,7 +117,7 @@ export function ProjectMenu({
           aria-describedby={working ? note : undefined}
           onSelect={(event) => {
             if (working) return event.preventDefault()
-            void projects.archive(id).then((archived) => archived && onArchived())
+            void project.archive().then((archived) => archived && onArchived())
           }}
         >
           <Archive aria-hidden /> В архив
@@ -117,7 +126,7 @@ export function ProjectMenu({
           <DropdownMenuItem
             onSelect={() => {
               leaving.current = true
-              projects.session.open()
+              session.open()
             }}
           >
             <ArrowRight aria-hidden /> К текущей задаче
@@ -126,4 +135,4 @@ export function ProjectMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
+})

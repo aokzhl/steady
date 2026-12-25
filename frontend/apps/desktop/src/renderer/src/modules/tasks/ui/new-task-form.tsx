@@ -11,8 +11,8 @@ import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { refusalOf } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { PlanSection, usePomodoroSettings } from '@/modules/focus'
-import { LabelPicker, type Labels } from '@/modules/labels'
-import { ProjectPicker, type Projects } from '@/modules/projects'
+import { LabelPicker } from '@/modules/labels'
+import { ProjectPicker } from '@/modules/projects'
 import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
+import type { KnownLabels, KnownProjects } from '../model/known-lists'
 import type { useNewTask } from '../model/new-task'
 import { DraftSubtasks } from './draft-subtasks'
 import { Inspector } from './inspector'
@@ -37,8 +38,8 @@ type NewTaskFormProps = {
   newTask: NewTask
   /** The space of the general pomodoro settings. */
   space: { scope: string; opening: number }
-  projects: Projects
-  labels: Labels
+  projects: KnownProjects
+  labels: KnownLabels
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** Whether it shows below 1080 px, in place of the list. */

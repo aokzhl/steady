@@ -949,6 +949,10 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         })
       }, onError),
+    // The phone does not ask for snapshots yet: its screens follow their own parts.
+    watchSpace() {
+      throw new Error('Телефон ещё не читает снимок пространства.')
+    },
     watchCounts: (today, listener, onError) =>
       watch(() => {
         const { tasks, series } = listed()

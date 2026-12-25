@@ -30,6 +30,14 @@ export {
 export type { GuestImportOffer, GuestImportStatus } from './model/guest-import.ts'
 export type { TaskSpace } from './service/task-space.ts'
 export type { PeriodTasks } from './model/calendar.ts'
+export type {
+  DetailsRecord,
+  ListedRecord,
+  OccurrenceRecord,
+  SpaceRequest,
+  SpaceSnapshot,
+  TaskRecord,
+} from './model/space-snapshot.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'

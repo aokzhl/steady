@@ -6,7 +6,7 @@ import { Badge } from '@/shared/ui/badge'
  * The labels in the metadata line of a row: two at most, then «+N». Assistive technologies get all
  * of them from the name of the row instead.
  */
-export function RowLabels({ labels }: { labels: readonly TaskLabel[] }) {
+export const RowLabels = ({ labels }: { labels: readonly TaskLabel[] }) => {
   const { shown, more, label } = rowLabels(labels)
   if (label === null) return null
   return (

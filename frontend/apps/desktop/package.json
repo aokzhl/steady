@@ -21,6 +21,7 @@
     "@powersync/common": "2.5.1",
     "@powersync/node": "1.4.0",
     "@steady/native-session": "workspace:*",
+    "@steady/stores": "workspace:*",
     "@steady/task-sync": "workspace:*",
     "@steady/ui-dom": "workspace:*",
     "@tailwindcss/vite": "4.3.5",

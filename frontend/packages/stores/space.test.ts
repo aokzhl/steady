@@ -1,0 +1,163 @@
+import type { ActiveSession } from '@steady/task-sync'
+import { noFilter } from '@steady/task-sync/list-filter'
+import { defaultPlan } from '@steady/task-sync/pomodoro'
+import { firstView } from '@steady/task-sync/view-state'
+import { expect, test } from 'vitest'
+import { createFakeSpace, row, snapshot, today } from './tooling/fake-space.ts'
+
+test('the space is asked only for what is on screen, anew with each place', async () => {
+  const { space, requests } = createFakeSpace()
+  const stop = space.watch()
+  const nothing = { today, list: null, period: null, occurrence: null }
+  expect(requests).toEqual([nothing])
+  await space.place.restore()
+  expect(requests.at(-1)).toEqual({ ...nothing, list: { list: 'today', filter: noFilter } })
+  space.place.select('o1')
+  expect(requests.at(-1)).toMatchObject({ occurrence: 'o1' })
+  // The sidebar shows nothing else of the space.
+  const before = requests.length
+  space.place.toggleSidebar()
+  expect(requests).toHaveLength(before)
+  space.place.openModule('calendar')
+  expect(requests.at(-1)).toMatchObject({
+    ...{ list: null, period: { from: '2026-11-30', through: '2027-01-03' } },
+  })
+  space.setToday('2026-12-24')
+  expect(requests.at(-1)?.today).toBe('2026-12-24')
+  stop()
+  space.place.openModule('tasks')
+  expect(requests.at(-1)?.list).toBeNull()
+})
+
+test('rows of another list are told from the ones of the previous filter', async () => {
+  const { space, send } = createFakeSpace()
+  await space.place.restore()
+  space.watch()
+  const { tasks, place } = space
+  expect(tasks.rowsOf(space.request)).toBe('other')
+  send(snapshot({ list: [row('o1')] }))
+  expect(tasks.rowsOf(space.request)).toBe('current')
+  place.narrow({ ...noFilter, period: 'today' })
+  expect(tasks.rowsOf(space.request)).toBe('previous')
+  place.openList('all')
+  expect(tasks.rowsOf(space.request)).toBe('other')
+})
+
+test('the place is read once and saved with every move', async () => {
+  const { space, api } = createFakeSpace({ view: { ...firstView, list: 'inbox' } })
+  const { place } = space
+  expect(place.view).toBeNull()
+  // The user is faster than the disk.
+  place.toggleSidebar()
+  await place.restore()
+  expect(place.view).toMatchObject({ list: 'inbox', sidebarHidden: true })
+  place.openList({ project: 'home' }, 'o1')
+  expect([place.view?.occurrence, place.visit]).toEqual(['o1', 1])
+  await expect
+    .poll(() => api.place.saveViewState.mock.lastCall?.[0])
+    .toMatchObject({ list: { project: 'home' }, sidebarHidden: true, occurrence: 'o1' })
+  expect(api.place.readViewState).toHaveBeenCalledTimes(1)
+})
+
+test('a place that cannot be read opens Today, and is read once the file is back', async () => {
+  const { space, api } = createFakeSpace({ view: { ...firstView, list: 'inbox' } })
+  api.place.readViewState.mockRejectedValueOnce(new Error('disk'))
+  const { place } = space
+  await place.restore()
+  expect([place.view?.list, place.isKnown]).toEqual(['today', false])
+  expect(api.place.saveViewState).not.toHaveBeenCalled()
+  await place.restore()
+  expect([place.view?.list, place.isKnown]).toEqual(['inbox', true])
+})
+
+test('a save that failed goes along with the next one', async () => {
+  const { space, api } = createFakeSpace()
+  await space.place.restore()
+  api.place.saveViewState.mockRejectedValueOnce(new Error('disk'))
+  space.place.select('o1')
+  space.place.toggleSidebar()
+  await expect
+    .poll(() => api.place.saveViewState.mock.lastCall?.[0])
+    .toEqual({ occurrence: 'o1', sidebarHidden: true })
+})
+
+const session: ActiveSession = {
+  ...{ id: 'session', tool: 'stopwatch', owner: null, parent: null, project: null, title: null },
+  ...{ running: true, activeMs: 0, pomodoro: null, unsaved: false },
+} as unknown as ActiveSession
+
+test('the session has the moment it was told at, and says why it was not saved', async () => {
+  const { space, api, sendSession } = createFakeSpace()
+  const { focus } = space
+  focus.watch()
+  expect([focus.isKnown, focus.session]).toEqual([false, null])
+  sendSession({ session })
+  const first = focus.session!
+  sendSession(null)
+  expect(focus.session).toBe(first)
+  sendSession({ session })
+  expect(focus.session!.at).toBeGreaterThan(first.at)
+  api.focus.changeSession.mockRejectedValueOnce(new Error('disk'))
+  expect(await focus.session!.change('pause')).toBe(false)
+  expect(focus.problem('session')?.text).toBe('Не удалось сохранить сессию. Повторите попытку.')
+  expect(await focus.session!.change('pause')).toBe(true)
+  expect([api.focus.changeSession.mock.lastCall, focus.problem('session')]).toEqual([
+    ['session', 'pause'],
+    null,
+  ])
+  sendSession({ session: null })
+  expect([focus.isKnown, focus.session]).toEqual([true, null])
+})
+
+test('a tool that does not start says why', async () => {
+  const { space, api } = createFakeSpace()
+  expect(await space.focus.start('pomodoro', 'o1')).toBeNull()
+  expect(api.focus.startSession).toHaveBeenCalledWith('pomodoro', 'o1', null)
+  api.focus.startSession.mockRejectedValueOnce(
+    new Error('Error: Уже идёт сессия. Сначала остановите её.'),
+  )
+  expect(await space.focus.start('stopwatch', null)).toBe('Уже идёт сессия. Сначала остановите её.')
+  api.focus.startSession.mockRejectedValueOnce(new Error('disk'))
+  expect(await space.focus.start('stopwatch', null)).toBe(
+    'Не удалось запустить секундомер. Повторите попытку.',
+  )
+})
+
+test('the settings of the pomodoros come from the space', async () => {
+  const { space, api, sendSettings } = createFakeSpace()
+  space.focus.watch()
+  sendSettings({ plan: defaultPlan, cycle: 2 })
+  expect(space.focus.settings).toEqual({ plan: defaultPlan, cycle: 2 })
+  expect(await space.focus.savePlan({ ...defaultPlan, work: 50 })).toBe(true)
+  expect(api.focus.savePlan).toHaveBeenCalledWith({ ...defaultPlan, work: 50 })
+})
+
+test('a typed name of the profile stays until it is saved', async () => {
+  const { space, api, sendProfile } = createFakeSpace()
+  const { profile } = space
+  profile.watch()
+  sendProfile({ name: 'Айгерим', delivery: { state: 'confirmed' }, revision: 4 })
+  profile.type('Айка')
+  // Another device changes it meanwhile.
+  sendProfile({ name: 'Гера', delivery: { state: 'confirmed' }, revision: 5 })
+  expect(profile.name).toBe('Айка')
+  api.profile.setName.mockRejectedValueOnce(new Error('disk'))
+  expect(await profile.save(false)).toBe(false)
+  expect([profile.name, profile.problem]).toEqual([
+    'Айка',
+    'Не удалось сохранить имя. Повторите попытку.',
+  ])
+  expect(await profile.save(false)).toBe(true)
+  expect(api.profile.setName).toHaveBeenLastCalledWith('Айка', 4)
+  expect(profile.name).toBe('Гера')
+})
+
+test('a name in a conflict is sent again only when the user asks', async () => {
+  const { space, api, sendProfile } = createFakeSpace()
+  space.profile.watch()
+  sendProfile({ name: 'Айка', delivery: { state: 'conflict' }, revision: 5 })
+  await space.profile.save(false)
+  expect(api.profile.setName).not.toHaveBeenCalled()
+  await space.profile.save(true)
+  expect(api.profile.setName).toHaveBeenCalledWith('Айка', undefined)
+})

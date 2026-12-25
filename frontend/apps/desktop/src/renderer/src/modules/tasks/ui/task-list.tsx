@@ -272,8 +272,7 @@ function OpenList({ space }: { space: Space }) {
         <div className="desk-content">
           {project?.archived && (
             <ArchiveBanner
-              project={project}
-              projects={projects}
+              project={project.id}
               takesFocus={archivedHere}
               onFocused={bannerFocused}
               onRestored={focusList}

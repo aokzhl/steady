@@ -7,7 +7,7 @@ import { childModuleRules, directories, privateFiles } from './tooling/module-bo
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 const clients = ['apps/mobile/src']
 const appRoots = [...clients, 'apps/desktop/src']
-const packages = ['packages/ui-dom', 'packages/native-session']
+const packages = ['packages/ui-dom', 'packages/native-session', 'packages/stores']
 
 // Relative paths must stay inside the app or package. Workspace consumers use package exports.
 const confine = [...appRoots, ...packages].map((root) => ({

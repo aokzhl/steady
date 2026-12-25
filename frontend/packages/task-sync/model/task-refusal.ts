@@ -1,7 +1,8 @@
-// Why a command of a space refuses to change a task, for the user. The clients that show the reason
+// Why a command of a space refuses to change a task or a project, for the user. The clients that show the reason
 // next to what was typed find it with `refusalOf`. Pure: no database, no platform.
 // `@steady/task-sync/task-refusal` exports it for every client.
 
+import { activeSessionProblem } from './project.ts'
 import { sessionBusyProblem, sessionOwnerProblem, sessionSkipProblem } from './time-session.ts'
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
@@ -33,6 +34,7 @@ const refusals = [
   sessionBusyProblem,
   sessionOwnerProblem,
   sessionSkipProblem,
+  activeSessionProblem,
 ]
 
 /**

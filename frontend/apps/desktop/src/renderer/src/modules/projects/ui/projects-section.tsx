@@ -1,16 +1,17 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, CircleAlert, Ellipsis, Plus, RotateCcw } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { Project } from '@steady/stores'
 import { projectDeliveryNote } from '@steady/task-sync/project'
-import type { ProjectListItem } from '@/shared/api'
+import { useProjects } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import { Fold, Rows } from '@/shared/ui/motion'
 import { LostName, NameField, useTypedName } from '@/shared/ui/name-field'
-import type { OpenProjects } from '../model/projects'
 import { ProjectDot } from './project-dot'
-import { ProjectMenu } from './project-menu'
+import { ProjectMenu, type ProjectSession } from './project-menu'
 
 type ProjectsSectionProps = {
-  projects: OpenProjects
+  session: ProjectSession
   /** The project whose list is open; null for a shared list. */
   current: string | null
   /** What marks it for assistive technologies: `page` while it is on screen, not the calendar. */
@@ -28,9 +29,14 @@ type FocusTarget = { at: string; restored?: true }
  * «Проекты» of the sidebar: every project with its open tasks and its menu, «＋» with the field for a
  * new one, and the archived ones folded at the end, each with «Восстановить».
  */
-export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSectionProps) {
+export const ProjectsSection = observer(function ProjectsSection({
+  session,
+  current,
+  mark,
+  onOpen,
+}: ProjectsSectionProps) {
   const id = useId()
-  const { active, archived, names } = projects
+  const { active, archived, names } = useProjects()
   const { edit, lost } = useTypedName(names)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const section = useRef<HTMLElement>(null)
@@ -44,7 +50,7 @@ export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSec
     setFocus(null)
   }, [focus, active, archived, edit])
   const naming = edit?.place === 'sidebar' ? edit : null
-  const row = (project: ProjectListItem) =>
+  const row = (project: Project) =>
     naming?.id === project.id ? (
       <NameField
         key={project.id}
@@ -62,7 +68,7 @@ export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSec
         project={project}
         current={project.id === current ? mark : undefined}
         onOpen={onOpen}
-        projects={projects}
+        session={session}
         onArchived={() => setFocus({ at: 'archive' })}
         onRestored={() => setFocus({ at: project.id, restored: true })}
       />
@@ -121,23 +127,23 @@ export function ProjectsSection({ projects, current, mark, onOpen }: ProjectsSec
       )}
     </section>
   )
-}
+})
 
 type ProjectRowProps = {
-  project: ProjectListItem
+  project: Project
   current: ProjectsSectionProps['mark'] | undefined
   onOpen: (project: string) => void
-  projects: OpenProjects
+  session: ProjectSession
   onArchived: () => void
   onRestored: () => void
 }
 
 /** A project with its menu, which a right click opens too, or in the archive with «Восстановить». */
-function ProjectRow({
+const ProjectRow = observer(function ProjectRow({
   project,
   current,
   onOpen,
-  projects,
+  session,
   onArchived,
   onRestored,
 }: ProjectRowProps) {
@@ -180,9 +186,9 @@ function ProjectRow({
           className="side-restore"
           aria-label={'Восстановить: ' + name}
           title="Восстановить"
-          onClick={() =>
-            void projects.restore(project.id).then((restored) => restored && onRestored())
-          }
+          onClick={async () => {
+            if (await project.restore()) onRestored()
+          }}
         >
           <RotateCcw />
         </Button>
@@ -199,7 +205,7 @@ function ProjectRow({
       {link}
       <ProjectMenu
         project={project}
-        projects={projects}
+        session={session}
         place="sidebar"
         onArchived={onArchived}
         open={menu}
@@ -217,4 +223,4 @@ function ProjectRow({
       </ProjectMenu>
     </div>
   )
-}
+})
