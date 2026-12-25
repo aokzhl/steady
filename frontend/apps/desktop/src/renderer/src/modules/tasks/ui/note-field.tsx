@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Check } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import type { NoteState } from '@steady/task-sync/note-keeper'
 import { Button } from '@/shared/ui/button'
 import type { Notes } from '../model/notes'
@@ -115,7 +116,14 @@ type TaskNoteProps = {
  * The note of the task in its details, which saves itself while the user types. What a deletion or
  * the archive on another device met stays there to be copied, and a restoration saves it.
  */
-export function TaskNote({ notes, task, stored, onEdit, readOnly, blocked }: TaskNoteProps) {
+export const TaskNote = observer(function TaskNote({
+  notes,
+  task,
+  stored,
+  onEdit,
+  readOnly,
+  blocked,
+}: TaskNoteProps) {
   const keeper = notes.of(task)
   const { note, status, problem } = useSyncExternalStore(keeper.subscribe, keeper.state)
   useEffect(() => notes.show(task), [notes, task])
@@ -144,4 +152,4 @@ export function TaskNote({ notes, task, stored, onEdit, readOnly, blocked }: Tas
       readOnly={readOnly}
     />
   )
-}
+})

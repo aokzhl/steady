@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
-import { setTaskNote } from '@/shared/api'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 
 /**
@@ -74,12 +72,3 @@ export function createNotes(
 }
 
 export type Notes = ReturnType<typeof createNotes>
-
-/** The notes of the space of `scope`. */
-export function useNotes(scope: string): Notes {
-  const [notes] = useState(() =>
-    createNotes((task, note, basedOn) => setTaskNote(scope, task, note, basedOn)),
-  )
-  useEffect(() => notes.end, [notes])
-  return notes
-}

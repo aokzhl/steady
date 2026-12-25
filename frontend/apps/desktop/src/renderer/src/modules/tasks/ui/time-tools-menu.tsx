@@ -1,5 +1,6 @@
 import { useId, useRef, type RefObject } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play, Settings2, SkipForward, Timer } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { isSessionAt, sessionSkipProblem, sessionTitle } from '@steady/task-sync/time-session'
 import type { SessionTool } from '@/shared/api'
@@ -90,7 +91,7 @@ export function TimeToolsMenu({
 }
 
 /** The items of the open menu; a closed one does not follow the session. */
-function TimeTools({
+const TimeTools = observer(function TimeTools({
   occurrence,
   title,
   button,
@@ -154,7 +155,7 @@ function TimeTools({
           <DropdownMenuItem
             onSelect={() => {
               onLeave()
-              space.openSession()
+              void space.openSession()
             }}
           >
             <ArrowRight /> К текущей задаче
@@ -178,4 +179,4 @@ function TimeTools({
       )}
     </>
   )
-}
+})

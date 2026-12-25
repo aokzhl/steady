@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { taskCountLabel } from '@steady/task-sync/task-list'
 import { useTasks, type TaskDesk } from '@/modules/tasks'
 import type { CalendarGroup, PeriodTasks, TaskListItem } from '@/shared/api'
@@ -46,7 +47,7 @@ export function UndatedTasks({ items, ...shared }: UndatedTasksProps) {
 /** How many rows a group shows at first, and adds with «Ещё N». */
 const portion = 50
 
-function Group({
+const Group = observer(function Group({
   group,
   title,
   empty,
@@ -55,12 +56,12 @@ function Group({
   desk,
   drag,
 }: (typeof groups)[number] & { items: TaskListItem[] | null } & Omit<UndatedTasksProps, 'items'>) {
-  const { calendar, moveCalendar } = useTasks()
+  const { calendar, place } = useTasks()
   const { folded } = calendar
   const open = !folded.includes(group)
   const id = useId()
   const [limit, setLimit] = useState(portion)
-  const { selected, notice } = desk.space
+  const { selection, notice } = desk.space
   const hidden = Math.max(0, (items?.length ?? 0) - limit)
   return (
     <section
@@ -77,7 +78,7 @@ function Group({
           aria-label={items ? `${title}: ${taskCountLabel(items.length)}` : title}
           aria-expanded={open}
           onClick={() =>
-            moveCalendar({
+            place.moveCalendar({
               folded: open ? [...folded, group] : folded.filter((each) => each !== group),
             })
           }
@@ -98,7 +99,7 @@ function Group({
                   item={item}
                   className="calendar-side-task"
                   details={desk.detailsOf(item, true)}
-                  selected={desk.details.inDetails && item.id === selected?.id}
+                  selected={desk.details.inDetails && item.id === selection.selectedId}
                   data-moved={notice.notice?.moved === item.id || undefined}
                   {...drag.source(item)}
                 />
@@ -119,4 +120,4 @@ function Group({
       </Rows>
     </section>
   )
-}
+})

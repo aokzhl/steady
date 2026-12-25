@@ -1,36 +1,7 @@
-import { useMutation } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
 import type { SpaceStore, TaskCommandKind } from '@steady/stores'
 import { hasOpen } from '@steady/task-sync/subtask'
-import { normalTitle } from '@steady/task-sync/task-title'
-import {
-  createTask,
-  reopenTasks,
-  watchFirstLoad,
-  watchTask,
-  type BasedOn,
-  type FirstLoad,
-  type MovedOccurrence,
-  type PeriodTasks,
-  type TaskDetails,
-  type TaskLabel,
-  type TaskListItem,
-  type TaskPriority,
-  type TaskProject,
-  type TaskSchedule,
-} from '@/shared/api'
-
-/** A change that was not saved: of which occurrence or task, and why the space refused it, if it did. */
-type FailedChange = { id: string; refusal: string | null }
-
-/** The occurrence `id` as it is now; null if it is gone or cannot be read. */
-export const readTask = (scope: string, id: string) =>
-  new Promise<TaskDetails | null>((resolve) => {
-    const stop = watchTask(scope, id, (details) => {
-      stop()
-      resolve(details)
-    })
-  })
+import { computed, computedStruct, makeObservable } from 'mobx'
+import type { PeriodTasks, TaskListItem } from '@/shared/api'
 
 const inOrder = (a: TaskListItem, b: TaskListItem) =>
   (a.scheduledOn ?? '').localeCompare(b.scheduledOn ?? '') ||
@@ -48,112 +19,76 @@ function periodOf(items: PeriodTasks): PeriodTasks {
 }
 
 /**
- * The tasks of the stores `space` for the screens that are not on the models yet: plain items, with the
- * commands by the ids. Call it in an observer. A screen that moves to the models takes `useSpace`
- * instead.
+ * The tasks of the open list and of the calendar as plain items, for the screens that are not on the
+ * models yet. A screen that moves to the models takes `useSpace` instead.
  */
-export function useTaskSpace(scope: string, space: SpaceStore) {
-  const { tasks, request, today } = space
-  /** Whether the account's tasks have reached this Mac; null until it is known. */
-  const [firstLoad, setFirstLoad] = useState<FirstLoad | null>(null)
-  /** The openings of the space by `reopen`; each one starts the watches anew. */
-  const [opening, setOpening] = useState(0)
-  useEffect(() => space.watch(), [space, opening])
-  useEffect(() => watchFirstLoad(scope, (next) => setFirstLoad(next ?? 'loaded')), [scope, opening])
-  // The new task arrives through the live list, so the command keeps only the created one.
-  const create = useMutation({
-    mutationFn: (input: {
-      title: string
-      day: string | null
-      project: string | null
-      labels: readonly string[]
-    }) => createTask(scope, input),
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  // Opens the space anew after it could not be read, then the place and the watches with it: also
-  // after a refusal, which they report. The failure shows until the list answers.
-  const reopen = useMutation({
-    mutationFn: async () => {
-      await reopenTasks(scope).catch(() => {})
-      await space.place.restore()
-    },
-    onSettled: () => setOpening((openings) => openings + 1),
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  const failed = (kind: TaskCommandKind): FailedChange | undefined => {
-    const problem = tasks.problem(kind)
-    return problem ? { id: problem.id, refusal: problem.refused ? problem.text : null } : undefined
+export class PlainTasks {
+  private readonly space: SpaceStore
+
+  constructor(space: SpaceStore) {
+    this.space = space
+    makeObservable<this, 'hasRows' | 'groups'>(this, {
+      ...{ hasRows: computed, items: computed, isNarrowing: computed, itemsOf: computed },
+      ...{ day: computed, groups: computed, period: computedStruct, isFailed: computed },
+      notSaved: computedStruct,
+    })
   }
-  const { rowsOf, calendarItems } = tasks
-  // The rows of another list are not shown while the new ones are read.
-  const hasRows = tasks.hasRowsOf(request)
-  const calendar = useMemo(() => calendarItems && periodOf(calendarItems), [calendarItems])
-  return {
-    /** Null until they are read, and while another module than the tasks is open. */
-    items: hasRows ? tasks.items : null,
-    /** Whether the items are still of the previous filter, while the ones of this one are read. */
-    narrowing: tasks.isNarrowing(request),
-    /** Which list, filter and day the items are of. */
-    itemsOf: hasRows && rowsOf ? [rowsOf.list, rowsOf.filter, rowsOf.day].join(' ') : '',
-    /** The day the items were read for, which their days read relative to. */
-    day: hasRows && rowsOf ? rowsOf.day : today,
-    /**
-     * The tasks of the days on screen in the calendar. The previous ones stay until the ones of a new
-     * period come, so `items` may lack some of its days while `reading`.
-     */
-    period: {
-      items: calendar,
-      reading: tasks.isTurning(request),
-      failed: space.isUnreadable,
-    },
-    isMarking: (id: string) => tasks.occurrence(id)?.isMarking ?? false,
-    failed: space.isUnreadable && request.list !== null,
-    /** Whether the space has no task at all; null until it is known. */
-    empty: tasks.empty,
-    firstLoad,
-    reopen,
-    counts: tasks.counts,
-    create,
-    opening,
-    /** The last change of each field that was not saved; none after a saved one. */
-    notSaved: {
+
+  /** The rows of another list are not shown while the new ones are read. */
+  private get hasRows() {
+    return this.space.tasks.hasRowsOf(this.space.request)
+  }
+  /** The open list; null until it is read, and while another module than the tasks is open. */
+  get items(): TaskListItem[] | null {
+    return this.hasRows ? this.space.tasks.items : null
+  }
+  /** Whether the items are still of the previous filter, while the ones of this one are read. */
+  get isNarrowing() {
+    return this.space.tasks.isNarrowing(this.space.request)
+  }
+  /** Which list, filter and day the items are of. */
+  get itemsOf() {
+    const { rowsOf } = this.space.tasks
+    return this.hasRows && rowsOf ? [rowsOf.list, rowsOf.filter, rowsOf.day].join(' ') : ''
+  }
+  /** The day the items were read for, which their days read relative to. */
+  get day() {
+    const { rowsOf } = this.space.tasks
+    return this.hasRows && rowsOf ? rowsOf.day : this.space.today
+  }
+  /** Whether the open list cannot be read. */
+  get isFailed() {
+    return this.space.isUnreadable && this.space.request.list !== null
+  }
+
+  private get groups() {
+    const { calendarItems } = this.space.tasks
+    return calendarItems && periodOf(calendarItems)
+  }
+  /**
+   * The tasks of the days on screen in the calendar. The previous ones stay until the ones of a new
+   * period come, so `items` may lack some of its days while `reading`.
+   */
+  get period() {
+    const { tasks, request, isUnreadable } = this.space
+    return { items: this.groups, reading: tasks.isTurning(request), failed: isUnreadable }
+  }
+
+  /**
+   * The occurrences whose last mark, skip or schedule was not saved, with why the space refused it, if it
+   * did; none after a saved one.
+   */
+  get notSaved() {
+    const failed = (kind: TaskCommandKind) => {
+      const problem = this.space.tasks.problem(kind)
+      return problem
+        ? { id: problem.id, refusal: problem.refused ? problem.text : null }
+        : undefined
+    }
+    return {
       completed: failed('completed'),
       skipped: failed('skipped'),
       schedule: failed('schedule'),
-      title: failed('title'),
-      priority: failed('priority'),
-      project: failed('project'),
-      labels: failed('labels'),
-    },
-    // Each command tells whether it is saved.
-    setCompleted: (id: string, completed: boolean) =>
-      tasks.occurrenceFor({ id }).setCompleted(completed),
-    /** Skips an occurrence of a week, or takes the skip back: one choice with its mark. */
-    setSkipped: (id: string, skipped: boolean) => tasks.occurrenceFor({ id }).setSkipped(skipped),
-    /**
-     * Tells whether the schedule is saved, and which occurrence goes on once the task repeats so that
-     * the lists show this one no more.
-     */
-    async saveSchedule(id: string, schedule: TaskSchedule, basedOn: BasedOn) {
-      const saved = await tasks.occurrenceFor({ id }).setSchedule(schedule, basedOn)
-      return { saved: saved !== null, next: saved?.next ?? null }
-    },
-    /** Moves an occurrence to another day, or to none, alone; the move to undo, null if it is not saved. */
-    saveMove: (item: TaskListItem, day: string | null): Promise<MovedOccurrence | null> =>
-      tasks.occurrenceFor(item).move(day),
-    // The title, the priority, the project and the labels are the task's, so their changes go by its id.
-    saveTitle: (task: string, title: string, basedOn: number | undefined) =>
-      tasks.taskFor(task).rename(normalTitle(title), basedOn),
-    savePriority: (task: string, priority: TaskPriority | null) =>
-      tasks.taskFor(task).setPriority(priority),
-    saveProject: (task: string, project: TaskProject | null) =>
-      tasks.taskFor(task).setProject(project?.id ?? null),
-    /** Gives the task a label or takes it away; several may change at once. */
-    saveLabel: (task: string, label: TaskLabel, given: boolean) =>
-      tasks.taskFor(task).setLabel(label.id, given),
+    }
   }
 }

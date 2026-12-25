@@ -2,7 +2,7 @@
 // same tasks in memory, in a browser without a window. A step is the same if the text, the selection, the
 // focus, the messages and the commands to main are; the components it has drawn are counted beside.
 //
-//   mise run desktop:compare [--base <commit>] [--tasks 300,1000] [--top <step>] [--shots]
+//   mise run desktop:compare [--base <commit>] [--tasks 300,1000] [--top <step>,<step>] [--shots]
 //
 // The commit is by default where the branch left `origin/main`. Fails if a step differs or has drawn more.
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -143,6 +143,30 @@ function readWindow() {
   ]
 }
 
+/** Waits until the page has not changed for a while: a long list takes longer to draw. */
+function settled() {
+  const [quiet, atMost] = [150, 4000]
+  return new Promise((resolve) => {
+    const done = () => {
+      observer.disconnect()
+      clearTimeout(limit)
+      resolve()
+    }
+    let timer = setTimeout(done, quiet)
+    const limit = setTimeout(done, atMost)
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(done, quiet)
+    })
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    })
+  })
+}
+
 const pageScripts = ['count-renders.js', 'fake-main.js'].map((name) =>
   readFileSync(join(import.meta.dirname, 'compare-renderers', name), 'utf8'),
 )
@@ -161,8 +185,10 @@ async function run(browser, { name, address, size, noSpace }) {
   const setup = `window.__size = ${size}; window.__noSpace = ${noSpace};`
   await page.addInitScript([setup, ...pageScripts].join('\n'))
   await page.goto(address)
-  await page.waitForSelector(noSpace ? '.sidebar-nav' : '[data-task-id]')
-  await page.waitForTimeout(400)
+  await page.waitForSelector(noSpace ? '.sidebar-nav' : '[data-task-id]').catch((error) => {
+    throw new Error([`Окно (${name}) не открылось.`, ...errors].join('\n'), { cause: error })
+  })
+  await page.evaluate(settled)
   const steps = []
   for (const [title, act] of Object.entries((noSpace ? stepsWithoutSpace : stepsOf)(page))) {
     await page.evaluate(() => {
@@ -175,7 +201,7 @@ async function run(browser, { name, address, size, noSpace }) {
     } catch (error) {
       failure = error.message.split('\n').slice(0, 3).join(' ')
     }
-    await page.waitForTimeout(200)
+    await page.evaluate(settled)
     const renders = await page.evaluate(() => window.__takeRenders())
     const lines = await page.evaluate(readWindow)
     const calls = await page.evaluate(() => window.__main.calls.join('; '))
@@ -239,7 +265,7 @@ compared.forEach(([before, now], index) => {
       const [was, is] = difference(old.lines[number], line)
       console.log(`     было  ${was}\n     стало ${is}`)
     })
-    if (options.top === step.title)
+    if (options.top?.split(',').includes(step.title))
       for (const [name, { counts }] of [
         ['было', old.renders],
         ['стало', step.renders],

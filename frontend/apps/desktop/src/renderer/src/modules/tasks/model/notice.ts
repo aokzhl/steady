@@ -1,6 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
 import { refusalOf } from '@steady/task-sync/task-refusal'
+import { makeAutoObservable, observableRef, runInAction } from 'mobx'
 
 /** What a command just did, with the way to undo it, or why it did nothing. */
 export type Notice = {
@@ -26,53 +25,78 @@ const shownFor = 5500
  * is undone. It stays while the user is on it with the keyboard or its undo runs, so a failure can
  * be read and repeated.
  */
-export function useNotice() {
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const [held, setHeld] = useState(false)
+export class NoticeStore {
+  notice: Notice | null = null
+  /** Why it could not be undone, in the words of the space if it refused; null until then. */
+  failure: string | null = null
+  /** Whether the space refused the undo: another try would be refused as well. */
+  refused = false
+  /** While its undo runs. */
+  pending = false
   /** When it was shown, for one that only moves to another place of the page. */
-  const [shownAt, setShownAt] = useState(0)
-  const show = useCallback((next: Notice) => {
-    setShownAt(performance.now())
-    setNotice(next)
-  }, [])
-  const undoing = useMutation({
-    mutationFn: async ({ undo }: Notice) => undo?.run(),
-    onSuccess: (_result, undone) => setNotice((shown) => (shown === undone ? null : shown)),
-    retry: false,
-    gcTime: 0,
-    networkMode: 'always',
-  })
-  // The outcome of an earlier notice says nothing about this one.
-  const own = notice !== null && undoing.variables === notice
-  const pending = own && undoing.isPending
-  useEffect(() => {
-    if (notice === null || held || pending) return
-    const timer = setTimeout(() => setNotice(null), shownFor)
-    return () => clearTimeout(timer)
-  }, [notice, held, pending])
-  const { mutateAsync } = undoing
+  shownAt = 0
+  private isHeld = false
+  private timer: ReturnType<typeof setTimeout> | undefined
+
+  constructor() {
+    makeAutoObservable<this, 'isHeld' | 'timer'>(
+      this,
+      { notice: observableRef, isHeld: false, timer: false },
+      { autoBind: true },
+    )
+  }
+
+  show(notice: Notice) {
+    this.notice = notice
+    this.shownAt = performance.now()
+    // The outcome of an earlier notice says nothing about this one.
+    this.failure = null
+    this.refused = false
+    this.pending = false
+    this.wait()
+  }
+
+  /** Keeps the notice while the focus is on it. */
+  hold(isHeld: boolean) {
+    if (this.isHeld === isHeld) return
+    this.isHeld = isHeld
+    this.wait()
+  }
+
   /** Undoes what the notice tells; true once there is nothing to press any more, undone or refused. */
-  const undo = useCallback(async () => {
-    if (notice === null || pending) return false
+  async undo() {
+    const { notice, pending } = this
+    if (!notice || pending) return false
+    this.failure = null
+    this.pending = true
+    this.wait()
+    let refusal: string | null = null
+    let isDone = true
     try {
-      await mutateAsync(notice)
-      return true
+      await notice.undo?.run()
     } catch (error) {
-      return refusalOf(error) !== null
+      refusal = refusalOf(error)
+      isDone = false
     }
-  }, [notice, pending, mutateAsync])
-  const refusal = own && undoing.isError ? refusalOf(undoing.error) : null
-  return {
-    notice,
-    /** Why it could not be undone, in the words of the space if it refused; null until then. */
-    failure: own && undoing.isError ? (refusal ?? notice.undo?.failure ?? null) : null,
-    /** Whether the space refused the undo: another try would be refused as well. */
-    refused: refusal !== null,
-    pending,
-    show,
-    shownAt,
-    /** Keeps the notice while the focus is on it. */
-    hold: setHeld,
-    undo,
+    runInAction(() => {
+      if (this.notice !== notice) return
+      this.pending = false
+      if (isDone) this.notice = null
+      else this.failure = refusal ?? notice.undo?.failure ?? null
+      this.refused = refusal !== null
+      this.wait()
+    })
+    return isDone || refusal !== null
+  }
+
+  /** Forgets the notice with its space. */
+  end() {
+    clearTimeout(this.timer)
+  }
+
+  private wait() {
+    clearTimeout(this.timer)
+    if (!this.notice || this.isHeld || this.pending) return
+    this.timer = setTimeout(() => runInAction(() => (this.notice = null)), shownFor)
   }
 }

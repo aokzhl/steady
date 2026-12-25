@@ -1,5 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import {
   byDay,
   dayTitle,
@@ -20,6 +21,7 @@ import {
   useRestoredTasks,
   useTaskDesk,
   useTasks,
+  type OpenSpace,
 } from '@/modules/tasks'
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -31,13 +33,11 @@ import { DayList } from './day-list'
 import { MonthGrid } from './month-grid'
 import { UndatedTasks } from './undated-tasks'
 
-type Space = NonNullable<ReturnType<typeof useTasks>['space']>
-
 /**
  * «Календарь»: the month with the tasks of its days, or one day with all of them, and the details of a
  * task beside it. It shows the occurrences of the lists themselves, never copies.
  */
-export function CalendarWorkspace() {
+export const CalendarWorkspace = observer(function CalendarWorkspace() {
   const tasks = useRestoredTasks()
   if (tasks?.space) return <OpenCalendar space={tasks.space} />
   // Without a space, as while the account context is checked, there is nothing to show.
@@ -46,15 +46,17 @@ export function CalendarWorkspace() {
       {tasks && <CalendarHeading />}
     </main>
   )
-}
+})
 
-function OpenCalendar({ space }: { space: Space }) {
-  const { today, calendar, moveCalendar } = useTasks()
-  const { notSaved, firstLoad, listFocus } = space
+const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpace }) {
+  const { today, calendar, place } = useTasks()
+  const { moveCalendar } = place
+  const { firstLoad, listFocus, lists, plain } = space
+  const { notSaved } = plain
   const { day, completed } = calendar
   const month = shownMonth(calendar, today)
   const days = useMemo(() => monthDays(month), [month])
-  const { items, reading, failed } = space.period
+  const { items, reading, failed } = plain.period
   const planned = useMemo(
     () => byDay((items?.planned ?? []).filter((item) => isInCalendar(item, completed))),
     [items, completed],
@@ -64,7 +66,7 @@ function OpenCalendar({ space }: { space: Space }) {
   const region = useRef<HTMLElement>(null)
   /** «+» that opened the new task. */
   const opener = useRef<Element | null>(null)
-  const { shown: creating } = space.newTask
+  const { isShown: creating } = space.newTask
   useLayoutEffect(() => {
     if (creating) opener.current = document.activeElement
   }, [creating])
@@ -84,12 +86,12 @@ function OpenCalendar({ space }: { space: Space }) {
     if (!dropped.current) return
     const { id, day } = dropped.current
     if (all?.find((item) => item.id === id)?.scheduledOn !== day) return
-    const place = region.current?.querySelector(
+    const target = region.current?.querySelector(
       day === null ? '.calendar-side' : `[data-day="${day}"]`,
     )
     const preview =
-      place?.querySelector<HTMLElement>(`[data-task-id="${id}"]`) ??
-      place?.querySelector<HTMLElement>('.month-more')
+      target?.querySelector<HTMLElement>(`[data-task-id="${id}"]`) ??
+      target?.querySelector<HTMLElement>('.month-more')
     if (!preview) return
     dropped.current = null
     preview.focus({ preventScroll: true })
@@ -139,12 +141,12 @@ function OpenCalendar({ space }: { space: Space }) {
       ? emptyMonthNote(items.planned, month, completed)
       : null
   const alerts = [
-    space.projects.failure,
-    space.labels.failure,
+    lists.projects.failure,
+    lists.labels.failure,
     notSaved.completed && markNotSaved,
     // The details tell it at the field while they are open.
     notSaved.schedule &&
-      !(desk.details.inDetails && notSaved.schedule.id === space.selected?.id) &&
+      !(desk.details.inDetails && notSaved.schedule.id === space.selection.selectedId) &&
       (notSaved.schedule.refusal ?? 'Не удалось перенести задачу. Повторите попытку.'),
     notSaved.skipped && skipNotSaved(notSaved.skipped.refusal),
   ].filter((alert) => typeof alert === 'string')
@@ -210,10 +212,10 @@ function OpenCalendar({ space }: { space: Space }) {
       <DeskInspector desk={desk} today={today} />
     </>
   )
-}
+})
 
 /** The month or the open day, with the arrows between the months and «Сегодня». */
-function CalendarHeading({
+const CalendarHeading = observer(function CalendarHeading({
   ref,
   onBack,
 }: {
@@ -221,10 +223,10 @@ function CalendarHeading({
   /** «К месяцу» from an open day. */
   onBack?: () => void
 }) {
-  const { today, calendar, moveCalendar } = useTasks()
+  const { today, calendar, place } = useTasks()
   const { day } = calendar
   const month = shownMonth(calendar, today)
-  const show = (month: string) => moveCalendar({ month: keptMonth(month, today), day: null })
+  const show = (month: string) => place.moveCalendar({ month: keptMonth(month, today), day: null })
   return (
     <header className="calendar-heading">
       <div className="min-w-0">
@@ -262,7 +264,7 @@ function CalendarHeading({
       </div>
     </header>
   )
-}
+})
 
 function ShowCompleted({
   checked,

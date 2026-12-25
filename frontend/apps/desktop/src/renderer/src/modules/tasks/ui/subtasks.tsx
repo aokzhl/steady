@@ -1,15 +1,16 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import { OpenedTask, type Occurrence } from '@steady/stores'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { newSubtaskNote } from '@steady/task-sync/series'
 import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask'
 import type { TypedSubtask } from '@steady/task-sync/subtask-keeper'
 import { completionLabel } from '@steady/task-sync/task-row'
-import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
-import type { Subtasks } from '../model/subtasks'
+import type { OpenSpace } from '../model/open-space'
 import { Struck } from './task-row'
 
 export const markNotSaved = 'Не удалось изменить отметку. Повторите попытку.'
@@ -120,15 +121,12 @@ export function NewSubtask({ typed, onChange, onAdd, onLeave, readOnly = false }
 }
 
 type SubtasksSectionProps = {
-  task: TaskListItem
+  space: OpenSpace
+  task: OpenedTask
   /** The current local day. */
   today: string
-  typed: Subtasks['typed']
-  setCompleted: (subtask: string, completed: boolean) => void
-  /** Opens the details of a subtask. */
-  onOpen: (subtask: TaskListItem) => void
-  /** The user types a title. */
-  onEdit: () => void
+  /** Opens the details of a subtask as they are opened now. */
+  openTask: RefObject<(task: OpenedTask) => void>
   /**
    * Why the task takes no changes, as while it is deleted. What was typed meanwhile stays to be
    * copied, and can be added once the task takes changes again. Null while it does.
@@ -136,75 +134,44 @@ type SubtasksSectionProps = {
   blocked: string | null
   /** Whether Focus refused the creation of the task, so it would refuse a subtask too. */
   refused: boolean
-  /** The occurrence whose mark was not saved the last time; null after a saved one. */
-  markFailed: string | null
   /** What was typed for a task that takes no changes was given up, with the focus on its button. */
   onGiveUp: () => void
 }
 
 /** «Подзадачи» in the details of a task: each is marked and opened by itself, and new ones added. */
-export function SubtasksSection({
+export const SubtasksSection = observer(function SubtasksSection({
+  space,
   task,
   today,
-  typed,
-  setCompleted,
-  onOpen,
-  onEdit,
+  openTask,
   blocked,
   refused,
-  markFailed,
   onGiveUp,
 }: SubtasksSectionProps) {
   const id = useId()
-  const read = () => typed.state(task.taskId)
+  const { taskId, occurrence, subtasks } = task
+  const { typed } = space.subtasks
+  const read = () => typed.state(taskId)
   const entered = useSyncExternalStore(typed.subscribe, read, read)
   const takesMore = blocked === null && !refused
   const hasTyped = entered.text.trim() !== ''
-  /** The ones marked here, whose titles are struck through in sight. */
-  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   /** A day of a series that is over takes no new ones, the next days do. */
-  const elsewhere = takesMore ? newSubtaskNote(task, today) : null
-  if (!takesMore && !hasTyped && task.children.length === 0) return null
+  const elsewhere = takesMore ? newSubtaskNote(occurrence, today) : null
+  if (!takesMore && !hasTyped && subtasks.length === 0) return null
   return (
     <section aria-labelledby={id} className="detail-section">
       <SubtasksHeading id={id} progress={task.progress} />
-      {task.children.length > 0 && (
+      {subtasks.length > 0 && (
         <ul>
-          {task.children.map((child) => {
-            const note = deliveryNote(child.delivery)
-            return (
-              <li key={child.id} className="subtask">
-                <Checkbox
-                  aria-label={completionLabel(child.title)}
-                  checked={child.completed}
-                  disabled={blocked !== null || awaitsChoice(child.delivery)}
-                  onCheckedChange={(checked) => {
-                    setMarked((ids) => new Set([...ids, child.id]))
-                    setCompleted(child.id, checked === true)
-                  }}
-                />
-                <button
-                  type="button"
-                  aria-label={'Открыть подзадачу ' + child.title}
-                  aria-describedby={note ? id + child.id : undefined}
-                  onClick={() => onOpen(child)}
-                >
-                  <span className={child.completed ? 'text-muted-foreground' : ''}>
-                    <Struck done={child.completed} own={marked.has(child.id)}>
-                      {child.title}
-                    </Struck>
-                  </span>
-                  <ChevronRight aria-hidden />
-                </button>
-                {note && (
-                  <small id={id + child.id} className="detail-note">
-                    {note}
-                  </small>
-                )}
-                {markFailed === child.id && <MarkFailure />}
-              </li>
-            )
-          })}
+          {subtasks.map((subtask) => (
+            <DetailsSubtask
+              key={subtask.id}
+              space={space}
+              subtask={subtask}
+              isBlocked={blocked !== null}
+              openTask={openTask}
+            />
+          ))}
         </ul>
       )}
       {(takesMore || hasTyped) && (
@@ -215,11 +182,11 @@ export function SubtasksSection({
           }}
           readOnly={!takesMore}
           onChange={(text) => {
-            onEdit()
-            typed.change(task.taskId, text)
+            space.details.hold()
+            typed.change(taskId, text)
           }}
-          onAdd={() => void typed.add(task.taskId)}
-          onLeave={() => takesMore && void typed.add(task.taskId)}
+          onAdd={() => void typed.add(taskId)}
+          onLeave={() => takesMore && void typed.add(taskId)}
         />
       )}
       {elsewhere && <p className="detail-note">{elsewhere}</p>}
@@ -230,7 +197,7 @@ export function SubtasksSection({
           size="xs"
           className="justify-self-start"
           onClick={() => {
-            typed.change(task.taskId, '')
+            typed.change(taskId, '')
             onGiveUp()
           }}
         >
@@ -239,4 +206,51 @@ export function SubtasksSection({
       )}
     </section>
   )
-}
+})
+
+/** A subtask with its checkbox, which opens its own details. */
+const DetailsSubtask = observer(function DetailsSubtask({
+  space,
+  subtask,
+  isBlocked,
+  openTask,
+}: Pick<SubtasksSectionProps, 'space' | 'openTask'> & { subtask: Occurrence; isBlocked: boolean }) {
+  const id = useId()
+  const { completed, delivery } = subtask
+  const { title } = subtask.task
+  /** Whether it was marked here, so that its title is struck through in sight. */
+  const [isMarked, setIsMarked] = useState(false)
+  const note = deliveryNote(delivery)
+  return (
+    <li className="subtask">
+      <Checkbox
+        aria-label={completionLabel(title)}
+        checked={completed}
+        disabled={isBlocked || awaitsChoice(delivery)}
+        onCheckedChange={(checked) => {
+          setIsMarked(true)
+          void subtask.setCompleted(checked === true)
+        }}
+      />
+      <button
+        type="button"
+        aria-label={'Открыть подзадачу ' + title}
+        aria-describedby={note ? id : undefined}
+        onClick={() => openTask.current(new OpenedTask({ occurrence: subtask }))}
+      >
+        <span className={completed ? 'text-muted-foreground' : ''}>
+          <Struck done={completed} own={isMarked}>
+            {title}
+          </Struck>
+        </span>
+        <ChevronRight aria-hidden />
+      </button>
+      {note && (
+        <small id={id} className="detail-note">
+          {note}
+        </small>
+      )}
+      {space.details.isFailed('completed', subtask.id) && <MarkFailure />}
+    </li>
+  )
+})

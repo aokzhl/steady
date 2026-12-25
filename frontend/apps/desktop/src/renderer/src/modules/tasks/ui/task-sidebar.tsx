@@ -1,13 +1,4 @@
-import {
-  memo,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react'
+import { memo, useId, useState, type ReactNode } from 'react'
 import {
   Archive,
   CalendarDays,
@@ -23,7 +14,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
-import type { Label } from '@steady/stores'
+import { observer } from 'mobx-react-lite'
 import { noFilter } from '@steady/task-sync/list-filter'
 import {
   listHeading,
@@ -33,8 +24,8 @@ import {
   listTitle,
 } from '@steady/task-sync/task-list'
 import { LabelsSection } from '@/modules/labels'
-import { ProjectDot, ProjectsSection, type ProjectSession } from '@/modules/projects'
-import type { ListContext, TaskList, TaskListCounts, ViewModule } from '@/shared/api'
+import { ProjectDot, ProjectsSection } from '@/modules/projects'
+import type { ListContext, TaskList, ViewModule } from '@/shared/api'
 import { moving } from '@/shared/lib/motion'
 import { Button } from '@/shared/ui/button'
 import { Mark } from '@/shared/ui/motion'
@@ -46,6 +37,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import type { OpenSpace } from '../model/open-space'
 import { AppNotice } from './app-notice'
 import { LeaveDialog } from './leave-dialog'
 import { useRestoredTasks, useTasks } from './tasks-provider'
@@ -76,7 +68,7 @@ const icons: Record<TaskList, LucideIcon> = {
  * The window of the tasks: the sidebar column goes away while the sidebar is hidden, and leaving
  * the window waits for input that is not saved.
  */
-export const TasksWindow = ({ children }: { children: ReactNode }) => {
+export const TasksWindow = observer(function TasksWindow({ children }: { children: ReactNode }) {
   const tasks = useRestoredTasks()
   return (
     <div
@@ -88,13 +80,13 @@ export const TasksWindow = ({ children }: { children: ReactNode }) => {
       <LeaveDialog />
     </div>
   )
-}
+})
 
 /** «Скрыть боковую панель» / «Показать боковую панель» in the title bar. */
-export const SidebarToggle = () => {
+export const SidebarToggle = observer(function SidebarToggle() {
   const tasks = useRestoredTasks()
   if (!tasks) return null
-  const { sidebarHidden, toggleSidebar } = tasks
+  const { sidebarHidden, place } = tasks
   return (
     <Button
       variant="ghost"
@@ -103,12 +95,12 @@ export const SidebarToggle = () => {
       className="sidebar-toggle"
       aria-label={sidebarHidden ? 'Показать боковую панель' : 'Скрыть боковую панель'}
       aria-expanded={!sidebarHidden}
-      onClick={toggleSidebar}
+      onClick={place.toggleSidebar}
     >
       {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
     </Button>
   )
-}
+})
 
 /** The open list stays marked beside the calendar, which is what the window shows then. */
 const listMark = (module: ViewModule) => (module === 'tasks' ? 'page' : 'true')
@@ -141,59 +133,19 @@ const SidebarLink = memo(function SidebarLink({ list, current, open, onOpen }: S
   )
 })
 
-/** The commands of the sidebar: they stay the same functions and do what the window does now. */
-function useSidebarCommands() {
-  const tasks = useRestoredTasks()
-  const latest = useRef(tasks)
-  useLayoutEffect(() => {
-    latest.current = tasks
-  })
-  return useMemo(
-    () => ({
-      showList: (list: ListContext) => latest.current?.showList(list),
-      openSession: () => void latest.current?.space?.openSession(),
-      removeLabel: async (label: Label) =>
-        (await latest.current?.space?.removeLabel(label)) ?? false,
-    }),
-    [],
-  )
-}
-
 /** The sidebar at the place of the user. None while it is hidden, and blank until that place is known. */
-export const TaskSidebar = () => {
+export const TaskSidebar = observer(function TaskSidebar() {
   const tasks = useRestoredTasks()
-  const commands = useSidebarCommands()
   /** Whether it was hidden, so that it comes back and is not just there with the window. */
   const [wasHidden, setWasHidden] = useState(false)
   if (tasks?.sidebarHidden && !wasHidden) setWasHidden(true)
   if (!tasks) return <div className="sidebar" />
   if (tasks.sidebarHidden) return null
-  const { list, module, space } = tasks
-  return (
-    <SidebarLists
-      list={list}
-      module={module}
-      hasSpace={space !== null}
-      counts={space?.counts ?? null}
-      working={space?.projectSession.project ?? null}
-      notice={space?.notice.notice?.near === 'sidebar' ? space.notice : null}
-      commands={commands}
-      isPlaced={!wasHidden}
-    />
-  )
-}
+  return <SidebarLists tasks={tasks} isPlaced={!wasHidden} />
+})
 
 type SidebarListsProps = {
-  list: ListContext
-  module: ViewModule
-  /** Whether there is a space, which has the projects and the labels. */
-  hasSpace: boolean
-  counts: TaskListCounts | null
-  /** The project of the session. */
-  working: ProjectSession['project']
-  /** What the last command here did. */
-  notice: ComponentProps<typeof AppNotice>['notice'] | null
-  commands: ReturnType<typeof useSidebarCommands>
+  tasks: NonNullable<ReturnType<typeof useRestoredTasks>>
   /** Whether it is there with the window, and has not come back. */
   isPlaced: boolean
 }
@@ -202,19 +154,10 @@ type SidebarListsProps = {
  * The lists, the projects and the labels with the number of open tasks of each; «Выполненные» and «Удалённые»
  * scroll with them at the end. Drawn again only with what it shows, not with each change of a task.
  */
-const SidebarLists = memo(function SidebarLists({
-  list,
-  module,
-  hasSpace,
-  counts,
-  working,
-  notice,
-  commands,
-  isPlaced,
-}: SidebarListsProps) {
-  const { showList, openSession, removeLabel } = commands
+const SidebarLists = observer(function SidebarLists({ tasks, isPlaced }: SidebarListsProps) {
+  const { list, module, space, showList } = tasks
   const mark = listMark(module)
-  const session = useMemo(() => ({ project: working, open: openSession }), [working, openSession])
+  const counts = space?.stores.tasks.counts ?? null
   const link = (offered: TaskList) => (
     <SidebarLink
       key={offered}
@@ -236,21 +179,21 @@ const SidebarLists = memo(function SidebarLists({
       <nav aria-label="Списки" className="sidebar-nav">
         {openLists.map(link)}
       </nav>
-      {hasSpace && (
+      {space && (
         <ProjectsSection
-          session={session}
+          session={space.projectSession}
           current={listProject(list)}
           mark={mark}
           onOpen={(project) => showList({ project })}
         />
       )}
-      {hasSpace && (
+      {space && (
         <LabelsSection
           current={listLabel(list)}
           mark={mark}
           onOpen={(label) => showList({ label })}
-          onDelete={removeLabel}
-          notice={(focus) => notice && <AppNotice notice={notice} focusBack={focus} />}
+          onDelete={space.removeLabel}
+          notice={(focus) => <SidebarNotice space={space} focusBack={focus} />}
         />
       )}
       <nav aria-label="Архив" className="sidebar-nav sidebar-archive">
@@ -260,14 +203,25 @@ const SidebarLists = memo(function SidebarLists({
   )
 })
 
+/** What the last command of the sidebar did. */
+const SidebarNotice = observer(function SidebarNotice({
+  space: { notice },
+  focusBack,
+}: {
+  space: OpenSpace
+  focusBack: () => void
+}) {
+  return notice.notice?.near === 'sidebar' && <AppNotice notice={notice} focusBack={focusBack} />
+})
+
 /**
  * «Списки и проекты» above the list heading: the lists of the sidebar, while it is hidden or the
  * window is narrower than 780 px, where the sidebar never shows.
  */
-export const ListsMenu = () => {
+export const ListsMenu = observer(function ListsMenu() {
   const { list, showList, space } = useTasks()
-  const projects = space?.projects.all?.filter(({ archived }) => !archived) ?? []
-  const labels = space?.labels.all ?? []
+  const projects = space?.lists.projects.all?.filter(({ archived }) => !archived) ?? []
+  const labels = space?.lists.labels.all ?? []
   const { title } = listHeading(list, noFilter, { project: space?.project ?? null, labels })
   const item = (offered: TaskList) => {
     const Icon = icons[offered]
@@ -324,4 +278,4 @@ export const ListsMenu = () => {
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
+})

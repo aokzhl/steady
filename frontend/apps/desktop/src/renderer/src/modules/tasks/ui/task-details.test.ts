@@ -1,42 +1,20 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import type { TaskDetails as Details, TaskListItem } from '@/shared/api'
+import { occurrence, project, row, snapshot, task } from '@steady/stores/testing'
+import type { ActiveSession, TaskDetails as Details } from '@/shared/api'
 
 vi.mock('@/shared/api', () => ({ setUnsavedInput: vi.fn() }))
 // The editor of the note works only in a window.
 vi.mock('./note-field', () => ({ TaskNote: () => null }))
 vi.mock('./schedule-picker', () => ({ SchedulePicker: () => null }))
 vi.mock('./time-tools-menu', () => ({ TimeToolsMenu: () => null }))
+vi.mock('@/modules/focus', () => ({ FocusHistory: () => null, TaskPlanSection: () => null }))
 
-import { createSubtaskKeeper } from '@steady/task-sync/subtask-keeper'
-import { createNotes } from '../model/notes'
+import { openWindow } from '../model/fake-window'
 import { TaskDetails } from './task-details'
 
-const delivery = { state: 'rejected', reason: 'refused' } as const
-const refused: TaskListItem = {
-  id: 'occurrence',
-  taskId: 'task',
-  title: 'Собрать макет',
-  completed: false,
-  skipped: false,
-  delivery,
-  priority: null,
-  labels: [],
-  contextOnly: false,
-  keptForChildren: false,
-  parent: null,
-  series: null,
-  ended: null,
-  children: [],
-  progress: null,
-  project: { id: 'studio', name: 'Студия', color: null, archived: true, createdAt: null },
-  scheduledOn: '2026-12-23',
-  plannedTime: null,
-  completedAt: null,
-  deletedAt: null,
-  group: { kind: 'project', project: 'studio' },
-}
+const rejected = { state: 'rejected', reason: 'refused' } as const
 const every = (state: Details['delivery']): Details['deliveries'] => ({
   title: state,
   recurrence: state,
@@ -50,84 +28,93 @@ const every = (state: Details['delivery']): Details['deliveries'] => ({
   deleted: state,
 })
 
-/** The details of `refused` with `deliveries` and `changes`, as markup. */
-function details(
+type Changes = {
+  /** Null is «Входящие», else its project is in the archive. */
+  projectId?: string | null
+  occurrence?: Parameters<typeof occurrence>[2]
+}
+
+/** The window with one task of an archived project, whose fields got as far as `deliveries`. */
+async function windowOf(
   deliveries: Details['deliveries'],
-  changes: { task?: Partial<TaskListItem>; skipProblem?: string; notDeleted?: string } = {},
+  { projectId = 'studio', occurrence: changes = {} }: Changes = {},
 ) {
-  const command = { run: vi.fn(), failure: null }
-  const save = async () => true
-  return renderToStaticMarkup(
-    createElement(TaskDetails, {
-      task: { ...refused, ...changes.task },
-      today: '2026-12-23',
-      fields: {
-        deliveries,
-        title: { revision: 1, save, onEdit: vi.fn() },
-        schedule: { revisions: { schedule: 1, recurrence: 1 }, save, failure: null },
-        priority: { save, failed: false },
-        project: { save, failed: false },
-        labels: { save, failed: false },
-        subtasks: { typed: createSubtaskKeeper({ add: async () => {} }), setCompleted: vi.fn() },
-        note: { notes: createNotes(async () => {}), stored: { note: null, revision: 1 } },
-        hold: vi.fn(),
+  const opened = await openWindow()
+  const revisions = { title: 1, schedule: 1, recurrence: 1, note: 1, pomodoroPlan: 1 }
+  opened.send(
+    snapshot({
+      projects: [project('studio', 'Студия', { archived: true })],
+      tasks: [task('task', 'Собрать макет', { projectId })],
+      occurrences: [occurrence('one', 'task', { delivery: deliveries.title, ...changes })],
+      list: [row('one')],
+      details: {
+        ...{ id: 'one', note: null, pomodoroPlan: null, parentPlan: null, subtasks: [] },
+        ...{ deliveries, revisions },
       },
-      projects: [],
-      labels: { offered: [], create: vi.fn() },
-      open: true,
-      focusRequest: 0,
-      takeFocus: () => false,
-      setCompleted: vi.fn(),
-      setSkipped: vi.fn(),
-      skipProblem: changes.skipProblem ?? null,
-      openSubtask: vi.fn(),
-      openParent: null,
-      markFailed: null,
-      skipFailure: null,
-      remove: { ...command, failure: changes.notDeleted ?? null },
-      discard: { run: save, failure: null },
-      restore: command,
-      tools: null,
-      history: null,
-      onEnter: vi.fn(),
-      onExit: vi.fn(),
-      onLeave: vi.fn(),
     }),
   )
+  return opened
 }
 
-/** The names of the buttons in the details of `refused` with `deliveries`. */
-function buttons(deliveries: Details['deliveries']) {
-  return [...details(deliveries).matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(
-    ([, name]) => name,
+/** The details of the task of the window, as markup. */
+const details = ({ space }: Awaited<ReturnType<typeof windowOf>>) =>
+  renderToStaticMarkup(
+    createElement(TaskDetails, {
+      ...{ space, task: space.selection.selected!, today: '2026-12-23', open: true },
+      ...{ focusRequest: 0, takeFocus: () => false },
+      ...{ openTask: { current: vi.fn() }, openParent: null },
+      ...{ onRemove: vi.fn(), onDiscard: async () => true },
+      ...{ onEnter: vi.fn(), onExit: vi.fn(), onLeave: vi.fn() },
+    }),
   )
-}
 
-test('a refused task of an archived project can only be removed from this Mac', () => {
-  expect(buttons(every(delivery))).toEqual(['Закрыть панель', 'Удалить задачу'])
-  expect(buttons(every({ state: 'confirmed' }))).toEqual(['Закрыть панель'])
+/** The names of the buttons in the details. */
+const buttons = (markup: string) =>
+  [...markup.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(([, name]) => name)
+
+test('a refused task of an archived project can only be removed from this Mac', async () => {
+  const refused = details(await windowOf(every(rejected)))
+  expect(buttons(refused)).toEqual(['Закрыть панель', 'Удалить задачу'])
+  const confirmed = details(await windowOf(every({ state: 'confirmed' })))
+  expect(buttons(confirmed)).toEqual(['Закрыть панель'])
 })
 
-test('a week of the session is not skipped, and one skipped on the phone meanwhile can be brought back', () => {
-  const task: Partial<TaskListItem> = {
-    project: null,
+test('a week of the session is not skipped, and one skipped on the phone meanwhile can be brought back', async () => {
+  const week = {
     series: {
-      rule: [{ from: '2026-12-21', repeat: { kind: 'weekly' }, time: null }],
-      period: 'week',
+      rule: [{ from: '2026-12-21', repeat: { kind: 'weekly' as const }, time: null }],
+      period: 'week' as const,
       on: '2026-12-21',
     },
   }
-  const confirmed = every({ state: 'confirmed' })
-  const skipProblem = 'Сначала нажмите «Стоп».'
-  expect(details(confirmed, { task, skipProblem })).toContain('Пропустить неделю нельзя')
-  const skipped = details(confirmed, { task: { ...task, skipped: true }, skipProblem })
+  const session = { id: 's', owner: { task: 'task', occurrence: 'one' }, parent: null }
+  const shown = async (skipped: boolean) => {
+    const changes = { projectId: null, occurrence: { ...week, skipped } }
+    const opened = await windowOf(every({ state: 'confirmed' }), changes)
+    opened.sendSession({ session: session as ActiveSession })
+    return details(opened)
+  }
+  expect(await shown(false)).toContain('Пропустить неделю нельзя')
+  const skipped = await shown(true)
   expect(skipped).toMatch(/Вернуть<\/button>/)
   expect(skipped).not.toContain('aria-disabled=')
   expect(skipped).not.toContain('Пропустить неделю нельзя')
 })
 
-test('the details tell why the task was not deleted', () => {
-  const notDeleted = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
-  const shown = details(every({ state: 'confirmed' }), { task: { project: null }, notDeleted })
-  expect(shown).toContain(notDeleted)
+test('the details tell why the task was not deleted', async () => {
+  const refusal = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
+  const opened = await windowOf(every({ state: 'confirmed' }), { projectId: null })
+  opened.api.deleteTask.mockRejectedValueOnce(new Error(refusal))
+  await opened.space.commands.remove.run(opened.space.selection.selected!)
+  expect(details(opened)).toContain(refusal)
+})
+
+test('what was not saved of a field is told of its task alone', async () => {
+  const opened = await windowOf(every({ state: 'confirmed' }), { projectId: null })
+  const notSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
+  opened.storesApi.tasks.setPriority.mockRejectedValue(new Error('disk'))
+  await opened.stores.tasks.taskFor('other').setPriority('high')
+  expect(details(opened)).not.toContain(notSaved)
+  await opened.stores.tasks.task('task')!.setPriority('high')
+  expect(details(opened)).toContain(notSaved)
 })

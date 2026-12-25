@@ -5,6 +5,11 @@
   // Both renderers get the same ids.
   let ids = 0
   crypto.randomUUID = () => 'id-' + ++ids
+  // A notice stays until the next one: which step it goes away in would depend on the speed of the Mac.
+  const noticeTime = 5500
+  const { setTimeout: later } = window
+  window.setTimeout = (run, delay, ...rest) =>
+    later(run, delay === noticeTime ? 2 ** 30 : delay, ...rest)
   const moment = '2026-12-24T10:00:00.000Z'
   const day = new Date().toLocaleDateString('sv')
   const local = { state: 'local' }
@@ -266,7 +271,13 @@
         ? { kind: 'unavailable', account: null, scope: null }
         : { kind: 'guest', scope: 'guest' },
     readViewState: async () => structuredClone(place),
-    saveViewState: command('place', () => {}),
+    saveViewState: async (_scope, change) => {
+      const next = JSON.stringify({ ...place, ...change })
+      // The same place saved once more changes nothing.
+      if (next === JSON.stringify(place)) return
+      Object.assign(place, change)
+      main.calls.push('place ' + tell(change))
+    },
     readDraft: async () => {
       if (main.fails === 'readDraft') throw new Error('disk')
       return structuredClone(data.draft)

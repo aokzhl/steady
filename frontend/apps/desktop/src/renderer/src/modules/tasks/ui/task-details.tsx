@@ -1,87 +1,50 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
-import {
-  CalendarDays,
-  Check,
-  ChevronRight,
-  Folder,
-  Hash,
-  Repeat2,
-  RotateCcw,
-  SkipForward,
-  Trash2,
-  Undo2,
-} from 'lucide-react'
-import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
-import { projectLabel } from '@steady/task-sync/project'
-import { isOfWeek, repeatName, repeatOf } from '@steady/task-sync/series'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { ChevronRight, RotateCcw } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { OpenedTask } from '@steady/stores'
+import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { restoreProblem } from '@steady/task-sync/subtask'
-import { isArchived, isDeleted } from '@steady/task-sync/task-list'
-import { scheduleChipLabel, seriesPlaceLabel } from '@steady/task-sync/task-row'
-import { LabelPicker } from '@/modules/labels'
-import { ProjectDot, ProjectPicker } from '@/modules/projects'
-import type { TaskDetails as Details, TaskLabel, TaskListItem, TaskProject } from '@/shared/api'
+import { seriesPlaceLabel } from '@steady/task-sync/task-row'
+import { FocusHistory, TaskPlanSection } from '@/modules/focus'
+import { ProjectDot } from '@/modules/projects'
+import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import type { KnownLabels } from '../model/known-lists'
-import type { TaskFields } from '../model/selected-task'
-import { DiscardTask } from './discard-task'
+import type { OpenSpace } from '../model/open-space'
+import { DetailsActions } from './details-actions'
+import {
+  DetailsLabels,
+  DetailsNote,
+  DetailsSchedule,
+  DetailsTitle,
+  DetailsProject,
+  ReadOnlyFields,
+} from './details-fields'
+import { DeliveryNotes, DetailsProblems } from './details-problems'
 import { Inspector } from './inspector'
-import { TaskNote } from './note-field'
-import { PriorityPicker } from './priority-picker'
-import { SchedulePicker } from './schedule-picker'
-import { MarkFailure, SubtasksSection } from './subtasks'
-import { TimeToolsMenu } from './time-tools-menu'
-import { TitleField } from './title-field'
+import { SubtasksSection } from './subtasks'
 
-export const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
-export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
-const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
-const labelsNotSaved = 'Не удалось сохранить метки. Повторите попытку.'
 const taskDeleted = 'Задача удалена на другом устройстве.'
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
-const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
-
-/** A command on the whole task, and why it failed the last time; null after it was done. */
-type DetailsCommand<Result> = { run: () => Result; failure: string | null }
 
 type TaskDetailsProps = {
-  task: TaskListItem
+  space: OpenSpace
+  task: OpenedTask
   /** The current local day, which the planned day reads relative to. */
   today: string
-  /** What shows and changes each of its fields. */
-  fields: TaskFields
-  /** The projects the task can go to. */
-  projects: readonly TaskProject[]
-  /** The labels it can get. */
-  labels: Pick<KnownLabels, 'offered' | 'create'>
   /** Whether the user works in the details; below 1080 px they show only then. */
   open: boolean
   /** Each new request moves the focus to the schedule chip once. */
   focusRequest: number
   /** Whether the chip takes the focus for a request, which it takes only once. */
   takeFocus: (request: number) => boolean
-  setCompleted: (completed: boolean) => void
-  /** Skips an occurrence of a week, or takes the skip back. */
-  setSkipped: (skipped: boolean) => void
-  /** Why the week is not skipped now; null while it can be. A skip can always be taken back. */
-  skipProblem: string | null
-  /** Opens the details of a subtask of the task. */
-  openSubtask: (subtask: TaskListItem) => void
+  /** Opens the details of a subtask as they are opened now. */
+  openTask: RefObject<(task: OpenedTask | TaskListItem) => void>
   /** Opens the task a subtask belongs to; null for any other. */
   openParent: (() => void) | null
-  /** The occurrence whose mark was not saved the last time; null after a saved one. */
-  markFailed: string | null
-  /** Why the week was not skipped, or its skip taken back, the last time; null after a saved one. */
-  skipFailure: string | null
   /** Moves the task to «Удалённые». */
-  remove: DetailsCommand<void>
+  onRemove: () => void
   /** Removes a task whose creation Focus refused from this Mac; true once it is gone. */
-  discard: DetailsCommand<Promise<boolean>>
-  /** Brings the deleted task back; its details stay with it. */
-  restore: DetailsCommand<void>
-  /** «Инструменты»: the pomodoro settings of the task. */
-  tools: ReactNode
-  /** What the time tools counted for the task. */
-  history: ReactNode
+  onDiscard: () => Promise<boolean>
   /** The focus entered the details, by the row or directly. */
   onEnter: () => void
   /** The focus went elsewhere without leaving the details. */
@@ -91,65 +54,43 @@ type TaskDetailsProps = {
 }
 
 /** The inspector while the tasks of another list are read: it keeps its place, and nothing of the last task. */
-export function ReadingDetails({ onLeave }: { onLeave: () => void }) {
-  return <Inspector label="Детали задачи" caption="Детали" onLeave={onLeave} />
-}
-
-/** What to tell about the delivery of each field: one that all of them share is told once. */
-function deliveryNotes(deliveries: Details['deliveries'] | null) {
-  if (!deliveries) return { title: null, others: [] }
-  const title = deliveryNote(deliveries.title)
-  const { title: _title, ...fields } = deliveries
-  const others = Object.values(fields).map(deliveryNote)
-  return {
-    title,
-    others: [...new Set(others)].filter((note) => note !== null && note !== title),
-  }
-}
+export const ReadingDetails = ({ onLeave }: { onLeave: () => void }) => (
+  <Inspector label="Детали задачи" caption="Детали" onLeave={onLeave} />
+)
 
 /**
  * The inspector of the selected task, guest or account: beside the list in a wide window until the
  * user closes it, in place of the list below 1080 px while open. Every change is saved at once. A deleted
  * task can only be read and restored, one of an archived project only read (Q6 (#136)), and removed from this Mac if Focus refused it.
+ * Each field follows its own values: a change of one does not draw the other ones.
  */
-export function TaskDetails({
+export const TaskDetails = observer(function TaskDetails({
+  space,
   task,
   today,
-  fields,
-  projects,
-  labels,
   open,
   focusRequest,
   takeFocus,
-  setCompleted,
-  setSkipped,
-  skipProblem: ofSession,
-  openSubtask,
+  openTask,
   openParent,
-  markFailed,
-  skipFailure,
-  remove,
-  discard,
-  restore,
-  tools,
-  history,
+  onRemove,
+  onDiscard,
   onEnter,
   onExit,
   onLeave,
 }: TaskDetailsProps) {
-  const { title, completed, skipped } = task
-  const ofWeek = isOfWeek(task)
-  // A week skipped on another device meanwhile can still be brought back.
-  const skipProblem = skipped ? null : ofSession
-  const skipNote = useId()
-  const { deliveries, schedule, priority, hold } = fields
-  const [scheduling, setScheduling] = useState(false)
-  const deleted = isDeleted(task)
-  const archived = !deleted && isArchived(task)
-  const { parent } = task
+  const { occurrence } = task
+  const { deliveries } = space.details
+  const isDeleted = occurrence.deletedAt !== null
+  const isArchived = !isDeleted && (occurrence.task.project?.archived ?? false)
+  const { parent } = occurrence
   /** Why a deleted subtask does not come back by itself. */
-  const notAlone = deleted ? restoreProblem(task) : null
-  const blocked = deleted ? (notAlone ?? taskDeleted) : archived ? projectArchived : null
+  const notAlone = isDeleted ? restoreProblem(occurrence) : null
+  const blocked = isDeleted ? (notAlone ?? taskDeleted) : isArchived ? projectArchived : null
+  /** Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
+  const isDiscardable = deliveries !== null && awaitsChoice(deliveries.deleted)
+  const [scheduling, setScheduling] = useState(false)
+  const skipNote = useId()
   const chip = useRef<HTMLButtonElement>(null)
   const restoreButton = useRef<HTMLButtonElement>(null)
   const readOnlyFields = useRef<HTMLElement>(null)
@@ -161,41 +102,14 @@ export function TaskDetails({
   // archived project they can only be read.
   const restoring = useRef(false)
   useEffect(() => {
-    if (deleted || !restoring.current) return
+    if (isDeleted || !restoring.current) return
     restoring.current = false
     ;(chip.current ?? readOnlyFields.current)?.focus()
-  }, [deleted])
-  const notes = deliveryNotes(deliveries)
-  /** Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
-  const discardable = deliveries !== null && awaitsChoice(deliveries.deleted)
-  const discardTask = <DiscardTask discard={discard.run} failure={discard.failure} />
-  const scheduleError = schedule.failure !== null && (
-    <p role="alert" className="text-sm text-destructive">
-      {schedule.failure}
-    </p>
-  )
-  const noteField = (
-    <TaskNote
-      key="note"
-      notes={fields.note.notes}
-      task={task.taskId}
-      stored={fields.note.stored}
-      onEdit={hold}
-      blocked={blocked}
-      readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
-    />
-  )
-  const labelsField = blocked === null && (
-    <LabelPicker
-      key="labels"
-      value={task.labels}
-      labels={labels}
-      onChange={(label, given) => void fields.labels.save(label, given)}
-      onOpenChange={(open) => open && hold()}
-      disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
-    />
-  )
-  const toolsField = blocked === null && <Fragment key="tools">{tools}</Fragment>
+  }, [isDeleted])
+  const field = { space, task }
+  const note = <DetailsNote key="note" {...field} blocked={blocked} />
+  const labels = blocked === null && <DetailsLabels key="labels" {...field} />
+  const tools = blocked === null && <DetailsTools key="tools" {...field} />
   return (
     <Inspector
       label={parent ? 'Детали подзадачи' : 'Детали задачи'}
@@ -208,146 +122,58 @@ export function TaskDetails({
       }}
     >
       <div className="task-details">
-        <h2 className="sr-only">{title}</h2>
-        {parent ? (
-          <nav aria-label="Путь подзадачи" className="subtask-path">
-            <ProjectDot project={task.project} />
-            <button type="button" onClick={() => openParent?.()}>
-              {parent.title}
-            </button>
-            <ChevronRight aria-hidden />
-            <span aria-current="page">{title}</span>
-          </nav>
-        ) : (
-          <p className="meta-line project-caption">
-            <ProjectDot project={task.project} />
-            {task.project?.name ?? 'Входящие'}
-            {/* What of the rule it is, wherever it was moved to: the chip has the planned day. */}
-            {task.series && <span>· {seriesPlaceLabel(task, today)}</span>}
-          </p>
-        )}
-        <TitleField
-          label={parent ? 'Название подзадачи' : 'Название задачи'}
-          title={title}
-          revision={fields.title.revision}
-          blocked={blocked}
-          locked={deliveries !== null && awaitsChoice(deliveries.title)}
-          note={notes.title}
-          save={fields.title.save}
-          onEdit={fields.title.onEdit}
-        />
+        <DetailsCaption task={task} today={today} openParent={openParent} />
+        <DetailsTitle {...field} blocked={blocked} />
         {blocked === null && !parent && (
-          <div className="detail-chips">
-            <SchedulePicker
-              chipRef={chip}
-              schedule={{
-                day: task.scheduledOn,
-                plannedTime: task.plannedTime,
-                repeat: repeatOf(task),
-              }}
-              series={task.series}
-              ended={task.ended}
-              revisions={schedule.revisions}
+          <>
+            <DetailsSchedule
+              {...field}
               today={today}
-              open={scheduling}
-              onOpenChange={(open) => {
-                if (open) hold()
-                setScheduling(open)
-              }}
-              onSave={schedule.save}
-              error={scheduling && scheduleError}
+              scheduling={scheduling}
+              onScheduling={setScheduling}
+              chip={chip}
             />
-            <PriorityPicker
-              value={task.priority}
-              onChange={(chosen) => void priority.save(chosen)}
-              disabled={deliveries !== null && awaitsChoice(deliveries.priority)}
-            />
-          </div>
+            <DetailsProject {...field} />
+          </>
         )}
-        {blocked === null && !parent && (
-          <ProjectPicker
-            value={task.project}
-            offered={projects}
-            onChange={(chosen) => void fields.project.save(chosen)}
-            disabled={deliveries !== null && awaitsChoice(deliveries.project)}
-          />
-        )}
-        {(parent || (archived && task.project)) && (
+        {(parent || isArchived) && (
           <ReadOnlyFields
             ref={readOnlyFields}
-            task={task}
+            occurrence={occurrence}
             today={today}
-            label={parent && !archived ? 'Как у родителя' : 'Только просмотр'}
-            labels={blocked === null ? [] : task.labels}
-            hint={
-              archived
-                ? 'Восстановите проект, чтобы изменить задачу.'
-                : 'Проект и расписание задаёт родитель.'
-            }
+            isChanged={blocked === null}
+            isArchived={isArchived}
           />
         )}
-        {notes.others.map((note) => (
-          <p key={note} className="detail-note">
-            {note}
-          </p>
-        ))}
-        {open && !scheduling && scheduleError}
-        {markFailed === task.id && <MarkFailure />}
-        {ofWeek && !completed && skipProblem !== null && blocked === null && (
-          <p id={skipNote} className="detail-note">
-            Пропустить неделю нельзя: идёт её сессия. {skipProblem}
-          </p>
-        )}
-        {skipFailure !== null && (
-          <p role="alert" className="in-place-of-list text-sm text-destructive">
-            {skipFailure}
-          </p>
-        )}
-        {priority.failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {priorityNotSaved}
-          </p>
-        )}
-        {fields.project.failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {projectNotSaved}
-          </p>
-        )}
-        {fields.labels.failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {labelsNotSaved}
-          </p>
-        )}
-        {(deleted ? restore : remove).failure !== null && (
-          <p role="alert" className="text-sm text-destructive">
-            {(deleted ? restore : remove).failure}
-          </p>
-        )}
+        <DeliveryNotes space={space} />
+        <DetailsProblems
+          {...field}
+          open={open}
+          scheduling={scheduling}
+          blocked={blocked}
+          skipNote={skipNote}
+        />
         {!parent && (
           <SubtasksSection
-            task={task}
+            {...field}
             today={today}
-            typed={fields.subtasks.typed}
-            setCompleted={fields.subtasks.setCompleted}
-            onOpen={openSubtask}
-            onEdit={hold}
+            openTask={openTask}
             blocked={blocked}
-            refused={discardable}
-            markFailed={markFailed}
+            refused={isDiscardable}
             onGiveUp={() =>
               (restoreButton.current ?? readOnlyFields.current ?? chip.current)?.focus()
             }
           />
         )}
         {/* A subtask has its note last, as in the design. */}
-        {parent ? [labelsField, toolsField, noteField] : [noteField, labelsField, toolsField]}
-        {history}
+        {parent ? [labels, tools, note] : [note, labels, tools]}
+        <DetailsHistory {...field} />
       </div>
       {notAlone !== null ? (
         <div className="detail-actions">
           <p className="detail-note">{notAlone}</p>
         </div>
-      ) : deleted ? (
+      ) : isDeleted ? (
         <div className="detail-actions">
           <Button
             ref={restoreButton}
@@ -355,147 +181,75 @@ export function TaskDetails({
             type="button"
             onClick={() => {
               restoring.current = true
-              restore.run()
+              void space.commands.restore.run(task)
             }}
           >
             <RotateCcw /> Восстановить
           </Button>
         </div>
-      ) : archived ? (
-        discardable && <div className="detail-actions">{discardTask}</div>
       ) : (
-        <div className="detail-actions">
-          {/* The three actions of a week fit the inspector only so. */}
-          <TimeToolsMenu occurrence={task.id} title={title} variant="details" compact={ofWeek} />
-          {skipped ? (
-            <span className="skip-status">
-              <SkipForward aria-hidden /> Пропущено
-            </span>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              disabled={awaitsChoice(task.delivery)}
-              // A double click is one press: another task may have come under it.
-              onClick={(event) => event.detail <= 1 && setCompleted(!completed)}
-            >
-              {completed ? (
-                <>
-                  Выполнено <Check />
-                </>
-              ) : (
-                <>
-                  <Check /> Выполнить
-                </>
-              )}
-            </Button>
-          )}
-          {/* One button, so it keeps the focus as the week is skipped and taken back. */}
-          {ofWeek && !completed && (
-            <Button
-              key="skip"
-              variant="ghost"
-              size="sm"
-              type="button"
-              disabled={awaitsChoice(task.delivery)}
-              className="aria-disabled:opacity-50"
-              aria-disabled={skipProblem !== null || undefined}
-              aria-describedby={skipProblem === null ? undefined : skipNote}
-              title={skipProblem ?? undefined}
-              onClick={(event) => {
-                if (event.detail > 1 || skipProblem !== null) return
-                // The next week takes its row in the lists of all days.
-                hold()
-                setSkipped(!skipped)
-              }}
-            >
-              {skipped ? <Undo2 /> : <SkipForward />} {skipped ? 'Вернуть' : 'Пропустить'}
-            </Button>
-          )}
-          {discardable ? (
-            discardTask
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              className="ml-auto text-muted-foreground hover:text-destructive"
-              aria-label={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
-              title={parent ? 'Удалить подзадачу' : 'Удалить задачу'}
-              // A double click is one press.
-              onClick={(event) => event.detail <= 1 && remove.run()}
-            >
-              <Trash2 />
-            </Button>
-          )}
-        </div>
+        (!isArchived || isDiscardable) && (
+          <DetailsActions
+            {...field}
+            isArchived={isArchived}
+            isDiscardable={isDiscardable}
+            skipNote={skipNote}
+            onRemove={onRemove}
+            onDiscard={onDiscard}
+          />
+        )
       )}
     </Inspector>
   )
-}
+})
 
-/**
- * What a subtask, and a task of an archived project, shows in place of the fields it does not change;
- * it takes the focus for them.
- */
-function ReadOnlyFields({
-  ref,
-  task,
+type OfTask = { space: OpenSpace; task: OpenedTask }
+
+/** The path of a subtask, or the project of a task with what of its rule it is. */
+const DetailsCaption = observer(function DetailsCaption({
+  task: { occurrence },
   today,
-  label,
-  labels,
-  hint,
-}: {
-  ref: Ref<HTMLElement>
-  task: TaskListItem
-  today: string
-  /** Its accessible name. */
-  label: string
-  /** The labels to read; the ones that can be changed show below. */
-  labels: readonly TaskLabel[]
-  /** Where the fields can be changed. */
-  hint: string
-}) {
-  const { project } = task
+  openParent,
+}: Pick<OfTask, 'task'> & Pick<TaskDetailsProps, 'today' | 'openParent'>) {
+  const { parent, series, task } = occurrence
   return (
-    <section ref={ref} tabIndex={-1} aria-label={label} className="read-only-fields">
-      <div>
-        <span>
-          <CalendarDays aria-hidden /> Расписание
-        </span>
-        <strong>
-          {scheduleChipLabel(task.plannedTime, {
-            day: task.scheduledOn,
-            today,
-            series: task.series,
-          })}
-          {task.series && (
-            <>
-              <Repeat2 aria-hidden />
-              <span className="sr-only">{repeatName(task)}</span>
-            </>
-          )}
-        </strong>
-      </div>
-      <div>
-        <span>
-          <Folder aria-hidden /> Проект
-        </span>
-        <strong>
-          <ProjectDot project={project} />
-          {project ? projectLabel(project) : 'Входящие'}
-        </strong>
-      </div>
-      {labels.length > 0 && (
-        <div>
-          <span>
-            <Hash aria-hidden /> Метки
-          </span>
-          <strong>{labels.map(({ name }) => name).join(', ')}</strong>
-        </div>
+    <>
+      <h2 className="sr-only">{task.title}</h2>
+      {parent ? (
+        <nav aria-label="Путь подзадачи" className="subtask-path">
+          <ProjectDot project={task.project} />
+          <button type="button" onClick={() => openParent?.()}>
+            {parent.title}
+          </button>
+          <ChevronRight aria-hidden />
+          <span aria-current="page">{task.title}</span>
+        </nav>
+      ) : (
+        <p className="meta-line project-caption">
+          <ProjectDot project={task.project} />
+          {task.project?.name ?? 'Входящие'}
+          {/* What of the rule it is, wherever it was moved to: the chip has the planned day. */}
+          {series && <span>· {seriesPlaceLabel(occurrence, today)}</span>}
+        </p>
       )}
-      <p>{hint}</p>
-    </section>
+    </>
   )
-}
+})
+
+/** «Инструменты»: the pomodoro settings of the task. */
+const DetailsTools = observer(function DetailsTools({ space, task: { occurrence } }: OfTask) {
+  return (
+    <TaskPlanSection
+      scope={space.scope}
+      occurrence={occurrence.id}
+      title={occurrence.task.title}
+      opening={space.opening}
+      onEdit={space.details.hold}
+    />
+  )
+})
+
+/** What the time tools counted for the task. */
+const DetailsHistory = observer(function DetailsHistory({ space, task }: OfTask) {
+  return <FocusHistory scope={space.scope} task={task.taskId} opening={space.opening} />
+})
