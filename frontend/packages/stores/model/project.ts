@@ -20,6 +20,7 @@ export class Project implements ProjectListItem {
       name: computed,
       color: computed,
       archived: computed,
+      createdAt: computed,
       open: computed,
       delivery: computedStruct,
       revisions: computedStruct,

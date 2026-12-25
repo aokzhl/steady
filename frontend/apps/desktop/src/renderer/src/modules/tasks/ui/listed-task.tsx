@@ -1,8 +1,10 @@
 import { memo, type Ref, type RefObject } from 'react'
+import { observer } from 'mobx-react-lite'
 import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
-import { isArchived } from '@steady/task-sync/task-list'
-import type { TaskListItem, TaskProject } from '@/shared/api'
+import { inList, isArchived, rowCompletedAt, rowProject } from '@steady/task-sync/task-list'
+import { useSpace } from '@/modules/space'
+import type { ListContext, ListedRecord, ListFilter, TaskListItem, TaskProject } from '@/shared/api'
 import { Fold, Rows } from '@/shared/ui/motion'
 import { SubtaskRow } from './subtask-row'
 import type { TaskDesk } from './task-desk'
@@ -17,22 +19,104 @@ type ListedTaskProps = {
   today: string
   /** The project the row names; null where its place already does. */
   project: TaskProject | null
+}
+
+/** A task of a place that is not on the models yet, as the days of the calendar. */
+export const ListedTask = ({ item, desk, today, project }: ListedTaskProps) => {
+  const { expanded } = useTasks()
+  const { space, detailsOf, work } = desk
+  return (
+    <TaskWithSubtasks
+      item={item}
+      today={today}
+      project={project}
+      completedAt={null}
+      isExpanded={expanded.includes(item.taskId)}
+      leavesSkipped={isOfWeek(item) && space.leavesSkipped(item)}
+      work={work}
+      stateOf={(shown) => {
+        const { ref, selected } = detailsOf(shown)
+        return { titleRef: ref, selected, marking: space.isMarking(shown.id) }
+      }}
+    />
+  )
+}
+
+type ListRowProps = {
+  row: ListedRecord
+  list: ListContext
+  filter: ListFilter
+  /** The day the row was read for. */
+  today: string
+  isExpanded: boolean
+  /** The selected occurrence, if it is this one or a subtask under it, with its details beside it. */
+  selected: string | null
+  /** The same for the one that takes the focus back from the details with `trigger`. */
+  focused: string | null
+  trigger: Ref<HTMLButtonElement>
+  work: TaskDesk['work']
+}
+
+/** A row of the open list. It follows its own task alone: another one that changes does not draw it anew. */
+export const ListRow = observer(function ListRow({
+  row,
+  list,
+  filter,
+  today,
+  isExpanded,
+  selected,
+  focused,
+  trigger,
+  work,
+}: ListRowProps) {
+  const { tasks } = useSpace()
+  if (!tasks.occurrence(row.id)) return null
+  const item = tasks.itemOf(row)
+  return (
+    <TaskWithSubtasks
+      item={item}
+      today={today}
+      project={rowProject(list, item)}
+      completedAt={rowCompletedAt(list, filter, item)}
+      isExpanded={isExpanded}
+      leavesSkipped={isOfWeek(item) && !inList(list, today, { ...item, skipped: true }, filter)}
+      work={work}
+      stateOf={({ id }) => ({
+        titleRef: id === focused ? trigger : null,
+        selected: id === selected,
+        marking: tasks.occurrence(id)?.isMarking ?? false,
+      })}
+    />
+  )
+})
+
+type TaskWithSubtasksProps = Omit<ListedTaskProps, 'desk'> & {
   /** The moment of the mark, where it orders the list. */
-  completedAt?: string | null
+  completedAt: string | null
+  /** Whether the user has its subtasks shown. */
+  isExpanded: boolean
+  /** Whether the place shows the week no more once it is skipped. */
+  leavesSkipped: boolean
+  work: TaskDesk['work']
+  /** What the row of the task, or of a subtask, shows of its place. */
+  stateOf: (item: TaskListItem) => Pick<RowState, 'titleRef' | 'selected' | 'marking'>
 }
 
 /**
  * A task as every place lists it, one of its `Rows`: its row with its commands, and its subtasks under it
  * when open.
  */
-export function ListedTask({ item, desk, today, project, completedAt = null }: ListedTaskProps) {
-  const { expanded } = useTasks()
-  const { space, detailsOf, work } = desk
-  const subtasks = childrenShown(item, expanded)
-  const stateOf = (item: TaskListItem) => {
-    const { ref, selected } = detailsOf(item)
-    return { titleRef: ref, selected, marking: space.isMarking(item.id), work }
-  }
+const TaskWithSubtasks = ({
+  item,
+  today,
+  project,
+  completedAt,
+  isExpanded,
+  leavesSkipped,
+  work,
+  stateOf,
+}: TaskWithSubtasksProps) => {
+  const subtasks = childrenShown(item, isExpanded ? [item.taskId] : [])
   return (
     <Fold id={item.id}>
       <ListedRow
@@ -42,7 +126,8 @@ export function ListedTask({ item, desk, today, project, completedAt = null }: L
         completedAt={completedAt}
         open={subtasks?.open ?? null}
         fixed={subtasks?.fixed ?? false}
-        leavesSkipped={isOfWeek(item) && space.leavesSkipped(item)}
+        leavesSkipped={leavesSkipped}
+        work={work}
         {...stateOf(item)}
       />
       {subtasks && (
@@ -53,7 +138,7 @@ export function ListedTask({ item, desk, today, project, completedAt = null }: L
                 <Rows of={item.id}>
                   {item.children.map((child) => (
                     <Fold key={child.id} id={child.id}>
-                      <ListedSubtask item={child} {...stateOf(child)} />
+                      <ListedSubtask item={child} work={work} {...stateOf(child)} />
                     </Fold>
                   ))}
                 </Rows>
@@ -76,12 +161,10 @@ type RowState = {
 }
 
 type ListedRowProps = RowState &
-  Required<Pick<ListedTaskProps, 'today' | 'project' | 'completedAt'>> & {
+  Pick<TaskWithSubtasksProps, 'today' | 'project' | 'completedAt' | 'leavesSkipped'> & {
     /** Whether its subtasks show, null without any, and whether they always do. */
     open: boolean | null
     fixed: boolean
-    /** Whether the place shows the week no more once it is skipped. */
-    leavesSkipped: boolean
   }
 
 /** The row of a task, drawn again only with what it shows: a list may have hundreds. */

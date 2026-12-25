@@ -21,7 +21,7 @@ import {
   when,
 } from './tooling/watches.ts'
 
-const { open } = testSpaces()
+const { open, databaseOf } = testSpaces()
 // A Wednesday.
 const today = '2026-12-23'
 const period = { from: '2026-11-30', through: '2027-01-10' }
@@ -185,6 +185,55 @@ describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
     const days = snapshot.occurrences.filter(({ taskId }) => taskId === exercise[0]!.taskId)
     expect(days.length).toBeGreaterThan(15)
     expect(snapshot.tasks.filter(({ title }) => title === 'Зарядка')).toHaveLength(1)
+  })
+
+  test('another task opened beside a list never brings back what has just changed', async () => {
+    const list = { list: { project: home }, filter: noFilter }
+    const titleIn = ({ tasks: read }: SpaceSnapshot) =>
+      read.find(({ title }) => title.startsWith('Уборка'))?.title
+    const cleaning = (await itemsOf(tasks, today, list.list)).find(
+      ({ title }) => title === 'Уборка',
+    )!
+    for (const [name, opened] of [
+      ['Уборка дома', cleaning.id],
+      ['Уборка дачи', ids['Важная']!],
+      ['Уборка', cleaning.id],
+    ] as const) {
+      await tasks.renameTask(cleaning.taskId, name)
+      // At once, without the pause a change waits for before it is told.
+      expect(titleIn(await snapshotOf(tasks, { list, occurrence: opened }))).toBe(name)
+    }
+  })
+
+  test('a change in the middle of a read is not forgotten', async () => {
+    const database = databaseOf(tasks)
+    const read = database.readTransaction.bind(database)
+    let between: (() => Promise<unknown>) | null = () =>
+      tasks.createTask({ title: 'Посреди чтения', day: null })
+    // The first query of the snapshot has been answered, and the other ones still read the file as it was.
+    database.readTransaction = (callback, options) =>
+      read(
+        (tx) =>
+          callback(
+            Object.assign(Object.create(tx) as typeof tx, {
+              async getAll<T>(query: string, params?: unknown[]) {
+                const rows = await tx.getAll<T>(query, params)
+                const change = between
+                between = null
+                await change?.()
+                return rows
+              },
+            }),
+          ),
+        options,
+      )
+    let last: SpaceSnapshot | undefined
+    const stop = tasks.watchSpace(
+      { ...nothing, list: { list: 'inbox', filter: noFilter } },
+      (snapshot) => (last = snapshot),
+    )
+    await expect.poll(() => last?.tasks.map(({ title }) => title)).toContain('Посреди чтения')
+    stop()
   })
 
   test('comes anew with each change, whatever changed', async () => {

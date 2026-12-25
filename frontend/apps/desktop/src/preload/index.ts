@@ -12,6 +12,7 @@ import {
   flushRevocationsChannel,
   watchTaskListChannel,
   watchPeriodChannel,
+  watchSpaceChannel,
   watchTaskCountsChannel,
   watchTasksEmptyChannel,
   watchFirstLoadChannel,
@@ -133,6 +134,7 @@ const api: DesktopApi = {
     watch(watchTaskListChannel, [scope, list, today, filter], listener),
   watchPeriod: (scope, period, today, listener) =>
     watch(watchPeriodChannel, [scope, period, today], listener),
+  watchSpace: (scope, request, listener) => watch(watchSpaceChannel, [scope, request], listener),
   watchTaskCounts: (scope, today, listener) =>
     watch(watchTaskCountsChannel, [scope, today], listener),
   watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),

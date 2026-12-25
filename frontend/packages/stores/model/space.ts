@@ -1,5 +1,5 @@
 import type { SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
-import { monthDays, monthOf } from '@steady/task-sync/calendar'
+import { monthDays, shownMonth } from '@steady/task-sync/calendar'
 import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { action, computedStruct, makeObservable, observable, reaction } from 'mobx'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
@@ -10,7 +10,7 @@ import { ProjectsStore, type ProjectsApi } from './projects.ts'
 import { TasksStore, type TasksApi } from './tasks.ts'
 
 /**
- * What a space tells of the open screens: a whole snapshot, or, while a client still reads some of it by
+ * What a space tells of the open screens: a whole snapshot, or, while a client still reads the tasks by
  * itself, only the parts it has moved here. The parts of the tasks come together or not at all.
  */
 export type SpaceUpdate =
@@ -48,6 +48,11 @@ export class SpaceStore<Place extends string = string> {
   readonly profile: ProfileStore
   readonly place: PlaceStore
   today: string
+  /**
+   * The occurrence whose details show, if it is another one than the place has: the list may show its first
+   * task instead of one it does not have. Undefined until a client tells it.
+   */
+  private opened: string | null | undefined = undefined
   /** Whether the space could not be read the last time. */
   isUnreadable = false
   private readonly api: SpaceApi
@@ -61,8 +66,10 @@ export class SpaceStore<Place extends string = string> {
     this.focus = new FocusStore(api.focus, ports)
     this.profile = new ProfileStore(api.profile)
     this.place = new PlaceStore(api.place)
-    makeObservable<this, 'receive'>(this, {
+    makeObservable<this, 'receive' | 'opened'>(this, {
       today: observable,
+      opened: observable,
+      showDetailsOf: action,
       isUnreadable: observable,
       request: computedStruct,
       setToday: action,
@@ -76,13 +83,18 @@ export class SpaceStore<Place extends string = string> {
     const { view } = this.place
     if (view === null) return { today, list: null, period: null, occurrence: null }
     const { module, list, filter, occurrence, calendar } = view
-    const days = module === 'calendar' ? monthDays(calendar.month ?? monthOf(today)) : null
+    const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
       list: module === 'tasks' ? { list, filter } : null,
       period: days && { from: days[0]!, through: days.at(-1)! },
-      occurrence,
+      occurrence: this.opened === undefined ? occurrence : this.opened,
     }
+  }
+
+  /** Reads the details of an occurrence, or of none. */
+  showDetailsOf(occurrence: string | null) {
+    this.opened = occurrence
   }
 
   setToday(today: string) {

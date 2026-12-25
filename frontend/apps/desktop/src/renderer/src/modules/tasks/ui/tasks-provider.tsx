@@ -25,7 +25,6 @@ import {
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
-import { moveOf } from '@steady/task-sync/task-schedule'
 import { homeOf } from '@steady/task-sync/task-search'
 import { useForm, type UseFormReturn } from 'react-hook-form'
 import { PomodoroLauncher, useFocusSession, type FocusSession } from '@/modules/focus'
@@ -56,7 +55,6 @@ import { useTaskCommands, type TaskCommand } from '../model/task-commands'
 import { readTask, useTaskSpace } from '../model/task-space'
 import { useTitleEdit } from '../model/title-edit'
 import { useToday } from '../model/today'
-import { useViewState } from '../model/view-state'
 import { useStopSession } from './stop-session-dialog'
 
 /** Where the user is: the module, the list, the selected task, the sidebar and the calendar. */
@@ -316,16 +314,18 @@ function NoSpace({ children }: { children: ReactNode }) {
 type OpenTasksProps = { scope: string; children: ReactNode }
 
 const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProps) {
-  const { view, known, restore: restoreView, move } = useViewState(scope)
+  const stores = useSpace()
+  const { place } = stores
+  const { view, move, isKnown: known } = place
+  useEffect(() => void place.restore(), [place])
   const navigation = useNavigation(view ?? firstView, move)
   const { list, today, calendar, visit } = navigation
   const inCalendar = navigation.module === 'calendar'
   /** Whether a module without the open list is open: details open there beside it. */
   const aside = navigation.module !== 'tasks'
   const kept = navigation.filter
-  const space = useTaskSpace(scope, view && !aside ? list : null, kept, today)
-  const stores = useSpace()
-  useEffect(() => stores.watch(), [stores, space.opening])
+  useEffect(() => stores.setToday(today), [stores, today])
+  const space = useTaskSpace(scope, stores)
   const { projects, labels } = knownLists(stores)
   const focus = useFocusSession(scope, space.opening)
   const project = projects.find(listProject(list))
@@ -386,8 +386,9 @@ const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProp
     // Closed details stay closed.
     if (aside || !view?.detailsHidden) setFound(next.id)
   }
+  useEffect(() => stores.showDetailsOf(selectedId), [stores, selectedId])
   const { selected, fields } = useSelectedTask({
-    scope,
+    tasks: stores.tasks,
     list,
     today,
     space,
@@ -418,9 +419,9 @@ const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProp
       setFound(item.id)
     })
   /** Where the user is now, for what waits for an answer: they may have gone on meanwhile. */
-  const place = useRef({ visit, kept })
+  const was = useRef({ visit, kept })
   useLayoutEffect(() => {
-    place.current = { visit, kept }
+    was.current = { visit, kept }
   }, [visit, kept])
   const [configuring, setConfiguring] = useState<
     Parameters<OpenSpace['configurePomodoro']>[0] | null
@@ -450,7 +451,7 @@ const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProp
   }
 
   function showCreated(task: TaskOccurrence) {
-    if (place.current.visit !== visit || place.current.kept !== kept) return
+    if (was.current.visit !== visit || was.current.kept !== kept) return
     // The calendar stays at its month, whatever day the task is planned for, and the focus at its session.
     if (aside) {
       selection.create(asListItem('all', today, task))
@@ -551,7 +552,7 @@ const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProp
           async moveTask(item, day) {
             // It may leave the open list, but not the details.
             selection.hold(item.id)
-            const moved = await space.saveMove(moveOf(item, day))
+            const moved = await space.saveMove(item, day)
             if (moved) tellMoved(moved)
           },
           added(task) {
@@ -578,7 +579,7 @@ const OpenTasks = observer(function OpenTasks({ scope, children }: OpenTasksProp
           afterTitle,
           retry(keepList) {
             if (keepList) move({ list: view.list })
-            space.reopen.mutate(restoreView)
+            space.reopen.mutate()
           },
         },
       }}

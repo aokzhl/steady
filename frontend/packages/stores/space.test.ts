@@ -3,7 +3,7 @@ import { noFilter } from '@steady/task-sync/list-filter'
 import { defaultPlan } from '@steady/task-sync/pomodoro'
 import { firstView } from '@steady/task-sync/view-state'
 import { expect, test } from 'vitest'
-import { createFakeSpace, row, snapshot, today } from './tooling/fake-space.ts'
+import { createFakeSpace, snapshot, today } from './tooling/fake-space.ts'
 
 test('the space is asked only for what is on screen, anew with each place', async () => {
   const { space, requests } = createFakeSpace()
@@ -34,13 +34,39 @@ test('rows of another list are told from the ones of the previous filter', async
   await space.place.restore()
   space.watch()
   const { tasks, place } = space
-  expect(tasks.rowsOf(space.request)).toBe('other')
-  send(snapshot({ list: [row('o1')] }))
-  expect(tasks.rowsOf(space.request)).toBe('current')
+  const now = () => [tasks.hasRowsOf(space.request), tasks.isNarrowing(space.request)]
+  expect(now()).toEqual([false, false])
+  send(snapshot({ list: [] }))
+  expect(now()).toEqual([true, false])
   place.narrow({ ...noFilter, period: 'today' })
-  expect(tasks.rowsOf(space.request)).toBe('previous')
+  expect(now()).toEqual([true, true])
   place.openList('all')
-  expect(tasks.rowsOf(space.request)).toBe('other')
+  expect(now()).toEqual([false, false])
+})
+
+test('the calendar keeps its days until the ones of the next month come', async () => {
+  const { space, send } = createFakeSpace({ view: { ...firstView, module: 'calendar' } })
+  await space.place.restore()
+  space.watch()
+  expect(space.tasks.isTurning(space.request)).toBe(true)
+  send(snapshot({ calendar: { planned: [], undated: [], week: [] } }))
+  expect(space.tasks.isTurning(space.request)).toBe(false)
+  space.place.moveCalendar({ month: '2027-01' })
+  expect([space.tasks.isTurning(space.request), space.tasks.calendar]).toEqual([
+    true,
+    { planned: [], undated: [], week: [] },
+  ])
+})
+
+test('the details are of the occurrence that shows, whatever the place has', async () => {
+  const { space, requests } = createFakeSpace({ view: { ...firstView, occurrence: 'gone' } })
+  await space.place.restore()
+  space.watch()
+  expect(requests.at(-1)?.occurrence).toBe('gone')
+  space.showDetailsOf('first')
+  expect(requests.at(-1)?.occurrence).toBe('first')
+  space.showDetailsOf(null)
+  expect(requests.at(-1)?.occurrence).toBeNull()
 })
 
 test('the place is read once and saved with every move', async () => {
@@ -68,6 +94,19 @@ test('a place that cannot be read opens Today, and is read once the file is back
   expect(api.place.saveViewState).not.toHaveBeenCalled()
   await place.restore()
   expect([place.view?.list, place.isKnown]).toEqual(['inbox', true])
+})
+
+test('a file opened anew is not mistaken for the one that failed', async () => {
+  const { space, api } = createFakeSpace({ view: { ...firstView, list: 'inbox' } })
+  let fail = () => {}
+  api.place.readViewState.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error('closed')))),
+  )
+  const first = space.place.restore()
+  const again = space.place.restore()
+  fail()
+  await Promise.all([first, again])
+  expect(space.place.view?.list).toBe('inbox')
 })
 
 test('a save that failed goes along with the next one', async () => {

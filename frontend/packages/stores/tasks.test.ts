@@ -1,3 +1,4 @@
+import type { DetailsRecord } from '@steady/task-sync'
 import { autorun } from 'mobx'
 import { expect, test } from 'vitest'
 import {
@@ -72,6 +73,17 @@ test('a record finds its relations, and only what shows a change hears of it', a
   expect(take()).toEqual(['r Отчёт Офис o'])
 })
 
+test('a row does not hear of what it does not show of its project and labels', async () => {
+  const { tasks, send } = await openTasks()
+  let drawings = 0
+  autorun(() => void (tasks.itemOf(tasks.rows![0]!) && drawings++))
+  const counted = everything()
+  counted.projects = counted.projects.map((own) => ({ ...own, open: own.open + 1 }))
+  counted.labels = counted.labels.map((own) => ({ ...own, delivery: { state: 'pending' } }))
+  send(counted)
+  expect(drawings).toBe(1)
+})
+
 test('the list keeps its rows while only what they show changes', async () => {
   const { tasks, send } = await openTasks()
   let lists = 0
@@ -82,6 +94,55 @@ test('the list keeps its rows while only what they show changes', async () => {
   expect(lists).toBe(1)
   send({ ...marked, list: [row('wed')] })
   expect(lists).toBe(2)
+})
+
+test('a row stays the same one until what the list says of it changes', async () => {
+  const { tasks, send } = await openTasks()
+  const [wed, report] = tasks.rows!
+  const next = everything()
+  next.list![1] = { ...next.list![1]!, progress: { done: 2, total: 2 } }
+  next.list!.push(row('thu'))
+  send(next)
+  expect(tasks.rows![0]).toBe(wed)
+  expect(tasks.rows![1]).not.toBe(report)
+  const { rows } = tasks
+  send(structuredClone(next))
+  expect(tasks.rows).toBe(rows)
+})
+
+test('a row and the details read as the items of the lists', async () => {
+  const { tasks, send } = await openTasks()
+  expect(tasks.itemOf(tasks.rows![1]!)).toMatchObject({
+    ...{ id: 'r', taskId: 'report', title: 'Отчёт', progress: { done: 1, total: 2 } },
+    project: { id: 'work', name: 'Работа' },
+    children: [{ title: 'Текст' }, { title: 'Цифры', completed: true }],
+  })
+  const deliveries = {} as DetailsRecord['deliveries']
+  const revisions = { title: 3 } as DetailsRecord['revisions']
+  const details = { id: 'r', note: 'к пятнице', pomodoroPlan: null, parentPlan: null }
+  send({
+    ...everything(),
+    details: { ...details, deliveries, revisions, subtasks: [row('t'), row('s')] },
+  })
+  await tasks.occurrence('t')!.setCompleted(true)
+  await tasks.task('report')!.rename('Отчёт за год')
+  const open = tasks.openDetails!
+  expect(open.item('all', today)).toMatchObject({
+    ...{ title: 'Отчёт за год', progress: { done: 2, total: 2 } },
+    group: { kind: 'project', project: 'work' },
+  })
+  // The revision is of the title that was listed.
+  expect([open.listed.title, open.revisions.title, open.note]).toEqual(['Отчёт', 3, 'к пятнице'])
+})
+
+test('a command reaches a task no screen shows any more', async () => {
+  const { tasks, api, send } = await openTasks()
+  send(snapshot(records))
+  expect(await tasks.taskFor('exercise').rename('Бег', 2)).toBe(true)
+  expect(api.tasks.renameTask).toHaveBeenCalledWith('exercise', 'Бег', 2)
+  api.tasks.setCompleted.mockRejectedValueOnce(new Error('disk'))
+  expect(await tasks.occurrenceFor({ id: 'wed' }).setCompleted(true)).toBe(false)
+  expect(tasks.problem('completed')?.id).toBe('wed')
 })
 
 test('a mark shows at once wherever the occurrence does, and goes back if it is not saved', async () => {

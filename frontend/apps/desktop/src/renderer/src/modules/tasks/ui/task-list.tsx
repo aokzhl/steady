@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { CircleAlert, Hash, Plus, X } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import {
   foundCount,
   hasQuickAdd,
@@ -18,20 +19,19 @@ import {
   quickAddDay,
   quickAddLabels,
   quickAddProject,
-  rowCompletedAt,
-  rowProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
+import { useSpace } from '@/modules/space'
 import { titleProblem } from '@steady/task-sync/task-title'
-import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
+import type { ListedRecord, TaskList, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Fold, Rows, Swap } from '@/shared/ui/motion'
 import { NoticeStatus } from './app-notice'
 import { EmptyList } from './empty-list'
 import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
-import { ListedTask } from './listed-task'
+import { ListRow } from './listed-task'
 import { notRestored } from './task-details'
 import { markNotSaved, skipNotSaved } from './subtasks'
 import { DeskInspector, useTaskDesk } from './task-desk'
@@ -54,7 +54,7 @@ const regionNames: Record<TaskList, string> = {
  * The quick add line: Enter adds the task with the day of the list and Escape clears the line. The
  * new task is selected, in «Входящие» if the list does not show it, and the line keeps the focus.
  */
-function QuickAdd({ space }: { space: Space }) {
+const QuickAdd = ({ space }: { space: Space }) => {
   const { list, today, visit } = useTasks()
   const { create } = space
   const { register, handleSubmit, getValues, reset, formState } = space.quickAdd
@@ -150,7 +150,7 @@ function QuickAdd({ space }: { space: Space }) {
 }
 
 /** A titled group of the list: «Просроченные» or a project, with its open tasks counted. */
-function TaskGroup({
+const TaskGroup = ({
   title,
   project,
   open,
@@ -164,7 +164,7 @@ function TaskGroup({
   /** The list its rows are of. */
   of: string
   children: ReactNode
-}) {
+}) => {
   const id = useId()
   return (
     <section aria-labelledby={id} className="task-group">
@@ -182,7 +182,7 @@ function TaskGroup({
 }
 
 /** The space could not be opened or read; «Повторить» opens it anew. */
-export function ReadError({ space }: { space: Space }) {
+export const ReadError = ({ space }: { space: Space }) => {
   return (
     <div className="empty-state read-error">
       <CircleAlert aria-hidden />
@@ -207,7 +207,7 @@ export function ReadError({ space }: { space: Space }) {
  * The current list of the guest or an account: the quick add line, the list in its groups and
  * the details of the selected task beside it. Guest tasks have no delivery note.
  */
-export function TaskWorkspace() {
+export const TaskWorkspace = () => {
   const tasks = useRestoredTasks()
   if (tasks?.space) return <OpenList space={tasks.space} />
   // Without a space, as while the account context is checked, there is nothing to list.
@@ -218,7 +218,8 @@ export function TaskWorkspace() {
   )
 }
 
-function OpenList({ space }: { space: Space }) {
+const OpenList = observer(function OpenList({ space }: { space: Space }) {
+  const { tasks } = useSpace()
   const { list, filter } = useTasks()
   const { items, itemsOf, day, failed, empty, firstLoad, notSaved, focusList, listFocus } = space
   const noItems = items?.length === 0
@@ -251,16 +252,30 @@ function OpenList({ space }: { space: Space }) {
   const [archivedHere, setArchivedHere] = useState(false)
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
   const near = space.notice.notice?.near
-  const row = (item: TaskListItem) => (
-    <ListedTask
-      key={item.id}
-      item={item}
-      desk={desk}
-      today={day}
-      project={rowProject(list, item)}
-      completedAt={rowCompletedAt(list, filter, item)}
-    />
-  )
+  const { selected, expanded, focusRow, trigger, work } = desk.rows
+  const rowsById = new Map(tasks.rows?.map((row) => [row.id, row]))
+  /** `id` if it is of the row or of a subtask under it: the other rows do not hear of it. */
+  const within = ({ id: own, children }: ListedRecord, id: string | null) =>
+    id !== null && (own === id || children.some((child) => child.id === id)) ? id : null
+  const row = ({ id, taskId }: TaskListItem) => {
+    const record = rowsById.get(id)
+    return (
+      record && (
+        <ListRow
+          key={id}
+          row={record}
+          list={list}
+          filter={filter}
+          today={day}
+          isExpanded={expanded.includes(taskId)}
+          selected={within(record, selected)}
+          focused={within(record, focusRow)}
+          trigger={trigger}
+          work={work}
+        />
+      )
+    )
+  }
   return (
     <>
       <NoticeStatus notice={space.notice} />
@@ -372,4 +387,4 @@ function OpenList({ space }: { space: Space }) {
       <DeskInspector desk={desk} today={day} docked={{ reading: items === null && !failed }} />
     </>
   )
-}
+})

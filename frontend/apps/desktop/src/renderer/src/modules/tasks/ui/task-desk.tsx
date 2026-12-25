@@ -116,6 +116,12 @@ export function useTaskDesk(
     work,
     details,
     notice,
+    /** The same for the rows of the open list, as what changes with none of them. */
+    rows: {
+      // With its details closed no row stands out.
+      selected: selected && !(module === 'tasks' && detailsHidden) ? selected.id : null,
+      ...{ focusRow: focusRow ?? null, trigger, expanded, work },
+    },
     /** The task whose row or preview takes the focus back from the details, by its occurrence. */
     focusRow,
     /** The task of the selected subtask; null for any other. */

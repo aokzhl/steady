@@ -99,7 +99,7 @@ test('what a model changes comes back from the file, in every place that shows i
   expect(space.tasks.occurrence(created.id)).toBe(occurrence)
   expect(await occurrence.setCompleted(true)).toBe(true)
   await expect.poll(() => space.tasks.counts?.all).toBe(0)
-  expect(occurrence.listedCompleted).toBe(true)
+  expect(occurrence.listed.completed).toBe(true)
 })
 
 test('the place outlives the store', async () => {

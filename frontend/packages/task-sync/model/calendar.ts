@@ -50,6 +50,15 @@ export const isMonth = (text: string): boolean => isCalendarDay(text + '-01')
 /** The month `day` is in. */
 export const monthOf = (day: string): string => day.slice(0, 7)
 
+/** The month on screen: the one the user chose, else of today, and always the one of the open day. */
+export function shownMonth(
+  { month, day }: { month: string | null; day: string | null },
+  today: string,
+): string {
+  const shown = month ?? monthOf(today)
+  return day !== null && !monthDays(shown).includes(day) ? monthOf(day) : shown
+}
+
 /** The month `count` months after `month`, before it for a negative count. */
 export function shiftMonth(month: string, count: number): string {
   const [year, number] = month.split('-').map(Number)

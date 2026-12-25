@@ -20,6 +20,8 @@ import type {
   SearchResults,
   SessionAction,
   SessionTool,
+  SpaceRequest,
+  SpaceSnapshot,
   TaskSearch,
   TaskListCounts,
   TaskLabel,
@@ -61,12 +63,15 @@ export type {
   TaskDetails,
   TaskDraft,
   ListContext,
+  ListedRecord,
   ProjectColor,
   ProjectListItem,
   SearchResult,
   SearchResults,
   SessionAction,
   SessionTool,
+  SpaceRequest,
+  SpaceSnapshot,
   TaskSearch,
   TaskList,
   TaskLabel,
@@ -113,6 +118,7 @@ export const importGuestChannel = 'account:importGuest'
 // account and refuses a scope that is no longer current.
 export const watchTaskListChannel = 'tasks:watchList'
 export const watchPeriodChannel = 'tasks:watchPeriod'
+export const watchSpaceChannel = 'tasks:watchSpace'
 export const watchTaskCountsChannel = 'tasks:watchCounts'
 export const watchTasksEmptyChannel = 'tasks:watchEmpty'
 export const watchProjectsChannel = 'tasks:watchProjects'
@@ -228,6 +234,12 @@ export interface DesktopApi {
     period: { from: string; through: string },
     today: string,
     listener: (tasks: PeriodTasks | null) => void,
+  ): () => void
+  /** Watches everything the open screens show as one snapshot, as `watchTaskList`. */
+  watchSpace(
+    scope: string,
+    request: SpaceRequest,
+    listener: (snapshot: SpaceSnapshot | null) => void,
   ): () => void
   /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
   watchTaskCounts(

@@ -34,6 +34,8 @@ import {
   type BasedOn,
   type MovedOccurrence,
   type PeriodTasks,
+  type SpaceRequest,
+  type SpaceSnapshot,
   type PomodoroPlan,
   type PomodoroSettings,
   type Profile,
@@ -275,6 +277,15 @@ export function createTaskSpaces({
       watch(id, send, (listener, onError) =>
         open(owner).watchPeriod(period, today, listener, onError),
       )
+    },
+    /** Watches what the open screens of `request` show under the renderer's watch `id`. */
+    watchSpace(
+      owner: TaskOwner,
+      request: SpaceRequest,
+      id: string,
+      send: (snapshot: SpaceSnapshot | null) => void,
+    ) {
+      watch(id, send, (listener, onError) => open(owner).watchSpace(request, listener, onError))
     },
     /** Watches the open tasks of each list for `today` under the renderer's watch `id`. */
     watchCounts(

@@ -56,13 +56,16 @@ export class PlaceStore {
 
   /** Reads the kept place if it is not known yet, and saves what the user changed. */
   async restore() {
-    await (this.reading ??= this.read().finally(() => (this.reading = null)))
+    const going = this.reading
+    // One that began before the file was opened anew fails with the closed one.
+    if (going) await going
+    if (this.stored === null)
+      await (this.reading ??= this.read().finally(() => (this.reading = null)))
     if (this.stored === null || Object.keys(this.changed).length === 0) return
     // Every save has all the changes, so one after a failed save repeats what that one lost.
     await this.api.saveViewState(this.changed).catch(() => {})
   }
   private async read() {
-    if (this.stored !== null) return
     // The list tells that the file cannot be read.
     const stored = await this.api.readViewState().catch(() => null)
     runInAction(() => {

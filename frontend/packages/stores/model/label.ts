@@ -18,6 +18,8 @@ export class Label implements LabelListItem {
     this.runner = runner
     makeObservable(this, {
       name: computed,
+      color: computed,
+      createdAt: computed,
       delivery: computedStruct,
       revisions: computedStruct,
     })
