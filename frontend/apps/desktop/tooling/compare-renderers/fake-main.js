@@ -180,7 +180,9 @@
       const row = { id: item.id, group, progress, contextOnly, keptForChildren }
       return { ...row, children: children.map(place) }
     }
-    const rows = list && listOf(list.list, list.filter).map(place)
+    const all = list && listOf(list.list, list.filter)
+    const isDone = list && (list.list === 'completed' || list.filter.period === 'completed')
+    const rows = all && all.slice(0, isDone ? list.most : undefined).map(place)
     const shown = period && periodOf()
     const calendar = shown && {
       planned: shown.planned.map(place),
@@ -198,6 +200,7 @@
     return {
       ...{ projects: projectsOf(), labels: labelsOf() },
       ...{ tasks: [...tasks.values()], occurrences: [...occurrences.values()] },
+      hasMore: (rows?.length ?? 0) < (all?.length ?? 0) && isDone,
       ...{ list: rows, calendar, details, counts: countsOf(), empty: false },
     }
   }

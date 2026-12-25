@@ -26,6 +26,7 @@ import {
   listSections,
   rowCompletedAt,
   rowProject,
+  foundLabel,
   taskCountLabel,
 } from '@steady/task-sync/task-list'
 
@@ -242,6 +243,7 @@ test('an empty storage, an empty period and labels without tasks read differentl
 })
 
 test('the number of the found tasks agrees with its word', () => {
+  expect([foundLabel(21, false), foundLabel(100, true)]).toEqual(['21 задача', '100+ задач'])
   expect([0, 1, 2, 5, 11, 13, 21, 104, 112].map(taskCountLabel)).toEqual([
     '0 задач',
     '1 задача',

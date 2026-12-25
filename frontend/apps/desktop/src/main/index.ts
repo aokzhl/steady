@@ -373,7 +373,13 @@ function startApplication() {
   const spaceRequest = z.tuple([
     z.strictObject({
       today: z.iso.date(),
-      list: z.strictObject({ list: listContext, filter: listFilter }).nullable(),
+      list: z
+        .strictObject({
+          list: listContext,
+          filter: listFilter,
+          most: z.int().positive().exactOptional(),
+        } satisfies Record<keyof NonNullable<SpaceRequest['list']>, z.ZodType>)
+        .nullable(),
       period: z.strictObject({ from: z.iso.date(), through: z.iso.date() }).nullable(),
       occurrence: z.uuid().nullable(),
     } satisfies Record<keyof SpaceRequest, z.ZodType>),
