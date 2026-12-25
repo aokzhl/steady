@@ -1,10 +1,12 @@
 import type { DraftChild, PomodoroPlan } from '@steady/task-sync'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
+import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
 import { Keyboard, View, type TextInputInstance } from 'react-native'
 import { TaskTools } from '@/modules/focus'
-import { LabelsField, useLabelPicker, type Labels } from '@/modules/labels'
+import { LabelsField, useLabelPicker } from '@/modules/labels'
+import { useLabels } from '@/modules/space'
 import { Action } from '@/shared/ui/action'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
@@ -17,10 +19,9 @@ import { NotSaved } from './not-saved'
  * A subtask of the form «Новая задача» with its own title, labels and note. Everything goes into the
  * draft as it is typed; an emptied title gives way to the one it opened with.
  */
-export function DraftSubtaskSheet({
+export const DraftSubtaskSheet = observer(function DraftSubtaskSheet({
   child,
   parentPlan,
-  labels,
   save,
   failed,
   onChange,
@@ -31,7 +32,6 @@ export function DraftSubtaskSheet({
   child: DraftChild
   /** The pomodoro settings of the task being created; null for the general ones. */
   parentPlan: PomodoroPlan | null
-  labels: Labels
   /** Writes the draft now; false if it could not be. */
   save: () => Promise<boolean>
   /** The last change could not be written. */
@@ -41,11 +41,12 @@ export function DraftSubtaskSheet({
   onRemove: () => void
   onClose: () => void
 }) {
+  const labels = useLabels()
   const field = useRef<TextInputInstance>(null)
   const [openedWith] = useState(child.title)
   /** Whether the title was to be kept: only then its problem shows. */
   const [tried, setTried] = useState(() => titleProblem(child.title) !== null)
-  const picker = useLabelPicker(labels, ({ id }, given) => onSetLabel(id, given))
+  const picker = useLabelPicker(({ id }, given) => onSetLabel(id, given))
   const note = child.note ?? ''
   const editor = useNoteEditor({
     note,
@@ -102,7 +103,7 @@ export function DraftSubtaskSheet({
         testID="draft-subtask-title"
       />
       <LabelsField
-        value={(labels.all ?? []).filter(({ id }) => child.labels.includes(id))}
+        value={(labels.data ?? []).filter(({ id }) => child.labels.includes(id))}
         picker={picker}
         onOpen={leaveFields}
       />
@@ -123,4 +124,4 @@ export function DraftSubtaskSheet({
       {failed && <NotSaved testID="retry-draft-subtask" onRetry={() => void save()} />}
     </Sheet>
   )
-}
+})

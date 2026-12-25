@@ -1,0 +1,95 @@
+import { act, fireEvent, screen } from '@testing-library/react-native'
+import { accountStore } from '@/modules/account'
+import { takeRenders } from './count-renders'
+import { device, fakeSpace } from './fake-task-space'
+import { aProject, openLists, showList, stopApp } from './task-page'
+
+// Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
+jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
+jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
+jest.mock('expo-router', () => ({ router: { push: jest.fn() }, usePathname: () => '/' }))
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}))
+jest.mock('@powersync/react-native', () => ({
+  PowerSyncDatabase: jest.fn((options: unknown) => ({ options })),
+}))
+jest.mock('@steady/task-sync', () => ({
+  openAccountTasks: jest.fn(),
+  openGuestTasks: ({ database }: { database: unknown }) =>
+    jest.requireActual<{ fakeSpace: typeof fakeSpace }>('./fake-task-space').fakeSpace(database, {
+      state: 'local',
+    }),
+}))
+
+beforeEach(async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 22, 10, 0) })
+  device.reset()
+  await accountStore.restore()
+})
+afterEach(() => {
+  stopApp()
+  jest.useRealTimers()
+})
+
+const publish = () => act(() => device.spaces.at(-1)!.publish())
+const mark = (name: string) => act(() => fireEvent.press(screen.getByRole('checkbox', { name })))
+/** What `act` draws of the list, by the names of its components. */
+async function drawn(act: () => Promise<unknown>) {
+  takeRenders()
+  await act()
+  const { counts } = takeRenders()
+  const parts = ['OpenList', 'Section', 'ListRow', 'ListChild', 'TaskRow', 'ChildRow']
+  return Object.fromEntries(parts.flatMap((name) => (counts[name] ? [[name, counts[name]]] : [])))
+}
+
+const house = aProject('Дом')
+const tasks = [
+  { title: 'Врач', scheduledOn: '2026-12-22' },
+  { title: 'Макет', scheduledOn: '2026-12-22', project: house },
+  { title: 'Текст', project: house, parentId: 'task-1' },
+  { title: 'Цвета', project: house, parentId: 'task-1' },
+  { title: 'Отчёт', scheduledOn: '2026-12-22', project: house },
+]
+
+test('a synchronisation that brings nothing draws nothing of the list', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  expect(await drawn(publish)).toEqual({})
+})
+
+test('a mark draws its own row, and of the groups the one that counts it', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  expect(await drawn(() => mark('Врач'))).toEqual({
+    OpenList: 1,
+    Section: 1,
+    ListRow: 1,
+    TaskRow: 1,
+  })
+  expect(screen.getByRole('checkbox', { name: 'Врач, выполнено' })).toBeChecked()
+})
+
+test('a mark of a subtask draws it and its task, which counts it, and no other subtask', async () => {
+  device.expanded.set('guest', ['task-1'])
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  expect(await drawn(() => mark('Текст'))).toEqual({
+    ...{ ListChild: 1, ChildRow: 1 },
+    ...{ OpenList: 1, Section: 1, ListRow: 1, TaskRow: 1 },
+  })
+})
+
+test('a change from another device draws the row it is of', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  const files = device.files.get('guest')!
+  const renamed = files.map((each) =>
+    each.title === 'Отчёт' ? { ...each, title: 'Доклад' } : each,
+  )
+  device.files.set('guest', renamed)
+  expect(await drawn(publish)).toEqual({ ListRow: 1, TaskRow: 1 })
+  expect(screen.getByText('Доклад')).toBeVisible()
+})

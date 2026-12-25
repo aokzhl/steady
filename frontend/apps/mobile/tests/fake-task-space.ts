@@ -5,11 +5,14 @@ import type {
   BasedOn,
   CalendarView,
   FirstLoad,
+  LabelListItem,
   ListContext,
   ListFilter,
   ProfileDelivery,
   ProjectDelivery,
+  ProjectListItem,
   Recurrence,
+  TaskDetails,
   TaskDraft,
   TaskLabel,
   TaskOccurrence,
@@ -64,6 +67,7 @@ import {
   withSubtasks,
   type Series,
 } from '@steady/task-sync/series'
+import { createRecords } from '../../../packages/task-sync/model/space-snapshot.ts'
 import { withTypedChild } from '@steady/task-sync/task-draft'
 import {
   endedSeriesProblem,
@@ -622,6 +626,71 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   /** The task is gone for good with its subtasks. */
   const removed = (taskId: string) =>
     write((all) => all.filter((task) => task.taskId !== taskId && task.parentId !== taskId))
+  /** An occurrence as its details read it; null once it is gone. */
+  function detailsOf(id: string): TaskDetails | null {
+    const task = occurrenceOf(id)
+    const { delivery } = task ?? {}
+    return task && delivery
+      ? {
+          priority: null,
+          project: null,
+          labels: [],
+          scheduledOn: null,
+          plannedTime: null,
+          completedAt: null,
+          deletedAt: null,
+          skipped: false,
+          series: null,
+          ended: null,
+          note: null,
+          pomodoroPlan: task.plan ?? null,
+          parentPlan: planOf(task.parent?.taskId),
+          parent: null,
+          children: [],
+          ...task,
+          deliveries: {
+            title: delivery,
+            priority: delivery,
+            note: delivery,
+            project: delivery,
+            labels: delivery,
+            schedule: delivery,
+            recurrence: delivery,
+            pomodoro_plan: delivery,
+            deleted: delivery,
+            completed: delivery,
+          },
+          revisions: {
+            title: device.titleRevision,
+            schedule: device.scheduleRevision,
+            recurrence: device.ruleRevision,
+            note: device.noteRevision,
+            pomodoroPlan: device.planRevision,
+          },
+        }
+      : null
+  }
+  const projectItems = () =>
+    projects().map((project) => ({
+      ...project,
+      open: listItems({ project: project.id }, '', listed().tasks, noFilter, listed().series)
+        .length,
+      delivery: device.projectDelivery ?? (created as ProjectDelivery),
+      revisions: { name: 1 },
+    }))
+  const labelItems = () =>
+    labels().map((label) => ({
+      ...label,
+      delivery: created as ProjectDelivery & { state: 'local' },
+      revisions: { name: 1 },
+    }))
+  /** The projects and the labels as they were listed last. */
+  let named: { projects: ProjectListItem[]; labels: LabelListItem[] } | null = null
+  const listOf = (list: ListContext, today: string, filter: ListFilter) => {
+    const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
+    const { tasks, series } = listed()
+    return listItems(list, today, tasks, working, series)
+  }
   return {
     async createTask({ title, day, project = null, labels = [] }) {
       const task = newTask(title, day, { project, labels })
@@ -799,13 +868,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchLabels: (listener, onError) =>
       watch(() => {
         if (device.holdNames) return
-        listener(
-          labels().map((label) => ({
-            ...label,
-            delivery: created as ProjectDelivery & { state: 'local' },
-            revisions: { name: 1 },
-          })),
-        )
+        listener(labelItems())
       }, onError),
     async createProject({ name, color = null }) {
       await write((all) => all)
@@ -834,20 +897,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       watch(() => {
         if (device.holdNames) return
         listener(
-          projects()
-            .filter((project) => archived === undefined || project.archived === archived)
-            .map((project) => ({
-              ...project,
-              open: listItems(
-                { project: project.id },
-                '',
-                listed().tasks,
-                noFilter,
-                listed().series,
-              ).length,
-              delivery: device.projectDelivery ?? (created as ProjectDelivery),
-              revisions: { name: 1 },
-            })),
+          projectItems().filter((each) => archived === undefined || each.archived === archived),
         )
       }, onError),
     async deleteTask(taskId, { stopSession = false } = {}) {
@@ -862,49 +912,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchTask: (id, listener, onError) =>
       watch(() => {
         if (device.holdDetails) return
-        const task = occurrenceOf(id)
-        const { delivery } = task ?? {}
-        listener(
-          task && delivery
-            ? {
-                priority: null,
-                project: null,
-                labels: [],
-                scheduledOn: null,
-                plannedTime: null,
-                completedAt: null,
-                deletedAt: null,
-                skipped: false,
-                series: null,
-                ended: null,
-                note: null,
-                pomodoroPlan: task.plan ?? null,
-                parentPlan: planOf(task.parent?.taskId),
-                parent: null,
-                children: [],
-                ...task,
-                deliveries: {
-                  title: delivery,
-                  priority: delivery,
-                  note: delivery,
-                  project: delivery,
-                  labels: delivery,
-                  schedule: delivery,
-                  recurrence: delivery,
-                  pomodoro_plan: delivery,
-                  deleted: delivery,
-                  completed: delivery,
-                },
-                revisions: {
-                  title: device.titleRevision,
-                  schedule: device.scheduleRevision,
-                  recurrence: device.ruleRevision,
-                  note: device.noteRevision,
-                  pomodoroPlan: device.planRevision,
-                },
-              }
-            : null,
-        )
+        listener(detailsOf(id))
       }, onError),
     watchDay: (day, listener, onError) =>
       watch(
@@ -919,9 +927,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchList: (list, today, listener, onError, filter = noFilter) =>
       watch(() => {
         if (device.holdLists) return
-        const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
-        const { tasks, series } = listed()
-        listener(listItems(list, today, tasks, working, series))
+        listener(listOf(list, today, filter))
       }, onError),
     watchPeriod: ({ from, through }, today, listener, onError) =>
       watch(() => {
@@ -949,10 +955,29 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         })
       }, onError),
-    // The phone does not ask for snapshots yet: its screens follow their own parts.
-    watchSpace() {
-      throw new Error('Телефон ещё не читает снимок пространства.')
-    },
+    watchSpace: ({ today, list, occurrence }, listener, onError) =>
+      watch(() => {
+        if (device.holdLists || (device.holdDetails && occurrence !== null)) return
+        if (!device.holdNames) named = { projects: projectItems(), labels: labelItems() }
+        if (named === null) return
+        const records = createRecords()
+        const shown = occurrence === null ? null : detailsOf(occurrence)
+        const { tasks: all, series } = listed()
+        const rows = list && records.place(listOf(list.list, today, list.filter))
+        const details = shown && {
+          ...{ id: shown.id, note: shown.note, deliveries: shown.deliveries },
+          ...{ pomodoroPlan: shown.pomodoroPlan, parentPlan: shown.parentPlan },
+          revisions: shown.revisions,
+          subtasks: records.place([asListItem('all', today, shown)])[0]!.children,
+        }
+        listener({
+          ...named,
+          ...records.all,
+          ...{ list: rows, calendar: null, details },
+          counts: listCounts(today, all, series),
+          empty: tasks().every(isDeleted),
+        })
+      }, onError),
     watchCounts: (today, listener, onError) =>
       watch(() => {
         const { tasks, series } = listed()

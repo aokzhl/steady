@@ -10,7 +10,7 @@ import { useMutation } from '@tanstack/react-query'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { command, tasksFor } from '@/modules/task-space'
-import type { NewTaskPlace, QuickTask } from './task-list'
+import type { NewTaskPlace, QuickTask } from './create-task'
 
 /**
  * The full form «Новая задача» over the only draft of the space of `owner`: every change is

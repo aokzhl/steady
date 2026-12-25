@@ -1,4 +1,4 @@
-import { foundCount, listHeading, taskCountLabel } from '@steady/task-sync/task-list'
+import { listHeading, taskCountLabel } from '@steady/task-sync/task-list'
 import {
   chosenLabels,
   filtersOf,
@@ -9,15 +9,16 @@ import {
   withLabel,
   type Period,
 } from '@steady/task-sync/list-filter'
-import type { TaskListItem } from '@steady/task-sync'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
+import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
 import { ScrollView, Text, View, type HostInstance } from 'react-native'
 import { LabelFilterSheet, LabelsChip } from '@/modules/labels'
 import { Menu, MenuChoice, useMenuAnchor } from '@/shared/ui/menu'
 import { Segment, Segments } from '@/shared/ui/segments'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
-import { useTasks, useWorkingFilter, type Space } from './tasks-provider'
+import type { ListRows } from '../model/list-rows'
+import { useTasks } from './tasks-provider'
 
 /** «Ещё ▾» with the periods that seldom are chosen; it bears the name of the one that is. */
 function MorePeriods({ period, onChange }: { period: Period; onChange: (period: Period) => void }) {
@@ -62,30 +63,24 @@ function MorePeriods({ period, onChange }: { period: Period; onChange: (period: 
  * scrolls, and the number of the found tasks. Nothing where a list has no filters, see `filtersOf`,
  * and no chip while there is no label to choose.
  */
-export function ListFilters({
-  space,
-  items,
-}: {
-  space: Space
-  /** The tasks of the list; null until they are read. */
-  items: readonly TaskListItem[] | null
-}) {
+export const ListFilters = observer(function ListFilters({ shown }: { shown: ListRows }) {
   const { list, filter, narrow } = useTasks()
-  const working = useWorkingFilter()
+  const { working, project, stores } = shown.space
   const colors = useColors()
   const [choosing, setChoosing] = useState(false)
-  const { labels, project } = space
+  const labels = stores.labels.data ?? []
   const offered = filtersOf(list, project)
-  const byLabels = offered.labels && !!labels.all?.length
+  const byLabels = offered.labels && labels.length > 0
   // The last label was deleted: the sheet does not come back with the next one.
   if (choosing && !byLabels) setChoosing(false)
   if (!offered.periods && !byLabels) return null
   const own = listLabel(list)
   const chosen = chosenLabels(list, working)
   // The heading joins the labels with «и» or «или»: a list without a period names nothing else.
-  const heading = listHeading(own === null ? 'all' : list, working, { labels: labels.all ?? [] })
+  const heading = listHeading(own === null ? 'all' : list, working, { labels })
   const words = own === null ? (heading.narrowed[0] ?? null) : heading.title
-  const count = items && (
+  const { found } = shown
+  const count = found !== null && (
     <Text
       accessibilityLiveRegion="polite"
       testID="found-count"
@@ -95,7 +90,7 @@ export function ListFilters({
         fontSize: typography.label.size - 1,
       }}
     >
-      {taskCountLabel(foundCount(items))}
+      {taskCountLabel(found)}
     </Text>
   )
   // A long row scrolls out under the edges of the screen, past the margins of the list.
@@ -148,4 +143,4 @@ export function ListFilters({
       )}
     </View>
   )
-}
+})

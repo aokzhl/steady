@@ -154,14 +154,14 @@ test('the system back closes the details over the calendar and only then leaves 
   expect(screen.getByRole('header', { name: 'Сегодня' })).toBeVisible()
 })
 
-test('a module shown again shows no tasks until it has read what changed meanwhile', async () => {
+test('a module shown again shows no tasks as they were before what changed meanwhile', async () => {
   await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
   await mark('Врач')
   device.holdLists = true
   await press('Задачи')
-  expect(screen.getByRole('checkbox', { name: 'Врач' })).not.toBeVisible()
+  // The list is followed under the calendar too, so it has nothing to wait for.
+  expect(screen.getByRole('checkbox', { name: 'Врач, выполнено' })).toBeVisible()
   device.holdLists = false
-  await act(() => device.spaces.at(-1)!.publish())
   await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Врач, выполнено' })))
   device.holdLists = true
   await press('Календарь')

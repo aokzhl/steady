@@ -16,6 +16,7 @@ import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
+import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
 import { Alert as SystemDialog, Keyboard, View, type TextInputInstance } from 'react-native'
 import { TaskTools } from '@/modules/focus'
@@ -37,7 +38,8 @@ import {
 } from '@/shared/ui/theme'
 import { useNewTaskForm } from '../model/new-task'
 import { useNoteEditor } from '../model/note-editor'
-import { useCreateTask, type NewTaskPlace, type QuickTask } from '../model/task-list'
+import type { OpenSpace } from '../model/open-space'
+import { useCreateTask, type NewTaskPlace, type QuickTask } from '../model/create-task'
 import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
@@ -45,12 +47,12 @@ import { NotSaved } from './not-saved'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { SubtasksField } from './subtasks-field'
-import { useRestoredTasks, useTasks, type Space } from './tasks-provider'
+import { useRestoredTasks, useTasks } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
 /** The schedule, the priority and the project of the form, first those of the list. */
-function DraftFields({
+const DraftFields = observer(function DraftFields({
   draft,
   projects,
   projectProblem,
@@ -114,13 +116,13 @@ function DraftFields({
       )}
     </>
   )
-}
+})
 
 /** In place of a day: the full form with its schedule. */
 const anotherDay = 'another'
 
 /** The day of a task added with its title only; «Другой день…» is chosen in the full form. */
-function DayChip({
+const DayChip = observer(function DayChip({
   day,
   list,
   disabled,
@@ -157,7 +159,7 @@ function DayChip({
       onChange={(value) => (value === anotherDay ? onAnother?.() : onChange(value))}
     />
   )
-}
+})
 
 /**
  * «Новая задача». It opens as a row on the keyboard: a title and «Готово», which adds the task to the
@@ -165,7 +167,7 @@ function DayChip({
  * sheet into the full form with all of it, and «Продолжить черновик» with the draft of the space,
  * which stays as it was left (M9 (#136)).
  */
-function NewTaskSheet({
+const NewTaskSheet = observer(function NewTaskSheet({
   space,
   place,
   firstTitle,
@@ -173,7 +175,7 @@ function NewTaskSheet({
   onAdded,
   onClose,
 }: {
-  space: Space
+  space: OpenSpace
   place: NewTaskPlace
   firstTitle: string
   /** The draft opened instead of the title typed before it, which the next sheet starts with. */
@@ -201,7 +203,7 @@ function NewTaskSheet({
     onAdded(task, { details: true })
   })
   const { draft } = form
-  const picker = useLabelPicker(space.labels, ({ id }, assigned) => form.setLabel(id, assigned))
+  const picker = useLabelPicker(({ id }, assigned) => form.setLabel(id, assigned))
   const note = draft?.note ?? ''
   const editor = useNoteEditor({
     note,
@@ -219,8 +221,8 @@ function NewTaskSheet({
   const typed = draft?.title ?? title
   /** The labels by their ids, in order; one deleted meanwhile is none. */
   const labelsOf = (ids: readonly string[]) =>
-    (space.labels.all ?? []).filter(({ id }) => ids.includes(id))
-  const projects = space.projects.all
+    (space.stores.labels.data ?? []).filter(({ id }) => ids.includes(id))
+  const projects = space.stores.projects.data
   /** Another device may archive the chosen project; what is typed waits for another one. */
   const projectProblem = projects && chosenProjectProblem((draft ?? quickTask).project, projects)
   const creating = quick.isPending || form.create.isPending
@@ -511,7 +513,6 @@ function NewTaskSheet({
           key={child.id}
           child={child}
           parentPlan={draft?.pomodoroPlan ?? null}
-          labels={space.labels}
           save={form.save}
           failed={form.failed}
           onChange={(change) => form.changeChild(child.id, change)}
@@ -522,7 +523,7 @@ function NewTaskSheet({
       )}
     </Sheet>
   )
-}
+})
 
 /** «Готово» beside the title: it adds the task. */
 function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
@@ -559,7 +560,7 @@ type OnAdded = (task: TaskOccurrence, options: { details: boolean }) => void
  * archived project and a file that cannot be read have none: a task could not be added there. A task
  * the list does not show opens the list of its project, «Входящие» without one.
  */
-export function NewTask() {
+export const NewTask = observer(function NewTask() {
   const tasks = useRestoredTasks()
   if (!tasks?.space) return null
   const { list, today, space } = tasks
@@ -571,10 +572,16 @@ export function NewTask() {
       onAdded={space.showAdded}
     />
   )
-}
+})
 
 /** «＋» of a day of the calendar: it puts the new task on that day, without a project. */
-export function NewTaskOn({ day, onAdded }: { day: string; onAdded: OnAdded }) {
+export const NewTaskOn = observer(function NewTaskOn({
+  day,
+  onAdded,
+}: {
+  day: string
+  onAdded: OnAdded
+}) {
   const { today, space } = useTasks()
   if (!space) return null
   return (
@@ -585,16 +592,16 @@ export function NewTaskOn({ day, onAdded }: { day: string; onAdded: OnAdded }) {
       onAdded={onAdded}
     />
   )
-}
+})
 
-function NewTaskButton({
+const NewTaskButton = observer(function NewTaskButton({
   space,
   place,
   label = 'Новая задача',
   available = true,
   onAdded,
 }: {
-  space: Space
+  space: OpenSpace
   place: NewTaskPlace
   label?: string
   /** Whether the place takes a new task. */
@@ -606,7 +613,7 @@ function NewTaskButton({
   /** The title for the next sheet; another space starts the screen, and so this, anew. */
   const [setAside, keepAside] = useState('')
   // A sheet already open keeps what the user typed.
-  if (!sheet && (!available || space.unreadable)) return null
+  if (!sheet && (!available || space.isUnreadable)) return null
   return (
     <>
       <Press
@@ -642,4 +649,4 @@ function NewTaskButton({
       )}
     </>
   )
-}
+})

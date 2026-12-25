@@ -13,9 +13,10 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { NoticeStore } from '@/shared/lib/notice-store'
 import { useComing } from './coming'
 import { IconButton } from './icon-button'
-import { NoticeBar, type useNotice } from './notice'
+import { SheetNotice } from './notice'
 import {
   backdrop,
   dimensions,
@@ -37,7 +38,7 @@ type DrawerProps = PropsWithChildren<{
   onClose: () => void
   onBack?: () => void
   /** The notice of the screen, which the drawer shows at its bottom while it covers the screen. */
-  notice?: ReturnType<typeof useNotice>
+  notice?: NoticeStore
 }>
 
 /**
@@ -141,18 +142,15 @@ function OpenDrawer({ title, closeLabel, onClose, notice, children }: DrawerProp
             {children}
           </ScrollView>
           {notice && (
-            <View
-              style={
-                notice.text !== null && {
-                  alignItems: 'flex-start',
-                  paddingTop: spacing['space-2'],
-                  paddingHorizontal: spacing['space-4'],
-                  paddingBottom: insets.bottom + spacing['space-3'],
-                }
-              }
-            >
-              <NoticeBar notice={notice} sheet />
-            </View>
+            <SheetNotice
+              notice={notice}
+              told={{
+                alignItems: 'flex-start',
+                paddingTop: spacing['space-2'],
+                paddingHorizontal: spacing['space-4'],
+                paddingBottom: insets.bottom + spacing['space-3'],
+              }}
+            />
           )}
         </KeyboardAvoidingView>
       </Animated.View>

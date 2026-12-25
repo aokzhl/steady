@@ -25,6 +25,7 @@ import SkipForward from 'lucide-react-native/icons/skip-forward'
 import Trash from 'lucide-react-native/icons/trash-2'
 import Undo2 from 'lucide-react-native/icons/undo-2'
 import type { LucideIcon } from 'lucide-react-native'
+import { observer } from 'mobx-react-lite'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   AccessibilityInfo,
@@ -52,7 +53,8 @@ import { dimensions, spacing, touchTarget, typography, useColors } from '@/share
 import { useNoteEditor } from '../model/note-editor'
 import { useTypedSubtask } from '../model/subtasks'
 import { useTaskChanges, useTaskDetails } from '../model/task-details'
-import type { TaskCommands } from '../model/task-list'
+import type { OpenSpace } from '../model/open-space'
+import type { ScreenTasks } from '../model/screen-tasks'
 import { useTaskLabels } from '../model/task-labels'
 import { useTaskNote } from '../model/task-note'
 import { titleWriteFailed, useTitleEdit } from '../model/title-edit'
@@ -61,7 +63,6 @@ import { NoteField } from './note-field'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { SubtasksField } from './subtasks-field'
-import type { Space } from './tasks-provider'
 
 export const markFailed = 'Не удалось изменить отметку. Повторите попытку.'
 export const skipFailed = 'Не удалось изменить пропуск. Повторите попытку.'
@@ -79,8 +80,9 @@ const skipBlocked = 'Пропустить неделю нельзя: идёт е
 
 const noLabels: readonly TaskLabel[] = []
 
-type DetailsProps = TaskCommands & {
-  space: Space
+type DetailsProps = {
+  commands: Pick<ScreenTasks, 'complete' | 'skip' | 'restore'>
+  space: OpenSpace
   today: string
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   held?: boolean
@@ -100,7 +102,7 @@ type DetailsProps = TaskCommands & {
  * restored here, it stays open. One of an archived project can only be read. A subtask, which has the
  * project and the schedule of its task, opens over the details of that one or from the list.
  */
-export function TaskDetails({
+export const TaskDetails = observer(function TaskDetails({
   id,
   listed,
   ...props
@@ -118,7 +120,7 @@ export function TaskDetails({
     if (gone) onClose()
   })
   return task && <OpenDetails {...props} task={task} listed={listed !== null} />
-}
+})
 
 const titleSize = dimensions['detail-title'] + 2
 const titleFont = {
@@ -433,14 +435,12 @@ function SkippedMark({ icon, room }: { icon: boolean; room: 'narrow' | 'least' }
   )
 }
 
-function OpenDetails({
+const OpenDetails = observer(function OpenDetails({
   space,
   task,
   listed,
   today,
-  complete,
-  skip,
-  restore,
+  commands,
   held = false,
   onClose,
   onGoOn,
@@ -448,6 +448,8 @@ function OpenDetails({
   onLeave,
 }: DetailsProps & { task: TaskOccurrence | Details; listed: boolean }) {
   const colors = useColors()
+  const { complete, skip, restore } = commands
+  const { projects } = space.stores
   const [scheduling, setScheduling] = useState(false)
   /** The subtask whose details are open over these, by its id. */
   const [childId, setChildId] = useState<string | null>(null)
@@ -494,14 +496,14 @@ function OpenDetails({
   const note = useTaskNote(space.owner, task.taskId, details)
   const editor = useNoteEditor(note)
   const labels = useTaskLabels(space.owner, task.taskId, task.labels ?? noLabels)
-  const picker = useLabelPicker(space.labels, (label, assigned) => {
+  const picker = useLabelPicker((label, assigned) => {
     // The list of a label loses the task without it, and its details stay.
     setKept(true)
     labels.set(label, assigned)
   })
   // Focus refused the task itself, so its title, note and priority stay and only this device has it.
   const refused = deliveries !== null && awaitsChoice(deliveries.title)
-  const failedChange = space.projects.problem
+  const failedChange = projects.problem
   const day = task.scheduledOn ?? null
   const minutes = task.plannedTime ?? null
   const series = task.series ?? null
@@ -518,12 +520,12 @@ function OpenDetails({
       note.status !== 'saved' ||
       picker.unsaved !== null ||
       subtask.unsaved
-    const over = scheduling || picker.open || childId !== null || configuring
+    const over = scheduling || picker.isOpen || childId !== null || configuring
     if (!listed && !unsaved && !kept && !over) onClose()
   })
   // «Расписание» of such a task is gone for good, also once it takes changes again.
   if (blocked !== null && scheduling) setScheduling(false)
-  if (blocked !== null && picker.open) picker.interrupt()
+  if (blocked !== null && picker.isOpen) picker.interrupt()
   const { leave } = editor
   useEffect(() => {
     // Another device took the task away: its note can only be read.
@@ -536,16 +538,14 @@ function OpenDetails({
     setKept(true)
     // «Вернуть» comes to the place of «Пропустить», and the other way round.
     void buttons.run(() =>
-      skip.mutateAsync({ id: task.id, skipped: !skipped }).then(
-        () => {
+      skip.run(task.id, !skipped).then((done) => {
+        if (done)
           AccessibilityInfo.announceForAccessibilityWithOptions(
             skipped ? 'Пропуск снят' : 'Пропущено',
             { queue: true },
           )
-          return true
-        },
-        () => false,
-      ),
+        return done !== null
+      }),
     )
   }
 
@@ -604,15 +604,12 @@ function OpenDetails({
    */
   async function bringBack({ project = false } = {}) {
     setKept(true)
-    try {
-      if (parent !== null && parent.deletedAt !== null) await restore.mutateAsync(parent.taskId)
-      // Without a deletion of its own the subtask is back with its task, and this changes nothing.
-      if (deleted) await restore.mutateAsync(task.taskId)
-    } catch {
-      // The sheet tells about it.
+    // The sheet tells about what could not be restored.
+    if (parent !== null && parent.deletedAt !== null && !(await restore.run(parent.taskId)))
       return false
-    }
-    if (project && archived && !(await space.projects.restore(task.project!.id))) return false
+    // Without a deletion of its own the subtask is back with its task, and this changes nothing.
+    if (deleted && !(await restore.run(task.taskId))) return false
+    if (project && archived && !(await space.restoreProject(task.project!.id))) return false
     await edit.save()
     await note.save()
     await subtask.add()
@@ -739,7 +736,7 @@ function OpenDetails({
     />
   )
   /** Whose mark could not be changed, by its id: this task or a subtask of it. */
-  const markFailedOn = complete.isError ? complete.variables.id : null
+  const markFailedOn = complete.failed?.args[0] ?? null
   /** Until the user can choose between the local and Focus's mark, or skip, it stays. */
   const markFixed = awaitsChoice(deliveries?.completed ?? task.delivery)
   const completeButton = ({
@@ -756,7 +753,7 @@ function OpenDetails({
       disabled={markFixed}
       onPress={() => {
         leaveFields()
-        complete.mutate({ id: task.id, completed: !task.completed })
+        void complete.run(task.id, !task.completed)
       }}
     />
   )
@@ -803,7 +800,7 @@ function OpenDetails({
             label="Восстановить"
             icon={RotateCcw}
             testID="restore-details"
-            disabled={restore.isPending}
+            disabled={restore.isRunning}
             onPress={() => void bringBack()}
           />
         ) : archived ? null : (
@@ -934,7 +931,7 @@ function OpenDetails({
       {blocked === null && !parent && (
         <ProjectPicker
           value={task.project?.id ?? null}
-          projects={space.projects.all ?? []}
+          projects={projects.data ?? []}
           disabled={refused}
           onOpen={leaveFields}
           onChange={(value) => {
@@ -960,7 +957,7 @@ function OpenDetails({
             if (!listed) setKept(true)
             setChildId(id)
           }}
-          onMark={(id, completed) => complete.mutate({ id, completed })}
+          onMark={(id, completed) => void complete.run(id, completed)}
           failure={children.some(({ id }) => id === markFailedOn) ? markFailed : null}
           onChange={subtask.change}
           onAdd={() => void subtask.add()}
@@ -987,21 +984,17 @@ function OpenDetails({
       {project.isError && <Alert>Не удалось изменить проект. Повторите попытку.</Alert>}
       {labels.failed && <Alert>Не удалось изменить метки. Повторите попытку.</Alert>}
       {markFailedOn === task.id && <Alert>{markFailed}</Alert>}
-      {skip.isError && skip.variables.id === task.id && (
-        <Alert>{refusalOf(skip.error) ?? skipFailed}</Alert>
-      )}
+      {skip.failed?.args[0] === task.id && <Alert>{skip.failed.refusal ?? skipFailed}</Alert>}
       {(refused ? discard : remove).isError && !deleted && (
         <Alert>
           {refusalOf((refused ? discard : remove).error) ??
             'Не удалось удалить задачу. Повторите попытку.'}
         </Alert>
       )}
-      {restore.isError && [task.taskId, parent?.taskId].includes(restore.variables) && (
+      {restore.failed && [task.taskId, parent?.taskId].includes(restore.failed.args[0]) && (
         <Alert>{notRestored}</Alert>
       )}
-      {archived && failedChange?.project === task.project?.id && (
-        <Alert>{failedChange!.text}</Alert>
-      )}
+      {archived && failedChange?.id === task.project?.id && <Alert>{failedChange!.text}</Alert>}
       {scheduling && blocked === null && (
         <ScheduleSheet
           schedule={{ day, plannedTime: minutes, repeat }}
@@ -1036,9 +1029,7 @@ function OpenDetails({
           listed={listed || kept ? opened : null}
           space={space}
           today={today}
-          complete={complete}
-          skip={skip}
-          restore={restore}
+          commands={commands}
           // Another subtask may be open by the time this one is deleted.
           onClose={() => {
             buttons.moved()
@@ -1053,4 +1044,4 @@ function OpenDetails({
       )}
     </Sheet>
   )
-}
+})

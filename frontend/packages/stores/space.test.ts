@@ -30,6 +30,19 @@ test('the space is asked only for what is on screen, anew with each place', asyn
   expect(requests.at(-1)?.list).toBeNull()
 })
 
+test('a client that comes back to the list as it was follows it under another module too', async () => {
+  const { space, requests, send } = createFakeSpace({ keepsList: true })
+  await space.place.restore()
+  const stop = space.watch()
+  const open = { list: 'today', filter: noFilter }
+  send(snapshot({ list: [] }))
+  space.place.openModule('calendar')
+  expect(requests.at(-1)).toMatchObject({ list: open, period: { from: '2026-11-30' } })
+  send(snapshot({ list: [] }))
+  expect(space.tasks.hasRowsOf(space.request)).toBe(true)
+  stop()
+})
+
 test('rows of another list are told from the ones of the previous filter', async () => {
   const { space, send } = createFakeSpace()
   await space.place.restore()
@@ -68,6 +81,16 @@ test('the details are of the occurrence that shows, whatever the place has', asy
   expect(requests.at(-1)?.occurrence).toBe('first')
   space.showDetailsOf(null)
   expect(requests.at(-1)?.occurrence).toBeNull()
+})
+
+test('details that were read and are gone are told from the ones still to be read', async () => {
+  const { space, send } = createFakeSpace()
+  await space.place.restore()
+  space.watch()
+  space.showDetailsOf('gone')
+  expect([space.tasks.details, space.tasks.detailsOf]).toEqual([null, null])
+  send(snapshot({ details: null }))
+  expect([space.tasks.details, space.tasks.detailsOf]).toEqual([null, 'gone'])
 })
 
 test('the place is read once and saved with every move', async () => {

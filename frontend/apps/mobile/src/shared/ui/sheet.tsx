@@ -12,9 +12,10 @@ import {
 import { GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { NoticeStore } from '@/shared/lib/notice-store'
 import { RevealContext, useContentReveal } from '@/shared/lib/reveal'
 import { IconButton } from './icon-button'
-import { NoticeBar, type useNotice } from './notice'
+import { SheetNotice } from './notice'
 import { SheetContext } from './own-moves'
 import { useSheetMotion } from './sheet-motion'
 import { backdrop, dimensions, leastScroll, spacing, touchTarget, useColors } from './theme'
@@ -49,7 +50,7 @@ type SheetProps = PropsWithChildren<{
    * The notice of the screen, which the sheet shows above its actions while it is open: over the
    * content of a page, and under the content of a `fit` one, which has no room to cover.
    */
-  notice?: ReturnType<typeof useNotice>
+  notice?: NoticeStore
   testID?: string
 }>
 
@@ -308,26 +309,24 @@ function OpenSheet({
               }}
             />
             {notice && (
-              <View
-                pointerEvents="box-none"
+              <SheetNotice
+                notice={notice}
                 style={[
                   { alignItems: 'flex-start' },
-                  fill
-                    ? {
-                        position: 'absolute',
-                        left: spacing['space-4'],
-                        right: spacing['space-4'],
-                        bottom: '100%',
-                        paddingBottom: spacing['space-3'],
-                      }
-                    : notice.text !== null && {
-                        paddingHorizontal: spacing['space-4'],
-                        paddingBottom: spacing['space-3'],
-                      },
+                  fill && {
+                    position: 'absolute',
+                    left: spacing['space-4'],
+                    right: spacing['space-4'],
+                    bottom: '100%',
+                    paddingBottom: spacing['space-3'],
+                  },
                 ]}
-              >
-                <NoticeBar notice={notice} sheet />
-              </View>
+                told={
+                  fill
+                    ? undefined
+                    : { paddingHorizontal: spacing['space-4'], paddingBottom: spacing['space-3'] }
+                }
+              />
             )}
             {keyboardBar || footer ? (
               <View

@@ -1,5 +1,5 @@
 import { createSubtaskKeeper, type SubtaskKeeper } from '@steady/task-sync/subtask-keeper'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { tasksFor } from '@/modules/task-space'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
@@ -8,27 +8,22 @@ import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
  * The titles the user types for new subtasks of the saved tasks of `owner`. They live with the open
  * space, not with the details: one that could not be added waits there for the next ones.
  */
-export function useSubtaskTitles(owner: string) {
-  const [titles] = useState(() =>
-    createSubtaskKeeper({
-      async add(task, title) {
-        try {
-          return await tasksFor(owner).addChild(task, { title })
-        } catch (error) {
-          console.error('Steady subtask', error)
-          throw error
-        }
-      },
-      hold: (save) =>
-        holdUnsavedInput({
-          save,
-          loss: 'Подзадача не добавлена. Если сменить аккаунт, её название пропадёт.',
-        }),
-    }),
-  )
-  useEffect(() => titles.end, [titles])
-  return titles
-}
+export const createSubtaskTitles = (owner: string) =>
+  createSubtaskKeeper({
+    async add(task, title) {
+      try {
+        return await tasksFor(owner).addChild(task, { title })
+      } catch (error) {
+        console.error('Steady subtask', error)
+        throw error
+      }
+    },
+    hold: (save) =>
+      holdUnsavedInput({
+        save,
+        loss: 'Подзадача не добавлена. Если сменить аккаунт, её название пропадёт.',
+      }),
+  })
 
 /** What is typed for the next subtask of the task `taskId`, as its open details show it. */
 export function useTypedSubtask(titles: SubtaskKeeper, taskId: string) {

@@ -42,7 +42,7 @@ export class LabelsStore<Place extends string = string> {
           this.data?.filter((label) => label.id === renamed || takesLinks(label)) ?? [],
           renamed,
         ),
-      hold,
+      hold: (save) => hold(save, 'label'),
       gone: 'Метка удалена на другом устройстве.',
     })
     makeObservable<this, 'ids'>(this, {
