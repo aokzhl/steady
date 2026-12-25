@@ -3,6 +3,7 @@ import { noFilter } from '@steady/task-sync/list-filter'
 import { defaultPlan } from '@steady/task-sync/pomodoro'
 import { firstView } from '@steady/task-sync/view-state'
 import { expect, test } from 'vitest'
+import { PlaceStore } from './index.ts'
 import { createFakeSpace, snapshot, today } from './tooling/fake-space.ts'
 
 test('the space is asked only for what is on screen, anew with each place', async () => {
@@ -199,4 +200,13 @@ test('a name in a conflict is sent again only when the user asks', async () => {
   expect(api.profile.setName).not.toHaveBeenCalled()
   await space.profile.save(true)
   expect(api.profile.setName).toHaveBeenCalledWith('Айка', undefined)
+})
+
+test('a place that is known from the start is there at once', () => {
+  const { api } = createFakeSpace()
+  const place = new PlaceStore(api.place, firstView)
+  expect([place.view, place.isKnown]).toEqual([firstView, true])
+  place.openModule('calendar')
+  expect(place.view!.module).toBe('calendar')
+  expect(api.place.readViewState).not.toHaveBeenCalled()
 })

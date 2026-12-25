@@ -9,6 +9,7 @@ export {
 export { Label } from './model/label.ts'
 export { LabelsStore, type LabelsApi } from './model/labels.ts'
 export { Occurrence } from './model/occurrence.ts'
+export { compareOpened, OpenedTask } from './model/opened-task.ts'
 export { PlaceStore, type PlaceApi } from './model/place.ts'
 export { ProfileStore, type ProfileApi } from './model/profile.ts'
 export { Project } from './model/project.ts'

@@ -53,7 +53,10 @@ export type Series<Occurrence extends TaskOccurrence = TaskOccurrence> = {
 }
 
 /** What an occurrence is of, also the last one of a series that ended; null for another task. */
-const sourceOf = ({ series, ended }: TaskOccurrence): SeriesPlace | null => series ?? ended ?? null
+const sourceOf = ({
+  series,
+  ended,
+}: Pick<TaskOccurrence, 'series' | 'ended'>): SeriesPlace | null => series ?? ended ?? null
 
 const sameSource = (a: SeriesSource | null, b: SeriesSource | null) =>
   a?.period === b?.period && a?.on === b?.on
@@ -197,7 +200,7 @@ export function withoutLast<Occurrence extends TaskOccurrence>(
 }
 
 /** The last day an occurrence is of: its own, the Sunday of its week, or the later one it was moved to. */
-function lastDayOf(occurrence: TaskOccurrence) {
+function lastDayOf(occurrence: Pick<TaskOccurrence, 'series' | 'ended' | 'scheduledOn'>) {
   const { period, on } = sourceOf(occurrence) ?? { period: 'day', on: '' }
   const own = period === 'week' ? addDays(on, 6) : on
   const planned = occurrence.scheduledOn ?? ''
@@ -257,7 +260,10 @@ export const deletedSubtasks = (
  * What the details tell under the field of a new subtask where it will not show; null where it will.
  * `today` is the local day.
  */
-export function newSubtaskNote(occurrence: TaskOccurrence, today: string): string | null {
+export function newSubtaskNote(
+  occurrence: Pick<TaskOccurrence, 'series' | 'ended' | 'scheduledOn' | 'completed'>,
+  today: string,
+): string | null {
   const { series, completed } = occurrence
   if (!series || (!completed && lastDayOf(occurrence) >= today)) return null
   return 'Новая подзадача появится у текущего открытого выполнения и следующих.'

@@ -33,8 +33,11 @@ export class PlaceStore {
   private readonly api: PlaceApi
   private reading: Promise<void> | null = null
 
-  constructor(api: PlaceApi) {
+  /** `known` is the place to begin at without reading it, as where none is kept. */
+  constructor(api: PlaceApi, known: ViewState | null = null) {
     this.api = api
+    this.stored = known
+    this.isOpen = known !== null
     makeAutoObservable<this, 'api' | 'reading' | 'stored' | 'changed'>(
       this,
       { api: false, reading: false, stored: observableRef, changed: observableRef },

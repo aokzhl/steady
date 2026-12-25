@@ -1,6 +1,5 @@
 import type {
   DetailsRecord,
-  ListContext,
   ListedRecord,
   OccurrenceRecord,
   SpaceRequest,
@@ -11,7 +10,7 @@ import type {
   TaskSpace,
 } from '@steady/task-sync'
 import { filterKey } from '@steady/task-sync/list-filter'
-import { asListItem, listKey } from '@steady/task-sync/task-list'
+import { listKey } from '@steady/task-sync/task-list'
 import {
   action,
   compareStructural,
@@ -23,6 +22,7 @@ import {
 import { CommandRunner } from './command-runner.ts'
 import { EntityMap } from './entity-map.ts'
 import { Occurrence } from './occurrence.ts'
+import { compareOpened, OpenedTask } from './opened-task.ts'
 import { Task, type TaskRelations } from './task.ts'
 
 /** The commands on tasks, as the space has them. */
@@ -105,7 +105,7 @@ export class TasksStore {
       rows: computed,
       items: computed,
       calendarItems: computed,
-      openDetails: computed,
+      openedDetails: computed({ equals: compareOpened }),
       receive: action,
     })
   }
@@ -199,25 +199,61 @@ export class TasksStore {
       week: itemsOf(calendar.week),
     }
   }
-  /**
-   * The open details: `item`, the occurrence as it shows now, and the fields the revisions are of, as they
-   * were listed. Null until they are read, or without the occurrence.
-   */
-  get openDetails() {
+  // A task with its subtasks for the details, from where it is known.
+
+  /** A task or a subtask of the open list. */
+  openedRow(row: ListedRecord) {
+    const { progress, contextOnly } = row
+    const occurrence = this.occurrences.get(row.id)!
+    const subtasks = this.occurrences.pick(row.children.map(({ id }) => id))
+    return new OpenedTask({ occurrence, subtasks, progress, contextOnly })
+  }
+  /** The one of `details` with every subtask it has; null until they are read. */
+  get openedDetails() {
     const { details } = this
-    if (!details) return null
-    const { task, listed } = this.occurrences.get(details.id)!
-    const place = { group: { kind: 'overdue' }, progress: null } as const
-    const flags = { contextOnly: false, keptForChildren: false }
-    const row = { id: details.id, children: details.subtasks, ...place, ...flags }
-    return {
-      ...details,
-      item: (list: ListContext, today: string) => asListItem(list, today, this.itemOf(row)),
-      listed: {
-        ...{ title: task.listed.title, scheduledOn: listed.scheduledOn },
-        ...{ plannedTime: listed.plannedTime, series: listed.series, ended: listed.ended },
-      },
-    }
+    const occurrence = details && this.occurrences.get(details.id)
+    if (!occurrence) return null
+    const subtasks = this.occurrences.pick(details.subtasks.map(({ id }) => id))
+    const done = subtasks.filter(({ listed }) => listed.completed).length
+    const progress = subtasks.length > 0 ? { done, total: subtasks.length } : null
+    return new OpenedTask({ occurrence, subtasks, progress })
+  }
+  /** One the space may not have told of yet, as after a search or a creation: by what is known of it. */
+  openedItem(item: TaskListItem): OpenedTask {
+    const { children, progress, contextOnly } = item
+    const subtasks = children.map((child) => this.known(child))
+    return new OpenedTask({ occurrence: this.known(item), subtasks, progress, contextOnly })
+  }
+  /** The task of a subtask as far as the subtask tells of it; null for any other. */
+  openedParent(subtask: Occurrence): OpenedTask | null {
+    const { parent, task } = subtask
+    if (!parent) return null
+    const { id, taskId, title, completed, deletedAt } = parent
+    const occurrence =
+      this.occurrences.get(id) ??
+      this.standIn(
+        { id: taskId, title, priority: null, projectId: task.projectId, labelIds: [] },
+        {
+          // Its day and its rule are the ones of the subtask.
+          ...subtask.toJSON(),
+          ...{ id, taskId, completed, completedAt: null, deletedAt, parent: null },
+        },
+      )
+    return new OpenedTask({ occurrence })
+  }
+
+  /** The record of `item`, or one that stands in for it until the space tells of it. */
+  private known(item: TaskListItem) {
+    const { id, taskId, title, priority, project, labels } = item
+    const labelIds = labels.map((label) => label.id)
+    return (
+      this.occurrences.get(id) ??
+      this.standIn({ id: taskId, title, priority, projectId: project?.id ?? null, labelIds }, item)
+    )
+  }
+  private standIn(task: TaskRecord, occurrence: OccurrenceRecord) {
+    const own = this.tasks.get(task.id) ?? new Task(task, this.api, this.runner, this.relations)
+    return new Occurrence(occurrence, own, this.api, this.runner)
   }
 
   /** How many of the subtasks of a row are done, with the marks the space has not listed yet. */
