@@ -16,6 +16,7 @@ export const created = (id: string, more: Partial<TaskOccurrence> = {}): TaskOcc
 /** The window of a space with one-off tasks, whose lists the test sends itself. */
 export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = {}) {
   const fake = createFakeSpace({ view: { ...firstView, list: 'all', ...view } })
+  const resumed = new Set<() => void>()
   const done = () => vi.fn(async (..._args: unknown[]) => {})
   const api = {
     watchFirstLoad(listener) {
@@ -33,7 +34,10 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
       ...{ save: done(), remove: done() },
       create: vi.fn(async () => created('draft')),
     },
-    onResumed: () => () => {},
+    onResumed(listener) {
+      resumed.add(listener)
+      return () => resumed.delete(listener)
+    },
   } satisfies WindowApi
   /** The saves of what is typed and not saved yet. */
   const unsaved = new Set<() => Promise<boolean>>()
@@ -81,6 +85,8 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
     requests: fake.requests,
     send: fake.send,
     sendSession: fake.sendSession,
+    /** The Mac woke up. */
+    resume: () => resumed.forEach((listener) => listener()),
     /** Lists these tasks, see `listOf`. */
     list: (...ids: string[]) => fake.send(listOf(...ids)),
     /** Selects a task as the search or the calendar has it. */

@@ -118,6 +118,7 @@ const SpaceDialogs = observer(function SpaceDialogs({ space }: { space: OpenSpac
       {stopping.question && <StopSessionDialog {...stopping.question} onAnswer={stopping.answer} />}
       {configuring && (
         <PomodoroLauncher
+          focus={space.stores.focus}
           scope={space.scope}
           opening={space.opening}
           occurrence={configuring.occurrence}

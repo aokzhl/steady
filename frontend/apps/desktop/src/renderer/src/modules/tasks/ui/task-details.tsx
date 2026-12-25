@@ -240,10 +240,9 @@ const DetailsCaption = observer(function DetailsCaption({
 const DetailsTools = observer(function DetailsTools({ space, task: { occurrence } }: OfTask) {
   return (
     <TaskPlanSection
-      scope={space.scope}
+      stores={space.stores}
       occurrence={occurrence.id}
       title={occurrence.task.title}
-      opening={space.opening}
       onEdit={space.details.hold}
     />
   )

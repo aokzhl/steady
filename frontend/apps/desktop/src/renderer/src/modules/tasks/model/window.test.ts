@@ -1,3 +1,4 @@
+import type { FocusApi } from '@steady/stores'
 import { project, today, label, snapshot } from '@steady/stores/testing'
 import { asListItem } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
@@ -164,6 +165,49 @@ test('the deletion of the task of the session asks first', async () => {
   space.stopping.answer(true)
   expect(await second).toBe(true)
   expect(api.deleteTask).toHaveBeenCalledWith('task-report', true)
+})
+
+test('the session and its settings are followed once, and anew after the Mac wakes up', async () => {
+  const fake = await openWindow()
+  const focus: FocusApi = fake.storesApi.focus
+  let followed = 0
+  let begun = 0
+  const count =
+    <Listener>(follow: (listener: Listener) => () => void) =>
+    (listener: Listener) => {
+      begun += 1
+      followed += 1
+      const stop = follow(listener)
+      return () => {
+        followed -= 1
+        stop()
+      }
+    }
+  focus.watchSession = count(focus.watchSession)
+  focus.watchSettings = count(focus.watchSettings)
+  // From here on the two are counted.
+  fake.resume()
+  expect([begun, followed]).toEqual([2, 2])
+  fake.resume()
+  expect([begun, followed]).toEqual([4, 2])
+  await fake.space.retry(false)
+  expect([begun, followed]).toEqual([6, 2])
+  fake.stop()
+  fake.resume()
+  expect([begun, followed]).toEqual([6, 0])
+})
+
+test('the tasks «Фокус» offers select nothing by themselves', async () => {
+  const { window, space, stores, list } = await openWindow({ view: { list: 'inbox' } })
+  list('report')
+  window.showModule('focus')
+  list('call', 'report')
+  expect([stores.tasks.rows?.length, space.selection.selectedId]).toEqual([2, null])
+  expect(stores.request.occurrence).toBeNull()
+  window.showModule('tasks')
+  expect(space.plain.items).toBeNull()
+  list('report')
+  expect(space.selection.selectedId).toBe('report')
 })
 
 test('a title that is not saved keeps the user at its task', async () => {

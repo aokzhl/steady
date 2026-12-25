@@ -28,7 +28,6 @@ import {
   reaction,
   runInAction,
 } from 'mobx'
-import type { FocusSession } from '@/modules/focus'
 import type {
   FirstLoad,
   ListFilter,
@@ -127,7 +126,7 @@ export class OpenSpace {
           return stores.place.view?.occurrence ?? null
         },
         get rows() {
-          return tasks.hasRowsOf(stores.request) ? tasks.rows : null
+          return plain.isOpen ? tasks.rows : null
         },
         get isEditing() {
           return title.isEditing
@@ -140,7 +139,7 @@ export class OpenSpace {
     )
     this.listed = new ShownRows({
       ...{ tasks, selection: this.selection },
-      rows: () => (tasks.hasRowsOf(stores.request) ? tasks.rows : null),
+      rows: () => (plain.isOpen ? tasks.rows : null),
       expanded: () => this.view.expanded,
     })
     this.notes = createNotes(api.setNote, hold)
@@ -168,7 +167,7 @@ export class OpenSpace {
       ...{ formVisit: observable, isFormHere: computed },
       ...{ unlabelledVisit: observable, quickLabel: computedStruct },
       ...{ lists: computed, project: computedStruct, subject: computed, filter: computedStruct },
-      ...{ aside: computed, focus: computed, projectSession: computedStruct },
+      ...{ aside: computed, projectSession: computedStruct },
       markedRow: computed,
       ...{ goOnWith: action, showCreated: action },
     })
@@ -225,18 +224,6 @@ export class OpenSpace {
     return all ? workingFilter(filter, list, all, this.project) : filter
   }
 
-  /** The session of a time tool, whatever is open. */
-  get focus(): FocusSession {
-    const { focus } = this.stores
-    const { session } = focus
-    return {
-      shown: session && { session: session.data, at: session.at },
-      start: focus.start,
-      change: async (_session, action) => (await session?.change(action)) ?? false,
-      adjust: async (_session, minutes) => (await session?.adjust(minutes)) ?? false,
-      save: async () => (await session?.save()) ?? false,
-    }
-  }
   /** What the session means for the projects. */
   get projectSession() {
     return { project: this.stores.focus.session?.data.project ?? null, open: this.openSession }

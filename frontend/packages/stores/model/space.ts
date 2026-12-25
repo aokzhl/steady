@@ -1,5 +1,6 @@
 import type { SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
+import { noFilter } from '@steady/task-sync/list-filter'
 import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { action, computedStruct, makeObservable, observable, reaction } from 'mobx'
 import { CalendarStore } from './calendar.ts'
@@ -39,6 +40,8 @@ export type SpacePorts = FocusPorts & {
   /** The current local day, `YYYY-MM-DD`; the client tells the next ones with `setToday`. */
   today: string
 }
+
+const openTasks = { list: 'all', filter: noFilter } as const
 
 /** Everything the screens share of one space, the guest's or an account's. Another space has another store. */
 export class SpaceStore<Place extends string = string> {
@@ -86,10 +89,12 @@ export class SpaceStore<Place extends string = string> {
     const { view } = this.place
     if (view === null) return { today, list: null, period: null, occurrence: null }
     const { module, list, filter, occurrence, calendar } = view
+    // «Фокус» offers every open task, whatever list was left.
+    const shown = module === 'focus' ? openTasks : module === 'tasks' ? { list, filter } : null
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
-      list: module === 'tasks' ? { list, filter } : null,
+      list: shown,
       period: days && { from: days[0]!, through: days.at(-1)! },
       occurrence: this.opened === undefined ? occurrence : this.opened,
     }

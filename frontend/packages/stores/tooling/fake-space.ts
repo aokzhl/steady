@@ -1,5 +1,4 @@
 import type {
-  ActiveSession,
   LabelListItem,
   ListedRecord,
   MovedOccurrence,
@@ -67,7 +66,7 @@ export const snapshot = (more: Partial<SpaceSnapshot> = {}): SpaceSnapshot => ({
 export function createFakeSpace({ view = firstView }: { view?: ViewState } = {}) {
   const listeners = new Set<(update: SpaceUpdate | null) => void>()
   const requests: SpaceRequest[] = []
-  let sendSession: (read: { session: ActiveSession | null } | null) => void = () => {}
+  let sendSession: Parameters<SpaceApi['focus']['watchSession']>[0] = () => {}
   let sendSettings: (settings: PomodoroSettings | null) => void = () => {}
   let sendProfile: (profile: Profile | null) => void = () => {}
   let clock = 0
@@ -105,6 +104,7 @@ export function createFakeSpace({ view = firstView }: { view?: ViewState } = {})
       },
       ...{ startSession: done(), changeSession: done(), adjustSession: done() },
       ...{ saveSession: done(), savePlan: done(), resetCycle: done() },
+      saveTaskPlan: done(),
     },
     profile: {
       watch(listener) {

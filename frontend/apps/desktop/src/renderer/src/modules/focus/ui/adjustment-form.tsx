@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type RefObject } from 'react'
 import { Minus, Plus } from 'lucide-react'
+import type { Session } from '@steady/stores'
 import {
   adjustedTime,
   firstAdjustment,
@@ -8,12 +9,10 @@ import {
 } from '@steady/task-sync/time-session'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
-import type { FocusSession, ShownSession } from '../model/session'
 import { useTicking } from './session-time'
 
 type AdjustmentFormProps = {
-  focus: Pick<FocusSession, 'adjust'>
-  shown: ShownSession
+  session: Session
   field: RefObject<HTMLInputElement | null>
   heading?: ReactNode
   /** The change is sent: the form goes. */
@@ -23,16 +22,16 @@ type AdjustmentFormProps = {
 }
 
 /** The minutes to add to what is left or to take from it. It begins with the last change. */
-export function AdjustmentForm({
-  focus,
-  shown,
+export const AdjustmentForm = ({
+  session,
   field,
   heading,
   onApply,
   onApplied,
-}: AdjustmentFormProps) {
-  const { session } = shown
-  const [typed, setTyped] = useState(() => String(session.pomodoro?.adjustment ?? firstAdjustment))
+}: AdjustmentFormProps) => {
+  const [typed, setTyped] = useState(() =>
+    String(session.data.pomodoro?.adjustment ?? firstAdjustment),
+  )
   const minutes = typed.trim() === '' ? NaN : Number(typed)
   /** Nothing to add is told as it is, but there is nothing to apply. */
   const valid = minutes === 0 || isAdjustment(minutes)
@@ -43,7 +42,7 @@ export function AdjustmentForm({
   async function apply() {
     if (!isAdjustment(minutes)) return field.current?.focus()
     onApply()
-    if (await focus.adjust(session, minutes)) onApplied?.()
+    if (await session.adjust(minutes)) onApplied?.()
   }
   return (
     <form
@@ -91,7 +90,7 @@ export function AdjustmentForm({
       </div>
       <div>
         {valid ? (
-          <AdjustedTime shown={shown} minutes={minutes} />
+          <AdjustedTime session={session} minutes={minutes} />
         ) : (
           <span role="alert" className="text-destructive">
             Целое число от −{mostAdjustment} до {mostAdjustment}
@@ -111,7 +110,7 @@ export function AdjustmentForm({
 }
 
 /** What the time will be, going down with it. */
-function AdjustedTime({ shown, minutes }: { shown: ShownSession; minutes: number }) {
-  const passed = useTicking(shown)
-  return <span>Новый остаток: {adjustedTime(shown.session, minutes, passed).text}</span>
+const AdjustedTime = ({ session, minutes }: { session: Session; minutes: number }) => {
+  const passed = useTicking(session)
+  return <span>Новый остаток: {adjustedTime(session.data, minutes, passed).text}</span>
 }

@@ -4,7 +4,6 @@ import { FocusWorkspace } from '@/modules/focus'
 import {
   DeskInspector,
   NoticeStatus,
-  useOpenTasks,
   useRestoredTasks,
   useTaskDesk,
   useTasks,
@@ -21,7 +20,7 @@ export const FocusPage = observer(function FocusPage() {
 
 const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
   const { today, focusTool, place, openTimeline } = useTasks()
-  const { scope, opening, focus, notice, listFocus } = space
+  const { scope, opening, stores, notice, listFocus } = space
   const region = useRef<HTMLElement>(null)
   // The details of a task the search found and the new task open beside it, as beside the calendar.
   const desk = useTaskDesk(
@@ -29,7 +28,6 @@ const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
     space.listed,
     useCallback(() => region.current, []),
   )
-  const tasks = useOpenTasks(scope, opening, today)
   return (
     <>
       <NoticeStatus notice={notice} />
@@ -37,11 +35,10 @@ const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
         <FocusHeading />
         {!desk.details.inDetails && desk.notice}
         <FocusWorkspace
+          stores={stores}
           scope={scope}
           opening={opening}
           today={today}
-          focus={focus}
-          tasks={tasks}
           tool={focusTool}
           onTool={place.chooseTool}
           onStart={space.startTool}

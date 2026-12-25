@@ -784,7 +784,7 @@ function focusSteps(page) {
     },
     'закрыть вход': () => press('Escape'),
     'имя не читается': async () => {
-      await main(() => window.__main.change((data) => (data.unreadable = true)))
+      await main(() => window.__main.change((data) => (data.profile = null)))
       await settings()
     },
   }

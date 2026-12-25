@@ -115,7 +115,7 @@ const PlacedSettings = observer(function PlacedSettings() {
       }),
     [],
   )
-  return <SettingsDialog space={space ? { scope: space.scope, opening: space.opening } : null} />
+  return <SettingsDialog stores={space?.stores ?? null} opening={space?.opening ?? 0} />
 })
 
 /** The session of the open space, under every module. */
@@ -125,7 +125,7 @@ const PlacedShelf = observer(function PlacedShelf() {
   if (!space) return null
   return (
     <SessionShelf
-      focus={space.focus}
+      focus={space.stores.focus}
       onOpen={() => tasks.showModule('focus')}
       onStopped={space.focusList}
     />

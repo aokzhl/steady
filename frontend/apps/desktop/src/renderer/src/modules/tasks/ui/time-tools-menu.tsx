@@ -110,7 +110,7 @@ const TimeTools = observer(function TimeTools({
   const skipNote = useId()
   const { space } = useTasks()
   if (!space) return null
-  const session = space.focus.shown?.session ?? null
+  const session = space.stores.focus.session?.data ?? null
   const ofSession = isSessionAt(session, occurrence)
   // It stays focusable, so that why it is unavailable can be read.
   const unavailable = {

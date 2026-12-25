@@ -10,7 +10,7 @@ export type ProfileApi = {
 
 /**
  * The profile of the space with its name as it is typed. Only `save` writes it, not leaving the app: a name
- * typed in part is not one.
+ * typed in part is not one, and it goes with its form, see `end`.
  */
 export class ProfileStore {
   private profile: Profile | null = null
@@ -18,13 +18,15 @@ export class ProfileStore {
   private typed: { name: string; basedOn: number | undefined } | null = null
   private wrong: string | null = null
   private isUnreadable = false
+  /** The form on screen; what was being saved for another one tells nothing here. */
+  private form: object = {}
   private readonly api: ProfileApi
 
   constructor(api: ProfileApi) {
     this.api = api
-    makeAutoObservable<this, 'api' | 'profile' | 'typed'>(
+    makeAutoObservable<this, 'api' | 'form' | 'profile' | 'typed'>(
       this,
-      { api: false, profile: observableStruct, typed: observableRef },
+      { api: false, form: false, profile: observableStruct, typed: observableRef },
       { autoBind: true },
     )
   }
@@ -51,6 +53,15 @@ export class ProfileStore {
     if (profile) this.profile = profile
   }
 
+  /** The form is gone: the next one reads the profile anew and has nothing of this one. */
+  end() {
+    this.profile = null
+    this.typed = null
+    this.wrong = null
+    this.isUnreadable = false
+    this.form = {}
+  }
+
   type(name: string) {
     this.wrong = null
     this.typed = { name, basedOn: this.typed ? this.typed.basedOn : this.profile?.revision }
@@ -61,7 +72,7 @@ export class ProfileStore {
    * shown after a conflict or a refusal, which the user keeps so.
    */
   async save(again: boolean) {
-    const { profile, typed } = this
+    const { profile, typed, form } = this
     const state = profile?.delivery.state
     const isUnaccepted = state === 'conflict' || state === 'rejected'
     const kept =
@@ -79,7 +90,9 @@ export class ProfileStore {
       })
       return true
     } catch {
-      runInAction(() => (this.wrong = 'Не удалось сохранить имя. Повторите попытку.'))
+      runInAction(() => {
+        if (this.form === form) this.wrong = 'Не удалось сохранить имя. Повторите попытку.'
+      })
       return false
     }
   }

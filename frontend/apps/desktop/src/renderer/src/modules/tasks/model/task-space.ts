@@ -11,34 +11,36 @@ export class PlainTasks {
 
   constructor(space: SpaceStore) {
     this.space = space
-    makeObservable<this, 'hasRows'>(this, {
-      ...{ hasRows: computed, items: computed, isNarrowing: computed, itemsOf: computed },
+    makeObservable(this, {
+      ...{ isOpen: computed, items: computed, isNarrowing: computed, itemsOf: computed },
       ...{ day: computed, isFailed: computed },
       notSaved: computedStruct,
     })
   }
 
   /** The rows of another list are not shown while the new ones are read. */
-  private get hasRows() {
-    return this.space.tasks.hasRowsOf(this.space.request)
+  get isOpen() {
+    const { place, tasks, request } = this.space
+    // «Фокус» has rows of its own.
+    return place.view?.module === 'tasks' && tasks.hasRowsOf(request)
   }
   /** The open list; null until it is read, and while another module than the tasks is open. */
   get items(): TaskListItem[] | null {
-    return this.hasRows ? this.space.tasks.items : null
+    return this.isOpen ? this.space.tasks.items : null
   }
   /** Whether the items are still of the previous filter, while the ones of this one are read. */
   get isNarrowing() {
-    return this.space.tasks.isNarrowing(this.space.request)
+    return this.isOpen && this.space.tasks.isNarrowing(this.space.request)
   }
   /** Which list, filter and day the items are of. */
   get itemsOf() {
     const { rowsOf } = this.space.tasks
-    return this.hasRows && rowsOf ? [rowsOf.list, rowsOf.filter, rowsOf.day].join(' ') : ''
+    return this.isOpen && rowsOf ? [rowsOf.list, rowsOf.filter, rowsOf.day].join(' ') : ''
   }
   /** The day the items were read for, which their days read relative to. */
   get day() {
     const { rowsOf } = this.space.tasks
-    return this.hasRows && rowsOf ? rowsOf.day : this.space.today
+    return this.isOpen && rowsOf ? rowsOf.day : this.space.today
   }
   /** Whether the open list cannot be read. */
   get isFailed() {
