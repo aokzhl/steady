@@ -21,10 +21,10 @@ export class QuickAddStore {
   /** The title being added, and whether Enter has come for the next one meanwhile. */
   private adding: string | null = null
   private addsNext = false
-  private readonly of: QuickAddProps
+  private readonly parts: QuickAddProps
 
-  constructor(of: QuickAddProps) {
-    this.of = of
+  constructor(parts: QuickAddProps) {
+    this.parts = parts
     makeObservable(this, { isFailed: observable })
   }
 
@@ -61,7 +61,7 @@ export class QuickAddStore {
     this.adding = title
     this.addsNext = false
     this.setFailed(false)
-    const { create, given, onAdd } = this.of
+    const { create, given, onAdd } = this.parts
     const tell = onAdd()
     // The failure shows below the line and keeps the title for a repeat.
     const task = await create({ title, ...given() }).catch(() => null)

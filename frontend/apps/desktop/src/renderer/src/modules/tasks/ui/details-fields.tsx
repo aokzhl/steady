@@ -2,7 +2,7 @@ import type { Ref } from 'react'
 import { CalendarDays, Folder, Hash, Repeat2 } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { Occurrence, OpenedTask } from '@steady/stores'
-import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
+import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { projectLabel } from '@steady/task-sync/project'
 import { repeatName, repeatOf } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
@@ -28,14 +28,14 @@ export const DetailsTitle = observer(function DetailsTitle({
   blocked,
 }: BlockedFieldProps) {
   const { details, title } = space
-  const { deliveries, titleRevision, saveTitle } = details
+  const { deliveries, locked, titleRevision, saveTitle } = details
   return (
     <TitleField
       label={task.parent ? 'Название подзадачи' : 'Название задачи'}
       title={task.occurrence.task.title}
       revision={titleRevision}
       blocked={blocked}
-      locked={deliveries !== null && awaitsChoice(deliveries.title)}
+      locked={locked.title}
       note={deliveries && deliveryNote(deliveries.title)}
       save={(typed, basedOn) => saveTitle(task, typed, basedOn)}
       onEdit={title.setEdit}
@@ -94,39 +94,36 @@ const DetailsPriority = observer(function DetailsPriority({
   task: { occurrence },
 }: DetailsFieldProps) {
   const { task } = occurrence
-  const { deliveries } = details
   return (
     <PriorityPicker
       value={task.priority}
       onChange={(priority) => void task.setPriority(priority)}
-      disabled={deliveries !== null && awaitsChoice(deliveries.priority)}
+      disabled={details.locked.priority}
     />
   )
 })
 
 export const DetailsProject = observer(function DetailsProject({ space, task }: DetailsFieldProps) {
   const { details, lists } = space
-  const { deliveries } = details
   return (
     <ProjectPicker
       value={task.occurrence.task.project}
       offered={lists.projects.offered}
       onChange={(project) => void details.saveProject(task, project)}
-      disabled={deliveries !== null && awaitsChoice(deliveries.project)}
+      disabled={details.locked.project}
     />
   )
 })
 
 export const DetailsLabels = observer(function DetailsLabels({ space, task }: DetailsFieldProps) {
   const { details, lists } = space
-  const { deliveries } = details
   return (
     <LabelPicker
       value={task.occurrence.task.labels.map(({ data }) => data)}
       labels={lists.labels}
       onChange={(label, given) => void details.saveLabel(task, label, given)}
       onOpenChange={(open) => open && details.hold()}
-      disabled={deliveries !== null && awaitsChoice(deliveries.labels)}
+      disabled={details.locked.labels}
     />
   )
 })
@@ -137,7 +134,7 @@ export const DetailsNote = observer(function DetailsNote({
   blocked,
 }: BlockedFieldProps) {
   const { details, notes } = space
-  const { deliveries, note } = details
+  const { locked, note } = details
   return (
     <TaskNote
       notes={notes}
@@ -145,7 +142,7 @@ export const DetailsNote = observer(function DetailsNote({
       stored={note}
       onEdit={details.hold}
       blocked={blocked}
-      readOnly={blocked !== null || (deliveries !== null && awaitsChoice(deliveries.note))}
+      readOnly={blocked !== null || locked.note}
     />
   )
 })

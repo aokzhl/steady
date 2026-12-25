@@ -40,9 +40,11 @@ export class NewTaskStore {
   private release: (() => void) | null = null
   private readonly keeper: ReturnType<typeof createDraftKeeper>
   private readonly firstDraft: NewTaskProps['firstDraft']
+  private readonly hold: typeof holdUnsavedInput
 
   constructor({ file, firstDraft, hold = holdUnsavedInput }: NewTaskProps) {
     this.firstDraft = firstDraft
+    this.hold = hold
     this.form = createFormControl<TaskDraft>({ defaultValues: firstDraft(null) })
     this.keeper = createDraftKeeper(file)
     makeObservable(this, {
@@ -50,16 +52,24 @@ export class NewTaskStore {
       ...{ isUnsaved: observable, isFailed: observable, focusRequest: observable },
       ...{ isCreating: observable, problem: observable },
     })
-    this.keeper.subscribe(() => {
+  }
+
+  /** Counts the input as not saved while it is, until the returned stop is called. */
+  start() {
+    const stop = this.keeper.subscribe(() => {
       const { unsaved, failed } = this.keeper.state()
       // Also while the form is closed: its last input may still be here only.
-      if (unsaved) this.release ??= hold(this.keeper.save)
-      else this.end()
+      if (unsaved) this.release ??= this.hold(this.keeper.save)
+      else this.letGo()
       runInAction(() => {
         this.isUnsaved = unsaved
         this.isFailed = failed
       })
     })
+    return () => {
+      stop()
+      this.letGo()
+    }
   }
 
   /**
@@ -71,8 +81,8 @@ export class NewTaskStore {
     this.chosen = day ?? (this.isShown ? this.chosen : null)
     if (this.isShown && this.isReady) {
       const draft = this.form.getValues()
-      if (isEmptyDraft(draft)) this.start(null)
-      else if (day !== null) this.start(draft)
+      if (isEmptyDraft(draft)) this.fill(null)
+      else if (day !== null) this.fill(draft)
       else runInAction(() => (this.focusRequest += 1))
       return
     }
@@ -83,7 +93,7 @@ export class NewTaskStore {
       this.problem = null
     })
     void this.keeper.read().then(
-      (draft) => this.start(draft),
+      (draft) => this.fill(draft),
       () => runInAction(() => (this.isUnreadable = true)),
     )
   }
@@ -96,7 +106,7 @@ export class NewTaskStore {
   /** Clears the form and the draft. */
   readonly discard = () => {
     runInAction(() => (this.problem = null))
-    this.start(null)
+    this.fill(null)
     this.keeper.change(null)
   }
 
@@ -121,13 +131,12 @@ export class NewTaskStore {
     }
   }
 
-  /** Counts the input as saved no longer, once it is or its space goes away. */
-  readonly end = () => {
+  private letGo() {
     this.release?.()
     this.release = null
   }
 
-  private start(draft: TaskDraft | null) {
+  private fill(draft: TaskDraft | null) {
     const { chosen, form } = this
     form.reset(draft ? { ...draft, day: chosen ?? draft.day } : this.firstDraft(chosen))
     if (draft && chosen !== null && chosen !== draft.day) this.keeper.change(form.getValues())

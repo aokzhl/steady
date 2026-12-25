@@ -2,6 +2,7 @@ import { observer } from 'mobx-react-lite'
 import type { OpenedTask } from '@steady/stores'
 import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { isOfWeek } from '@steady/task-sync/series'
+import { isDeleted } from '@steady/task-sync/task-list'
 import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
 import type { OpenSpace } from '../model/open-space'
 import { MarkFailure, skipNotSaved } from './subtasks'
@@ -61,12 +62,11 @@ export const DetailsProblems = observer(function DetailsProblems({
   const { id, taskId, occurrence } = task
   const { skipped } = plain.notSaved
   const skipProblem = skipProblemOf(space, task)
-  const isDeleted = occurrence.deletedAt !== null
   const failures = [
     details.isFailed('priority', taskId) && priorityNotSaved,
     details.isFailed('project', taskId) && projectNotSaved,
     details.isFailed('labels', taskId) && labelsNotSaved,
-    isDeleted
+    isDeleted(occurrence)
       ? commands.restore.failureOf(id, notRestored)
       : commands.remove.failureOf(id, notDeleted),
   ].filter((failure) => typeof failure === 'string')

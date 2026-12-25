@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   chosenLabels,
   filtersOf,
@@ -27,7 +28,14 @@ type ListFiltersProps = {
  * The filters over a list: the periods of a project or a label, the labels with «Любая / Все» and
  * the number of the found tasks. None where nothing narrows the list, see `filtersOf`.
  */
-export function ListFilters({ list, project, filter, labels, onChange, count }: ListFiltersProps) {
+export const ListFilters = memo(function ListFilters({
+  list,
+  project,
+  filter,
+  labels,
+  onChange,
+  count,
+}: ListFiltersProps) {
   const offered = filtersOf(list, project)
   if (!offered.labels) return null
   const chosen = chosenLabels(list, filter)
@@ -60,4 +68,4 @@ export function ListFilters({ list, project, filter, labels, onChange, count }: 
       </small>
     </div>
   )
-}
+})

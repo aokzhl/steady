@@ -1,4 +1,4 @@
-import type { ListedRecord } from '@steady/task-sync'
+import type { SubtaskProgress } from '@steady/task-sync/subtask'
 import { compareStructural, computedStruct, makeObservable } from 'mobx'
 import type { Occurrence } from './occurrence.ts'
 
@@ -6,8 +6,15 @@ type OpenedParts = {
   occurrence: Occurrence
   subtasks?: readonly Occurrence[]
   /** As the subtasks were listed; null without any. */
-  progress?: ListedRecord['progress']
+  progress?: SubtaskProgress | null
   contextOnly?: boolean
+}
+
+/** How many `subtasks` are done, with the marks the space has not listed yet. */
+export function withMarks(progress: SubtaskProgress, subtasks: readonly Occurrence[]) {
+  let { done } = progress
+  for (const { completed, listed } of subtasks) done += Number(completed) - Number(listed.completed)
+  return { ...progress, done }
 }
 
 /** A task or a subtask with the subtasks under it, as its details show it. */
@@ -17,7 +24,7 @@ export class OpenedTask {
   readonly subtasks: readonly Occurrence[]
   /** Whether the list has it only for a subtask, so it may lack the other ones. */
   readonly contextOnly: boolean
-  private readonly listed: ListedRecord['progress']
+  private readonly listed: SubtaskProgress | null
 
   constructor({ occurrence, subtasks = [], progress = null, contextOnly = false }: OpenedParts) {
     this.occurrence = occurrence
@@ -41,12 +48,8 @@ export class OpenedTask {
     return this.subtasks.map(({ task }) => ({ taskId: task.id }))
   }
   /** How many of its subtasks are done, with the marks the space has not listed yet. */
-  get progress(): ListedRecord['progress'] {
-    if (!this.listed) return null
-    let { done } = this.listed
-    for (const { completed, listed } of this.subtasks)
-      done += Number(completed) - Number(listed.completed)
-    return { ...this.listed, done }
+  get progress(): SubtaskProgress | null {
+    return this.listed && withMarks(this.listed, this.subtasks)
   }
 
   /** Whether `other` shows the same: what changes in the records themselves is told by them. */

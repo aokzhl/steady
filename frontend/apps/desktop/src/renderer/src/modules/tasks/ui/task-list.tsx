@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { CircleAlert, Hash, Plus, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import { useForm } from 'react-hook-form'
+import { useForm, useFormState } from 'react-hook-form'
 import {
   foundCount,
   hasQuickAdd,
@@ -55,12 +55,14 @@ const regionNames: Record<TaskList, string> = {
 const QuickAdd = observer(function QuickAdd({ space }: { space: OpenSpace }) {
   const { list, today } = useTasks()
   const { quickAdd, quickLabel } = space
-  const { register, formState } = useForm({ formControl: quickAdd.form.formControl })
+  const { register, control } = useForm({ formControl: quickAdd.form.formControl })
+  // What was wrong with the title is told also after the line comes back.
+  const { errors } = useFormState({ control })
   const id = useId()
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => quickAdd.show(), [quickAdd])
   // An empty line says nothing: there is nothing to add.
-  const problem = formState.errors.title?.message
+  const problem = errors.title?.message
   return (
     <form ref={form} className="quick-add-form" onSubmit={(event) => void quickAdd.submit(event)}>
       <div className="quick-add">
@@ -210,16 +212,15 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
   }, [noItems])
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
+  const archived = useCallback(() => setArchivedHere(true), [])
+  const addTask = useMemo(() => ({ ref: addButton, open: () => space.openForm() }), [space])
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
   const near = space.notice.notice?.near
   return (
     <>
       <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
-        <ListHeading
-          addTask={{ ref: addButton, open: () => space.openForm() }}
-          onArchived={() => setArchivedHere(true)}
-        />
+        <ListHeading addTask={addTask} onArchived={archived} />
         <div className="desk-content">
           {project?.archived && (
             <ArchiveBanner

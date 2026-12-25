@@ -452,6 +452,7 @@ export class OpenSpace {
     this.isStarted = true
     this.follow()
     const stops = [
+      this.newTask.start(),
       selection.follow(),
       // A kept place may name a project this file does not have: Today opens instead.
       this.when(
@@ -497,7 +498,6 @@ export class OpenSpace {
       this.notice.end()
       this.notes.end()
       this.subtasks.typed.end()
-      this.newTask.end()
     }
   }
 

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { ChevronRight, RotateCcw } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { OpenedTask } from '@steady/stores'
-import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { restoreProblem } from '@steady/task-sync/subtask'
+import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { seriesPlaceLabel } from '@steady/task-sync/task-row'
 import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { ProjectDot } from '@/modules/projects'
@@ -80,15 +80,13 @@ export const TaskDetails = observer(function TaskDetails({
   onLeave,
 }: TaskDetailsProps) {
   const { occurrence } = task
-  const { deliveries } = space.details
-  const isDeleted = occurrence.deletedAt !== null
-  const isArchived = !isDeleted && (occurrence.task.project?.archived ?? false)
+  const { isDiscardable } = space.details
+  const deleted = isDeleted(occurrence)
+  const archived = !deleted && isArchived(occurrence.task)
   const { parent } = occurrence
   /** Why a deleted subtask does not come back by itself. */
-  const notAlone = isDeleted ? restoreProblem(occurrence) : null
-  const blocked = isDeleted ? (notAlone ?? taskDeleted) : isArchived ? projectArchived : null
-  /** Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
-  const isDiscardable = deliveries !== null && awaitsChoice(deliveries.deleted)
+  const notAlone = deleted ? restoreProblem(occurrence) : null
+  const blocked = deleted ? (notAlone ?? taskDeleted) : archived ? projectArchived : null
   const [scheduling, setScheduling] = useState(false)
   const skipNote = useId()
   const chip = useRef<HTMLButtonElement>(null)
@@ -102,10 +100,14 @@ export const TaskDetails = observer(function TaskDetails({
   // archived project they can only be read.
   const restoring = useRef(false)
   useEffect(() => {
-    if (isDeleted || !restoring.current) return
+    if (deleted || !restoring.current) return
     restoring.current = false
     ;(chip.current ?? readOnlyFields.current)?.focus()
-  }, [isDeleted])
+  }, [deleted])
+  const giveUp = useCallback(
+    () => (restoreButton.current ?? readOnlyFields.current ?? chip.current)?.focus(),
+    [],
+  )
   const field = { space, task }
   const note = <DetailsNote key="note" {...field} blocked={blocked} />
   const labels = blocked === null && <DetailsLabels key="labels" {...field} />
@@ -136,13 +138,13 @@ export const TaskDetails = observer(function TaskDetails({
             <DetailsProject {...field} />
           </>
         )}
-        {(parent || isArchived) && (
+        {(parent || archived) && (
           <ReadOnlyFields
             ref={readOnlyFields}
             occurrence={occurrence}
             today={today}
             isChanged={blocked === null}
-            isArchived={isArchived}
+            isArchived={archived}
           />
         )}
         <DeliveryNotes space={space} />
@@ -160,9 +162,7 @@ export const TaskDetails = observer(function TaskDetails({
             openTask={openTask}
             blocked={blocked}
             refused={isDiscardable}
-            onGiveUp={() =>
-              (restoreButton.current ?? readOnlyFields.current ?? chip.current)?.focus()
-            }
+            onGiveUp={giveUp}
           />
         )}
         {/* A subtask has its note last, as in the design. */}
@@ -173,7 +173,7 @@ export const TaskDetails = observer(function TaskDetails({
         <div className="detail-actions">
           <p className="detail-note">{notAlone}</p>
         </div>
-      ) : isDeleted ? (
+      ) : deleted ? (
         <div className="detail-actions">
           <Button
             ref={restoreButton}
@@ -188,10 +188,10 @@ export const TaskDetails = observer(function TaskDetails({
           </Button>
         </div>
       ) : (
-        (!isArchived || isDiscardable) && (
+        (!archived || isDiscardable) && (
           <DetailsActions
             {...field}
-            isArchived={isArchived}
+            isArchived={archived}
             isDiscardable={isDiscardable}
             skipNote={skipNote}
             onRemove={onRemove}

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import type { OpenedTask } from '@steady/stores'
+import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import type { TaskListItem } from '@/shared/api'
 import { isMoving } from '@/shared/lib/motion'
 import { hasOpenLayer, useCommandKey } from '@/shared/lib/shortcut'
@@ -161,9 +162,11 @@ export const DeskInspector = observer(function DeskInspector({
   const leave = () => {
     const isInside = document.activeElement?.closest('[data-inspector], .app-notice') != null
     space.afterTitle(async () => {
-      const { deletedAt, task } = selected?.occurrence ?? {}
-      const takesChanges = task && deletedAt === null && !task.project?.archived
-      if (takesChanges && isWide() && !(await space.notes.save([task.id])))
+      const task =
+        selected && !isDeleted(selected.occurrence) && !isArchived(selected.occurrence.task)
+          ? selected.taskId
+          : null
+      if (task !== null && isWide() && !(await space.notes.save([task])))
         return document.querySelector<HTMLElement>('[data-inspector] .tiptap')?.focus()
       if (isInside) details.leave()
       else details.close()
@@ -194,11 +197,8 @@ export const DeskInspector = observer(function DeskInspector({
   })
   /** Goes on from a task that is gone, to the one it was a subtask of. */
   function leaveGone() {
-    if (parent) {
-      uncovered.current = { id: parent.id, at: performance.now() }
-      // Under a filter that kept the subtask alone the list loses the task too.
-      select(parent, true)
-    }
+    // Under a filter that kept the subtask alone the list loses the task too.
+    if (parent) select(parent, true)
     details.close()
     focusList()
   }
@@ -207,7 +207,9 @@ export const DeskInspector = observer(function DeskInspector({
     const last = uncovered.current
     if (last?.id === task.id && performance.now() - last.at < repeatedPress) return
     space.afterTitle(async () => {
-      if (await commands.remove.run(task)) leaveGone()
+      if (!(await commands.remove.run(task))) return
+      if (parent) uncovered.current = { id: parent.id, at: performance.now() }
+      leaveGone()
     })
   }
   return (

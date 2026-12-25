@@ -1,4 +1,5 @@
 import type { OpenedTask, TaskCommandKind, TasksStore } from '@steady/stores'
+import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { normalTitle } from '@steady/task-sync/task-title'
 import { computed, computedStruct, makeObservable } from 'mobx'
@@ -30,28 +31,46 @@ type DetailsProps = {
  * not to one the user has just changed: until the space lists that one it is undefined.
  */
 export class DetailsStore {
-  private readonly of: DetailsProps
+  private readonly parts: DetailsProps
 
-  constructor(of: DetailsProps) {
-    this.of = of
+  constructor(parts: DetailsProps) {
+    this.parts = parts
     makeObservable<this, 'read'>(this, {
       ...{ task: computed, read: computed, titleRevision: computed },
-      ...{ deliveries: computedStruct, scheduleRevisions: computedStruct, note: computedStruct },
+      ...{ deliveries: computedStruct, locked: computedStruct, isDiscardable: computed },
+      ...{ scheduleRevisions: computedStruct, note: computedStruct },
     })
   }
 
   get task(): OpenedTask | null {
-    return this.of.selection.selected
+    return this.parts.selection.selected
   }
   /** The ones of the task before stay until the new ones are read. */
   private get read() {
-    const { details } = this.of.tasks
-    return details !== null && details.id === this.of.selection.selectedId ? details : null
+    const { details } = this.parts.tasks
+    return details !== null && details.id === this.parts.selection.selectedId ? details : null
   }
 
   /** The delivery of each group of fields; null until it is known. */
   get deliveries() {
     return this.read?.deliveries ?? null
+  }
+  /** The fields that take no change until the user decides about one the server refused. */
+  get locked() {
+    const { deliveries } = this
+    const isLocked = (field: 'title' | 'priority' | 'project' | 'labels' | 'note') =>
+      deliveries !== null && awaitsChoice(deliveries[field])
+    return {
+      title: isLocked('title'),
+      priority: isLocked('priority'),
+      project: isLocked('project'),
+      labels: isLocked('labels'),
+      note: isLocked('note'),
+    }
+  }
+  /** Whether Focus refused its creation, so it can only be removed from this Mac, also from the archive. */
+  get isDiscardable() {
+    return this.deliveries !== null && awaitsChoice(this.deliveries.deleted)
   }
   get titleRevision(): number | undefined {
     const own = this.task?.occurrence.task
@@ -73,11 +92,11 @@ export class DetailsStore {
 
   /** Whether the last change of the kind was not saved for this task or occurrence. */
   isFailed(kind: TaskCommandKind, id: string) {
-    return this.of.tasks.problem(kind)?.id === id
+    return this.parts.tasks.problem(kind)?.id === id
   }
   /** Why the schedule was not saved the last time; null otherwise. */
   get scheduleFailure() {
-    const problem = this.of.tasks.problem('schedule')
+    const problem = this.parts.tasks.problem('schedule')
     if (!problem || problem.id !== this.task?.id) return null
     return problem.refused ? problem.text : notSaved
   }
@@ -87,7 +106,7 @@ export class DetailsStore {
    * may take it out of the list meanwhile.
    */
   readonly hold = () => {
-    if (this.task) this.of.selection.hold(this.task.id)
+    if (this.task) this.parts.selection.hold(this.task.id)
   }
 
   // Each change is of the task that shows as the user makes it; true once it is saved.
@@ -96,7 +115,7 @@ export class DetailsStore {
     task.occurrence.task.rename(normalTitle(title), basedOn)
 
   async saveSchedule({ occurrence }: OpenedTask, schedule: TaskSchedule, basedOn: BasedOn) {
-    const { selection, onReplaced, onMoved } = this.of
+    const { selection, onReplaced, onMoved } = this.parts
     const { id, series, scheduledOn } = occurrence
     const { day, repeat = null } = schedule
     const move = moveOf(occurrence, day)
@@ -110,12 +129,12 @@ export class DetailsStore {
   }
   saveProject({ id, occurrence }: OpenedTask, project: TaskProject | null) {
     // It may leave the open list, but not the details.
-    this.of.selection.hold(id)
+    this.parts.selection.hold(id)
     return occurrence.task.setProject(project?.id ?? null)
   }
   saveLabel({ id, occurrence }: OpenedTask, label: TaskLabel, given: boolean) {
     // As with the project.
-    this.of.selection.hold(id)
+    this.parts.selection.hold(id)
     return occurrence.task.setLabel(label.id, given)
   }
 }

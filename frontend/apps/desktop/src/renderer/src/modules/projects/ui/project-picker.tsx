@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { ChevronDown, Folder } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { projectLabel } from '@steady/task-sync/project'
 import type { TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -25,12 +26,12 @@ type ProjectPickerProps = {
 }
 
 /** «Проект» of the details and the new task: «Входящие» and the projects with their dots. */
-export const ProjectPicker = ({
+export const ProjectPicker = observer(function ProjectPicker({
   value,
   offered,
   onChange,
   disabled = false,
-}: ProjectPickerProps) => {
+}: ProjectPickerProps) {
   const id = useId()
   return (
     <div className="detail-project">
@@ -73,4 +74,4 @@ export const ProjectPicker = ({
       </DropdownMenu>
     </div>
   )
-}
+})

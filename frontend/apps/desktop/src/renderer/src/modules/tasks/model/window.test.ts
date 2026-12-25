@@ -102,6 +102,17 @@ test('a found task opens before its list has it, by what the search told of it',
   expect(space.selection.selectedId).toBe('letter')
 })
 
+test('a created task the list showed before the answer goes with its row all the same', async () => {
+  const { space, list } = await openWindow()
+  list()
+  const adding = await space.create()
+  list('draft')
+  expect(space.selection.selectedId).toBe('draft')
+  adding!.show()
+  list('call')
+  expect(space.selection.selectedId).toBe('call')
+})
+
 test('a deleted task leaves nothing selected, and neither does the subtask that goes with it', async () => {
   const { space, list, api } = await openWindow()
   list('report', '>text', 'call')
@@ -276,6 +287,22 @@ test('a draft that cannot be written is told, and leaving asks about it', async 
   api.draft.save.mockResolvedValue(undefined)
   expect(await [...unsaved][0]!()).toBe(true)
   expect([space.newTask.isFailed, unsaved.size]).toEqual([false, 0])
+})
+
+test('a draft whose write fails after its space closed asks about nothing any more', async () => {
+  const { api, type, unsaved, stop } = await form()
+  let fail = () => {}
+  api.draft.save.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error('disk')))),
+  )
+  type('Макет')
+  await vi.waitFor(() => expect(api.draft.save).toHaveBeenCalledOnce())
+  const writing = [...unsaved][0]!()
+  stop()
+  expect(unsaved.size).toBe(0)
+  fail()
+  expect(await writing).toBe(false)
+  expect(unsaved.size).toBe(0)
 })
 
 test('a draft that cannot be read is read again', async () => {

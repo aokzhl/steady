@@ -84,11 +84,11 @@ export class TaskCommands {
   readonly discard: TaskCommand
   /** Brings a deleted task back; its details stay open with it. */
   readonly restore: TaskCommand
-  private readonly of: TaskCommandsProps
+  private readonly parts: TaskCommandsProps
 
-  constructor(of: TaskCommandsProps) {
-    this.of = of
-    const { api, selection, notes, subtasks, notice, stopsSession } = of
+  constructor(parts: TaskCommandsProps) {
+    this.parts = parts
+    const { api, selection, notes, subtasks, notice, stopsSession } = parts
     this.remove = new TaskCommand(
       async (task, stopSession) => {
         // A deleted task takes no changes: what is typed for a subtask and in the notes goes first.
@@ -117,7 +117,7 @@ export class TaskCommands {
 
   /** Tells that an occurrence was moved, with «Отменить», which returns the day it had. */
   tellMoved(moved: MovedOccurrence) {
-    const { api, notice, onUndone } = this.of
+    const { api, notice, onUndone } = this.parts
     notice.show({
       label: movedLabel(moved),
       undo: {
@@ -132,7 +132,7 @@ export class TaskCommands {
   }
   /** Tells that a week was skipped from a list that shows it no more, with «Отменить». */
   tellSkipped(occurrence: string) {
-    const { api, notice } = this.of
+    const { api, notice } = this.parts
     notice.show({
       label: 'Неделя пропущена',
       undo: {
@@ -143,7 +143,7 @@ export class TaskCommands {
   }
   /** Tells that a task was created, with «Отменить», which leaves nothing of it. */
   tellCreated(task: CommandedTask) {
-    const { api, notice } = this.of
+    const { api, notice } = this.parts
     notice.show({
       label: 'Задача создана',
       undo: {
@@ -157,7 +157,7 @@ export class TaskCommands {
 
   /** Runs a command that takes a task away; its details stay until the task is gone. */
   private async takeAway(id: string, command: () => Promise<void>) {
-    const { selection } = this.of
+    const { selection } = this.parts
     selection.hold(id)
     await command()
     selection.remove(id)
@@ -167,7 +167,7 @@ export class TaskCommands {
    * more.
    */
   private takeAwayForGood(task: CommandedTask, command: () => Promise<void>) {
-    const { notes, subtasks } = this.of
+    const { notes, subtasks } = this.parts
     return this.takeAway(task.id, async () => {
       await command()
       const gone = subtasks.familyOf(task)
@@ -177,7 +177,7 @@ export class TaskCommands {
   }
   /** Restores a task and saves what a deletion on another device met in the notes. */
   private async bringBack(task: CommandedTask) {
-    const { api, notes, subtasks } = this.of
+    const { api, notes, subtasks } = this.parts
     await api.restoreTask(task.taskId)
     await notes.save(subtasks.familyOf(task))
   }

@@ -10,6 +10,7 @@ import type {
   TaskSpace,
 } from '@steady/task-sync'
 import { filterKey } from '@steady/task-sync/list-filter'
+import { progressOf } from '@steady/task-sync/subtask'
 import { listKey } from '@steady/task-sync/task-list'
 import {
   action,
@@ -22,7 +23,7 @@ import {
 import { CommandRunner } from './command-runner.ts'
 import { EntityMap } from './entity-map.ts'
 import { Occurrence } from './occurrence.ts'
-import { compareOpened, OpenedTask } from './opened-task.ts'
+import { compareOpened, OpenedTask, withMarks } from './opened-task.ts'
 import { Task, type TaskRelations } from './task.ts'
 
 /** The commands on tasks, as the space has them. */
@@ -214,8 +215,7 @@ export class TasksStore {
     const occurrence = details && this.occurrences.get(details.id)
     if (!occurrence) return null
     const subtasks = this.occurrences.pick(details.subtasks.map(({ id }) => id))
-    const done = subtasks.filter(({ listed }) => listed.completed).length
-    const progress = subtasks.length > 0 ? { done, total: subtasks.length } : null
+    const progress = progressOf(subtasks.map(({ listed }) => listed))
     return new OpenedTask({ occurrence, subtasks, progress })
   }
   /** One the space may not have told of yet, as after a search or a creation: by what is known of it. */
@@ -258,13 +258,7 @@ export class TasksStore {
 
   /** How many of the subtasks of a row are done, with the marks the space has not listed yet. */
   progressOf({ progress, children }: Pick<ListedRecord, 'progress' | 'children'>) {
-    if (!progress) return null
-    let { done } = progress
-    for (const { id } of children) {
-      const child = this.occurrences.get(id)
-      if (child) done += Number(child.completed) - Number(child.listed.completed)
-    }
-    return { ...progress, done }
+    return progress && withMarks(progress, this.occurrences.pick(children.map(({ id }) => id)))
   }
 
   /** Why the last command of `kind` was not carried out, with the id of its task or occurrence. */

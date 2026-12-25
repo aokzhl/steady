@@ -148,13 +148,17 @@ export class SelectionStore {
   /** Remembers the selected task as the list shows it, for when it does no more, until the stop is called. */
   follow() {
     return reaction(
-      () => this.listed,
-      (row) => {
+      // The list may have shown a created task before the space answered that it was created.
+      () => ({ row: this.listed, awaited: this.state.awaited }),
+      ({ row }) => {
         if (!row) return
         // From now on it goes with its row.
         this.state = { ...this.state, last: this.tasks.openedRow(row), awaited: null }
       },
-      { fireImmediately: true },
+      {
+        equals: (before, next) => before.row === next.row && before.awaited === next.awaited,
+        fireImmediately: true,
+      },
     )
   }
 }
