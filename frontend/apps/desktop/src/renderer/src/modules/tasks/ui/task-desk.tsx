@@ -6,6 +6,7 @@ import type { TaskListItem } from '@/shared/api'
 import { isMoving } from '@/shared/lib/motion'
 import { hasOpenLayer, useCommandKey } from '@/shared/lib/shortcut'
 import type { OpenSpace } from '../model/open-space'
+import type { ShownRows } from '../model/shown-rows'
 import { AppNotice } from './app-notice'
 import { useDetailsFocus } from './details-focus'
 import { DetailsPlace } from './details-place'
@@ -23,21 +24,18 @@ export type TaskDesk = ReturnType<typeof useTaskDesk>
 
 /**
  * What every place with tasks shares, the open list and the calendar: the details or the new task
- * beside its `items`, the notice with «Отменить» and where the focus goes back to. `DeskInspector`
+ * beside its rows, `shown`, the notice with «Отменить» and where the focus goes back to. `DeskInspector`
  * shows the first two. `formBack` is what takes the focus once the form is closed, if the row of the
- * selected task does not. Without `childRows` the place shows no subtasks under their tasks. Call it in an
- * observer.
+ * selected task does not. Call it in an observer.
  */
 export function useTaskDesk(
   space: OpenSpace,
-  items: readonly TaskListItem[] | null,
+  shown: ShownRows,
   formBack: () => HTMLElement | null,
-  { childRows = true }: { childRows?: boolean } = {},
 ) {
   const { sidebarHidden, visit } = useTasks()
   const { select, showDetails, newTask, focusList } = space
   const { selected, selectedId } = space.selection
-  const { markedRow } = space
   const details = useDetailsFocus(selectedId, visit, focusList)
   const formClosed = useRef(false)
   useCommandKey('n', () => space.openForm())
@@ -93,32 +91,13 @@ export function useTaskDesk(
       showDetails(true)
       details.open(task.id)
     })
-  /** The task of the selected subtask: from the list if that has it. */
-  const parent =
-    space.parentRowIn(items) ?? (selected && space.stores.tasks.openedParent(selected.occurrence))
-  const focusRow = space.focusRowIn(items, childRows)
   /** `openTask` as it is now, for the rows that are not drawn again with every change. */
   const latest = useRef(openTask)
   useLayoutEffect(() => {
     latest.current = openTask
   })
   return {
-    space,
-    latest,
-    details,
-    notice,
-    /** The task whose row or preview takes the focus back from the details, by its occurrence. */
-    focusRow,
-    /** The task of the selected subtask; null for any other. */
-    parent,
-    openTask,
-    closeForm,
-    /** What a row or a preview of `item` needs to open its details and to take the focus back. */
-    detailsOf: (item: TaskListItem, keep = false) => ({
-      ref: item.id === focusRow ? trigger : null,
-      selected: item.id === markedRow,
-      open: () => openTask(item, keep),
-    }),
+    ...{ space, shown, latest, details, notice, openTask, closeForm },
   }
 }
 
@@ -139,9 +118,14 @@ export const DeskInspector = observer(function DeskInspector({
   today,
   docked = null,
 }: DeskInspectorProps) {
-  const { space, details, notice, parent, openTask, closeForm } = desk
+  const { space, shown: rows, details, notice, openTask, closeForm } = desk
   const { select, newTask, commands, focusList } = space
   const { selected } = space.selection
+  const { tasks } = space.stores
+  /** The task of the selected subtask, from its row if there is one; null for any other. */
+  const parent = rows.parent
+    ? tasks.openedRow(rows.parent)
+    : selected && tasks.openedParent(selected.occurrence)
   /** The task whose button took the place of the one of its subtask just deleted, and when. */
   const uncovered = useRef<{ id: string; at: number } | null>(null)
   const { detailsHidden } = useTasks()

@@ -1,12 +1,12 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { taskCountLabel } from '@steady/task-sync/task-list'
-import { useTasks, type TaskDesk } from '@/modules/tasks'
-import type { CalendarGroup, PeriodTasks, TaskListItem } from '@/shared/api'
+import { useTasks } from '@/modules/tasks'
+import type { CalendarGroup } from '@/shared/api'
+import { useComputed } from '@/shared/lib/computed'
 import { Fold, Rows } from '@/shared/ui/motion'
-import type { TaskDrag } from '../model/task-drag'
-import { TaskPreview } from './task-preview'
+import { TaskPreview, type PreviewPlace } from './task-preview'
 
 const groups: readonly { group: CalendarGroup; title: string; empty: string }[] = [
   { group: 'undated', title: 'Без даты', empty: 'Задач без даты нет' },
@@ -17,32 +17,19 @@ const groups: readonly { group: CalendarGroup; title: string; empty: string }[] 
   },
 ]
 
-type UndatedTasksProps = {
-  /** Null until they are read. */
-  items: PeriodTasks | null
+type UndatedTasksProps = PreviewPlace & {
   /** Whether the tasks of the account have reached this Mac, so that a group without them is empty. */
   loaded: boolean
-  desk: TaskDesk
-  drag: TaskDrag
 }
 
 /** The open tasks without a day beside the month, the same ones at any month. */
-export function UndatedTasks({ items, ...shared }: UndatedTasksProps) {
-  return (
-    <aside aria-label="Задачи без дня" className="calendar-side">
-      {groups.map(({ group, title, empty }) => (
-        <Group
-          key={group}
-          group={group}
-          title={title}
-          empty={empty}
-          items={items?.[group] ?? null}
-          {...shared}
-        />
-      ))}
-    </aside>
-  )
-}
+export const UndatedTasks = (props: UndatedTasksProps) => (
+  <aside aria-label="Задачи без дня" className="calendar-side">
+    {groups.map((group) => (
+      <Group key={group.group} {...group} {...props} />
+    ))}
+  </aside>
+)
 
 /** How many rows a group shows at first, and adds with «Ещё N». */
 const portion = 50
@@ -51,31 +38,35 @@ const Group = observer(function Group({
   group,
   title,
   empty,
-  items,
   loaded,
-  desk,
-  drag,
-}: (typeof groups)[number] & { items: TaskListItem[] | null } & Omit<UndatedTasksProps, 'items'>) {
+  ...previews
+}: (typeof groups)[number] & UndatedTasksProps) {
   const { calendar, place } = useTasks()
+  const { space, drag } = previews
   const { folded } = calendar
   const open = !folded.includes(group)
   const id = useId()
+  const section = useRef<HTMLElement>(null)
   const [limit, setLimit] = useState(portion)
-  const { selection, notice } = desk.space
-  const hidden = Math.max(0, (items?.length ?? 0) - limit)
+  /** Null until they are read. */
+  const rows = space.stores.calendar.isRead ? space.stores.calendar[group] : null
+  const isOver = useComputed(() => drag.over === group, [drag, group])
+  useLayoutEffect(() => drag.takeFocus(section.current, null, rows ?? []))
+  const hidden = Math.max(0, (rows?.length ?? 0) - limit)
   return (
     <section
+      ref={section}
       aria-labelledby={id}
       className="calendar-group"
       data-drop={group}
-      data-over={drag.over === group || undefined}
+      data-over={isOver || undefined}
     >
       <h2>
         <button
           id={id}
           type="button"
           className="calendar-group-heading"
-          aria-label={items ? `${title}: ${taskCountLabel(items.length)}` : title}
+          aria-label={rows ? `${title}: ${taskCountLabel(rows.length)}` : title}
           aria-expanded={open}
           onClick={() =>
             place.moveCalendar({
@@ -85,24 +76,16 @@ const Group = observer(function Group({
         >
           <ChevronRight aria-hidden />
           <span>{title}</span>
-          <small>{items?.length}</small>
+          <small>{rows?.length}</small>
         </button>
       </h2>
-      <Rows of={items ? group : ''}>
-        {open && items && (
+      <Rows of={rows ? group : ''}>
+        {open && rows && (
           <Fold id={group}>
             <div className="calendar-group-items">
-              {items.length === 0 && loaded && <p className="calendar-group-empty">{empty}</p>}
-              {items.slice(0, limit).map((item) => (
-                <TaskPreview
-                  key={item.id}
-                  item={item}
-                  className="calendar-side-task"
-                  details={desk.detailsOf(item, true)}
-                  selected={desk.details.inDetails && item.id === selection.selectedId}
-                  data-moved={notice.notice?.moved === item.id || undefined}
-                  {...drag.source(item)}
-                />
+              {rows.length === 0 && loaded && <p className="calendar-group-empty">{empty}</p>}
+              {rows.slice(0, limit).map((row) => (
+                <TaskPreview key={row.id} {...previews} row={row} className="calendar-side-task" />
               ))}
               {hidden > 0 && (
                 <button

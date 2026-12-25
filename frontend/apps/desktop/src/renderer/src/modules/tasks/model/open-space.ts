@@ -2,7 +2,7 @@ import { OpenedTask, type Label, type SpaceStore } from '@steady/stores'
 import { isInCalendar } from '@steady/task-sync/calendar'
 import { noFilter, workingFilter } from '@steady/task-sync/list-filter'
 import { takesTasks } from '@steady/task-sync/project'
-import { childrenShown, withExpanded } from '@steady/task-sync/subtask'
+import { withExpanded } from '@steady/task-sync/subtask'
 import { newDraft } from '@steady/task-sync/task-draft'
 import {
   asListItem,
@@ -47,6 +47,7 @@ import { createNotes } from './notes'
 import { NoticeStore } from './notice'
 import { QuickAddStore } from './quick-add'
 import { SelectionStore } from './selection'
+import { ShownRows } from './shown-rows'
 import { StopQuestion } from './stop-question'
 import { createSubtasks } from './subtasks'
 import { TaskCommands } from './task-commands'
@@ -83,6 +84,8 @@ export class OpenSpace {
   readonly stopping = new StopQuestion()
   readonly selection: SelectionStore
   readonly details: DetailsStore
+  /** The rows of the open list. */
+  readonly listed: ShownRows
   /** The notes being written, also of tasks that are not selected any more. */
   readonly notes: ReturnType<typeof createNotes>
   /** The titles typed for new subtasks, also of tasks that are not selected any more. */
@@ -135,6 +138,11 @@ export class OpenSpace {
       },
       tasks,
     )
+    this.listed = new ShownRows({
+      ...{ tasks, selection: this.selection },
+      rows: () => (tasks.hasRowsOf(stores.request) ? tasks.rows : null),
+      expanded: () => this.view.expanded,
+    })
     this.notes = createNotes(api.setNote, hold)
     this.subtasks = createSubtasks(api.addChild, hold)
     this.commands = new TaskCommands({
@@ -161,7 +169,7 @@ export class OpenSpace {
       ...{ unlabelledVisit: observable, quickLabel: computedStruct },
       ...{ lists: computed, project: computedStruct, subject: computed, filter: computedStruct },
       ...{ aside: computed, focus: computed, projectSession: computedStruct },
-      ...{ markedRow: computed, focusRow: computed },
+      markedRow: computed,
       ...{ goOnWith: action, showCreated: action },
     })
     this.newTask = new NewTaskStore({
@@ -238,27 +246,6 @@ export class OpenSpace {
   get markedRow() {
     const { module, detailsHidden } = this.view
     return module === 'tasks' && detailsHidden ? null : this.selection.selectedId
-  }
-  /** The row of the open list that takes the focus back from the details. */
-  get focusRow() {
-    return this.focusRowIn(this.plain.items)
-  }
-  /** The same among the tasks another place shows; without `childRows` it has none of their subtasks. */
-  focusRowIn(items: readonly TaskListItem[] | null, childRows = true) {
-    const { selected } = this.selection
-    const parent = this.parentRowIn(items)
-    // Without its own row a subtask has the one of its task to go back to.
-    const hasRow =
-      !parent ||
-      (childRows &&
-        childrenShown(parent, this.view.expanded)?.open &&
-        parent.children.some(({ id }) => id === selected?.id))
-    return hasRow ? (selected?.id ?? null) : parent.id
-  }
-  /** The task of the selected subtask among `items`. */
-  parentRowIn(items: readonly TaskListItem[] | null) {
-    const id = this.selection.selected?.parent?.id
-    return (id !== undefined && items?.find((item) => item.id === id)) || null
   }
 
   // What the user does.

@@ -89,6 +89,17 @@ test('a held task stays without its row until another list is chosen', async () 
   expect(space.selection.selectedId).toBe('report')
 })
 
+test('the details give the focus back to the row of the subtask, or of its task while it is folded', async () => {
+  const { space, list, stores, ...opened } = await openWindow()
+  list('report', '>text', 'call')
+  expect([space.listed.parent, space.listed.focused]).toEqual([null, 'report'])
+  // A chosen subtask shows under its task.
+  space.select(opened.item('text'))
+  expect([space.listed.parent?.id, space.listed.focused]).toEqual(['report', 'text'])
+  stores.place.expand('task-report', false)
+  expect(space.listed.focused).toBe('report')
+})
+
 test('a found task opens before its list has it, by what the search told of it', async () => {
   const { window, space, stores, list } = await openWindow()
   list('report')

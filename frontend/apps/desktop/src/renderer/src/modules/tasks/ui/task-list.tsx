@@ -189,7 +189,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
   const addButton = useRef<HTMLButtonElement>(null)
   const desk = useTaskDesk(
     space,
-    items,
+    space.listed,
     useCallback(() => addButton.current, []),
   )
   const { details, notice, latest } = desk
@@ -301,6 +301,7 @@ const ListRows = observer(function ListRows({
     <ListRow
       key={id}
       space={space}
+      shown={space.listed}
       row={rowsById.get(id)!}
       list={list}
       filter={filter}

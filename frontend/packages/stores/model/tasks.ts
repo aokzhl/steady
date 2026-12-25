@@ -105,7 +105,6 @@ export class TasksStore {
       empty: observableRef,
       rows: computed,
       items: computed,
-      calendarItems: computed,
       openedDetails: computed({ equals: compareOpened }),
       receive: action,
     })
@@ -190,16 +189,6 @@ export class TasksStore {
   get items() {
     return this.rows?.map((row) => this.itemOf(row)) ?? null
   }
-  get calendarItems() {
-    const { calendar } = this
-    if (!calendar) return null
-    const itemsOf = (rows: readonly ListedRecord[]) => rows.map((row) => this.itemOf(row))
-    return {
-      planned: itemsOf(calendar.planned),
-      undated: itemsOf(calendar.undated),
-      week: itemsOf(calendar.week),
-    }
-  }
   // A task with its subtasks for the details, from where it is known.
 
   /** A task or a subtask of the open list. */
@@ -274,13 +263,27 @@ export class TasksStore {
     this.tasks.update(tasks)
     this.occurrences.update(occurrences)
     this.receiveRows(list, request)
-    this.calendar = calendar
+    this.receiveCalendar(calendar)
     this.period = request.period?.from ?? null
     this.details = details
     this.counts = counts
     this.empty = empty
   }
 
+  private receiveCalendar(next: SpaceSnapshot['calendar']) {
+    if (!next) {
+      this.calendar = null
+      return
+    }
+    const { planned = [], undated = [], week = [] } = this.calendar ?? {}
+    // A task goes from group to group with its row.
+    const known = [...planned, ...undated, ...week]
+    this.calendar = {
+      planned: [...withSame(known, next.planned)],
+      undated: [...withSame(known, next.undated)],
+      week: [...withSame(known, next.week)],
+    }
+  }
   private receiveRows(list: readonly ListedRecord[] | null, request: SpaceRequest) {
     if (!list || !request.list) {
       this.read = null

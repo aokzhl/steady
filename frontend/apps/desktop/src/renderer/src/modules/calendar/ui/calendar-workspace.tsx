@@ -1,37 +1,31 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import {
-  byDay,
-  dayTitle,
-  isInCalendar,
-  monthDays,
-  monthOf,
-  monthTitle,
-  shiftMonth,
-  shownMonth,
-} from '@steady/task-sync/calendar'
+import { dayTitle, monthOf, monthTitle, shiftMonth, shownMonth } from '@steady/task-sync/calendar'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
+import { firstView } from '@steady/task-sync/view-state'
 import {
   DeskInspector,
   markNotSaved,
   NoticeStatus,
   ReadError,
-  skipNotSaved,
+  ShownRows,
   useRestoredTasks,
   useTaskDesk,
   useTasks,
   type OpenSpace,
 } from '@/modules/tasks'
-import type { TaskListItem } from '@/shared/api'
+import { useComputed } from '@/shared/lib/computed'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Swap } from '@/shared/ui/motion'
 import { emptyMonthNote, keptMonth } from '../model/month'
-import { useTaskDrag } from '../model/task-drag'
+import { TaskDrag } from '../model/task-drag'
 import { DayList } from './day-list'
 import { MonthGrid } from './month-grid'
 import { UndatedTasks } from './undated-tasks'
+
+const notMoved = 'Не удалось перенести задачу. Повторите попытку.'
 
 /**
  * «Календарь»: the month with the tasks of its days, or one day with all of them, and the details of a
@@ -50,18 +44,9 @@ export const CalendarWorkspace = observer(function CalendarWorkspace() {
 
 const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpace }) {
   const { today, calendar, place } = useTasks()
-  const { moveCalendar } = place
-  const { firstLoad, listFocus, lists, plain } = space
-  const { notSaved } = plain
-  const { day, completed } = calendar
+  const { stores, firstLoad, listFocus } = space
+  const { day } = calendar
   const month = shownMonth(calendar, today)
-  const days = useMemo(() => monthDays(month), [month])
-  const { items, reading, failed } = plain.period
-  const planned = useMemo(
-    () => byDay((items?.planned ?? []).filter((item) => isInCalendar(item, completed))),
-    [items, completed],
-  )
-  const itemsOf = (day: string): readonly TaskListItem[] => planned.get(day) ?? []
 
   const region = useRef<HTMLElement>(null)
   /** «+» that opened the new task. */
@@ -75,37 +60,24 @@ const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpac
     const inside = current instanceof HTMLElement && region.current?.contains(current)
     return inside ? current : region.current
   }, [])
-  const all = useMemo(() => items && [...items.planned, ...items.undated, ...items.week], [items])
-  const desk = useTaskDesk(space, day === null ? all : itemsOf(day), formBack, {
-    // The month has previews of the tasks alone.
-    childRows: day !== null,
-  })
-  /** The task just dropped, whose preview takes the focus where it is now. */
-  const dropped = useRef<{ id: string; day: string | null } | null>(null)
-  useLayoutEffect(() => {
-    if (!dropped.current) return
-    const { id, day } = dropped.current
-    if (all?.find((item) => item.id === id)?.scheduledOn !== day) return
-    const target = region.current?.querySelector(
-      day === null ? '.calendar-side' : `[data-day="${day}"]`,
-    )
-    const preview =
-      target?.querySelector<HTMLElement>(`[data-task-id="${id}"]`) ??
-      target?.querySelector<HTMLElement>('.month-more')
-    if (!preview) return
-    dropped.current = null
-    preview.focus({ preventScroll: true })
-  })
-  const drag = useTaskDrag({
-    today,
-    find: (id) => all?.find((item) => item.id === id) ?? null,
-    onMove(item, day) {
-      dropped.current = { id: item.id, day }
-      // One that is not moved after all takes nothing later.
-      void space.moveTask(item, day).then(() => (dropped.current = null))
-    },
-    onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
-  })
+  const shown = useMemo(() => calendarRows(space), [space])
+  const desk = useTaskDesk(space, shown, formBack)
+  const { details, latest: openTask } = desk
+  const { inDetails, trigger } = details
+  const drag = useMemo(
+    () =>
+      new TaskDrag({
+        today: () => stores.today,
+        find(id) {
+          const row = stores.calendar.find(id)
+          return row && stores.tasks.itemOf(row)
+        },
+        onMove: (item, day) => space.moveTask(item, day),
+        onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
+      }),
+    [space, stores],
+  )
+  useEffect(() => drag.stop, [drag])
   const handledFocus = useRef(listFocus)
   useLayoutEffect(() => {
     if (handledFocus.current === listFocus) return
@@ -126,30 +98,20 @@ const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpac
     enters.current = false
     leaves.current = null
   }, [day])
-  const openDay = (day: string) =>
-    space.afterTitle(() => {
-      enters.current = true
-      // «К месяцу» returns to this month also on another day.
-      moveCalendar({ month, day })
-    })
+  const openDay = useCallback(
+    (day: string) =>
+      space.afterTitle(() => {
+        enters.current = true
+        // «К месяцу» returns to this month also on another day.
+        place.moveCalendar({ month, day })
+      }),
+    [space, place, month],
+  )
 
   // Before the tasks of the account have reached this Mac, and before they are read, no month is empty.
   const loading = firstLoad && firstLoadTitle(firstLoad)
   const loaded = firstLoad !== null && loading === null
-  const empty =
-    day === null && loaded && items !== null && !reading
-      ? emptyMonthNote(items.planned, month, completed)
-      : null
-  const alerts = [
-    lists.projects.failure,
-    lists.labels.failure,
-    notSaved.completed && markNotSaved,
-    // The details tell it at the field while they are open.
-    notSaved.schedule &&
-      !(desk.details.inDetails && notSaved.schedule.id === space.selection.selectedId) &&
-      (notSaved.schedule.refusal ?? 'Не удалось перенести задачу. Повторите попытку.'),
-    notSaved.skipped && skipNotSaved(notSaved.skipped.refusal),
-  ].filter((alert) => typeof alert === 'string')
+  const previews = { space, shown, drag, inDetails, trigger, openTask }
   return (
     <>
       <NoticeStatus notice={space.notice} />
@@ -158,51 +120,32 @@ const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpac
           ref={heading}
           onBack={() => {
             leaves.current = day
-            moveCalendar({ month: keptMonth(month, today), day: null })
+            place.moveCalendar({ month: keptMonth(month, today), day: null })
           }}
         />
-        {!desk.details.inDetails && desk.notice}
-        {failed ? (
+        {!inDetails && desk.notice}
+        {stores.isUnreadable ? (
           <ReadError space={space} />
         ) : (
           <>
             <div className="calendar-options">
-              <ShowCompleted
-                checked={completed}
-                onChange={(completed) => moveCalendar({ completed })}
-              />
-              <p role="status" className="calendar-note">
-                <span className="sr-only">{day === null && monthTitle(month) + '. '}</span>
-                {loading ?? empty}
-              </p>
+              <ShowCompleted />
+              <CalendarNote space={space} month={month} loading={loading} loaded={loaded} />
             </div>
-            {alerts.map((alert) => (
-              <p key={alert} role="alert" className="mb-3 text-sm text-destructive">
-                {alert}
-              </p>
-            ))}
+            <CalendarProblems space={space} inDetails={inDetails} />
             <Swap of={day ?? month} className="calendar-body">
               {day === null ? (
                 <div className="calendar-layout" {...drag.targets}>
-                  <MonthGrid
-                    month={month}
-                    days={days}
-                    today={today}
-                    itemsOf={itemsOf}
-                    desk={desk}
-                    drag={drag}
-                    onOpenDay={openDay}
-                  />
-                  <UndatedTasks items={items} loaded={loaded} desk={desk} drag={drag} />
+                  <MonthGrid {...previews} month={month} today={today} onOpenDay={openDay} />
+                  <UndatedTasks {...previews} loaded={loaded} />
                 </div>
               ) : (
                 <DayList
                   key={day}
+                  {...{ space, shown, trigger, openTask }}
                   day={day}
                   today={today}
-                  items={reading ? null : itemsOf(day)}
                   loaded={loaded}
-                  desk={desk}
                 />
               )}
             </Swap>
@@ -212,6 +155,71 @@ const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpac
       <DeskInspector desk={desk} today={today} />
     </>
   )
+})
+
+/** The rows of the open day, or of the whole month, which has previews of the tasks alone. */
+const calendarRows = ({ stores, selection }: OpenSpace) => {
+  const view = () => stores.place.view ?? firstView
+  return new ShownRows({
+    ...{ tasks: stores.tasks, selection },
+    rows() {
+      const { day } = view().calendar
+      return day === null ? stores.calendar.rows : stores.calendar.rowsOn(day)
+    },
+    expanded: () => (view().calendar.day === null ? null : view().expanded),
+  })
+}
+
+/** What there is to say of the month beside its days: that it loads, or is empty. */
+const CalendarNote = observer(function CalendarNote({
+  space: { stores },
+  month,
+  loading,
+  loaded,
+}: {
+  space: OpenSpace
+  month: string
+  loading: string | null
+  loaded: boolean
+}) {
+  const { day } = useTasks().calendar
+  const empty = useComputed(() => {
+    const { calendar, tasks } = stores
+    const isKnown = calendar.isRead && !tasks.isTurning(stores.request)
+    return isKnown ? emptyMonthNote(calendar.countIn(month)) : null
+  }, [stores, month])
+  return (
+    <p role="status" className="calendar-note">
+      <span className="sr-only">{day === null && monthTitle(month) + '. '}</span>
+      {loading ?? (day === null && loaded && empty)}
+    </p>
+  )
+})
+
+/** Why the last commands of the calendar were not carried out. */
+const CalendarProblems = observer(function CalendarProblems({
+  space: { stores, selection },
+  inDetails,
+}: {
+  space: OpenSpace
+  inDetails: boolean
+}) {
+  const { projects, labels, tasks } = stores
+  const move = tasks.problem('schedule')
+  // The details tell it at the field while they are open.
+  const isInDetails = inDetails && move?.id === selection.selectedId
+  const alerts = [
+    projects.problem?.text,
+    labels.problem?.text,
+    tasks.problem('completed') && markNotSaved,
+    move && !isInDetails && (move.refused ? move.text : notMoved),
+    tasks.problem('skipped')?.text,
+  ].filter((alert) => typeof alert === 'string')
+  return alerts.map((alert) => (
+    <p key={alert} role="alert" className="mb-3 text-sm text-destructive">
+      {alert}
+    </p>
+  ))
 })
 
 /** The month or the open day, with the arrows between the months and «Сегодня». */
@@ -266,22 +274,17 @@ const CalendarHeading = observer(function CalendarHeading({
   )
 })
 
-function ShowCompleted({
-  checked,
-  onChange,
-}: {
-  checked: boolean
-  onChange: (checked: boolean) => void
-}) {
+const ShowCompleted = observer(function ShowCompleted() {
+  const { calendar, place } = useTasks()
   const id = useId()
   return (
     <div className="calendar-filter">
       <Checkbox
         id={id}
-        checked={checked}
-        onCheckedChange={(checked) => onChange(checked === true)}
+        checked={calendar.completed}
+        onCheckedChange={(checked) => place.moveCalendar({ completed: checked === true })}
       />
       <label htmlFor={id}>Показывать выполненные</label>
     </div>
   )
-}
+})

@@ -1,56 +1,21 @@
-import { memo, useMemo, type Ref } from 'react'
-import { computed } from 'mobx'
+import { memo, type Ref } from 'react'
 import { observer } from 'mobx-react-lite'
 import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
-import { inList, isArchived, rowCompletedAt, rowProject } from '@steady/task-sync/task-list'
+import { isArchived, rowCompletedAt, rowProject } from '@steady/task-sync/task-list'
 import type { ListContext, ListedRecord, ListFilter, TaskListItem, TaskProject } from '@/shared/api'
+import { useComputed } from '@/shared/lib/computed'
 import { Fold, Rows } from '@/shared/ui/motion'
 import type { OpenSpace } from '../model/open-space'
+import type { ShownRows } from '../model/shown-rows'
 import { SubtaskRow } from './subtask-row'
 import type { TaskDesk } from './task-desk'
 import { TaskRow } from './task-row'
-import { useTasks } from './tasks-provider'
-
-type ListedTaskProps = {
-  item: TaskListItem
-  /** The place that shows it, with its details beside it. */
-  desk: TaskDesk
-  /** The day its days read relative to. */
-  today: string
-  /** The project the row names; null where its place already does. */
-  project: TaskProject | null
-}
-
-/** A task of a place that is not on the models yet, as the days of the calendar. */
-export const ListedTask = observer(function ListedTask({
-  item,
-  desk,
-  today,
-  project,
-}: ListedTaskProps) {
-  const { expanded } = useTasks()
-  const { space, detailsOf, latest } = desk
-  return (
-    <TaskWithSubtasks
-      item={item}
-      today={today}
-      project={project}
-      completedAt={null}
-      isExpanded={expanded.includes(item.taskId)}
-      leavesSkipped={isOfWeek(item) && space.leavesSkipped(item)}
-      space={space}
-      openTask={latest}
-      stateOf={(shown) => {
-        const { ref, selected } = detailsOf(shown)
-        return { titleRef: ref, selected }
-      }}
-    />
-  )
-})
 
 type ListRowProps = {
   space: OpenSpace
+  /** The rows of the place it is one of. */
+  shown: ShownRows
   row: ListedRecord
   list: ListContext
   filter: ListFilter
@@ -61,12 +26,17 @@ type ListRowProps = {
   openTask: TaskDesk['latest']
 }
 
+/** `id` if it is of the row or of a subtask under it. */
+const within = (row: ListedRecord, id: string | null) =>
+  id !== null && (row.id === id || row.children.some((child) => child.id === id)) ? id : null
+
 /**
- * A row of the open list. It follows its own task alone: another one that changes, or is selected, does
- * not draw it anew.
+ * A row of the open list or of a day of the calendar. It follows its own task alone: another one that
+ * changes, or is selected, does not draw it anew.
  */
 export const ListRow = observer(function ListRow({
   space,
+  shown,
   row,
   list,
   filter,
@@ -75,31 +45,31 @@ export const ListRow = observer(function ListRow({
   openTask,
 }: ListRowProps) {
   const { tasks, place } = space.stores
+  // The same item until its task changes, so another choice draws only the title it is about.
+  const item = useComputed(
+    () => (tasks.occurrence(row.id) ? tasks.itemOf(row) : null),
+    [tasks, row],
+  )
   // Each row asks whether it is about itself, and is drawn only with another answer.
-  const [selected, focused, isExpanded] = useMemo(() => {
-    const isWithin = (id: string | null) =>
-      id !== null && (row.id === id || row.children.some((child) => child.id === id)) ? id : null
-    return [
-      computed(() => isWithin(space.markedRow)),
-      computed(() => isWithin(space.focusRow)),
-      computed(() => {
-        const task = tasks.occurrence(row.id)?.task.id
-        return task !== undefined && (place.view?.expanded.includes(task) ?? false)
-      }),
-    ]
-  }, [space, row, tasks, place])
-  const marked = selected.get()
-  const back = focused.get()
-  if (!tasks.occurrence(row.id)) return null
-  const item = tasks.itemOf(row)
+  const marked = useComputed(() => within(row, space.markedRow), [space, row])
+  const back = useComputed(() => within(row, shown.focused), [shown, row])
+  const isExpanded = useComputed(
+    () => item !== null && (place.view?.expanded.includes(item.taskId) ?? false),
+    [place, item],
+  )
+  const leavesSkipped = useComputed(
+    () => item !== null && isOfWeek(item) && space.leavesSkipped(item),
+    [space, item],
+  )
+  if (!item) return null
   return (
     <TaskWithSubtasks
       item={item}
       today={today}
       project={rowProject(list, item)}
       completedAt={rowCompletedAt(list, filter, item)}
-      isExpanded={isExpanded.get()}
-      leavesSkipped={isOfWeek(item) && !inList(list, today, { ...item, skipped: true }, filter)}
+      isExpanded={isExpanded}
+      leavesSkipped={leavesSkipped}
       space={space}
       openTask={openTask}
       stateOf={({ id }) => ({ titleRef: id === back ? trigger : null, selected: id === marked })}
@@ -107,7 +77,12 @@ export const ListRow = observer(function ListRow({
   )
 })
 
-type TaskWithSubtasksProps = Omit<ListedTaskProps, 'desk'> & {
+type TaskWithSubtasksProps = {
+  item: TaskListItem
+  /** The day its days read relative to. */
+  today: string
+  /** The project the row names; null where its place already does. */
+  project: TaskProject | null
   /** The moment of the mark, where it orders the list. */
   completedAt: string | null
   /** Whether the user has its subtasks shown. */

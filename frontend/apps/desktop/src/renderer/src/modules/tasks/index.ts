@@ -4,8 +4,9 @@ export { TasksProvider, useRestoredTasks, useSearchPlace, useTasks } from './ui/
 // For the other places with tasks, as the calendar and the focus.
 export { useOpenTasks } from './model/open-tasks'
 export { NoticeStatus } from './ui/app-notice'
-export { ListedTask } from './ui/listed-task'
+export { ListRow } from './ui/listed-task'
 export { NewTaskButton } from './ui/new-task-button'
 export { DeskInspector, useTaskDesk, type TaskDesk } from './ui/task-desk'
 export type { OpenSpace } from './model/open-space'
+export { ShownRows } from './model/shown-rows'
 export { markNotSaved, skipNotSaved } from './ui/subtasks'

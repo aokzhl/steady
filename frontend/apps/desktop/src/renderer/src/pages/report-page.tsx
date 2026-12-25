@@ -46,7 +46,7 @@ const OpenReport = observer(function OpenReport({ space }: { space: OpenSpace })
   // The details of a task the search found and the new task open beside it, as beside the calendar.
   const desk = useTaskDesk(
     space,
-    null,
+    space.listed,
     useCallback(() => region.current, []),
   )
   const handledFocus = useRef(listFocus)

@@ -1,25 +1,9 @@
 import type { SpaceStore, TaskCommandKind } from '@steady/stores'
-import { hasOpen } from '@steady/task-sync/subtask'
 import { computed, computedStruct, makeObservable } from 'mobx'
-import type { PeriodTasks, TaskListItem } from '@/shared/api'
-
-const inOrder = (a: TaskListItem, b: TaskListItem) =>
-  (a.scheduledOn ?? '').localeCompare(b.scheduledOn ?? '') ||
-  (a.plannedTime ?? 1440) - (b.plannedTime ?? 1440)
-
-/** The groups of the calendar: a task that is being moved, or marked, is where it will be at once. */
-function periodOf(items: PeriodTasks): PeriodTasks {
-  const all = [...items.planned, ...items.undated, ...items.week]
-  const without = all.filter((item) => item.scheduledOn === null && hasOpen(item))
-  return {
-    planned: all.filter((item) => item.scheduledOn !== null).sort(inOrder),
-    undated: without.filter((item) => !item.series),
-    week: without.filter((item) => item.series),
-  }
-}
+import type { TaskListItem } from '@/shared/api'
 
 /**
- * The tasks of the open list and of the calendar as plain items, for the screens that are not on the
+ * The tasks of the open list as plain items, for the screens that are not on the
  * models yet. A screen that moves to the models takes `useSpace` instead.
  */
 export class PlainTasks {
@@ -27,9 +11,9 @@ export class PlainTasks {
 
   constructor(space: SpaceStore) {
     this.space = space
-    makeObservable<this, 'hasRows' | 'groups'>(this, {
+    makeObservable<this, 'hasRows'>(this, {
       ...{ hasRows: computed, items: computed, isNarrowing: computed, itemsOf: computed },
-      ...{ day: computed, groups: computed, period: computedStruct, isFailed: computed },
+      ...{ day: computed, isFailed: computed },
       notSaved: computedStruct,
     })
   }
@@ -59,19 +43,6 @@ export class PlainTasks {
   /** Whether the open list cannot be read. */
   get isFailed() {
     return this.space.isUnreadable && this.space.request.list !== null
-  }
-
-  private get groups() {
-    const { calendarItems } = this.space.tasks
-    return calendarItems && periodOf(calendarItems)
-  }
-  /**
-   * The tasks of the days on screen in the calendar. The previous ones stay until the ones of a new
-   * period come, so `items` may lack some of its days while `reading`.
-   */
-  get period() {
-    const { tasks, request, isUnreadable } = this.space
-    return { items: this.groups, reading: tasks.isTurning(request), failed: isUnreadable }
   }
 
   /**

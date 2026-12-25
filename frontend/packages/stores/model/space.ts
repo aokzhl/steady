@@ -2,6 +2,7 @@ import type { SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
 import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { action, computedStruct, makeObservable, observable, reaction } from 'mobx'
+import { CalendarStore } from './calendar.ts'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
 import { LabelsStore, type LabelsApi } from './labels.ts'
 import { PlaceStore, type PlaceApi } from './place.ts'
@@ -44,6 +45,7 @@ export class SpaceStore<Place extends string = string> {
   readonly projects: ProjectsStore<Place>
   readonly labels: LabelsStore<Place>
   readonly tasks: TasksStore
+  readonly calendar: CalendarStore
   readonly focus: FocusStore
   readonly profile: ProfileStore
   readonly place: PlaceStore
@@ -66,6 +68,7 @@ export class SpaceStore<Place extends string = string> {
     this.focus = new FocusStore(api.focus, ports)
     this.profile = new ProfileStore(api.profile)
     this.place = new PlaceStore(api.place)
+    this.calendar = new CalendarStore(this.tasks, this.place)
     makeObservable<this, 'receive' | 'opened'>(this, {
       today: observable,
       opened: observable,

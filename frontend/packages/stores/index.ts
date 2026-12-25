@@ -1,3 +1,4 @@
+export { CalendarStore } from './model/calendar.ts'
 export type { Problem } from './model/command-runner.ts'
 export {
   FocusStore,

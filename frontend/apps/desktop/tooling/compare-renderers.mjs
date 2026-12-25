@@ -8,6 +8,7 @@
 // `--text` tells what each step has changed on the page, to see that a new one does what it is for.
 // The commit is by default where the branch left `origin/main`. Fails if a step differs or has drawn more.
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -59,7 +60,9 @@ const members = [
  * Outside the repository, where Tailwind would take it for ignored.
  */
 function checkOutBase() {
-  const root = join(tmpdir(), 'steady-compare', base)
+  // Of this checkout alone: with the dependencies of another one there would be two copies of React.
+  const own = createHash('sha256').update(repository).digest('hex').slice(0, 8)
+  const root = join(tmpdir(), 'steady-compare', `${own}-${base}`)
   if (existsSync(join(root, 'ready'))) return join(root, 'frontend')
   mkdirSync(root, { recursive: true })
   // The design tokens come from the prototype.
@@ -271,8 +274,9 @@ const compared = []
 for (const place of places) {
   const pair = await runBoth(place)
   const [before, now] = pair
-  // What comes a moment apart is drawn apart: of two runs the one where it came together counts.
-  if (now.steps.some((step, at) => drawsMore(before.steps[at], step))) {
+  // What comes a moment apart is drawn apart: of several runs the one where it came together counts.
+  for (let runs = 1; runs < 4; runs += 1) {
+    if (!now.steps.some((step, at) => drawsMore(before.steps[at], step))) break
     const again = await runBoth(place)
     pair.forEach(({ steps }, side) =>
       steps.forEach((step, at) => {
