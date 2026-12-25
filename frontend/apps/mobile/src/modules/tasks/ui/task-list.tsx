@@ -203,10 +203,22 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
             </FoldingRows>
           </View>
         )}
+        <ReadsOn stores={space.stores} />
         <OpenedDetails tasks={tasks} />
       </View>
     </Appear>
   )
+})
+
+/** A list of the done tasks that has older ones: they are read as the user comes near its end. */
+const ReadsOn = observer(function ReadsOn({ stores }: { stores: OpenSpace['stores'] }) {
+  const { onNearEnd } = useScreenScroll()
+  const { hasMore } = stores.tasks
+  useEffect(
+    () => (hasMore ? onNearEnd(() => stores.showMore()) : undefined),
+    [hasMore, onNearEnd, stores],
+  )
+  return null
 })
 
 /** A group of the list. Only the one of a changed task is drawn anew, and in it the row of the task. */

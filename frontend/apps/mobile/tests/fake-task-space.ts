@@ -212,6 +212,8 @@ export const device = {
   failPlaces: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
   failWrites: false,
+  /** How many done tasks each request for the open screens asked for, in order. */
+  asked: [] as (number | undefined)[],
   /** What was looked for, in order. */
   searches: [] as string[],
   /** Searches fail, as in a file that cannot be read. */
@@ -262,6 +264,7 @@ export const device = {
     device.failDay = false
     device.failPlaces = false
     device.failWrites = false
+    device.asked = []
     device.searches = []
     device.failSearch = false
     device.searching = Promise.resolve()
@@ -957,6 +960,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         })
       }, onError),
     watchSpace({ today, list, occurrence }, listener, onError) {
+      if (list) device.asked.push(list.most)
       let isWatched = true
       const show = () => {
         if (device.holdLists || (device.holdDetails && occurrence !== null)) return

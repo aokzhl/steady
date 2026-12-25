@@ -1,4 +1,4 @@
-import { listHeading, taskCountLabel } from '@steady/task-sync/task-list'
+import { foundLabel, listHeading } from '@steady/task-sync/task-list'
 import {
   chosenLabels,
   filtersOf,
@@ -90,7 +90,7 @@ export const ListFilters = observer(function ListFilters({ shown }: { shown: Lis
         fontSize: typography.label.size - 1,
       }}
     >
-      {taskCountLabel(found)}
+      {foundLabel(found, stores.tasks.hasMore)}
     </Text>
   )
   // A long row scrolls out under the edges of the screen, past the margins of the list.
