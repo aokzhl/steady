@@ -121,3 +121,16 @@ test('a change of one field draws no other field of the details', async () => {
     'TitleField',
   ])
 })
+
+test('a letter of the title draws no other field of the new task', async () => {
+  await openLists(tasks, [house])
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  await press('Новая задача')
+  await press('Подробнее')
+  takeRenders()
+  await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Врач'))
+  const { counts } = takeRenders()
+  expect(counts).toMatchObject({ TitleField: 1, FormActions: 1 })
+  for (const name of ['NewTaskSheet', 'ScheduleField', 'PriorityField', 'ProjectField', 'NotePart'])
+    expect(counts).not.toHaveProperty(name)
+})

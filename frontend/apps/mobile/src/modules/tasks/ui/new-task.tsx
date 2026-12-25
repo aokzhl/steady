@@ -1,26 +1,19 @@
 import ArrowUp from 'lucide-react-native/icons/arrow-up'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import Plus from 'lucide-react-native/icons/plus'
-import type { DraftChild, ProjectListItem, TaskDraft, TaskOccurrence } from '@steady/task-sync'
+import type { TaskDraft } from '@steady/task-sync'
 import { addToDayLabel } from '@steady/task-sync/calendar'
-import { chosenProjectProblem } from '@steady/task-sync/project'
-import {
-  addDays,
-  hasQuickAdd,
-  quickAddDay,
-  quickAddLabels,
-  quickAddProject,
-} from '@steady/task-sync/task-list'
+import { addDays, hasQuickAdd, quickAddDay } from '@steady/task-sync/task-list'
 import { plannedFor } from '@steady/task-sync/series'
 import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
-import { draftChildProblem } from '@steady/task-sync/task-draft'
+import { draftChildProblem, isEmptyDraft } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
-import { titleProblem } from '@steady/task-sync/task-title'
 import { observer } from 'mobx-react-lite'
-import { useRef, useState } from 'react'
-import { Alert as SystemDialog, Keyboard, View, type TextInputInstance } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { Keyboard, View, type TextInputInstance } from 'react-native'
 import { TaskTools } from '@/modules/focus'
-import { LabelChips, LabelsField, useLabelPicker } from '@/modules/labels'
+import { LabelChips, LabelsField } from '@/modules/labels'
 import { ProjectChip, ProjectPicker } from '@/modules/projects'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
@@ -36,10 +29,9 @@ import {
   touchTarget,
   useColors,
 } from '@/shared/ui/theme'
-import { useNewTaskForm } from '../model/new-task'
-import { useNoteEditor } from '../model/note-editor'
+import { NewTaskStore, type NewTaskPlace, type OnAdded } from '../model/new-task'
+import { useNoteEditor, type NoteEditor } from '../model/note-editor'
 import type { OpenSpace } from '../model/open-space'
-import { useCreateTask, type NewTaskPlace, type QuickTask } from '../model/create-task'
 import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
@@ -51,69 +43,211 @@ import { useRestoredTasks, useTasks } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
-/** The schedule, the priority and the project of the form, first those of the list. */
-const DraftFields = observer(function DraftFields({
-  draft,
-  projects,
-  projectProblem,
-  disabled,
-  schedules,
-  onLeave,
-  onLeaveNote,
-  onChange,
-}: {
-  draft: TaskDraft
-  projects: readonly ProjectListItem[]
-  projectProblem: string | null
-  disabled: boolean
-  /** The form opened for its schedule, which opens over it. */
-  schedules: boolean
-  /** The user is done with the fields of the form. */
-  onLeave: () => void
-  /** The user is done with the note; the keyboard of another field stays under a menu. */
-  onLeaveNote: () => void
-  onChange: (change: Partial<TaskDraft>) => void
-}) {
-  const { today } = useTasks()
-  const [scheduling, setScheduling] = useState(schedules)
+// The fields of the form. Each follows its own values: a change of one draws no other.
+
+type FieldProps = { store: NewTaskStore }
+
+/** One value of the form as the user changes it. */
+const useField = <Name extends keyof TaskDraft>({ form }: NewTaskStore, name: Name) =>
+  useWatch<TaskDraft, Name>({ control: form.control, name }) as TaskDraft[Name]
+
+/** The labels by their ids, in order; one deleted meanwhile is none. */
+const labelsOf = ({ space }: NewTaskStore, ids: readonly string[]) =>
+  (space.stores.labels.data ?? []).filter(({ id }) => ids.includes(id))
+
+/** The title, the same field in the row and in the full form, so that the keyboard stays. */
+const TitleField = observer(function TitleField({
+  store,
+  field,
+}: FieldProps & { field: React.Ref<TextInputInstance> }) {
+  const title = useField(store, 'title')
+  const { isFull, isCreating, create } = store
   return (
-    <>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
-        <ScheduleChip
-          label={scheduleChipLabel(draft.plannedTime, { ...plannedFor(draft), today })}
-          repeat={draft.repeat}
-          disabled={disabled}
-          onPress={() => {
-            onLeave()
-            setScheduling(true)
-          }}
-        />
-        <PriorityPicker
-          priority={draft.priority}
-          disabled={disabled}
-          onOpen={onLeaveNote}
-          onChange={(priority) => onChange({ priority })}
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing['space-2'] }}>
+      <View style={{ flex: 1 }}>
+        <TextField
+          ref={field}
+          label="Название"
+          labelHidden
+          borderless={!isFull}
+          placeholder="Что нужно сделать?"
+          value={title}
+          error={store.titleProblem ?? undefined}
+          onChangeText={store.type}
+          editable={!isCreating}
+          autoFocus
+          returnKeyType="done"
+          // In the form only «Создать задачу» creates the task.
+          submitBehavior={isFull ? 'blurAndSubmit' : 'submit'}
+          onSubmitEditing={isFull ? undefined : create}
+          testID="new-task-title"
         />
       </View>
-      <ProjectPicker
-        value={draft.project}
-        projects={projects}
-        problem={projectProblem}
-        disabled={disabled}
-        onOpen={onLeaveNote}
-        onChange={(project) => onChange({ project })}
+      {!isFull && <CreateButton disabled={title.trim() === '' || isCreating} onPress={create} />}
+    </View>
+  )
+})
+
+/** The day, the time and the repeat of the form with «Расписание» over it. */
+const ScheduleField = observer(function ScheduleField({ store }: FieldProps) {
+  const { today } = useTasks()
+  const day = useField(store, 'day')
+  const plannedTime = useField(store, 'plannedTime')
+  const repeat = useField(store, 'repeat')
+  const [scheduling, setScheduling] = useState(store.schedulesFirst)
+  return (
+    <>
+      <ScheduleChip
+        label={scheduleChipLabel(plannedTime, {
+          ...plannedFor({ day, plannedTime, repeat }),
+          today,
+        })}
+        repeat={repeat}
+        disabled={store.isCreating}
+        onPress={() => {
+          store.leaveFields()
+          setScheduling(true)
+        }}
       />
       {scheduling && (
         <ScheduleSheet
-          schedule={{ day: draft.day, plannedTime: draft.plannedTime, repeat: draft.repeat }}
+          schedule={{ day, plannedTime, repeat }}
           today={today}
           save={async ({ day, plannedTime, repeat = null }) => {
-            onChange({ day, plannedTime, repeat })
+            store.change({ day, plannedTime, repeat })
             return null
           }}
           onClose={() => setScheduling(false)}
         />
       )}
+    </>
+  )
+})
+
+const PriorityField = observer(function PriorityField({ store }: FieldProps) {
+  return (
+    <PriorityPicker
+      priority={useField(store, 'priority')}
+      disabled={store.isCreating}
+      onOpen={store.leaveNote}
+      onChange={(priority) => store.change({ priority })}
+    />
+  )
+})
+
+const ProjectField = observer(function ProjectField({ store }: FieldProps) {
+  const project = useField(store, 'project')
+  return (
+    <ProjectPicker
+      value={project}
+      projects={store.space.stores.projects.data ?? []}
+      problem={store.projectProblem(project)}
+      disabled={store.isCreating}
+      onOpen={store.leaveNote}
+      onChange={(project) => store.change({ project })}
+    />
+  )
+})
+
+const SubtasksPart = observer(function SubtasksPart({ store }: FieldProps) {
+  const children = useField(store, 'children')
+  const typed = useField(store, 'newChild')
+  return (
+    <SubtasksField
+      items={children.map((each) => ({
+        ...{ id: each.id, title: each.title },
+        problem: store.isChildWrong ? draftChildProblem(each) : null,
+      }))}
+      progress={children.length === 0 ? null : { done: 0, total: children.length }}
+      field={store.subtaskField}
+      text={typed}
+      problem={store.childProblem(typed)}
+      disabled={store.isCreating}
+      onOpen={store.openChild}
+      onChange={store.typeChild}
+      onAdd={() => void store.addChild()}
+    />
+  )
+})
+
+const NotePart = observer(function NotePart({
+  store,
+  editor,
+}: FieldProps & { editor: NoteEditor }) {
+  const note = useField(store, 'note') ?? ''
+  return (
+    <NoteField
+      editor={editor}
+      text={note}
+      // The draft is written with every change, in an instant; the form tells its failure below.
+      status={note !== '' && !store.isUnsaved ? 'saved' : null}
+      problem={store.isNoteWrong ? noteProblem(note) : null}
+    />
+  )
+})
+
+const LabelsPart = observer(function LabelsPart({ store }: FieldProps) {
+  return (
+    <LabelsField
+      value={labelsOf(store, useField(store, 'labels'))}
+      picker={store.picker}
+      disabled={store.isCreating}
+      onOpen={store.leaveFields}
+    />
+  )
+})
+
+const ToolsPart = observer(function ToolsPart({ store }: FieldProps) {
+  return (
+    <TaskTools
+      title={useField(store, 'title')}
+      plan={useField(store, 'pomodoroPlan') ?? null}
+      disabled={store.isCreating}
+      onOpen={store.leaveFields}
+      onChange={async (pomodoroPlan) => store.change({ pomodoroPlan })}
+    />
+  )
+})
+
+/** Why the draft is not saved, not read, or gave no task. */
+const FormProblems = observer(function FormProblems({ store }: FieldProps) {
+  const { isFull } = store
+  return (
+    <>
+      {isFull && store.isUnsaved && (
+        <NotSaved testID="retry-draft" onRetry={() => void store.save()} />
+      )}
+      {(store.quick.failed || store.full.failed) && <Alert>{createFailed}</Alert>}
+      {store.opening.failed && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
+      {!isFull && <QuickProjectProblem store={store} />}
+    </>
+  )
+})
+const QuickProjectProblem = observer(function QuickProjectProblem({ store }: FieldProps) {
+  const problem = store.projectProblem(useField(store, 'project'))
+  return problem !== null && <Alert>{problem}</Alert>
+})
+
+/** The actions under the full form. */
+const FormActions = observer(function FormActions({ store }: FieldProps) {
+  const draft = useWatch({ control: store.form.control }) as TaskDraft
+  return (
+    <>
+      <Action
+        label="Удалить черновик"
+        variant="quiet"
+        testID="discard-draft"
+        // There is no draft to delete while the form holds nothing but a day and a project.
+        disabled={isEmptyDraft(draft) || store.isCreating}
+        onPress={store.askToDiscard}
+      />
+      <View style={{ flex: 1 }} />
+      <Action
+        label="Создать задачу"
+        testID="create-from-draft"
+        disabled={draft.title.trim() === '' || store.isCreating}
+        onPress={store.create}
+      />
     </>
   )
 })
@@ -161,366 +295,148 @@ const DayChip = observer(function DayChip({
   )
 })
 
+/** The labels of a task added with its title only, first the one of its list; each can be taken away. */
+const QuickLabels = observer(function QuickLabels({ store }: FieldProps) {
+  const labels = useField(store, 'labels')
+  if (labels.length === 0) return null
+  return (
+    <LabelChips
+      labels={labelsOf(store, labels)}
+      disabled={store.isCreating}
+      onRemove={({ id }) => store.setLabel(id, false)}
+    />
+  )
+})
+
+/** What a task added with its title only gets besides it, and the way to the full form. */
+const QuickRow = observer(function QuickRow({
+  store,
+  field,
+}: FieldProps & { field: React.RefObject<TextInputInstance | null> }) {
+  const { hasDraft, isCreating, place, space } = store
+  const project = useField(store, 'project')
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        // The largest text takes more lines.
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: spacing['space-2'],
+      }}
+    >
+      <DayChip
+        day={useField(store, 'day')}
+        list={place.day}
+        disabled={isCreating}
+        onChange={(day) => store.change({ day })}
+        onAnother={
+          hasDraft === false
+            ? () => {
+                Keyboard.dismiss()
+                void store.openForm({ schedules: true })
+              }
+            : null
+        }
+      />
+      <ProjectChip
+        value={project}
+        projects={space.stores.projects.data ?? []}
+        problem={store.projectProblem(project)}
+        disabled={isCreating}
+        onChange={(project) => store.change({ project })}
+      />
+      {hasDraft !== null && (
+        <View style={{ marginLeft: 'auto' }}>
+          <Action
+            // As short as «Подробнее»: the row must not get another line as the draft is found.
+            label={hasDraft ? 'Черновик' : 'Подробнее'}
+            accessibilityLabel={hasDraft ? 'Продолжить черновик' : 'Подробнее'}
+            variant="text"
+            room="narrow"
+            testID="full-form"
+            disabled={isCreating}
+            onPress={() => {
+              void store.openForm()
+              // The keyboard stays for the title, which is the same field in both. A draft has more to
+              // look at than the keyboard leaves room for.
+              if (hasDraft) Keyboard.dismiss()
+              else field.current?.focus()
+            }}
+          />
+        </View>
+      )}
+    </View>
+  )
+})
+
+/** The subtask of the draft that is open over the form. */
+const OpenedChild = observer(function OpenedChild({ store }: FieldProps) {
+  const children = useField(store, 'children')
+  const parentPlan = useField(store, 'pomodoroPlan') ?? null
+  const child = children.find(({ id }) => id === store.openedChild)
+  if (!child) return null
+  const { id } = child
+  return (
+    <DraftSubtaskSheet
+      key={id}
+      child={child}
+      parentPlan={parentPlan}
+      save={store.save}
+      failed={store.isUnsaved}
+      onChange={(change) => store.changeChild(id, () => change)}
+      onSetLabel={(label, given) => store.setChildLabel(id, label, given)}
+      onRemove={() => store.askToRemoveChild(child)}
+      onClose={store.closeChild}
+    />
+  )
+})
+
 /**
  * «Новая задача». It opens as a row on the keyboard: a title and «Готово», which adds the task to the
- * day, the project and the label of `place`; each can be changed there. «Подробнее» turns the same
+ * day, the project and the label of its place; each can be changed there. «Подробнее» turns the same
  * sheet into the full form with all of it, and «Продолжить черновик» with the draft of the space,
  * which stays as it was left (M9 (#136)).
  */
-const NewTaskSheet = observer(function NewTaskSheet({
-  space,
-  place,
-  firstTitle,
-  onSetAside,
-  onAdded,
-  onClose,
-}: {
-  space: OpenSpace
-  place: NewTaskPlace
-  firstTitle: string
-  /** The draft opened instead of the title typed before it, which the next sheet starts with. */
-  onSetAside: (title: string) => void
-  onAdded: OnAdded
-  onClose: () => void
-}) {
-  const { today } = useTasks()
-  const { list } = place
+const NewTaskSheet = observer(function NewTaskSheet({ store }: FieldProps) {
+  // The form is of the store; it works once a component has it.
+  useForm({ formControl: store.form.formControl })
+  useEffect(() => store.start(), [store])
   const field = useRef<TextInputInstance>(null)
-  const [title, setTitle] = useState(firstTitle)
-  /** What a task added with its title only gets besides it. */
-  const [quickTask, setQuickTask] = useState<QuickTask>(() => ({
-    day: place.day,
-    project: quickAddProject(list),
-    labels: quickAddLabels(list),
-  }))
-  /** The full form is opened for a day its row does not offer. */
-  const [schedules, setSchedules] = useState(false)
-  /** What to correct in the title the user tried to create a task with. */
-  const [problem, setProblem] = useState<string | null>(null)
-  const quick = useCreateTask(space.owner, (task) => onAdded(task, { details: false }))
-  const form = useNewTaskForm(space.owner, place, today, (task) => {
-    onClose()
-    onAdded(task, { details: true })
-  })
-  const { draft } = form
-  const picker = useLabelPicker(({ id }, assigned) => form.setLabel(id, assigned))
-  const note = draft?.note ?? ''
+  const { isFull } = store
   const editor = useNoteEditor({
-    note,
-    change: (text) => form.change({ note: text === '' ? null : text }),
-    save: form.save,
+    note: useField(store, 'note') ?? '',
+    change: (text) => store.change({ note: text === '' ? null : text }),
+    save: store.save,
   })
-  const subtaskField = useRef<TextInputInstance>(null)
-  /** The subtask of the draft whose sheet is open, by its id there. */
-  const [childId, setChildId] = useState<string | null>(null)
-  const child = draft?.children.find(({ id }) => id === childId) ?? null
-  /** Whether the user tried to create a task with a subtask to correct. */
-  const [wrongChild, setWrongChild] = useState(false)
-  /** What to correct in the note the user tried to create a task with. */
-  const [wrongNote, setWrongNote] = useState(false)
-  const typed = draft?.title ?? title
-  /** The labels by their ids, in order; one deleted meanwhile is none. */
-  const labelsOf = (ids: readonly string[]) =>
-    (space.stores.labels.data ?? []).filter(({ id }) => ids.includes(id))
-  const projects = space.stores.projects.data
-  /** Another device may archive the chosen project; what is typed waits for another one. */
-  const projectProblem = projects && chosenProjectProblem((draft ?? quickTask).project, projects)
-  const creating = quick.isPending || form.create.isPending
-  const ready = typed.trim() !== '' && !creating
-
-  function type(text: string) {
-    setProblem(null)
-    if (draft) form.change({ title: text })
-    else setTitle(text)
-  }
-
-  function create() {
-    // A second press while the task is being written must not add it twice.
-    if (!ready) return
-    const invalid = titleProblem(typed)
-    setProblem(invalid)
-    if (invalid !== null || projectProblem !== null) return
-    if (noteProblem(note) !== null) return setWrongNote(true)
-    if (!draft) return createQuickly()
-    if (!form.addChild()) return subtaskField.current?.focus()
-    const wrong = draft.children.find((each) => draftChildProblem(each) !== null)
-    if (wrong) {
-      setWrongChild(true)
-      return openChild(wrong.id)
-    }
-    form.create.mutate()
-  }
-
-  function createQuickly() {
-    quick.mutate({ title, ...quickTask }, { onSuccess: onClose })
-  }
-
-  function openForm() {
-    quick.reset()
-    form.open({ title, ...quickTask }, { onSuccess: (stored) => stored && onSetAside(title) })
-  }
-
-  /** Closes the sheet once the draft is saved or the input that could not be is given up. */
-  async function close() {
-    if (draft === null || ((await editor.leave()) && (await form.save()))) return onClose()
-    SystemDialog.alert(
-      'Черновик не сохранён',
-      'Не удалось записать последние изменения. Если закрыть форму без сохранения, они пропадут.',
-      [
-        { text: 'Не сохранять', style: 'destructive', onPress: onClose },
-        { text: 'Повторить', onPress: () => void close() },
-      ],
-      { cancelable: true },
-    )
-  }
-
-  /** Another control of the form is used, so the user is done with its fields. */
-  function leaveFields() {
-    // The editor of the note does not hear `Keyboard.dismiss`.
-    void editor.leave()
-    Keyboard.dismiss()
-  }
-
-  function openChild(id: string) {
-    leaveFields()
-    setChildId(id)
-  }
-
-  function askToRemoveChild({ id, title }: DraftChild) {
-    SystemDialog.alert(
-      'Удалить подзадачу?',
-      `«${title.trim()}» со всем введённым будет удалена из черновика.`,
-      [
-        { text: 'Оставить', style: 'cancel' },
-        {
-          text: 'Удалить',
-          style: 'destructive',
-          onPress() {
-            setChildId(null)
-            form.removeChild(id)
-          },
-        },
-      ],
-      { cancelable: true },
-    )
-  }
-
-  function askToDiscard() {
-    // The keyboard would come back after the dialog, over a form that is closing.
-    leaveFields()
-    SystemDialog.alert(
-      'Удалить черновик?',
-      'Название, расписание, приоритет, проект, подзадачи, метки, параметры помодоро и заметка новой задачи будут удалены.',
-      [
-        { text: 'Оставить', style: 'cancel' },
-        {
-          text: 'Удалить',
-          style: 'destructive',
-          onPress() {
-            setProblem(null)
-            // An open note would come back with the next letter.
-            editor.abandon()
-            form.discard()
-            void close()
-          },
-        },
-      ],
-      { cancelable: true },
-    )
-  }
-
+  useEffect(() => store.attachEditor(editor))
   return (
     <Sheet
       title="Новая задача"
-      onClose={close}
-      onBack={() => void close()}
+      onClose={store.close}
+      onBack={() => void store.close()}
       fit
-      bar={!draft}
+      bar={!isFull}
       typesFirst
       keyboardBar={editor.bar && <NoteBar editor={editor} />}
-      footer={
-        draft && (
-          <>
-            <Action
-              label="Удалить черновик"
-              variant="quiet"
-              testID="discard-draft"
-              disabled={form.empty || creating}
-              onPress={askToDiscard}
-            />
-            <View style={{ flex: 1 }} />
-            <Action
-              label="Создать задачу"
-              testID="create-from-draft"
-              disabled={!ready}
-              onPress={create}
-            />
-          </>
-        )
-      }
+      footer={isFull && <FormActions store={store} />}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing['space-2'] }}>
-        <View style={{ flex: 1 }}>
-          <TextField
-            ref={field}
-            label="Название"
-            labelHidden
-            borderless={!draft}
-            placeholder="Что нужно сделать?"
-            value={typed}
-            error={problem ?? undefined}
-            onChangeText={type}
-            editable={!creating}
-            autoFocus
-            returnKeyType="done"
-            // In the form only «Создать задачу» creates the task.
-            submitBehavior={draft ? 'blurAndSubmit' : 'submit'}
-            onSubmitEditing={draft ? undefined : create}
-            testID="new-task-title"
-          />
-        </View>
-        {!draft && <CreateButton disabled={!ready} onPress={create} />}
-      </View>
-      {draft && (
-        <DraftFields
-          draft={draft}
-          projects={projects ?? []}
-          projectProblem={projectProblem}
-          disabled={creating}
-          schedules={schedules}
-          onLeave={leaveFields}
-          onLeaveNote={() => {
-            if (editor.editing) leaveFields()
-          }}
-          onChange={form.change}
-        />
-      )}
-      {draft && (
-        <SubtasksField
-          items={draft.children.map((each) => ({
-            id: each.id,
-            title: each.title,
-            problem: wrongChild ? draftChildProblem(each) : null,
-          }))}
-          progress={draft.children.length === 0 ? null : { done: 0, total: draft.children.length }}
-          field={subtaskField}
-          text={draft.newChild}
-          problem={form.childProblem}
-          disabled={creating}
-          onOpen={openChild}
-          onChange={form.typeChild}
-          onAdd={form.addChild}
-        />
-      )}
-      {draft && (
-        <NoteField
-          editor={editor}
-          text={note}
-          // The draft is written with every change, in an instant; the form tells its failure below.
-          status={note !== '' && !form.failed ? 'saved' : null}
-          problem={wrongNote ? noteProblem(note) : null}
-        />
-      )}
-      {draft && (
-        <LabelsField
-          value={labelsOf(draft.labels)}
-          picker={picker}
-          disabled={creating}
-          onOpen={leaveFields}
-        />
-      )}
-      {draft && (
-        <TaskTools
-          title={draft.title}
-          plan={draft.pomodoroPlan ?? null}
-          disabled={creating}
-          onOpen={leaveFields}
-          onChange={async (pomodoroPlan) => form.change({ pomodoroPlan })}
-        />
-      )}
-      {draft && form.failed && <NotSaved testID="retry-draft" onRetry={() => void form.save()} />}
-      {(quick.isError || form.create.isError) && <Alert>{createFailed}</Alert>}
-      {form.unreadable && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
-      {!draft && projectProblem !== null && <Alert>{projectProblem}</Alert>}
-      {!draft && quickTask.labels.length > 0 && (
-        <LabelChips
-          labels={labelsOf(quickTask.labels)}
-          disabled={creating}
-          onRemove={({ id }) =>
-            setQuickTask((task) => ({
-              ...task,
-              labels: task.labels.filter((label) => label !== id),
-            }))
-          }
-        />
-      )}
-      {!draft && (
-        <View
-          style={{
-            flexDirection: 'row',
-            // The largest text takes more lines.
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: spacing['space-2'],
-          }}
-        >
-          <DayChip
-            day={quickTask.day}
-            list={place.day}
-            disabled={creating}
-            onChange={(day) => setQuickTask((task) => ({ ...task, day }))}
-            onAnother={
-              form.hasDraft === false
-                ? () => {
-                    Keyboard.dismiss()
-                    setSchedules(true)
-                    openForm()
-                  }
-                : null
-            }
-          />
-          <ProjectChip
-            value={quickTask.project}
-            projects={projects ?? []}
-            problem={projectProblem}
-            disabled={creating}
-            onChange={(project) => setQuickTask((task) => ({ ...task, project }))}
-          />
-          {form.hasDraft !== null && (
-            <View style={{ marginLeft: 'auto' }}>
-              <Action
-                // As short as «Подробнее»: the row must not get another line as the draft is found.
-                label={form.hasDraft ? 'Черновик' : 'Подробнее'}
-                accessibilityLabel={form.hasDraft ? 'Продолжить черновик' : 'Подробнее'}
-                variant="text"
-                room="narrow"
-                testID="full-form"
-                disabled={creating}
-                onPress={() => {
-                  openForm()
-                  // The keyboard stays for the title, which is the same field in both. A draft has more to
-                  // look at than the keyboard leaves room for.
-                  if (form.hasDraft) Keyboard.dismiss()
-                  else field.current?.focus()
-                }}
-              />
-            </View>
-          )}
+      <TitleField store={store} field={field} />
+      {isFull && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing['space-2'] }}>
+          <ScheduleField store={store} />
+          <PriorityField store={store} />
         </View>
       )}
-      {child && (
-        <DraftSubtaskSheet
-          key={child.id}
-          child={child}
-          parentPlan={draft?.pomodoroPlan ?? null}
-          save={form.save}
-          failed={form.failed}
-          onChange={(change) => form.changeChild(child.id, change)}
-          onSetLabel={(label, given) => form.setChildLabel(child.id, label, given)}
-          onRemove={() => askToRemoveChild(child)}
-          onClose={() => setChildId(null)}
-        />
-      )}
+      {isFull && <ProjectField store={store} />}
+      {isFull && <SubtasksPart store={store} />}
+      {isFull && <NotePart store={store} editor={editor} />}
+      {isFull && <LabelsPart store={store} />}
+      {isFull && <ToolsPart store={store} />}
+      <FormProblems store={store} />
+      {!isFull && <QuickLabels store={store} />}
+      {!isFull && <QuickRow store={store} field={field} />}
+      <OpenedChild store={store} />
     </Sheet>
   )
 })
@@ -551,9 +467,6 @@ function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () =>
     </Press>
   )
 }
-
-/** Hears of a task just created; `details` asks to open them, as after the full form. */
-type OnAdded = (task: TaskOccurrence, options: { details: boolean }) => void
 
 /**
  * «＋» in the bottom right corner of a list, which opens «Новая задача». «Выполненные», an
@@ -609,9 +522,14 @@ const NewTaskButton = observer(function NewTaskButton({
   onAdded: OnAdded
 }) {
   const colors = useColors()
-  const [sheet, setSheet] = useState<{ firstTitle: string } | null>(null)
+  const [sheet, setSheet] = useState<NewTaskStore | null>(null)
   /** The title for the next sheet; another space starts the screen, and so this, anew. */
   const [setAside, keepAside] = useState('')
+  /** Where to tell of the task by the time it is written. */
+  const latest = useRef(onAdded)
+  useEffect(() => {
+    latest.current = onAdded
+  })
   // A sheet already open keeps what the user typed.
   if (!sheet && (!available || space.isUnreadable)) return null
   return (
@@ -621,7 +539,14 @@ const NewTaskButton = observer(function NewTaskButton({
         accessibilityLabel={label}
         testID="new-task"
         onPress={() => {
-          setSheet({ firstTitle: setAside })
+          const sheet: NewTaskStore = new NewTaskStore({
+            ...{ space, place, onAdded: (...added) => latest.current(...added) },
+            firstTitle: setAside,
+            onSetAside: keepAside,
+            // Another one may be open by the time a task of this one is written.
+            onClose: () => setSheet((shown) => (shown === sheet ? null : shown)),
+          })
+          setSheet(sheet)
           keepAside('')
         }}
         style={({ pressed }) => ({
@@ -637,16 +562,7 @@ const NewTaskButton = observer(function NewTaskButton({
       >
         <Plus size={25} color={colors['primary-foreground']} />
       </Press>
-      {sheet && (
-        <NewTaskSheet
-          space={space}
-          place={place}
-          firstTitle={sheet.firstTitle}
-          onSetAside={keepAside}
-          onAdded={onAdded}
-          onClose={() => setSheet(null)}
-        />
-      )}
+      {sheet && <NewTaskSheet store={sheet} />}
     </>
   )
 })

@@ -210,6 +210,8 @@ export const device = {
   failDay: false,
   /** The place cannot be kept. */
   failPlaces: false,
+  /** The draft of «Новая задача» cannot be read. */
+  failDraft: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
   failWrites: false,
   /** How many done tasks each request for the open screens asked for, in order. */
@@ -263,6 +265,7 @@ export const device = {
     device.failOpening = false
     device.failDay = false
     device.failPlaces = false
+    device.failDraft = false
     device.failWrites = false
     device.asked = []
     device.searches = []
@@ -1179,6 +1182,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async readDraft() {
       assertOpened()
+      if (device.failDraft) throw new Error('disk I/O error')
       return device.drafts.get(file) ?? null
     },
     async saveDraft(draft) {

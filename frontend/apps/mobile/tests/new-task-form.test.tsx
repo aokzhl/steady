@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { Alert } from 'react-native'
+import { newDraft } from '@steady/task-sync/task-draft'
 import { accountStore } from '@/modules/account'
 import { device, fakeSpace } from './fake-task-space'
-import { openLists, press, restartApp, showList, stopApp, systemBack } from './task-page'
+import { openLists, press, pressBack, restartApp, showList, stopApp, systemBack } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
@@ -297,4 +298,43 @@ test('a title that is too long is explained and stays in the draft', async () =>
   expect(screen.queryByRole('alert')).toBeNull()
   await press('Создать задачу')
   expect(stored()).toHaveLength(1)
+})
+
+test('a draft that cannot be read leaves the typed title in its row, and the next try opens it', async () => {
+  await openLists()
+  device.drafts.set('guest', { ...newDraft('today', today()), title: 'Черновик отчёта' })
+  device.failDraft = true
+  await press('Новая задача')
+  await typeTitle('Позвонить в банк')
+  await press('Подробнее')
+  expect(screen.getByText('Не удалось открыть черновик. Повторите попытку.')).toBeVisible()
+  expect(formIsOpen()).toBe(false)
+  expect(title()).toHaveDisplayValue('Позвонить в банк')
+  device.failDraft = false
+  await press('Подробнее')
+  expect(formIsOpen()).toBe(true)
+  expect(title()).toHaveDisplayValue('Черновик отчёта')
+  // The title typed before it waits for the next task.
+  await press('Назад')
+  await press('Новая задача')
+  expect(title()).toHaveDisplayValue('Позвонить в банк')
+})
+
+test('a second press adds the task once, and its answer closes no sheet opened meanwhile', async () => {
+  await openLists()
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Новая задача')
+  await typeTitle('Врач')
+  const add = screen.getByRole('button', { name: 'Готово' })
+  await act(() => {
+    fireEvent.press(add)
+    fireEvent.press(add)
+  })
+  await pressBack()
+  await press('Новая задача')
+  await typeTitle('Аптека')
+  await act(async () => written())
+  expect(stored().map((task) => task.title)).toEqual(['Врач'])
+  expect(title()).toHaveDisplayValue('Аптека')
 })
