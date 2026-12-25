@@ -63,13 +63,18 @@ try {
   await expect(rows()).toHaveCount(history)
   await expect(rows().last()).toHaveText(oldest)
 
-  // The list begins anew with each visit, and a task done now comes first.
+  // A task done now comes first, and the list is as long as the user has left it.
   await list('Сегодня').click()
   await main()
     .getByRole('checkbox', { name: /Сегодняшняя/ })
     .click()
   await list('Выполненные').click()
   await expect(rows().first()).toHaveText('Сегодняшняя')
+  await expect(rows()).toHaveCount(history + 1)
+
+  // After a restart it begins anew.
+  await app.close()
+  await open()
   await expect(rows()).toHaveCount(100)
 
   // A search finds what the list has not come to.
