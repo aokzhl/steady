@@ -1502,10 +1502,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         { list, filter, most }: NonNullable<SpaceRequest['list']>,
         catalog: Catalog,
       ) {
-        const read = (query: [string, unknown[]]) => family(tx, reads, 'list', query, true)
-        if (most === undefined || listDays(list, today, filter).completed === null)
-          return { family: await read(listQuery(list, today, filter)), part: null }
-        return readDone(tx, { list, filter, most }, today, read, catalog)
+        const working = workingOf(list, filter, catalog)
+        if (most === undefined || listDays(list, today, working).completed === null) {
+          const query = listQuery(list, today, working)
+          return { family: await family(tx, reads, 'list', query, true), part: null }
+        }
+        const done = { list, filter: working, most }
+        return readOnce(reads, 'done', { ...done, today }, () => readDone(tx, done, today, catalog))
       }
       return watchTables(
         [
@@ -2865,12 +2868,15 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   const itemsIn =
     (list: ListContext, today: string, filter: ListFilter) =>
     (family: Family<Row>, catalog: Catalog) => {
-      const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
-      const labels = catalog.labels.map(({ label }) => label)
-      const working = workingFilter(filter, list, labels, project)
       const { tasks, series } = listed(family, catalog)
-      return listItems(list, today, tasks, working, series)
+      return listItems(list, today, tasks, workingOf(list, filter, catalog), series)
     }
+  /** What of a filter works in a list, as an archived project shows its open tasks whatever the period. */
+  function workingOf(list: ListContext, filter: ListFilter, catalog: Catalog) {
+    const project = catalog.projects.get(listProject(list) ?? '')?.project ?? null
+    const labels = catalog.labels.map(({ label }) => label)
+    return workingFilter(filter, list, labels, project)
+  }
 
   /** The items of a list of the done ones, `most` of the last marked at most, and whether there are older. */
   const partOf = (items: TaskListItem[], { since, most }: { since: string; most: number }) => {
@@ -2885,10 +2891,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     tx: Pick<Transaction, 'getAll'>,
     { list, filter, most }: { list: ListContext; filter: ListFilter; most: number },
     today: string,
-    read: (query: [string, unknown[]]) => Promise<Family<Row>>,
     catalog: Catalog,
   ) {
-    for (let marks = most; ; marks *= 4) {
+    for (let marks = most; ; marks *= 16) {
       const [oldest] = await tx.getAll<{ completed_at: string }>(
         `SELECT completed_at FROM task_occurrences
           WHERE completed_at > '' AND completed = 1 AND +parent_occurrence_id IS NULL
@@ -2896,7 +2901,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         [marks],
       )
       const since = oldest?.completed_at ?? ''
-      const family = await read(listQuery(list, today, filter, since))
+      const query = listQuery(list, today, filter, since)
+      const family = await readFamily(tx, ...query, { children: true })
       const { items } = partOf(itemsIn(list, today, filter)(family, catalog), { since, most })
       if (since === '' || items.length === most) return { family, part: { since, most } }
     }

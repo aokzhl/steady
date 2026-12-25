@@ -236,9 +236,23 @@ test('a list of the done goes on by parts, each one from its beginning', async (
   listed(page + 5, false)
   space.showMore()
   expect(most()).toBe(page * 2)
+  listed(page + 5, true)
   space.place.narrow({ ...noFilter, labels: ['urgent'] })
   expect(most()).toBe(page)
-  space.place.openList('all')
-  space.place.openList('completed')
+  // The rows are still of the previous filter, and their end says nothing of this one.
+  space.showMore()
   expect(most()).toBe(page)
+})
+
+test('a list of the done is as long as it was once the user comes back from another module', async () => {
+  const { space, requests, send } = createFakeSpace({ view: { ...firstView, list: 'completed' } })
+  await space.place.restore()
+  space.watch()
+  const occurrences = [occurrence('o', 't')]
+  send(snapshot({ list: [row('o')], hasMore: true, tasks: [task('t', 'Зарядка')], occurrences }))
+  space.showMore()
+  const { most } = requests.at(-1)!.list!
+  space.place.openModule('calendar')
+  space.place.openModule('tasks')
+  expect(requests.at(-1)!.list!.most).toBe(most)
 })

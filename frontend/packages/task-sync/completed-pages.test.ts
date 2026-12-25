@@ -5,7 +5,7 @@ import { noFilter } from '@steady/task-sync/list-filter'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
 import { addSeries, itemsOf, ticking, when } from './tooling/watches.ts'
 
-const { open } = testSpaces()
+const { open, databaseOf } = testSpaces()
 const today = '2026-12-23'
 
 /** The titles «Выполненные» shows, or another list, with whether it goes on. */
@@ -77,6 +77,50 @@ describe.each(['guest', accountA])('«Выполненные» of %s in parts', 
     })
     const done = { list: { project: home }, filter: { ...noFilter, period: 'completed' } } as const
     expect(await pageOf(tasks, 1, done)).toEqual({ titles: ['Давно'], hasMore: false })
+  })
+
+  test('an archived project shows its open tasks whatever the period', async () => {
+    const old = (await tasks.createProject({ name: 'Старый' })).id
+    for (const title of ['1', '2']) await tasks.createTask({ title, day: today, project: old })
+    await finish('Готова', { project: old })
+    await finish('Другая')
+    await tasks.archiveProject(old)
+    const done = { list: { project: old }, filter: { ...noFilter, period: 'completed' } } as const
+    expect(await pageOf(tasks, 1, done)).toEqual({ titles: ['1', '2'], hasMore: false })
+  })
+
+  test('another task opened beside the list does not read the list again', async () => {
+    const urgent = (await tasks.createLabel({ name: 'срочно' })).id
+    const [first, second] = [await finish('1', { labels: [urgent] }), await finish('2')]
+    for (let index = 0; index < 20; index += 1) await finish('Другая ' + index)
+    const reads: string[] = []
+    const database = databaseOf(tasks)
+    const readTransaction = database.readTransaction.bind(database)
+    database.readTransaction = ((run: Parameters<typeof readTransaction>[0], ...more) =>
+      readTransaction(
+        (tx) => {
+          const getAll = tx.getAll.bind(tx)
+          tx.getAll = ((sql: string, params?: unknown[]) => {
+            reads.push(sql)
+            return getAll(sql, params)
+          }) as typeof tx.getAll
+          return run(tx)
+        },
+        ...more,
+      )) as typeof database.readTransaction
+    const filter = { ...noFilter, labels: [urgent] }
+    const read = (occurrence: string) =>
+      when<SpaceSnapshot>((...on) =>
+        tasks.watchSpace(
+          { today, list: { list: 'completed', filter, most: 1 }, period: null, occurrence },
+          ...on,
+        ),
+      )
+    await read(first.id)
+    const lists = () => reads.splice(0).filter((sql) => sql.includes('completed_at >=')).length
+    expect(lists()).toBeGreaterThan(0)
+    await read(second.id)
+    expect(lists()).toBe(0)
   })
 
   test('no other list is cut', async () => {

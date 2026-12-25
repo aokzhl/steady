@@ -106,14 +106,16 @@ export class SpaceStore<Place extends string = string> {
     const { list } = this.request
     const { rows, hasMore } = this.tasks
     if (!list || !rows || !hasMore || !this.tasks.hasRowsOf(this.request)) return
+    // The rows are still of the previous filter.
+    if (this.tasks.isNarrowing(this.request)) return
     this.part = { of: this.partKey(list), most: rows.length + partOfDone }
   }
   private mostOf(open: { list: ListContext; filter: ListFilter }) {
     return this.part?.of === this.partKey(open) ? this.part.most : partOfDone
   }
-  /** Another filter, and a list opened anew, begin from the last marked one. */
+  /** Another list or filter begins from the last marked one; from another module the user comes back to these. */
   private partKey({ list, filter }: { list: ListContext; filter: ListFilter }) {
-    return [listKey(list), filterKey(filter), this.place.visit].join(' ')
+    return [listKey(list), filterKey(filter)].join(' ')
   }
 
   /** Reads the details of an occurrence, or of none. */
