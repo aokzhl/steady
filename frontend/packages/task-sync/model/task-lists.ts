@@ -162,7 +162,8 @@ function matchesLabels(
 /**
  * The one-off occurrences a list stores for `today`, by their stored day and completion: the days from
  * `from` to `to`, and the open occurrences of the days before `openBefore` if set; `open` takes
- * every open occurrence and `completed` every completed one, with a day or without; `undated` the open
+ * every open occurrence and `completed` the ones completed since that moment, '' for all of them and null
+ * for none, with a day or without; `undated` the open
  * ones without a day. None of them
  * is deleted; `deleted` takes every deleted one. The shown values decide with `inList`. See
  * `seriesDays` for the series.
@@ -173,7 +174,7 @@ export type ListDays = {
   openBefore: string | null
   open: boolean
   undated: boolean
-  completed: boolean
+  completed: string | null
   deleted: boolean
   /** The Monday of a week whose rows are read besides the ones of the days; null for none. */
   week: string | null
@@ -193,14 +194,14 @@ export function listDays(
     openBefore: null,
     open: false,
     undated: false,
-    completed: false,
+    completed: null,
     deleted: false,
     week: null,
   }
   if (list === 'today') return { ...day, openBefore: today }
   if (list === 'tomorrow') return { ...day, from: addDays(today, 1), to: addDays(today, 1) }
   if (list === 'next7') return { ...day, to: addDays(today, 6) }
-  if (list === 'completed') return { ...day, completed: true }
+  if (list === 'completed') return { ...day, completed: '' }
   if (list === 'deleted') return { ...day, deleted: true }
   return { ...day, open: true }
 }
@@ -445,6 +446,9 @@ export function foundCount(
 
 /** «1 задача», «3 задачи», «15 задач». */
 export const taskCountLabel = counted('задача', 'задачи', 'задач')
+/** The same for a list that goes on with what is not read yet: «100+ задач». */
+export const foundLabel = (found: number, hasMore: boolean): string =>
+  hasMore ? `${found}+ задач` : taskCountLabel(found)
 
 /** The open occurrences of each list of `today` out of the listed ones and the series. */
 export function listCounts(

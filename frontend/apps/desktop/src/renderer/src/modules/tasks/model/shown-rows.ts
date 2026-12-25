@@ -22,11 +22,14 @@ export class ShownRows {
     makeObservable(this, { parent: computed, focused: computed })
   }
 
+  /** Null until they are read, and while the place is not open. */
+  get rows() {
+    return this.parts.rows()
+  }
   /** The row of the task of the selected subtask. */
   get parent() {
-    const { rows, selection } = this.parts
-    const id = selection.selected?.parent?.id
-    return (id !== undefined && rows()?.find((row) => row.id === id)) || null
+    const id = this.parts.selection.selected?.parent?.id
+    return (id !== undefined && this.rows?.find((row) => row.id === id)) || null
   }
   /** The occurrence whose row takes the focus back from the details. */
   get focused() {

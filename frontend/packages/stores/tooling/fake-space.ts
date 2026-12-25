@@ -57,7 +57,7 @@ export const row = (id: string, more: Partial<ListedRecord> = {}): ListedRecord 
 })
 export const snapshot = (more: Partial<SpaceSnapshot> = {}): SpaceSnapshot => ({
   ...{ projects: [], labels: [], tasks: [], occurrences: [] },
-  ...{ list: null, calendar: null, details: null, empty: false },
+  ...{ list: null, hasMore: false, calendar: null, details: null, empty: false },
   counts: { all: 0, today: 0, tomorrow: 0, next7: 0, inbox: 0 },
   ...more,
 })

@@ -184,7 +184,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
   const { plain, firstLoad, focusList, listFocus, project } = space
   const { items, day, isFailed } = plain
   const { labels } = space.lists
-  const { empty } = space.stores.tasks
+  const { empty, hasMore } = space.stores.tasks
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
   const desk = useTaskDesk(
@@ -239,6 +239,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
             labels={labels.all ?? []}
             onChange={space.narrow}
             count={isFailed || !items ? null : foundCount(items)}
+            hasMore={hasMore}
           />
           {!details.inDetails && near !== 'line' && notice}
           {isFailed && <ReadError space={space} />}
@@ -278,6 +279,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
                   />
                 )}
               <ListRows space={space} trigger={details.trigger} openTask={latest} />
+              {hasMore && <ListEnd space={space} count={items.length} />}
             </section>
           )}
         </div>
@@ -333,6 +335,26 @@ const ListRows = observer(function ListRows({
     </Swap>
   )
 })
+
+/** How long before its end a list reads on, so that the user does not wait for the older tasks. */
+const readsAhead = '800px'
+
+/** The end of a list of the done tasks that has older ones: they are read as the user comes near it. */
+const ListEnd = ({ space, count }: { space: OpenSpace; count: number }) => {
+  const end = useRef<HTMLDivElement>(null)
+  // Also with each new part: it may be shorter than the window.
+  useEffect(() => {
+    const element = end.current
+    if (!element) return
+    const observer = new IntersectionObserver(
+      ([entry]) => entry?.isIntersecting && space.stores.showMore(),
+      { root: element.closest('.workspace'), rootMargin: readsAhead },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [space, count])
+  return <div ref={end} aria-hidden />
+}
 
 /** Why the last commands of the list were not carried out. */
 const ListProblems = observer(function ListProblems({
