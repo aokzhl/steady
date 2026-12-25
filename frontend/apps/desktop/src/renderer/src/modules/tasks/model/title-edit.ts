@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { makeAutoObservable, observableRef, runInAction } from 'mobx'
 
 /** An edit of the title in the details that is not saved yet. */
 export type TitleEdit = {
@@ -8,29 +8,36 @@ export type TitleEdit = {
 }
 
 /**
- * Runs `action` once the edit is saved. A title that is not keeps the user in its field, whether it was
- * refused only now or as the press took the focus from it.
- */
-export async function leaveTitle({ save, focus }: TitleEdit, action: () => void) {
-  if (await save()) action()
-  else focus()
-}
-
-/**
  * Keeps the user at a title they edited until it is saved or given up (spec #3, decision 3): what
- * would take its details away runs through `afterTitle`.
+ * would take its details away runs through `after`.
  */
-export function useTitleEdit() {
-  const edit = useRef<TitleEdit | null>(null)
-  const [editing, setEditing] = useState(false)
-  const setTitleEdit = useCallback((next: TitleEdit | null) => {
-    edit.current = next
-    setEditing(next !== null)
-  }, [])
-  const afterTitle = useCallback((action: () => void) => {
-    const pending = edit.current
-    if (!pending) return action()
-    void leaveTitle(pending, action)
-  }, [])
-  return { editing, setTitleEdit, afterTitle }
+export class TitleGuard {
+  private edit: TitleEdit | null = null
+
+  constructor() {
+    makeAutoObservable<this, 'edit'>(this, { edit: observableRef }, { autoBind: true })
+  }
+
+  get isEditing() {
+    return this.edit !== null
+  }
+
+  /** The field tells its edit, null once there is none. */
+  setEdit(edit: TitleEdit | null) {
+    this.edit = edit
+  }
+
+  /**
+   * Runs `action` once the edit is saved. A title that is not keeps the user in its field, whether it was
+   * refused only now or as the press took the focus from it.
+   */
+  after(action: () => void) {
+    if (this.edit) void this.leave(this.edit, action)
+    else action()
+  }
+
+  private async leave({ save, focus }: TitleEdit, action: () => void) {
+    if (await save()) runInAction(action)
+    else focus()
+  }
 }

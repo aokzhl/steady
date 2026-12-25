@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Plus } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import {
   addToDayLabel,
   dayTasksLabel,
@@ -92,10 +93,20 @@ type MonthDayProps = {
   onOpen: (day: string) => void
 }
 
-function MonthDay({ ref, day, today, outside, items, lines, desk, drag, onOpen }: MonthDayProps) {
+const MonthDay = observer(function MonthDay({
+  ref,
+  day,
+  today,
+  outside,
+  items,
+  lines,
+  desk,
+  drag,
+  onOpen,
+}: MonthDayProps) {
   const shown = items.slice(0, previewsShown(items.length, lines))
   const hidden = items.slice(shown.length)
-  const { selected, notice } = desk.space
+  const { selection, notice } = desk.space
   const moved = notice.notice?.moved
   // The details of a task without a preview give the focus back to what stands for it.
   const back = hidden.find(({ id }) => id === desk.focusRow)
@@ -139,7 +150,7 @@ function MonthDay({ ref, day, today, outside, items, lines, desk, drag, onOpen }
           item={item}
           className="month-task"
           details={desk.detailsOf(item, true)}
-          selected={desk.details.inDetails && item.id === selected?.id}
+          selected={desk.details.inDetails && item.id === selection.selectedId}
           data-moved={item.id === moved || undefined}
           {...drag.source(item)}
         />
@@ -158,4 +169,4 @@ function MonthDay({ ref, day, today, outside, items, lines, desk, drag, onOpen }
       )}
     </div>
   )
-}
+})

@@ -79,6 +79,10 @@ description = "Проверить процессы Electron и границы re
 dir = "frontend/apps/desktop"
 run = ["pnpm typecheck", "pnpm lint:renderer", "pnpm test"]
 
+[tasks."desktop:compare"]
+description = "Сравнить renderer с коммитом, от которого отошла ветка: [--base коммит] [--tasks 300,1000] [--top шаг,шаг] [--shots]"
+run = "tooling/one-at-a-time.sh node frontend/apps/desktop/tooling/compare-renderers.mjs"
+
 [tasks."desktop:package"]
 description = "Собрать Steady.app на macOS"
 run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop package"

@@ -78,10 +78,10 @@ export const SteadyWindow = observer(function SteadyWindow() {
  * The search of the tasks, which begins where the user is in them. Another account opens its own:
  * nothing found in the previous one stays.
  */
-function PlacedSearch() {
+const PlacedSearch = observer(function PlacedSearch() {
   const place = useSearchPlace()
   return <TaskSearch key={place?.scope ?? 'none'} place={place} />
-}
+})
 
 /** The results of the open space that wait to be sent, in the dialog of its account. */
 const PlacedResults = observer(function PlacedResults() {
@@ -100,13 +100,13 @@ const PlacedResults = observer(function PlacedResults() {
 })
 
 /** The offer to a guest who has signed in. */
-function PlacedImport() {
+const PlacedImport = observer(function PlacedImport() {
   const space = useRestoredTasks()?.space
   return <GuestImportDialog onClosed={() => space?.focusList()} />
-}
+})
 
 /** «Настройки» of the open space, which ⌘, opens over anything but another dialog or menu. */
-function PlacedSettings() {
+const PlacedSettings = observer(function PlacedSettings() {
   const space = useRestoredTasks()?.space
   useEffect(
     () =>
@@ -115,11 +115,11 @@ function PlacedSettings() {
       }),
     [],
   )
-  return <SettingsDialog space={space ?? null} />
-}
+  return <SettingsDialog space={space ? { scope: space.scope, opening: space.opening } : null} />
+})
 
 /** The session of the open space, under every module. */
-function PlacedShelf() {
+const PlacedShelf = observer(function PlacedShelf() {
   const tasks = useRestoredTasks()
   const space = tasks?.space
   if (!space) return null
@@ -130,9 +130,9 @@ function PlacedShelf() {
       onStopped={space.focusList}
     />
   )
-}
+})
 
-function ModuleRail() {
+const ModuleRail = observer(function ModuleRail() {
   const tasks = useRestoredTasks()
   return (
     <nav aria-label="Разделы Steady" className="rail">
@@ -152,13 +152,13 @@ function ModuleRail() {
       ))}
     </nav>
   )
-}
+})
 
 /**
  * The page of the module the user is in. The space keeps the module with the rest of their place, and the
  * router follows it: also as another account opens at its own.
  */
-function ModulePage() {
+const ModulePage = observer(function ModulePage() {
   const tasks = useRestoredTasks()
   const open = tasks?.module ?? 'tasks'
   const { path } = modules.find(({ module }) => module === open)!
@@ -173,4 +173,4 @@ function ModulePage() {
       {shown === path ? <Outlet /> : <main className="workspace" />}
     </Swap>
   )
-}
+})

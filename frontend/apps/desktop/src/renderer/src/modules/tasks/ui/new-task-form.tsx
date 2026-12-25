@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
-import { useWatch } from 'react-hook-form'
+import { observer } from 'mobx-react-lite'
+import { useForm, useWatch } from 'react-hook-form'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import {
   draftChildProblem,
@@ -8,12 +9,10 @@ import {
   withTypedChild,
 } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
-import { refusalOf } from '@steady/task-sync/task-refusal'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { PlanSection, usePomodoroSettings } from '@/modules/focus'
+import { PlanSection } from '@/modules/focus'
 import { LabelPicker } from '@/modules/labels'
 import { ProjectPicker } from '@/modules/projects'
-import type { TaskOccurrence } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import {
   Dialog,
@@ -24,47 +23,40 @@ import {
   DialogTrigger,
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
-import type { KnownLabels, KnownProjects } from '../model/known-lists'
-import type { useNewTask } from '../model/new-task'
+import type { OpenSpace } from '../model/open-space'
 import { DraftSubtasks } from './draft-subtasks'
 import { Inspector } from './inspector'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
 
-type NewTask = ReturnType<typeof useNewTask>
+type CreatedTask = NonNullable<Awaited<ReturnType<OpenSpace['create']>>>
 
 type NewTaskFormProps = {
-  newTask: NewTask
-  /** The space of the general pomodoro settings. */
-  space: { scope: string; opening: number }
-  projects: KnownProjects
-  labels: KnownLabels
+  space: OpenSpace
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** Whether it shows below 1080 px, in place of the list. */
   open: boolean
   onClose: () => void
-  onCreated: (task: TaskOccurrence) => void
+  onCreated: (created: CreatedTask) => void
 }
 
 /**
  * «Новая задача» in place of the details. What the user enters is saved as the draft of the space
  * by itself; the task appears only by «Создать задачу» or Enter in the title.
  */
-export function NewTaskForm({
-  newTask,
+export const NewTaskForm = observer(function NewTaskForm({
   space,
-  projects,
-  labels,
   today,
   open,
   onClose,
   onCreated,
 }: NewTaskFormProps) {
+  const { newTask } = space
   return (
     <Inspector label="Новая задача" caption="Новая задача" open={open} onLeave={onClose}>
-      {newTask.unreadable && (
+      {newTask.isUnreadable && (
         <div className="empty-state read-error">
           <h2 role="alert">Не удалось открыть черновик</h2>
           <Button type="button" variant="secondary" size="sm" onClick={() => newTask.open()}>
@@ -72,31 +64,23 @@ export function NewTaskForm({
           </Button>
         </div>
       )}
-      {newTask.ready && (
-        <DraftFields
-          newTask={newTask}
-          space={space}
-          projects={projects}
-          labels={labels}
-          today={today}
-          onClose={onClose}
-          onCreated={onCreated}
-        />
+      {newTask.isReady && (
+        <DraftFields space={space} today={today} onClose={onClose} onCreated={onCreated} />
       )}
     </Inspector>
   )
-}
+})
 
-function DraftFields({
-  newTask,
+const DraftFields = observer(function DraftFields({
   space,
-  projects,
-  labels,
   today,
   onClose,
   onCreated,
 }: Omit<NewTaskFormProps, 'open'>) {
-  const { form, changed, create, unsaved, failed, focusRequest } = newTask
+  const { newTask } = space
+  const { projects, labels } = space.lists
+  const { changed, isCreating, isUnsaved, isFailed, focusRequest } = newTask
+  const form = useForm({ formControl: newTask.form.formControl })
   const { control, formState, getValues, handleSubmit, register, setFocus, setValue } = form
   const id = useId()
   const [scheduling, setScheduling] = useState(false)
@@ -110,7 +94,7 @@ function DraftFields({
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
   /** Null until they are read: nothing takes others for them. */
-  const general = usePomodoroSettings(space)?.plan ?? null
+  const general = space.stores.focus.settings?.plan ?? null
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
     <form
@@ -118,8 +102,8 @@ function DraftFields({
       className="task-form"
       onSubmit={handleSubmit(() => {
         // Enter again while the task is being created must not create it twice.
-        if (create.isPending || badNote || badSubtask || badProject) return
-        create.mutate(undefined, { onSuccess: onCreated })
+        if (isCreating || badNote || badSubtask || badProject) return
+        void space.create().then((created) => created && onCreated(created))
       })}
     >
       <div className="task-details">
@@ -129,7 +113,7 @@ function DraftFields({
             id={id}
             placeholder="Что нужно сделать?"
             autoComplete="off"
-            readOnly={create.isPending}
+            readOnly={isCreating}
             aria-invalid={problem ? true : undefined}
             aria-describedby={problem ? id + 'problem' : undefined}
             {...register('title', {
@@ -200,14 +184,14 @@ function DraftFields({
           }}
           labels={labels}
           plan={draft.pomodoroPlan ?? general}
-          readOnly={create.isPending}
+          readOnly={isCreating}
         />
         <NoteField
           note={draft.note ?? ''}
           // «Не сохранено» of the whole form is below.
-          status={failed ? null : typing || unsaved ? 'saving' : 'saved'}
+          status={isFailed ? null : typing || isUnsaved ? 'saving' : 'saved'}
           problem={badNote}
-          readOnly={create.isPending}
+          readOnly={isCreating}
           onChange={(note) => {
             setValue('note', normalNote(note))
             changed()
@@ -217,7 +201,7 @@ function DraftFields({
           // A label deleted since it was chosen is no more given.
           value={(labels.all ?? []).filter(({ id }) => draft.labels.includes(id))}
           labels={labels}
-          disabled={create.isPending}
+          disabled={isCreating}
           onChange={(label, given) => {
             const others = getValues('labels').filter((id) => id !== label.id)
             setValue('labels', given ? [...others, label.id] : others)
@@ -229,7 +213,7 @@ function DraftFields({
             plan={draft.pomodoroPlan ?? null}
             inherited={general}
             title={draft.title.trim() || 'Новая задача'}
-            disabled={create.isPending}
+            disabled={isCreating}
             onChange={async (plan) => {
               setValue('pomodoroPlan', plan)
               changed()
@@ -237,24 +221,19 @@ function DraftFields({
             }}
           />
         )}
-        {failed ? (
+        {isFailed ? (
           <div className="draft-unsaved">
             <p role="alert" className="text-sm text-destructive">
               Не сохранено
             </p>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={() => void newTask.retry()}
-            >
+            <Button type="button" variant="secondary" size="xs" onClick={newTask.retry}>
               Повторить
             </Button>
           </div>
         ) : (
-          create.isError && (
+          newTask.problem !== null && (
             <p role="alert" className="text-sm text-destructive">
-              {refusalOf(create.error) ?? 'Не удалось создать задачу. Повторите попытку.'}
+              {newTask.problem}
             </p>
           )
         )}
@@ -270,7 +249,7 @@ function DraftFields({
             size="sm"
             className="px-2.5"
             disabled={draft.title.trim() === ''}
-            aria-disabled={create.isPending || undefined}
+            aria-disabled={isCreating || undefined}
           >
             Создать задачу
           </Button>
@@ -278,7 +257,7 @@ function DraftFields({
       </div>
     </form>
   )
-}
+})
 
 /**
  * Whether `note` changed a moment ago. Every character is saved at once, and the note tells it after

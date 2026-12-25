@@ -1,22 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { childrenShown } from '@steady/task-sync/subtask'
-import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
+import { observer } from 'mobx-react-lite'
+import type { OpenedTask } from '@steady/stores'
 import { isArchived, isDeleted } from '@steady/task-sync/task-list'
 import type { TaskListItem } from '@/shared/api'
-import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { isMoving } from '@/shared/lib/motion'
 import { hasOpenLayer, useCommandKey } from '@/shared/lib/shortcut'
-import { parentOf } from '../model/selection'
-import type { TaskCommand } from '../model/task-commands'
+import type { OpenSpace } from '../model/open-space'
 import { AppNotice } from './app-notice'
 import { useDetailsFocus } from './details-focus'
-import { NewTaskForm } from './new-task-form'
-import { skipNotSaved } from './subtasks'
 import { DetailsPlace } from './details-place'
-import { notDeleted, notRestored, ReadingDetails, TaskDetails } from './task-details'
+import { NewTaskForm } from './new-task-form'
+import { ReadingDetails, TaskDetails } from './task-details'
 import { useTasks } from './tasks-provider'
-
-type Space = NonNullable<ReturnType<typeof useTasks>['space']>
 
 /** How long after a deletion another press of its button counts as the same one, in ms. */
 const repeatedPress = 500
@@ -30,24 +25,26 @@ export type TaskDesk = ReturnType<typeof useTaskDesk>
  * What every place with tasks shares, the open list and the calendar: the details or the new task
  * beside its `items`, the notice with «Отменить» and where the focus goes back to. `DeskInspector`
  * shows the first two. `formBack` is what takes the focus once the form is closed, if the row of the
- * selected task does not. Without `childRows` the place shows no subtasks under their tasks.
+ * selected task does not. Without `childRows` the place shows no subtasks under their tasks. Call it in an
+ * observer.
  */
 export function useTaskDesk(
-  space: Space,
+  space: OpenSpace,
   items: readonly TaskListItem[] | null,
   formBack: () => HTMLElement | null,
   { childRows = true }: { childRows?: boolean } = {},
 ) {
-  const { sidebarHidden, detailsHidden, module, visit, expanded, expand } = useTasks()
-  const { selected, select, showDetails, newTask, focusList } = space
-  const details = useDetailsFocus(selected?.id ?? null, visit, focusList)
+  const { sidebarHidden, visit } = useTasks()
+  const { select, showDetails, newTask, focusList } = space
+  const { selected, selectedId } = space.selection
+  const { markedRow } = space
+  const details = useDetailsFocus(selectedId, visit, focusList)
   const formClosed = useRef(false)
   useCommandKey('n', () => space.openForm())
   // A task found by the search opens once its list shows it.
   const { found, foundOpened } = space
   const revealed = useRef(true)
   const { open: openDetails } = details
-  const selectedId = selected?.id
   useEffect(() => {
     if (found === null || found !== selectedId) return
     openDetails(found)
@@ -81,47 +78,35 @@ export function useTaskDesk(
     newTask.close()
   }
   // The form gives the focus back to the row of the task selected before it.
+  const { isShown: isCreating } = newTask
   useLayoutEffect(() => {
-    if (newTask.shown || !formClosed.current) return
+    if (isCreating || !formClosed.current) return
     formClosed.current = false
     const back = trigger.current ?? formBack()
     back?.focus()
-  }, [newTask.shown, trigger, formBack])
+  }, [isCreating, trigger, formBack])
   /** Opens the details of a task or of a subtask, which then shows under its task. */
-  const openTask = (item: TaskListItem, keep = false) =>
+  const openTask = (task: OpenedTask | TaskListItem, keep = false) =>
     space.afterTitle(() => {
       newTask.close()
-      select(item, keep)
+      select(task, keep)
       showDetails(true)
-      details.open(item.id)
+      details.open(task.id)
     })
   /** The task of the selected subtask: from the list if that has it. */
-  const parentId = selected?.parent?.id
-  const parentRow = (parentId !== undefined && items?.find(({ id }) => id === parentId)) || null
-  const parent = parentRow ?? (selected && parentOf(selected))
-  // Without its own row a subtask has the one of its task to go back to.
-  const hasRow =
-    parentRow === null ||
-    (childRows &&
-      childrenShown(parentRow, expanded)?.open &&
-      parentRow.children.some(({ id }) => id === selected?.id))
-  const focusRow = hasRow ? selected?.id : parentRow.id
-  /** What the rows do, as it is now, for the ones that are not drawn again with every change. */
-  const work = useRef({ space, openTask, expand })
+  const parent =
+    space.parentRowIn(items) ?? (selected && space.stores.tasks.openedParent(selected.occurrence))
+  const focusRow = space.focusRowIn(items, childRows)
+  /** `openTask` as it is now, for the rows that are not drawn again with every change. */
+  const latest = useRef(openTask)
   useLayoutEffect(() => {
-    work.current = { space, openTask, expand }
+    latest.current = openTask
   })
   return {
     space,
-    work,
+    latest,
     details,
     notice,
-    /** The same for the rows of the open list, as what changes with none of them. */
-    rows: {
-      // With its details closed no row stands out.
-      selected: selected && !(module === 'tasks' && detailsHidden) ? selected.id : null,
-      ...{ focusRow: focusRow ?? null, trigger, expanded, work },
-    },
     /** The task whose row or preview takes the focus back from the details, by its occurrence. */
     focusRow,
     /** The task of the selected subtask; null for any other. */
@@ -131,8 +116,7 @@ export function useTaskDesk(
     /** What a row or a preview of `item` needs to open its details and to take the focus back. */
     detailsOf: (item: TaskListItem, keep = false) => ({
       ref: item.id === focusRow ? trigger : null,
-      // With its details closed no row stands out.
-      selected: item.id === selected?.id && !(module === 'tasks' && detailsHidden),
+      selected: item.id === markedRow,
       open: () => openTask(item, keep),
     }),
   }
@@ -150,20 +134,21 @@ type DeskInspectorProps = {
 }
 
 /** The new task or the details of the selected one, beside the list or, below 1080 px, in place of it. */
-export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps) {
+export const DeskInspector = observer(function DeskInspector({
+  desk,
+  today,
+  docked = null,
+}: DeskInspectorProps) {
   const { space, details, notice, parent, openTask, closeForm } = desk
-  const { selected, select, newTask, projects, labels, notSaved, focusList } = space
-  /** Why a command failed for the task of the details; null if it did not. */
-  const failureOf = ({ failed }: TaskCommand, notDone: string) =>
-    failed !== null && failed.id === selected?.id ? (failed.refusal ?? notDone) : null
+  const { select, newTask, commands, focusList } = space
+  const { selected } = space.selection
   /** The task whose button took the place of the one of its subtask just deleted, and when. */
   const uncovered = useRef<{ id: string; at: number } | null>(null)
   const { detailsHidden } = useTasks()
   const keep = docked === null
   const hidden = docked !== null && detailsHidden
-  const shown =
-    selected !== null && space.fields !== null && !hidden && (docked || details.inDetails)
-  const wanted = newTask.shown || Boolean(shown)
+  const shown = selected !== null && !hidden && (docked || details.inDetails)
+  const wanted = newTask.isShown || Boolean(shown)
   const reading = docked !== null && docked.reading && !hidden
   /** Whether it was there before the tasks of another list began to be read, or as the window opens. */
   const [stood, setStood] = useState(() => reading && !isMoving())
@@ -178,13 +163,10 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
     const isInside = document.activeElement?.closest('[data-inspector], .app-notice') != null
     space.afterTitle(async () => {
       const task =
-        selected && !isDeleted(selected) && !isArchived(selected) ? selected.taskId : null
-      if (
-        task !== null &&
-        space.fields &&
-        isWide() &&
-        !(await space.fields.note.notes.save([task]))
-      )
+        selected && !isDeleted(selected.occurrence) && !isArchived(selected.occurrence.task)
+          ? selected.taskId
+          : null
+      if (task !== null && isWide() && !(await space.notes.save([task])))
         return document.querySelector<HTMLElement>('[data-inspector] .tiptap')?.focus()
       if (isInside) details.leave()
       else details.close()
@@ -194,7 +176,7 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
   // Escape in the list closes them too, but for a field, which has a use of its own for it.
   const latest = useRef({ leave, closes: false })
   useEffect(() => {
-    latest.current = { leave, closes: Boolean(docked && shown) && !newTask.shown }
+    latest.current = { leave, closes: Boolean(docked && shown) && !newTask.isShown }
   })
   useEffect(() => {
     const pressed = (event: globalThis.KeyboardEvent) => {
@@ -209,100 +191,67 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
     window.addEventListener('keydown', pressed)
     return () => window.removeEventListener('keydown', pressed)
   }, [])
+  const openHere = useRef((task: OpenedTask | TaskListItem) => openTask(task, keep))
+  useLayoutEffect(() => {
+    openHere.current = (task) => openTask(task, keep)
+  })
+  /** Goes on from a task that is gone, to the one it was a subtask of. */
+  function leaveGone() {
+    // Under a filter that kept the subtask alone the list loses the task too.
+    if (parent) select(parent, true)
+    details.close()
+    focusList()
+  }
+  function remove(task: OpenedTask) {
+    // A second press of the same button is not for the task that has come under it.
+    const last = uncovered.current
+    if (last?.id === task.id && performance.now() - last.at < repeatedPress) return
+    space.afterTitle(async () => {
+      if (!(await commands.remove.run(task))) return
+      if (parent) uncovered.current = { id: parent.id, at: performance.now() }
+      leaveGone()
+    })
+  }
   return (
     <>
       {details.inDetails && notice}
       <DetailsPlace
-        content={newTask.shown ? 'new' : shown ? selected.id : waits ? 'reading' : null}
+        content={newTask.isShown ? 'new' : shown ? selected.id : waits ? 'reading' : null}
       >
-        {newTask.shown ? (
+        {newTask.isShown ? (
           <NewTaskForm
-            newTask={newTask}
             space={space}
-            projects={projects}
-            labels={labels}
             today={today}
-            open={space.formHere}
+            open={space.isFormHere}
             onClose={closeForm}
-            onCreated={(task) => {
+            onCreated={(created) => {
               // Closed details stay closed: the focus goes to the list.
               const stays = hidden && isWide()
               if (stays) closeForm()
               else newTask.close()
-              space.created(task)
+              created.show()
               if (stays) return
               space.showDetails(true)
-              details.open(task.id)
+              details.open(created.task.id)
             }}
           />
         ) : shown ? (
           <TaskDetails
             key={selected.id}
+            space={space}
             task={selected}
             today={today}
-            fields={space.fields!}
-            projects={projects.offered}
-            labels={labels}
             open={details.inDetails}
             focusRequest={details.focusRequest}
             takeFocus={details.takeFocus}
-            setCompleted={(completed) => void space.setCompleted(selected.id, completed)}
-            setSkipped={(skipped) => void space.setSkipped(selected.id, skipped)}
-            skipProblem={
-              isSessionAt(space.focus.shown?.session ?? null, selected.id)
-                ? sessionSkipProblem
-                : null
-            }
-            openSubtask={(subtask) => openTask(subtask, keep)}
+            openTask={openHere}
             openParent={parent && (() => openTask(parent, keep))}
-            markFailed={notSaved.completed?.id ?? null}
-            skipFailure={
-              notSaved.skipped?.id === selected.id ? skipNotSaved(notSaved.skipped.refusal) : null
-            }
-            remove={{
-              run() {
-                // A second press of the same button is not for the task that has come under it.
-                const last = uncovered.current
-                if (last?.id === selected.id && performance.now() - last.at < repeatedPress) return
-                space.afterTitle(async () => {
-                  if (!(await space.remove.run(selected))) return
-                  if (parent) {
-                    uncovered.current = { id: parent.id, at: performance.now() }
-                    // Under a filter that kept the subtask alone the list loses the task too.
-                    select(parent, true)
-                  }
-                  details.close()
-                  focusList()
-                })
-              },
-              failure: failureOf(space.remove, notDeleted),
+            onRemove={() => remove(selected)}
+            onDiscard={async () => {
+              if (!(await commands.discard.run(selected))) return false
+              leaveGone()
+              return true
             }}
-            discard={{
-              async run() {
-                if (!(await space.discard.run(selected))) return false
-                if (parent) select(parent, true)
-                details.close()
-                focusList()
-                return true
-              },
-              failure: failureOf(space.discard, notDeleted),
-            }}
-            restore={{
-              run: () => void space.restore.run(selected),
-              failure: failureOf(space.restore, notRestored),
-            }}
-            tools={
-              <TaskPlanSection
-                scope={space.scope}
-                occurrence={selected.id}
-                title={selected.title}
-                opening={space.opening}
-                onEdit={space.fields!.hold}
-              />
-            }
-            history={
-              <FocusHistory scope={space.scope} task={selected.taskId} opening={space.opening} />
-            }
             onEnter={() => {
               details.enter()
               // The user's choice also while the stored place is not known, when the first task is
@@ -318,4 +267,4 @@ export function DeskInspector({ desk, today, docked = null }: DeskInspectorProps
       </DetailsPlace>
     </>
   )
-}
+})

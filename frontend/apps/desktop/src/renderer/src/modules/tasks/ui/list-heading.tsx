@@ -1,5 +1,6 @@
 import { useRef, type Ref } from 'react'
 import { Plus } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { hasQuickAdd, listHeading, listProject } from '@steady/task-sync/task-list'
 import { ProjectHeading, ProjectHeadingMenu } from '@/modules/projects'
 import { ProjectWeek } from '@/modules/report'
@@ -19,13 +20,16 @@ type ListHeadingProps = {
  * The lists menu when the sidebar is away, the date caption and the heading of the list with
  * «Новая задача», with what narrows it. A project has its name and its menu there, and an archived one takes no tasks.
  */
-export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
-  const { list, filter, today, sidebarHidden, space, openProjectReport } = useTasks()
+export const ListHeading = observer(function ListHeading({
+  addTask,
+  onArchived,
+}: ListHeadingProps) {
+  const { list, filter, today, sidebarHidden, space, place } = useTasks()
   const menu = useRef<HTMLButtonElement>(null)
   const project = space?.project ?? null
   const { title, narrowed } = listHeading(list, filter, {
     project,
-    labels: space?.labels.all ?? [],
+    labels: space?.lists.labels.all ?? [],
   })
   const context = narrowed.length > 0 && (
     <span className="heading-context"> · {narrowed.join(' · ')}</span>
@@ -44,7 +48,7 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
               opening={space.opening}
               project={project.id}
               today={today}
-              onOpen={() => openProjectReport(project.id)}
+              onOpen={() => place.openProjectReport(project.id)}
             />
           </>
         ) : (
@@ -84,4 +88,4 @@ export function ListHeading({ addTask, onArchived }: ListHeadingProps) {
       </div>
     </header>
   )
-}
+})

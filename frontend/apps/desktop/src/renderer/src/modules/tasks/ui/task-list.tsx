@@ -1,14 +1,17 @@
 import {
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  type FormEvent,
+  type ComponentProps,
   type ReactNode,
 } from 'react'
 import { CircleAlert, Hash, Plus, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
+import { useForm, useFormState } from 'react-hook-form'
 import {
   foundCount,
   hasQuickAdd,
@@ -16,28 +19,23 @@ import {
   listProject,
   listSections,
   quickAddContext,
-  quickAddDay,
-  quickAddLabels,
-  quickAddProject,
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { ArchiveBanner, ProjectDot } from '@/modules/projects'
-import { useSpace } from '@/modules/space'
 import { titleProblem } from '@steady/task-sync/task-title'
-import type { ListedRecord, TaskList, TaskListItem, TaskProject } from '@/shared/api'
+import type { TaskList, TaskListItem, TaskProject } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Fold, Rows, Swap } from '@/shared/ui/motion'
+import type { OpenSpace } from '../model/open-space'
 import { NoticeStatus } from './app-notice'
 import { EmptyList } from './empty-list'
 import { ListFilters } from './list-filters'
 import { ListHeading } from './list-heading'
 import { ListRow } from './listed-task'
-import { notRestored } from './task-details'
+import { notRestored } from './details-problems'
 import { markNotSaved, skipNotSaved } from './subtasks'
 import { DeskInspector, useTaskDesk } from './task-desk'
 import { useRestoredTasks, useTasks } from './tasks-provider'
-
-type Space = NonNullable<ReturnType<typeof useTasks>['space']>
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {
@@ -54,51 +52,19 @@ const regionNames: Record<TaskList, string> = {
  * The quick add line: Enter adds the task with the day of the list and Escape clears the line. The
  * new task is selected, in «Входящие» if the list does not show it, and the line keeps the focus.
  */
-const QuickAdd = ({ space }: { space: Space }) => {
-  const { list, today, visit } = useTasks()
-  const { create } = space
-  const { register, handleSubmit, getValues, reset, formState } = space.quickAdd
+const QuickAdd = observer(function QuickAdd({ space }: { space: OpenSpace }) {
+  const { list, today } = useTasks()
+  const { quickAdd, quickLabel } = space
+  const { register, control } = useForm({ formControl: quickAdd.form.formControl })
+  // What was wrong with the title is told also after the line comes back.
+  const { errors } = useFormState({ control })
   const id = useId()
   const form = useRef<HTMLFormElement>(null)
-  // The label of the list goes to the new task until the user takes it away, which holds for this
-  // visit of the list.
-  const label = space.labels.find(quickAddLabels(list)[0] ?? null)
-  const [unlabelled, setUnlabelled] = useState<number | null>(null)
-  const given = unlabelled === visit ? null : label
-  // The title being added, and whether Enter has come for the next one meanwhile.
-  const adding = useRef<string | null>(null)
-  const addNext = useRef(false)
-  async function add(title: string) {
-    adding.current = title
-    addNext.current = false
-    // The failure shows below the line and keeps the title for a repeat.
-    const task = await create
-      .mutateAsync({
-        title,
-        day: quickAddDay(list, today),
-        project: quickAddProject(list),
-        labels: given ? [given.id] : [],
-      })
-      .catch(() => null)
-    adding.current = null
-    if (!task) return
-    // The next title may be typed already, or before the next render: it stays, and so does its
-    // registered field.
-    if (getValues('title') === title) reset(undefined, { keepFieldsRef: true })
-    if (!form.current) return
-    space.added(task)
-    if (addNext.current) form.current.requestSubmit()
-  }
-  const submit = (event: FormEvent) =>
-    handleSubmit(({ title }) => {
-      // Enter again while the task is being added must not add it twice.
-      if (adding.current === null) void add(title)
-      else addNext.current = title !== adding.current
-    })(event)
+  useEffect(() => quickAdd.show(), [quickAdd])
   // An empty line says nothing: there is nothing to add.
-  const problem = formState.errors.title?.message
+  const problem = errors.title?.message
   return (
-    <form ref={form} className="quick-add-form" onSubmit={(event) => void submit(event)}>
+    <form ref={form} className="quick-add-form" onSubmit={(event) => void quickAdd.submit(event)}>
       <div className="quick-add">
         <Plus aria-hidden />
         <input
@@ -107,25 +73,20 @@ const QuickAdd = ({ space }: { space: Space }) => {
           autoComplete="off"
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? id : undefined}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') return
-            reset()
-            // Nothing is left to repeat.
-            if (create.isError) create.reset()
-          }}
+          onKeyDown={(event) => event.key === 'Escape' && quickAdd.clear()}
           {...register('title', {
             validate: (value) => value.trim() !== '' && (titleProblem(value) ?? true),
           })}
         />
-        {given && (
+        {quickLabel && (
           <span className="label-chip">
             <Hash aria-hidden />
-            <span title={given.name}>{given.name}</span>
+            <span title={quickLabel.name}>{quickLabel.name}</span>
             <button
               type="button"
-              aria-label={`Не ставить метку ${given.name}`}
+              aria-label={`Не ставить метку ${quickLabel.name}`}
               onClick={() => {
-                setUnlabelled(visit)
+                space.withoutLabel()
                 form.current?.querySelector('input')?.focus()
               }}
             >
@@ -140,14 +101,14 @@ const QuickAdd = ({ space }: { space: Space }) => {
           {problem}
         </p>
       )}
-      {!problem && create.isError && (
+      {!problem && quickAdd.isFailed && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           Не удалось создать задачу. Повторите попытку.
         </p>
       )}
     </form>
   )
-}
+})
 
 /** A titled group of the list: «Просроченные» or a project, with its open tasks counted. */
 const TaskGroup = ({
@@ -182,7 +143,7 @@ const TaskGroup = ({
 }
 
 /** The space could not be opened or read; «Повторить» opens it anew. */
-export const ReadError = ({ space }: { space: Space }) => {
+export const ReadError = observer(function ReadError({ space }: { space: OpenSpace }) {
   return (
     <div className="empty-state read-error">
       <CircleAlert aria-hidden />
@@ -192,22 +153,22 @@ export const ReadError = ({ space }: { space: Space }) => {
         variant="secondary"
         size="sm"
         // The button keeps the focus while the space opens, for another try.
-        aria-disabled={space.reopen.isPending}
+        aria-disabled={space.isReopening}
         onClick={() => {
-          if (!space.reopen.isPending) space.retry(space.quickAdd.getValues('title').trim() !== '')
+          if (!space.isReopening) void space.retry(space.quickAdd.title.trim() !== '')
         }}
       >
         Повторить
       </Button>
     </div>
   )
-}
+})
 
 /**
  * The current list of the guest or an account: the quick add line, the list in its groups and
  * the details of the selected task beside it. Guest tasks have no delivery note.
  */
-export const TaskWorkspace = () => {
+export const TaskWorkspace = observer(function TaskWorkspace() {
   const tasks = useRestoredTasks()
   if (tasks?.space) return <OpenList space={tasks.space} />
   // Without a space, as while the account context is checked, there is nothing to list.
@@ -216,12 +177,14 @@ export const TaskWorkspace = () => {
       {tasks && <ListHeading />}
     </main>
   )
-}
+})
 
-const OpenList = observer(function OpenList({ space }: { space: Space }) {
-  const { tasks } = useSpace()
+const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
   const { list, filter } = useTasks()
-  const { items, itemsOf, day, failed, empty, firstLoad, notSaved, focusList, listFocus } = space
+  const { plain, firstLoad, focusList, listFocus, project } = space
+  const { items, day, isFailed } = plain
+  const { labels } = space.lists
+  const { empty } = space.stores.tasks
   const noItems = items?.length === 0
   const addButton = useRef<HTMLButtonElement>(null)
   const desk = useTaskDesk(
@@ -229,7 +192,7 @@ const OpenList = observer(function OpenList({ space }: { space: Space }) {
     items,
     useCallback(() => addButton.current, []),
   )
-  const { details, notice } = desk
+  const { details, notice, latest } = desk
   const region = useRef<HTMLElement>(null)
   // The list may be back only now, if the details took its place.
   const handledFocus = useRef(listFocus)
@@ -247,43 +210,17 @@ const OpenList = observer(function OpenList({ space }: { space: Space }) {
     if (!noItems || !focusInList.current || document.activeElement !== document.body) return
     region.current?.focus({ preventScroll: true })
   }, [noItems])
-  const { project, projects, labels } = space
   /** «Восстановить» of the project takes the focus once its menu has archived it. */
   const [archivedHere, setArchivedHere] = useState(false)
+  const archived = useCallback(() => setArchivedHere(true), [])
+  const addTask = useMemo(() => ({ ref: addButton, open: () => space.openForm() }), [space])
   const bannerFocused = useCallback(() => setArchivedHere(false), [])
   const near = space.notice.notice?.near
-  const { selected, expanded, focusRow, trigger, work } = desk.rows
-  const rowsById = new Map(tasks.rows?.map((row) => [row.id, row]))
-  /** `id` if it is of the row or of a subtask under it: the other rows do not hear of it. */
-  const within = ({ id: own, children }: ListedRecord, id: string | null) =>
-    id !== null && (own === id || children.some((child) => child.id === id)) ? id : null
-  const row = ({ id, taskId }: TaskListItem) => {
-    const record = rowsById.get(id)
-    return (
-      record && (
-        <ListRow
-          key={id}
-          row={record}
-          list={list}
-          filter={filter}
-          today={day}
-          isExpanded={expanded.includes(taskId)}
-          selected={within(record, selected)}
-          focused={within(record, focusRow)}
-          trigger={trigger}
-          work={work}
-        />
-      )
-    )
-  }
   return (
     <>
       <NoticeStatus notice={space.notice} />
       <main data-task-list="" className="workspace">
-        <ListHeading
-          addTask={{ ref: addButton, open: () => space.openForm() }}
-          onArchived={() => setArchivedHere(true)}
-        />
+        <ListHeading addTask={addTask} onArchived={archived} />
         <div className="desk-content">
           {project?.archived && (
             <ArchiveBanner
@@ -301,35 +238,11 @@ const OpenList = observer(function OpenList({ space }: { space: Space }) {
             filter={filter}
             labels={labels.all ?? []}
             onChange={space.narrow}
-            count={failed || !items ? null : foundCount(items)}
+            count={isFailed || !items ? null : foundCount(items)}
           />
           {!details.inDetails && near !== 'line' && notice}
-          {failed && <ReadError space={space} />}
-          {projects.failure !== null && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {projects.failure}
-            </p>
-          )}
-          {labels.failure !== null && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {labels.failure}
-            </p>
-          )}
-          {notSaved.completed !== undefined && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {markNotSaved}
-            </p>
-          )}
-          {notSaved.skipped !== undefined && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {skipNotSaved(notSaved.skipped.refusal)}
-            </p>
-          )}
-          {list === 'deleted' && space.restore.failed !== null && !details.inDetails && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {space.restore.failed.refusal ?? notRestored}
-            </p>
-          )}
+          {isFailed && <ReadError space={space} />}
+          <ListProblems space={space} inDetails={details.inDetails} />
           {items && (
             <section
               ref={region}
@@ -346,45 +259,106 @@ const OpenList = observer(function OpenList({ space }: { space: Space }) {
               // A row that goes away takes the focus without leaving the list.
               onBlur={(event) => (focusInList.current = !event.target.isConnected)}
             >
-              {!failed && noItems && !space.narrowing && empty !== null && firstLoad !== null && (
-                <EmptyList
-                  list={list}
-                  project={project}
-                  labels={labels.all ?? []}
-                  storageEmpty={empty}
-                  firstLoad={firstLoad}
-                  filter={filter}
-                  onReset={() => {
-                    space.narrow(noFilter)
-                    focusList()
-                  }}
-                />
-              )}
-              <Swap of={itemsOf}>
-                <Rows of={itemsOf}>
-                  {listSections(list, items).map((section) =>
-                    section.title === null ? (
-                      section.items.map(row)
-                    ) : (
-                      <Fold key={section.key} id={section.key}>
-                        <TaskGroup
-                          title={section.title}
-                          project={section.key === 'overdue' ? undefined : section.project}
-                          open={section.open}
-                          of={itemsOf}
-                        >
-                          {section.items.map(row)}
-                        </TaskGroup>
-                      </Fold>
-                    ),
-                  )}
-                </Rows>
-              </Swap>
+              {!isFailed &&
+                noItems &&
+                !plain.isNarrowing &&
+                empty !== null &&
+                firstLoad !== null && (
+                  <EmptyList
+                    list={list}
+                    project={project}
+                    labels={labels.all ?? []}
+                    storageEmpty={empty}
+                    firstLoad={firstLoad}
+                    filter={filter}
+                    onReset={() => {
+                      space.narrow(noFilter)
+                      focusList()
+                    }}
+                  />
+                )}
+              <ListRows space={space} trigger={details.trigger} openTask={latest} />
             </section>
           )}
         </div>
       </main>
-      <DeskInspector desk={desk} today={day} docked={{ reading: items === null && !failed }} />
+      <DeskInspector desk={desk} today={day} docked={{ reading: items === null && !isFailed }} />
     </>
+  )
+})
+
+/** The rows in their groups. A choice of another task draws only the two rows it is about. */
+const ListRows = observer(function ListRows({
+  space,
+  trigger,
+  openTask,
+}: Pick<ComponentProps<typeof ListRow>, 'space' | 'trigger' | 'openTask'>) {
+  const { list, filter } = useTasks()
+  const { items, itemsOf, day } = space.plain
+  const { rows } = space.stores.tasks
+  const rowsById = useMemo(() => new Map(rows?.map((row) => [row.id, row])), [rows])
+  const row = ({ id }: TaskListItem) => (
+    <ListRow
+      key={id}
+      space={space}
+      row={rowsById.get(id)!}
+      list={list}
+      filter={filter}
+      today={day}
+      trigger={trigger}
+      openTask={openTask}
+    />
+  )
+  return (
+    <Swap of={itemsOf}>
+      <Rows of={itemsOf}>
+        {listSections(list, items ?? []).map((section) =>
+          section.title === null ? (
+            section.items.map(row)
+          ) : (
+            <Fold key={section.key} id={section.key}>
+              <TaskGroup
+                title={section.title}
+                project={section.key === 'overdue' ? undefined : section.project}
+                open={section.open}
+                of={itemsOf}
+              >
+                {section.items.map(row)}
+              </TaskGroup>
+            </Fold>
+          ),
+        )}
+      </Rows>
+    </Swap>
+  )
+})
+
+/** Why the last commands of the list were not carried out. */
+const ListProblems = observer(function ListProblems({
+  space,
+  inDetails,
+}: {
+  space: OpenSpace
+  /** Whether the user works in the details, which tell the problem of their task. */
+  inDetails: boolean
+}) {
+  const { list } = useTasks()
+  const { projects, labels } = space.lists
+  const { completed, skipped } = space.plain.notSaved
+  const { failed } = space.commands.restore
+  const problems = [
+    ['project', projects.failure],
+    ['label', labels.failure],
+    ['mark', completed && markNotSaved],
+    ['skip', skipped && skipNotSaved(skipped.refusal)],
+    ['restore', list === 'deleted' && !inDetails && failed && (failed.refusal ?? notRestored)],
+  ] as const
+  return problems.map(
+    ([kind, problem]) =>
+      problem && (
+        <p key={kind} role="alert" className="mb-4 text-sm text-destructive">
+          {problem}
+        </p>
+      ),
   )
 })

@@ -110,29 +110,82 @@ test('a row stays the same one until what the list says of it changes', async ()
   expect(tasks.rows).toBe(rows)
 })
 
-test('a row and the details read as the items of the lists', async () => {
-  const { tasks, send } = await openTasks()
+test('a row reads as an item of the lists', async () => {
+  const { tasks } = await openTasks()
   expect(tasks.itemOf(tasks.rows![1]!)).toMatchObject({
     ...{ id: 'r', taskId: 'report', title: 'Отчёт', progress: { done: 1, total: 2 } },
     project: { id: 'work', name: 'Работа' },
     children: [{ title: 'Текст' }, { title: 'Цифры', completed: true }],
   })
-  const deliveries = {} as DetailsRecord['deliveries']
-  const revisions = { title: 3 } as DetailsRecord['revisions']
-  const details = { id: 'r', note: 'к пятнице', pomodoroPlan: null, parentPlan: null }
-  send({
-    ...everything(),
-    details: { ...details, deliveries, revisions, subtasks: [row('t'), row('s')] },
-  })
+})
+
+const read = (id: string, subtasks: string[]): DetailsRecord => ({
+  ...{ id, note: null, pomodoroPlan: null, parentPlan: null },
+  deliveries: {} as DetailsRecord['deliveries'],
+  revisions: { title: 3 } as DetailsRecord['revisions'],
+  subtasks: subtasks.map((subtask) => row(subtask)),
+})
+
+test('an opened task has the subtasks of its details, whatever the list shows of them', async () => {
+  const { tasks, send } = await openTasks()
+  const filtered = everything()
+  filtered.list![1] = row('r', { children: [row('t')], progress: { done: 1, total: 2 } })
+  send({ ...filtered, details: read('r', ['t', 's']) })
+  const listed = tasks.openedRow(tasks.rows![1]!)
+  expect(listed.subtasks.map(({ task }) => task.title)).toEqual(['Текст'])
+  const { openedDetails } = tasks
+  expect(openedDetails!.subtasks.map(({ task }) => task.title)).toEqual(['Текст', 'Цифры'])
+  expect([listed.progress, openedDetails!.progress]).toEqual([
+    { done: 1, total: 2 },
+    { done: 1, total: 2 },
+  ])
   await tasks.occurrence('t')!.setCompleted(true)
-  await tasks.task('report')!.rename('Отчёт за год')
-  const open = tasks.openDetails!
-  expect(open.item('all', today)).toMatchObject({
-    ...{ title: 'Отчёт за год', progress: { done: 2, total: 2 } },
-    group: { kind: 'project', project: 'work' },
-  })
-  // The revision is of the title that was listed.
-  expect([open.listed.title, open.revisions.title, open.note]).toEqual(['Отчёт', 3, 'к пятнице'])
+  expect([listed.progress!.done, openedDetails!.progress!.done]).toEqual([2, 2])
+})
+
+test('an opened task stays the same until another task or other subtasks are opened', async () => {
+  const { tasks, send } = await openTasks()
+  const opened: string[] = []
+  autorun(() => void opened.push(tasks.openedDetails?.id ?? '-'))
+  send({ ...everything(), details: read('r', ['t', 's']) })
+  const edited = { ...everything(), details: { ...read('r', ['t', 's']), note: 'к пятнице' } }
+  edited.tasks[1] = task('report', 'Отчёт', { projectId: 'work', priority: 'high' })
+  send(edited)
+  expect(opened).toEqual(['-', 'r'])
+  send({ ...edited, details: read('r', ['t']) })
+  expect(opened).toEqual(['-', 'r', 'r'])
+})
+
+test('a task the space has not told yet opens by what is known of it', async () => {
+  const { tasks } = await openTasks()
+  const found = {
+    ...tasks.itemOf(tasks.rows![1]!),
+    ...{ id: 'new', taskId: 'created', title: 'Макет', priority: 'high' as const },
+  }
+  const opened = tasks.openedItem(found)
+  expect(opened).toMatchObject({ id: 'new', taskId: 'created', progress: { done: 1, total: 2 } })
+  expect(opened.occurrence.task).toMatchObject({ title: 'Макет', priority: 'high' })
+  expect(opened.occurrence.task.project?.name).toBe('Работа')
+  // Of what the space has told already it is the record itself.
+  expect(opened.subtasks[0]).toBe(tasks.occurrence('t'))
+  expect(tasks.openedItem(tasks.itemOf(tasks.rows![0]!)).occurrence).toBe(tasks.occurrence('wed'))
+})
+
+test('a subtask opens its task, also one no list shows', async () => {
+  const { tasks, send } = await openTasks()
+  const parent = { id: 'r', taskId: 'report', title: 'Отчёт', completed: false, deletedAt: null }
+  const withParent = everything()
+  withParent.occurrences[3] = occurrence('t', 'text', { parent })
+  send(withParent)
+  expect(tasks.openedParent(tasks.occurrence('t')!)!.occurrence).toBe(tasks.occurrence('r'))
+  const alone = { ...withParent, list: [row('t')] }
+  alone.tasks = alone.tasks.filter(({ id }) => id === 'text')
+  alone.occurrences = alone.occurrences.filter(({ id }) => id === 't')
+  send(alone)
+  const opened = tasks.openedParent(tasks.occurrence('t')!)!
+  expect(opened).toMatchObject({ id: 'r', taskId: 'report', parent: null })
+  expect(opened.occurrence.task).toMatchObject({ title: 'Отчёт', project: { name: 'Работа' } })
+  expect(tasks.openedParent(opened.occurrence)).toBeNull()
 })
 
 test('a command reaches a task no screen shows any more', async () => {

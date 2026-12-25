@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./testing": "./tooling/fake-space.ts"
   },
   "scripts": {
     "test": "vitest run",
