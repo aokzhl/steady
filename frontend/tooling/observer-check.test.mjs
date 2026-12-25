@@ -37,7 +37,8 @@ function check(source) {
   const files = {
     'store.ts': store,
     'view.tsx': `
-      import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+      import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+      import { computed } from 'mobx'
       import { observer } from 'mobx-react-lite'
       import { captionOf, useTask, useTitle, type Place, type Plain, type Task } from './store'
       ${source}`,
@@ -84,6 +85,56 @@ test('a component that reads a store as it renders has to be an observer', () =>
       'Found: task.title',
     ],
   )
+})
+
+test('a store does not hide behind a plain type, a callback or a wrapper', () => {
+  assert.deepEqual(
+    check(`
+      const Named = ({ own }: { own: { title: string } }) => <p>{own.title}</p>
+      export const Seen = observer(function Seen({ task }: { task: Task }) { return <Named own={task} /> })
+      const nameOf = (own: { title: string }) => own.title
+      export const Told = ({ task }: { task: Task }) => <p>{nameOf(task)}</p>
+      export const Listed = ({ tasks }: { tasks: Task[] }) => tasks.map(({ title: name }) => name)
+      export const Kept = memo(({ task }: { task: Task }) => <p>{task.title}</p>)
+      export const Computed = ({ task }: { task: Task }) => {
+        const [title] = useState(() => computed(() => task.title))
+        return <p>{title.get()}</p>
+      }
+      export const Drawn = ({ task }: { task: Task }) => {
+        const line = useCallback(() => <p>{task.title}</p>, [task])
+        return line()
+      }
+    `),
+    [
+      'Named: own',
+      'Told: nameOf(task)',
+      'Listed: title',
+      'Kept: task.title',
+      'Computed: title.get()',
+      'Drawn: task.title',
+    ],
+  )
+})
+
+test('an observer may be made anywhere, and an object may hold handlers', () => {
+  assert.deepEqual(
+    check(`
+      const Bare = ({ task }: { task: Task }) => <p>{task.title}</p>
+      export const View = observer(Bare)
+      export const Kept = memo(observer(function Kept({ task }: { task: Task }) { return <p>{task.title}</p> }))
+      export const Handled = ({ task }: { task: Task }) => {
+        const api = { open() { console.log(task.title) } }
+        return <button onClick={api.open} />
+      }
+      const Dot = observer(function Dot({ own }: { own: { title: string } }) { return <p>{own.title}</p> })
+      export const Placed = ({ task }: { task: Task }) => <Dot own={task} />
+    `),
+    [],
+  )
+})
+
+test('a project that cannot be read is not a clean one', () => {
+  assert.throws(() => findUnobserved(join(tmpdir(), 'no-such-tsconfig.json')), /no-such-tsconfig/)
 })
 
 test('an observer may read it, and so may anyone outside of the render', () => {

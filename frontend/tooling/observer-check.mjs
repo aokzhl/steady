@@ -4,7 +4,10 @@
 //
 // A read is a field or a getter of a class that calls `makeObservable` or `makeAutoObservable`, or a call
 // of its method, in the code that runs with the render: not in a handler, an effect or another callback.
-// A hook or a function that reads asks the same of whoever calls it.
+// A hook or a function that reads asks the same of whoever calls it, and so does one that takes a store as
+// plain data; a component that takes one so has to be an observer itself. A callback given to another
+// component as a prop is not looked into: whether it runs with the render is not known here.
+import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,11 +20,15 @@ const immediate = new Set([
   ...['map', 'flatMap', 'filter', 'find', 'findIndex', 'findLast', 'some', 'every', 'forEach'],
   ...['reduce', 'sort', 'toSorted', 'from', 'useMemo'],
 ])
-const wrappers = new Set(['observer'])
+/** What a function is still the same through: `memo(function Row() {})`. */
+const wrappers = new Set(['memo', 'forwardRef', 'observer', 'useCallback'])
 
 const isComponentName = (name) => /^[A-Z]/.test(name)
 const isFunction = (node) =>
-  ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node)
+  ts.isFunctionDeclaration(node) ||
+  ts.isFunctionExpression(node) ||
+  ts.isArrowFunction(node) ||
+  ts.isMethodDeclaration(node)
 
 /** The name a call goes by: `find` of `items.find()`, `useMemo` of `useMemo()`. */
 function calledName({ expression }) {
@@ -76,19 +83,21 @@ function readUnfollowed(declaration) {
   visit(declaration)
   if (!isStore) return null
   // A field without an annotation is not followed; a getter may read one that is.
-  if (!isAuto)
-    for (const member of declaration.members)
-      if (ts.isPropertyDeclaration(member) && !annotated.has(member.name.getText()))
-        unfollowed.add(member.name.getText())
+  for (const member of declaration.members) {
+    if (!ts.isPropertyDeclaration(member)) continue
+    const isReadonly = member.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ReadonlyKeyword)
+    const name = member.name.getText()
+    if (!annotated.has(name) && (!isAuto || isReadonly)) unfollowed.add(name)
+  }
   return unfollowed
 }
 
 /** The components of a project that read a store without being an `observer`, each with its first read. */
 export function findUnobserved(configPath) {
-  const { config } = ts.readConfigFile(configPath, ts.sys.readFile)
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile)
+  if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
   const parsed = ts.parseJsonConfigFileContent(config, ts.sys, dirname(configPath))
-  const options = { ...parsed.options, noEmit: true, composite: false, incremental: false }
-  const program = ts.createProgram(parsed.fileNames, options)
+  const program = ts.createProgram(parsed.fileNames, parsed.options)
   const checker = program.getTypeChecker()
 
   const classes = new Map()
@@ -100,6 +109,8 @@ export function findUnobserved(configPath) {
   function isFollowed(type, name, isCalled) {
     const property = checker.getPropertyOfType(checker.getNonNullableType(type), name)
     return (property?.declarations ?? []).some((member) => {
+      // A box, a map or a computed of MobX itself.
+      if (/\/node_modules\/mobx\//.test(member.getSourceFile().fileName)) return isCalled
       if (!ts.isClassDeclaration(member.parent)) return false
       const unfollowed = unfollowedOf(member.parent)
       if (!unfollowed) return false
@@ -113,21 +124,41 @@ export function findUnobserved(configPath) {
     })
   }
 
-  /** The symbol a function goes by, for whoever calls it. */
-  function symbolOf(fn) {
-    const { parent } = fn
-    const name = ts.isFunctionDeclaration(fn)
-      ? fn.name
-      : ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)
-        ? parent.name
-        : null
-    return name ? checker.getSymbolAtLocation(name) : undefined
+  /** Whether a value of `type` is a store or a model, or an array of them. */
+  function isStore(type) {
+    const own = checker.getNonNullableType(type)
+    const item = checker.isArrayType(own) ? checker.getTypeArguments(own)[0] : own
+    return (item.symbol?.declarations ?? []).some(
+      (declaration) => ts.isClassDeclaration(declaration) && unfollowedOf(declaration) !== null,
+    )
+  }
+
+  /** The name a function goes by for whoever uses it, `Row` of `const Row = memo(function Row() {})`. */
+  function named(fn) {
+    let node = fn
+    let isObserver = false
+    for (let call = outer(node); ts.isCallExpression(call); call = outer(node)) {
+      const name = calledName(call)
+      if (!wrappers.has(name) || !call.arguments.includes(node)) break
+      isObserver ||= name === 'observer'
+      node = call
+    }
+    const { parent } = node
+    const isVariable = ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)
+    return {
+      isObserver,
+      name: isVariable ? parent.name : ts.isMethodDeclaration(fn) ? null : fn.name,
+    }
   }
   function resolve(identifier) {
     const symbol = checker.getSymbolAtLocation(identifier)
     return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
   }
 
+  /** The ones `observer` was given by their names. */
+  const observed = new Set()
+  /** The components that are given a store as plain data, with the prop. */
+  const givenPlain = new Map()
   /** What a function reads itself, and whom it calls: by the function. */
   const functions = new Map()
   const scopeOf = (fn) => {
@@ -154,6 +185,32 @@ export function findUnobserved(configPath) {
     }
     return null
   }
+  function addRead(at, node, text = node.getText()) {
+    const runner = runnerOf(at)
+    if (runner) scopeOf(runner).reads.push({ at: node, text })
+  }
+  function visitCall(node) {
+    const callee = ts.isIdentifier(node.expression) ? resolve(node.expression) : undefined
+    if (calledName(node) === 'observer')
+      for (const argument of node.arguments)
+        if (ts.isIdentifier(argument)) observed.add(resolve(argument))
+    const runner = runnerOf(node)
+    if (!runner) return
+    if (callee) scopeOf(runner).calls.push({ node, symbol: callee })
+    // A function given by its name to one that runs it at once is called too: `items.map(row)`.
+    if (immediate.has(calledName(node)))
+      for (const argument of node.arguments)
+        if (ts.isIdentifier(argument))
+          scopeOf(runner).calls.push({ node: argument, symbol: resolve(argument) })
+    // One that takes it as plain data reads it.
+    const parameters = checker.getResolvedSignature(node)?.parameters ?? []
+    node.arguments.forEach((argument, at) => {
+      // The dependencies of a hook are only compared.
+      if (!parameters[at] || ts.isArrayLiteralExpression(argument)) return
+      if (!isStore(checker.getTypeAtLocation(argument))) return
+      if (!isStore(checker.getTypeOfSymbolAtLocation(parameters[at], node))) addRead(node, node)
+    })
+  }
   function visit(node) {
     if (ts.isPropertyAccessExpression(node)) {
       const around = outer(node)
@@ -162,54 +219,54 @@ export function findUnobserved(configPath) {
         ts.isBinaryExpression(around) &&
         around.left === node &&
         around.operatorToken.kind === ts.SyntaxKind.EqualsToken
-      if (
-        !isWritten &&
-        isFollowed(checker.getTypeAtLocation(node.expression), node.name.text, isCalled)
-      ) {
-        const runner = runnerOf(node)
-        if (runner) scopeOf(runner).reads.push(isCalled ? around : node)
-      }
+      const type = checker.getTypeAtLocation(node.expression)
+      if (!isWritten && isFollowed(type, node.name.text, isCalled))
+        addRead(node, isCalled ? around : node)
     }
-    // `const { title } = task` reads the title.
+    // `const { title } = task` and `({ title }) => …` read the title.
     if (ts.isObjectBindingPattern(node)) {
       const type = checker.getTypeAtLocation(node)
-      const source = ts.isVariableDeclaration(node.parent) ? node.parent.initializer : null
+      const source = ts.isVariableDeclaration(node.parent) && node.parent.initializer
       for (const { propertyName, name } of node.elements) {
         const field = (propertyName ?? name).getText()
-        if (!isFollowed(source ? checker.getTypeAtLocation(source) : type, field, false)) continue
-        const runner = ts.isParameter(node.parent) ? node.parent.parent : runnerOf(node)
-        if (runner && isFunction(runner))
-          scopeOf(runner).reads.push({
-            at: name,
-            text: (source ? source.getText() + '.' : '') + field,
-          })
+        if (isFollowed(type, field, false))
+          addRead(node, name, (source ? source.getText() + '.' : '') + field)
       }
     }
-    if (ts.isCallExpression(node)) {
-      const runner = runnerOf(node)
-      if (runner && ts.isIdentifier(node.expression))
-        scopeOf(runner).calls.push({ node, symbol: resolve(node.expression) })
-      // A function given by its name to one that runs it at once is called too: `items.map(row)`.
-      if (runner && immediate.has(calledName(node)))
-        for (const argument of node.arguments)
-          if (ts.isIdentifier(argument))
-            scopeOf(runner).calls.push({ node: argument, symbol: resolve(argument) })
-    }
-    if (isFunction(node)) scopeOf(node)
-    ts.forEachChild(node, visit)
+    if (
+      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+      ts.isIdentifier(node.tagName)
+    )
+      for (const attribute of node.attributes.properties) {
+        const value = ts.isJsxAttribute(attribute) && attribute.initializer
+        if (!value || !ts.isJsxExpression(value) || !value.expression) continue
+        const expected = checker.getContextualType(value.expression)
+        if (!expected || isStore(expected)) continue
+        if (isStore(checker.getTypeAtLocation(value.expression)))
+          givenPlain.set(resolve(node.tagName), attribute.name.getText())
+      }
+    if (ts.isCallExpression(node)) visitCall(node)
+    ts.forEachChild(node, (child) => {
+      if (isFunction(child)) scopeOf(child)
+      visit(child)
+    })
   }
   for (const file of files) visit(file)
 
   const bySymbol = new Map()
   for (const scope of functions.values()) {
-    const symbol = symbolOf(scope.fn)
+    const { name, isObserver } = named(scope.fn)
+    const symbol = name && checker.getSymbolAtLocation(name)
     if (symbol) bySymbol.set(symbol, scope)
+    const prop = givenPlain.get(symbol)
+    if (prop) scope.reads.push({ at: scope.fn, text: prop })
+    Object.assign(scope, { name: name?.text, isObserver: isObserver || observed.has(symbol) })
   }
   /** The first read of a function: its own, or the call of one that reads. */
   function firstRead(scope, seen = new Set()) {
     if (seen.has(scope)) return null
     seen.add(scope)
-    const reads = scope.reads.map((read) => (read.at ? read : { at: read, text: read.getText() }))
+    const reads = [...scope.reads]
     for (const { node, symbol } of scope.calls) {
       const callee = symbol && bySymbol.get(symbol)
       if (!callee) continue
@@ -224,11 +281,8 @@ export function findUnobserved(configPath) {
 
   const found = []
   for (const scope of functions.values()) {
-    const { fn } = scope
-    const name = fn.name?.text ?? symbolOf(fn)?.name
-    if (!name || !isComponentName(name)) continue
-    const around = outer(fn)
-    if (ts.isCallExpression(around) && wrappers.has(calledName(around))) continue
+    const { name, isObserver } = scope
+    if (!name || isObserver || !isComponentName(name)) continue
     const read = firstRead(scope)
     if (!read) continue
     const file = read.at.getSourceFile()
@@ -242,7 +296,7 @@ export function findUnobserved(configPath) {
 /** The clients of the monorepo, by their projects. */
 const projects = ['apps/desktop/tsconfig.renderer.json', 'apps/mobile/tsconfig.json']
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const found = projects
     .flatMap((project) => findUnobserved(join(frontend, project)))
     .filter(({ path }) => !/\.test\.tsx?$/.test(path))
