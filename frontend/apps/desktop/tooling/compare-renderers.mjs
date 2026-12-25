@@ -2,8 +2,10 @@
 // same tasks in memory, in a browser without a window. A step is the same if the text, the selection, the
 // focus, the messages and the commands to main are; the components it has drawn are counted beside.
 //
-//   mise run desktop:compare [--base <commit>] [--tasks 300,1000] [--top <step>,<step>] [--shots]
+//   mise run desktop:compare [--base <commit>] [--tasks 300,1000] [--flow calendar,focus]
+//     [--top <step>,<step>] [--text] [--shots]
 //
+// `--text` tells what each step has changed on the page, to see that a new one does what it is for.
 // The commit is by default where the branch left `origin/main`. Fails if a step differs or has drawn more.
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
@@ -22,7 +24,7 @@ import { parseArgs } from 'node:util'
 import tailwindcss from '@tailwindcss/vite'
 import { chromium } from '@playwright/test'
 
-import { stepsOf, stepsWithoutSpace } from './compare-renderers/steps.mjs'
+import { flows } from './compare-renderers/steps.mjs'
 
 // Vite comes with electron-vite, by the version of the app.
 const { build, preview } = await import(createRequire(import.meta.url).resolve('vite'))
@@ -31,7 +33,9 @@ const { values: options } = parseArgs({
   options: {
     base: { type: 'string' },
     tasks: { type: 'string', default: '300' },
+    flow: { type: 'string' },
     top: { type: 'string' },
+    text: { type: 'boolean', default: false },
     shots: { type: 'boolean', default: false },
   },
 })
@@ -139,6 +143,24 @@ function readWindow() {
       (named(focused) || focused.tagName) +
       ' ' +
       (focused.closest('[data-task-id]')?.dataset.taskId ?? ''),
+    'Календарь: ' +
+      [...document.querySelectorAll('[data-day], .calendar-group')]
+        .map((place) => {
+          const { day, over, refused } = place.dataset
+          const tasks = [...place.querySelectorAll('[data-task-id]')].slice(0, 6)
+          const ids = tasks.map(
+            ({ dataset: { taskId, moved } }) => taskId + (moved === undefined ? '' : '*'),
+          )
+          const marks = [over && 'над', refused && 'нельзя', ...ids].filter(Boolean)
+          return `${day?.slice(5) ?? place.innerText.split('\n')[0]} ${marks.join()}`
+        })
+        .join(' '),
+    'Полка: ' + text('.focus-shelf'),
+    'Заголовок: ' + text('.top-actions'),
+    'Поля: ' +
+      [...document.querySelectorAll('[role=dialog] input, main input')]
+        .map((input) => (/checkbox|radio/.test(input.type) ? input.checked : input.value))
+        .join(' | '),
     'Сообщения: ' + [...messages].map((one) => one.innerText.replace(/\s+/g, ' ')).join(' | '),
   ]
 }
@@ -172,7 +194,7 @@ const pageScripts = ['count-renders.js', 'fake-main.js'].map((name) =>
 )
 
 /** Goes through the steps in one renderer. */
-async function run(browser, { name, address, size, noSpace }) {
+async function run(browser, { name, address, size, flow }) {
   const page = await browser.newPage({
     ...{ viewport: { width: 1400, height: 1000 }, bypassCSP: true, reducedMotion: 'reduce' },
   })
@@ -182,15 +204,16 @@ async function run(browser, { name, address, size, noSpace }) {
     if (message.type() === 'error') errors.push(message.text().slice(0, 400))
   })
   page.setDefaultTimeout(4000)
-  const setup = `window.__size = ${size}; window.__noSpace = ${noSpace};`
+  const { module = 'tasks', shows = '[data-task-id]', stepsOf } = flows[flow]
+  const setup = `window.__size = ${size}; window.__flow = '${flow}'; window.__module = '${module}';`
   await page.addInitScript([setup, ...pageScripts].join('\n'))
-  await page.goto(address)
-  await page.waitForSelector(noSpace ? '.sidebar-nav' : '[data-task-id]').catch((error) => {
+  await page.goto(address, { timeout: 30_000 })
+  await page.waitForSelector(shows).catch((error) => {
     throw new Error([`Окно (${name}) не открылось.`, ...errors].join('\n'), { cause: error })
   })
   await page.evaluate(settled)
   const steps = []
-  for (const [title, act] of Object.entries((noSpace ? stepsWithoutSpace : stepsOf)(page))) {
+  for (const [title, act] of Object.entries(stepsOf(page))) {
     await page.evaluate(() => {
       window.__takeRenders()
       window.__main.calls.length = 0
@@ -208,11 +231,12 @@ async function run(browser, { name, address, size, noSpace }) {
     steps.push({ title, renders, failure, lines: [...lines, 'Вызовы: ' + calls] })
     if (options.shots)
       await page.screenshot({
-        path: join(results, `${name}-${size}-${steps.length} ${title}.png`),
+        path: join(results, `${name}-${flow}-${size}-${steps.length} ${title}.png`),
       })
   }
+  const followed = await page.evaluate(() => window.__main.followed)
   await page.close()
-  return { steps, errors }
+  return { steps, errors, followed }
 }
 
 /** Where two lines part, with a little before it. */
@@ -228,35 +252,50 @@ const [addressBefore, addressNow] = await Promise.all([
   serve('now', frontend),
 ])
 const browser = await chromium.launch()
-const places = [
-  ...options.tasks.split(',').map((size) => ({ size: Number(size), noSpace: false })),
-  { size: 10, noSpace: true },
-]
+const sizes = options.tasks.split(',').map(Number)
+const chosen = options.flow?.split(',') ?? Object.keys(flows)
+const places = chosen.flatMap((flow) =>
+  (flows[flow].sizes ?? sizes).map((size) => ({ size, flow })),
+)
 /** The same renderer draws a little more or less from run to run, by what comes together. */
 const noise = 1.05
 let bad = 0
-const compared = await Promise.all(
-  places.map((place) =>
-    Promise.all([
-      run(browser, { name: 'base', address: addressBefore, ...place }),
-      run(browser, { name: 'now', address: addressNow, ...place }),
-    ]),
-  ),
-)
+const drawsMore = (before, now) => now.renders.total > before.renders.total * noise
+const runBoth = (place) =>
+  Promise.all([
+    run(browser, { name: 'base', address: addressBefore, ...place }),
+    run(browser, { name: 'now', address: addressNow, ...place }),
+  ])
+const compared = []
+// One flow at a time: with many pages at once a step would wait for the Mac, and not for the renderer.
+for (const place of places) {
+  const pair = await runBoth(place)
+  const [before, now] = pair
+  // What comes a moment apart is drawn apart: of two runs the one where it came together counts.
+  if (now.steps.some((step, at) => drawsMore(before.steps[at], step))) {
+    const again = await runBoth(place)
+    pair.forEach(({ steps }, side) =>
+      steps.forEach((step, at) => {
+        const { renders } = again[side].steps[at]
+        if (renders.total < step.renders.total) step.renders = renders
+      }),
+    )
+  }
+  compared.push(pair)
+}
 compared.forEach(([before, now], index) => {
-  const { size, noSpace } = places[index]
-  console.log(noSpace ? '\nБез пространства' : `\n${size} задач`)
+  const { size, flow } = places[index]
+  console.log(`\n${flows[flow].title}, ${size} задач`)
   let same = 0
   now.steps.forEach((step, at) => {
     const old = before.steps[at]
     const lines = step.lines.filter((line, number) => line !== old.lines[number])
-    const drawsMore = step.renders.total > old.renders.total * noise
     const isSame = lines.length === 0 && step.failure === null && old.failure === null
     if (isSame) same += 1
-    if (!isSame || drawsMore) bad += 1
+    if (!isSame || drawsMore(old, step)) bad += 1
     console.log(
       ...[isSame ? ' ' : '≠', step.title.padEnd(38), String(old.renders.total).padStart(6)],
-      ...['→', String(step.renders.total).padStart(6), drawsMore ? 'больше' : ''],
+      ...['→', String(step.renders.total).padStart(6), drawsMore(old, step) ? 'больше' : ''],
     )
     if (old.failure) console.log('     было не пройдено: ' + old.failure)
     if (step.failure) console.log('     не пройдено: ' + step.failure)
@@ -265,6 +304,11 @@ compared.forEach(([before, now], index) => {
       const [was, is] = difference(old.lines[number], line)
       console.log(`     было  ${was}\n     стало ${is}`)
     })
+    if (options.text)
+      step.lines.forEach((line, number) => {
+        const [was, is] = difference(now.steps[at - 1]?.lines[number] ?? '', line)
+        if (was !== is) console.log(`     ${is.startsWith('…') ? line.split(':')[0] : ''}${is}`)
+      })
     if (options.top?.split(',').includes(step.title))
       for (const [name, { counts }] of [
         ['было', old.renders],
@@ -280,6 +324,12 @@ compared.forEach(([before, now], index) => {
         )
   })
   console.log(`Совпало ${same} из ${now.steps.length}`)
+  const several = ({ followed }) =>
+    Object.entries(followed)
+      .filter(([, count]) => count > 1)
+      .map(([name, count]) => `${name} ${count}`)
+      .join(', ') || 'нет'
+  console.log(`Больше одной подписки разом, было: ${several(before)}; стало: ${several(now)}`)
   if (before.errors.length + now.errors.length > 0) {
     bad += now.errors.length
     console.log('Ошибки страницы, было:', before.errors, 'стало:', now.errors)
