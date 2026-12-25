@@ -152,7 +152,9 @@
     return {
       ...itemOf(one),
       ...{ note: one.note, pomodoroPlan: null, parentPlan: null },
-      deliveries: Object.fromEntries(fields.map((field) => [field, local])),
+      deliveries: Object.fromEntries(
+        fields.map((field) => [field, one.sending === field ? { state: 'pending' } : local]),
+      ),
       revisions: { ...revisions, title: one.revision },
     }
   }
@@ -338,7 +340,10 @@
     renameTask: command('rename', (id, title) => {
       editTask(id, { title, revision: find(id).revision + 1 })
     }),
-    setTaskPriority: command('priority', (id, priority) => void editTask(id, { priority })),
+    // As in an account, where a change is on its way to Focus for a while.
+    setTaskPriority: command('priority', (id, priority) => {
+      editTask(id, { priority, sending: 'priority' })
+    }),
     setTaskProject: command('project', (id, project) => void editTask(id, { project })),
     setTaskNote: command('note', (id, note) => void editTask(id, { note })),
     setTaskLabel: command('label', (id, label, given) => {

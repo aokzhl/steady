@@ -213,6 +213,13 @@ export function stepsOf(page) {
       await pause()
       await module('Задачи')
     },
+    'ошибка названия переживает смену списка': async () => {
+      await line.fill('Д'.repeat(600))
+      await press('Enter')
+      await goTo('Выполненные')
+      await pause()
+      await goTo('Сегодня')
+    },
     'очистить строку': async () => {
       await fail(null)
       await line.click()

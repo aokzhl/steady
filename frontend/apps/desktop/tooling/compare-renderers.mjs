@@ -274,7 +274,7 @@ compared.forEach(([before, now], index) => {
           `     ${name}: ` +
             Object.entries(counts)
               .sort((a, b) => b[1] - a[1])
-              .slice(0, 40)
+              .slice(0, 200)
               .map((entry) => entry.join(' '))
               .join(', '),
         )
