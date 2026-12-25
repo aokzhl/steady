@@ -18,6 +18,7 @@ const env = {
   STEADY_SYNC_ORIGIN: services.origin,
 }
 const history = 250
+const oldest = 'Первая запись'
 let app
 let page
 
@@ -47,7 +48,7 @@ try {
   addDone(
     join(scratch, 'profile', 'guest', 'tasks.sqlite'),
     Array.from({ length: history }, (_, index) => ({
-      title: `Дело ${index + 1}`,
+      title: index === 0 ? oldest : `Дело ${index + 1}`,
       doneAt: Date.now() - (history - index) * day,
     })),
   )
@@ -60,7 +61,7 @@ try {
   await expect(rows()).toHaveCount(200)
   await toEnd()
   await expect(rows()).toHaveCount(history)
-  await expect(rows().last()).toHaveText('Дело 1')
+  await expect(rows().last()).toHaveText(oldest)
 
   // The list begins anew with each visit, and a task done now comes first.
   await list('Сегодня').click()
@@ -73,11 +74,11 @@ try {
 
   // A search finds what the list has not come to.
   await page.keyboard.press('Meta+k')
-  await page.getByRole('combobox', { name: 'Найти задачу' }).fill('Дело 1')
-  await page.getByRole('option', { name: 'Дело 1', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Найти задачу' }).fill(oldest)
+  await page.getByRole('option', { name: oldest, exact: true }).click()
   await expect(
     page.getByRole('complementary', { name: 'Детали задачи' }).getByRole('textbox').first(),
-  ).toHaveValue('Дело 1')
+  ).toHaveValue(oldest)
   console.log(
     'Packaged Steady.app showed the done tasks of a long history by parts and found the oldest.',
   )
