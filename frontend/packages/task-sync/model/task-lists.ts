@@ -446,6 +446,9 @@ export function foundCount(
 
 /** «1 задача», «3 задачи», «15 задач». */
 export const taskCountLabel = counted('задача', 'задачи', 'задач')
+/** The same for a list that goes on with what is not read yet: «100+ задач». */
+export const foundLabel = (found: number, hasMore: boolean): string =>
+  hasMore ? `${found}+ задач` : taskCountLabel(found)
 
 /** The open occurrences of each list of `today` out of the listed ones and the series. */
 export function listCounts(

@@ -81,6 +81,32 @@ export function addResults(path, results) {
   }
 }
 
+/**
+ * Adds one-off tasks that were done to the SQLite file of the guest at `path`, which no app has open: a
+ * history of years. Each has a `title` and the moment `doneAt` it was marked at.
+ */
+export function addDone(path, tasks) {
+  const file = new DatabaseSync(path)
+  try {
+    const insert = (table) =>
+      file.prepare(`INSERT INTO ps_data_local__${table} (id, data) VALUES (?, ?)`)
+    const [addTask, addOccurrence] = [insert('tasks'), insert('task_occurrences')]
+    file.exec('BEGIN')
+    for (const { title, doneAt } of tasks) {
+      const [task, moment] = [randomUUID(), new Date(doneAt).toISOString()]
+      addTask.run(task, JSON.stringify({ title, created_at: moment }))
+      const occurrence = { task_id: task, scheduled_on: moment.slice(0, 10) }
+      addOccurrence.run(
+        randomUUID(),
+        JSON.stringify({ ...occurrence, completed: 1, completed_at: moment }),
+      )
+    }
+    file.exec('COMMIT')
+  } finally {
+    file.close()
+  }
+}
+
 export const newTitle = (page) =>
   page
     .getByRole('complementary', { name: 'Новая задача' })

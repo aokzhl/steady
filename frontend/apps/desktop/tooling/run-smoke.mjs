@@ -14,6 +14,7 @@ const scenarios = [
   'projects',
   'labels',
   'filters',
+  'completed',
   'subtasks',
   'search',
   'repeats',

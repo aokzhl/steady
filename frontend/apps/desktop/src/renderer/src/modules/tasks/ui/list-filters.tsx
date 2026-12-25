@@ -7,7 +7,7 @@ import {
   periodLabel,
   withLabel,
 } from '@steady/task-sync/list-filter'
-import { taskCountLabel } from '@steady/task-sync/task-list'
+import { foundLabel } from '@steady/task-sync/task-list'
 import type { ListContext, ListFilter, ProjectListItem, TaskLabel } from '@/shared/api'
 import { LabelFilter } from '@/modules/labels'
 import { Segments } from '@/shared/ui/segments'
@@ -22,6 +22,8 @@ type ListFiltersProps = {
   onChange: (filter: ListFilter) => void
   /** How many tasks the list found; null while it is not known. */
   count: number | null
+  /** Whether there are more of them than were read. */
+  hasMore: boolean
 }
 
 /**
@@ -35,6 +37,7 @@ export const ListFilters = memo(function ListFilters({
   labels,
   onChange,
   count,
+  hasMore,
 }: ListFiltersProps) {
   const offered = filtersOf(list, project)
   if (!offered.labels) return null
@@ -64,7 +67,7 @@ export const ListFilters = memo(function ListFilters({
       />
       {/* Always there, so that a screen reader follows its changes. */}
       <small aria-live="polite" className="filter-count">
-        {count !== null && taskCountLabel(count)}
+        {count !== null && foundLabel(count, hasMore)}
       </small>
     </div>
   )
