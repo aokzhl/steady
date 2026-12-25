@@ -60,14 +60,15 @@ test('a synchronisation that brings nothing draws nothing of the list', async ()
   expect(await drawn(publish)).toEqual({})
 })
 
+// The row is drawn at once as it is pressed, and again as the file tells when it was marked.
 test('a mark draws its own row, and of the groups the one that counts it', async () => {
   await openLists(tasks, [house])
   await showList(/^Сегодня/)
   expect(await drawn(() => mark('Врач'))).toEqual({
     OpenList: 1,
     Section: 1,
-    ListRow: 1,
-    TaskRow: 1,
+    ListRow: 2,
+    TaskRow: 2,
   })
   expect(screen.getByRole('checkbox', { name: 'Врач, выполнено' })).toBeChecked()
 })
@@ -77,8 +78,8 @@ test('a mark of a subtask draws it and its task, which counts it, and no other s
   await openLists(tasks, [house])
   await showList(/^Сегодня/)
   expect(await drawn(() => mark('Текст'))).toEqual({
-    ...{ ListChild: 1, ChildRow: 1 },
-    ...{ OpenList: 1, Section: 1, ListRow: 1, TaskRow: 1 },
+    ...{ ListChild: 2, ChildRow: 2 },
+    ...{ OpenList: 1, Section: 1, ListRow: 2, TaskRow: 2 },
   })
 })
 
@@ -92,4 +93,31 @@ test('a change from another device draws the row it is of', async () => {
   device.files.set('guest', renamed)
   expect(await drawn(publish)).toEqual({ ListRow: 1, TaskRow: 1 })
   expect(screen.getByText('Доклад')).toBeVisible()
+})
+
+/** What of the fields of the details `act` draws. */
+async function drawnFields(act: () => Promise<unknown>) {
+  takeRenders()
+  await act()
+  const { counts } = takeRenders()
+  const fields = [
+    ...['PlaceField', 'TitleField', 'ScheduleField', 'PriorityField', 'ProjectField'],
+    ...['SubtasksPart', 'NotePart', 'LabelsPart', 'ToolsPart', 'HistoryPart', 'DetailsActions'],
+  ]
+  return fields.filter((name) => counts[name])
+}
+
+test('a change of one field draws no other field of the details', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  await act(() => fireEvent.press(screen.getByRole('button', { name: /^Врач/ })))
+  expect(await drawnFields(publish)).toEqual([])
+  const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
+  await press('Приоритет: Без приоритета')
+  const choose = () => act(() => fireEvent.press(screen.getByRole('radio', { name: 'Высокий' })))
+  expect(await drawnFields(choose)).toEqual(['PriorityField'])
+  const title = screen.getByLabelText('Название задачи')
+  expect(await drawnFields(() => act(() => fireEvent.changeText(title, 'Врачи')))).toEqual([
+    'TitleField',
+  ])
 })

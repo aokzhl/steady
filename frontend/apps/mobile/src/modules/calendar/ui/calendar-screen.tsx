@@ -131,7 +131,11 @@ const Calendar = observer(function Calendar({
     () => period && [...(ofDay ?? []), ...period.undated, ...period.week],
     [period, ofDay],
   )
-  const tasks = useOpenTasks(space, rows)
+  const all = useMemo(
+    () => period && [...period.planned, ...period.undated, ...period.week],
+    [period],
+  )
+  const tasks = useOpenTasks(space, rows, all)
   const { open } = tasks
 
   // The full form of a new task and the search open details here at once, wherever the task shows.
@@ -223,10 +227,7 @@ const Calendar = observer(function Calendar({
             )}
         </View>
       )}
-      <OpenedDetails
-        tasks={tasks}
-        items={() => period && [...period.planned, ...period.undated, ...period.week]}
-      />
+      <OpenedDetails tasks={tasks} />
     </View>
   )
 })

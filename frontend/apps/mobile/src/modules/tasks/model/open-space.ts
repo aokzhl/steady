@@ -37,7 +37,7 @@ import { reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import { NoticeStore } from '@/shared/lib/notice-store'
 import { createSubtaskTitles } from './subtasks'
-import { readTask } from './task-details'
+import { readTask } from './read-task'
 import { forgetNotes, restoreTask, saveWaitingNotes } from './task-note'
 
 type AddedTask = {
@@ -80,6 +80,8 @@ export class OpenSpace {
   isRestoringProject = false
   private isRemovingLabel = false
   private readonly rows = createMovingRows()
+  /** The details on screen, which the space reads one at a time: the ones over the others. */
+  private sheets: readonly { readonly id: string; readonly depth: number }[] = []
   private isStarted = false
   private unfollow = () => {}
 
@@ -87,7 +89,8 @@ export class OpenSpace {
     this.owner = owner
     this.stores = stores
     this.subtaskTitles = createSubtaskTitles(owner)
-    makeObservable<this, 'firstLoad'>(this, {
+    makeObservable<this, 'firstLoad' | 'sheets'>(this, {
+      sheets: observableRef,
       ...{ firstLoad: observable, opening: observable, isRetrying: observable },
       ...{ added: observableRef, found: observableRef, isRestoringProject: observable },
       ...{ storage: computedStruct, project: computed, label: computed, working: computedStruct },
@@ -225,6 +228,14 @@ export class OpenSpace {
       },
     })
 
+  /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */
+  readDetails(sheet: { readonly id: string; readonly depth: number }) {
+    runInAction(() => (this.sheets = [...this.sheets, sheet]))
+    return () => {
+      runInAction(() => (this.sheets = this.sheets.filter((other) => other !== sheet)))
+    }
+  }
+
   /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
   forget(taskId: string) {
     this.subtaskTitles.drop([taskId])
@@ -277,6 +288,11 @@ export class OpenSpace {
     const isLoaded = () => this.storage?.firstLoad === 'loaded'
     const stops = [
       this.notice.start(),
+      reaction(
+        () => [...this.sheets].sort((a, b) => b.depth - a.depth)[0]?.id ?? null,
+        (id) => this.stores.showDetailsOf(id),
+        { fireImmediately: true },
+      ),
       // The project of the list is none of this space, as one whose creation the server refused.
       this.when(
         () => listProject(this.view.list) !== null && projects.all !== null && !this.project,

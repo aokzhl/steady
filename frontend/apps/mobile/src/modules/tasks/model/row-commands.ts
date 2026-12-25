@@ -1,0 +1,29 @@
+import { Command } from '@/shared/lib/command'
+import { assertDone } from './assert-done'
+import type { OpenSpace } from './open-space'
+import { saveWaitingNotes } from './task-note'
+
+/**
+ * The commands of the rows of one screen, which the details over it share. What could not be done is told
+ * there alone and goes with the screen, as another list begins anew.
+ */
+export class RowCommands {
+  readonly complete: Command<[id: string, completed: boolean]>
+  /** Skips a week of a repeating task, or takes the skip back. */
+  readonly skip: Command<[id: string, skipped: boolean]>
+  /** Brings a deleted task back by its `taskId`. */
+  readonly restore: Command<[taskId: string]>
+
+  constructor({ owner, stores: { tasks } }: OpenSpace) {
+    this.complete = new Command(async (id, completed) =>
+      assertDone(tasks, 'completed', await tasks.occurrenceFor({ id }).setCompleted(completed)),
+    )
+    this.skip = new Command(async (id, skipped) =>
+      assertDone(tasks, 'skipped', await tasks.occurrenceFor({ id }).setSkipped(skipped)),
+    )
+    this.restore = new Command(async (taskId) => {
+      assertDone(tasks, 'restore', await tasks.taskFor(taskId).restore())
+      saveWaitingNotes(owner)
+    })
+  }
+}

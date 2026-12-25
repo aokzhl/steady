@@ -1,10 +1,11 @@
-import type { TaskCommandKind, TasksStore } from '@steady/stores'
+import { OpenedTask } from '@steady/stores'
+import type { TaskListItem } from '@steady/task-sync'
 import { makeObservable, observableRef, runInAction } from 'mobx'
 import { AccessibilityInfo } from 'react-native'
-import { Command } from '@/shared/lib/command'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import type { OpenSpace } from './open-space'
-import { saveWaitingNotes } from './task-note'
+import { RowCommands } from './row-commands'
+import { TaskSheet } from './task-sheet'
 
 /** A row of a screen as far as it is asked whose it is, with its subtasks. */
 export type ShownRow = { id: string; children: readonly { id: string }[] }
@@ -28,63 +29,72 @@ export type RowActions = {
   moved: () => void
 }
 
-/** Fails a `Command` as the model it ran failed, with the words of the space. */
-export function assertDone(tasks: TasksStore, kind: TaskCommandKind, isDone: boolean) {
-  if (!isDone) throw new Error(tasks.problem(kind)?.text)
-}
-
-/**
- * What the user does with the tasks of one screen: their marks, and whose details are open over it. What
- * could not be done is told there alone and goes with the screen, as another list begins anew.
- */
+/** What the user does with the tasks of one screen: their marks, and whose details are open over it. */
 export class ScreenTasks {
   readonly space: OpenSpace
-  readonly complete: Command<[id: string, completed: boolean]>
-  /** Skips a week of a repeating task, or takes the skip back. */
-  readonly skip: Command<[id: string, skipped: boolean]>
-  /** Brings a deleted task back by its `taskId`. */
-  readonly restore: Command<[taskId: string]>
-  /**
-   * Whose details are open; `held` for a task opened from its subtask or found by the search, which
-   * the rows may not have. They stay the same ones, `opened` for the first id, when they go on with
-   * another day of a series.
-   */
-  details: { opened: string; id: string; held: boolean } | null = null
+  readonly commands: RowCommands
+  /** The details the user opened over the screen. */
+  sheet: TaskSheet | null = null
+  /** The tasks that keep their details open; null until they are read. */
+  private listed: readonly (ShownRow | TaskListItem)[] | null = null
   /** The task or the subtask the user marked last, until the rows came without it. */
   private marked: string | null = null
   private readonly moving = createMovingRows()
 
   constructor(space: OpenSpace) {
-    const { tasks } = space.stores
     this.space = space
-    this.complete = new Command(async (id, completed) =>
-      assertDone(tasks, 'completed', await tasks.occurrenceFor({ id }).setCompleted(completed)),
-    )
-    this.skip = new Command(async (id, skipped) =>
-      assertDone(tasks, 'skipped', await tasks.occurrenceFor({ id }).setSkipped(skipped)),
-    )
-    this.restore = new Command(async (taskId) => {
-      assertDone(tasks, 'restore', await tasks.taskFor(taskId).restore())
-      saveWaitingNotes(space.owner)
+    this.commands = new RowCommands(space)
+    makeObservable<this, 'listed'>(this, { sheet: observableRef, listed: observableRef })
+  }
+
+  /**
+   * Opens the details of a task or a subtask; `isHeld` for one opened from its subtask or found by the
+   * search, which the rows may not have.
+   */
+  readonly open = (id: string, isHeld = false) => {
+    if (this.sheet?.id === id) return
+    const { space } = this
+    const sheet: TaskSheet = new TaskSheet({
+      ...{ id, space, isHeld, commands: this.commands, first: this.known(id) },
+      owner: {
+        // Another task may be open by the time this one is written.
+        close: (sheet) => {
+          if (this.sheet === sheet) this.setSheet(null)
+        },
+        openParent: (parent) => this.open(parent.id, true),
+        leave: (next) => {
+          this.setSheet(null)
+          next()
+        },
+        // They may show another task by now.
+        goOn: (from, next) => {
+          if (this.sheet?.id === from) this.sheet.goOn(next)
+        },
+      },
+      isListed: () => this.listed !== null && hasRow(this.listed, sheet.id),
     })
-    makeObservable(this, { details: observableRef })
+    this.setSheet(sheet)
+  }
+  private setSheet(sheet: TaskSheet | null) {
+    runInAction(() => (this.sheet = sheet))
+  }
+  /** A task as the rows have it, for its details until they are read. */
+  private known(id: string) {
+    const { tasks } = this.space.stores
+    const occurrence = tasks.occurrence(id)
+    if (occurrence) return new OpenedTask({ occurrence })
+    const item = this.listed
+      ?.flatMap((row) => [row, ...row.children])
+      .find((row): row is TaskListItem => row.id === id && 'taskId' in row)
+    return item ? tasks.openedItem(item) : null
   }
 
-  readonly open = (id: string, held = false) => this.setDetails({ opened: id, id, held })
-  /** Closes the details `shown`; another task may be open by the time this one is written. */
-  readonly close = (shown = this.details) => {
-    if (this.details === shown) this.setDetails(null)
-  }
-  /** Goes on with `next` where the lists have `from` no more; the details may show another task by now. */
-  readonly goOn = (from: string, next: string) => {
-    if (this.details?.id === from) this.setDetails({ ...this.details, id: next })
-  }
-  private setDetails(details: ScreenTasks['details']) {
-    runInAction(() => (this.details = details))
-  }
-
-  /** Hears what rows the screen has now; null until they are read. */
-  shows(rows: readonly ShownRow[] | null) {
+  /**
+   * Hears what rows the screen has now, null until they are read, and all the tasks it is of, if some have
+   * no row.
+   */
+  shows(rows: readonly ShownRow[] | null, listed: ScreenTasks['listed'] = rows) {
+    runInAction(() => (this.listed = listed))
     if (this.marked === null || !rows || hasRow(rows, this.marked)) return
     this.marked = null
     this.moving.moved()
@@ -94,16 +104,16 @@ export class ScreenTasks {
     mark: (id, completed) => {
       if (!this.moving.still()) return null
       this.marked = id
-      return this.complete.run(id, completed).then((done) => done !== null)
+      return this.commands.complete.run(id, completed).then((done) => done !== null)
     },
     unskip: (id) => {
       if (!this.moving.still()) return
-      void this.skip.run(id, false).then((done) => {
+      void this.commands.skip.run(id, false).then((done) => {
         if (done) AccessibilityInfo.announceForAccessibility('Пропуск снят')
       })
     },
     restore: (taskId) =>
-      void this.moving.run(async () => (await this.restore.run(taskId)) !== null),
+      void this.moving.run(async () => (await this.commands.restore.run(taskId)) !== null),
     open: (id) => this.open(id),
     expand: (taskId, shown) => this.space.stores.place.expand(taskId, shown),
     moved: () => this.moving.moved(),

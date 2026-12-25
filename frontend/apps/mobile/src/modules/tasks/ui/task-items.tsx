@@ -9,16 +9,22 @@ import { useAsked } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import type { OpenSpace } from '../model/open-space'
 import { ScreenTasks, type RowActions, type ShownRow } from '../model/screen-tasks'
-import { markFailed, notRestored, skipFailed, TaskDetails } from './task-details'
+import { markFailed, notRestored, skipFailed } from './details-problems'
+import { TaskDetails } from './task-details'
 import { ChildRow, TaskRow } from './task-row'
 
 /**
  * What the user does with the tasks on a screen that shows `rows`: their marks, and whose details are
- * open. `TaskItem` draws a row with it, `TaskProblems` and `OpenedDetails` the rest.
+ * open. They stay open while `all` have the task, null until they are read. `TaskItem` draws a row with it,
+ * `TaskProblems` and `OpenedDetails` the rest.
  */
-export function useOpenTasks(space: OpenSpace, rows: readonly ShownRow[] | null) {
+export function useOpenTasks(
+  space: OpenSpace,
+  rows: readonly ShownRow[] | null,
+  all: readonly TaskListItem[] | readonly ShownRow[] | null = rows,
+) {
   const [tasks] = useState(() => new ScreenTasks(space))
-  useEffect(() => tasks.shows(rows))
+  useEffect(() => tasks.shows(rows, all), [tasks, rows, all])
   return tasks
 }
 
@@ -198,8 +204,8 @@ const ChildItem = ({
 
 /** What could not be done with a row; the details tell it themselves while they are open. */
 export const TaskProblems = observer(function TaskProblems({ tasks }: { tasks: ScreenTasks }) {
-  if (tasks.details !== null) return null
-  const { complete, skip, restore } = tasks
+  if (tasks.sheet !== null) return null
+  const { complete, skip, restore } = tasks.commands
   return (
     <>
       {complete.failed && <Alert>{markFailed}</Alert>}
@@ -209,34 +215,8 @@ export const TaskProblems = observer(function TaskProblems({ tasks }: { tasks: S
   )
 })
 
-/** The details the user opened over the screen, whose tasks are `items`. */
-export const OpenedDetails = observer(function OpenedDetails({
-  tasks,
-  items,
-}: {
-  tasks: ScreenTasks
-  /** The tasks that keep their details open; null until they are read. */
-  items: () => readonly TaskListItem[] | null
-}) {
-  const { details, space } = tasks
-  if (details === null) return null
-  const listed = (items() ?? []).flatMap((item) => [item, ...item.children])
-  return (
-    <TaskDetails
-      key={details.opened}
-      id={details.id}
-      listed={listed.find(({ id }) => id === details.id) ?? null}
-      space={space}
-      today={space.stores.today}
-      commands={tasks}
-      onClose={() => tasks.close(details)}
-      held={details.held}
-      onGoOn={tasks.goOn}
-      onOpenParent={({ id }) => tasks.open(id, true)}
-      onLeave={(next) => {
-        tasks.close()
-        next()
-      }}
-    />
-  )
+/** The details the user opened over the screen. */
+export const OpenedDetails = observer(function OpenedDetails({ tasks }: { tasks: ScreenTasks }) {
+  const { sheet } = tasks
+  return sheet && <TaskDetails key={sheet.key} sheet={sheet} />
 })

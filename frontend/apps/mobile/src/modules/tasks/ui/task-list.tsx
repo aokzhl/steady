@@ -151,7 +151,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
     if (!started.current) scroll.toStart()
     started.current = true
   }, [scroll])
-  const openedIn = shown.sectionOf(tasks.details?.id ?? null)
+  const openedIn = shown.sectionOf(tasks.sheet?.id ?? null)
   const addedIn = shown.sectionOf(added?.id ?? null)
   const foundHere = found?.module === 'tasks' ? found.id : null
   const folded = [openedIn, addedIn].filter((key) => key !== undefined && shown.isFolded(key))
@@ -203,7 +203,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
             </FoldingRows>
           </View>
         )}
-        <OpenedDetails tasks={tasks} items={() => (shown.rows ? space.stores.tasks.items : null)} />
+        <OpenedDetails tasks={tasks} />
       </View>
     </Appear>
   )

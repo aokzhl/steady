@@ -278,7 +278,7 @@ function today() {
 
 export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
   const file = (database as FakeDatabase).options.database.dbLocation
-  const watches = new Map<() => void, ((error: Error) => void) | undefined>()
+  const watches = new Map<() => unknown, ((error: Error) => void) | undefined>()
   const projects = () => device.projects.get(file) ?? []
   const projectOf = (id: string | null | undefined) =>
     projects().find((project) => project.id === id) ?? null
@@ -397,7 +397,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     if (space.closed) throw new Error('Пространство задач закрыто.')
     if (unopened) throw new Error('database is locked')
   }
-  function watch(show: () => void, onError?: (error: Error) => void) {
+  function watch(show: () => unknown, onError?: (error: Error) => void) {
     if (unopened) {
       void Promise.resolve().then(() => onError?.(new Error('database is locked')))
       return () => {}
@@ -955,8 +955,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         })
       }, onError),
-    watchSpace: ({ today, list, occurrence }, listener, onError) =>
-      watch(() => {
+    watchSpace({ today, list, occurrence }, listener, onError) {
+      let isWatched = true
+      const show = () => {
         if (device.holdLists || (device.holdDetails && occurrence !== null)) return
         if (!device.holdNames) named = { projects: projectItems(), labels: labelItems() }
         if (named === null) return
@@ -977,7 +978,17 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           counts: listCounts(today, all, series),
           empty: tasks().every(isDeleted),
         })
-      }, onError),
+      }
+      // The file is read anew in a transaction of its own, which ends after the command that wrote it.
+      const stop = watch(async () => {
+        for (let ticks = 0; ticks < 20; ticks += 1) await Promise.resolve()
+        if (isWatched && watches.size > 0) show()
+      }, onError)
+      return () => {
+        isWatched = false
+        stop()
+      }
+    },
     watchCounts: (today, listener, onError) =>
       watch(() => {
         const { tasks, series } = listed()
@@ -1116,13 +1127,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.names.set(file, normalProfileName(name))
       space.publish()
     },
-    watchPomodoroSettings: (listener, onError) =>
-      watch(() => {
+    watchPomodoroSettings(listener, onError) {
+      let told: string | undefined
+      return watch(() => {
         if (device.holdPlan) return
         if (device.failPlan)
           return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
-        listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 })
-      }, onError),
+        const settings = { plan: device.plan, cycle: device.cycles.get(file) ?? 0 }
+        // Its own table changes with nothing else.
+        if (JSON.stringify(settings) === told) return
+        told = JSON.stringify(settings)
+        listener(settings)
+      }, onError)
+    },
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),

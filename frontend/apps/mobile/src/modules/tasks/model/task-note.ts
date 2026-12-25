@@ -1,8 +1,8 @@
-import type { TaskDetails } from '@steady/task-sync'
 import { createNoteKeeper, type NoteKeeper } from '@steady/task-sync/note-keeper'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { computed, makeObservable, observable, runInAction } from 'mobx'
 import { AppState } from 'react-native'
 import { tasksFor } from '@/modules/task-space'
+import { followed } from '@/shared/lib/followed'
 
 /**
  * The notes that could not be written before their details went, as when the space of the account
@@ -76,64 +76,88 @@ function toldKeeper(keeper: NoteKeeper) {
   }
 }
 
+/** What the space has of a note. */
+type StoredNote = {
+  note: string | null
+  revision: number
+  /** The task (`taskId`) of a subtask; null for a task of its own. */
+  parent: string | null
+}
+
 /**
- * The note of a task of `owner`, which saves itself while the user types: `details` gives the live
- * one, null until it is read. The app leaving the foreground and the details closing save at once.
+ * The note of a task of `owner`, which saves itself while the user types: `receive` gives the live
+ * one. The app leaving the foreground and the details closing save at once.
  */
-export function useTaskNote(owner: string, taskId: string, details: TaskDetails | null) {
-  const key = keyOf(owner, taskId)
-  const [keeper] = useState(() =>
-    toldKeeper(
-      unsaved.get(key)?.keeper ??
+export class TaskNote implements EditedNote {
+  private readonly key: string
+  private readonly owner: string
+  private readonly keeper: ReturnType<typeof toldKeeper>
+  private readonly follow: () => void
+  /** Whether the user typed here: an emptied note then tells that it is saved. */
+  private isChanged = false
+  /** The task of a subtask, once it was read: it is not known any more when both are gone. */
+  private belongsTo: string | null = null
+
+  constructor(owner: string, taskId: string) {
+    this.owner = owner
+    this.key = keyOf(owner, taskId)
+    this.keeper = toldKeeper(
+      unsaved.get(this.key)?.keeper ??
         createNoteKeeper({
           write: async (note, basedOn) => tasksFor(owner).setNote(taskId, note, basedOn),
         }),
-    ),
-  )
-  const state = useSyncExternalStore(keeper.subscribe, keeper.state)
-  /** Whether the user typed here: an emptied note then tells that it is saved. */
-  const [changed, setChanged] = useState(false)
-  const note = details?.note ?? null
-  const revision = details?.revisions.note
-  useEffect(() => {
-    if (revision !== undefined) keeper.receive(note, revision)
-  }, [keeper, note, revision])
-  useEffect(() => {
+    )
+    this.follow = followed(this.keeper.subscribe)
+    makeObservable<this, 'isChanged'>(this, {
+      ...{ isChanged: observable, note: computed, status: computed, problem: computed },
+    })
+  }
+
+  private get state() {
+    this.follow()
+    return this.keeper.state()
+  }
+  get note() {
+    return this.state.note
+  }
+  get status() {
+    return this.state.status
+  }
+  /** What to correct in the note before it can be saved. */
+  get problem() {
+    return this.state.problem
+  }
+  /** Whether there is anything to tell about the saving. */
+  get isTold() {
+    return this.isChanged || this.note !== '' || this.status === 'failed'
+  }
+
+  readonly change = (note: string) => {
+    runInAction(() => (this.isChanged = true))
+    this.keeper.change(note)
+  }
+  readonly save = () => this.keeper.save()
+  /** Gives up what is not saved. */
+  readonly discard = () => this.keeper.discard()
+  readonly onReplaced = (listener: (note: string) => void) => this.keeper.onReplaced(listener)
+
+  receive({ note, revision, parent }: StoredNote) {
+    this.belongsTo ??= parent
+    this.keeper.receive(note, revision)
+  }
+
+  /** Saves as the app leaves the foreground until the returned stop is called, which saves too. */
+  start() {
+    const { key, keeper, owner } = this
     const app = AppState.addEventListener('change', (next) => {
       if (next !== 'active') void keeper.save()
     })
-    return () => app.remove()
-  }, [keeper])
-  const parent = details?.parent?.taskId ?? null
-  /** The task of a subtask, once it was read: it is not known any more when both are gone. */
-  const belongsTo = useRef(parent)
-  useEffect(() => {
-    belongsTo.current ??= parent
-  }, [parent])
-  useEffect(
-    () => () => {
-      const parent = belongsTo.current
+    return () => {
+      app.remove()
+      const parent = this.belongsTo
       if (gone.has(key) || (parent !== null && gone.has(keyOf(owner, parent)))) return
       unsaved.set(key, { keeper, parent })
       void saveWaiting(key)
-    },
-    [owner, key, keeper],
-  )
-
-  return {
-    ...state,
-    /** Whether there is anything to tell about the saving. */
-    told: changed || state.note !== '' || state.status === 'failed',
-    /** What to correct at the moment of the call. */
-    problemNow: () => keeper.state().problem,
-    isSavedNow: () => keeper.state().status === 'saved',
-    change(next: string) {
-      setChanged(true)
-      keeper.change(next)
-    },
-    save: keeper.save,
-    onReplaced: keeper.onReplaced,
-    /** Gives up what is not saved. */
-    discard: keeper.discard,
+    }
   }
 }
