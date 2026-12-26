@@ -1,9 +1,10 @@
 import type { ListContext, ListFilter, SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
-import { filterKey } from '@steady/task-sync/list-filter'
+import { filterKey, noFilter } from '@steady/task-sync/list-filter'
 import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { listKey } from '@steady/task-sync/task-list'
 import { action, computedStruct, makeObservable, observable, observableRef, reaction } from 'mobx'
+import { CalendarStore } from './calendar.ts'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
 import { LabelsStore, type LabelsApi } from './labels.ts'
 import { PlaceStore, type PlaceApi } from './place.ts'
@@ -41,6 +42,8 @@ export type SpacePorts = FocusPorts & {
   today: string
 }
 
+/** What «Фокус» offers to start with. */
+const openTasks = { list: 'all', filter: noFilter } as const
 /** How many done tasks a list shows at first, and adds as its end is reached. */
 const partOfDone = 100
 
@@ -49,6 +52,7 @@ export class SpaceStore<Place extends string = string> {
   readonly projects: ProjectsStore<Place>
   readonly labels: LabelsStore<Place>
   readonly tasks: TasksStore
+  readonly calendar: CalendarStore
   readonly focus: FocusStore
   readonly profile: ProfileStore
   readonly place: PlaceStore
@@ -73,6 +77,7 @@ export class SpaceStore<Place extends string = string> {
     this.focus = new FocusStore(api.focus, ports)
     this.profile = new ProfileStore(api.profile)
     this.place = new PlaceStore(api.place)
+    this.calendar = new CalendarStore(this.tasks, this.place)
     makeObservable<this, 'receive' | 'opened' | 'part'>(this, {
       today: observable,
       opened: observable,
@@ -92,10 +97,12 @@ export class SpaceStore<Place extends string = string> {
     const { view } = this.place
     if (view === null) return { today, list: null, period: null, occurrence: null }
     const { module, list, filter, occurrence, calendar } = view
+    // «Фокус» offers every open task, whatever list was left.
+    const shown = module === 'focus' ? openTasks : module === 'tasks' ? { list, filter } : null
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
-      list: module === 'tasks' ? { list, filter, most: this.mostOf({ list, filter }) } : null,
+      list: shown && { ...shown, most: this.mostOf(shown) },
       period: days && { from: days[0]!, through: days.at(-1)! },
       occurrence: this.opened === undefined ? occurrence : this.opened,
     }

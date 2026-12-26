@@ -14,14 +14,14 @@ type FocusDayCardsProps = ReturnType<typeof useFocusDay> & {
 }
 
 /** «Итог дня» and «Последние записи»: of the saved results only (Q12 (#136)). */
-export function FocusDayCards({
+export const FocusDayCards = ({
   day,
   last,
   failed,
   today,
   onTimeline,
   onRetry,
-}: FocusDayCardsProps) {
+}: FocusDayCardsProps) => {
   if (failed)
     return (
       <div role="alert" className="save-error focus-day-error">

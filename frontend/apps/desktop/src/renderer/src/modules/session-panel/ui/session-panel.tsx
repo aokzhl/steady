@@ -10,11 +10,13 @@ import {
   Settings2,
   Timer,
 } from 'lucide-react'
-import { AdjustmentForm, SessionActions, SessionTime, type ShownSession } from '@/modules/focus'
+import { observer } from 'mobx-react-lite'
+import type { FocusStore, Session } from '@steady/stores'
+import { AdjustmentForm, SessionActions, SessionTime } from '@/modules/focus'
 import { panelApi, type PanelPlace } from '@/shared/panel-api'
 import { Button } from '@/shared/ui/button'
 
-import { useOpenSession, type OpenSession } from '../model/open-session'
+import { OpenSession } from '../model/open-session'
 import { earStatus, panelView } from '../model/panel'
 
 const stageIcons = { work: Timer, break: Coffee, stopwatch: Clock3, pause: Pause }
@@ -31,10 +33,12 @@ function usePlace() {
  * closed to two ears beside it until the pointer comes. The same session with the same commands in both. Escape
  * closes it.
  */
-export function SessionPanel() {
-  const session = useOpenSession()
+export const SessionPanel = observer(function SessionPanel() {
+  const [opened] = useState(() => new OpenSession(panelApi))
+  useEffect(() => opened.watch(), [opened])
   const place = usePlace()
-  const { open, shown } = session
+  const { focus, isOpen: hasSpace } = opened
+  const { session } = focus
   const panel = useRef<HTMLElement>(null)
   const [at, isOpen] = [place?.at ?? 'icon', place?.open ?? false]
   const atNotch = at === 'notch'
@@ -91,19 +95,14 @@ export function SessionPanel() {
       onPointerDown={() => atNotch && void panelApi.press(false)}
       onKeyDown={() => atNotch && void panelApi.press(true)}
     >
-      {atNotch && <Notch shown={shown} />}
+      {atNotch && <Notch session={session} />}
       {(!atNotch || isOpen) && (
         <div className="session-panel-body">
-          {shown ? (
+          {session ? (
             // Another session has nothing of this one, and neither has the panel opened anew.
-            <Session
-              key={shown.session.id + String(isOpen)}
-              session={session}
-              shown={shown}
-              onStopped={takeFocus}
-            />
+            <OwnSession key={session.id + String(isOpen)} session={session} onStopped={takeFocus} />
           ) : (
-            <Tools session={session} known={open !== null} offered={open === true} />
+            <Tools focus={focus} known={hasSpace !== null} offered={hasSpace === true} />
           )}
           <div className="session-panel-line" />
           <Button
@@ -119,27 +118,27 @@ export function SessionPanel() {
       )}
     </main>
   )
-}
+})
 
 /** The black around the notch: only it without a session, else with an ear on each side. */
-function Notch({ shown }: { shown: ShownSession | null }) {
-  if (!shown) return <div className="session-panel-notch" />
-  const { icon, text } = earStatus(shown.session)
+const Notch = ({ session }: { session: Session | null }) => {
+  if (!session) return <div className="session-panel-notch" />
+  const { icon, text } = earStatus(session.data)
   const Icon = stageIcons[icon]
   return (
     <div className="session-panel-notch" data-ears data-paused={icon === 'pause' || undefined}>
       <span>
         <Icon aria-hidden /> {text}
       </span>
-      <SessionTime shown={shown} />
+      <SessionTime session={session} />
     </div>
   )
 }
 
-type SessionProps = { session: OpenSession; shown: ShownSession; onStopped: () => void }
+type OwnSessionProps = { session: Session; onStopped: () => void }
 
-function Session({ session, shown, onStopped }: SessionProps) {
-  const { parent, title, stage, actions, adjusts, unsaved } = panelView(shown.session)
+const OwnSession = ({ session, onStopped }: OwnSessionProps) => {
+  const { parent, title, stage, actions, adjusts, unsaved } = panelView(session.data)
   const [adjusting, setAdjusting] = useState(false)
   const adjust = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -188,13 +187,12 @@ function Session({ session, shown, onStopped }: SessionProps) {
         onMouseEnter={() => adjusts && openForm(false)}
         onClick={() => adjusts && openForm(true)}
       >
-        <SessionTime shown={shown} />
+        <SessionTime session={session} />
       </div>
       {isOpen && (
         <AdjustmentForm
-          key={shown.session.pomodoro?.interval}
-          focus={session}
-          shown={shown}
+          key={session.data.pomodoro?.interval}
+          session={session}
           field={field}
           onApply={closeForm}
         />
@@ -211,7 +209,7 @@ function Session({ session, shown, onStopped }: SessionProps) {
             Повторить сохранение
           </Button>
         )}
-        <SessionActions focus={session} shown={shown} only={actions} onStopped={onStopped} />
+        <SessionActions session={session} only={actions} onStopped={onStopped} />
         {adjusts && (
           <Button
             ref={adjust}
@@ -232,18 +230,18 @@ function Session({ session, shown, onStopped }: SessionProps) {
 }
 
 type ToolsProps = {
-  session: OpenSession
+  focus: FocusStore
   /** Whether it is known that there is no session. */
   known: boolean
   /** Whether a space is open to start a tool in. */
   offered: boolean
 }
 
-function Tools({ session, known, offered }: ToolsProps) {
+const Tools = ({ focus, known, offered }: ToolsProps) => {
   const [problem, setProblem] = useState<string | null>(null)
   async function start(tool: 'pomodoro' | 'stopwatch', event: MouseEvent) {
     // A double click is one press.
-    if (event.detail <= 1) setProblem(await session.start(tool))
+    if (event.detail <= 1) setProblem(await focus.start(tool, null))
   }
   return (
     <>

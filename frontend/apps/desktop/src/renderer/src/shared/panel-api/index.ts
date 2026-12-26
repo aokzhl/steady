@@ -20,4 +20,4 @@ export const panelApi: PanelApi = {
   close: () => window.steadyPanel.close(),
   openSteady: () => window.steadyPanel.openSteady(),
 }
-export type { PanelPlace, SurfaceSession } from '../../../../panel-ipc'
+export type { PanelApi, PanelPlace, SurfaceSession } from '../../../../panel-ipc'

@@ -19,9 +19,16 @@ export type PomodoroLaunch = {
   basedOn: number
 }
 
+type ReadSession = {
+  /** Null without one. */
+  session: ActiveSession | null
+  /** How long ago it was told, in ms; its time has gone on since. */
+  passed?: number
+}
+
 /** The time tools of a space. Null of a watch tells that it cannot be read. */
 export type FocusApi = {
-  watchSession(listener: (read: { session: ActiveSession | null } | null) => void): () => void
+  watchSession(listener: (read: ReadSession | null) => void): () => void
   watchSettings(listener: (settings: PomodoroSettings | null) => void): () => void
   startSession(
     tool: SessionTool,
@@ -32,6 +39,8 @@ export type FocusApi = {
   adjustSession(session: string, minutes: number): Promise<void>
   saveSession(): Promise<void>
   savePlan(plan: PomodoroPlan): Promise<void>
+  /** Null takes the settings of its own away from a task. */
+  saveTaskPlan(task: string, plan: PomodoroPlan | null, basedOn: number | undefined): Promise<void>
   resetCycle(): Promise<void>
 }
 
@@ -46,6 +55,8 @@ export const notStarted: Record<SessionTool, string> = {
   stopwatch: 'Не удалось запустить секундомер. Повторите попытку.',
 }
 
+const planNotSaved = 'Не удалось сохранить параметры помодоро. Повторите попытку.'
+
 /** The session of a time tool, one for the space, and the settings of the next pomodoros. */
 export class FocusStore {
   /** Null without one, or until `isKnown`. */
@@ -56,14 +67,15 @@ export class FocusStore {
   private readonly api: FocusApi
   private readonly ports: FocusPorts
   private readonly runner = new CommandRunner()
+  private isResetting = false
 
   constructor(api: FocusApi, ports: FocusPorts) {
     this.api = api
     this.ports = ports
-    makeAutoObservable<this, 'api' | 'ports' | 'runner'>(
+    makeAutoObservable<this, 'api' | 'ports' | 'runner' | 'isResetting'>(
       this,
       {
-        ...{ api: false, ports: false, runner: false },
+        ...{ api: false, ports: false, runner: false, isResetting: false },
         session: observableRef,
         settings: observableStruct,
         problem: false,
@@ -72,12 +84,15 @@ export class FocusStore {
     )
   }
 
-  /** Why the last command of the session or of the settings was not carried out. */
-  problem(kind: 'session' | 'settings') {
+  /** Why the last command of the session was not carried out. */
+  problem(kind: 'session') {
     return this.runner.problem(kind)
   }
 
-  /** Follows the session and the settings until the returned stop is called. */
+  /**
+   * Follows the session and the settings until the returned stop is called. The clock of a client may stand
+   * while the device sleeps: after it wakes up they are followed anew.
+   */
   watch() {
     const stops = [
       this.api.watchSession(this.receiveSession),
@@ -86,12 +101,13 @@ export class FocusStore {
     return () => stops.forEach((stop) => stop())
   }
 
-  receiveSession(read: { session: ActiveSession | null } | null) {
+  receiveSession(read: ReadSession | null) {
     // The list of tasks tells that the space cannot be read.
     if (!read) return
     this.isKnown = true
+    const { session, passed = 0 } = read
     this.session =
-      read.session && new Session(read.session, this.ports.monotonic(), this.api, this.runner)
+      session && new Session(session, this.ports.monotonic() - passed, this.api, this.runner)
   }
   receiveSettings(settings: PomodoroSettings | null) {
     if (settings) this.settings = settings
@@ -114,17 +130,34 @@ export class FocusStore {
     }
   }
 
-  /** Changes the general settings, for the next pomodoros of this device; true once they are saved. */
+  // Each of these is null once it is done, else why it is not.
+
+  /** Changes the general settings, for the next pomodoros of this device. */
   savePlan(plan: PomodoroPlan) {
-    return this.changeSettings(() => this.api.savePlan(plan))
+    return this.api.savePlan(plan).then(
+      () => null,
+      () => planNotSaved,
+    )
+  }
+  /** Gives a task settings of its own over the ones of `basedOn`, or the general ones again with null. */
+  saveTaskPlan(task: string, plan: PomodoroPlan | null, basedOn: number | undefined) {
+    return this.api.saveTaskPlan(task, plan, basedOn).then(
+      () => null,
+      (error: unknown) => refusalOf(error) ?? planNotSaved,
+    )
   }
   /** Counts the full pomodoros towards the long break anew. */
-  resetCycle() {
-    return this.changeSettings(() => this.api.resetCycle())
-  }
-
-  private async changeSettings(send: () => Promise<void>) {
-    const failure = 'Не удалось сохранить параметры. Повторите попытку.'
-    return (await this.runner.run({ kind: 'settings', id: 'settings', failure, send })) !== null
+  async resetCycle(): Promise<string | null> {
+    // A second press while it runs is the same command.
+    if (this.isResetting) return null
+    this.isResetting = true
+    try {
+      await this.api.resetCycle()
+      return null
+    } catch {
+      return 'Не удалось сбросить цикл. Повторите попытку.'
+    } finally {
+      this.isResetting = false
+    }
   }
 }

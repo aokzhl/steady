@@ -18,7 +18,7 @@ type NameFieldProps = {
  * A name typed in its place, as of a project: Enter or leaving the field for another place of
  * the window saves it, Escape gives it up. A name that is not valid or could not be written stays with the reason.
  */
-export function NameField({
+export const NameField = ({
   edit: { name, problem, saving },
   names,
   label,
@@ -26,7 +26,7 @@ export function NameField({
   children,
   className,
   onClosed,
-}: NameFieldProps) {
+}: NameFieldProps) => {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.select(), [])

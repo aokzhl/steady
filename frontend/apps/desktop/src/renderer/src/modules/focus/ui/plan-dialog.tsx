@@ -42,7 +42,7 @@ type PlanDialogProps = {
  * «Параметры помодоро»: general, of a task, or for one run of it. What is wrong is told at its field and not
  * saved, and what was typed stays.
  */
-export function PlanDialog({
+export const PlanDialog = ({
   plan,
   title,
   launch = false,
@@ -50,7 +50,7 @@ export function PlanDialog({
   onSave,
   onClose,
   returnFocus,
-}: PlanDialogProps) {
+}: PlanDialogProps) => {
   // What another device changes meanwhile does not take the place of what is typed.
   const [opened] = useState(plan)
   const [input, setInput] = useState(() => planInput(plan))

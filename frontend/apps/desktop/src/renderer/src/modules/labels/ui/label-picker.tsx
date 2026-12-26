@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, Hash, Plus, Search, Tag, X } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { LabelsStore } from '@steady/stores'
 import { hasLabel, labelChoices, labelNameProblem } from '@steady/task-sync/label'
 import type { TaskLabel } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -9,12 +11,8 @@ type LabelPickerProps = {
   heading?: string
   /** The labels of the task. */
   value: readonly TaskLabel[]
-  labels: {
-    /** The ones to choose from. */
-    offered: readonly TaskLabel[]
-    /** Creates a label, or gives the one with this name. */
-    create: (name: string) => Promise<TaskLabel>
-  }
+  /** The ones of the space to choose from, and to create one more. */
+  labels: LabelsStore
   /** Gives the task a label or takes it away. */
   onChange: (label: TaskLabel, given: boolean) => void
   /** The user opened the choice, where they may type a name, or closed it. */
@@ -26,14 +24,14 @@ type LabelPickerProps = {
  * «Метки» of the details and the new task: the given ones, each with ×, and «＋ Метка», which opens
  * the choice of others with a field to find or create them.
  */
-export const LabelPicker = ({
+export const LabelPicker = observer(function LabelPicker({
   heading = 'Метки',
   value,
   labels,
   onChange,
   onOpenChange,
   disabled = false,
-}: LabelPickerProps) => {
+}: LabelPickerProps) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const add = useRef<HTMLButtonElement>(null)
@@ -86,7 +84,7 @@ export const LabelPicker = ({
       </div>
     </section>
   )
-}
+})
 
 type LabelChoiceProps = {
   value: readonly TaskLabel[]
@@ -98,7 +96,7 @@ type LabelChoiceProps = {
  * The field and the labels it finds. The focus stays in the field: the arrows move over the options
  * and Enter takes one, as in any combobox.
  */
-const LabelChoice = ({ value, labels, onChange }: LabelChoiceProps) => {
+const LabelChoice = observer(function LabelChoice({ value, labels, onChange }: LabelChoiceProps) {
   const id = useId()
   /** The typed text with the number of the option Enter takes. */
   const [{ typed, active }, setField] = useState({ typed: '', active: 0 })
@@ -209,4 +207,4 @@ const LabelChoice = ({ value, labels, onChange }: LabelChoiceProps) => {
       )}
     </>
   )
-}
+})

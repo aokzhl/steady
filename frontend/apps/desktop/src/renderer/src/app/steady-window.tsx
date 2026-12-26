@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
@@ -10,16 +10,16 @@ import {
   NewTaskButton,
   SidebarToggle,
   TaskSidebar,
-  TasksProvider,
-  TasksWindow,
-  useRestoredTasks,
-  useSearchPlace,
+  useOpenSpace,
+  useRestoredPlace,
+  WindowProvider,
 } from '@/modules/tasks'
 import { listKey } from '@steady/task-sync/task-list'
 import { onSettingsAsked, type ViewModule } from '@/shared/api'
 import { hasOpenLayer } from '@/shared/lib/shortcut'
 import { mayLeave } from '@/shared/lib/unsaved-input'
 import { Mark, Swap } from '@/shared/ui/motion'
+import { LeaveDialog } from './leave-dialog'
 
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {
@@ -43,8 +43,8 @@ export const SteadyWindow = observer(function SteadyWindow() {
   const { state } = currentAccount
   const checking = state.kind === 'checking'
   return (
-    <TasksProvider scope={checking ? null : state.scope} checking={checking}>
-      <TasksWindow>
+    <WindowProvider scope={checking ? null : state.scope} checking={checking}>
+      <WindowFrame>
         <header className="titlebar">
           <div className="brand">
             <span className="brand-icon" aria-hidden>
@@ -64,14 +64,36 @@ export const SteadyWindow = observer(function SteadyWindow() {
           </div>
         </header>
         <ModuleRail />
-        <TaskSidebar />
+        <PlacedSidebar />
         <ModulePage />
         <PlacedShelf />
         <PlacedImport />
         <PlacedSettings />
-      </TasksWindow>
-    </TasksProvider>
+      </WindowFrame>
+    </WindowProvider>
   )
+})
+
+/**
+ * The sidebar column goes away while the sidebar is hidden, and leaving the window waits for input that
+ * is not saved.
+ */
+const WindowFrame = observer(function WindowFrame({ children }: { children: ReactNode }) {
+  const place = useRestoredPlace()
+  return (
+    <div
+      className="today-window"
+      data-window=""
+      data-sidebar-hidden={place?.sidebarHidden || undefined}
+    >
+      {children}
+      <LeaveDialog />
+    </div>
+  )
+})
+
+const PlacedSidebar = observer(function PlacedSidebar() {
+  return <TaskSidebar space={useOpenSpace()} />
 })
 
 /**
@@ -79,20 +101,33 @@ export const SteadyWindow = observer(function SteadyWindow() {
  * nothing found in the previous one stays.
  */
 const PlacedSearch = observer(function PlacedSearch() {
-  const place = useSearchPlace()
-  return <TaskSearch key={place?.scope ?? 'none'} place={place} />
+  const place = useRestoredPlace()
+  const space = useOpenSpace()
+  if (!place || !space) return <TaskSearch key="none" place={null} />
+  const { list, filter, today, module } = place
+  const { scope } = space.opening
+  return (
+    <TaskSearch
+      key={scope}
+      place={{
+        ...{ scope, list, filter, today, everywhere: module !== 'tasks' },
+        storageEmpty: space.stores.tasks.empty,
+        ...{ open: space.openFound, focusList: space.focusList },
+      }}
+    />
+  )
 })
 
 /** The results of the open space that wait to be sent, in the dialog of its account. */
 const PlacedResults = observer(function PlacedResults() {
-  const space = useRestoredTasks()?.space
+  const space = useOpenSpace()
   // With the sign-in already in the dialog there is nothing to open.
   const signsIn = currentAccount.state.kind === 'signInRequired'
   return (
     space && (
       <ResultsWaiting
-        scope={space.scope}
-        opening={space.opening}
+        scope={space.opening.scope}
+        opening={space.opening.count}
         onSignIn={signsIn ? null : () => currentAccount.askSignIn(true)}
       />
     )
@@ -101,13 +136,13 @@ const PlacedResults = observer(function PlacedResults() {
 
 /** The offer to a guest who has signed in. */
 const PlacedImport = observer(function PlacedImport() {
-  const space = useRestoredTasks()?.space
+  const space = useOpenSpace()
   return <GuestImportDialog onClosed={() => space?.focusList()} />
 })
 
 /** «Настройки» of the open space, which ⌘, opens over anything but another dialog or menu. */
 const PlacedSettings = observer(function PlacedSettings() {
-  const space = useRestoredTasks()?.space
+  const space = useOpenSpace()
   useEffect(
     () =>
       onSettingsAsked(() => {
@@ -115,28 +150,28 @@ const PlacedSettings = observer(function PlacedSettings() {
       }),
     [],
   )
-  return <SettingsDialog space={space ? { scope: space.scope, opening: space.opening } : null} />
+  return <SettingsDialog stores={space?.stores ?? null} opening={space?.opening.count ?? 0} />
 })
 
 /** The session of the open space, under every module. */
 const PlacedShelf = observer(function PlacedShelf() {
-  const tasks = useRestoredTasks()
-  const space = tasks?.space
-  if (!space) return null
+  const place = useRestoredPlace()
+  const space = useOpenSpace()
+  if (!place || !space) return null
   return (
     <SessionShelf
-      focus={space.focus}
-      onOpen={() => tasks.showModule('focus')}
+      focus={space.stores.focus}
+      onOpen={() => place.showModule('focus')}
       onStopped={space.focusList}
     />
   )
 })
 
 const ModuleRail = observer(function ModuleRail() {
-  const tasks = useRestoredTasks()
+  const place = useRestoredPlace()
   return (
     <nav aria-label="Разделы Steady" className="rail">
-      <Mark className="rail-mark" at="[aria-current]" of={tasks?.module ?? ''} />
+      <Mark className="rail-mark" at="[aria-current]" of={place?.module ?? ''} />
       {modules.map(({ module, label, Icon }) => (
         <button
           key={module}
@@ -144,8 +179,8 @@ const ModuleRail = observer(function ModuleRail() {
           className="module-button"
           aria-label={label}
           title={label}
-          aria-current={module === tasks?.module ? 'page' : undefined}
-          onClick={() => tasks?.showModule(module)}
+          aria-current={module === place?.module ? 'page' : undefined}
+          onClick={() => place?.showModule(module)}
         >
           <Icon aria-hidden />
         </button>
@@ -159,8 +194,8 @@ const ModuleRail = observer(function ModuleRail() {
  * router follows it: also as another account opens at its own.
  */
 const ModulePage = observer(function ModulePage() {
-  const tasks = useRestoredTasks()
-  const open = tasks?.module ?? 'tasks'
+  const place = useRestoredPlace()
+  const open = place?.module ?? 'tasks'
   const { path } = modules.find(({ module }) => module === open)!
   const shown = useLocation({ select: ({ pathname }) => pathname })
   const navigate = useNavigate()
@@ -169,7 +204,7 @@ const ModulePage = observer(function ModulePage() {
   }, [shown, path, navigate])
   // The page of before knows nothing of this place.
   return (
-    <Swap page of={open === 'tasks' && tasks ? listKey(tasks.list) : open}>
+    <Swap page of={open === 'tasks' && place ? listKey(place.list) : open}>
       {shown === path ? <Outlet /> : <main className="workspace" />}
     </Swap>
   )

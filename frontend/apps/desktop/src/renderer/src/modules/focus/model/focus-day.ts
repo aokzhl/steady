@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react'
 import { dayBounds, focusDay, lastResults, type FocusDay } from '@steady/task-sync/focus-day'
-import {
-  watchPomodoroSettings,
-  watchTimeResults,
-  type PomodoroSettings,
-  type TimeResult,
-} from '@/shared/api'
+import { watchTimeResults, type TimeResult } from '@/shared/api'
 
 type Watched = { scope: string; /** A new opening of the space reads it anew. */ opening: number }
 
@@ -33,14 +28,4 @@ export function useFocusDay({ scope, opening }: Watched, today: string) {
     [scope, opening],
   )
   return { day, last, failed: dayFailed || lastFailed }
-}
-
-/** The settings of the next pomodoro with the count towards the long break; null until read. */
-export function usePomodoroSettings({ scope, opening }: Watched) {
-  const [settings, setSettings] = useState<PomodoroSettings | null>(null)
-  useEffect(
-    () => watchPomodoroSettings(scope, (read) => read && setSettings(read)),
-    [scope, opening],
-  )
-  return settings
 }

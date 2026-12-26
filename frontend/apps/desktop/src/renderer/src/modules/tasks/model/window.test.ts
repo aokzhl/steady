@@ -1,3 +1,4 @@
+import type { FocusApi } from '@steady/stores'
 import { project, today, label, snapshot } from '@steady/stores/testing'
 import { asListItem } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
@@ -43,7 +44,7 @@ test('the task of the list before does not come up in an empty one as its filter
   list()
   const shown = follow(space)
   for (const period of ['today', 'tomorrow', 'next7'] as const) {
-    space.narrow({ ...noFilter, period })
+    space.list.narrow({ ...noFilter, period })
     list()
   }
   window.showList('all')
@@ -58,10 +59,10 @@ test('nor as lists and filters change faster than they are read', async () => {
   window.showModule('calendar')
   window.showList('inbox')
   const shown = follow(space)
-  space.narrow({ ...noFilter, period: 'today' })
-  space.narrow({ ...noFilter, period: 'tomorrow' })
+  space.list.narrow({ ...noFilter, period: 'today' })
+  space.list.narrow({ ...noFilter, period: 'tomorrow' })
   list()
-  space.narrow(noFilter)
+  space.list.narrow(noFilter)
   list('gift')
   expect(shown()).toEqual([null, 'gift'])
 })
@@ -70,9 +71,9 @@ test('a task the details showed stays while the list is narrowed', async () => {
   const { space, list } = await openWindow()
   list('report', '>text', 'call')
   space.select(item('text'))
-  space.narrow({ ...noFilter, period: 'today' })
+  space.list.narrow({ ...noFilter, period: 'today' })
   const shown = follow(space)
-  space.narrow({ ...noFilter, period: 'tomorrow' })
+  space.list.narrow({ ...noFilter, period: 'tomorrow' })
   list('report')
   expect(shown()).toEqual(['text', 'report'])
 })
@@ -87,6 +88,17 @@ test('a held task stays without its row until another list is chosen', async () 
   window.showList('today')
   list('report')
   expect(space.selection.selectedId).toBe('report')
+})
+
+test('the details give the focus back to the row of the subtask, or of its task while it is folded', async () => {
+  const { space, list, stores, ...opened } = await openWindow()
+  list('report', '>text', 'call')
+  expect([space.list.shown.parent, space.list.shown.focused]).toEqual([null, 'report'])
+  // A chosen subtask shows under its task.
+  space.select(opened.item('text'))
+  expect([space.list.shown.parent?.id, space.list.shown.focused]).toEqual(['report', 'text'])
+  stores.place.expand('task-report', false)
+  expect(space.list.shown.focused).toBe('report')
 })
 
 test('a found task opens before its list has it, by what the search told of it', async () => {
@@ -155,15 +167,58 @@ test('the deletion of the task of the session asks first', async () => {
   expect(api.deleteTask).toHaveBeenCalledWith('task-report', true)
 })
 
+test('the session and its settings are followed once, and anew after the Mac wakes up', async () => {
+  const fake = await openWindow()
+  const focus: FocusApi = fake.storesApi.focus
+  let followed = 0
+  let begun = 0
+  const count =
+    <Listener>(follow: (listener: Listener) => () => void) =>
+    (listener: Listener) => {
+      begun += 1
+      followed += 1
+      const stop = follow(listener)
+      return () => {
+        followed -= 1
+        stop()
+      }
+    }
+  focus.watchSession = count(focus.watchSession)
+  focus.watchSettings = count(focus.watchSettings)
+  // From here on the two are counted.
+  fake.resume()
+  expect([begun, followed]).toEqual([2, 2])
+  fake.resume()
+  expect([begun, followed]).toEqual([4, 2])
+  await fake.space.opening.retry(false)
+  expect([begun, followed]).toEqual([6, 2])
+  fake.stop()
+  fake.resume()
+  expect([begun, followed]).toEqual([6, 0])
+})
+
+test('the tasks «Фокус» offers select nothing by themselves', async () => {
+  const { window, space, stores, list } = await openWindow({ view: { list: 'inbox' } })
+  list('report')
+  window.showModule('focus')
+  list('call', 'report')
+  expect([stores.tasks.rows?.length, space.selection.selectedId]).toEqual([2, null])
+  expect(stores.request.occurrence).toBeNull()
+  window.showModule('tasks')
+  expect(space.list.rows).toBeNull()
+  list('report')
+  expect(space.selection.selectedId).toBe('report')
+})
+
 test('a title that is not saved keeps the user at its task', async () => {
   const { window, space, stores, list } = await openWindow()
   list('report', 'call')
   const edit = { save: vi.fn(async () => false), focus: vi.fn() }
-  space.title.setEdit(edit)
+  space.details.title.setEdit(edit)
   window.showList('inbox')
   window.showModule('calendar')
   space.openForm()
-  space.narrow({ ...noFilter, period: 'today' })
+  space.list.narrow({ ...noFilter, period: 'today' })
   await vi.waitFor(() => expect(edit.focus).toHaveBeenCalledTimes(4))
   expect([window.list, window.module, space.newTask.isShown]).toEqual(['all', 'tasks', false])
   // Another device takes its task out of the list meanwhile.
@@ -215,6 +270,25 @@ test('a task of another day keeps its details, and tells the move with its undo'
   expect([space.selection.selectedId, space.found]).toEqual(['next', 'next'])
 })
 
+test('the groups of a list are drawn anew only with their order, not with a change of a task', async () => {
+  const { space, stores, listOf, send } = await openWindow()
+  const drawn: string[] = []
+  autorun(() => {
+    for (const { title, open, rows } of space.list.sections)
+      drawn.push([title, open, ...rows.map(({ id }) => id)].join(' '))
+  })
+  send(listOf('report', 'call'))
+  expect(drawn.splice(0)).toEqual(['Входящие 2 report call'])
+  const renamed = listOf('report', 'call')
+  renamed.tasks[0] = { ...renamed.tasks[0]!, title: 'Отчёт' }
+  send(renamed)
+  expect(stores.tasks.task('task-report')?.title).toBe('Отчёт')
+  expect(drawn).toEqual([])
+  await space.rows.setCompleted('call', true)
+  expect(drawn.splice(0)).toEqual(['Входящие 1 report call'])
+  expect(space.list.count).toBe(2)
+})
+
 test('a kept project or label that is gone opens another list', async () => {
   const one = await openWindow({ view: { list: { project: 'gone' } } })
   one.send(snapshot({ projects: [project('home', 'Дом')] }))
@@ -229,21 +303,21 @@ test('a kept project or label that is gone opens another list', async () => {
 test('a space that could not be read is read anew at the same place', async () => {
   const { space, stores, send, list, api } = await openWindow()
   send(null)
-  expect(space.plain.isFailed).toBe(true)
+  expect(space.list.isUnreadable).toBe(true)
   api.reopen.mockRejectedValueOnce(new Error('disk'))
-  const reading = space.retry(false)
-  expect(space.isReopening).toBe(true)
+  const reading = space.opening.retry(false)
+  expect(space.opening.isRunning).toBe(true)
   await reading
-  expect([space.isReopening, space.opening]).toEqual([false, 1])
+  expect([space.opening.isRunning, space.opening.count]).toEqual([false, 1])
   list('report')
-  expect([space.plain.isFailed, stores.tasks.rows?.length]).toEqual([false, 1])
+  expect([space.list.isUnreadable, stores.tasks.rows?.length]).toEqual([false, 1])
 })
 
 test('a space that was closed while it was read anew is not followed any more', async () => {
   const { space, stop, api, requests } = await openWindow()
   let open = () => {}
   api.reopen.mockImplementationOnce(() => new Promise((resolve) => (open = () => resolve())))
-  const reading = space.retry(false)
+  const reading = space.opening.retry(false)
   stop()
   const { length } = requests
   open()
@@ -275,7 +349,7 @@ test('what is typed for a new task survives its form, the list and the module', 
   await vi.waitFor(() => expect(space.newTask.isReady).toBe(true))
   // The draft goes to the day of «+».
   expect(values()).toMatchObject({ title: 'Макет', day: '2026-12-30' })
-  expect([space.isFormHere, api.draft.read.mock.calls.length]).toEqual([true, 1])
+  expect([space.newTask.isHere, api.draft.read.mock.calls.length]).toEqual([true, 1])
 })
 
 test('a draft that cannot be written is told, and leaving asks about it', async () => {
@@ -348,7 +422,7 @@ test('a task created for another list opens it, but not once the user has gone o
 async function line() {
   const opened = await openWindow()
   opened.list('report')
-  const { quickAdd } = opened.space
+  const { quickAdd } = opened.space.list
   // As the form of React Hook Form is once it was on screen.
   quickAdd.form.reset({ title: '' })
   quickAdd.form.register('title')
@@ -406,12 +480,12 @@ test('a task added as the user left the line takes them nowhere', async () => {
 test('the window without a space goes from place to place all the same', async () => {
   const { firstView } = await import('@steady/task-sync/view-state')
   const { PlaceStore } = await import('@steady/stores')
-  const { TaskWindow } = await import('./window')
+  const { WindowPlace } = await import('../commons/model/window-place')
   const none = { readViewState: async () => firstView, saveViewState: async () => {} }
-  const window = new TaskWindow({
+  const window = new WindowPlace({
     day: { today, setToday: () => {} },
     place: new PlaceStore(none, firstView),
-    ...{ space: null, onResumed: () => () => {} },
+    ...{ onResumed: () => () => {} },
   })
   expect([window.isRestored, window.list]).toEqual([true, 'today'])
   window.showList('inbox')

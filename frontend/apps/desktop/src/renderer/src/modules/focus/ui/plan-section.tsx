@@ -1,16 +1,14 @@
 import { useId, useState } from 'react'
 import { Timer } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { FocusStore, SpaceStore } from '@steady/stores'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
-import { refusalOf } from '@steady/task-sync/task-refusal'
 import { planLabel } from '@steady/task-sync/time-session'
-import { setPomodoroPlan, type PomodoroLaunch, type PomodoroPlan } from '@/shared/api'
+import type { PomodoroLaunch, PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Segments } from '@/shared/ui/segments'
-import { usePomodoroSettings } from '../model/focus-day'
-import { useTaskPlan } from '../model/task-plan'
+import { planOf, useTaskPlan } from '../model/task-plan'
 import { PlanDialog } from './plan-dialog'
-
-const notSaved = 'Не удалось сохранить параметры помодоро. Повторите попытку.'
 
 type PlanSectionProps = {
   heading?: string
@@ -35,7 +33,7 @@ type PlanSectionProps = {
  * «Инструменты» of a task: whether its pomodoros go by settings of its own, and which ones. Its own begin as
  * the inherited ones were.
  */
-export function PlanSection({
+export const PlanSection = ({
   heading = 'Инструменты',
   plan,
   inherited,
@@ -44,7 +42,7 @@ export function PlanSection({
   disabled = false,
   revision,
   onChange,
-}: PlanSectionProps) {
+}: PlanSectionProps) => {
   const id = useId()
   /** The settings as the user opened them: another device may change them meanwhile. */
   const [editing, setEditing] = useState<{
@@ -105,75 +103,69 @@ export function PlanSection({
   )
 }
 
-/**
- * Saves the settings of a task over the ones of `basedOn`; the result is why they were not saved, null once
- * they are.
- */
-export const savePlan = (
-  scope: string,
-  task: string,
-  plan: PomodoroPlan | null,
-  basedOn: number | undefined,
-): Promise<string | null> =>
-  setPomodoroPlan(scope, task, plan, basedOn).then(
-    () => null,
-    (error) => refusalOf(error) ?? notSaved,
-  )
-
 type OfTask = {
-  scope: string
-  /** A new opening of the space reads them anew. */
-  opening: number
   occurrence: string
   title: string
 }
 
-/** «Инструменты» of the task of an occurrence, live; nothing until they are read. */
-export function TaskPlanSection({
+/** «Инструменты» of the task of the details; nothing until they are read. */
+export const TaskPlanSection = observer(function TaskPlanSection({
+  stores: { tasks, focus },
+  occurrence,
+  title,
   onEdit,
-  ...of
 }: OfTask & {
+  stores: Pick<SpaceStore, 'tasks' | 'focus'>
   /** The user begins to change it. */
   onEdit: () => void
 }) {
-  const { scope, occurrence, title } = of
-  const task = useTaskPlan(of, occurrence)
-  const settings = usePomodoroSettings(of)
-  if (!task || !settings) return null
+  const { details } = tasks
+  const { settings } = focus
+  const own = tasks.occurrence(occurrence)
+  if (!own || details?.id !== occurrence || !settings) return null
+  const { pomodoroPlan, parentPlan, revision, locked } = planOf(details)
+  const { task, parent } = own
   return (
     <PlanSection
       // Another task has a dialog and a failure of its own.
-      key={task.task}
-      plan={task.pomodoroPlan}
-      inherited={task.parentPlan ?? settings.plan}
-      ofParent={task.isChild}
+      key={task.id}
+      plan={pomodoroPlan}
+      inherited={parentPlan ?? settings.plan}
+      ofParent={parent !== null}
       title={title}
-      disabled={task.locked}
-      revision={task.revision}
+      disabled={locked}
+      revision={revision}
       onChange={(plan, basedOn) => {
         onEdit()
-        return savePlan(scope, task.task, plan, basedOn)
+        return focus.saveTaskPlan(task.id, plan, basedOn)
       }}
     />
   )
-}
+})
 
 /**
  * «Настроить помодоро…» of a task: the settings its next pomodoro would go by, to start one with others for
  * this run or for good.
  */
-export function PomodoroLauncher({
+export const PomodoroLauncher = observer(function PomodoroLauncher({
+  focus,
   onStart,
   onClose,
   returnFocus,
-  ...of
+  title,
+  occurrence,
+  ...space
 }: OfTask & {
+  focus: FocusStore
+  scope: string
+  /** A new opening of the space reads them anew. */
+  opening: number
   onStart: (launch: PomodoroLaunch) => Promise<string | null>
   onClose: () => void
   returnFocus: () => HTMLElement | null
 }) {
-  const task = useTaskPlan(of, of.occurrence)
-  const settings = usePomodoroSettings(of)
+  const task = useTaskPlan(space, occurrence)
+  const { settings } = focus
   /** The settings as they were read first: another device may change them while the dialog is open. */
   const [opened, setOpened] = useState<{ plan: PomodoroPlan; basedOn: number } | null>(null)
   if (!opened && task && settings)
@@ -182,11 +174,11 @@ export function PomodoroLauncher({
   return (
     <PlanDialog
       plan={opened.plan}
-      title={of.title}
+      title={title}
       launch
       onSave={(plan, remember) => onStart({ plan, remember, basedOn: opened.basedOn })}
       onClose={onClose}
       returnFocus={returnFocus}
     />
   )
-}
+})

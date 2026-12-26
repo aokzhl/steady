@@ -1,8 +1,8 @@
 import { CircleAlert, Coffee, Pause, Play, Square, type LucideIcon } from 'lucide-react'
+import type { Session } from '@steady/stores'
 import { sessionActionLabels, sessionActions } from '@steady/task-sync/time-session'
 import type { SessionAction } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import type { FocusSession, ShownSession } from '../model/session'
 
 const icons: Record<SessionAction, LucideIcon> = {
   pause: Pause,
@@ -16,8 +16,7 @@ const icons: Record<SessionAction, LucideIcon> = {
 }
 
 type SessionActionsProps = {
-  focus: Pick<FocusSession, 'change' | 'save'>
-  shown: ShownSession
+  session: Session
   /** Only these of its actions. */
   only?: readonly SessionAction[]
   /** In the shelf there are only the main action and «Стоп». */
@@ -27,15 +26,13 @@ type SessionActionsProps = {
 }
 
 /** What there is to do with the session. Each button keeps its place and the focus as its action changes. */
-export function SessionActions({
-  focus,
-  shown,
+export const SessionActions = ({
+  session,
   only,
   compact = false,
   onStopped,
-}: SessionActionsProps) {
-  const { session } = shown
-  const actions = only ?? sessionActions(session)
+}: SessionActionsProps) => {
+  const actions = only ?? sessionActions(session.data)
   const shownActions = compact
     ? actions.filter((action, index) => index === 0 || action === 'stop')
     : actions
@@ -57,7 +54,7 @@ export function SessionActions({
             // A double click is one press: the second one would take the first back.
             onClick={async (event) => {
               if (event.detail > 1) return
-              const done = await focus.change(session, action)
+              const done = await session.change(action)
               if (done && (action === 'stop' || action === 'skipBreak')) onStopped()
             }}
           >
@@ -71,17 +68,16 @@ export function SessionActions({
 }
 
 /** The session could not be written: it stands on a pause with its time until it is. */
-export function SaveError({
-  focus,
-  shown,
+export const SaveError = ({
+  session,
   compact = false,
-}: Omit<SessionActionsProps, 'onStopped' | 'only'>) {
-  if (!shown.session.unsaved) return null
+}: Pick<SessionActionsProps, 'session' | 'compact'>) => {
+  if (!session.data.unsaved) return null
   return (
     <div role="alert" className="save-error" data-compact={compact || undefined}>
       <CircleAlert aria-hidden />
       <span>Не удалось сохранить сессию{!compact && '. Повторите попытку.'}</span>
-      <Button type="button" size="sm" variant="secondary" onClick={() => void focus.save()}>
+      <Button type="button" size="sm" variant="secondary" onClick={() => void session.save()}>
         Повторить
       </Button>
     </div>

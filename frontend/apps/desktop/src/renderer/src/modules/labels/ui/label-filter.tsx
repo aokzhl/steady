@@ -1,4 +1,5 @@
 import { ChevronDown, Hash } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { hasLabel, labelTag } from '@steady/task-sync/label'
 import { labelMatches, labelMatchName, type LabelMatch } from '@steady/task-sync/list-filter'
 import type { TaskLabel } from '@/shared/api'
@@ -26,7 +27,7 @@ type LabelFilterProps = {
 }
 
 /** The labels of a filter with «Любая / Все»; the menu stays open while the user chooses several. */
-export const LabelFilter = ({
+export const LabelFilter = observer(function LabelFilter({
   chosen,
   own = null,
   match,
@@ -34,7 +35,7 @@ export const LabelFilter = ({
   onToggle,
   onMatch,
   large = false,
-}: LabelFilterProps) => {
+}: LabelFilterProps) {
   if (labels.length === 0) return null
   const known = chosen.flatMap((id) => labels.filter((label) => label.id === id))
   const names = known.map(labelTag).join(', ')
@@ -79,4 +80,4 @@ export const LabelFilter = ({
       )}
     </>
   )
-}
+})

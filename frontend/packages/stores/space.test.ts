@@ -33,6 +33,16 @@ test('the space is asked only for what is on screen, anew with each place', asyn
   expect(requests.at(-1)?.list).toBeNull()
 })
 
+test('«Фокус» has every open task to choose from, whatever list was left', async () => {
+  const { space, requests } = createFakeSpace({ view: { ...firstView, list: 'inbox' } })
+  await space.place.restore()
+  space.watch()
+  space.place.openModule('focus')
+  expect(requests.at(-1)).toMatchObject({ list: { list: 'all', filter: noFilter }, period: null })
+  space.place.openModule('report')
+  expect(requests.at(-1)?.list).toBeNull()
+})
+
 test('rows of another list are told from the ones of the previous filter', async () => {
   const { space, send } = createFakeSpace()
   await space.place.restore()
@@ -171,8 +181,53 @@ test('the settings of the pomodoros come from the space', async () => {
   space.focus.watch()
   sendSettings({ plan: defaultPlan, cycle: 2 })
   expect(space.focus.settings).toEqual({ plan: defaultPlan, cycle: 2 })
-  expect(await space.focus.savePlan({ ...defaultPlan, work: 50 })).toBe(true)
+  expect(await space.focus.savePlan({ ...defaultPlan, work: 50 })).toBeNull()
   expect(api.focus.savePlan).toHaveBeenCalledWith({ ...defaultPlan, work: 50 })
+  api.focus.savePlan.mockRejectedValueOnce(new Error('disk'))
+  expect(await space.focus.savePlan(defaultPlan)).toBe(
+    'Не удалось сохранить параметры помодоро. Повторите попытку.',
+  )
+})
+
+test('the settings of a task are saved over the ones they were opened with, or say why not', async () => {
+  const { space, api } = createFakeSpace()
+  expect(await space.focus.saveTaskPlan('report', null, 3)).toBeNull()
+  expect(api.focus.saveTaskPlan).toHaveBeenCalledWith('report', null, 3)
+  api.focus.saveTaskPlan.mockRejectedValueOnce(
+    new Error('Error: Задача удалена. Восстановите её, чтобы изменить.'),
+  )
+  expect(await space.focus.saveTaskPlan('report', defaultPlan, 3)).toBe(
+    'Задача удалена. Восстановите её, чтобы изменить.',
+  )
+  api.focus.saveTaskPlan.mockRejectedValueOnce(new Error('disk'))
+  expect(await space.focus.saveTaskPlan('report', defaultPlan, 3)).toBe(
+    'Не удалось сохранить параметры помодоро. Повторите попытку.',
+  )
+})
+
+test('a second press while the cycle is being reset resets nothing more', async () => {
+  const { space, api } = createFakeSpace()
+  let fail = () => {}
+  api.focus.resetCycle.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error('disk')))),
+  )
+  const first = space.focus.resetCycle()
+  expect(await space.focus.resetCycle()).toBeNull()
+  expect(api.focus.resetCycle).toHaveBeenCalledOnce()
+  fail()
+  expect(await first).toBe('Не удалось сбросить цикл. Повторите попытку.')
+  expect(await space.focus.resetCycle()).toBeNull()
+  expect(api.focus.resetCycle).toHaveBeenCalledTimes(2)
+})
+
+test('a session told a while ago has gone on since', () => {
+  const { space, sendSession } = createFakeSpace()
+  space.focus.watch()
+  sendSession({ session })
+  const { at } = space.focus.session!
+  // The clock of the test goes on by one with each look.
+  sendSession({ session, passed: 5000 })
+  expect(space.focus.session!.at).toBe(at + 1 - 5000)
 })
 
 test('a typed name of the profile stays until it is saved', async () => {
@@ -193,6 +248,28 @@ test('a typed name of the profile stays until it is saved', async () => {
   expect(await profile.save(false)).toBe(true)
   expect(api.profile.setName).toHaveBeenLastCalledWith('Айка', 4)
   expect(profile.name).toBe('Гера')
+})
+
+test('a name that was typed and not saved is forgotten once its form is gone', async () => {
+  const { space, api, sendProfile } = createFakeSpace()
+  const { profile } = space
+  profile.watch()
+  const known = { name: 'Айгерим', delivery: { state: 'confirmed' }, revision: 4 } as const
+  sendProfile(known)
+  profile.type('Айка')
+  let fail = () => {}
+  api.profile.setName.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error('disk')))),
+  )
+  const saving = profile.save(true)
+  profile.end()
+  // Another form reads it anew, and hears nothing of the one before.
+  expect([profile.isRead, profile.name, profile.problem]).toEqual([false, '', null])
+  sendProfile(known)
+  profile.type('Гера')
+  fail()
+  expect(await saving).toBe(false)
+  expect([profile.name, profile.problem]).toEqual(['Гера', null])
 })
 
 test('a name in a conflict is sent again only when the user asks', async () => {
