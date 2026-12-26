@@ -53,9 +53,10 @@ test.each(['guest', accountA])(
       .map(({ detail }) => detail)
       .filter((step) => step.includes('task_occurrences'))
     expect(steps.join('\n')).toMatch(/task_occurrences__source/)
-    // The one of the done days, which only «Выполненные» asks for.
-    const parts = query.match(/WHERE \? AND completed = 1/g)!
-    expect(parts).toHaveLength(1)
+    // The done days, which only «Выполненные» asks for, are found by the moment of the mark.
+    const parts = query.match(/WHERE \? AND completed_at (>= \?|IS NULL) AND completed = 1/g)!
+    expect(parts).toHaveLength(2)
+    expect(steps.join('\n')).toMatch(/task_occurrences__done \(<expr>>\?\)/)
     // Nor are the marks of its subtasks, whose rows have no day either.
     expect(steps.join('\n')).toMatch(/task_occurrences__own/)
     expect(steps.filter((step) => step.startsWith('SCAN'))).toEqual([])

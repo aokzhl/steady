@@ -12,7 +12,12 @@ import type { ListContext, TaskListCounts, TaskListItem } from './task-lists.ts'
 export type SpaceRequest = {
   /** The local day the lists are of, `YYYY-MM-DD`. */
   today: string
-  list: { list: ListContext; filter: ListFilter } | null
+  list: {
+    list: ListContext
+    filter: ListFilter
+    /** How many of the done tasks to show, the last marked first; all of them without it. */
+    most?: number
+  } | null
   /** The days of the calendar, 42 at most, as in `TaskSpace.watchPeriod`. */
   period: { from: string; through: string } | null
   /** The occurrence whose details are open. */
@@ -68,6 +73,8 @@ export type SpaceSnapshot = {
   tasks: TaskRecord[]
   occurrences: OccurrenceRecord[]
   list: ListedRecord[] | null
+  /** Whether there are done tasks older than the ones of the list, see `SpaceRequest.list`. */
+  hasMore: boolean
   calendar: Record<'planned' | 'undated' | 'week', ListedRecord[]> | null
   /** Null also once the space has no such occurrence. */
   details: DetailsRecord | null
