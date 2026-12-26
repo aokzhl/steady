@@ -368,6 +368,17 @@ function taskSteps(page) {
       await page.getByRole('button', { name: 'Остановить и удалить' }).click()
     },
 
+    'меню инструментов в строке': () =>
+      row('t3')
+        .getByRole('button', { name: /Инструменты времени/ })
+        .click(),
+    'закрыть меню инструментов': () => press('Escape'),
+    'меню инструментов с клавиатуры': async () => {
+      await row('t25').locator('.task-open').focus()
+      await press('Tab')
+      await press('Enter')
+    },
+    'секундомер из строки': () => page.getByRole('menuitem', { name: 'Секундомер' }).click(),
     календарь: () => module('Календарь'),
     'задача календаря': () => page.locator('.calendar-side-task').first().click(),
     'назад к задачам': () => module('Задачи'),
