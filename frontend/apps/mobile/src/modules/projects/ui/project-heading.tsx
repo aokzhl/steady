@@ -1,17 +1,18 @@
-import type { ProjectListItem } from '@steady/task-sync'
+import type { Project } from '@steady/stores'
 import { projectDeliveryNote } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
+import { observer } from 'mobx-react-lite'
 import { useRef, type ReactNode } from 'react'
 import { Text, View, type HostInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
-import { useNamedAt } from '@/shared/lib/typed-name'
+import { useProjects } from '@/modules/space'
+import { beginName, useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
 import { MenuButton, useMenuAnchor } from '@/shared/ui/menu'
 import { NameField } from '@/shared/ui/name-field'
 import { ScreenHeading } from '@/shared/ui/screen'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
-import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 import { ProjectMenu, projectMenuLabel } from './project-menu'
 
@@ -19,15 +20,13 @@ import { ProjectMenu, projectMenuLabel } from './project-menu'
  * The heading of the list of `project`: its dot, its name, which is renamed in place, and «⋯». The
  * project is null until it is known, or for good when the file is `unreadable`.
  */
-export function ProjectHeading({
+export const ProjectHeading = observer(function ProjectHeading({
   project,
-  projects,
   narrowed,
   summary,
   unreadable,
 }: {
-  project: ProjectListItem | null
-  projects: Projects
+  project: Project | null
   /** What narrows the list. */
   narrowed: readonly string[]
   /** The time the project took, under its name. */
@@ -36,6 +35,7 @@ export function ProjectHeading({
 }) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
+  const projects = useProjects()
   const { names, problem } = projects
   const editing = useNamedAt(names, 'heading') === project?.id && project !== null
   // The name is read a moment after the list is known.
@@ -74,28 +74,30 @@ export function ProjectHeading({
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {problem?.project === project.id && <Alert>{problem.text}</Alert>}
+        {problem?.id === project.id && <Alert>{problem.text}</Alert>}
       </ScreenHeading>
       {menu.open && (
         <ProjectMenu
           project={project}
           anchor={menu.anchor}
-          projects={projects}
-          onRename={() => void names.begin(project, 'heading')}
+          onRename={() => void beginName(names, project, 'heading')}
           onClose={menu.close}
         />
       )}
     </>
   )
-}
+})
 
 /** Over the tasks of an archived project: that they can only be read, and the way back. */
-export function ArchiveBanner({
+export const ArchiveBanner = observer(function ArchiveBanner({
   project,
-  projects,
+  restoring,
+  onRestore,
 }: {
-  project: ProjectListItem | null
-  projects: Projects
+  project: Project | null
+  /** A project is being restored. */
+  restoring: boolean
+  onRestore: (project: string) => void
 }) {
   const colors = useColors()
   if (!project?.archived) return null
@@ -130,9 +132,9 @@ export function ArchiveBanner({
         icon={RotateCcw}
         variant="secondary"
         testID="restore-open-project"
-        disabled={projects.restoring}
-        onPress={() => void projects.restore(project.id)}
+        disabled={restoring}
+        onPress={() => onRestore(project.id)}
       />
     </View>
   )
-}
+})

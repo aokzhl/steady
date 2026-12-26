@@ -1,35 +1,36 @@
-import type { LabelListItem } from '@steady/task-sync'
+import type { Label } from '@steady/stores'
 import { labelDeliveryNote } from '@steady/task-sync/label'
+import { observer } from 'mobx-react-lite'
 import { useRef } from 'react'
 import type { HostInstance } from 'react-native'
+import { useLabels } from '@/modules/space'
 import { useNamedAt } from '@/shared/lib/typed-name'
 import { Alert } from '@/shared/ui/alert'
 import { MenuButton, useMenuAnchor } from '@/shared/ui/menu'
 import { NameField } from '@/shared/ui/name-field'
 import { ScreenHeading } from '@/shared/ui/screen'
-import type { Labels } from '../model/labels'
 import { LabelMenu, labelMenuLabel } from './label-menu'
 
 /**
  * The heading of the list of `label`: `title` names it and the other labels of the filter, its name
  * is edited in place, and «⋯» opens its menu.
  */
-export function LabelHeading({
+export const LabelHeading = observer(function LabelHeading({
   label,
-  labels,
   caption,
   title,
   narrowed,
+  onRemove,
 }: {
-  label: LabelListItem
-  labels: Labels
+  label: Label
   caption: string
   title: string
   narrowed: readonly string[]
+  onRemove: (label: Label) => void
 }) {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
-  const { names, problem } = labels
+  const { names, problem } = useLabels()
   const editing = useNamedAt(names, 'heading') === label.id
   const refusal = labelDeliveryNote(label.delivery)
   return (
@@ -62,17 +63,17 @@ export function LabelHeading({
         }
       >
         {refusal !== null && <Alert>{refusal}</Alert>}
-        {problem?.label === label.id && <Alert>{problem.text}</Alert>}
+        {problem?.id === label.id && <Alert>{problem.text}</Alert>}
       </ScreenHeading>
       {menu.open && (
         <LabelMenu
           label={label}
-          labels={labels}
           anchor={menu.anchor}
           place="heading"
+          onRemove={() => onRemove(label)}
           onClose={menu.close}
         />
       )}
     </>
   )
-}
+})

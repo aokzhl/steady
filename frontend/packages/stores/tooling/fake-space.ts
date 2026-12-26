@@ -15,7 +15,7 @@ import type {
 } from '@steady/task-sync'
 import { firstView } from '@steady/task-sync/view-state'
 import { vi } from 'vitest'
-import { SpaceStore, type SpaceApi, type SpaceUpdate } from '../index.ts'
+import { SpaceStore, type SpaceApi, type SpacePorts, type SpaceUpdate } from '../index.ts'
 
 export const today = '2026-12-23'
 
@@ -64,7 +64,10 @@ export const snapshot = (more: Partial<SpaceSnapshot> = {}): SpaceSnapshot => ({
 })
 
 /** A space whose records the test sends itself, with every command done at once. */
-export function createFakeSpace({ view = firstView }: { view?: ViewState } = {}) {
+export function createFakeSpace({
+  view = firstView,
+  ...ports
+}: { view?: ViewState } & Partial<Pick<SpacePorts, 'hold' | 'keepsList'>> = {}) {
   const listeners = new Set<(update: SpaceUpdate | null) => void>()
   const requests: SpaceRequest[] = []
   let sendSession: (read: { session: ActiveSession | null } | null) => void = () => {}
@@ -120,6 +123,7 @@ export function createFakeSpace({ view = firstView }: { view?: ViewState } = {})
     projectGone: 'Проекта больше нет.',
     today,
     monotonic: () => ++clock,
+    ...ports,
   })
   return {
     space,

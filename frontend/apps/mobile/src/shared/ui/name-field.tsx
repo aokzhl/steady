@@ -9,7 +9,7 @@ import {
   type TextInputInstance,
 } from 'react-native'
 import { useLeftField } from '@/shared/lib/left-field'
-import type { NamePlace, TypedName } from '@/shared/lib/typed-name'
+import { isNamedAt, leaveName, type NamePlace, type TypedName } from '@/shared/lib/typed-name'
 import { Action } from './action'
 import { Alert } from './alert'
 import { TextField } from './text-field'
@@ -37,7 +37,7 @@ export function NameField(props: NameFieldProps) {
   const { names, id, place } = props
   const edit = useSyncExternalStore(names.subscribe, names.state)
   // Another name may take the place of this one before the screen follows.
-  return edit && names.isAt(id, place) ? <OpenField {...props} edit={edit} /> : null
+  return edit && isNamedAt(names, id, place) ? <OpenField {...props} edit={edit} /> : null
 }
 
 function OpenField({
@@ -56,7 +56,7 @@ function OpenField({
    * for a moment to ask for the keyboard again, so while it waits, a lost focus is not the user's.
    */
   const awaited = useRef(0)
-  const leaving = useLeftField(() => names.leave(id, place))
+  const leaving = useLeftField(() => leaveName(names, id, place))
   // Beside «Отмена» the largest text would have room for a few letters.
   const stacked = useWindowDimensions().fontScale > 1.6
   /** The user has just opened it; else a name that could not be kept waits in it. */
@@ -76,7 +76,7 @@ function OpenField({
     return () => clearTimeout(retry)
   }, [opened])
   // The drawer or the list was closed with the field in it.
-  useEffect(() => () => names.leave(id, place), [names, id, place])
+  useEffect(() => () => leaveName(names, id, place), [names, id, place])
   // The system back gives up the name instead of leaving the app; the drawer asks for it itself.
   useScreenBack(place === 'heading', names.cancel)
   return (

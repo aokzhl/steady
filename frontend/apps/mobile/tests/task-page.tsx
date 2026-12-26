@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
+import { CountRenders } from './count-renders'
 import { goBack } from './fake-phone'
 import { device } from './fake-task-space'
 
@@ -74,7 +75,9 @@ export async function startApp() {
   const client = new QueryClient()
   await render(<WorkspacePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <CountRenders>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </CountRenders>
     ),
   })
   await act(async () => {})

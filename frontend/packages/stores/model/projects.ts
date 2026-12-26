@@ -31,7 +31,7 @@ export class ProjectsStore<Place extends string = string> {
       create: api.create,
       rename: api.rename,
       problem: projectNameProblem,
-      hold,
+      hold: (save) => hold(save, 'project'),
       gone: projectGone,
     })
     makeObservable<this, 'ids'>(this, {

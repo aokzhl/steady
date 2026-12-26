@@ -3,7 +3,6 @@ import { router } from 'expo-router'
 import { BackHandler } from 'react-native'
 import type { TimeResult } from '@steady/task-sync'
 import { accountStore } from '@/modules/account'
-import { WorkspacePage } from '@/pages/workspace-page'
 import { phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
 import { openLists, press, restartApp, stopApp } from './task-page'
@@ -11,10 +10,17 @@ import { openLists, press, restartApp, stopApp } from './task-page'
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
 jest.mock('mobx', () => jest.requireActual('mobx/dist/index.js'))
 jest.mock('mobx-react-lite', () => jest.requireActual('mobx-react-lite/dist/index.js'))
-const mockPath = { now: '/' }
+const mockPath = { now: '/', listeners: new Set<() => void>() }
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
-  usePathname: () => mockPath.now,
+  usePathname: () =>
+    jest.requireActual<typeof import('react')>('react').useSyncExternalStore(
+      (listener) => {
+        mockPath.listeners.add(listener)
+        return () => mockPath.listeners.delete(listener)
+      },
+      () => mockPath.now,
+    ),
 }))
 // Nobody is signed in: the report of the guest follows the same rules as an account's.
 jest.mock('expo-secure-store', () => ({
@@ -254,11 +260,11 @@ test('what waits to be sent is told with «Повторить», or «Войти
 test('«Ещё» does not stay open under a page that opens by itself', async () => {
   await openLists()
   await tap('nav-more')
-  mockPath.now = '/account'
-  await act(async () => device.spaces.at(-1)!.publish())
-  await screen.rerender(<WorkspacePage />)
-  mockPath.now = '/'
-  await screen.rerender(<WorkspacePage />)
+  for (const path of ['/account', '/'])
+    await act(async () => {
+      mockPath.now = path
+      mockPath.listeners.forEach((listener) => listener())
+    })
   expect(screen.queryByTestId('nav-report')).toBeNull()
 })
 

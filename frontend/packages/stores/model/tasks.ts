@@ -84,6 +84,8 @@ export class TasksStore {
   calendar: SpaceSnapshot['calendar'] = null
   /** What only the details of the open occurrence read. */
   details: DetailsRecord | null = null
+  /** The occurrence `details` were read for, also one the space does not have; null for none. */
+  detailsOf: string | null = null
   /** The open tasks of each shared list; null until they are known. */
   counts: TaskListCounts | null = null
   /** Whether the space has no task at all; null until it is known. */
@@ -103,6 +105,7 @@ export class TasksStore {
       period: observableRef,
       calendar: observableStruct,
       details: observableStruct,
+      detailsOf: observableRef,
       counts: observableStruct,
       empty: observableRef,
       hasMore: observableRef,
@@ -281,6 +284,7 @@ export class TasksStore {
     this.calendar = calendar
     this.period = request.period?.from ?? null
     this.details = details
+    this.detailsOf = request.occurrence
     this.counts = counts
     this.empty = empty
   }

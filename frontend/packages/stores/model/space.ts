@@ -1,7 +1,6 @@
 import type { ListContext, ListFilter, SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
 import { filterKey } from '@steady/task-sync/list-filter'
-import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { listKey } from '@steady/task-sync/task-list'
 import { action, computedStruct, makeObservable, observable, observableRef, reaction } from 'mobx'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
@@ -33,12 +32,14 @@ export type SpaceApi = {
 
 /** What differs from client to client besides the data. */
 export type SpacePorts = FocusPorts & {
-  /** Counts what is typed as input that is not saved, see `NameKeeperPorts.hold`. */
-  hold: NonNullable<NameKeeperPorts['hold']>
+  /** Counts what is typed as input that is not saved, see `NameKeeperPorts.hold`; `of` is whose name it is. */
+  hold: (save: () => Promise<boolean>, of: 'project' | 'label') => () => void
   /** What to tell next to a name whose project was deleted while it was typed. */
   projectGone: string
   /** The current local day, `YYYY-MM-DD`; the client tells the next ones with `setToday`. */
   today: string
+  /** Whether the open list is followed under another module too, where the user comes back to it as it was. */
+  keepsList?: boolean
 }
 
 /** How many done tasks a list shows at first, and adds as its end is reached. */
@@ -63,9 +64,11 @@ export class SpaceStore<Place extends string = string> {
   /** Whether the space could not be read the last time. */
   isUnreadable = false
   private readonly api: SpaceApi
+  private readonly keepsList: boolean
 
   constructor(api: SpaceApi, ports: SpacePorts) {
     this.api = api
+    this.keepsList = ports.keepsList ?? false
     this.today = ports.today
     this.projects = new ProjectsStore(api.projects, ports)
     this.labels = new LabelsStore(api.labels, ports)
@@ -95,7 +98,10 @@ export class SpaceStore<Place extends string = string> {
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
-      list: module === 'tasks' ? { list, filter, most: this.mostOf({ list, filter }) } : null,
+      list:
+        module === 'tasks' || this.keepsList
+          ? { list, filter, most: this.mostOf({ list, filter }) }
+          : null,
       period: days && { from: days[0]!, through: days.at(-1)! },
       occurrence: this.opened === undefined ? occurrence : this.opened,
     }

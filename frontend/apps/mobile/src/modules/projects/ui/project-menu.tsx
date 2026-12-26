@@ -1,9 +1,10 @@
-import type { ProjectListItem } from '@steady/task-sync'
+import type { Project } from '@steady/stores'
 import { activeSessionProblem, projectColorName, projectColors } from '@steady/task-sync/project'
 import Archive from 'lucide-react-native/icons/archive'
 import ArrowRight from 'lucide-react-native/icons/arrow-right'
 import Palette from 'lucide-react-native/icons/palette'
 import Pencil from 'lucide-react-native/icons/pencil'
+import { observer } from 'mobx-react-lite'
 import { Fragment, useRef } from 'react'
 import type { HostInstance } from 'react-native'
 import { useFocus } from '@/modules/focus'
@@ -15,7 +16,6 @@ import {
   MenuSeparator,
   useMenuAnchor,
 } from '@/shared/ui/menu'
-import type { Projects } from '../model/projects'
 import { ProjectDot } from './project-dot'
 
 /** The name of what opens the menu, a button or an action of a screen reader. */
@@ -25,16 +25,14 @@ export const projectMenuLabel = ({ name }: { name: string }) => 'Меню про
  * The menu of a project that is not in the archive: «Переименовать», «Цвет» and «В архив». While a task of it
  * has the session, it does not go to the archive, and the menu leads to that task.
  */
-export function ProjectMenu({
+export const ProjectMenu = observer(function ProjectMenu({
   project,
-  projects,
   anchor,
   onRename,
   onLeave,
   onClose,
 }: {
-  project: ProjectListItem
-  projects: Projects
+  project: Project
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
   onRename: () => void
   /** Closes what the menu is in, before the task of the session opens. */
@@ -65,7 +63,7 @@ export function ProjectMenu({
                     selected={color === project.color}
                     onPress={() => {
                       onClose()
-                      if (color !== project.color) projects.setColor(project.id, color)
+                      if (color !== project.color) void project.setColor(color)
                     }}
                   />
                 </Fragment>
@@ -96,7 +94,7 @@ export function ProjectMenu({
           icon={Archive}
           onPress={() => {
             onClose()
-            projects.archive(project.id)
+            void project.archive()
           }}
         />
       ) : (
@@ -116,4 +114,4 @@ export function ProjectMenu({
       )}
     </Menu>
   )
-}
+})

@@ -9,12 +9,13 @@ import Inbox from 'lucide-react-native/icons/inbox'
 import Layers from 'lucide-react-native/icons/layers'
 import Menu from 'lucide-react-native/icons/menu'
 import Trash from 'lucide-react-native/icons/trash-2'
+import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
 import { LabelsSection } from '@/modules/labels'
 import { ProjectsSection } from '@/modules/projects'
+import { cancelInDrawer } from '@/shared/lib/typed-name'
 import { Drawer, DrawerDivider, DrawerItem } from '@/shared/ui/drawer'
 import { BarIcon } from '@/shared/ui/top-bar'
-import { useTaskCounts } from '../model/task-list'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** The lists of open tasks at the top of the drawer and the archive under them. */
@@ -37,9 +38,10 @@ const title = 'Списки и проекты'
  * The lists, the open ones with the number of their tasks, the projects and the labels; choosing one
  * shows it and closes the drawer.
  */
-function ListsDrawer({ onClose }: { onClose: () => void }) {
-  const { space, today, list: current, showList } = useTasks()
-  const counts = useTaskCounts(space?.owner ?? null, today, space?.opening ?? 0)
+const ListsDrawer = observer(function ListsDrawer({ onClose }: { onClose: () => void }) {
+  const { space, list: current, showList } = useTasks()
+  const { projects, labels, tasks } = space?.stores ?? {}
+  const counts = space?.isUnreadable ? null : tasks?.counts
   function show(list: ListContext) {
     showList(list)
     onClose()
@@ -63,25 +65,26 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       // The back first gives up the name being typed.
       onBack={() => {
-        const typed = space && [space.labels.names, space.projects.names]
-        if (!typed?.some((names) => names.cancelInDrawer())) onClose()
+        const typed = projects && labels && [labels.names, projects.names]
+        if (!typed?.some(cancelInDrawer)) onClose()
       }}
       {...(space && { notice: space.notice })}
     >
       {openLists.map((list) => item(list, counts?.[list] ?? 0))}
       {space && (
         <ProjectsSection
-          projects={space.projects}
           current={listProject(current)}
-          disabled={space.unreadable}
+          disabled={space.isUnreadable}
+          restoring={space.isRestoringProject}
+          onRestore={(project) => void space.restoreProject(project)}
           onShow={(project) => show({ project })}
           onLeave={onClose}
         />
       )}
       {space && (
         <LabelsSection
-          labels={space.labels}
           current={listLabel(current)}
+          onRemove={(label) => void space.removeLabel(label)}
           onShow={(label) => show({ label })}
         />
       )}
@@ -89,10 +92,10 @@ function ListsDrawer({ onClose }: { onClose: () => void }) {
       {archiveLists.map((list) => item(list, 0))}
     </Drawer>
   )
-}
+})
 
 /** ☰ of the top bar, which opens «Списки и проекты» once the current list is known. */
-export function ListsButton() {
+export const ListsButton = observer(function ListsButton() {
   const restored = useRestoredTasks() !== null
   const [open, setOpen] = useState(false)
   return (
@@ -101,4 +104,4 @@ export function ListsButton() {
       {open && restored && <ListsDrawer onClose={() => setOpen(false)} />}
     </>
   )
-}
+})
