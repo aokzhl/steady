@@ -39,7 +39,7 @@ type NoteMenuProps = {
 }
 
 /** The menu at the selected text of a note, or the address of a link in its place. */
-export function NoteMenu({ editor, linking, setLinking }: NoteMenuProps) {
+export const NoteMenu = ({ editor, linking, setLinking }: NoteMenuProps) => {
   const active = useEditorState({
     editor,
     selector: () => formats.filter(({ name }) => editor.isActive(name)).map(({ name }) => name),
@@ -114,7 +114,7 @@ export function NoteMenu({ editor, linking, setLinking }: NoteMenuProps) {
  * The address of the link in the selection or at the caret. Enter keeps it and Escape leaves it as
  * it was. Not a form: the editor may be inside «Новая задача», which Enter must not submit.
  */
-function LinkField({ editor, close }: { editor: Editor; close: () => void }) {
+const LinkField = ({ editor, close }: { editor: Editor; close: () => void }) => {
   const [linked] = useState(() => (editor.getAttributes('link').href as string | undefined) ?? '')
   const [address, setAddress] = useState(linked)
   const [refused, setRefused] = useState(false)

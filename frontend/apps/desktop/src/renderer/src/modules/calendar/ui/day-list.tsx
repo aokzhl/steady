@@ -2,14 +2,15 @@ import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { Plus } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { noFilter } from '@steady/task-sync/list-filter'
-import { ListRow } from '@/modules/tasks'
+import { ListRow, type OpenSpace } from '@/modules/tasks'
 import { Button } from '@/shared/ui/button'
 import { Rows } from '@/shared/ui/motion'
 
 type DayListProps = Pick<
   ComponentProps<typeof ListRow>,
-  'space' | 'shown' | 'today' | 'trigger' | 'openTask'
+  'shown' | 'today' | 'trigger' | 'openTask'
 > & {
+  space: OpenSpace
   day: string
   /** Whether the tasks of the account have reached this Mac, so that a day without them is empty. */
   loaded: boolean

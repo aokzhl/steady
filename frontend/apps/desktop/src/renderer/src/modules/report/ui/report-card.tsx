@@ -49,7 +49,7 @@ type ReportCardProps = {
 }
 
 /** The active time of a period with «Сводка» or «Хронология» of it, or why there is nothing. */
-export function ReportCard({
+export const ReportCard = ({
   report,
   of,
   reading,
@@ -60,7 +60,7 @@ export function ReportCard({
   onGroup,
   onResetFilters,
   onRetry,
-}: ReportCardProps) {
+}: ReportCardProps) => {
   if (!report)
     return (
       <div className="report-card">
@@ -110,7 +110,13 @@ export function ReportCard({
 
 const noteIcons = { history: History, period: BarChart3, filter: SearchX, error: CircleAlert }
 
-function ReportNote({ kind, children }: { kind: keyof typeof reportNotes; children?: ReactNode }) {
+const ReportNote = ({
+  kind,
+  children,
+}: {
+  kind: keyof typeof reportNotes
+  children?: ReactNode
+}) => {
   const { title, hint } = reportNotes[kind]
   const Icon = noteIcons[kind]
   const isError = kind === 'error'
@@ -131,7 +137,7 @@ function ReportNote({ kind, children }: { kind: keyof typeof reportNotes; childr
 }
 
 /** The title of a task, with the one of its parent before it. */
-function TaskTitle({ title, parent }: { title: string | null; parent: string | null }) {
+const TaskTitle = ({ title, parent }: { title: string | null; parent: string | null }) => {
   const name = title ?? 'Без задачи'
   return (
     <span className="report-title" title={parent === null ? name : `${parent} › ${name}`}>
@@ -142,72 +148,68 @@ function TaskTitle({ title, parent }: { title: string | null; parent: string | n
 }
 
 /** The rows of a group; the subtasks stand under their task, which has their time already. */
-function Summary({ report, group }: { report: TimeReport; group: ReportPlace['group'] }) {
-  return (
-    <ul className="report-rows" aria-label={summaryNames[group]}>
-      {report.groups[group].map((row) => (
-        <li key={row.key}>
-          <div className="report-row">
-            {row.project && <ProjectDot project={row.project} />}
-            <span className="report-title" title={row.title}>
-              {row.project ? projectLabel({ ...row.project, name: row.title }) : row.title}
-            </span>
-            <strong>{durationLabel(row.seconds)}</strong>
-          </div>
-          {group !== 'tools' && <small className="report-detail">{byToolLabel(row.byTool)}</small>}
-          <div aria-hidden className="report-progress">
-            <i style={{ width: `${row.share * 100}%` }} />
-          </div>
-          {row.children.length > 0 && (
-            <ul className="report-children" aria-label={'Подзадачи: ' + row.title}>
-              {row.children.map((child) => (
-                <li key={child.task}>
-                  <div className="report-row">
-                    <span className="report-title" title={child.title ?? undefined}>
-                      {child.title}
-                    </span>
-                    <span>{durationLabel(child.seconds)}</span>
-                  </div>
-                  <small className="report-detail">{byToolLabel(child.byTool)}</small>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-      ))}
-    </ul>
-  )
-}
+const Summary = ({ report, group }: { report: TimeReport; group: ReportPlace['group'] }) => (
+  <ul className="report-rows" aria-label={summaryNames[group]}>
+    {report.groups[group].map((row) => (
+      <li key={row.key}>
+        <div className="report-row">
+          {row.project && <ProjectDot project={row.project} />}
+          <span className="report-title" title={row.title}>
+            {row.project ? projectLabel({ ...row.project, name: row.title }) : row.title}
+          </span>
+          <strong>{durationLabel(row.seconds)}</strong>
+        </div>
+        {group !== 'tools' && <small className="report-detail">{byToolLabel(row.byTool)}</small>}
+        <div aria-hidden className="report-progress">
+          <i style={{ width: `${row.share * 100}%` }} />
+        </div>
+        {row.children.length > 0 && (
+          <ul className="report-children" aria-label={'Подзадачи: ' + row.title}>
+            {row.children.map((child) => (
+              <li key={child.task}>
+                <div className="report-row">
+                  <span className="report-title" title={child.title ?? undefined}>
+                    {child.title}
+                  </span>
+                  <span>{durationLabel(child.seconds)}</span>
+                </div>
+                <small className="report-detail">{byToolLabel(child.byTool)}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    ))}
+  </ul>
+)
 
-function Timeline({ report, today }: { report: TimeReport; today: string }) {
-  return (
-    <ol className="report-rows" aria-label="Хронология">
-      {report.timeline.map((entry) => {
-        if (entry.kind === 'mark')
-          return (
-            <li key={'mark ' + entry.id}>
-              <div className="report-row">
-                <Check aria-hidden />
-                <TaskTitle title={entry.title} parent={entry.parent} />
-              </div>
-              <p className="report-when">{markLabel(entry, today)}</p>
-            </li>
-          )
-        const rest = sessionRestLabel(entry)
+const Timeline = ({ report, today }: { report: TimeReport; today: string }) => (
+  <ol className="report-rows" aria-label="Хронология">
+    {report.timeline.map((entry) => {
+      if (entry.kind === 'mark')
         return (
-          <li key={entry.id}>
+          <li key={'mark ' + entry.id}>
             <div className="report-row">
+              <Check aria-hidden />
               <TaskTitle title={entry.title} parent={entry.parent} />
-              <strong>{durationLabel(entry.seconds)}</strong>
             </div>
-            <p className="report-when">
-              {sessionLabel(entry, today)}
-              <ResultDeliveryNote delivery={entry.delivery} />
-            </p>
-            {rest !== null && <p className="report-detail">{rest}</p>}
+            <p className="report-when">{markLabel(entry, today)}</p>
           </li>
         )
-      })}
-    </ol>
-  )
-}
+      const rest = sessionRestLabel(entry)
+      return (
+        <li key={entry.id}>
+          <div className="report-row">
+            <TaskTitle title={entry.title} parent={entry.parent} />
+            <strong>{durationLabel(entry.seconds)}</strong>
+          </div>
+          <p className="report-when">
+            {sessionLabel(entry, today)}
+            <ResultDeliveryNote delivery={entry.delivery} />
+          </p>
+          {rest !== null && <p className="report-detail">{rest}</p>}
+        </li>
+      )
+    })}
+  </ol>
+)

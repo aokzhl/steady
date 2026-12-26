@@ -1,4 +1,5 @@
 import { Inbox } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
 import { emptyListText, firstLoadTitle, hasQuickAdd } from '@steady/task-sync/task-list'
 import type { FirstLoad, ListContext, ListFilter, ProjectListItem, TaskLabel } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
@@ -21,7 +22,7 @@ type EmptyListProps = {
  * Instead of a list with nothing in it: an empty storage, an empty period and labels no task has
  * read differently, and before the account's tasks have reached this Mac neither is said.
  */
-export function EmptyList({
+export const EmptyList = observer(function EmptyList({
   list,
   project = null,
   labels,
@@ -49,4 +50,4 @@ export function EmptyList({
       )}
     </div>
   )
-}
+})

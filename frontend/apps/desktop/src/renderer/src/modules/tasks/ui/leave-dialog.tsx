@@ -18,7 +18,7 @@ const choices: Record<Leaving, string> = {
  * Asks before the app quits, its window closes or the account changes with input that could not
  * be saved. Input that can be saved now is saved, and nothing is asked.
  */
-export function LeaveDialog() {
+export const LeaveDialog = () => {
   const [open, setOpen] = useState(false)
   const [leaving, setLeaving] = useState<Leaving>('window')
   const [saving, setSaving] = useState(false)

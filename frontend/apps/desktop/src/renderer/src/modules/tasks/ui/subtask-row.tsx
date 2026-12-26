@@ -6,7 +6,7 @@ import { completionLabel } from '@steady/task-sync/task-row'
 import { RowLabels } from '@/modules/labels'
 import type { TaskListItem } from '@/shared/api'
 import { Checkbox } from '@/shared/ui/checkbox'
-import { Struck, useOwnMark } from './task-row'
+import { Struck, useOwnMark } from './struck'
 
 type SubtaskRowProps = {
   subtask: TaskListItem
@@ -22,14 +22,14 @@ type SubtaskRowProps = {
  * A subtask under the row of its task: the checkbox and the title over its labels. The day and the
  * project are the ones of the task, and it has no priority (Q5 (#136)).
  */
-export function SubtaskRow({
+export const SubtaskRow = ({
   subtask,
   readOnly,
   marking,
   onCompletedChange,
   details,
   ...row
-}: SubtaskRowProps) {
+}: SubtaskRowProps) => {
   const { title, completed, labels, delivery } = subtask
   const id = useId()
   const own = useOwnMark(completed, marking)

@@ -16,14 +16,14 @@ type InspectorProps = {
 } & ComponentProps<'aside'>
 
 /** The details or the new task: beside the list in a wide window. */
-export function Inspector({
+export const Inspector = ({
   label,
   caption,
   open = false,
   onLeave,
   children,
   ...props
-}: InspectorProps) {
+}: InspectorProps) => {
   const leaveOnEscape = (event: KeyboardEvent) => {
     // «Расписание», the menus and dialogs close themselves first: their Escape arrives handled.
     // An input method takes its own Escape.

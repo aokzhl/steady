@@ -9,7 +9,7 @@ import { FocusHistory, TaskPlanSection } from '@/modules/focus'
 import { ProjectDot } from '@/modules/projects'
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
-import type { OpenSpace } from '../model/open-space'
+import type { DetailsSpace } from '../model/details-space'
 import { DetailsActions } from './details-actions'
 import {
   DetailsLabels,
@@ -27,7 +27,7 @@ const taskDeleted = 'Задача удалена на другом устрой�
 const projectArchived = 'Проект задачи в архиве. Восстановите его, чтобы сохранить.'
 
 type TaskDetailsProps = {
-  space: OpenSpace
+  space: DetailsSpace
   task: OpenedTask
   /** The current local day, which the planned day reads relative to. */
   today: string
@@ -203,7 +203,7 @@ export const TaskDetails = observer(function TaskDetails({
   )
 })
 
-type OfTask = { space: OpenSpace; task: OpenedTask }
+type OfTask = { space: DetailsSpace; task: OpenedTask }
 
 /** The path of a subtask, or the project of a task with what of its rule it is. */
 const DetailsCaption = observer(function DetailsCaption({
@@ -250,5 +250,7 @@ const DetailsTools = observer(function DetailsTools({ space, task: { occurrence 
 
 /** What the time tools counted for the task. */
 const DetailsHistory = observer(function DetailsHistory({ space, task }: OfTask) {
-  return <FocusHistory scope={space.scope} task={task.taskId} opening={space.opening} />
+  return (
+    <FocusHistory scope={space.opening.scope} task={task.taskId} opening={space.opening.count} />
+  )
 })

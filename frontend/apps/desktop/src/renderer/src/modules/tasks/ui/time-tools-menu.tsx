@@ -14,27 +14,29 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
-import { useTasks } from './tasks-provider'
+import type { TimeTools as Tools } from '../model/time-tools'
 
 /**
  * The time tools of a task: ▶ in its row, named after the task, or «Фокус ▾» in its details. A tool
  * starts for `occurrence`, a pomodoro also with settings chosen for it. While the space has a session, nothing
  * starts, and the menu leads to its task. `compact` leaves its icon alone in the details.
  */
-export function TimeToolsMenu({
+export const TimeToolsMenu = ({
+  tools,
   occurrence,
   title,
   variant,
   compact = false,
   skip = null,
 }: {
+  tools: Tools
   occurrence: string
   title: string
   variant: 'row' | 'details'
   compact?: boolean
   /** «Пропустить неделю», which only an occurrence of a week has; `onClosed` tells where the focus goes. */
   skip?: { run: () => void; onClosed: (event: Event) => void } | null
-}) {
+}) => {
   /** The task of the session takes the focus, not the button of the menu. */
   const leaving = useRef(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -79,6 +81,7 @@ export function TimeToolsMenu({
         }}
       >
         <TimeTools
+          tools={tools}
           occurrence={occurrence}
           title={title}
           button={button}
@@ -92,12 +95,14 @@ export function TimeToolsMenu({
 
 /** The items of the open menu; a closed one does not follow the session. */
 const TimeTools = observer(function TimeTools({
+  tools,
   occurrence,
   title,
   button,
   skip,
   onLeave,
 }: {
+  tools: Tools
   occurrence: string
   title: string
   /** The button of the menu, which gets the focus back from the settings. */
@@ -108,9 +113,7 @@ const TimeTools = observer(function TimeTools({
 }) {
   const note = useId()
   const skipNote = useId()
-  const { space } = useTasks()
-  if (!space) return null
-  const session = space.stores.focus.session?.data ?? null
+  const session = tools.focus.session?.data ?? null
   const ofSession = isSessionAt(session, occurrence)
   // It stays focusable, so that why it is unavailable can be read.
   const unavailable = {
@@ -119,7 +122,7 @@ const TimeTools = observer(function TimeTools({
     onSelect: (event: Event) => event.preventDefault(),
   }
   const start = (tool: SessionTool) =>
-    session ? unavailable : { onSelect: () => void space.startTool(tool, occurrence) }
+    session ? unavailable : { onSelect: () => void tools.start(tool, occurrence) }
   return (
     <>
       {session && (
@@ -139,7 +142,7 @@ const TimeTools = observer(function TimeTools({
           : {
               onSelect() {
                 onLeave()
-                space.configurePomodoro({ occurrence, title, from: button.current })
+                tools.configure({ occurrence, title, from: button.current })
               },
             })}
       >
@@ -155,7 +158,7 @@ const TimeTools = observer(function TimeTools({
           <DropdownMenuItem
             onSelect={() => {
               onLeave()
-              void space.openSession()
+              void tools.openSession()
             }}
           >
             <ArrowRight /> К текущей задаче

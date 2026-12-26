@@ -10,9 +10,10 @@ import {
   NoticeStatus,
   ReadError,
   ShownRows,
-  useRestoredTasks,
+  useOpenSpace,
+  useRestoredPlace,
   useTaskDesk,
-  useTasks,
+  useWindowPlace,
   type OpenSpace,
 } from '@/modules/tasks'
 import { useComputed } from '@/shared/lib/computed'
@@ -32,19 +33,21 @@ const notMoved = 'Не удалось перенести задачу. Повт�
  * task beside it. It shows the occurrences of the lists themselves, never copies.
  */
 export const CalendarWorkspace = observer(function CalendarWorkspace() {
-  const tasks = useRestoredTasks()
-  if (tasks?.space) return <OpenCalendar space={tasks.space} />
+  const place = useRestoredPlace()
+  const space = useOpenSpace()
+  if (space) return <OpenCalendar space={space} />
   // Without a space, as while the account context is checked, there is nothing to show.
   return (
     <main data-task-list="" className="workspace calendar-page">
-      {tasks && <CalendarHeading />}
+      {place && <CalendarHeading />}
     </main>
   )
 })
 
 const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpace }) {
-  const { today, calendar, place } = useTasks()
-  const { stores, firstLoad, listFocus } = space
+  const { today, calendar, place } = useWindowPlace()
+  const { stores, listFocus } = space
+  const { firstLoad } = space.opening
   const { day } = calendar
   const month = shownMonth(calendar, today)
 
@@ -72,7 +75,7 @@ const OpenCalendar = observer(function OpenCalendar({ space }: { space: OpenSpac
           const row = stores.calendar.find(id)
           return row && stores.tasks.itemOf(row)
         },
-        onMove: (item, day) => space.moveTask(item, day),
+        onMove: (item, day) => space.rows.move(item, day),
         onRefuse: (reason) => space.notice.show({ label: reason, undo: null }),
       }),
     [space, stores],
@@ -182,7 +185,7 @@ const CalendarNote = observer(function CalendarNote({
   loading: string | null
   loaded: boolean
 }) {
-  const { day } = useTasks().calendar
+  const { day } = useWindowPlace().calendar
   const empty = useComputed(() => {
     const { calendar, tasks } = stores
     const isKnown = calendar.isRead && !tasks.isTurning(stores.request)
@@ -231,7 +234,7 @@ const CalendarHeading = observer(function CalendarHeading({
   /** «К месяцу» from an open day. */
   onBack?: () => void
 }) {
-  const { today, calendar, place } = useTasks()
+  const { today, calendar, place } = useWindowPlace()
   const { day } = calendar
   const month = shownMonth(calendar, today)
   const show = (month: string) => place.moveCalendar({ month: keptMonth(month, today), day: null })
@@ -275,7 +278,7 @@ const CalendarHeading = observer(function CalendarHeading({
 })
 
 const ShowCompleted = observer(function ShowCompleted() {
-  const { calendar, place } = useTasks()
+  const { calendar, place } = useWindowPlace()
   const id = useId()
   return (
     <div className="calendar-filter">

@@ -1,7 +1,7 @@
 import { createDraftKeeper, type DraftFile } from '@steady/task-sync/draft-keeper'
 import { isEmptyDraft } from '@steady/task-sync/task-draft'
 import { refusalOf } from '@steady/task-sync/task-refusal'
-import { makeObservable, observable, runInAction } from 'mobx'
+import { computed, makeObservable, observable, runInAction } from 'mobx'
 import { createFormControl } from 'react-hook-form'
 import type { TaskDraft, TaskOccurrence } from '@/shared/api'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
@@ -10,6 +10,8 @@ type NewTaskProps = {
   file: DraftFile
   /** What a new form begins with where the user is now, for `day` if one is given. */
   firstDraft: (day: string | null) => TaskDraft
+  /** The visit of the user, see `PlaceStore`. */
+  visit: () => number
   hold?: typeof holdUnsavedInput
 }
 
@@ -37,21 +39,31 @@ export class NewTaskStore {
   problem: string | null = null
   /** The day the form was opened for, by «+» of it; null for the one of the place. */
   private chosen: string | null = null
+  /** The visit the form was opened in. */
+  private openedIn = 0
   private release: (() => void) | null = null
   private readonly keeper: ReturnType<typeof createDraftKeeper>
   private readonly firstDraft: NewTaskProps['firstDraft']
+  private readonly visit: NewTaskProps['visit']
   private readonly hold: typeof holdUnsavedInput
 
-  constructor({ file, firstDraft, hold = holdUnsavedInput }: NewTaskProps) {
+  constructor({ file, firstDraft, visit, hold = holdUnsavedInput }: NewTaskProps) {
     this.firstDraft = firstDraft
+    this.visit = visit
     this.hold = hold
     this.form = createFormControl<TaskDraft>({ defaultValues: firstDraft(null) })
     this.keeper = createDraftKeeper(file)
-    makeObservable(this, {
+    makeObservable<this, 'openedIn'>(this, {
+      ...{ openedIn: observable, isHere: computed },
       ...{ isShown: observable, isUnreadable: observable, isReady: observable },
       ...{ isUnsaved: observable, isFailed: observable, focusRequest: observable },
       ...{ isCreating: observable, problem: observable },
     })
+  }
+
+  /** Whether the form was opened where the user is now: a narrow window shows it only then. */
+  get isHere() {
+    return this.openedIn === this.visit()
   }
 
   /** Counts the input as not saved while it is, until the returned stop is called. */
@@ -78,6 +90,7 @@ export class NewTaskStore {
    * it is empty.
    */
   readonly open = (day: string | null = null) => {
+    runInAction(() => (this.openedIn = this.visit()))
     this.chosen = day ?? (this.isShown ? this.chosen : null)
     if (this.isShown && this.isReady) {
       const draft = this.form.getValues()

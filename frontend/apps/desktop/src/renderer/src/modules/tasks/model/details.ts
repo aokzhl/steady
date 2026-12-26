@@ -12,13 +12,20 @@ import type {
   TaskProject,
   TaskSchedule,
 } from '@/shared/api'
+import type { holdUnsavedInput } from '@/shared/lib/unsaved-input'
+import type { WindowApi } from '../api/window-api'
+import { createNotes, type Notes } from './notes'
 import type { SelectionStore } from './selection'
+import { createSubtasks, type Subtasks } from './subtasks'
+import { TitleGuard } from './title-edit'
 
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
 
 type DetailsProps = {
   tasks: TasksStore
   selection: SelectionStore
+  api: Pick<WindowApi, 'setNote' | 'addChild'>
+  hold: typeof holdUnsavedInput
   /** The task repeats so that this occurrence is no more; its details go on with `next`. */
   onReplaced: (next: TaskOccurrence) => void
   /** The occurrence was moved to another day. */
@@ -26,15 +33,22 @@ type DetailsProps = {
 }
 
 /**
- * What the details know of the selected task besides its record: how far each field got on its way to
+ * What the details know of the selected task besides its record: what is typed in them and not saved yet, how far each field got on its way to
  * Focus and the revision a change of it begins on. A revision belongs to the value it was listed with,
  * not to one the user has just changed: until the space lists that one it is undefined.
  */
 export class DetailsStore {
+  readonly title = new TitleGuard()
+  /** The notes being written, also of tasks that are not selected any more. */
+  readonly notes: Notes
+  /** The titles typed for new subtasks, also of tasks that are not selected any more. */
+  readonly subtasks: Subtasks
   private readonly parts: DetailsProps
 
   constructor(parts: DetailsProps) {
     this.parts = parts
+    this.notes = createNotes(parts.api.setNote, parts.hold)
+    this.subtasks = createSubtasks(parts.api.addChild, parts.hold)
     makeObservable<this, 'read'>(this, {
       ...{ task: computed, read: computed, titleRevision: computed },
       ...{ deliveries: computedStruct, locked: computedStruct, isDiscardable: computed },

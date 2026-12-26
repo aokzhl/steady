@@ -19,7 +19,7 @@ type DetailsPlaceProps = {
  * The place of the details and of the new task beside the list, which has the whole width while it is
  * closed. Below 1080 px it is not there: what it holds takes the place of the list.
  */
-export function DetailsPlace({ content, children }: DetailsPlaceProps) {
+export const DetailsPlace = ({ content, children }: DetailsPlaceProps) => {
   const place = useRef<HTMLDivElement>(null)
   const shown = useRef<string | null>(null)
   const open = content !== null

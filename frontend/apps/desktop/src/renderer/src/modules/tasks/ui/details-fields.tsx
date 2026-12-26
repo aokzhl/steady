@@ -8,7 +8,7 @@ import { repeatName, repeatOf } from '@steady/task-sync/series'
 import { scheduleChipLabel } from '@steady/task-sync/task-row'
 import { LabelPicker } from '@/modules/labels'
 import { ProjectDot, ProjectPicker } from '@/modules/projects'
-import type { OpenSpace } from '../model/open-space'
+import type { DetailsSpace } from '../model/details-space'
 import { TaskNote } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
@@ -16,7 +16,7 @@ import { TitleField } from './title-field'
 
 // The fields of the details. Each reads its own values of the task and calls the command of the model.
 
-type DetailsFieldProps = { space: OpenSpace; task: OpenedTask }
+type DetailsFieldProps = { space: DetailsSpace; task: OpenedTask }
 type BlockedFieldProps = DetailsFieldProps & {
   /** Why the task takes no changes, as while it is deleted; null while it does. */
   blocked: string | null
@@ -27,8 +27,8 @@ export const DetailsTitle = observer(function DetailsTitle({
   task,
   blocked,
 }: BlockedFieldProps) {
-  const { details, title } = space
-  const { deliveries, locked, titleRevision, saveTitle } = details
+  const { details } = space
+  const { title, deliveries, locked, titleRevision, saveTitle } = details
   return (
     <TitleField
       label={task.parent ? 'Название подзадачи' : 'Название задачи'}
@@ -104,11 +104,11 @@ const DetailsPriority = observer(function DetailsPriority({
 })
 
 export const DetailsProject = observer(function DetailsProject({ space, task }: DetailsFieldProps) {
-  const { details, lists } = space
+  const { details, stores } = space
   return (
     <ProjectPicker
       value={task.occurrence.task.project}
-      offered={lists.projects.offered}
+      offered={stores.projects.offered}
       onChange={(project) => void details.saveProject(task, project)}
       disabled={details.locked.project}
     />
@@ -116,11 +116,11 @@ export const DetailsProject = observer(function DetailsProject({ space, task }: 
 })
 
 export const DetailsLabels = observer(function DetailsLabels({ space, task }: DetailsFieldProps) {
-  const { details, lists } = space
+  const { details, stores } = space
   return (
     <LabelPicker
       value={task.occurrence.task.labels.map(({ data }) => data)}
-      labels={lists.labels}
+      labels={stores.labels}
       onChange={(label, given) => void details.saveLabel(task, label, given)}
       onOpenChange={(open) => open && details.hold()}
       disabled={details.locked.labels}
@@ -133,8 +133,8 @@ export const DetailsNote = observer(function DetailsNote({
   task,
   blocked,
 }: BlockedFieldProps) {
-  const { details, notes } = space
-  const { locked, note } = details
+  const { details } = space
+  const { notes, locked, note } = details
   return (
     <TaskNote
       notes={notes}

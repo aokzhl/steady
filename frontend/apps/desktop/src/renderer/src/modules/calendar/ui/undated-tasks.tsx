@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { taskCountLabel } from '@steady/task-sync/task-list'
-import { useTasks } from '@/modules/tasks'
+import { useWindowPlace } from '@/modules/tasks'
 import type { CalendarGroup } from '@/shared/api'
 import { useComputed } from '@/shared/lib/computed'
 import { Fold, Rows } from '@/shared/ui/motion'
@@ -41,7 +41,7 @@ const Group = observer(function Group({
   loaded,
   ...previews
 }: (typeof groups)[number] & UndatedTasksProps) {
-  const { calendar, place } = useTasks()
+  const { calendar, place } = useWindowPlace()
   const { space, drag } = previews
   const { folded } = calendar
   const open = !folded.includes(group)

@@ -4,13 +4,13 @@ import type { OpenedTask } from '@steady/stores'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
 import { isOfWeek } from '@steady/task-sync/series'
 import { Button } from '@/shared/ui/button'
-import type { OpenSpace } from '../model/open-space'
+import type { DetailsSpace } from '../model/details-space'
 import { notDeleted, skipProblemOf } from './details-problems'
 import { DiscardTask } from './discard-task'
 import { TimeToolsMenu } from './time-tools-menu'
 
 type DetailsActionsProps = {
-  space: OpenSpace
+  space: DetailsSpace
   task: OpenedTask
   isArchived: boolean
   /** Whether Focus refused its creation, so that it can only be removed from this Mac. */
@@ -46,6 +46,7 @@ export const DetailsActions = observer(function DetailsActions({
     <div className="detail-actions">
       {/* The three actions of a week fit the inspector only so. */}
       <TimeToolsMenu
+        tools={space.tools}
         occurrence={task.id}
         title={occurrence.task.title}
         variant="details"

@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import { ChevronRight, X } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import type { LabelsStore } from '@steady/stores'
 import { draftChildProblem, newChildProblem } from '@steady/task-sync/task-draft'
 import { normalNote, noteProblem } from '@steady/task-sync/task-note'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -8,9 +10,8 @@ import { PlanSection } from '@/modules/focus'
 import type { DraftChild, PomodoroPlan } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
-import type { KnownLabels } from '../model/known-lists'
 import { NoteField } from './note-field'
-import { NewSubtask, SubtasksHeading } from './subtasks'
+import { NewSubtask, SubtasksHeading } from './new-subtask'
 
 type DraftSubtasksProps = {
   subtasks: readonly DraftChild[]
@@ -23,7 +24,7 @@ type DraftSubtasksProps = {
   onType: (text: string) => void
   /** Makes what is typed one more subtask. */
   onAdd: () => void
-  labels: KnownLabels
+  labels: LabelsStore
   /** The pomodoro settings they go by without their own; null until they are read. */
   plan: PomodoroPlan | null
   /** While the task is being created. */
@@ -34,7 +35,7 @@ type DraftSubtasksProps = {
  * «Подзадачи» of a task that is not created yet. A subtask opens its title, labels and note under
  * it; it is marked only once it exists, so its square is not a checkbox yet.
  */
-export function DraftSubtasks({
+export const DraftSubtasks = observer(function DraftSubtasks({
   subtasks,
   onChange,
   typed,
@@ -158,4 +159,4 @@ export function DraftSubtasks({
       />
     </section>
   )
-}
+})

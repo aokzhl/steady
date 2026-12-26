@@ -6,7 +6,7 @@ import { sendNow, watchResultsQueue, type ResultsQueue, type TimeResult } from '
 import { Button } from '@/shared/ui/button'
 
 /** What a line tells about a result on its way to Focus; nothing once it is there. */
-export function ResultDeliveryNote({ delivery }: Pick<TimeResult, 'delivery'>) {
+export const ResultDeliveryNote = ({ delivery }: Pick<TimeResult, 'delivery'>) => {
   const note = deliveryNote(delivery)
   if (note === null) return null
   return (
@@ -25,7 +25,7 @@ type ResultsWaitingProps = {
 }
 
 /** «2 результата ожидают отправки · Повторить», live; nothing while none do, and for a guest. */
-export function ResultsWaiting({ scope, opening, onSignIn }: ResultsWaitingProps) {
+export const ResultsWaiting = ({ scope, opening, onSignIn }: ResultsWaitingProps) => {
   const [queue, setQueue] = useState<ResultsQueue | null>(null)
   useEffect(() => watchResultsQueue(scope, setQueue), [scope, opening])
   return (
@@ -40,11 +40,11 @@ export function ResultsWaiting({ scope, opening, onSignIn }: ResultsWaitingProps
   )
 }
 
-export function ResultsQueueLine({
+export const ResultsQueueLine = ({
   queue,
   onSend,
   onSignIn,
-}: Pick<ResultsWaitingProps, 'onSignIn'> & { queue: ResultsQueue; onSend: () => void }) {
+}: Pick<ResultsWaitingProps, 'onSignIn'> & { queue: ResultsQueue; onSend: () => void }) => {
   const label = resultsQueueLabel(queue)
   if (label === null) return null
   const action = queue.signInRequired

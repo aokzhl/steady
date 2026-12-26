@@ -4,24 +4,24 @@ import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { isOfWeek } from '@steady/task-sync/series'
 import { isDeleted } from '@steady/task-sync/task-list'
 import { isSessionAt, sessionSkipProblem } from '@steady/task-sync/time-session'
-import type { OpenSpace } from '../model/open-space'
-import { MarkFailure, skipNotSaved } from './subtasks'
+import type { DetailsSpace } from '../model/details-space'
+import { notRestored } from '../model/problems'
+import { MarkFailure } from './subtasks'
 
 export const notDeleted = 'Не удалось удалить задачу. Повторите попытку.'
-export const notRestored = 'Не удалось восстановить задачу. Повторите попытку.'
 const projectNotSaved = 'Не удалось сохранить проект. Повторите попытку.'
 const labelsNotSaved = 'Не удалось сохранить метки. Повторите попытку.'
 const priorityNotSaved = 'Не удалось сохранить приоритет. Повторите попытку.'
 
 /** Why the week of an occurrence is not skipped now; null while it can be. Read it in an observer. */
-export function skipProblemOf({ stores }: OpenSpace, { id, occurrence }: OpenedTask) {
+export function skipProblemOf({ stores }: DetailsSpace, { id, occurrence }: OpenedTask) {
   // A week skipped on another device meanwhile can still be brought back.
   if (occurrence.skipped) return null
   return isSessionAt(stores.focus.session?.data ?? null, id) ? sessionSkipProblem : null
 }
 
 /** What to tell about the delivery of the fields; the title tells its own, and one that several share is told once. */
-export const DeliveryNotes = observer(function DeliveryNotes({ space }: { space: OpenSpace }) {
+export const DeliveryNotes = observer(function DeliveryNotes({ space }: { space: DetailsSpace }) {
   const { deliveries } = space.details
   if (!deliveries) return null
   const { title, ...fields } = deliveries
@@ -37,7 +37,7 @@ export const DeliveryNotes = observer(function DeliveryNotes({ space }: { space:
 })
 
 type DetailsProblemsProps = {
-  space: OpenSpace
+  space: DetailsSpace
   task: OpenedTask
   /** Whether the user works in the details. */
   open: boolean
@@ -58,9 +58,9 @@ export const DetailsProblems = observer(function DetailsProblems({
   blocked,
   skipNote,
 }: DetailsProblemsProps) {
-  const { commands, details, plain } = space
+  const { commands, details, stores } = space
   const { id, taskId, occurrence } = task
-  const { skipped } = plain.notSaved
+  const notSkipped = stores.tasks.problem('skipped')
   const skipProblem = skipProblemOf(space, task)
   const failures = [
     details.isFailed('priority', taskId) && priorityNotSaved,
@@ -86,9 +86,9 @@ export const DetailsProblems = observer(function DetailsProblems({
             Пропустить неделю нельзя: идёт её сессия. {skipProblem}
           </p>
         )}
-      {skipped?.id === id && (
+      {notSkipped?.id === id && (
         <p role="alert" className="in-place-of-list text-sm text-destructive">
-          {skipNotSaved(skipped.refusal)}
+          {notSkipped.text}
         </p>
       )}
       {failures.map((failure) => (

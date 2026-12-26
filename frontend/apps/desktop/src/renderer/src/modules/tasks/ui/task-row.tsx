@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react'
 import {
   CalendarDays,
   ChevronRight,
@@ -22,24 +22,9 @@ import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { PriorityFlag } from './priority-picker'
+import { Struck, useOwnMark } from './struck'
+import type { TimeTools } from '../model/time-tools'
 import { TimeToolsMenu } from './time-tools-menu'
-
-/** Whether the mark a row shows is of this user, so that it is drawn: `marking` as it changed. */
-export function useOwnMark(completed: boolean, marking: boolean) {
-  const [mark, setMark] = useState({ completed, own: false })
-  if (mark.completed === completed) return mark.own
-  setMark({ completed, own: marking })
-  return marking
-}
-
-/** A title, struck through from its start once it is done. */
-export function Struck({ done, own, children }: { done: boolean; own: boolean; children: string }) {
-  return (
-    <span className="struck" data-done={done || undefined} data-own={own || undefined}>
-      {children}
-    </span>
-  )
-}
 
 type TaskRowProps = {
   /** Its id, for the time tools. */
@@ -93,13 +78,14 @@ type TaskRowProps = {
   delivery?: TaskOccurrence['delivery']
   /** Opens the details of a task that has them; the title of any other task is plain text. */
   details?: { open: () => void; selected: boolean; ref: Ref<HTMLButtonElement> }
+  tools: TimeTools
 } & Omit<ComponentProps<'div'>, 'title'>
 
 /**
  * A task in a list of variant A: the completion checkbox, or the mark of a skipped week, the title over the metadata line,
  * the flag of its priority and ▶ with the time tools. Guest and account tasks share it.
  */
-export function TaskRow({
+export const TaskRow = ({
   occurrence,
   title,
   priority = null,
@@ -121,8 +107,9 @@ export function TaskRow({
   contextOnly = false,
   delivery,
   details,
+  tools,
   ...row
-}: TaskRowProps) {
+}: TaskRowProps) => {
   const id = useId()
   const meta = taskRowMeta({
     day,
@@ -308,6 +295,7 @@ export function TaskRow({
           column of the others. */}
       {!completed && !skipped && !deleted && !readOnly && !contextOnly && (
         <TimeToolsMenu
+          tools={tools}
           occurrence={occurrence}
           title={title}
           variant="row"

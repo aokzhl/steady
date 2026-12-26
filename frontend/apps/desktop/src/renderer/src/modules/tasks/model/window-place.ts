@@ -3,16 +3,20 @@ import { followToday } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { computed, computedStruct, makeObservable } from 'mobx'
 import type { ListContext, ListFilter, ViewModule } from '@/shared/api'
-import type { OpenSpace } from './open-space'
 
-type TaskWindowProps = {
+type WindowPlaceProps = {
   /** The current local day of what the window shows. */
   day: { readonly today: string; setToday: (today: string) => void }
   place: PlaceStore
-  /** Null without one, as when the account cannot be read. */
-  space: OpenSpace | null
   /** Calls the listener as the Mac wakes up. */
   onResumed: (listener: () => void) => () => void
+  /** What the open space makes of it; without one nothing is lost and nothing narrows a list. */
+  space?: {
+    readonly list: { readonly filter: ListFilter }
+    /** Runs what leaves the place once nothing that was typed is lost with it. */
+    afterTitle: (go: () => void) => void
+    onLeft: (to: 'list' | 'module') => void
+  } | null
 }
 
 /**
@@ -20,21 +24,21 @@ type TaskWindowProps = {
  * for it. One for an open space, so whoever takes it from the Context is not drawn anew for it; what
  * reads it is an `observer`.
  */
-export class TaskWindow {
+export class WindowPlace {
   readonly place: PlaceStore
-  readonly space: OpenSpace | null
-  private readonly day: TaskWindowProps['day']
-  private readonly onResumed: TaskWindowProps['onResumed']
+  private readonly day: WindowPlaceProps['day']
+  private readonly onResumed: WindowPlaceProps['onResumed']
+  private readonly space: NonNullable<WindowPlaceProps['space']> | null
 
-  constructor({ day, place, space, onResumed }: TaskWindowProps) {
+  constructor({ day, place, onResumed, space = null }: WindowPlaceProps) {
     this.day = day
     this.place = place
-    this.space = space
     this.onResumed = onResumed
+    this.space = space
     makeObservable(this, {
       ...{ isRestored: computed, today: computed, module: computed, calendar: computed },
       ...{ focusTool: computed, report: computed, list: computed, filter: computedStruct },
-      ...{ sidebarHidden: computed, detailsHidden: computed, expanded: computed },
+      ...{ sidebarHidden: computed, detailsHidden: computed },
     })
   }
 
@@ -70,7 +74,7 @@ export class TaskWindow {
   }
   /** What narrows the list, as far as it works there. */
   get filter(): ListFilter {
-    return this.space?.filter ?? this.view.filter
+    return this.space?.list.filter ?? this.view.filter
   }
   /** Counts the choices of a list and of a module; each one leaves the details for it. */
   get visit() {
@@ -83,42 +87,34 @@ export class TaskWindow {
   get detailsHidden() {
     return this.view.detailsHidden
   }
-  /** The tasks whose subtasks show under them, by the ids of the tasks. */
-  get expanded() {
-    return this.view.expanded
-  }
 
   /** Opens `list` in the module of the tasks. */
   readonly showList = (list: ListContext) =>
     this.leave(() => {
-      this.space?.selection.choose(null)
+      this.space?.onLeft('list')
       this.place.openList(list)
     })
   readonly showModule = (module: ViewModule) =>
     this.leave(() => {
       if (module === this.module) return
-      this.space?.selection.choose(null)
-      this.space?.newTask.close()
+      this.space?.onLeft('module')
       this.place.openModule(module)
     })
   /** Opens «Хронология» of today. */
   readonly openTimeline = () =>
     this.leave(() => {
-      this.space?.selection.choose(null)
-      this.space?.newTask.close()
+      this.space?.onLeft('module')
       this.place.openTimeline()
     })
 
-  /** Follows the day and the space until the returned stop is called. */
+  /** Follows the day until the returned stop is called. */
   start() {
-    const { day, onResumed, space } = this
+    const { day, onResumed } = this
     // The day may have changed since it was shown: the clock reports it at once. It moves on at
     // midnight, within a minute of a change of the time zone and at once after the Mac wakes up.
     const clock = followToday((today) => day.setToday(today), day.today)
     const stopResumed = onResumed(clock.check)
-    const close = space?.start()
     return () => {
-      close?.()
       stopResumed()
       clock.stop()
     }

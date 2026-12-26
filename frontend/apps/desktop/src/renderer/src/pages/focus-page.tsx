@@ -4,28 +4,30 @@ import { FocusWorkspace } from '@/modules/focus'
 import {
   DeskInspector,
   NoticeStatus,
-  useRestoredTasks,
+  useOpenSpace,
+  useRestoredPlace,
   useTaskDesk,
-  useTasks,
+  useWindowPlace,
   type OpenSpace,
 } from '@/modules/tasks'
 
 /** «Фокус» of the window: the session of the time tools with the tasks to start it for. */
 export const FocusPage = observer(function FocusPage() {
-  const tasks = useRestoredTasks()
-  if (tasks?.space) return <OpenFocus space={tasks.space} />
+  const place = useRestoredPlace()
+  const space = useOpenSpace()
+  if (space) return <OpenFocus space={space} />
   // Without a space, as while the account context is checked, there is nothing to start.
-  return <main className="workspace focus-page">{tasks && <FocusHeading />}</main>
+  return <main className="workspace focus-page">{place && <FocusHeading />}</main>
 })
 
 const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
-  const { today, focusTool, place, openTimeline } = useTasks()
-  const { scope, opening, stores, notice, listFocus } = space
+  const { today, focusTool, place, openTimeline } = useWindowPlace()
+  const { opening, stores, notice, listFocus } = space
   const region = useRef<HTMLElement>(null)
   // The details of a task the search found and the new task open beside it, as beside the calendar.
   const desk = useTaskDesk(
     space,
-    space.listed,
+    space.list.shown,
     useCallback(() => region.current, []),
   )
   return (
@@ -36,17 +38,17 @@ const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
         {!desk.details.inDetails && desk.notice}
         <FocusWorkspace
           stores={stores}
-          scope={scope}
-          opening={opening}
+          scope={opening.scope}
+          opening={opening.count}
           today={today}
           tool={focusTool}
           onTool={place.chooseTool}
-          onStart={space.startTool}
+          onStart={space.tools.start}
           focusRequest={listFocus}
           onStopped={space.focusList}
           onProblem={(label) => notice.show({ label, undo: null })}
           onTimeline={openTimeline}
-          onRetry={() => void space.retry(false)}
+          onRetry={() => void opening.retry(false)}
         />
       </main>
       <DeskInspector desk={desk} today={today} />
@@ -54,13 +56,11 @@ const OpenFocus = observer(function OpenFocus({ space }: { space: OpenSpace }) {
   )
 })
 
-function FocusHeading() {
-  return (
-    <header className="calendar-heading">
-      <div>
-        <p className="meta-line">Инструменты времени</p>
-        <h1>Фокус</h1>
-      </div>
-    </header>
-  )
-}
+const FocusHeading = () => (
+  <header className="calendar-heading">
+    <div>
+      <p className="meta-line">Инструменты времени</p>
+      <h1>Фокус</h1>
+    </div>
+  </header>
+)

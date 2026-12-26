@@ -20,7 +20,7 @@ type NoteFieldProps = {
 }
 
 /** «Заметка» with its text and whether it is saved. */
-export function NoteField({
+export const NoteField = ({
   heading = 'Заметка',
   note,
   status,
@@ -29,7 +29,7 @@ export function NoteField({
   onLeave,
   retry,
   readOnly = false,
-}: NoteFieldProps) {
+}: NoteFieldProps) => {
   const id = useId()
   /** Whether the user changed it: an empty note nobody touched has nothing saved to tell. */
   const [touched, setTouched] = useState(false)
@@ -83,18 +83,16 @@ export function NoteField({
 }
 
 /** The place of a note that is being read: what is under it does not move away from a press. */
-function ReadingNote() {
-  return (
-    <div aria-hidden className="detail-section">
-      <div className="note-heading">
-        <h3>Заметка</h3>
-      </div>
-      <div className="note-editor">
-        <div className="tiptap" />
-      </div>
+const ReadingNote = () => (
+  <div aria-hidden className="detail-section">
+    <div className="note-heading">
+      <h3>Заметка</h3>
     </div>
-  )
-}
+    <div className="note-editor">
+      <div className="tiptap" />
+    </div>
+  </div>
+)
 
 type TaskNoteProps = {
   notes: Notes

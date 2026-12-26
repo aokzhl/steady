@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { observer } from 'mobx-react-lite'
+import type { SpaceStore } from '@steady/stores'
 import { useForm, useWatch } from 'react-hook-form'
 import { chosenProjectProblem } from '@steady/task-sync/project'
 import {
@@ -23,23 +24,22 @@ import {
   DialogTrigger,
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
-import type { OpenSpace } from '../model/open-space'
+import type { NewTaskStore } from '../model/new-task'
 import { DraftSubtasks } from './draft-subtasks'
 import { Inspector } from './inspector'
 import { NoteField } from './note-field'
 import { PriorityPicker } from './priority-picker'
 import { SchedulePicker } from './schedule-picker'
 
-type CreatedTask = NonNullable<Awaited<ReturnType<OpenSpace['create']>>>
-
 type NewTaskFormProps = {
-  space: OpenSpace
+  space: { readonly stores: SpaceStore; readonly newTask: NewTaskStore }
   /** The current local day, which the planned day reads relative to. */
   today: string
   /** Whether it shows below 1080 px, in place of the list. */
   open: boolean
   onClose: () => void
-  onCreated: (created: CreatedTask) => void
+  /** Creates the task of the form, which stays open with the reason if that does not work. */
+  onCreate: () => void
 }
 
 /**
@@ -51,7 +51,7 @@ export const NewTaskForm = observer(function NewTaskForm({
   today,
   open,
   onClose,
-  onCreated,
+  onCreate,
 }: NewTaskFormProps) {
   const { newTask } = space
   return (
@@ -65,7 +65,7 @@ export const NewTaskForm = observer(function NewTaskForm({
         </div>
       )}
       {newTask.isReady && (
-        <DraftFields space={space} today={today} onClose={onClose} onCreated={onCreated} />
+        <DraftFields space={space} today={today} onClose={onClose} onCreate={onCreate} />
       )}
     </Inspector>
   )
@@ -75,10 +75,10 @@ const DraftFields = observer(function DraftFields({
   space,
   today,
   onClose,
-  onCreated,
+  onCreate,
 }: Omit<NewTaskFormProps, 'open'>) {
-  const { newTask } = space
-  const { projects, labels } = space.lists
+  const { newTask, stores } = space
+  const { projects, labels } = stores
   const { changed, isCreating, isUnsaved, isFailed, focusRequest } = newTask
   const form = useForm({ formControl: newTask.form.formControl })
   const { control, formState, getValues, handleSubmit, register, setFocus, setValue } = form
@@ -94,7 +94,7 @@ const DraftFields = observer(function DraftFields({
   const badProject = projects.all && chosenProjectProblem(draft.project, projects.all)
   const typing = useTyping(draft.note)
   /** Null until they are read: nothing takes others for them. */
-  const general = space.stores.focus.settings?.plan ?? null
+  const general = stores.focus.settings?.plan ?? null
   useEffect(() => setFocus('title'), [focusRequest, setFocus])
   return (
     <form
@@ -103,7 +103,7 @@ const DraftFields = observer(function DraftFields({
       onSubmit={handleSubmit(() => {
         // Enter again while the task is being created must not create it twice.
         if (isCreating || badNote || badSubtask || badProject) return
-        void space.create().then((created) => created && onCreated(created))
+        onCreate()
       })}
     >
       <div className="task-details">
@@ -273,7 +273,7 @@ function useTyping(note: string | null) {
 }
 
 /** «Удалить черновик», which asks before it clears the form with its draft. */
-function DiscardDraft({ disabled, discard }: { disabled: boolean; discard: () => void }) {
+const DiscardDraft = ({ disabled, discard }: { disabled: boolean; discard: () => void }) => {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>

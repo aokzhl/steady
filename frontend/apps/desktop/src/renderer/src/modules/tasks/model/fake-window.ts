@@ -4,7 +4,7 @@ import { firstView } from '@steady/task-sync/view-state'
 import { vi } from 'vitest'
 import type { WindowApi } from '../api/window-api'
 import { OpenSpace } from './open-space'
-import { TaskWindow } from './window'
+import { WindowPlace } from './window-place'
 
 /** An answer of the space to a creation. */
 export const created = (id: string, more: Partial<TaskOccurrence> = {}): TaskOccurrence => ({
@@ -47,11 +47,12 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
   }
   const { space: stores } = fake
   const space = new OpenSpace({ scope: 'guest', stores, api, hold })
-  const window = new TaskWindow({
+  const window = new WindowPlace({
     ...{ day: stores, place: stores.place, space },
     onResumed: api.onResumed,
   })
-  const stop = window.start()
+  const stops = [window.start(), space.start()]
+  const stop = () => stops.reverse().forEach((one) => one())
   await stores.place.restore()
   /** A snapshot whose list has these tasks, `>` before each subtask: `report`, `>text`. */
   const listOf = (...ids: string[]) => {

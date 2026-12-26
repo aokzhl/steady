@@ -23,14 +23,14 @@ type NoteEditorProps = {
  * The formatted text of a note. It holds only the format of the package and gives the note as the
  * package writes it, with the lines the user did not change as they were.
  */
-export function NoteEditor({
+export const NoteEditor = ({
   note,
   onChange,
   onLeave,
   readOnly,
   labelledBy,
   describedBy,
-}: NoteEditorProps) {
+}: NoteEditorProps) => {
   const [linking, setLinking] = useState(false)
   const isLinking = useRef(linking)
   useEffect(() => {

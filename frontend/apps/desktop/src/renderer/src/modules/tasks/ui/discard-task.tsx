@@ -21,7 +21,7 @@ type DiscardTaskProps = {
  * The bin of a task whose creation Focus refused: it is only on this device and cannot be
  * restored, so it asks first.
  */
-export function DiscardTask({ discard, failure }: DiscardTaskProps) {
+export const DiscardTask = ({ discard, failure }: DiscardTaskProps) => {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>

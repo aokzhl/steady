@@ -64,7 +64,7 @@ function focusDay(event: Event) {
  * The schedule chip of the details and the new task with «Расписание»: the day, the time and the
  * repeat of a task, chosen as a draft that «Готово» applies.
  */
-export function SchedulePicker({
+export const SchedulePicker = ({
   schedule,
   series = null,
   ended = null,
@@ -75,7 +75,7 @@ export function SchedulePicker({
   onOpenChange,
   error,
   chipRef,
-}: SchedulePickerProps) {
+}: SchedulePickerProps) => {
   const isDocked = useDocked()
   const heading = useId()
   // A task not created yet tells the week it will be of.

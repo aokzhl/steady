@@ -12,7 +12,7 @@ import { useDetailsFocus } from './details-focus'
 import { DetailsPlace } from './details-place'
 import { NewTaskForm } from './new-task-form'
 import { ReadingDetails, TaskDetails } from './task-details'
-import { useTasks } from './tasks-provider'
+import { useWindowPlace } from '../model/place-context'
 
 /** How long after a deletion another press of its button counts as the same one, in ms. */
 const repeatedPress = 500
@@ -33,7 +33,7 @@ export function useTaskDesk(
   shown: ShownRows,
   formBack: () => HTMLElement | null,
 ) {
-  const { sidebarHidden, visit } = useTasks()
+  const { sidebarHidden, visit } = useWindowPlace()
   const { select, showDetails, newTask, focusList } = space
   const { selected, selectedId } = space.selection
   const details = useDetailsFocus(selectedId, visit, focusList)
@@ -131,7 +131,7 @@ export const DeskInspector = observer(function DeskInspector({
     : selected && tasks.openedParent(selected.occurrence)
   /** The task whose button took the place of the one of its subtask just deleted, and when. */
   const uncovered = useRef<{ id: string; at: number } | null>(null)
-  const { detailsHidden } = useTasks()
+  const { detailsHidden } = useWindowPlace()
   const keep = docked === null
   const hidden = docked !== null && detailsHidden
   const shown = selected !== null && !hidden && (docked || details.inDetails)
@@ -153,7 +153,7 @@ export const DeskInspector = observer(function DeskInspector({
         selected && !isDeleted(selected.occurrence) && !isArchived(selected.occurrence.task)
           ? selected.taskId
           : null
-      if (task !== null && isWide() && !(await space.notes.save([task])))
+      if (task !== null && isWide() && !(await space.details.notes.save([task])))
         return document.querySelector<HTMLElement>('[data-inspector] .tiptap')?.focus()
       if (isInside) details.leave()
       else details.close()
@@ -209,9 +209,11 @@ export const DeskInspector = observer(function DeskInspector({
           <NewTaskForm
             space={space}
             today={today}
-            open={space.isFormHere}
+            open={newTask.isHere}
             onClose={closeForm}
-            onCreated={(created) => {
+            onCreate={async () => {
+              const created = await space.create()
+              if (!created) return
               // Closed details stay closed: the focus goes to the list.
               const stays = hidden && isWide()
               if (stays) closeForm()

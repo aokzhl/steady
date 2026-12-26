@@ -1,4 +1,4 @@
-import { useRef, type Ref } from 'react'
+import { useRef, type ReactNode, type Ref } from 'react'
 import { Plus } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { hasQuickAdd, listHeading, listProject } from '@steady/task-sync/task-list'
@@ -6,10 +6,14 @@ import { ProjectHeading, ProjectHeadingMenu } from '@/modules/projects'
 import { ProjectWeek } from '@/modules/report'
 import { Button } from '@/shared/ui/button'
 import { dateCaption } from '../model/date-caption'
-import { ListsMenu } from './task-sidebar'
-import { useTasks } from './tasks-provider'
+import type { ListSpace } from '../model/list-space'
+import { useWindowPlace } from '../model/place-context'
 
 type ListHeadingProps = {
+  /** Null while there is none, as when the account cannot be read. */
+  space: ListSpace | null
+  /** «Списки и проекты», which shows while the sidebar is away. */
+  menu: ReactNode
   /** «Новая задача»; none while there is no space to add tasks to. */
   addTask?: { ref: Ref<HTMLButtonElement>; open: () => void }
   /** The opened project was sent to the archive from here, and its menu is gone. */
@@ -21,15 +25,17 @@ type ListHeadingProps = {
  * «Новая задача», with what narrows it. A project has its name and its menu there, and an archived one takes no tasks.
  */
 export const ListHeading = observer(function ListHeading({
+  space,
+  menu: lists,
   addTask,
   onArchived,
 }: ListHeadingProps) {
-  const { list, filter, today, sidebarHidden, space, place } = useTasks()
+  const { list, filter, today, sidebarHidden, place } = useWindowPlace()
   const menu = useRef<HTMLButtonElement>(null)
-  const project = space?.project ?? null
+  const project = space?.list.project ?? null
   const { title, narrowed } = listHeading(list, filter, {
     project,
-    labels: space?.lists.labels.all ?? [],
+    labels: space?.stores.labels.all ?? [],
   })
   const context = narrowed.length > 0 && (
     <span className="heading-context"> · {narrowed.join(' · ')}</span>
@@ -38,14 +44,14 @@ export const ListHeading = observer(function ListHeading({
     <header className="workspace-heading">
       <div className="min-w-0">
         <div className="lists-menu" data-shown={sidebarHidden || undefined}>
-          <ListsMenu />
+          {lists}
         </div>
         {space && project ? (
           <>
             <ProjectHeading project={project.id} narrowed={context} menu={menu} />
             <ProjectWeek
-              scope={space.scope}
-              opening={space.opening}
+              scope={space.opening.scope}
+              opening={space.opening.count}
               project={project.id}
               today={today}
               onOpen={() => place.openProjectReport(project.id)}
@@ -68,7 +74,7 @@ export const ListHeading = observer(function ListHeading({
         {space && project && !project.archived && (
           <ProjectHeadingMenu
             project={project.id}
-            session={space.projectSession}
+            session={space.tools.projectSession}
             menu={menu}
             onArchived={() => onArchived?.()}
           />

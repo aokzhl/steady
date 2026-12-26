@@ -33,7 +33,7 @@ type PlanSectionProps = {
  * «Инструменты» of a task: whether its pomodoros go by settings of its own, and which ones. Its own begin as
  * the inherited ones were.
  */
-export function PlanSection({
+export const PlanSection = ({
   heading = 'Инструменты',
   plan,
   inherited,
@@ -42,7 +42,7 @@ export function PlanSection({
   disabled = false,
   revision,
   onChange,
-}: PlanSectionProps) {
+}: PlanSectionProps) => {
   const id = useId()
   /** The settings as the user opened them: another device may change them meanwhile. */
   const [editing, setEditing] = useState<{

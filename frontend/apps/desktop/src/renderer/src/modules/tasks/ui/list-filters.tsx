@@ -1,4 +1,5 @@
-import { memo } from 'react'
+import { observer } from 'mobx-react-lite'
+import type { Label, Project } from '@steady/stores'
 import {
   chosenLabels,
   filtersOf,
@@ -8,17 +9,17 @@ import {
   withLabel,
 } from '@steady/task-sync/list-filter'
 import { foundLabel } from '@steady/task-sync/task-list'
-import type { ListContext, ListFilter, ProjectListItem, TaskLabel } from '@/shared/api'
+import type { ListContext, ListFilter } from '@/shared/api'
 import { LabelFilter } from '@/modules/labels'
 import { Segments } from '@/shared/ui/segments'
 import { MorePeriods } from './more-periods'
 
 type ListFiltersProps = {
   list: ListContext
-  project: ProjectListItem | null
+  project: Project | null
   filter: ListFilter
   /** Every label of the space; without any there is no choice of them. */
-  labels: readonly TaskLabel[]
+  labels: readonly Label[]
   onChange: (filter: ListFilter) => void
   /** How many tasks the list found; null while it is not known. */
   count: number | null
@@ -30,7 +31,7 @@ type ListFiltersProps = {
  * The filters over a list: the periods of a project or a label, the labels with «Любая / Все» and
  * the number of the found tasks. None where nothing narrows the list, see `filtersOf`.
  */
-export const ListFilters = memo(function ListFilters({
+export const ListFilters = observer(function ListFilters({
   list,
   project,
   filter,

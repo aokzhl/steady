@@ -33,7 +33,7 @@ type TitleFieldProps = {
  * edit up. A title that is not valid or could not be written stays in the field with the reason
  * until it is saved or given up.
  */
-export function TitleField({
+export const TitleField = ({
   label,
   title,
   revision,
@@ -42,7 +42,7 @@ export function TitleField({
   note,
   save,
   onEdit,
-}: TitleFieldProps) {
+}: TitleFieldProps) => {
   const id = useId()
   const { register, reset, getValues, setError, clearErrors, setFocus, formState } = useForm({
     values: { title },

@@ -14,7 +14,7 @@ type ProjectWeekProps = {
 }
 
 /** «За неделю: 2 ч 15 мин · 3 полных помодоро» over the list of a project, live, with the way to «Отчёт». */
-export function ProjectWeek({ scope, opening, project, today, onOpen }: ProjectWeekProps) {
+export const ProjectWeek = ({ scope, opening, project, today, onOpen }: ProjectWeekProps) => {
   const { report, reading, failed } = useReport({ scope, opening }, projectWeek(project, today))
   const week = report && !reading ? projectWeekLabel(report) : '\u00a0'
   return (

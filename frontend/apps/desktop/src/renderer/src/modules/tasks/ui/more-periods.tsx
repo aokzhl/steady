@@ -28,13 +28,13 @@ function isTyping() {
  * and from the keyboard, and a period applies only once it is chosen. A menu that opened under the
  * pointer closes when the pointer goes away; pressed, it stays.
  */
-export function MorePeriods({
+export const MorePeriods = ({
   value,
   onChange,
 }: {
   value: Period
   onChange: (period: Period) => void
-}) {
+}) => {
   const [open, setOpen] = useState(false)
   /** What had the focus before the pointer opened the menu; null for a menu the user opened. */
   const before = useRef<Element | null>(null)

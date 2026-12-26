@@ -1,19 +1,31 @@
-import { memo, type Ref } from 'react'
+import { memo, type Ref, type RefObject } from 'react'
 import { observer } from 'mobx-react-lite'
+import type { SpaceStore } from '@steady/stores'
 import { isOfWeek } from '@steady/task-sync/series'
 import { childrenShown, pathLabel, restoreProblem } from '@steady/task-sync/subtask'
 import { isArchived, rowCompletedAt, rowProject } from '@steady/task-sync/task-list'
 import type { ListContext, ListedRecord, ListFilter, TaskListItem, TaskProject } from '@/shared/api'
 import { useComputed } from '@/shared/lib/computed'
 import { Fold, Rows } from '@/shared/ui/motion'
-import type { OpenSpace } from '../model/open-space'
 import type { ShownRows } from '../model/shown-rows'
+import type { TaskRows } from '../model/task-rows'
+import type { TimeTools } from '../model/time-tools'
 import { SubtaskRow } from './subtask-row'
-import type { TaskDesk } from './task-desk'
 import { TaskRow } from './task-row'
 
+/** What the rows need of the open space. */
+export type RowsSpace = {
+  readonly stores: SpaceStore
+  readonly rows: TaskRows
+  readonly tools: TimeTools
+  /** Moves the focus to the list, as from a row that is gone. */
+  readonly focusList: () => void
+}
+/** Opens the details of a task as they are opened now. */
+type OpenTask = RefObject<(task: TaskListItem) => void>
+
 type ListRowProps = {
-  space: OpenSpace
+  space: RowsSpace
   /** The rows of the place it is one of. */
   shown: ShownRows
   row: ListedRecord
@@ -23,7 +35,7 @@ type ListRowProps = {
   today: string
   /** The title that takes the focus back from the details, which one of the rows has. */
   trigger: Ref<HTMLButtonElement>
-  openTask: TaskDesk['latest']
+  openTask: OpenTask
 }
 
 /** `id` if it is of the row or of a subtask under it. */
@@ -51,14 +63,14 @@ export const ListRow = observer(function ListRow({
     [tasks, row],
   )
   // Each row asks whether it is about itself, and is drawn only with another answer.
-  const marked = useComputed(() => within(row, space.markedRow), [space, row])
+  const marked = useComputed(() => within(row, space.rows.marked), [space, row])
   const back = useComputed(() => within(row, shown.focused), [shown, row])
   const isExpanded = useComputed(
     () => item !== null && (place.view?.expanded.includes(item.taskId) ?? false),
     [place, item],
   )
   const leavesSkipped = useComputed(
-    () => item !== null && isOfWeek(item) && space.leavesSkipped(item),
+    () => item !== null && isOfWeek(item) && space.rows.leavesSkipped(item),
     [space, item],
   )
   if (!item) return null
@@ -89,8 +101,8 @@ type TaskWithSubtasksProps = {
   isExpanded: boolean
   /** Whether the place shows the week no more once it is skipped. */
   leavesSkipped: boolean
-  space: OpenSpace
-  openTask: TaskDesk['latest']
+  space: RowsSpace
+  openTask: OpenTask
   /** What the row of the task, or of a subtask, shows of its place. */
   stateOf: (item: TaskListItem) => Pick<RowState, 'titleRef' | 'selected'>
 }
@@ -154,9 +166,9 @@ type RowState = {
   selected: boolean
   /** Whether its mark is being changed here. */
   marking: boolean
-  space: OpenSpace
+  space: RowsSpace
   /** Opens its details as they are opened now. */
-  openTask: TaskDesk['latest']
+  openTask: OpenTask
 }
 
 type ListedRowProps = RowState &
@@ -200,13 +212,13 @@ const ListedRow = memo(function ListedRow({
       readOnly={isArchived(item)}
       completed={item.completed}
       marking={marking}
-      onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
+      onCompletedChange={(completed) => void space.rows.setCompleted(item.id, completed)}
       skip={
         isOfWeek(item)
           ? {
               on: item.skipped,
               set: (skipped) =>
-                void (skipped ? space.skipFromRow(item) : space.setSkipped(item.id, false)),
+                void (skipped ? space.rows.skip(item) : space.rows.setSkipped(item.id, false)),
               onLeave: leavesSkipped ? () => space.focusList() : null,
             }
           : null
@@ -224,12 +236,13 @@ const ListedRow = memo(function ListedRow({
               problem: restoreProblem(item),
               restore: async () => {
                 // The row goes away with its button.
-                if (await space.commands.restore.run(item)) space.focusList()
+                if (await space.rows.restore(item)) space.focusList()
               },
             }
       }
       delivery={item.delivery}
       details={{ ref: titleRef, selected, open: () => openTask.current(item) }}
+      tools={space.tools}
     />
   )
 })
@@ -248,7 +261,7 @@ const ListedSubtask = memo(function ListedSubtask({
       subtask={item}
       readOnly={isArchived(item)}
       marking={marking}
-      onCompletedChange={(completed) => void space.setCompleted(item.id, completed)}
+      onCompletedChange={(completed) => void space.rows.setCompleted(item.id, completed)}
       details={{ ref: titleRef, selected, open: () => openTask.current(item) }}
     />
   )

@@ -56,7 +56,7 @@ function dateOf(day: string) {
  * The draft of «Расписание». It lives as long as «Расписание» is open: only «Готово» applies it. What
  * arrives from another device meanwhile does not change what the user chose, see `draftOver`.
  */
-export function ScheduleForm({
+export const ScheduleForm = ({
   title,
   current,
   revisions,
@@ -64,7 +64,7 @@ export function ScheduleForm({
   error,
   onSave,
   onClose,
-}: ScheduleFormProps) {
+}: ScheduleFormProps) => {
   const { schedule } = current
   const series = current.series ?? null
   const [opened, setOpened] = useState<OpenedSchedule>({ schedule, revisions, series })
@@ -328,7 +328,7 @@ export function ScheduleForm({
 }
 
 /** A row under the grid with what is chosen, which opens its options. */
-function Option({
+const Option = ({
   icon,
   name,
   value,
@@ -341,25 +341,23 @@ function Option({
   value: string | null
   expanded: boolean
   onToggle: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="w-full justify-start"
-      aria-expanded={expanded}
-      onClick={onToggle}
-    >
-      {icon} {name}
-      <span className="ml-auto truncate text-xs text-muted-foreground">{value}</span>
-      <ChevronDown className="size-3.5 text-muted-foreground" />
-    </Button>
-  )
-}
+}) => (
+  <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    className="w-full justify-start"
+    aria-expanded={expanded}
+    onClick={onToggle}
+  >
+    {icon} {name}
+    <span className="ml-auto truncate text-xs text-muted-foreground">{value}</span>
+    <ChevronDown className="size-3.5 text-muted-foreground" />
+  </Button>
+)
 
 /** «Скопировать дату»: puts the chosen day into the clipboard as the field reads it back. */
-function CopyDay({ day, read }: { day: string | null; read: () => string | null }) {
+const CopyDay = ({ day, read }: { day: string | null; read: () => string | null }) => {
   const [copied, setCopied] = useState<{ day: string | null; failed: boolean } | null>(null)
   const done = copied !== null && copied.day === day
   const label = !done

@@ -1,127 +1,26 @@
-import { useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
+import { useId, useState, useSyncExternalStore, type RefObject } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { OpenedTask, type Occurrence } from '@steady/stores'
 import { awaitsChoice, deliveryNote } from '@steady/task-sync/delivery-note'
 import { newSubtaskNote } from '@steady/task-sync/series'
-import { subtaskProgress, type SubtaskProgress } from '@steady/task-sync/subtask'
-import type { TypedSubtask } from '@steady/task-sync/subtask-keeper'
 import { completionLabel } from '@steady/task-sync/task-row'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
-import { Input } from '@/shared/ui/input'
-import type { OpenSpace } from '../model/open-space'
-import { Struck } from './task-row'
-
-export const markNotSaved = 'Не удалось изменить отметку. Повторите попытку.'
-
-/** Why a week was not skipped, or its skip taken back: the reason of the space, if it refused. */
-export const skipNotSaved = (refusal: string | null) =>
-  refusal ?? 'Не удалось изменить пропуск. Повторите попытку.'
+import type { DetailsSpace } from '../model/details-space'
+import { markNotSaved } from '../model/problems'
+import { NewSubtask, SubtasksHeading } from './new-subtask'
+import { Struck } from './struck'
 
 /** What the list tells over its rows, for a window where the details take its place. */
-export function MarkFailure() {
-  return (
-    <p role="alert" className="in-place-of-list text-sm text-destructive">
-      {markNotSaved}
-    </p>
-  )
-}
-
-/** «Подзадачи 1/3» over what `children` show of them. */
-export function SubtasksHeading({
-  id,
-  progress,
-}: {
-  id: string
-  progress: SubtaskProgress | null
-}) {
-  const read = subtaskProgress(progress)
-  return (
-    <div className="note-heading">
-      <h3 id={id}>Подзадачи</h3>
-      {read && (
-        <span className="subtask-count">
-          <span aria-hidden>{read.short}</span>
-          <span className="sr-only">{read.label}</span>
-        </span>
-      )}
-    </div>
-  )
-}
-
-type NewSubtaskProps = {
-  typed: Pick<TypedSubtask, 'text' | 'problem'>
-  onChange: (text: string) => void
-  /** Adds what is typed, by Enter or ＋; the field keeps the focus for the next one. */
-  onAdd: () => void
-  /** The user went from the field to another place of the window. */
-  onLeave?: () => void
-  readOnly?: boolean
-}
-
-/** «Добавить подзадачу»: a field that Enter empties for the next one. */
-export function NewSubtask({ typed, onChange, onAdd, onLeave, readOnly = false }: NewSubtaskProps) {
-  const id = useId()
-  const field = useRef<HTMLInputElement>(null)
-  return (
-    <div
-      onBlur={(event) => {
-        // Going to another app is not leaving the field, and ＋ adds by itself.
-        if (!document.hasFocus() || event.currentTarget.contains(event.relatedTarget)) return
-        onLeave?.()
-      }}
-    >
-      <div className="new-subtask">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Добавить подзадачу"
-          disabled={readOnly}
-          onClick={() => {
-            onAdd()
-            field.current?.focus()
-          }}
-        >
-          <Plus />
-        </Button>
-        <Input
-          ref={field}
-          aria-label="Новая подзадача"
-          placeholder="Добавить подзадачу"
-          autoComplete="off"
-          className="h-8 border-transparent px-1 text-sm shadow-none dark:bg-transparent"
-          readOnly={readOnly}
-          aria-invalid={typed.problem ? true : undefined}
-          aria-describedby={typed.problem ? id : undefined}
-          value={typed.text}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter') {
-              // It must not send the form of a new task.
-              event.preventDefault()
-              onAdd()
-            }
-            if (event.key === 'Escape' && typed.text !== '' && !readOnly) {
-              event.preventDefault()
-              onChange('')
-            }
-          }}
-        />
-      </div>
-      {typed.problem && (
-        <p id={id} role="alert" className="text-sm text-destructive">
-          {typed.problem}
-        </p>
-      )}
-    </div>
-  )
-}
+export const MarkFailure = () => (
+  <p role="alert" className="in-place-of-list text-sm text-destructive">
+    {markNotSaved}
+  </p>
+)
 
 type SubtasksSectionProps = {
-  space: OpenSpace
+  space: DetailsSpace
   task: OpenedTask
   /** The current local day. */
   today: string
@@ -150,7 +49,7 @@ export const SubtasksSection = observer(function SubtasksSection({
 }: SubtasksSectionProps) {
   const id = useId()
   const { taskId, occurrence, subtasks } = task
-  const { typed } = space.subtasks
+  const { typed } = space.details.subtasks
   const read = () => typed.state(taskId)
   const entered = useSyncExternalStore(typed.subscribe, read, read)
   const takesMore = blocked === null && !refused

@@ -22,7 +22,7 @@ type RepeatOptionsProps = {
 }
 
 /** «Повторение» of «Расписание»: the kind of the repeat, and its days of the week. */
-export function RepeatOptions({ repeat, onKind, onWeekDay }: RepeatOptionsProps) {
+export const RepeatOptions = ({ repeat, onKind, onWeekDay }: RepeatOptionsProps) => {
   const id = useId()
   const kind = repeat?.kind ?? null
   return (

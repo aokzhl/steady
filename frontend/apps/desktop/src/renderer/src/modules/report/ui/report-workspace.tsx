@@ -32,7 +32,7 @@ type Placed = {
 }
 
 /** The period of the report with the arrows to the ones beside it; `aside` is what stands at its end. */
-export function ReportHeading({ place, today, onMove, aside }: Placed & { aside?: ReactNode }) {
+export const ReportHeading = ({ place, today, onMove, aside }: Placed & { aside?: ReactNode }) => {
   const { period } = place
   const { day, current } = shownReport(place, today)
   const go = (count: 1 | -1) => onMove({ day: nextReport({ period, day }, count, today) })
@@ -109,7 +109,7 @@ type ReportWorkspaceProps = Placed & {
 }
 
 /** «Отчёт»: what the time tools counted in the period, by tasks or in the order of time. */
-export function ReportWorkspace({
+export const ReportWorkspace = ({
   scope,
   opening,
   projects: known,
@@ -118,7 +118,7 @@ export function ReportWorkspace({
   today,
   onMove,
   onRetry,
-}: ReportWorkspaceProps) {
+}: ReportWorkspaceProps) => {
   const projects = known ?? []
   const { period, view, group, tool, match } = place
   // What is chosen and not there any more narrows nothing, and comes back with it.
