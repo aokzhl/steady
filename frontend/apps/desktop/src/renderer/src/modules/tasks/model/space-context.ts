@@ -1,6 +1,6 @@
 import { createContext, use } from 'react'
 import type { OpenSpace } from './open-space'
-import { useRestoredPlace } from './place-context'
+import { useRestoredPlace } from '../commons/model/place-context'
 
 export const SpaceContext = createContext<OpenSpace | null>(null)
 

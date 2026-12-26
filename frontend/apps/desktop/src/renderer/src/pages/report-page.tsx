@@ -5,13 +5,13 @@ import { ResultsWaiting } from '@/modules/focus'
 import { ReportHeading, ReportWorkspace } from '@/modules/report'
 import {
   DeskInspector,
-  NoticeStatus,
   useOpenSpace,
   useRestoredPlace,
   useTaskDesk,
   useWindowPlace,
   type OpenSpace,
 } from '@/modules/tasks'
+import { NoticeStatus } from '@/shared/ui/notice'
 
 /** «Отчёт» of the window: what the time tools counted in a day, a week or a month. */
 export const ReportPage = observer(function ReportPage() {

@@ -7,7 +7,6 @@ import { firstView } from '@steady/task-sync/view-state'
 import {
   DeskInspector,
   markNotSaved,
-  NoticeStatus,
   ReadError,
   ShownRows,
   useOpenSpace,
@@ -16,6 +15,7 @@ import {
   useWindowPlace,
   type OpenSpace,
 } from '@/modules/tasks'
+import { NoticeStatus } from '@/shared/ui/notice'
 import { useComputed } from '@/shared/lib/computed'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'

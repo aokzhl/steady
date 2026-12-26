@@ -2,9 +2,9 @@ import type { TaskOccurrence, ViewState } from '@/shared/api'
 import { createFakeSpace, occurrence, row, snapshot, task, today } from '@steady/stores/testing'
 import { firstView } from '@steady/task-sync/view-state'
 import { vi } from 'vitest'
-import type { WindowApi } from '../api/window-api'
+import type { WindowApi } from '../commons/api/window-api'
 import { OpenSpace } from './open-space'
-import { WindowPlace } from './window-place'
+import { WindowPlace } from '../commons/model/window-place'
 
 /** An answer of the space to a creation. */
 export const created = (id: string, more: Partial<TaskOccurrence> = {}): TaskOccurrence => ({

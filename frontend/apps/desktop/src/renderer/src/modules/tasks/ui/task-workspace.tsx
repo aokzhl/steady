@@ -5,15 +5,21 @@ import { hasQuickAdd, listLabel, listProject } from '@steady/task-sync/task-list
 import { ArchiveBanner } from '@/modules/projects'
 import type { TaskList } from '@/shared/api'
 import type { OpenSpace } from '../model/open-space'
-import { useRestoredPlace, useWindowPlace } from '../model/place-context'
+import { useRestoredPlace, useWindowPlace } from '../commons/model/place-context'
 import { useOpenSpace } from '../model/space-context'
-import { NoticeStatus } from './app-notice'
-import { EmptyList } from './empty-list'
-import { ListFilters } from './list-filters'
-import { ListHeading } from './list-heading'
-import { ListEnd, ListProblems, ListRows, QuickAdd, ReadError } from './list-parts'
+import { NoticeStatus } from '@/shared/ui/notice'
+import {
+  EmptyList,
+  ListFilters,
+  ListHeading,
+  ListEnd,
+  ListProblems,
+  ListRows,
+  QuickAdd,
+  ReadError,
+} from '../task-list'
 import { DeskInspector, useTaskDesk } from './task-desk'
-import { ListsMenu } from './task-sidebar'
+import { ListsMenu } from '../sidebar'
 
 /** The name of the list region for assistive technologies. */
 const regionNames: Record<TaskList, string> = {

@@ -6,13 +6,13 @@ import type { TaskListItem } from '@/shared/api'
 import { isMoving } from '@/shared/lib/motion'
 import { hasOpenLayer, useCommandKey } from '@/shared/lib/shortcut'
 import type { OpenSpace } from '../model/open-space'
-import type { ShownRows } from '../model/shown-rows'
-import { AppNotice } from './app-notice'
+import type { ShownRows } from '../commons/model/shown-rows'
+import { AppNotice } from '@/shared/ui/notice'
 import { useDetailsFocus } from './details-focus'
 import { DetailsPlace } from './details-place'
-import { NewTaskForm } from './new-task-form'
-import { ReadingDetails, TaskDetails } from './task-details'
-import { useWindowPlace } from '../model/place-context'
+import { NewTaskForm } from '../new-task'
+import { ReadingDetails, TaskDetails } from '../task-details'
+import { useWindowPlace } from '../commons/model/place-context'
 
 /** How long after a deletion another press of its button counts as the same one, in ms. */
 const repeatedPress = 500

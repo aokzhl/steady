@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { Button } from '@/shared/ui/button'
-import { useRestoredPlace } from '../model/place-context'
+import { useRestoredPlace } from '../commons/model/place-context'
 import { useOpenSpace } from '../model/space-context'
 
 /** «Новая задача» of the title bar, for the modules without a button of their own. */

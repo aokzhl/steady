@@ -6,13 +6,16 @@ import type { ActiveSession, TaskDetails as Details } from '@/shared/api'
 
 vi.mock('@/shared/api', () => ({ setUnsavedInput: vi.fn() }))
 // The editor of the note works only in a window.
-vi.mock('./note-field', () => ({ TaskNote: () => null }))
-vi.mock('./schedule-picker', () => ({ SchedulePicker: () => null }))
-vi.mock('./time-tools-menu', () => ({ TimeToolsMenu: () => null }))
+vi.mock('@/modules/task-note', async (original) => ({
+  ...(await original<object>()),
+  TaskNote: () => null,
+}))
+vi.mock('@/modules/task-schedule', () => ({ SchedulePicker: () => null }))
+vi.mock('../commons/ui/time-tools-menu', () => ({ TimeToolsMenu: () => null }))
 vi.mock('@/modules/focus', () => ({ FocusHistory: () => null, TaskPlanSection: () => null }))
 
 import { openWindow } from '../model/fake-window'
-import { TaskDetails } from './task-details'
+import { TaskDetails } from '../task-details'
 
 const rejected = { state: 'rejected', reason: 'refused' } as const
 const every = (state: Details['delivery']): Details['deliveries'] => ({

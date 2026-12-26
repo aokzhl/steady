@@ -7,7 +7,6 @@ import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import { settings, SettingsDialog } from '@/modules/settings'
 import {
-  LeaveDialog,
   NewTaskButton,
   SidebarToggle,
   TaskSidebar,
@@ -20,6 +19,7 @@ import { onSettingsAsked, type ViewModule } from '@/shared/api'
 import { hasOpenLayer } from '@/shared/lib/shortcut'
 import { mayLeave } from '@/shared/lib/unsaved-input'
 import { Mark, Swap } from '@/shared/ui/motion'
+import { LeaveDialog } from './leave-dialog'
 
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {

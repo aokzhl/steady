@@ -480,7 +480,7 @@ test('a task added as the user left the line takes them nowhere', async () => {
 test('the window without a space goes from place to place all the same', async () => {
   const { firstView } = await import('@steady/task-sync/view-state')
   const { PlaceStore } = await import('@steady/stores')
-  const { WindowPlace } = await import('./window-place')
+  const { WindowPlace } = await import('../commons/model/window-place')
   const none = { readViewState: async () => firstView, saveViewState: async () => {} }
   const window = new WindowPlace({
     day: { today, setToday: () => {} },

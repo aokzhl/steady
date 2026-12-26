@@ -3,13 +3,13 @@ import { observer } from 'mobx-react-lite'
 import { FocusWorkspace } from '@/modules/focus'
 import {
   DeskInspector,
-  NoticeStatus,
   useOpenSpace,
   useRestoredPlace,
   useTaskDesk,
   useWindowPlace,
   type OpenSpace,
 } from '@/modules/tasks'
+import { NoticeStatus } from '@/shared/ui/notice'
 
 /** «Фокус» of the window: the session of the time tools with the tasks to start it for. */
 export const FocusPage = observer(function FocusPage() {
