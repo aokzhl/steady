@@ -85,6 +85,8 @@ const ofLinux = {
 /** Lets the scenarios press the shortcuts of macOS on Linux too. */
 function pressAsOnLinux(page) {
   const own = (keys) => {
+    // A word at a time.
+    if (/Alt\+.*Arrow(Left|Right)$/.test(keys)) return keys.replace('Alt', 'Control')
     const parts = keys.split('+')
     const key = ofLinux[parts.at(-1)]
     if (!parts.includes('Meta') || !key) return keys
