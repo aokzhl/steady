@@ -8,7 +8,7 @@
 //
 // A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
 // when its cached copy is missing; otherwise the current JavaScript is put into that copy.
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
@@ -16,7 +16,13 @@ import { runTogether } from './smoke/batch.mjs'
 import { emptyDirectory, knownFlows, withSeed } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
-import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
+import {
+  buildNative,
+  fingerprint,
+  nameServices,
+  product,
+  withJavaScript,
+} from './smoke/native-build.mjs'
 import { releasePorts, startSsoStub } from './smoke/sso-stub.mjs'
 
 const [command, platform, ...rest] = process.argv.slice(2)
@@ -35,19 +41,8 @@ const results = join(mobile, 'test-results/release', platform)
 const native = join(results, 'native', product[platform])
 const repacked = join(results, 'repacked', product[platform])
 
-/**
- * The app under test looks for its services on this machine: a release build knows only production. Its
- * movements are at their end at once, so that no flow waits for them.
- */
-function nameServices() {
-  process.env.EXPO_PUBLIC_STEADY_STILL = '1'
-  const host = platform === 'android' ? '10.0.2.2' : 'localhost'
-  for (const [index, name] of ['SSO', 'FOCUS', 'SYNC'].entries())
-    process.env[`EXPO_PUBLIC_STEADY_${name}_ORIGIN`] = `https://${host}:${8001 + index}`
-}
-
 async function build() {
-  nameServices()
+  nameServices(platform)
   rmSync(join(results, 'repacked'), { recursive: true, force: true })
   if (!existsSync(native)) {
     emptyDirectory(join(results, 'native'))
@@ -55,16 +50,7 @@ async function build() {
     await buildNative(platform, { output: join(results, 'native'), log, configuration: 'Release' })
     return say(`${platform}: собрана релизная сборка`)
   }
-  mkdirSync(join(results, 'repacked'))
-  await run(
-    'mise',
-    [
-      ...['exec', 'npm:@expo/repack-app@0.11.0', '--', 'repack-app', '--platform', platform],
-      ...['--source-app', native, '--output', repacked, '--verbose', mobile],
-    ],
-    { log: join(results, 'repack.log'), env: { ...process.env, CI: '1' } },
-  )
-  say(`${platform}: в готовую нативную сборку вложен новый JavaScript`)
+  await withJavaScript(platform, { native, output: repacked, log: join(results, 'repack.log') })
 }
 
 /** What the devices of a slow CI machine need besides what mobile:smoke does with its own. */
