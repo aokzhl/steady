@@ -6,7 +6,9 @@ import { app } from 'electron'
 
 // dlopen and worker scripts need physical paths outside app.asar.
 export const openPowerSyncWorker: WorkerOpener = (_defaultScript, options) => {
-  const extension = `libpowersync_${process.arch === 'arm64' ? 'aarch64' : 'x64'}.macos.dylib`
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x64'
+  // CI checks the packaged app on Linux too.
+  const extension = `libpowersync_${arch}.${process.platform === 'linux' ? 'linux.so' : 'macos.dylib'}`
   const extensionPath = app.isPackaged
     ? join(process.resourcesPath, 'powersync', extension)
     : join(app.getAppPath(), 'node_modules/@powersync/node/lib', extension)

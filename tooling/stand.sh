@@ -4,22 +4,31 @@ set -euo pipefail
 # The HTTPS stand: sso, Focus, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
 #   auth     registration, password reset, session contracts and token lifetimes of sso and Focus
-#   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
+#   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone; `--part 1/2` after it
+#            runs one half of `replication-smoke.ts`, for two machines at the same time
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
 #            it name the scenarios of `task-sync-smoke.mjs` to run instead of all
+# `images` alone downloads the images of the stand, all at once, for a machine that has none of them.
 # Any other arguments run as a command against the stand.
-usage='Usage: bash tooling/stand.sh {auth|sync|desktop [scenario...]}... | bash tooling/stand.sh command [args...]'
+postgres_image=postgres:17.12-bookworm
+mailpit_image=axllent/mailpit:v1.35.1
+powersync_image=journeyapps/powersync-service:1.29.1
+images=("$postgres_image" "$mailpit_image" "$powersync_image")
+usage='Usage: bash tooling/stand.sh {auth|sync [--part K/N]|desktop [scenario...]}... | bash tooling/stand.sh images | bash tooling/stand.sh command [args...]'
 case ${1:-} in
   '') echo "$usage" >&2; exit 2 ;;
+  images)
+    pulls=()
+    for name in "${images[@]}"; do docker pull --quiet "$name" & pulls+=("$!"); done
+    for pull in "${pulls[@]}"; do wait "$pull"; done
+    exit
+    ;;
   auth | sync | desktop)
-    for check; do
-      [[ $check != desktop ]] || break
-      [[ $check == auth || $check == sync ]] || { echo "$usage" >&2; exit 2; }
-    done
+    checks='^((auth|sync( --part [1-9][0-9]*/[1-9][0-9]*)?) )*(desktop .*)?$'
+    [[ "$* " =~ $checks ]] || { echo "$usage" >&2; exit 2; }
     ;;
 esac
 root=$(pwd)
-image=journeyapps/powersync-service:1.29.1
 umask 077
 # Bare mktemp ignores TMPDIR on macOS, and Docker in CI sees only the home directory.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/steady-stand.XXXXXX")
@@ -52,7 +61,7 @@ POSTGRES_PASSWORD=$(openssl rand -hex 24)
 docker run -d --rm --name "$postgres" --network "$network" --network-alias postgres \
   -e POSTGRES_PASSWORD -p 127.0.0.1::5432 \
   -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
-  postgres:17.12-bookworm -c wal_level=logical >/dev/null
+  "$postgres_image" -c wal_level=logical >/dev/null
 for ((i=0; i<60; i++)); do
   # The init scripts restart the server once; wait for the last provisioned role.
   if docker exec "$postgres" psql -U postgres -tAc "select 1 from pg_roles where rolname='powersync'" 2>/dev/null | grep -q 1 \
@@ -72,7 +81,7 @@ for check in sso:focus sso:postgres sso:template1 focus:sso focus:postgres focus
 done
 # Catches the letters of sso. The checks read them at STEADY_MAIL_ORIGIN/api/v1/.
 docker run -d --rm --name "$mailpit" -p 127.0.0.1::1025 -p 127.0.0.1::8025 \
-  axllent/mailpit:v1.35.1 >/dev/null
+  "$mailpit_image" >/dev/null
 SSO_SMTP_URL="smtp://$(docker port "$mailpit" 1025/tcp)"
 STEADY_MAIL_ORIGIN="http://$(docker port "$mailpit" 8025/tcp)"
 export SSO_MAIL_TRANSPORT=smtp SSO_MAIL_FROM='Steady <no-reply@steady.test>' SSO_SMTP_URL STEADY_MAIL_ORIGIN
@@ -151,7 +160,7 @@ docker run -d --name "$powersync" --network "$network" ${host_alias[@]+"${host_a
   -e PS_STORAGE_DATABASE_URL=postgresql://powersync:steady-local-powersync@postgres:5432/powersync_storage \
   -e PS_SSO_JWKS_URL="${STEADY_SSO_ORIGIN/127.0.0.1/host.docker.internal}/.well-known/jwks.json" \
   -e NODE_EXTRA_CA_CERTS=/config/ca.pem \
-  "$image" start -r unified >/dev/null
+  "$powersync_image" start -r unified >/dev/null
 sync_port=$(docker port "$powersync" 8080/tcp | cut -d: -f2)
 # Clients send the sync token only over HTTPS, like every other credentialed request.
 node "$root/tooling/tls-tunnel.mjs" "$scratch/tls.key" "$SSL_CERT_FILE" "$sync_port" >"$scratch/tunnel.log" 2>&1 &
@@ -195,7 +204,9 @@ while (($#)); do
         -m pytest -q tooling/test_access_token_expiry.py || failed+=(access-token-expiry)
       ;;
     sync)
-      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts) || failed+=(sync)
+      part=()
+      if [[ ${1:-} == --part ]]; then part=("$1" "$2"); shift 2; fi
+      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts ${part[@]+"${part[@]}"}) || failed+=(sync)
       ;;
     desktop)
       (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs "$@") || failed+=(desktop)

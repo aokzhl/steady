@@ -8,10 +8,14 @@ import { chromium, expect } from '@playwright/test'
 const desktop = resolve(import.meta.dirname, '..')
 // CI names the app it has already packaged. Otherwise the checks build their own.
 const given = process.env.STEADY_DESKTOP_BUNDLE
-const bundle = given
-  ? resolve(given)
-  : join(desktop, `release/check/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/Steady.app`)
-const executablePath = join(bundle, 'Contents/MacOS/Steady')
+const isLinux = process.platform === 'linux'
+// A machine without a screen waits for frames that nobody shows: every step took twice the time.
+const withoutScreen = ['--disable-gpu-vsync', '--disable-frame-rate-limit']
+const built = isLinux
+  ? 'linux-unpacked'
+  : `${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/Steady.app`
+const bundle = given ? resolve(given) : join(desktop, 'release/check', built)
+const executablePath = join(bundle, isLinux ? 'Steady' : 'Contents/MacOS/Steady')
 
 // What the packaged app is built from: its own sources, the workspace packages and the build.
 const sources = [
@@ -39,7 +43,7 @@ function lastChange(path) {
 // A bundle packaged before the last change checks old code, such as a window that comes to
 // the front, so a stale one is packaged again before it launches.
 function freshBundle() {
-  const code = join(bundle, 'Contents/Resources/app.asar')
+  const code = join(bundle, isLinux ? 'resources/app.asar' : 'Contents/Resources/app.asar')
   const isFresh = () => {
     if (!existsSync(code)) return false
     const packagedAt = statSync(code).mtimeMs
@@ -70,6 +74,42 @@ process.on('unhandledRejection', (error) => {
 })
 let launches = 0
 
+/** Clicks what ends the app, which may be gone before the click is over; `quitted` tells whether it is. */
+export const clickToQuit = (button) =>
+  button.click().catch((error) => {
+    if (!error.message.includes('has been closed')) throw error
+  })
+
+/** What a text answers to on Linux in place of a shortcut of macOS; the ones of Steady itself stay. */
+const ofLinux = {
+  ArrowRight: 'End',
+  ArrowLeft: 'Home',
+  ArrowUp: 'Control+Home',
+  ArrowDown: 'Control+End',
+  ...Object.fromEntries([...'abihuzxcv'].map((key) => [key, 'Control+' + key])),
+}
+/** Lets the scenarios press the shortcuts of macOS on Linux too. */
+function pressAsOnLinux(page) {
+  const own = (keys) => {
+    // A word at a time.
+    if (/Alt\+.*Arrow(Left|Right)$/.test(keys)) return keys.replace('Alt', 'Control')
+    const parts = keys.split('+')
+    const key = ofLinux[parts.at(-1)]
+    if (!parts.includes('Meta') || !key) return keys
+    return [...parts.slice(0, -1).filter((part) => part !== 'Meta'), key].join('+')
+  }
+  const { keyboard } = page
+  const locators = Object.getPrototypeOf(page.locator('body'))
+  for (const target of [keyboard, locators]) {
+    if (target.isOwnPress) continue
+    const press = target.press
+    target.isOwnPress = true
+    target.press = function (keys, options) {
+      return press.call(this, own(keys), options)
+    }
+  }
+}
+
 /**
  * The app asks for less motion, so that a check never waits for what moves or meets it halfway; `moves`
  * leaves it all, for the check of the motion itself.
@@ -86,8 +126,10 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
   const electronApp = spawn(
     executablePath,
     [
-      '--use-mock-keychain',
+      // No secret store of the system: it would ask for a password.
+      isLinux ? '--password-store=basic' : '--use-mock-keychain',
       '--remote-debugging-port=0',
+      ...(isLinux ? withoutScreen : []),
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
     // The checked app stays behind the apps the developer works in.
@@ -168,6 +210,7 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
     }
     const window = await pageAt('index')
     const panel = await pageAt('panel')
+    if (isLinux) pressAsOnLinux(window)
     if (!moves)
       for (const page of [window, panel]) await page.emulateMedia({ reducedMotion: 'reduce' })
     /**

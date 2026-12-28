@@ -1,35 +1,39 @@
-// The checks of the packaged app: all of them, only the named ones, or `--part 1/3` of them for one of
-// the machines of CI. Each starts it with a clean profile and services of its own, so none needs another.
+// The checks of the packaged app: all of them, only the named ones, or `--part 1/5` of them for one of the
+// machines of CI. Each starts it with a clean profile and services of its own, so none needs another.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** How long each one takes in CI, in seconds, so that the parts are done at the same time. */
+/**
+ * How long each one takes on Linux in CI, in seconds, so that the parts are done at the same time. Machines
+ * with Linux come at once, and the ones with macOS took a quarter of an hour or never came; the night runs
+ * all of them on a Mac.
+ */
 const scenarios = {
-  base: 46,
-  motion: 61,
-  'task-editing': 42,
-  'task-schedule': 21,
-  'task-note': 55,
-  'task-removal': 47,
-  projects: 25,
-  labels: 22,
-  filters: 20,
-  completed: 17,
-  subtasks: 40,
-  search: 9,
-  repeats: 32,
-  series: 29,
-  calendar: 29,
-  stopwatch: 15,
-  focus: 15,
-  pomodoro: 18,
-  'pomodoro-plan': 15,
-  'session-owner': 14,
-  'session-panel': 17,
-  report: 20,
-  settings: 9,
-  auth: 44,
+  base: 76,
+  motion: 55,
+  'task-editing': 41,
+  'task-schedule': 30,
+  'task-note': 50,
+  'task-removal': 56,
+  projects: 30,
+  labels: 30,
+  filters: 29,
+  completed: 27,
+  subtasks: 26,
+  search: 15,
+  repeats: 23,
+  series: 22,
+  calendar: 16,
+  stopwatch: 25,
+  focus: 34,
+  pomodoro: 30,
+  'pomodoro-plan': 25,
+  'session-owner': 25,
+  'session-panel': 19,
+  report: 21,
+  settings: 25,
+  auth: 56,
 }
 const all = Object.keys(scenarios)
 
@@ -48,7 +52,7 @@ function chosenBy([first, second, ...rest]) {
   if (first !== '--part') return first ? [first, second, ...rest].filter(Boolean) : all
   const [number, count] = (second ?? '').split('/').map(Number)
   if (!(number >= 1 && number <= count)) {
-    console.error('Укажите часть, например: --part 1/3.')
+    console.error('Укажите часть, например: --part 1/5.')
     process.exit(2)
   }
   return partOf(number, count)

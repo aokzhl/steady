@@ -17,6 +17,7 @@
     "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts --check"
   },
   "devDependencies": {
-    "openapi-typescript": "7.13.0"
+    "openapi-typescript": "7.13.0",
+    "typescript": "6.0.3"
   }
 }

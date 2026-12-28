@@ -96,11 +96,11 @@ description = "Проверить сессии sso и Focus по HTTPS на ст
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth"
 
 [tasks."sync:smoke"]
-description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
+description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30): [--part 1/2]"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh sync"
 
 [tasks."stand:smoke"]
-description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI"
+description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI на двух машинах: [--part 1/2]"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth sync"
 
 [tasks."desktop:sync-smoke"]
@@ -182,8 +182,8 @@ description = "Быстро проверить типы всего репози�
 depends = ["sso:typecheck", "focus:typecheck", "frontend:typecheck"]
 
 [tasks."check:clients"]
-description = "Проверить фронтенд без телефона, пакеты и конфигурацию, как джоба code в CI"
-depends = ["frontend:lint", "desktop:check", "native-session:check", "task-sync:check", "stores:check", "ci:check"]
+description = "Проверить фронтенд без телефона и task-sync, пакеты и конфигурацию, как джоба code в CI"
+depends = ["frontend:lint", "desktop:check", "native-session:check", "stores:check", "ci:check"]
 
 [tasks."check:backend"]
 description = "Проверить сервисы и их контракты, как джоба backend в CI"
@@ -191,7 +191,7 @@ depends = ["sso:check", "focus:check", "contracts:check"]
 
 [tasks.check]
 description = "Проверить код приложений и API"
-depends = ["check:clients", "check:backend", "mobile:check"]
+depends = ["check:clients", "check:backend", "task-sync:check", "mobile:check"]
 
 [tasks.verify]
 description = "Запустить все проверки PR с Docker"

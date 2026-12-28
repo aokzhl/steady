@@ -116,7 +116,7 @@ try {
   await watchMotion()
   for (const title of ['Купить билеты', 'Собрать отчёт']) await quickAdd(title)
   // The rows make room for a new one, typed as it is.
-  expect(await moved()).toEqual(['fold grid-template-rows', 'fold opacity'])
+  await expect.poll(moved).toEqual(['fold grid-template-rows', 'fold opacity'])
   await expect(titleField()).toHaveValue('Собрать отчёт')
   expect(await edges()).toEqual(opened)
 
@@ -150,7 +150,7 @@ try {
   await row('Купить билеты').click()
   await expect(titleField()).toHaveValue('Купить билеты')
   expect(await edges()).toEqual(opened)
-  expect(await moved()).toEqual(['inspector-sheet translate', 'workspace margin-right'])
+  await expect.poll(moved).toEqual(['inspector-sheet translate', 'workspace margin-right'])
   await page.keyboard.press('Escape')
   await expect(details()).toHaveCount(0)
   await expect(row('Купить билеты')).toBeFocused()

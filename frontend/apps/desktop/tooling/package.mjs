@@ -17,6 +17,12 @@ function signingIdentity() {
   return identities.match(/^\s*\d+\) ([0-9A-F]{40}) "Apple Development: /m)?.[1]
 }
 
+// CI checks most scenarios on Linux, whose machines come at once: the app is the same, and it is not shipped.
+if (process.platform === 'linux') {
+  const options = ['--linux', '--dir', '-c.directories.output=release/check']
+  process.exit(spawnSync('electron-builder', options, { stdio: 'inherit' }).status ?? 1)
+}
+
 const check = process.argv.includes('--check')
 const identity = check ? null : signingIdentity()
 const build = spawnSync(
