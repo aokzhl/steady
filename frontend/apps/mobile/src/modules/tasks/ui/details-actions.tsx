@@ -49,7 +49,7 @@ type ActionsProps = {
 /** The actions under the details of a task that takes changes. */
 export const DetailsActions = observer(function DetailsActions({ sheet, place }: ActionsProps) {
   const colors = useColors()
-  const { session } = useFocus()
+  const session = useFocus().session?.data ?? null
   const { occurrence, parent, deliveries } = sheet
   const { id, completed, skipped } = occurrence
   /** Until the user can choose between the local and Focus's mark, or skip, it stays. */

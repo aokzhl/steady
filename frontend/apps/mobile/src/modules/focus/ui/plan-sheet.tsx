@@ -7,8 +7,10 @@ import {
   readPlanInput,
 } from '@steady/task-sync/pomodoro'
 import { refusalOf } from '@steady/task-sync/task-refusal'
+import { observer } from 'mobx-react-lite'
 import { Fragment, useState, type ReactNode } from 'react'
 import { Pressable, Switch, Text, useWindowDimensions, View } from 'react-native'
+import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { CheckboxSquare } from '@/shared/ui/checkbox'
@@ -26,11 +28,14 @@ const fields: Record<PlanNumber, { label: string; unit?: string }> = {
   longBreakAfter: { label: 'Длинный отдых после', unit: 'полных интервалов' },
 }
 
+const notDone = (launch: boolean) =>
+  `Не удалось ${launch ? 'запустить помодоро' : 'сохранить параметры'}. Повторите попытку.`
+
 /**
  * «Параметры помодоро»: the general ones, with the cycle and its reset, the ones of a task by its `title`, or
  * with `launch` the ones of the pomodoro it starts. What is typed stays if it cannot be saved.
  */
-export function PlanSheet({
+export const PlanSheet = observer(function PlanSheet({
   plan: before,
   title,
   launch = false,
@@ -49,9 +54,14 @@ export function PlanSheet({
   const { settings } = useFocus()
   const [draft, setDraft] = useState(() => planInput(before))
   const [remember, setRemember] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const save = useCommand(
+    async (chosen: PomodoroPlan) => {
+      await onSave(chosen, remember)
+    },
+    { onDone: onClose },
+  )
   /** Why it was not done; null until it was tried. */
-  const [problem, setProblem] = useState<string | null>(null)
+  const problem = save.failure && (refusalOf(save.failure.error) ?? notDone(launch))
   const plan = readPlanInput(draft, before)
   const single = !hasBreaks(draft)
   const cycle =
@@ -59,22 +69,6 @@ export function PlanSheet({
       ? Number(draft.longBreakAfter)
       : null
 
-  async function save() {
-    if (plan === null || saving) return
-    setSaving(true)
-    setProblem(null)
-    try {
-      await onSave(plan, remember)
-    } catch (error) {
-      console.error('Steady pomodoro', error)
-      setSaving(false)
-      return setProblem(
-        refusalOf(error) ??
-          `Не удалось ${launch ? 'запустить помодоро' : 'сохранить параметры'}. Повторите попытку.`,
-      )
-    }
-    onClose()
-  }
   const row = (name: PlanNumber) => (
     <CountRow
       {...fields[name]}
@@ -167,8 +161,8 @@ export function PlanSheet({
             <Action
               label={launch ? 'Начать' : 'Сохранить'}
               testID="save-plan"
-              disabled={plan === null || saving}
-              onPress={() => void save()}
+              disabled={plan === null || save.isRunning}
+              onPress={() => plan && void save.run(plan)}
             />
           </View>
         </View>
@@ -209,10 +203,10 @@ export function PlanSheet({
       )}
     </Sheet>
   )
-}
+})
 
 /** Rows on one surface under their name. */
-function Group({ title, rows }: { title: string; rows: readonly ReactNode[] }) {
+const Group = ({ title, rows }: { title: string; rows: readonly ReactNode[] }) => {
   const colors = useColors()
   return (
     <View style={{ gap: 6 }}>

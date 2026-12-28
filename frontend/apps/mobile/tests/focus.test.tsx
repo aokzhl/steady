@@ -353,6 +353,51 @@ test('«Выполнить» of the task ends the pomodoro and takes the notific
   expect(device.results.get('guest')?.[0]?.endReason).toBe('owner_completed')
 })
 
+/** What is written now waits until the result is called. */
+function holdWrites() {
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  return async () => {
+    device.writing = Promise.resolve()
+    await act(async () => written())
+  }
+}
+
+test('a second press of «Начать» starts nothing more', async () => {
+  await open()
+  const write = holdWrites()
+  await press('Начать')
+  expect(screen.getByTestId('start-session')).toBeDisabled()
+  await tap('start-session')
+  await write()
+  expect(told()).toMatch(/идёт$/)
+  await pass(minute)
+  await press('Стоп')
+  expect(records()).toHaveLength(1)
+})
+
+test('«Стоп» right after «Пауза» works though the pause is still being answered', async () => {
+  await open()
+  await tap('tool-stopwatch')
+  await press('Начать')
+  await pass(minute)
+  await press('Пауза')
+  await press('Стоп')
+  expect(told()).toBeUndefined()
+  expect(records()).toEqual([expect.stringMatching(/, 1 мин$/)])
+})
+
+test('a menu closed before its pomodoro has started opens nothing', async () => {
+  await openLists([{ title: 'Собрать макет', scheduledOn: today }])
+  await press('Инструменты времени: Собрать макет')
+  const write = holdWrites()
+  await act(() => fireEvent.press(screen.getByRole('menuitem', { name: 'Помодоро' })))
+  await press('Закрыть меню')
+  await write()
+  expect(told()).toBe('Помодоро · Интервал 1 из 4, 25:00, идёт')
+  expect(screen.queryByTestId('full-focus')).toBeNull()
+})
+
 test('a session that cannot be saved waits on a pause for «Повторить»', async () => {
   await open()
   await press('Начать')
@@ -503,6 +548,20 @@ describe('«Изменить остаток»', () => {
     await act(async () => appState('active'))
     expect(dial()).toBe('Помодоро, 24:00, Интервал 2 из 4')
     expect(screen.queryByTestId('adjustment')).toBeNull()
+  })
+
+  test('a change written after its sheet was closed closes no other one', async () => {
+    await open()
+    await press('Начать')
+    await press('Изменить оставшееся время')
+    const write = holdWrites()
+    await press('Применить')
+    await press('Закрыть')
+    await press('Изменить оставшееся время')
+    await write()
+    expect(screen.getByTestId('adjustment')).toBeOnTheScreen()
+    await press('Закрыть')
+    expect(dial()).toBe('Помодоро, 30:00, Интервал 1 из 4')
   })
 
   test('a change that cannot be written is told and can be repeated', async () => {

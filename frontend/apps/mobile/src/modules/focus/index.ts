@@ -1,5 +1,6 @@
 export { FocusHistory } from './ui/focus-history'
-export { FocusProvider, overModules, useFocus } from './ui/focus-provider'
+export { overModules, type FocusSpace } from './model/open-focus'
+export { FocusProvider, useFocus } from './ui/focus-provider'
 export { FocusScreen } from './ui/focus-screen'
 export { GeneralPlanSheet } from './ui/general-plan-sheet'
 export { FocusOver } from './ui/focus-over'

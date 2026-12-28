@@ -64,6 +64,8 @@ export class FocusStore {
   isKnown = false
   /** With the count towards the long break; null until they are read. */
   settings: PomodoroSettings | null = null
+  /** Whether the settings could not be read the last time; the ones read before stay. */
+  areSettingsUnreadable = false
   private readonly api: FocusApi
   private readonly ports: FocusPorts
   private readonly runner = new CommandRunner()
@@ -94,6 +96,7 @@ export class FocusStore {
    * while the device sleeps: after it wakes up they are followed anew.
    */
   watch() {
+    this.areSettingsUnreadable = false
     const stops = [
       this.api.watchSession(this.receiveSession),
       this.api.watchSettings(this.receiveSettings),
@@ -110,6 +113,7 @@ export class FocusStore {
       session && new Session(session, this.ports.monotonic() - passed, this.api, this.runner)
   }
   receiveSettings(settings: PomodoroSettings | null) {
+    this.areSettingsUnreadable = settings === null
     if (settings) this.settings = settings
   }
 

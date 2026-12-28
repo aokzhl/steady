@@ -1,8 +1,8 @@
 import type { PomodoroPlan } from '@steady/task-sync'
+import { observer } from 'mobx-react-lite'
 import { useEffect, useState } from 'react'
 import { Alert as SystemDialog } from 'react-native'
-import { useStartSession } from '../model/session'
-import { planOfNext, useTaskPlan } from '../model/task-plan'
+import { assertDone, planOfNext, useTaskPlan } from '../model/task-plan'
 import { useFocus } from './focus-provider'
 import { PlanSheet } from './plan-sheet'
 
@@ -10,14 +10,14 @@ import { PlanSheet } from './plan-sheet'
  * «Настроить помодоро…» at `place`, as `configure` names it: starts a pomodoro of a task with settings for
  * this time, or for the task too. It stands apart from the menu that opens it, whose row goes with the task.
  */
-export function LaunchSheet({ place }: { place: string }) {
+export const LaunchSheet = observer(function LaunchSheet({ place }: { place: string }) {
   const { configuring, closeConfigure } = useFocus()
   if (configuring?.place !== place) return null
   const { occurrence } = configuring
   return <Launch key={occurrence} occurrence={occurrence} place={place} onClose={closeConfigure} />
-}
+})
 
-function Launch({
+const Launch = observer(function Launch({
   occurrence,
   place,
   onClose,
@@ -26,8 +26,8 @@ function Launch({
   place: string
   onClose: () => void
 }) {
-  const { owner, opening, settings, openFull } = useFocus()
-  const start = useStartSession(owner)
+  const { space, store, settings, openFull } = useFocus()
+  const { owner = null, opening = 0 } = space ?? {}
   const { task, failed } = useTaskPlan(owner, occurrence, opening)
   const plan = task ? planOfNext(task, settings?.plan ?? null) : null
   /** The task as the sheet opened: what is typed stays, whatever becomes of the task meanwhile. */
@@ -47,23 +47,18 @@ function Launch({
       task === null ? 'Задачи больше нет.' : 'Повторите попытку.',
     )
   }, [unreadable, task, onClose])
-  if (opened === null) return null
+  if (store === null || opened === null) return null
   return (
     <PlanSheet
       launch
       plan={opened.plan}
       title={opened.title}
       onSave={async (chosen, remember) => {
-        await start.mutateAsync({
-          tool: 'pomodoro',
-          occurrence,
-          plan: chosen,
-          remember,
-          basedOn: opened.revision,
-        })
+        const launch = { plan: chosen, remember, basedOn: opened.revision }
+        assertDone(await store.start('pomodoro', occurrence, launch))
         openFull(place)
       }}
       onClose={onClose}
     />
   )
-}
+})

@@ -8,8 +8,10 @@ import Settings2 from 'lucide-react-native/icons/settings-2'
 import Timer from 'lucide-react-native/icons/timer'
 import { timeToolsLabel } from '@steady/task-sync/task-row'
 import { busyLabel, sessionTitle } from '@steady/task-sync/time-session'
+import { observer } from 'mobx-react-lite'
 import { useRef } from 'react'
 import { View, type HostInstance } from 'react-native'
+import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { IconButton } from '@/shared/ui/icon-button'
 import { dimensions, spacing } from '@/shared/ui/theme'
@@ -22,8 +24,8 @@ import {
   MenuSeparator,
   useMenuAnchor,
 } from '@/shared/ui/menu'
-import { startProblem, useStartSession } from '../model/session'
-import { overModules, useFocus } from './focus-provider'
+import { overModules } from '../model/open-focus'
+import { useFocus } from './focus-provider'
 
 /** ▶ as the mockup draws it: filled with its colour. */
 function FilledPlay(props: LucideProps) {
@@ -45,13 +47,13 @@ type ToolMenuProps = {
  * menu beside the button. The button itself knows nothing of the session, so the rows of a list stay as
  * they are when it changes.
  */
-export function ToolMenu({
+export const ToolMenu = ({
   variant,
   ...task
 }: ToolMenuProps & {
   /** `compact` is ▶ alone, where the details have more buttons. */
   variant: 'row' | 'details' | 'compact'
-}) {
+}) => {
   const trigger = useRef<HostInstance>(null)
   const menu = useMenuAnchor(trigger)
   const label = timeToolsLabel(task.title)
@@ -91,7 +93,7 @@ export function ToolMenu({
  * The menu itself. While the space has a session it tells of which task, offers no tool and leads to
  * that task, unless the menu is in the details of it. A tool that did not start is told here.
  */
-function Tools({
+const Tools = observer(function Tools({
   occurrence,
   onLeave,
   place = overModules,
@@ -101,24 +103,20 @@ function Tools({
   anchor: ReturnType<typeof useMenuAnchor>['anchor']
   onClose: () => void
 }) {
-  const { owner, session, settings, settingsFailed, openTask, openFull, configure } = useFocus()
-  const start = useStartSession(owner)
+  const focus = useFocus()
+  const { store, settings } = focus
+  /** Why the tool did not start; null once it runs. */
+  const start = useCommand(async (tool: SessionTool) => store?.start(tool, occurrence) ?? null, {
+    onDone(problem, tool) {
+      if (problem !== null) return
+      onClose()
+      if (tool === 'pomodoro') focus.openFull(place)
+    },
+  })
   // The session that is being started here does not make its own menu busy.
-  const busy = start.isPending ? null : session
+  const busy = start.isRunning ? null : (focus.session?.data ?? null)
   const working = busy?.owner?.occurrence ?? null
   const title = busy && sessionTitle(busy)
-  function run(tool: SessionTool) {
-    if (start.isPending) return
-    start.mutate(
-      { tool, occurrence },
-      {
-        onSuccess() {
-          onClose()
-          if (tool === 'pomodoro') openFull(place)
-        },
-      },
-    )
-  }
   return (
     <Menu anchor={anchor} label="Инструменты времени" width={busy ? 256 : 224} onClose={onClose}>
       {busy && title !== null && (
@@ -134,14 +132,14 @@ function Tools({
           label="Помодоро"
           icon={Timer}
           testID="start-pomodoro"
-          onPress={() => run('pomodoro')}
+          onPress={() => void start.run('pomodoro')}
         />
       )}
       {busy || settings === null ? (
         <MenuItem
           label="Настроить помодоро…"
           icon={Settings2}
-          {...(!busy && settingsFailed ? { caption: 'Параметры не прочитаны' } : {})}
+          {...(!busy && focus.areSettingsUnreadable ? { caption: 'Параметры не прочитаны' } : {})}
         />
       ) : (
         <MenuAction
@@ -150,7 +148,7 @@ function Tools({
           testID="configure-pomodoro"
           onPress={() => {
             onClose()
-            configure(place, occurrence)
+            focus.configure(place, occurrence)
           }}
         />
       )}
@@ -162,12 +160,12 @@ function Tools({
           label="Секундомер"
           icon={Clock3}
           testID="start-stopwatch"
-          onPress={() => run('stopwatch')}
+          onPress={() => void start.run('stopwatch')}
         />
       )}
-      {!busy && start.isError && (
+      {!busy && start.result && (
         <View style={{ padding: spacing['space-2'] }}>
-          <Alert>{startProblem(start)}</Alert>
+          <Alert>{start.result}</Alert>
         </View>
       )}
       {working !== null && !(onLeave && working === occurrence) && (
@@ -179,7 +177,7 @@ function Tools({
             testID="open-session-task"
             onPress={() => {
               onClose()
-              const open = () => openTask(working)
+              const open = () => focus.openTask(working)
               if (onLeave) onLeave(open)
               else open()
             }}
@@ -188,4 +186,4 @@ function Tools({
       )}
     </Menu>
   )
-}
+})

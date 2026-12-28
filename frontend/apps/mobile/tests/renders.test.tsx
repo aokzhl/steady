@@ -238,3 +238,27 @@ test('the calendar draws the days, the groups and the rows that change, and noth
   expect(await drawnThere(change('Идея', { title: 'Мысль' }))).toEqual({ ListRow: 1, TaskRow: 1 })
   expect(await drawnThere(() => mark('Банк'))).toEqual({ Day: 1, DayTasks: 1 })
 })
+
+test('the time that goes on draws itself alone: in the bar, in its panel, on the dial and in the sheet', async () => {
+  await openLists(tasks, [house])
+  const tap = (id: string) => act(() => fireEvent.press(screen.getByTestId(id)))
+  const second = async () => {
+    takeRenders()
+    await act(() => jest.advanceTimersByTime(1000))
+    const { counts } = takeRenders()
+    // Not the icons, the shapes and the texts they are made of.
+    const own =
+      /^(Session|Panel|Capsule|Adjust|Dial|Action|Tool|Top|Sheet|Focus|Start|Running|Workspace|Modules|Popover)/
+    return Object.keys(counts)
+      .filter((name) => own.test(name))
+      .sort()
+  }
+  await tap('nav-focus')
+  await tap('start-session')
+  expect(await second()).toEqual(['Capsule', 'Dial', 'SessionDial'])
+  await tap('session-indicator')
+  expect(await second()).toEqual(['Capsule', 'Dial', 'PanelTime', 'SessionDial'])
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Закрыть панель' })))
+  await tap('adjust-time')
+  expect(await second()).toEqual(['AdjustedTime', 'Capsule', 'Dial', 'SessionDial'])
+})

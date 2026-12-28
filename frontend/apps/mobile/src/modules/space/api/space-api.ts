@@ -100,14 +100,16 @@ export const spaceApi = (owner: string): SpaceApi => ({
         (space, onError) => space.watchPomodoroSettings(listener, onError),
         () => listener(null),
       ),
-    startSession: async (tool, occurrence, launch) =>
+    startSession: logged('session', async (tool, occurrence, launch) =>
       tasksFor(owner).startSession({ tool, occurrence, ...launch }),
+    ),
     changeSession: async (session, action) => tasksFor(owner).changeSession(session, action),
     adjustSession: async (session, minutes) => tasksFor(owner).adjustSession(session, minutes),
     saveSession: async () => tasksFor(owner).saveSession(),
-    savePlan: async (plan) => tasksFor(owner).savePomodoroPlan(plan),
-    saveTaskPlan: async (task, plan, basedOn) =>
+    savePlan: logged('pomodoro', async (plan) => tasksFor(owner).savePomodoroPlan(plan)),
+    saveTaskPlan: logged('pomodoro', async (task, plan, basedOn) =>
       tasksFor(owner).setPomodoroPlan(task, plan, basedOn),
+    ),
     resetCycle: async () => tasksFor(owner).resetCycle(),
   },
   profile: {

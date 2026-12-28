@@ -231,6 +231,21 @@ test('the settings of the pomodoros come from the space', async () => {
   )
 })
 
+test('settings that cannot be read are told, and the ones read before stay', async () => {
+  const { space, sendSettings } = createFakeSpace()
+  const unwatch = space.focus.watch()
+  sendSettings({ plan: defaultPlan, cycle: 2 })
+  sendSettings(null)
+  expect([space.focus.areSettingsUnreadable, space.focus.settings?.cycle]).toEqual([true, 2])
+  unwatch()
+  // The file is opened anew: until it answers nothing failed.
+  space.focus.watch()
+  expect(space.focus.areSettingsUnreadable).toBe(false)
+  sendSettings(null)
+  sendSettings({ plan: defaultPlan, cycle: 3 })
+  expect([space.focus.areSettingsUnreadable, space.focus.settings?.cycle]).toEqual([false, 3])
+})
+
 test('the settings of a task are saved over the ones they were opened with, or say why not', async () => {
   const { space, api } = createFakeSpace()
   expect(await space.focus.saveTaskPlan('report', null, 3)).toBeNull()

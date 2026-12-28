@@ -1,3 +1,4 @@
+import type { Session } from '@steady/stores'
 import type { SessionAction } from '@steady/task-sync'
 import { sessionActionLabels, sessionActions } from '@steady/task-sync/time-session'
 import type { LucideIcon } from 'lucide-react-native'
@@ -6,16 +7,16 @@ import Coffee from 'lucide-react-native/icons/coffee'
 import Pause from 'lucide-react-native/icons/pause'
 import Play from 'lucide-react-native/icons/play'
 import Square from 'lucide-react-native/icons/square'
+import { observer } from 'mobx-react-lite'
 import { useEffect, useRef } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { coming, going, makingRoom } from '@/shared/lib/motion'
 import { useMovingRows } from '@/shared/lib/moving-rows'
+import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { typography, useColors } from '@/shared/ui/theme'
-import { useChangeSession, useSaveSession, type ShownSession } from '../model/session'
-import { useFocus } from './focus-provider'
 
 const icons: Record<SessionAction, LucideIcon> = {
   pause: Pause,
@@ -33,18 +34,24 @@ const icons: Record<SessionAction, LucideIcon> = {
  * change their places as it changes, so a tap right after that does nothing: it was meant for the button
  * that was there. Only «Стоп» right after «Пауза» works, as nothing goes on any more.
  */
-export function SessionActions({
+export const SessionActions = observer(function SessionActions({
   session,
   panel = false,
 }: {
-  session: ShownSession
+  session: Session
   /** In the panel of the top bar, whose buttons stand at its start and have round ends. */
   panel?: boolean
 }) {
-  const { owner } = useFocus()
-  const change = useChangeSession(owner)
+  const { data } = session
+  // «Стоп» may go right after «Пауза», which is still being written.
+  const change = useCommand(
+    async ({ session, to }: { session: Session; to: SessionAction }) => {
+      if (!(await session.change(to))) throw new Error('The session is not changed')
+    },
+    { overlaps: true },
+  )
   const buttons = useMovingRows()
-  const actions = sessionActions(session)
+  const actions = sessionActions(data)
   const shape = actions.join()
   const drawn = useRef(shape)
   useEffect(() => {
@@ -52,21 +59,16 @@ export function SessionActions({
     drawn.current = shape
     buttons.moved()
   }, [shape, buttons])
-  const paused = !session.running && !session.pomodoro?.waiting
+  const paused = !data.running && !data.pomodoro?.waiting
   function run(to: SessionAction) {
-    if (to === 'stop' && paused) return change.mutate({ session, to })
-    void buttons.run(() =>
-      change.mutateAsync({ session, to }).then(
-        () => true,
-        () => false,
-      ),
-    )
+    const send = async () => (await change.run({ session, to })) !== null
+    void (to === 'stop' && paused ? send() : buttons.run(send))
   }
   return (
     <>
-      {session.unsaved && <SaveError panel={panel} />}
+      {data.unsaved && <SaveError session={session} panel={panel} />}
       {/* A write that failed shows as an unsaved session, and is over with the next state of it. */}
-      {change.isError && !session.unsaved && change.variables.session === session && (
+      {change.failure?.input.session === session && !data.unsaved && (
         <Alert>Не удалось изменить сессию. Повторите попытку.</Alert>
       )}
       <View
@@ -103,13 +105,18 @@ export function SessionActions({
       </View>
     </>
   )
-}
+})
 
 /** The session could not be written: it waits on a pause with all its time for «Повторить». */
-function SaveError({ panel }: { panel: boolean }) {
+const SaveError = observer(function SaveError({
+  session,
+  panel,
+}: {
+  session: Session
+  panel: boolean
+}) {
   const colors = useColors()
-  const { owner } = useFocus()
-  const save = useSaveSession(owner)
+  const save = useCommand(() => session.save())
   const stacked = useWindowDimensions().fontScale > 1.3
   return (
     <View
@@ -160,9 +167,9 @@ function SaveError({ panel }: { panel: boolean }) {
         room="narrow"
         testID="save-session"
         centered={!stacked}
-        disabled={save.isPending}
-        onPress={() => save.mutate()}
+        disabled={save.isRunning}
+        onPress={() => void save.run()}
       />
     </View>
   )
-}
+})

@@ -171,8 +171,6 @@ const Modules = observer(function Modules({
           calendar: <CalendarScreen covered={covered}>{problem}</CalendarScreen>,
           focus: tasks && (
             <FocusScreen
-              space={plain}
-              today={tasks.today}
               covered={covered}
               onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
             >
@@ -210,26 +208,12 @@ const Modules = observer(function Modules({
 
 /** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
 const FocusOfTasks = observer(function FocusOfTasks({ children }: { children: ReactNode }) {
-  const tasks = useRestoredTasks()
-  const space = tasks?.space ?? null
-  return (
-    <FocusProvider
-      owner={space?.owner ?? null}
-      opening={space?.opening ?? 0}
-      onOpenModule={() => tasks?.showModule('focus')}
-      onOpenTask={(occurrence) =>
-        void space
-          ?.showOccurrence(occurrence)
-          .catch((error: unknown) => console.error('Steady session', error))
-      }
-    >
-      {children}
-    </FocusProvider>
-  )
+  const space = useRestoredTasks()?.space ?? null
+  return <FocusProvider space={space}>{children}</FocusProvider>
 })
 
 /** The top bar with the session in the place of the logo while there is one. */
-function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
+const WorkspaceBar = observer(function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
   const { session } = useFocus()
   return (
     <TopBar
@@ -244,7 +228,7 @@ function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
       }
     />
   )
-}
+})
 
 /** The tasks of the guest or the account in the module the user left them at. */
 export const WorkspacePage = observer(function WorkspacePage() {

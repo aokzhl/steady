@@ -328,6 +328,8 @@ export class OpenSpace {
     this.unfollow()
     const stops = [
       this.stores.watch(),
+      // Every screen shows the session.
+      this.stores.focus.watch(),
       watchSpace(
         this.owner,
         (space, onError) =>

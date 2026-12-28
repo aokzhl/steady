@@ -1,6 +1,7 @@
 import type { PomodoroPlan } from '@steady/task-sync'
 import { planLabel } from '@steady/task-sync/time-session'
 import Timer from 'lucide-react-native/icons/timer'
+import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
@@ -14,7 +15,7 @@ import { PlanSheet } from './plan-sheet'
  * «Инструменты» of a task or a subtask: whether its pomodoros go by settings of its own (`plan`), or by the
  * general ones, for a subtask the ones of its task (`parentPlan`). Own ones begin as those it had.
  */
-export function TaskTools({
+export const TaskTools = observer(function TaskTools({
   titleNow,
   plan,
   parentPlan = null,
@@ -122,4 +123,4 @@ export function TaskTools({
       )}
     </View>
   )
-}
+})

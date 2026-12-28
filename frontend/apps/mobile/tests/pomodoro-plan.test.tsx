@@ -237,6 +237,24 @@ test('«Параметры» of a chosen task are its own', async () => {
   expect(dial()).toContain('25:00')
 })
 
+test('the settings of a task chosen again are not the ones it had before', async () => {
+  await open()
+  device.files.get('guest')![0]!.plan = { ...general, work: 40 }
+  await tap('nav-focus')
+  await chooseTask('Собрать макет')
+  expect(dial()).toContain('40:00')
+  await chooseTask('Без задачи')
+  // Another device changes them, and the phone is slow to read them.
+  device.files.get('guest')![0]!.plan = { ...general, work: 50 }
+  device.holdDetails = true
+  await chooseTask('Собрать макет')
+  expect(dial()).toBe('Помодоро, --:--')
+  expect(screen.getByRole('button', { name: 'Параметры помодоро' })).toBeDisabled()
+  device.holdDetails = false
+  await act(async () => device.spaces.at(-1)!.publish())
+  expect(dial()).toContain('50:00')
+})
+
 test('«Настроить помодоро…» starts one with its settings, and the task keeps none', async () => {
   await open()
   await configure()
