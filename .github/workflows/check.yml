@@ -135,8 +135,6 @@ jobs:
             task: stand:smoke
           - part: 2
             task: sync:smoke
-          - part: 1/1
-            task: sync:smoke
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -149,7 +147,7 @@ jobs:
           bash tooling/stand.sh images & images=$!
           mise run setup
           wait "$images"
-      - run: mise run "$TASK" --part "$([[ $PART == */* ]] && echo "$PART" || echo "$PART/2")"
+      - run: mise run "$TASK" --part "$PART/2"
         env:
           TASK: ${{ matrix.task }}
           PART: ${{ matrix.part }}

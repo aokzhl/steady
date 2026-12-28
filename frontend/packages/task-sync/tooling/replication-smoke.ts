@@ -32,18 +32,18 @@ import { subtasks } from './replication/subtasks.ts'
  */
 const sections = [
   { name: 'marks', seconds: 19, run: marks },
-  { name: 'fields', seconds: 18, run: fields },
-  { name: 'notes', seconds: 11, run: notes },
-  { name: 'lists', seconds: 8, run: lists },
-  { name: 'deletion', seconds: 14, run: deletion },
-  { name: 'projects', seconds: 12, run: projects },
-  { name: 'labels', seconds: 16, run: labels },
-  { name: 'subtasks', seconds: 12, run: subtasks },
-  { name: 'series', seconds: 51, run: series },
-  { name: 'series-subtasks', seconds: 11, run: seriesSubtasks },
+  { name: 'fields', seconds: 16, run: fields },
+  { name: 'notes', seconds: 13, run: notes },
+  { name: 'lists', seconds: 12, run: lists },
+  { name: 'deletion', seconds: 10, run: deletion },
+  { name: 'projects', seconds: 11, run: projects },
+  { name: 'labels', seconds: 21, run: labels },
+  { name: 'subtasks', seconds: 11, run: subtasks },
+  { name: 'series', seconds: 56, run: series },
+  { name: 'series-subtasks', seconds: 9, run: seriesSubtasks },
   { name: 'results', seconds: 16, run: results },
-  { name: 'guest', seconds: 4, run: guest },
-  { name: 'profile', seconds: 9, run: profile },
+  { name: 'guest', seconds: 2, run: guest },
+  { name: 'profile', seconds: 8, run: profile },
 ]
 
 /** The sections of the part `number` out of `count`: the longest first, each to the part with the least. */
