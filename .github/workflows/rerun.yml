@@ -1,7 +1,8 @@
 name: Rerun
 
-# GitHub sometimes gives a macOS job no machine and cancels it after fifteen minutes. Such a job has checked
-# nothing, so it is started again; one that has really failed is left to its author.
+# GitHub sometimes gives a macOS job no machine and cancels it after fifteen minutes, or hangs over the
+# download of the code until the limit of the job. Such a job has checked nothing, so it is started again;
+# one that has really failed is left to its author.
 on:
   workflow_run:
     workflows: [Check]
@@ -27,7 +28,7 @@ jobs:
           verdict="$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
             [.jobs[] | select(.name != "check" and .name != "desktop")] |
             if any(.[]; .conclusion == "failure" or .conclusion == "timed_out") then "failed"
-            elif any(.[]; .conclusion == "cancelled" and (.runner_id // 0) == 0) then "no machine"
+            elif any(.[]; .conclusion == "cancelled") then "cancelled"
             else "other" end')"
           echo "$verdict"
-          [ "$verdict" != 'no machine' ] || gh run rerun "$RUN" --failed
+          [ "$verdict" != cancelled ] || gh run rerun "$RUN" --failed
