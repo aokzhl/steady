@@ -184,3 +184,18 @@ test('a deleted label is given back, and one that stays tells why', async () => 
   expect(await urgent.remove()).toBeNull()
   expect(space.labels.problem?.text).toBe('Не удалось удалить метку. Повторите попытку.')
 })
+
+test('a name that is typed is held as the one of a project or of a label', async () => {
+  const held: string[] = []
+  const { space } = createFakeSpace({
+    hold(_save, of) {
+      held.push(of)
+      return () => {}
+    },
+  })
+  await space.projects.names.start(null, 'drawer')
+  space.projects.names.change('Дом')
+  await space.labels.names.start(null, 'drawer')
+  space.labels.names.change('срочно')
+  expect(held).toEqual(['project', 'label'])
+})

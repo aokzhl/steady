@@ -1,5 +1,6 @@
 import type { TaskLabel } from '@steady/task-sync'
 import Plus from 'lucide-react-native/icons/plus'
+import { observer } from 'mobx-react-lite'
 import { Pressable, Text, View } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
@@ -12,7 +13,7 @@ import { createFailed, LabelsSheet } from './labels-sheet'
  * opens the sheet of `picker`. A name typed there that is no label yet is told here once the sheet is
  * closed.
  */
-export function LabelsField({
+export const LabelsField = observer(function LabelsField({
   value,
   picker,
   disabled = false,
@@ -33,9 +34,9 @@ export function LabelsField({
     fontSize: typography.label.size - 1,
     fontWeight: '500',
   } as const
-  const unsaved = picker.open || picker.creating ? null : picker.unsaved
+  const unsaved = picker.isOpen || picker.isCreating ? null : picker.unsaved
   if (blocked !== null && value.length === 0 && unsaved === null) return null
-  const problem = blocked ?? (picker.failed ? createFailed : null)
+  const problem = blocked ?? (picker.isFailed ? createFailed : null)
   return (
     <View
       style={{
@@ -88,7 +89,7 @@ export function LabelsField({
           <Text style={{ color: colors.foreground }}>{'Не сохранено: ' + unsaved}</Text>
         </>
       )}
-      {picker.open && <LabelsSheet value={value} picker={picker} />}
+      {picker.isOpen && <LabelsSheet value={value} picker={picker} />}
     </View>
   )
-}
+})

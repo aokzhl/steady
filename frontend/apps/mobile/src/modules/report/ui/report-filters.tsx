@@ -1,12 +1,12 @@
-import type { ReportPlace, SessionTool } from '@steady/task-sync'
+import type { LabelListItem, ProjectListItem, ReportPlace, SessionTool } from '@steady/task-sync'
 import { noFilter, withLabel } from '@steady/task-sync/list-filter'
 import { listHeading } from '@steady/task-sync/task-list'
 import { reportProjectLabel } from '@steady/task-sync/time-report'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { useState } from 'react'
 import { useWindowDimensions, View } from 'react-native'
-import { LabelFilterSheet, LabelsChip, type Labels } from '@/modules/labels'
-import { ProjectDot, type Projects } from '@/modules/projects'
+import { LabelFilterSheet, LabelsChip } from '@/modules/labels'
+import { ProjectDot } from '@/modules/projects'
 import { Select } from '@/shared/ui/select'
 
 const tools: readonly (SessionTool | null)[] = [null, 'pomodoro', 'stopwatch']
@@ -27,8 +27,8 @@ export function ReportFilters({
   place: ReportPlace
   /** The filters as the user chose them: a label deleted meanwhile stays among them for its undo. */
   kept: ReportPlace
-  projects: Projects
-  labels: Labels
+  projects: { all: readonly ProjectListItem[] | null }
+  labels: { all: readonly LabelListItem[] | null }
   onChange: (change: Partial<ReportPlace>) => void
 }) {
   const [choosing, setChoosing] = useState(false)
@@ -82,7 +82,7 @@ export function ReportFilters({
       </View>
       {choosing && (
         <LabelFilterSheet
-          labels={labels}
+          labels={labels.all ?? []}
           chosen={place.labels}
           own={null}
           match={match}

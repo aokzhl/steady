@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type PropsWithChildren,
   type ReactNode,
 } from 'react'
@@ -20,9 +21,44 @@ type ScreenScroll = {
   toEnd: () => void
   /** Brings a part of the content clear of what stands over its end. */
   reveal: Reveal
+  /**
+   * Calls `listener` whenever the end of the content is near, as the user scrolls and as the content
+   * changes its height, until the returned stop is called.
+   */
+  onNearEnd: (listener: () => void) => () => void
 }
 
-const ScreenScrollContext = createContext<ScreenScroll>({ toStart() {}, toEnd() {}, reveal() {} })
+const ScreenScrollContext = createContext<ScreenScroll>({
+  toStart() {},
+  toEnd() {},
+  reveal() {},
+  onNearEnd: () => () => {},
+})
+
+/** How far from its end the content is near it, in points: what is read there comes before the user does. */
+const nearEnd = 800
+
+/** Tells its listeners that the end of a scrolled content is near, by how high it and its view are. */
+function createNearEnd() {
+  const listeners = new Set<() => void>()
+  let height = { content: 0, view: 0 }
+  function check(scrolled: number) {
+    // A hidden content has no height.
+    if (height.content === 0 || height.view === 0) return
+    if (height.content - height.view - scrolled < nearEnd) listeners.forEach((tell) => tell())
+  }
+  return {
+    listen(listener: () => void) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    check,
+    resize(change: Partial<typeof height>, scrolled: number) {
+      height = { ...height, ...change }
+      check(scrolled)
+    },
+  }
+}
 
 /** Scrolls the content of the screen around: to its start at once, or smoothly to its end. */
 export const useScreenScroll = () => use(ScreenScrollContext)
@@ -65,6 +101,7 @@ export function ScreenContent({
   const cornerBottom = under + spacing['space-4']
   const end = under + (floating ? floatingSize + spacing['space-4'] : 0)
   const { viewport, reveal, onScroll, offset } = useContentReveal(content, { covered: end })
+  const [ending] = useState(createNearEnd)
   const corner = {
     right: Math.max(insets.right, spacing['space-5']),
     bottom: cornerBottom,
@@ -101,8 +138,9 @@ export function ScreenContent({
         })
       },
       reveal,
+      onNearEnd: ending.listen,
     }),
-    [reveal],
+    [reveal, ending],
   )
   return (
     <>
@@ -115,7 +153,17 @@ export function ScreenContent({
         <View ref={viewport} collapsable={false} style={{ flex: 1, minHeight: leastScroll }}>
           <ScrollView
             ref={content}
-            onScroll={onScroll}
+            testID="screen-content"
+            onScroll={(event) => {
+              onScroll(event)
+              ending.check(offset.current)
+            }}
+            onLayout={({ nativeEvent }) =>
+              ending.resize({ view: nativeEvent.layout.height }, offset.current)
+            }
+            onContentSizeChange={(_width, height) =>
+              ending.resize({ content: height }, offset.current)
+            }
             scrollEventThrottle={32}
             contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"

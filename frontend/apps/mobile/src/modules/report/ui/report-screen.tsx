@@ -1,4 +1,4 @@
-import type { ReportPlace, ViewState } from '@steady/task-sync'
+import type { LabelListItem, ProjectListItem, ReportPlace, ViewState } from '@steady/task-sync'
 import { noReportFilter, reportRangeLabel, workingReport } from '@steady/task-sync/time-report'
 import { firstView } from '@steady/task-sync/view-state'
 import ChevronLeft from 'lucide-react-native/icons/chevron-left'
@@ -6,8 +6,6 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import { useEffect, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { PendingResults } from '@/modules/focus'
-import type { Labels } from '@/modules/labels'
-import type { Projects } from '@/modules/projects'
 import { useLastPlace } from '@/modules/task-space'
 import { whileStale } from '@/shared/lib/shown-again'
 import { Action } from '@/shared/ui/action'
@@ -35,8 +33,9 @@ type Space = {
   opening: number
   /** Opens the file anew. */
   retry: () => void
-  projects: Projects
-  labels: Labels
+  /** Null until they are read. */
+  projects: { all: readonly ProjectListItem[] | null }
+  labels: { all: readonly LabelListItem[] | null }
 }
 
 /**

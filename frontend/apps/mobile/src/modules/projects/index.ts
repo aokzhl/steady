@@ -1,4 +1,3 @@
-export { useProjects, type Projects } from './model/projects'
 export { ProjectDot } from './ui/project-dot'
 export { ArchiveBanner, ProjectHeading } from './ui/project-heading'
 export { ProjectChip, ProjectPicker } from './ui/project-picker'

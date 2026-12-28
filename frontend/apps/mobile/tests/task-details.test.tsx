@@ -367,3 +367,41 @@ test('opening the priorities leaves the title, which is kept', async () => {
   await choose('Самый низкий')
   expect(stored()[0]).toMatchObject({ title: 'Позвонить в страховую', priority: 'lowest' })
 })
+
+test('the details close with a task another device took off the list', async () => {
+  await openLists([{ title: 'Врач' }, { title: 'Аптека' }])
+  await showList(/^Входящие/)
+  await press('Врач')
+  const doneElsewhere = { completed: true, completedAt: new Date().toISOString() }
+  device.files.set(
+    'guest',
+    stored().map((task) => (task.title === 'Врач' ? { ...task, ...doneElsewhere } : task)),
+  )
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(detailsAreOpen()).toBe(false)
+  expect(screen.getByRole('checkbox', { name: 'Аптека' })).toBeVisible()
+})
+
+test('a second press while the mark is being written is the same mark', async () => {
+  await openLists([{ title: 'Врач' }])
+  await showList(/^Все/)
+  await press('Врач')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Выполнить')
+  await press('Выполнено')
+  await act(async () => written())
+  expect(stored()[0]).toMatchObject({ completed: true })
+})
+
+test('a mark that was not written is told in its list alone', async () => {
+  await openLists([{ title: 'Врач' }])
+  await showList(/^Все/)
+  device.failWrites = true
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Врач' })))
+  const told = 'Не удалось изменить отметку. Повторите попытку.'
+  expect(screen.getByText(told)).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
+  await showList(/^Входящие/)
+  expect(screen.queryByText(told)).toBeNull()
+})

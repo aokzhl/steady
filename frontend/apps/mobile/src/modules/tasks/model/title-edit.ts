@@ -1,6 +1,5 @@
 import { normalTitle, titleProblem } from '@steady/task-sync/task-title'
-import { useEffect, useRef, useState } from 'react'
-import { AppState } from 'react-native'
+import { makeObservable, observableRef, runInAction } from 'mobx'
 
 type Edit = {
   text: string
@@ -8,94 +7,90 @@ type Edit = {
   problem: string | null
   /** The revision of the title the user began to type over. */
   basedOn: number | undefined
-  /** The title a kept text replaced: the text shows until the live title moves on from it. */
-  replaced: string | null
 }
 
 export const titleWriteFailed = 'Не удалось сохранить название. Повторите попытку.'
 
+/** The task whose title is edited, as it is at the moment of the call. */
+export type TitledTask = {
+  readonly title: string
+  /** The revision of the title; undefined until it is known. */
+  readonly titleRevision: number | undefined
+  /**
+   * Why the task takes no title now, as a deleted one: another try does not help until it is restored.
+   */
+  readonly blocked: string | null
+  /** Tells whether the file holds the title, typed over the revision `basedOn`. */
+  rename: (title: string, basedOn: number | undefined) => Promise<boolean>
+}
+
 /**
- * The title of a task being edited over its live `title` of the revision `revision`.
- * `blocked` tells why the task takes no title now, as a deleted one: another try does not help until
- * it is restored. `save` keeps the typed text and tells why it could not, null if nothing is left to
- * keep; the text stays until it is kept or discarded. The app leaving the foreground saves too: the
- * system may unload it there.
+ * The title of a task being edited over its live one. The typed text stays until it is kept or discarded.
  */
-export function useTitleEdit(
-  title: string,
-  revision: number | undefined,
-  blocked: string | null,
-  rename: (title: string, basedOn: number | undefined) => Promise<boolean>,
-) {
-  const [edit, setEdit] = useState<Edit | null>(null)
-  /** The last edit, also for a `save` or a dialog that began before the user typed it. */
-  const latest = useRef<Edit | null>(null)
+export class TitleEdit {
+  private edit: Edit | null = null
   /** «Готово» also leaves the field, so the same text is saved twice at once. */
-  const writing = useRef<{ title: string; done: Promise<boolean> } | null>(null)
-  /** The same by the time a write ends. */
-  const blockedNow = useRef(blocked)
-  useEffect(() => {
-    blockedNow.current = blocked
-  }, [blocked])
-  if (edit && edit.replaced !== null && edit.replaced !== title) setEdit(null)
+  private writing: { title: string; done: Promise<boolean> } | null = null
+  private readonly task: TitledTask
 
-  function show(next: Edit | null) {
-    latest.current = next
-    setEdit(next)
+  constructor(task: TitledTask) {
+    this.task = task
+    makeObservable<this, 'edit'>(this, { edit: observableRef })
   }
-  const isUnsaved = (shown: Edit | null) => shown !== null && shown.replaced === null
 
-  async function save(): Promise<string | null> {
-    const typed = latest.current
-    if (typed === null || typed.replaced !== null) return null
-    const { text, basedOn } = typed
+  get text() {
+    return this.edit?.text ?? this.task.title
+  }
+  get problem() {
+    return this.edit?.problem ?? null
+  }
+  /** Whether the user typed what is not kept yet. */
+  get isUnsaved() {
+    return this.edit !== null
+  }
+
+  readonly type = (text: string) =>
+    this.show({
+      ...{ text, problem: null },
+      basedOn: this.edit ? this.edit.basedOn : this.task.titleRevision,
+    })
+  readonly discard = () => this.show(null)
+
+  /** Keeps the typed text and tells why it could not; null if nothing is left to keep. */
+  readonly save = async (): Promise<string | null> => {
+    if (this.edit === null) return null
+    const { task } = this
+    const { text, basedOn } = this.edit
     const next = normalTitle(text)
     /** What became of the text, unless the user typed on meanwhile. */
     const settle = (settled: Edit | null) => {
-      if (latest.current?.text === text) show(settled)
+      if (this.edit?.text === text) this.show(settled)
     }
     // Over a title still being written the previous one has to be written again.
-    if (next === title && writing.current === null) {
+    if (next === task.title && this.writing === null) {
       settle(null)
       return null
     }
     const invalid = titleProblem(text)
     if (invalid !== null) {
-      settle({ text, problem: invalid, basedOn, replaced: null })
+      settle({ text, problem: invalid, basedOn })
       return invalid
     }
-    if (writing.current?.title !== next)
-      writing.current = { title: next, done: rename(next, basedOn) }
-    const write = writing.current
-    const written = await write.done
-    if (writing.current === write) writing.current = null
-    if (!written && blockedNow.current !== null) {
-      // No problem of the text: once the task is restored it can be kept.
-      settle({ text, problem: null, basedOn, replaced: null })
-      return blockedNow.current
+    if (this.writing?.title !== next)
+      this.writing = { title: next, done: task.rename(next, basedOn) }
+    const write = this.writing
+    const isWritten = await write.done
+    if (this.writing === write) this.writing = null
+    if (isWritten) {
+      settle(null)
+      return null
     }
-    const problem = written ? null : titleWriteFailed
-    settle({ text: problem ? text : next, problem, basedOn, replaced: problem ? null : title })
-    return problem
+    // No problem of the text once another device took the task away: when it is restored it can be kept.
+    settle({ text, problem: task.blocked === null ? titleWriteFailed : null, basedOn })
+    return task.blocked ?? titleWriteFailed
   }
 
-  useEffect(() => {
-    const app = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') void save()
-    })
-    return () => app.remove()
-  })
-
-  return {
-    text: edit?.text ?? title,
-    problem: edit?.problem ?? null,
-    /** Whether the user typed what is not kept yet. */
-    unsaved: isUnsaved(edit),
-    /** The same at the moment of the call: the user may type on while `save` writes. */
-    isUnsavedNow: () => isUnsaved(latest.current),
-    type: (text: string) =>
-      show({ text, problem: null, basedOn: edit ? edit.basedOn : revision, replaced: null }),
-    save,
-    discard: () => show(null),
+  private show(edit: Edit | null) {
+    runInAction(() => (this.edit = edit))
   }
 }

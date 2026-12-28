@@ -7,7 +7,7 @@ import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
 import {
@@ -19,6 +19,7 @@ import {
   useFocus,
 } from '@/modules/focus'
 import {
+  knownLists,
   ListHeading,
   ListsButton,
   NewTask,
@@ -27,6 +28,7 @@ import {
   TaskNotice,
   TasksProvider,
   useRestoredTasks,
+  type OpenSpace,
 } from '@/modules/tasks'
 import { ProjectSummary, ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
@@ -56,8 +58,28 @@ const morePlaces: readonly BottomNavItem<Place>[] = [
 /** The places in the order of the bar. */
 const order: readonly Place[] = [...modules, ...morePlaces].map(({ key }) => key)
 
+/** «Отчёт» with the projects and the labels as plain data: it alone is drawn anew with them. */
+const Report = observer(function Report({
+  space,
+  ...props
+}: Omit<ComponentProps<typeof ReportScreen>, 'space'> & { space: OpenSpace | null }) {
+  const plain = space && {
+    owner: space.owner,
+    opening: space.opening,
+    retry: () => void space.retry(),
+    ...knownLists(space.stores),
+  }
+  return <ReportScreen {...props} space={plain} />
+})
+
 /** The modules over the bar that switches them. */
-function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
+const Modules = observer(function Modules({
+  bar,
+  problem,
+}: {
+  bar: ReactNode
+  problem: ReactNode
+}) {
   const tasks = useRestoredTasks()
   const covered = useBottomNavHeight()
   const pathname = usePathname()
@@ -72,6 +94,12 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
     showModule?.('report')
   }
   const space = tasks?.space ?? null
+  /** The space for the modules that are not on the stores yet. */
+  const plain = space && {
+    owner: space.owner,
+    opening: space.opening,
+    retry: () => void space.retry(),
+  }
   /** «←» of the settings and the system back in them: to their first page, then to the module. */
   const leaveSettings = useCallback(
     () => setSettings((page) => (page === null || page === 'main' ? null : 'main')),
@@ -143,7 +171,7 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
           calendar: <CalendarScreen covered={covered}>{problem}</CalendarScreen>,
           focus: tasks && (
             <FocusScreen
-              space={tasks.space}
+              space={plain}
               today={tasks.today}
               covered={covered}
               onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
@@ -152,8 +180,8 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
             </FocusScreen>
           ),
           report: tasks && (
-            <ReportScreen
-              space={tasks.space}
+            <Report
+              space={space}
               requested={requested}
               onFollowed={forgetRequested}
               today={tasks.today}
@@ -161,11 +189,11 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
               onSignIn={() => router.push('/account')}
             >
               {problem}
-            </ReportScreen>
+            </Report>
           ),
           settings: settings !== null && (
             <SettingsScreen
-              space={tasks?.space ?? null}
+              space={plain}
               page={settings}
               covered={covered}
               onPage={setSettings}
@@ -178,10 +206,10 @@ function Modules({ bar, problem }: { bar: ReactNode; problem: ReactNode }) {
       <FocusOver place={overModules} />
     </ScreenFrame>
   )
-}
+})
 
 /** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
-function FocusOfTasks({ children }: { children: ReactNode }) {
+const FocusOfTasks = observer(function FocusOfTasks({ children }: { children: ReactNode }) {
   const tasks = useRestoredTasks()
   const space = tasks?.space ?? null
   return (
@@ -198,7 +226,7 @@ function FocusOfTasks({ children }: { children: ReactNode }) {
       {children}
     </FocusProvider>
   )
-}
+})
 
 /** The top bar with the session in the place of the logo while there is one. */
 function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {

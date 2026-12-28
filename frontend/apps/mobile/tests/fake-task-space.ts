@@ -5,11 +5,14 @@ import type {
   BasedOn,
   CalendarView,
   FirstLoad,
+  LabelListItem,
   ListContext,
   ListFilter,
   ProfileDelivery,
   ProjectDelivery,
+  ProjectListItem,
   Recurrence,
+  TaskDetails,
   TaskDraft,
   TaskLabel,
   TaskOccurrence,
@@ -26,6 +29,7 @@ import {
   addDays,
   isDeleted,
   listCounts,
+  listDays,
   listItems,
   type ListedOccurrence,
 } from '@steady/task-sync/task-list'
@@ -64,6 +68,7 @@ import {
   withSubtasks,
   type Series,
 } from '@steady/task-sync/series'
+import { createRecords } from '../../../packages/task-sync/model/space-snapshot.ts'
 import { withTypedChild } from '@steady/task-sync/task-draft'
 import {
   endedSeriesProblem,
@@ -205,8 +210,12 @@ export const device = {
   failDay: false,
   /** The place cannot be kept. */
   failPlaces: false,
+  /** The draft of «Новая задача» cannot be read. */
+  failDraft: false,
   /** The next writes of any space fail, as a full disk or a locked file makes them. */
   failWrites: false,
+  /** How many done tasks each request for the open screens asked for, in order. */
+  asked: [] as (number | undefined)[],
   /** What was looked for, in order. */
   searches: [] as string[],
   /** Searches fail, as in a file that cannot be read. */
@@ -256,7 +265,9 @@ export const device = {
     device.failOpening = false
     device.failDay = false
     device.failPlaces = false
+    device.failDraft = false
     device.failWrites = false
+    device.asked = []
     device.searches = []
     device.failSearch = false
     device.searching = Promise.resolve()
@@ -274,7 +285,7 @@ function today() {
 
 export function fakeSpace(database: unknown, created: StoredTask['delivery']): TaskSpace {
   const file = (database as FakeDatabase).options.database.dbLocation
-  const watches = new Map<() => void, ((error: Error) => void) | undefined>()
+  const watches = new Map<() => unknown, ((error: Error) => void) | undefined>()
   const projects = () => device.projects.get(file) ?? []
   const projectOf = (id: string | null | undefined) =>
     projects().find((project) => project.id === id) ?? null
@@ -393,7 +404,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     if (space.closed) throw new Error('Пространство задач закрыто.')
     if (unopened) throw new Error('database is locked')
   }
-  function watch(show: () => void, onError?: (error: Error) => void) {
+  function watch(show: () => unknown, onError?: (error: Error) => void) {
     if (unopened) {
       void Promise.resolve().then(() => onError?.(new Error('database is locked')))
       return () => {}
@@ -622,6 +633,71 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
   /** The task is gone for good with its subtasks. */
   const removed = (taskId: string) =>
     write((all) => all.filter((task) => task.taskId !== taskId && task.parentId !== taskId))
+  /** An occurrence as its details read it; null once it is gone. */
+  function detailsOf(id: string): TaskDetails | null {
+    const task = occurrenceOf(id)
+    const { delivery } = task ?? {}
+    return task && delivery
+      ? {
+          priority: null,
+          project: null,
+          labels: [],
+          scheduledOn: null,
+          plannedTime: null,
+          completedAt: null,
+          deletedAt: null,
+          skipped: false,
+          series: null,
+          ended: null,
+          note: null,
+          pomodoroPlan: task.plan ?? null,
+          parentPlan: planOf(task.parent?.taskId),
+          parent: null,
+          children: [],
+          ...task,
+          deliveries: {
+            title: delivery,
+            priority: delivery,
+            note: delivery,
+            project: delivery,
+            labels: delivery,
+            schedule: delivery,
+            recurrence: delivery,
+            pomodoro_plan: delivery,
+            deleted: delivery,
+            completed: delivery,
+          },
+          revisions: {
+            title: device.titleRevision,
+            schedule: device.scheduleRevision,
+            recurrence: device.ruleRevision,
+            note: device.noteRevision,
+            pomodoroPlan: device.planRevision,
+          },
+        }
+      : null
+  }
+  const projectItems = () =>
+    projects().map((project) => ({
+      ...project,
+      open: listItems({ project: project.id }, '', listed().tasks, noFilter, listed().series)
+        .length,
+      delivery: device.projectDelivery ?? (created as ProjectDelivery),
+      revisions: { name: 1 },
+    }))
+  const labelItems = () =>
+    labels().map((label) => ({
+      ...label,
+      delivery: created as ProjectDelivery & { state: 'local' },
+      revisions: { name: 1 },
+    }))
+  /** The projects and the labels as they were listed last. */
+  let named: { projects: ProjectListItem[]; labels: LabelListItem[] } | null = null
+  const listOf = (list: ListContext, today: string, filter: ListFilter) => {
+    const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
+    const { tasks, series } = listed()
+    return listItems(list, today, tasks, working, series)
+  }
   return {
     async createTask({ title, day, project = null, labels = [] }) {
       const task = newTask(title, day, { project, labels })
@@ -799,13 +875,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchLabels: (listener, onError) =>
       watch(() => {
         if (device.holdNames) return
-        listener(
-          labels().map((label) => ({
-            ...label,
-            delivery: created as ProjectDelivery & { state: 'local' },
-            revisions: { name: 1 },
-          })),
-        )
+        listener(labelItems())
       }, onError),
     async createProject({ name, color = null }) {
       await write((all) => all)
@@ -834,20 +904,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       watch(() => {
         if (device.holdNames) return
         listener(
-          projects()
-            .filter((project) => archived === undefined || project.archived === archived)
-            .map((project) => ({
-              ...project,
-              open: listItems(
-                { project: project.id },
-                '',
-                listed().tasks,
-                noFilter,
-                listed().series,
-              ).length,
-              delivery: device.projectDelivery ?? (created as ProjectDelivery),
-              revisions: { name: 1 },
-            })),
+          projectItems().filter((each) => archived === undefined || each.archived === archived),
         )
       }, onError),
     async deleteTask(taskId, { stopSession = false } = {}) {
@@ -862,49 +919,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchTask: (id, listener, onError) =>
       watch(() => {
         if (device.holdDetails) return
-        const task = occurrenceOf(id)
-        const { delivery } = task ?? {}
-        listener(
-          task && delivery
-            ? {
-                priority: null,
-                project: null,
-                labels: [],
-                scheduledOn: null,
-                plannedTime: null,
-                completedAt: null,
-                deletedAt: null,
-                skipped: false,
-                series: null,
-                ended: null,
-                note: null,
-                pomodoroPlan: task.plan ?? null,
-                parentPlan: planOf(task.parent?.taskId),
-                parent: null,
-                children: [],
-                ...task,
-                deliveries: {
-                  title: delivery,
-                  priority: delivery,
-                  note: delivery,
-                  project: delivery,
-                  labels: delivery,
-                  schedule: delivery,
-                  recurrence: delivery,
-                  pomodoro_plan: delivery,
-                  deleted: delivery,
-                  completed: delivery,
-                },
-                revisions: {
-                  title: device.titleRevision,
-                  schedule: device.scheduleRevision,
-                  recurrence: device.ruleRevision,
-                  note: device.noteRevision,
-                  pomodoroPlan: device.planRevision,
-                },
-              }
-            : null,
-        )
+        listener(detailsOf(id))
       }, onError),
     watchDay: (day, listener, onError) =>
       watch(
@@ -919,9 +934,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     watchList: (list, today, listener, onError, filter = noFilter) =>
       watch(() => {
         if (device.holdLists) return
-        const working = workingFilter(filter, list, labels(), projectOf(listProject(list)))
-        const { tasks, series } = listed()
-        listener(listItems(list, today, tasks, working, series))
+        listener(listOf(list, today, filter))
       }, onError),
     watchPeriod: ({ from, through }, today, listener, onError) =>
       watch(() => {
@@ -949,9 +962,45 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
           ),
         })
       }, onError),
-    // The phone does not ask for snapshots yet: its screens follow their own parts.
-    watchSpace() {
-      throw new Error('Телефон ещё не читает снимок пространства.')
+    watchSpace({ today, list, occurrence }, listener, onError) {
+      if (list) device.asked.push(list.most)
+      let isWatched = true
+      const show = () => {
+        if (device.holdLists || (device.holdDetails && occurrence !== null)) return
+        if (!device.holdNames) named = { projects: projectItems(), labels: labelItems() }
+        if (named === null) return
+        const records = createRecords()
+        const shown = occurrence === null ? null : detailsOf(occurrence)
+        const { tasks: all, series } = listed()
+        const found = list && listOf(list.list, today, list.filter)
+        // Only the done ones are read in parts.
+        const isDone = list && listDays(list.list, today, list.filter).completed !== null
+        const most = (isDone && list.most) || Infinity
+        const rows = found && records.place(found.slice(0, most))
+        const details = shown && {
+          ...{ id: shown.id, note: shown.note, deliveries: shown.deliveries },
+          ...{ pomodoroPlan: shown.pomodoroPlan, parentPlan: shown.parentPlan },
+          revisions: shown.revisions,
+          subtasks: records.place([asListItem('all', today, shown)])[0]!.children,
+        }
+        listener({
+          ...named,
+          ...records.all,
+          ...{ list: rows, calendar: null, details },
+          hasMore: found !== null && found.length > most,
+          counts: listCounts(today, all, series),
+          empty: tasks().every(isDeleted),
+        })
+      }
+      // The file is read anew in a transaction of its own, which ends after the command that wrote it.
+      const stop = watch(async () => {
+        for (let ticks = 0; ticks < 20; ticks += 1) await Promise.resolve()
+        if (isWatched && watches.size > 0) show()
+      }, onError)
+      return () => {
+        isWatched = false
+        stop()
+      }
     },
     watchCounts: (today, listener, onError) =>
       watch(() => {
@@ -1091,13 +1140,19 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       device.names.set(file, normalProfileName(name))
       space.publish()
     },
-    watchPomodoroSettings: (listener, onError) =>
-      watch(() => {
+    watchPomodoroSettings(listener, onError) {
+      let told: string | undefined
+      return watch(() => {
         if (device.holdPlan) return
         if (device.failPlan)
           return void Promise.resolve().then(() => onError?.(new Error('disk I/O error')))
-        listener({ plan: device.plan, cycle: device.cycles.get(file) ?? 0 })
-      }, onError),
+        const settings = { plan: device.plan, cycle: device.cycles.get(file) ?? 0 }
+        // Its own table changes with nothing else.
+        if (JSON.stringify(settings) === told) return
+        told = JSON.stringify(settings)
+        listener(settings)
+      }, onError)
+    },
     pauseSession: (id) => changeSession(id, 'pause'),
     resumeSession: (id) => changeSession(id, 'resume'),
     stopSession: (id) => changeSession(id, 'stop'),
@@ -1127,6 +1182,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     },
     async readDraft() {
       assertOpened()
+      if (device.failDraft) throw new Error('disk I/O error')
       return device.drafts.get(file) ?? null
     },
     async saveDraft(draft) {

@@ -1,7 +1,6 @@
 import type { ListContext, ListFilter, SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
 import { filterKey, noFilter } from '@steady/task-sync/list-filter'
-import type { NameKeeperPorts } from '@steady/task-sync/name-keeper'
 import { listKey } from '@steady/task-sync/task-list'
 import { action, computedStruct, makeObservable, observable, observableRef, reaction } from 'mobx'
 import { CalendarStore } from './calendar.ts'
@@ -34,12 +33,14 @@ export type SpaceApi = {
 
 /** What differs from client to client besides the data. */
 export type SpacePorts = FocusPorts & {
-  /** Counts what is typed as input that is not saved, see `NameKeeperPorts.hold`. */
-  hold: NonNullable<NameKeeperPorts['hold']>
+  /** Counts what is typed as input that is not saved, see `NameKeeperPorts.hold`; `of` is whose name it is. */
+  hold: (save: () => Promise<boolean>, of: 'project' | 'label') => () => void
   /** What to tell next to a name whose project was deleted while it was typed. */
   projectGone: string
   /** The current local day, `YYYY-MM-DD`; the client tells the next ones with `setToday`. */
   today: string
+  /** Whether the open list is followed under another module too, where the user comes back to it as it was. */
+  keepsList?: boolean
 }
 
 /** What «Фокус» offers to start with. */
@@ -67,9 +68,11 @@ export class SpaceStore<Place extends string = string> {
   /** Whether the space could not be read the last time. */
   isUnreadable = false
   private readonly api: SpaceApi
+  private readonly keepsList: boolean
 
   constructor(api: SpaceApi, ports: SpacePorts) {
     this.api = api
+    this.keepsList = ports.keepsList ?? false
     this.today = ports.today
     this.projects = new ProjectsStore(api.projects, ports)
     this.labels = new LabelsStore(api.labels, ports)
@@ -91,14 +94,18 @@ export class SpaceStore<Place extends string = string> {
     })
   }
 
+  /** «Фокус» offers every open task, whatever list was left; a client that keeps the list reads them apart. */
+  private get offersTasks() {
+    return this.place.view?.module === 'focus' && !this.keepsList
+  }
   /** What the open screens show: another one is followed anew. */
   get request(): SpaceRequest {
     const { today } = this
     const { view } = this.place
     if (view === null) return { today, list: null, period: null, occurrence: null }
     const { module, list, filter, occurrence, calendar } = view
-    // «Фокус» offers every open task, whatever list was left.
-    const shown = module === 'focus' ? openTasks : module === 'tasks' ? { list, filter } : null
+    const isListed = module === 'tasks' || this.keepsList
+    const shown = this.offersTasks ? openTasks : isListed ? { list, filter } : null
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
@@ -145,7 +152,7 @@ export class SpaceStore<Place extends string = string> {
       () => this.request,
       (request) => {
         unwatch()
-        const areForFocus = this.place.view?.module === 'focus'
+        const areForFocus = this.offersTasks
         // «Все задачи» may be the open list too, with a filter that these rows do not know.
         if (areForFocus !== wereForFocus) this.tasks.forgetRows()
         wereForFocus = areForFocus

@@ -1,6 +1,7 @@
 import type { CalendarGroup, TaskOccurrence } from '@steady/task-sync'
 import { byDay, dayTitle, isInCalendar, monthOf, monthTitle } from '@steady/task-sync/calendar'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
+import { observer } from 'mobx-react-lite'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, View, type HostInstance } from 'react-native'
 import {
@@ -12,7 +13,7 @@ import {
   useOpenTasks,
   useRestoredTasks,
   useTasks,
-  type Space,
+  type OpenSpace,
 } from '@/modules/tasks'
 import { ScreenContent, useScreenScroll } from '@/shared/ui/screen'
 import { whileStale } from '@/shared/lib/shown-again'
@@ -36,7 +37,13 @@ const tell = (text: string) =>
  * the occurrences of the lists, so a mark shows in both. `covered` is how high the bar of the modules
  * stands over it, and `children` tells why there are no tasks to show.
  */
-export function CalendarScreen({ covered, children }: { covered: number; children?: ReactNode }) {
+export const CalendarScreen = observer(function CalendarScreen({
+  covered,
+  children,
+}: {
+  covered: number
+  children?: ReactNode
+}) {
   const tasks = useRestoredTasks()
   if (!tasks) return null
   if (!tasks.space)
@@ -47,10 +54,16 @@ export function CalendarScreen({ covered, children }: { covered: number; childre
       </ScreenContent>
     )
   return <RestoredCalendar space={tasks.space} covered={covered} />
-}
+})
 
 /** The calendar once its last place is known. */
-function RestoredCalendar({ space, covered }: { space: Space; covered: number }) {
+const RestoredCalendar = observer(function RestoredCalendar({
+  space,
+  covered,
+}: {
+  space: OpenSpace
+  covered: number
+}) {
   const { today } = useTasks()
   const place = useCalendarPlace(space.owner, today, space.opening)
   /** The task just created, by its id, until its row was brought into view. */
@@ -82,9 +95,9 @@ function RestoredCalendar({ space, covered }: { space: Space; covered: number })
       />
     </ScreenContent>
   )
-}
+})
 
-function Calendar({
+const Calendar = observer(function Calendar({
   space,
   place,
   added,
@@ -92,7 +105,7 @@ function Calendar({
   opening,
   onOpened,
 }: {
-  space: Space
+  space: OpenSpace
   place: Place
   added: string | null
   onAddedShown: () => void
@@ -103,7 +116,7 @@ function Calendar({
   const { today, expanded } = useTasks()
   const { day, month, completed, folded } = place
   const { read, failed, stale } = usePeriodTasks(space.owner, month, today, space.opening)
-  const unreadable = failed || space.unreadable
+  const unreadable = failed || space.isUnreadable
   const period = read?.tasks ?? null
   const isRead = read?.month === month
   const days = useMemo(
@@ -118,7 +131,11 @@ function Calendar({
     () => period && [...(ofDay ?? []), ...period.undated, ...period.week],
     [period, ofDay],
   )
-  const tasks = useOpenTasks(space, rows)
+  const all = useMemo(
+    () => period && [...period.planned, ...period.undated, ...period.week],
+    [period],
+  )
+  const tasks = useOpenTasks(space, rows, all)
   const { open } = tasks
 
   // The full form of a new task and the search open details here at once, wherever the task shows.
@@ -184,7 +201,7 @@ function Calendar({
         )}
       </View>
       <TaskProblems tasks={tasks} />
-      {unreadable && <ReadError retrying={space.retrying} onRetry={space.retry} />}
+      {unreadable && <ReadError retrying={space.isRetrying} onRetry={() => void space.retry()} />}
       {!unreadable && (
         <View style={[{ gap: spacing['space-3'] }, whileStale(stale)]}>
           <DayTasks
@@ -210,11 +227,7 @@ function Calendar({
             )}
         </View>
       )}
-      <OpenedDetails
-        tasks={tasks}
-        space={space}
-        items={period && [...period.planned, ...period.undated, ...period.week]}
-      />
+      <OpenedDetails tasks={tasks} />
     </View>
   )
-}
+})

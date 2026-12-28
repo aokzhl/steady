@@ -1,6 +1,7 @@
 import type { TaskLabel } from '@steady/task-sync'
 import { labelChoices, labelNamed, labelNameProblem } from '@steady/task-sync/label'
 import Plus from 'lucide-react-native/icons/plus'
+import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
 import { Keyboard, Pressable, Text, View, type TextInputInstance } from 'react-native'
 import { Action } from '@/shared/ui/action'
@@ -57,7 +58,7 @@ function CreateRow({
  * The sheet that chooses the labels of a task: the ones with what was typed in their names, those it
  * has checked, and «Создать «…»» when none has that name.
  */
-export function LabelsSheet({
+export const LabelsSheet = observer(function LabelsSheet({
   value,
   picker,
 }: {
@@ -112,7 +113,7 @@ export function LabelsSheet({
         onSubmitEditing={submit}
         testID="label-name"
       />
-      {picker.failed && <Alert>{createFailed}</Alert>}
+      {picker.isFailed && <Alert>{createFailed}</Alert>}
       <View>
         {matches.map((label, index) => (
           <LabelRow
@@ -127,7 +128,7 @@ export function LabelsSheet({
           <CreateRow
             name={create}
             first={matches.length === 0}
-            disabled={picker.creating}
+            disabled={picker.isCreating}
             onPress={picker.create}
           />
         )}
@@ -139,4 +140,4 @@ export function LabelsSheet({
       </View>
     </Sheet>
   )
-}
+})

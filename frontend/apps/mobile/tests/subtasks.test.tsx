@@ -604,6 +604,24 @@ test('a task that left the list with a subtask still typed opens the subtask of 
   expect(screen.getByLabelText('Название задачи')).toHaveDisplayValue('Макет')
 })
 
+test('the task under its open subtask shows what another device changes in it', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  await openChild('Черновик')
+  await otherDevice(() => {
+    task('Макет')!.note = 'Согласовать цвета'
+    task('Референсы')!.title = 'Примеры'
+    const added = { id: 'added', taskId: 'added', title: 'Отправить', completed: false }
+    device.files.set('guest', [...stored(), { ...task('Черновик')!, ...added }])
+  })
+  const under = within(screen.getByTestId('task-details', underSheets))
+  for (const text of ['Согласовать цвета', 'Примеры', 'Отправить'])
+    expect(under.getByText(text, underSheets)).toBeOnTheScreen()
+  expect(childTitle()).toHaveDisplayValue('Черновик')
+  await back('child-details')
+  expect(screen.getByRole('header', { name: 'Подзадачи: выполнено 1 из 3' })).toBeVisible()
+})
+
 test('a failed restoration of the task is told in the details of its subtask', async () => {
   await openLists(layout())
   await press(/^Макет, /)
@@ -633,6 +651,22 @@ test('a failed mark of a subtask is told in «Подзадачи» and not at an
   await back('child-details')
   await openChild('Черновик')
   expect(sheet('child-details').getByText(failure)).toBeVisible()
+})
+
+test('a second tap on a subtask in the details while its mark is being written is the same mark', async () => {
+  await openLists(layout())
+  await press(/^Макет, /)
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await tap('Черновик')
+  await tap('Черновик, выполнено')
+  // Another one is marked meanwhile.
+  await tap('Референсы, выполнено')
+  await act(async () => written())
+  expect(task('Черновик')!.completed).toBe(true)
+  expect(task('Референсы')!.completed).toBe(false)
+  await tap('Черновик, выполнено')
+  expect(task('Черновик')!.completed).toBe(false)
 })
 
 test('the sheet of a draft subtask tells that the draft was not written', async () => {

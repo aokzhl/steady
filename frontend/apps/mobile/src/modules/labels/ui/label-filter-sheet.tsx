@@ -1,11 +1,10 @@
-import type { ListFilter } from '@steady/task-sync'
+import type { ListFilter, TaskLabel } from '@steady/task-sync'
 import { labelMatches, labelMatchName } from '@steady/task-sync/list-filter'
 import { Text, useWindowDimensions, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { Segments } from '@/shared/ui/segments'
 import { Sheet } from '@/shared/ui/sheet'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
-import type { Labels } from '../model/labels'
 import { LabelRow } from './label-row'
 
 /**
@@ -22,7 +21,8 @@ export function LabelFilterSheet({
   onMatch,
   onClose,
 }: {
-  labels: Labels
+  /** Every label to choose from. */
+  labels: readonly TaskLabel[]
   /** The ids of the chosen labels, also of the one whose list is open. */
   chosen: readonly string[]
   /** The label whose list is open: it is always chosen. */
@@ -76,7 +76,7 @@ export function LabelFilterSheet({
       }
     >
       <View>
-        {(labels.all ?? []).map((label, index) => (
+        {labels.map((label, index) => (
           <LabelRow
             key={label.id}
             label={label}

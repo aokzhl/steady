@@ -1,10 +1,6 @@
-export {
-  TaskNotice,
-  TasksProvider,
-  useRestoredTasks,
-  useTasks,
-  type Space,
-} from './ui/tasks-provider'
+export { knownLists } from './model/known-lists'
+export type { OpenSpace } from './model/open-space'
+export { TaskNotice, TasksProvider, useRestoredTasks, useTasks } from './ui/tasks-provider'
 export { ListsButton } from './ui/lists-drawer'
 export { ListHeading, TaskListView } from './ui/task-list'
 export { SearchButton } from './ui/task-search'
