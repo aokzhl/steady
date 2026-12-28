@@ -54,6 +54,8 @@ tags:
     id: new-task
 - inputText: Сдать книги
 - tapOn: Подробнее
+# The keyboard comes with a movement of its own.
+- waitForAnimationToEnd
 - tapOn:
     id: create-from-draft
     waitToSettleTimeoutMs: 500

@@ -66,6 +66,8 @@ appId: app.steady.mobile
     id: new-task
 - inputText: Разобрать почту
 - tapOn: Подробнее
+# The keyboard comes with a movement of its own.
+- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
 - tapOn:

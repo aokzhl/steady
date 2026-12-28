@@ -84,6 +84,15 @@ tags:
     id: new-task
 - inputText: Позвонить в банк
 - tapOn: Подробнее
+# On iPhone the note is behind the actions of the form, which stand on the keyboard.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,45%
+          end: 50%,20%
+      - waitForAnimationToEnd
 - tapOn: Добавить заметку
 - inputText: ${output.ask}
 - tapOn: Выделение

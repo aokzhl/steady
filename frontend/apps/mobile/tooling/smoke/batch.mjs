@@ -29,25 +29,27 @@ name: ${flow.name}
 - runFlow: ${flow.file}
 `
 
-/** What each flow of a JUnit report has come to: its name, its seconds and why it failed. */
-function resultsOf(report) {
-  return [...report.matchAll(/<testcase ([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)].map((found) => {
-    const value = (name) => new RegExp(`\\b${name}="([^"]*)"`).exec(found[1])?.[1]
-    const failure = /<failure[^>]*>([\s\S]*?)<\/failure>/.exec(found[3] ?? '')?.[1] ?? null
-    return { name: value('name'), seconds: Math.round(Number(value('time'))), failure }
-  })
-}
+/** How Maestro tells the end of a flow: «[Failed] guest-draft (1m 3s) (Element not found: …)». */
+const ending = /^\[(Passed|Failed)\] (\S+) \((.+?)\)(?: \((.*)\))?$/gm
 
 /**
- * Runs `flows` one after another on `device` and tells how each of them went. `prepare` opens a clean app
- * for a flow. Screenshots and logs go to `output`.
+ * Runs `flows` one after another on `device`. `prepare` opens a clean app for a flow, and `onDone` tells of
+ * each one as it ends: its name, how long it took and why it failed, null if it passed. Screenshots and
+ * logs go to `output`.
  */
-export async function runTogether({ device, flows, output, prepare }) {
-  const byName = new Map(flows.map((flow) => [flow.name, flow]))
+export async function runTogether({ device, flows, output, prepare, onDone }) {
+  const left = new Map(flows.map((flow) => [flow.name, flow]))
   const directory = mkdtempSync(join(tmpdir(), 'steady-flows-'))
+  const log = join(output, 'maestro.txt')
+  const tell = () => {
+    if (!existsSync(log)) return
+    for (const [, how, name, took, why] of readFileSync(log, 'utf8').matchAll(ending))
+      if (left.delete(name)) onDone({ name, took, failure: how === 'Passed' ? null : (why ?? '') })
+  }
   const server = createServer((request, response) => {
-    const flow = byName.get(request.url.slice(1))
-    prepare(flow).then(
+    // The one before has just ended.
+    tell()
+    prepare(left.get(request.url.slice(1))).then(
       () => response.end(),
       (error) => response.writeHead(500).end(error.message),
     )
@@ -62,22 +64,24 @@ export async function runTogether({ device, flows, output, prepare }) {
     writeFileSync(file, around(flow, origin))
     return file
   })
-  const report = join(output, 'report.xml')
+  let failure = null
   try {
     await run(
       'maestro',
       [
-        ...['--device', device.id, '--no-ansi', 'test', '--format', 'junit', '--output', report],
-        ...['--config', join(directory, 'config.yaml'), '--test-output-dir', output, ...files],
+        ...['--device', device.id, '--no-ansi', 'test', '--config', join(directory, 'config.yaml')],
+        ...['--test-output-dir', output, ...files],
       ],
-      { log: join(output, 'maestro.txt') },
+      { log },
     )
   } catch (error) {
-    // A flow that failed fails the command too, and the report tells which.
-    if (!existsSync(report)) throw error
+    // It fails with any of the flows, which are told already.
+    failure = error.message
   } finally {
     server.close()
     rmSync(directory, { recursive: true })
   }
-  return resultsOf(readFileSync(report, 'utf8'))
+  tell()
+  for (const name of left.keys())
+    onDone({ name, took: null, failure: failure ?? 'Maestro о нём не сообщил.' })
 }

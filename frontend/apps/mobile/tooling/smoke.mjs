@@ -190,21 +190,24 @@ async function main() {
       if (together.length) {
         const output = join(results, platform, 'guest' + suffix)
         emptyDirectory(output)
-        const all = await runTogether({
+        const before = failed.length
+        await runTogether({
           ...{ device, output, flows: together },
           prepare(flow) {
             say(`${platform}: ${flow.name}${suffix}…`)
             return openClean({ device, flow, theme, metro, stand, stub })
           },
+          onDone({ name, took, failure }) {
+            if (stopping) return
+            const variant = `${platform}: ${name}${suffix}`
+            say(`${variant} ${failure === null ? 'прошёл' : 'УПАЛ'}${took ? `, ${took}` : ''}`)
+            if (failure === null) return
+            failed.push(variant)
+            console.error(failure)
+          },
         })
         if (stopping) return
-        for (const { name, seconds, failure } of all) {
-          say(`${platform}: ${name}${suffix} ${failure === null ? 'прошёл' : 'УПАЛ'}, ${seconds} с`)
-          if (failure === null) continue
-          failed.push(`${platform}: ${name}${suffix}`)
-          console.error(failure.trim())
-        }
-        if (failed.length) console.error(`Снимки и логи: ${output}`)
+        if (failed.length > before) console.error(`Снимки и логи: ${output}`)
       }
       for (const flow of wanted.filter(({ account }) => account)) {
         const variant = theme === 'dark' ? `${flow.name}-dark` : flow.name
