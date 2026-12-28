@@ -1,4 +1,3 @@
-export { knownLists } from './model/known-lists'
 export type { RowsPlace } from './model/list-rows'
 export type { OpenSpace } from './model/open-space'
 export type { RowActions, ShownRows } from './model/screen-tasks'

@@ -296,6 +296,7 @@ test('a typed name of the profile stays until it is saved', async () => {
   // Another device changes it meanwhile.
   sendProfile({ name: 'Гера', delivery: { state: 'confirmed' }, revision: 5 })
   expect(profile.name).toBe('Айка')
+  expect([profile.savedName, profile.isTyped]).toEqual(['Гера', true])
   api.profile.setName.mockRejectedValueOnce(new Error('disk'))
   expect(await profile.save(false)).toBe(false)
   expect([profile.name, profile.problem]).toEqual([
@@ -304,7 +305,20 @@ test('a typed name of the profile stays until it is saved', async () => {
   ])
   expect(await profile.save(false)).toBe(true)
   expect(api.profile.setName).toHaveBeenLastCalledWith('Айка', 4)
-  expect(profile.name).toBe('Гера')
+  expect([profile.name, profile.isTyped]).toEqual(['Гера', false])
+})
+
+test('a profile that cannot be read says so and keeps the one read before', () => {
+  const { space, sendProfile } = createFakeSpace()
+  const { profile } = space
+  profile.watch()
+  const known = { name: 'Айгерим', delivery: { state: 'confirmed' }, revision: 4 } as const
+  sendProfile(known)
+  sendProfile(null)
+  expect([profile.isUnreadable, profile.wrong, profile.name]).toEqual([true, null, 'Айгерим'])
+  expect(profile.problem).toBe('Не удалось прочитать имя профиля.')
+  sendProfile(known)
+  expect([profile.isUnreadable, profile.problem]).toEqual([false, null])
 })
 
 test('a name that was typed and not saved is forgotten once its form is gone', async () => {
@@ -333,6 +347,7 @@ test('a name in a conflict is sent again only when the user asks', async () => {
   const { space, api, sendProfile } = createFakeSpace()
   space.profile.watch()
   sendProfile({ name: 'Айка', delivery: { state: 'conflict' }, revision: 5 })
+  expect(space.profile.isUnaccepted).toBe(true)
   await space.profile.save(false)
   expect(api.profile.setName).not.toHaveBeenCalled()
   await space.profile.save(true)

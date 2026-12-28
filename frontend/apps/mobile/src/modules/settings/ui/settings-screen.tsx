@@ -1,4 +1,11 @@
-import { profileDeliveryNote, profileInitial, profileLabel } from '@steady/task-sync/profile'
+import type { Command, ProfileStore } from '@steady/stores'
+import {
+  longestProfileName,
+  profileDeliveryNote,
+  profileInitial,
+  profileLabel,
+  profileNameProblem,
+} from '@steady/task-sync/profile'
 import type { LucideIcon } from 'lucide-react-native'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import CircleUserRound from 'lucide-react-native/icons/circle-user-round'
@@ -15,12 +22,13 @@ import { Children, Fragment, useState, type PropsWithChildren, type ReactNode } 
 import { Keyboard, Pressable, Text, View } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { GeneralPlanSheet, useFocus } from '@/modules/focus'
+import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { ScreenContent } from '@/shared/ui/screen'
 import { TextField } from '@/shared/ui/text-field'
 import { spacing, surfaceRadius, touchTarget, typography, useColors } from '@/shared/ui/theme'
-import { useNameEdit, useProfile } from '../model/profile'
+import { useProfile, type SettingsSpace } from '../model/profile'
 import { themeChoice, themes, type Theme } from '../model/theme'
 
 export type SettingsPage = 'main' | 'profile' | 'appearance'
@@ -45,51 +53,57 @@ export const SettingsScreen = observer(function SettingsScreen({
   onAccount,
 }: {
   /** Null while there are no tasks to show. */
-  space: { owner: string; opening: number } | null
+  space: SettingsSpace | null
   page: SettingsPage
   covered: number
   onPage: (page: SettingsPage) => void
-  /** The name was kept, maybe long after its page was left. */
+  /** The name was kept, maybe after its page was left. */
   onSaved: () => void
   onAccount: () => void
 }) {
-  const owner = space?.owner ?? null
-  const { profile, failed } = useProfile(owner, space?.opening ?? 0)
-  const name = useNameEdit(owner, profile)
+  const profile = useProfile(space)
+  // It goes on while the user looks at another page of the settings.
+  const save = useCommand(async () => profile?.save(true) ?? false, {
+    onDone: (isSaved) => isSaved && onSaved(),
+  })
   const account = accountStore.account ?? accountStore.lapsed
-  const label = profileLabel(profile?.name ?? null, account?.email ?? null)
-  const note = profile && profileDeliveryNote(profile.delivery)
+  const label = profileLabel(profile?.savedName ?? null, account?.email ?? null)
+  const note = profile?.delivery ? profileDeliveryNote(profile.delivery) : null
   return (
     <ScreenContent key={page} covered={covered}>
       {page === 'main' ? (
         <Main
           label={label}
           note={
-            failed ? 'Не удалось прочитать имя профиля' : name.touched ? 'Имя не сохранено' : note
+            profile?.isUnreadable
+              ? 'Не удалось прочитать имя профиля'
+              : profile?.isTyped
+                ? 'Имя не сохранено'
+                : note
           }
-          readable={profile !== null}
+          readable={profile?.isRead ?? false}
           email={account?.email ?? null}
           onPage={onPage}
           onAccount={onAccount}
         />
-      ) : page === 'profile' ? (
+      ) : page === 'profile' && profile ? (
         <ProfileForm
           label={label}
-          name={name}
+          profile={profile}
+          save={save}
           note={
             note ?? (account ? 'Синхронизируется с аккаунтом' : 'Хранится только на этом телефоне')
           }
           placeholder={account?.email ?? 'Гость'}
-          onSaved={onSaved}
         />
       ) : (
-        <Appearance />
+        page === 'appearance' && <Appearance />
       )}
     </ScreenContent>
   )
 })
 
-function Avatar({ label }: { label: string }) {
+const Avatar = ({ label }: { label: string }) => {
   const colors = useColors()
   return (
     <View
@@ -117,7 +131,7 @@ function Avatar({ label }: { label: string }) {
 }
 
 /** Rows on one surface, with a line between them. */
-function Card({ children }: PropsWithChildren) {
+const Card = ({ children }: PropsWithChildren) => {
   const colors = useColors()
   return (
     <View
@@ -140,7 +154,7 @@ function Card({ children }: PropsWithChildren) {
   )
 }
 
-function Row({
+const Row = ({
   icon: Icon,
   label,
   value,
@@ -163,7 +177,7 @@ function Row({
   end?: ReactNode
   testID: string
   onPress: () => void
-}) {
+}) => {
   const colors = useColors()
   return (
     <Pressable
@@ -331,24 +345,28 @@ const Main = observer(function Main({
   )
 })
 
-function ProfileForm({
+const ProfileForm = observer(function ProfileForm({
   label,
-  name,
+  profile,
+  save,
   note,
   placeholder,
-  onSaved,
 }: {
   label: string
-  name: ReturnType<typeof useNameEdit>
+  profile: ProfileStore
+  /** Keeps the name on screen, touched or not if Focus did not take it. */
+  save: Command<void, boolean>
   note: string
   /** Who the profile is of without a name. */
   placeholder: string
-  onSaved: () => void
 }) {
   const colors = useColors()
-  async function save() {
+  const { name, isTyped, isUnaccepted } = profile
+  const invalid = isTyped ? profileNameProblem(name) : null
+  const isReady = (isTyped || isUnaccepted) && invalid === null && !save.isRunning
+  function press() {
     Keyboard.dismiss()
-    if (await name.save({ again: true })) onSaved()
+    void save.run()
   }
   return (
     <>
@@ -358,34 +376,31 @@ function ProfileForm({
       <TextField
         label="Имя профиля"
         placeholder={placeholder}
-        value={name.text}
-        error={name.problem ?? undefined}
+        value={name}
+        error={invalid ?? undefined}
         autoComplete="nickname"
         returnKeyType="done"
         testID="profile-name"
-        onChangeText={name.type}
-        onSubmitEditing={() => name.ready && void save()}
+        onChangeText={(text) => {
+          // Longer than fits it is not taken at all: cut off, a paste in the middle would take the end away.
+          if ([...text].length <= longestProfileName) profile.type(text)
+        }}
+        onSubmitEditing={() => isReady && press()}
       />
       <Text
         testID="profile-note"
         style={{
-          color: colors[name.wrong ? 'destructive' : 'muted-foreground'],
+          color: colors[isUnaccepted ? 'destructive' : 'muted-foreground'],
           fontSize: typography.label.size,
         }}
       >
         {note}
       </Text>
-      {name.failed && <Alert>Не удалось сохранить имя. Повторите попытку.</Alert>}
-      <Action
-        wide
-        label="Сохранить"
-        testID="save-profile"
-        disabled={!name.ready}
-        onPress={() => void save()}
-      />
+      {invalid === null && profile.wrong && <Alert>{profile.wrong}</Alert>}
+      <Action wide label="Сохранить" testID="save-profile" disabled={!isReady} onPress={press} />
     </>
   )
-}
+})
 
 const Appearance = observer(function Appearance() {
   const colors = useColors()

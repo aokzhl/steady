@@ -16,8 +16,10 @@ export class ProfileStore {
   private profile: Profile | null = null
   /** Null while the user has not changed it: then it follows the other devices. */
   private typed: { name: string; basedOn: number | undefined } | null = null
-  private wrong: string | null = null
-  private isUnreadable = false
+  /** What is wrong with the name, or why it was not saved; null until it is typed anew. */
+  wrong: string | null = null
+  /** Whether the profile could not be read the last time; the one read before stays. */
+  isUnreadable = false
   /** The form on screen; what was being saved for another one tells nothing here. */
   private form: object = {}
   private readonly api: ProfileApi
@@ -36,6 +38,19 @@ export class ProfileStore {
   }
   get name() {
     return this.typed?.name ?? this.profile?.name ?? ''
+  }
+  /** The name the space has, without what is typed; null without one. */
+  get savedName() {
+    return this.profile?.name ?? null
+  }
+  /** Whether something is typed and not saved. */
+  get isTyped() {
+    return this.typed !== null
+  }
+  /** Focus did not take the last name: `save(true)` sends the one that is shown again. */
+  get isUnaccepted() {
+    const state = this.profile?.delivery.state
+    return state === 'conflict' || state === 'rejected'
   }
   get delivery() {
     return this.profile?.delivery ?? null
@@ -72,9 +87,7 @@ export class ProfileStore {
    * shown after a conflict or a refusal, which the user keeps so.
    */
   async save(again: boolean) {
-    const { profile, typed, form } = this
-    const state = profile?.delivery.state
-    const isUnaccepted = state === 'conflict' || state === 'rejected'
+    const { profile, typed, form, isUnaccepted } = this
     const kept =
       profile && isUnaccepted && again ? { name: profile.name ?? '', basedOn: undefined } : null
     const chosen = typed ?? kept

@@ -119,7 +119,9 @@ export const spaceApi = (owner: string): SpaceApi => ({
         (space, onError) => space.watchProfile(listener, onError),
         () => listener(null),
       ),
-    setName: async (name, basedOn) => tasksFor(owner).setProfileName(name, basedOn),
+    setName: logged('profile', async (name, basedOn) =>
+      tasksFor(owner).setProfileName(name, basedOn),
+    ),
   },
   place: {
     readViewState: logged('last place', async () => tasksFor(owner).readViewState()),

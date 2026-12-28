@@ -1,12 +1,12 @@
-import type { LabelListItem, ProjectListItem, ReportPlace, ViewState } from '@steady/task-sync'
 import { noReportFilter, reportRangeLabel, workingReport } from '@steady/task-sync/time-report'
 import { firstView } from '@steady/task-sync/view-state'
 import ChevronLeft from 'lucide-react-native/icons/chevron-left'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import { observer } from 'mobx-react-lite'
 import { useEffect, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { PendingResults } from '@/modules/focus'
-import { useLastPlace } from '@/modules/task-space'
+import type { PhoneStore } from '@/modules/space'
 import { whileStale } from '@/shared/lib/shown-again'
 import { Action } from '@/shared/ui/action'
 import { Appear } from '@/shared/ui/appear'
@@ -18,59 +18,36 @@ import { keptReportDay, nextReport, shownReport, useReport } from '../model/repo
 import { ReportCard, ReportError } from './report-card'
 import { ReportFilters } from './report-filters'
 
-type Place = Pick<ViewState, 'report'>
-const placeOf = ({ report }: ViewState): Place => ({ report })
-const first = placeOf(firstView)
-
 const periods = [
   { value: 'day', name: 'День' },
   { value: 'week', name: 'Неделя' },
   { value: 'month', name: 'Месяц' },
 ] as const
 
-type Space = {
-  owner: string
-  opening: number
+/** What the report needs of the open space. */
+type ReportSpace = {
+  readonly owner: string
+  readonly stores: Pick<PhoneStore, 'place' | 'projects' | 'labels' | 'today'>
+  /** Counts the openings of its file: the report is read anew with each. */
+  readonly opening: number
   /** Opens the file anew. */
-  retry: () => void
-  /** Null until they are read. */
-  projects: { all: readonly ProjectListItem[] | null }
-  labels: { all: readonly LabelListItem[] | null }
+  readonly retry: () => Promise<void>
 }
 
 /**
  * «Отчёт»: what the time tools counted in a day, a week or a month. `space` is null while there are no tasks
  * to show, which `children` tells about; `covered` is how high the bar of the modules stands over it.
  */
-export function ReportScreen({
+export const ReportScreen = observer(function ReportScreen({
   space,
-  requested,
-  onFollowed,
-  today,
   covered,
-  onSignIn,
   children,
-}: {
-  space: Space | null
-  /** What of the place another module led to, until `onFollowed`; the rest stays as it was. */
-  requested: Partial<ReportPlace> | null
-  onFollowed: () => void
-  today: string
-  covered: number
-  onSignIn: () => void
-  children?: ReactNode
-}) {
+  ...props
+}: Omit<ReportProps, 'space'> & { space: ReportSpace | null; covered: number }) {
   return (
     <ScreenContent covered={covered}>
       {space ? (
-        <Report
-          key={space.owner}
-          space={space}
-          requested={requested}
-          onFollowed={onFollowed}
-          today={today}
-          onSignIn={onSignIn}
-        >
+        <Report {...props} space={space}>
           {children}
         </Report>
       ) : (
@@ -81,67 +58,39 @@ export function ReportScreen({
       )}
     </ScreenContent>
   )
-}
+})
 
-function Report({
-  space,
-  requested,
-  onFollowed,
-  today,
-  onSignIn,
-  children,
-}: {
-  space: Space
-  requested: Partial<ReportPlace> | null
+type ReportProps = {
+  space: ReportSpace
+  /** Another module led here, until `onFollowed`: the report shows from its start. */
+  isRequested: boolean
   onFollowed: () => void
-  today: string
   onSignIn: () => void
   children?: ReactNode
-}) {
-  const { owner, opening } = space
-  const { place, keep, restore } = useLastPlace(owner, placeOf, first)
+}
+
+const Report = observer(function Report({
+  space: { owner, opening, retry, stores },
+  isRequested,
+  onFollowed,
+  onSignIn,
+  children,
+}: ReportProps) {
   const { toStart } = useScreenScroll()
-  // The file could not be read before it was opened anew.
-  useEffect(() => void restore(), [restore, opening])
   useEffect(() => {
-    if (requested === null || place === null) return
-    keep({ report: { ...place.report, ...requested } })
+    if (!isRequested) return
     toStart()
     // It is for once: the effects run again each time the module is shown.
     onFollowed()
-  }, [requested, place, keep, toStart, onFollowed])
-  if (place === null) return null
-  return (
-    <ShownReport
-      space={space}
-      place={place.report}
-      today={today}
-      onMove={(change) => keep({ report: { ...place.report, ...change } })}
-      onSignIn={onSignIn}
-    >
-      {children}
-    </ShownReport>
-  )
-}
-
-function ShownReport({
-  space: { owner, opening, retry, projects, labels },
-  place: kept,
-  today,
-  onMove,
-  onSignIn,
-  children,
-}: {
-  space: Space
-  place: ReportPlace
-  today: string
-  onMove: (change: Partial<ReportPlace>) => void
-  onSignIn: () => void
-  children?: ReactNode
-}) {
+  }, [isRequested, toStart, onFollowed])
+  const { today } = stores
+  const kept = (stores.place.view ?? firstView).report
+  const onMove = stores.place.moveReport
+  const projects = stores.projects.data
+  const labels = stores.labels.data
   const colors = useColors()
   // Until the projects and the labels are read none of the chosen ones is taken for a deleted one.
-  const place = projects.all && labels.all ? workingReport(kept, projects.all, labels.all) : kept
+  const place = projects && labels ? workingReport(kept, projects, labels) : kept
   const { period, view, group, tool, project, match } = place
   const { day, current } = shownReport(place, today)
   const { report, shown, reading, failed, stale } = useReport(
@@ -221,7 +170,7 @@ function ShownReport({
         />
       </View>
       {failed ? (
-        <ReportError onRetry={retry} />
+        <ReportError onRetry={() => void retry()} />
       ) : (
         report && (
           <View style={whileStale(stale)}>
@@ -243,4 +192,4 @@ function ShownReport({
       )}
     </>
   )
-}
+})

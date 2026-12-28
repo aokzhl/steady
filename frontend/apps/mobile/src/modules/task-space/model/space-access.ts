@@ -1,9 +1,6 @@
 import type { TaskSpace } from '@steady/task-sync'
 import { tasksFor } from '../service/task-spaces'
 
-/** A command of the task space: its result arrives through the live list. */
-export const command = { retry: false, gcTime: 0, networkMode: 'always' } as const
-
 /**
  * Watches the space of `owner` until the returned stop is called. Opening the file or the watch
  * can fail as well as reading it: `onError` hears of each.
