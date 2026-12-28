@@ -1,3 +1,4 @@
+import { TasksStore } from '@steady/stores'
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { accountStore } from '@/modules/account'
 import { takeRenders } from './count-renders'
@@ -93,6 +94,16 @@ test('a change from another device draws the row it is of', async () => {
   device.files.set('guest', renamed)
   expect(await drawn(publish)).toEqual({ ListRow: 1, TaskRow: 1 })
   expect(screen.getByText('Доклад')).toBeVisible()
+})
+
+test('a mark reads the records of the rows, and not the plain items of the whole list', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  const itemOf = jest.spyOn(TasksStore.prototype, 'itemOf')
+  await mark('Врач')
+  // The row of the task alone, as it is pressed and as the file tells of it.
+  expect(new Set(itemOf.mock.calls.map(([row]) => row.id))).toEqual(new Set(['occurrence-0']))
+  itemOf.mockRestore()
 })
 
 /** What of the fields of the details `act` draws. */

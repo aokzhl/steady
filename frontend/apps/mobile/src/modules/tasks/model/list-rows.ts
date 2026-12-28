@@ -19,9 +19,9 @@ export class ListRows {
 
   constructor(space: OpenSpace) {
     this.space = space
-    makeObservable<this, 'folded' | 'items'>(this, {
+    makeObservable<this, 'folded'>(this, {
       folded: observableRef,
-      ...{ rows: computed, items: computed, day: computed, list: computed },
+      ...{ rows: computed, day: computed, list: computed },
       ...{ sections: computed, found: computed, isNarrowing: computed },
     })
   }
@@ -47,20 +47,26 @@ export class ListRows {
     const { tasks, today } = this.space.stores
     return (this.rows && tasks.rowsOf?.day) ?? today
   }
-  private get items(): TaskListItem[] | null {
-    return this.rows && this.space.stores.tasks.items
-  }
   /** How many tasks the list found; null until it is read. */
   get found() {
-    return this.items && foundCount(this.items)
+    return this.rows && foundCount(this.rows)
   }
 
+  /** What `listSections` reads of a task, so that nothing else of it makes the groups anew. */
+  private readonly grouped = ({ id, group, contextOnly }: ListedRecord) => {
+    const { completed, skipped, task } = this.space.stores.tasks.occurrence(id)!
+    const project = task.project && {
+      ...{ id: task.project.id, name: task.project.name, color: task.project.color },
+      ...{ archived: task.project.archived, createdAt: task.project.createdAt },
+    }
+    return { id, group, contextOnly, completed, skipped, project } as TaskListItem
+  }
   get sections(): readonly ListSection[] {
-    const { rows, items, last } = this
-    if (!rows || !items) return (this.last = noSections)
+    const { rows, last } = this
+    if (!rows) return (this.last = noSections)
     const byId = new Map(rows.map((row) => [row.id, row]))
     const known = new Map(last.map((section) => [section.key, section]))
-    const next = listSections(this.list, items).map(({ items, ...section }) => {
+    const next = listSections(this.list, rows.map(this.grouped)).map(({ items, ...section }) => {
       const own = { ...section, rows: items.map(({ id }) => byId.get(id)!) }
       const same = known.get(section.key)
       return same && compareStructural(same, own) ? same : own
