@@ -1,5 +1,14 @@
 // The Maestro flows of this directory and how one of them runs.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 import { run } from './host.mjs'
@@ -17,6 +26,7 @@ export function readFlow(file) {
     sso: tagged('sso'),
     themes: tagged('themes'),
     query: file.replace(/\.yaml$/, '.sql'),
+    seed: file.replace(/\.yaml$/, '.seed.ts'),
   }
 }
 
@@ -41,6 +51,23 @@ export function flowUntil(flow, screenshot) {
   const file = join(dirname(flow.file), `${partial}${screenshot}.yaml`)
   writeFileSync(file, text.slice(0, last.index) + last[0] + '\n')
   return { ...flow, file }
+}
+
+/**
+ * Runs `act` with the file of a guest that has the tasks of the flow: its `.seed.ts` beside it makes them,
+ * see `writeGuestFile`. Without one the app begins empty, and there is no file.
+ */
+export async function withSeed(flow, act) {
+  if (!existsSync(flow.seed)) return act(null)
+  const directory = mkdtempSync(join(tmpdir(), 'steady-seed-'))
+  try {
+    // The flag is for a Node before 24, which `node` of a shell may be.
+    const options = ['--no-warnings', '--experimental-strip-types']
+    await run(process.execPath, [...options, flow.seed, directory])
+    return await act(join(directory, 'tasks.sqlite'))
+  } finally {
+    rmSync(directory, { recursive: true })
+  }
 }
 
 export function emptyDirectory(path) {

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
-import { emptyDirectory, knownFlows, maestro } from './smoke/flows.mjs'
+import { emptyDirectory, knownFlows, maestro, withSeed } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
@@ -94,6 +94,7 @@ async function flows() {
     await device.boot()
     await prepare[platform](device.id)
     if (stub) await device.trust?.(stub.ca)
+    if (chosen.some(({ seed }) => existsSync(seed))) await device.becomeRoot?.()
     recording = device.record?.(join(results, 'logcat.txt'))
     for (const flow of chosen) {
       const wanted = named.length ? named : flow.themes ? themes : ['light']
@@ -102,7 +103,7 @@ async function flows() {
         const output = join(results, 'flows', name)
         emptyDirectory(output)
         try {
-          await device.reset({ theme, ca: flow.sso && stub.ca })
+          await withSeed(flow, (seed) => device.reset({ theme, ca: flow.sso && stub.ca, seed }))
           await device.open()
           await maestro({ device, flow, output })
           say(`${name} прошёл`)

@@ -26,7 +26,14 @@ import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
 import { runTogether } from './smoke/batch.mjs'
-import { emptyDirectory, flowUntil, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
+import {
+  emptyDirectory,
+  flowUntil,
+  knownFlows,
+  maestro,
+  readFlow,
+  withSeed,
+} from './smoke/flows.mjs'
 import {
   cache,
   mobile,
@@ -69,9 +76,10 @@ function parse(args) {
   }
 }
 
-/** Opens a clean app for a flow. */
+/** Opens a clean app for a flow, which has only the tasks of its `.seed.ts`. */
 async function openClean({ device, flow, theme, metro, account, stand, stub }) {
-  await device.reset({ theme, metro: metro.port, ca: account ? stand.ca : flow.sso && stub.ca })
+  const ca = account ? stand.ca : flow.sso && stub.ca
+  await withSeed(flow, (seed) => device.reset({ theme, metro: metro.port, ca, seed }))
   await device.open(metro.url)
   await until(device.connected, {
     timeout: 120_000,

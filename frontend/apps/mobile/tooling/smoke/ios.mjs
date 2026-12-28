@@ -1,4 +1,5 @@
 // An iOS simulator of this command's own, without a window.
+import { copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { appId, run, say, succeeds } from './host.mjs'
@@ -61,9 +62,9 @@ export async function startIos({ build }) {
     /**
      * Reinstalls the app, so neither its files nor its Keychain items are left, and brings back the
      * settings a flow or a person may have changed. Without `metro` the build is a release one: it
-     * has no dev client to set up.
+     * has no dev client to set up. `seed` is a file of the guest to begin with.
      */
-    async reset({ theme, metro, ca }) {
+    async reset({ theme, metro, ca, seed }) {
       healthy = false
       await this.theme(theme)
       await this.textSize('large')
@@ -74,11 +75,13 @@ export async function startIos({ build }) {
       if (ca) await simctl('keychain', id, 'add-root-cert', ca)
       await simctl('install', id, build)
       healthy = true
+      const data = (await simctl('get_app_container', id, appId, 'data')).trim()
+      if (seed) {
+        mkdirSync(join(data, 'Library/guest'), { recursive: true })
+        copyFileSync(seed, join(data, 'Library/guest/tasks.sqlite'))
+      }
       if (!metro) return
-      preferences = join(
-        (await simctl('get_app_container', id, appId, 'data')).trim(),
-        `Library/Preferences/${appId}.plist`,
-      )
+      preferences = join(data, `Library/Preferences/${appId}.plist`)
       // The floating button of the dev menu covers the app.
       const button = 'EXDevMenuShowFloatingActionButton'
       await run('defaults', ['write', preferences, button, '-bool', 'false'])
