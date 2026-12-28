@@ -36,17 +36,28 @@ type ListRowProps = {
   /** The title that takes the focus back from the details, which one of the rows has. */
   trigger: Ref<HTMLButtonElement>
   openTask: OpenTask
+  /** Whether it only keeps its place yet, see `ListRows`. */
+  waits?: boolean
 }
 
 /** `id` if it is of the row or of a subtask under it. */
 const within = (row: ListedRecord, id: string | null) =>
   id !== null && (row.id === id || row.children.some((child) => child.id === id)) ? id : null
 
+/** A row of the open list or of a day of the calendar, one of its `Rows`. */
+export const ListRow = memo(function ListRow({ waits = false, ...props }: ListRowProps) {
+  return (
+    <Fold id={props.row.id}>
+      {waits ? <div className="task-row" aria-hidden /> : <DrawnRow {...props} />}
+    </Fold>
+  )
+})
+
 /**
- * A row of the open list or of a day of the calendar. It follows its own task alone: another one that
- * changes, or is selected, does not draw it anew.
+ * What a row shows. It follows its own task alone: another one that changes, or is selected, does not draw
+ * it anew.
  */
-export const ListRow = observer(function ListRow({
+const DrawnRow = observer(function DrawnRow({
   space,
   shown,
   row,
@@ -55,7 +66,7 @@ export const ListRow = observer(function ListRow({
   today,
   trigger,
   openTask,
-}: ListRowProps) {
+}: Omit<ListRowProps, 'waits'>) {
   const { tasks, place } = space.stores
   // The same item until its task changes, so another choice draws only the title it is about.
   const item = useComputed(
@@ -108,8 +119,7 @@ type TaskWithSubtasksProps = {
 }
 
 /**
- * A task as every place lists it, one of its `Rows`: its row with its commands, and its subtasks under it
- * when open.
+ * A task as every place lists it: its row with its commands, and its subtasks under it when open.
  */
 const TaskWithSubtasks = observer(function TaskWithSubtasks({
   item,
@@ -128,7 +138,7 @@ const TaskWithSubtasks = observer(function TaskWithSubtasks({
   })
   const subtasks = childrenShown(item, isExpanded ? [item.taskId] : [])
   return (
-    <Fold id={item.id}>
+    <>
       <ListedRow
         {...rowOf(item)}
         today={today}
@@ -155,7 +165,7 @@ const TaskWithSubtasks = observer(function TaskWithSubtasks({
           )}
         </Rows>
       )}
-    </Fold>
+    </>
   )
 })
 

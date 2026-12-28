@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from 'react'
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import { CircleAlert, Hash, Plus, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { useForm, useFormState } from 'react-hook-form'
@@ -135,6 +143,29 @@ export const ReadError = observer(function ReadError({
   )
 })
 
+/** More rows than a window shows at once. */
+const rowsAtOnce = 40
+const noRows: ReadonlySet<string> = new Set()
+
+/**
+ * Which rows of a long list only keep their place at first, so that the list shows and takes the clicks
+ * before all of it is drawn: neither the first ones, nor the ones around the selected task, nor those that
+ * were there already. The rest come in the background right after.
+ */
+function useWaitingRows({ list, rows }: Pick<ListSpace, 'list' | 'rows'>) {
+  const { sections, shown } = list
+  const ids = useMemo(
+    () => new Set(sections.flatMap((section) => section.rows.map(({ id }) => id))),
+    [sections],
+  )
+  const drawn = useDeferredValue<ReadonlySet<string>>(ids, noRows)
+  if (drawn === ids || ids.size <= rowsAtOnce) return noRows
+  const selected = shown.parent?.id ?? rows.marked ?? shown.focused
+  const order = [...ids]
+  const after = (selected === null ? -1 : order.indexOf(selected)) + 1 + rowsAtOnce
+  return new Set(order.slice(after).filter((id) => !drawn.has(id)))
+}
+
 /** The rows in their groups. A change of a task draws its own row, and these only once their order changes. */
 export const ListRows = observer(function ListRows({
   space,
@@ -143,10 +174,12 @@ export const ListRows = observer(function ListRows({
 }: { space: ListSpace } & Pick<ComponentProps<typeof ListRow>, 'trigger' | 'openTask'>) {
   const { list, filter } = useWindowPlace()
   const { sections, rowsOf, day, shown } = space.list
+  const waiting = useWaitingRows(space)
   const row = (own: ListedRecord) => (
     <ListRow
       key={own.id}
       row={own}
+      waits={waiting.has(own.id)}
       today={day}
       {...{ space, shown, list, filter, trigger, openTask }}
     />
