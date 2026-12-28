@@ -15,7 +15,7 @@ jobs:
   sync:
     # Docker needs nested virtualization, which the arm64 runners do not have.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
@@ -29,6 +29,10 @@ jobs:
         timeout-minutes: 10
       - uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         timeout-minutes: 15
+      # It took a quarter of the time of the check, one image after another.
+      - name: Download the images of the stand
+        timeout-minutes: 15
+        run: bash tooling/stand.sh images
       - name: Check the account tasks of Steady.app on the stand
         timeout-minutes: 30
         env:
