@@ -82,6 +82,32 @@ jobs:
       - run: mise run setup
       - run: mise run check:clients
 
+  # Over nine hundred tests, each with a database of its own: they take longer than all the others together.
+  task-sync:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      MISE_ENABLE_TOOLS: node,pnpm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.2.23
+      - run: mise exec -- pnpm --dir frontend --filter '@steady/task-sync...' install --frozen-lockfile
+      - if: matrix.part == 1
+        run: mise exec -- pnpm --dir frontend/packages/task-sync typecheck
+      - run: mise exec -- pnpm --dir frontend/packages/task-sync test --shard "$PART/3"
+        env:
+          PART: ${{ matrix.part }}
+
   # Apart from the other tests, which would take the processors from it.
   mobile:
     needs: changes
@@ -157,7 +183,7 @@ jobs:
 
   # The required check: each of these passed, or the changes do not need it.
   check:
-    needs: [changes, code, mobile, backend, stand, images]
+    needs: [changes, code, task-sync, mobile, backend, stand, images]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
