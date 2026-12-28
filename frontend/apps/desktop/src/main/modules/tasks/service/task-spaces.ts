@@ -23,17 +23,10 @@ import {
   type TaskDetails,
   type TaskDraft,
   type DeletedLabel,
-  type LabelListItem,
-  type ListContext,
-  type ListFilter,
   type ProjectColor,
-  type ProjectListItem,
-  type TaskListCounts,
-  type TaskListItem,
   type TaskPriority,
   type BasedOn,
   type MovedOccurrence,
-  type PeriodTasks,
   type SpaceRequest,
   type SpaceSnapshot,
   type PomodoroPlan,
@@ -253,31 +246,6 @@ export function createTaskSpaces({
   }
 
   return {
-    /** Watches the items of `list` under `filter` for `today` under the renderer's watch `id`. */
-    watchList(
-      owner: TaskOwner,
-      list: ListContext,
-      filter: ListFilter,
-      today: string,
-      id: string,
-      send: (items: TaskListItem[] | null) => void,
-    ) {
-      watch(id, send, (listener, onError) =>
-        open(owner).watchList(list, today, listener, onError, filter),
-      )
-    },
-    /** Watches the tasks of the calendar for a period under the renderer's watch `id`. */
-    watchPeriod(
-      owner: TaskOwner,
-      period: { from: string; through: string },
-      today: string,
-      id: string,
-      send: (tasks: PeriodTasks | null) => void,
-    ) {
-      watch(id, send, (listener, onError) =>
-        open(owner).watchPeriod(period, today, listener, onError),
-      )
-    },
     /** Watches what the open screens of `request` show under the renderer's watch `id`. */
     watchSpace(
       owner: TaskOwner,
@@ -287,27 +255,6 @@ export function createTaskSpaces({
     ) {
       watch(id, send, (listener, onError) => open(owner).watchSpace(request, listener, onError))
     },
-    /** Watches the open tasks of each list for `today` under the renderer's watch `id`. */
-    watchCounts(
-      owner: TaskOwner,
-      today: string,
-      id: string,
-      send: (counts: TaskListCounts | null) => void,
-    ) {
-      watch(id, send, (listener, onError) => open(owner).watchCounts(today, listener, onError))
-    },
-    /** Watches every project with its open tasks under the renderer's watch `id`. */
-    watchProjects(
-      owner: TaskOwner,
-      id: string,
-      send: (projects: ProjectListItem[] | null) => void,
-    ) {
-      watch(id, send, (listener, onError) => open(owner).watchProjects({}, listener, onError))
-    },
-    /** Watches every label under the renderer's watch `id`. */
-    watchLabels(owner: TaskOwner, id: string, send: (labels: LabelListItem[] | null) => void) {
-      watch(id, send, (listener, onError) => open(owner).watchLabels(listener, onError))
-    },
     /** Tells under the renderer's watch `id` that what the search looks through changed. */
     watchSearched(owner: TaskOwner, id: string, send: (changed: true | null) => void) {
       watch<true>(id, send, (listener, onError) =>
@@ -316,10 +263,6 @@ export function createTaskSpaces({
     },
     searchTasks(owner: TaskOwner, search: TaskSearch) {
       return open(owner).searchTasks(search)
-    },
-    /** Watches whether the space has no task at all under the renderer's watch `id`. */
-    watchEmpty(owner: TaskOwner, id: string, send: (empty: boolean | null) => void) {
-      watch(id, send, (listener, onError) => open(owner).watchEmpty(listener, onError))
     },
     /** Watches whether the account's tasks have reached this Mac under the renderer's watch `id`. */
     watchFirstLoad(owner: TaskOwner, id: string, send: (load: FirstLoad | null) => void) {

@@ -32,8 +32,10 @@ import {
   addSeries,
   detailsOf,
   itemsOf,
+  labelsOf,
   outline,
   periodOf,
+  projectsOf,
   ticking,
   when,
 } from './tooling/watches.ts'
@@ -484,13 +486,9 @@ test('the settings of the account and its labels with the same names stay', asyn
   await move(guest, account)
   const items = await itemsOf(mac, today, { label: design.id })
   expect(items.map(({ title }) => title).sort()).toEqual(['Макет', 'Своя'])
-  expect(await when<{ name: string }[]>((...on) => mac.watchLabels(...on))).toMatchObject([
-    { name: 'Дизайн' },
-  ])
+  expect(await labelsOf(mac)).toMatchObject([{ name: 'Дизайн' }])
   // Two projects of one name are two: nobody could take them apart later.
-  const projects = await when<{ id: string; name: string }[]>((...on) =>
-    mac.watchProjects({}, ...on),
-  )
+  const projects = await projectsOf(mac, today)
   expect(projects.filter(({ name }) => name === 'Студия')).toHaveLength(2)
   expect(projects.map(({ id }) => id)).toContain(studio.id)
   expect(await when((...on) => mac.watchPomodoroSettings(...on))).toMatchObject({

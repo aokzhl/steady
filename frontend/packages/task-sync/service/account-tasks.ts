@@ -1,7 +1,6 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import type { TaskSyncPorts } from '../api/task-sync-ports.ts'
-import type { TaskOccurrence } from '../model/task-schema.ts'
 import { changesGroup, tableSpec, taskTables, type SyncedTableName } from '../model/task-tables.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import {
@@ -224,22 +223,6 @@ function sleep(ms: number, signal: AbortSignal) {
     const timer = setTimeout(done, ms)
     signal.addEventListener('abort', done)
   })
-}
-
-/**
- * The commands of an account task space that the installed iPhone build uses. Kept for its
- * tests, which fake the space with a literal of this type; new code uses `TaskSpace`.
- */
-export type AccountTasks = {
-  createTask(input: { title: string; day: string }): Promise<TaskOccurrence>
-  setCompleted(occurrence: string, completed: boolean): Promise<void>
-  watchDay(
-    day: string,
-    listener: (tasks: TaskOccurrence[]) => void,
-    onError?: (error: Error) => void,
-  ): () => void
-  unsentChanges(): Promise<number>
-  close(): Promise<void>
 }
 
 export type { TaskSpace }

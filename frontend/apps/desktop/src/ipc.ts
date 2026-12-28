@@ -5,27 +5,20 @@ import type {
   DeletedLabel,
   FirstLoad,
   GuestImportStatus,
-  LabelListItem,
-  ListFilter,
   MovedOccurrence,
-  PeriodTasks,
   PomodoroPlan,
   PomodoroSettings,
   Profile,
   TaskDetails,
   TaskDraft,
-  ListContext,
   ProjectColor,
-  ProjectListItem,
   SearchResults,
   SessionAction,
   SessionTool,
   SpaceRequest,
   SpaceSnapshot,
   TaskSearch,
-  TaskListCounts,
   TaskLabel,
-  TaskListItem,
   TaskOccurrence,
   TaskPriority,
   TaskProject,
@@ -49,10 +42,8 @@ export type {
   DraftChild,
   FirstLoad,
   GuestImportStatus,
-  LabelListItem,
   ListFilter,
   MovedOccurrence,
-  PeriodTasks,
   PomodoroPlan,
   PomodoroSettings,
   Profile,
@@ -75,7 +66,6 @@ export type {
   TaskSearch,
   TaskList,
   TaskLabel,
-  TaskListCounts,
   TaskListItem,
   TaskOccurrence,
   TaskPriority,
@@ -116,15 +106,9 @@ export const leaveGuestChannel = 'account:leaveGuest'
 export const importGuestChannel = 'account:importGuest'
 // Task channels take the scope of the account context; main opens the space of its guest or
 // account and refuses a scope that is no longer current.
-export const watchTaskListChannel = 'tasks:watchList'
-export const watchPeriodChannel = 'tasks:watchPeriod'
 export const watchSpaceChannel = 'tasks:watchSpace'
-export const watchTaskCountsChannel = 'tasks:watchCounts'
-export const watchTasksEmptyChannel = 'tasks:watchEmpty'
-export const watchProjectsChannel = 'tasks:watchProjects'
 export const searchTasksChannel = 'tasks:search'
 export const watchSearchedChannel = 'tasks:watchSearched'
-export const watchLabelsChannel = 'tasks:watchLabels'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
 export const unwatchTasksChannel = 'tasks:unwatch'
@@ -215,51 +199,21 @@ export type PomodoroLaunch = {
 export interface DesktopApi {
   getAccountContext(): Promise<AccountContext>
   /**
-   * Watches the items of `list` under `filter` for the local day `today` in the guest's or the
-   * account's space of `scope`. `null` reports that they cannot be read; returns the unsubscribe function.
+   * Watches everything the open screens show of the guest's or the account's space of `scope`, as one
+   * snapshot. `null` reports that it cannot be read; returns the unsubscribe function.
    */
-  watchTaskList(
-    scope: string,
-    list: ListContext,
-    today: string,
-    listener: (items: TaskListItem[] | null) => void,
-    filter?: ListFilter,
-  ): () => void
-  /**
-   * Watches the tasks of the calendar for the days from `from` to `through`, 42 at most, with the ones
-   * without a day for the local day `today`, as `watchTaskList`.
-   */
-  watchPeriod(
-    scope: string,
-    period: { from: string; through: string },
-    today: string,
-    listener: (tasks: PeriodTasks | null) => void,
-  ): () => void
-  /** Watches everything the open screens show as one snapshot, as `watchTaskList`. */
   watchSpace(
     scope: string,
     request: SpaceRequest,
     listener: (snapshot: SpaceSnapshot | null) => void,
   ): () => void
-  /** Watches the open tasks of each list for the local day `today`, as `watchTaskList`. */
-  watchTaskCounts(
-    scope: string,
-    today: string,
-    listener: (counts: TaskListCounts | null) => void,
-  ): () => void
-  /** Watches every project with its open tasks, archived ones too, as `watchTaskList`. */
-  watchProjects(scope: string, listener: (projects: ProjectListItem[] | null) => void): () => void
-  /** Watches every label, as `watchTaskList`. */
-  watchLabels(scope: string, listener: (labels: LabelListItem[] | null) => void): () => void
   /** Finds tasks and subtasks of the space of `scope` by their title and note. */
   searchTasks(scope: string, search: TaskSearch): Promise<SearchResults>
   /** Calls `listener` after each change of what the search looks through, once it finds it. */
   watchSearched(scope: string, listener: () => void): () => void
-  /** Watches whether the space of `scope` has no task at all, as `watchTaskList`. */
-  watchTasksEmpty(scope: string, listener: (empty: boolean | null) => void): () => void
-  /** Watches whether the tasks of the account have reached this Mac, as `watchTaskList`. */
+  /** Watches whether the tasks of the account have reached this Mac, as `watchSpace`. */
   watchFirstLoad(scope: string, listener: (load: FirstLoad | null) => void): () => void
-  /** Watches one occurrence for its details, null when there is none, as `watchTaskList`. */
+  /** Watches one occurrence for its details, null when there is none, as `watchSpace`. */
   watchTask(
     scope: string,
     occurrence: string,

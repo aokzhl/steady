@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-schedule-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -65,25 +66,14 @@ const done = () => inSchedule('Готово')
 const problem = () => schedule().getByRole('alert')
 
 /** The tasks of a list with their schedule as the package gives them. */
-const listed = (list) =>
-  page.evaluate(
-    ([list, day]) =>
-      new Promise((resolve) => {
-        void window.steady.getAccountContext().then(({ scope }) => {
-          const stop = window.steady.watchTaskList(scope, list, day, (items) => {
-            stop()
-            resolve(
-              items.map(({ title, scheduledOn, plannedTime, completedAt }) => ({
-                title,
-                scheduledOn,
-                plannedTime,
-                completedAt,
-              })),
-            )
-          })
-        })
-      }),
-    [list, dayIn(0).iso],
+const listed = async (list) =>
+  (await storedItems(page, list, dayIn(0).iso)).map(
+    ({ title, scheduledOn, plannedTime, completedAt }) => ({
+      title,
+      scheduledOn,
+      plannedTime,
+      completedAt,
+    }),
   )
 const planned = async (list, title) => (await listed(list)).find((item) => item.title === title)
 

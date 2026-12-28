@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
 
-import type { TaskDraft, TaskListItem, TaskSpace } from '@steady/task-sync'
+import type { TaskDraft, TaskSpace } from '@steady/task-sync'
 import { isEmptyDraft, newDraft, sameDraft } from './model/task-draft.ts'
 import { accountA, accountB, testSpaces } from './tooling/test-spaces.ts'
+import { itemsOf } from './tooling/watches.ts'
 
 const today = '2026-12-22'
 const { open, closeAll, databaseOf } = testSpaces()
@@ -21,19 +22,7 @@ const draft: TaskDraft = {
   newChild: '',
 }
 
-function listed(tasks: TaskSpace) {
-  return new Promise<TaskListItem[]>((resolve, reject) => {
-    const stop = tasks.watchList(
-      'all',
-      today,
-      (items) => {
-        stop()
-        resolve(items)
-      },
-      reject,
-    )
-  })
-}
+const listed = (tasks: TaskSpace) => itemsOf(tasks, today, 'all')
 
 function noteOf(tasks: TaskSpace, occurrence: string) {
   return new Promise<string | null | undefined>((resolve, reject) => {

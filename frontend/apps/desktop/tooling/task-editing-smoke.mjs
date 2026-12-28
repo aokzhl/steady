@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { localToday, storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-editing-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -50,20 +51,7 @@ const addButton = () => page.getByRole('main').getByRole('button', { name: 'Но
 const newTask = () => page.keyboard.press('Meta+n')
 
 /** The items of a list as the package gives them, by what editing must not change too. */
-const listed = (list) =>
-  page.evaluate(async (list) => {
-    const { scope } = await window.steady.getAccountContext()
-    const now = new Date()
-    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-      .map((part) => String(part).padStart(2, '0'))
-      .join('-')
-    return new Promise((resolve) => {
-      const stop = window.steady.watchTaskList(scope, list, day, (tasks) => {
-        stop()
-        resolve(tasks)
-      })
-    })
-  }, list)
+const listed = (list) => storedItems(page, list, localToday())
 const savedDraft = () =>
   page.evaluate(async () => {
     const { scope } = await window.steady.getAccountContext()

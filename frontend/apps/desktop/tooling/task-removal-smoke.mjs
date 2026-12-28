@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-removal-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -60,28 +61,19 @@ const chip = () => details().getByRole('button', { name: /^Расписание:
 const count = (list) => link(list).locator('small')
 
 /** Runs a command of the space on the task `title`, as another window or device would. */
-const command = (name, title, ...args) =>
-  page.evaluate(
-    async ([name, title, args]) => {
+async function command(name, title, ...args) {
+  const lists = []
+  for (const list of ['all', 'completed', 'deleted']) lists.push(await storedItems(page, list))
+  const task = lists.flat().find((listed) => listed.title === title)
+  const ofTask = ['renameTask', 'setTaskPriority', 'deleteTask', 'restoreTask']
+  return page.evaluate(
+    async ([name, id, args]) => {
       const { scope } = await window.steady.getAccountContext()
-      const all = async (list) =>
-        new Promise((resolve) => {
-          const stop = window.steady.watchTaskList(scope, list, '2026-01-01', (tasks) => {
-            stop()
-            resolve(tasks)
-          })
-        })
-      const task = [
-        ...(await all('all')),
-        ...(await all('completed')),
-        ...(await all('deleted')),
-      ].find((listed) => listed.title === title)
-      const ofTask = ['renameTask', 'setTaskPriority', 'deleteTask', 'restoreTask']
-      const id = ofTask.includes(name) ? task.taskId : task.id
       return window.steady[name](scope, id, ...args)
     },
-    [name, title, args],
+    [name, ofTask.includes(name) ? task.taskId : task.id, args],
   )
+}
 
 async function quickAdd(title) {
   await line().fill(title)

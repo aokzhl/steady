@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
-import type { TaskDetails, TaskPriority, TaskSpace } from '@steady/task-sync'
+import type { TaskDetails, TaskSpace } from '@steady/task-sync'
 import {
   priorityFlagLabel,
   priorityLabel,
   priorityToken,
   taskPriorities,
 } from './model/task-priority.ts'
+import { noFilter } from './model/list-filter.ts'
 import { noteProblem } from './model/task-note.ts'
 import { titleProblem } from './model/task-title.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { itemsOf, shown, when } from './tooling/watches.ts'
 
 const today = '2026-12-10'
 const { open, closeAll } = testSpaces()
@@ -34,19 +36,8 @@ function detailsWhen(
   })
 }
 
-function listed(tasks: TaskSpace) {
-  return new Promise<{ title: string; priority: TaskPriority | null }[]>((resolve, reject) => {
-    const stop = tasks.watchList(
-      'today',
-      today,
-      (items) => {
-        stop()
-        resolve(items.map(({ title, priority }) => ({ title, priority })))
-      },
-      reject,
-    )
-  })
-}
+const listed = async (tasks: TaskSpace) =>
+  (await itemsOf(tasks, today, 'today')).map(({ title, priority }) => ({ title, priority }))
 
 describe.each(['guest', accountA])('the title and the priority of %s', (owner) => {
   test('are changed and kept after reopening the file, the rest of the task stays', async () => {
@@ -136,18 +127,10 @@ describe.each(['guest', accountA])('the title and the priority of %s', (owner) =
       note,
       title: 'Позвонить врачу утром',
     })
-    const [item] = await new Promise<object[]>((resolve, reject) => {
-      const stop = reopened.watchList(
-        'today',
-        today,
-        (items) => {
-          stop()
-          resolve(items)
-        },
-        reject,
-      )
-    })
-    expect(item).not.toHaveProperty('note')
+    const inToday = { today, list: { list: 'today', filter: noFilter } } as const
+    const snapshot = await when(shown(reopened, inToday, (all) => all))
+    expect(snapshot.tasks).toMatchObject([{ title: 'Позвонить врачу утром' }])
+    expect(JSON.stringify(snapshot)).not.toMatch(/"note"|справку/)
     await reopened.setNote(task.taskId, ' \n')
     expect((await detailsWhen(reopened, task.id))!.note).toBeNull()
   })

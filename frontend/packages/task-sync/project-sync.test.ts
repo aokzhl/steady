@@ -4,22 +4,12 @@ import type { ProjectListItem, TaskDetails, TaskSpace } from '@steady/task-sync'
 import { chosenProjectProblem, projectDeliveryNote, takesTasks } from '@steady/task-sync/project'
 import { hasQuickAdd } from '@steady/task-sync/task-list'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
+import { shownProjects, when } from './tooling/watches.ts'
 
 const day = '2026-12-23'
 
-function projectsWhen(tasks: TaskSpace, expected: (projects: ProjectListItem[]) => boolean) {
-  return new Promise<ProjectListItem[]>((resolve, reject) => {
-    const stop = tasks.watchProjects(
-      {},
-      (projects) => {
-        if (!expected(projects)) return
-        stop()
-        resolve(projects)
-      },
-      reject,
-    )
-  })
-}
+const projectsWhen = (tasks: TaskSpace, expected: (projects: ProjectListItem[]) => boolean) =>
+  when<ProjectListItem[]>(shownProjects(tasks, day), expected)
 const state = (expected: ProjectListItem['delivery']['state']) => (projects: ProjectListItem[]) =>
   projects[0]?.delivery.state === expected
 

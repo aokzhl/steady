@@ -1,31 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
-import type { TaskList, TaskListCounts, TaskListItem, TaskSpace } from '@steady/task-sync'
+import type { TaskList, TaskSpace } from '@steady/task-sync'
 import { taskLists } from './model/task-lists.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { countsOf, detailsOf, isEmpty, itemsOf } from './tooling/watches.ts'
 
 const today = '2026-12-10'
 const { open, closeAll } = testSpaces()
 
-/** The first value a watch gives. */
-const first = <T>(
-  watch: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
-) =>
-  new Promise<T>((resolve, reject) => {
-    const stop = watch((value) => {
-      stop()
-      resolve(value)
-    }, reject)
-  })
-
 const titles = async (tasks: TaskSpace, list: TaskList) =>
-  (await first<TaskListItem[]>((...on) => tasks.watchList(list, today, ...on))).map(
-    ({ title }) => title,
-  )
-
-const counts = (tasks: TaskSpace) =>
-  first<TaskListCounts>((...on) => tasks.watchCounts(today, ...on))
+  (await itemsOf(tasks, today, list)).map(({ title }) => title)
 
 describe.each(['guest', accountA])('undoing the creation of a task of %s', (owner) => {
   test('leaves nothing of the task in any list, also after reopening the file', async () => {
@@ -43,8 +28,8 @@ describe.each(['guest', accountA])('undoing the creation of a task of %s', (owne
       for (const list of taskLists)
         expect(await titles(space, list)).not.toContain('Позвонить в банк утром')
       expect(await titles(space, 'today')).toEqual(['Купить хлеб'])
-      expect(await counts(space)).toMatchObject({ all: 1, today: 1, inbox: 1 })
-      expect(await first((...on) => space.watchTask(added.id, ...on))).toBeNull()
+      expect(await countsOf(space, today)).toMatchObject({ all: 1, today: 1, inbox: 1 })
+      expect(await detailsOf(space, added.id)).toBeNull()
     }
     await gone(tasks)
     await closeAll()
@@ -67,7 +52,7 @@ describe.each(['guest', accountA])('undoing the creation of a task of %s', (owne
     })
     const added = await tasks.createTaskFromDraft()
     await tasks.undoCreation(added.taskId)
-    expect(await first<boolean>((...on) => tasks.watchEmpty(...on))).toBe(true)
+    expect(await isEmpty(tasks)).toBe(true)
     // The form starts anew: the draft became the task and went with it.
     expect(await tasks.readDraft()).toBeNull()
   })

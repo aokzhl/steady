@@ -12,9 +12,11 @@ import {
   openGuestTasks,
   taskSchema,
   type FirstLoad,
+  type TaskListItem,
   type TaskSpace,
 } from '@steady/task-sync'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
+import { shownItems, when } from './tooling/watches.ts'
 
 const account = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const encoded = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url')
@@ -132,6 +134,7 @@ function open(owner: 'guest' | 'account', service = fakeService()) {
 }
 
 const closeLast = () => opened.pop()?.close()
+const shownInbox = (tasks: TaskSpace) => shownItems(tasks, '2026-12-22', 'inbox')
 
 /** Every state of the first load the space reports, and a wait for one of them. */
 function followLoad(tasks: TaskSpace) {
@@ -160,7 +163,7 @@ test('an account loads its tasks until the first checkpoint, and says when it is
   service.network = true
   await load.until('loading')
   const titles: string[][] = []
-  tasks.watchList('inbox', '2026-12-22', (items) => titles.push(items.map(({ title }) => title)))
+  shownInbox(tasks)((items) => titles.push(items.map(({ title }) => title)))
   service.answer()
   await load.until('loaded')
   expect(load.states).toEqual(['loading', 'offline', 'loading', 'loaded'])
@@ -179,11 +182,10 @@ test('a task created before the first load is listed at once and does not end it
   const load = followLoad(tasks)
   await load.until('offline')
   await tasks.createTask({ title: 'Создана до загрузки', day: null })
-  await new Promise<void>((resolve) => {
-    tasks.watchList('inbox', '2026-12-22', (items) => {
-      if (items[0]?.title === 'Создана до загрузки') resolve()
-    })
-  })
+  await when<TaskListItem[]>(
+    shownInbox(tasks),
+    (items) => items[0]?.title === 'Создана до загрузки',
+  )
   expect(load.states).toEqual(['loading', 'offline'])
 })
 

@@ -17,7 +17,6 @@ import {
   type ListContext,
   type ListedOccurrence,
   type ListDays,
-  type TaskListCounts,
   type TaskListItem,
 } from '../model/task-lists.ts'
 import {
@@ -396,7 +395,7 @@ export type TaskSpace = SessionCommands & {
   discardRefused(task: string): Promise<void>
   /**
    * Moves a task (`taskId`) to «Удалённые» with the moment of the deletion: every other list, the
-   * counts and `watchDay` leave it out, and its other fields cannot be changed. Its rows stay with
+   * counts and the calendar leave it out, and its other fields cannot be changed. Its rows stay with
    * the title it had, for its focus history. An account sends the change to Focus with the
    * revision it was made on, so it joins changes of other fields on another device and conflicts
    * with a restoration there. Deleting a deleted task keeps its first moment.
@@ -535,11 +534,6 @@ export type TaskSpace = SessionCommands & {
    * since; one that is gone for good stays without it.
    */
   undoDeleteLabel(deleted: DeletedLabel): Promise<void>
-  /** Calls `listener` with the labels in the order they were created, live. */
-  watchLabels(
-    listener: (labels: LabelListItem[]) => void,
-    onError?: (error: Error) => void,
-  ): () => void
   /** Creates a project with a valid name, see `projectNameProblem`. Names may repeat. */
   createProject(input: { name: string; color?: ProjectColor | null }): Promise<TaskProject>
   /**
@@ -559,15 +553,6 @@ export type TaskSpace = SessionCommands & {
   /** Brings a project back from the archive with its tasks as they were. */
   restoreProject(project: string): Promise<void>
   /**
-   * Calls `listener` with the projects in the order they were created, live, each with the number of
-   * its open tasks: only the archived or the other ones with `archived`, else all.
-   */
-  watchProjects(
-    filter: { archived?: boolean },
-    listener: (projects: ProjectListItem[]) => void,
-    onError?: (error: Error) => void,
-  ): () => void
-  /**
    * Calls `listener` with one occurrence for its details, live, whatever list shows it; null once
    * the space has no such occurrence.
    */
@@ -577,27 +562,14 @@ export type TaskSpace = SessionCommands & {
     onError?: (error: Error) => void,
   ): () => void
   /**
-   * Calls `listener` with the day's tasks, the deleted ones and those of archived projects left
-   * out, now and after every local or
-   * synced change. Kept for the installed phone build; the lists use `watchList`.
+   * Calls `listener` with the items of «Все» for the local day `today` (`YYYY-MM-DD`), live: the open
+   * tasks a session can start for, and the done ones an open subtask keeps there. For a screen with no
+   * snapshot of its own, as «Фокус» of the phone. A new day takes a new watch.
    */
-  watchDay(
-    day: string,
-    listener: (tasks: TaskOccurrence[]) => void,
-    onError?: (error: Error) => void,
-  ): () => void
-  /**
-   * Calls `listener` with the items of `list`, a shared one or the one of a project or a label, for
-   * the local day `today` (`YYYY-MM-DD`), grouped and in order, now and after every local or synced
-   * change. `filter` narrows it as far as it works there, see `workingFilter`. A new day or filter
-   * takes a new watch.
-   */
-  watchList(
-    list: ListContext,
+  watchOpenTasks(
     today: string,
     listener: (items: TaskListItem[]) => void,
     onError?: (error: Error) => void,
-    filter?: ListFilter,
   ): () => void
   /**
    * Finds tasks and subtasks by the words of their title and of the plain text of their note, see
@@ -612,18 +584,6 @@ export type TaskSpace = SessionCommands & {
    */
   watchSearched(listener: () => void, onError?: (error: Error) => void): () => void
   /**
-   * Calls `listener` with the tasks of the calendar for the days from `from` to `through`, 42 at most,
-   * live, see `PeriodTasks`: the occurrences planned for them, of one-off tasks and every day the series
-   * give, done or missed too, and the tasks without a day, whatever the period. The open ones of archived
-   * projects are left out, as in the shared lists.
-   */
-  watchPeriod(
-    period: { from: string; through: string },
-    today: string,
-    listener: (tasks: PeriodTasks) => void,
-    onError?: (error: Error) => void,
-  ): () => void
-  /**
    * Calls `listener` with everything the open screens show, live, as one snapshot of one moment, see
    * `SpaceSnapshot`: a change of anything in it gives one new snapshot. Another request takes a new watch.
    */
@@ -632,17 +592,6 @@ export type TaskSpace = SessionCommands & {
     listener: (snapshot: SpaceSnapshot) => void,
     onError?: (error: Error) => void,
   ): () => void
-  /** Calls `listener` with the open tasks of each list for the local day `today`, live. */
-  watchCounts(
-    today: string,
-    listener: (counts: TaskListCounts) => void,
-    onError?: (error: Error) => void,
-  ): () => void
-  /**
-   * Calls `listener` with whether the space has no task at all but deleted ones, live. It tells an
-   * empty storage from an empty list.
-   */
-  watchEmpty(listener: (empty: boolean) => void, onError?: (error: Error) => void): () => void
   /**
    * Calls `listener` with whether the tasks of the account have reached this device, live; see
    * `FirstLoad`. It tells an empty list from one whose tasks are still to come.
@@ -1374,9 +1323,6 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         }
       })
     },
-    watchLabels(listener, onError) {
-      return watchRows(null, [], (_rows, catalog) => labelItems(catalog), listener, onError)
-    },
     async createProject({ name, color = null }) {
       assertOpen()
       const valid = validProjectName(name)
@@ -1422,21 +1368,6 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       await changeProject(project, 'archived', { archived: 0 })
     },
-    watchProjects({ archived }, listener, onError) {
-      return watchFamily(
-        listCondition(listing),
-        () => listParams(listDays('all', localDay(now()))),
-        { children: false },
-        (family, catalog) => {
-          const projects = projectItems(localDay(now()), listed(family, catalog), catalog)
-          return projects.filter(
-            (project) => archived === undefined || project.archived === archived,
-          )
-        },
-        listener,
-        onError,
-      )
-    },
     watchTask(occurrence, listener, onError) {
       return watchRead(
         [listing.query('1', byDay), []],
@@ -1446,38 +1377,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         onError,
       )
     },
-    watchDay(day, listener, onError) {
-      const byTitle = (a: TaskOccurrence, b: TaskOccurrence) =>
-        a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1
-      return watchFamily(
-        listCondition(listing),
-        listParams(listDays('tomorrow', addDays(day, -1))),
-        { children: false },
-        (family, catalog) =>
-          plannedBetween(listed(family, catalog), day, day)
-            .filter((shown) => !isArchived(shown))
-            .map(({ createdAt: _createdAt, ...shown }) => ({ ...shown, children: [] }))
-            .sort(byTitle),
-        listener,
-        onError,
-      )
-    },
-    watchPeriod({ from, through }, today, listener, onError) {
-      assertPeriod({ from, through }, today)
-      return watchFamily(
-        ...periodQuery({ from, through }, today),
-        { children: true },
-        periodItems({ from, through }, today),
-        listener,
-        onError,
-      )
-    },
-    watchList(list, today, listener, onError, filter = noFilter) {
-      assertList(list, today)
-      return watchFamily(
-        ...listQuery(list, today, filter),
-        { children: true },
-        itemsIn(list, today, filter),
+    watchOpenTasks(today, listener, onError) {
+      assertDay(today)
+      const [where, params] = listQuery('all', today, noFilter)
+      return watchRead(
+        [listing.query(where, byDay), params],
+        (tx) => readFamily(tx, where, params, { children: true }),
+        itemsIn('all', today, noFilter),
         listener,
         onError,
       )
@@ -1604,30 +1510,6 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         if (searchListeners.has(listener)) onError?.(error)
       })
       return () => void searchListeners.delete(listener)
-    },
-    watchCounts(today, listener, onError) {
-      assertDay(today)
-      // Only tasks of their own count.
-      return watchFamily(
-        listCondition(listing),
-        listParams(countedDays(today)),
-        { children: false },
-        (family, catalog) => {
-          const { tasks, series } = listed(family, catalog)
-          return listCounts(today, tasks, series)
-        },
-        listener,
-        onError,
-      )
-    },
-    watchEmpty(listener, onError) {
-      return watchRows<boolean, { present: number }>(
-        listing.anyTask,
-        [],
-        ([row]) => row?.present !== 1,
-        listener,
-        onError,
-      )
     },
     watchFirstLoad(listener, onError) {
       assertOpen()
@@ -2944,42 +2826,6 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       }
     }
 
-  /** `watchRows` for the items of `where` with what shows around them, see `readFamily`. */
-  function watchFamily<T>(
-    where: string,
-    params: unknown[] | (() => unknown[]),
-    around: Parameters<typeof readFamily>[3],
-    present: (family: Family<Row>, catalog: Catalog) => T,
-    listener: (value: T) => void,
-    onError?: (error: Error) => void,
-  ) {
-    const current = typeof params === 'function' ? params : () => params
-    return watchRead(
-      [listing.query(where, byDay), current()],
-      (tx) => readFamily(tx, where, current(), around),
-      present,
-      listener,
-      onError,
-    )
-  }
-
-  /** `watchRead` for the rows of `query`, none with null. */
-  function watchRows<T, R = Row>(
-    query: string | null,
-    params: unknown[],
-    present: (rows: R[], catalog: Catalog) => T,
-    listener: (value: T) => void,
-    onError?: (error: Error) => void,
-  ) {
-    return watchRead(
-      query === null ? null : [query, params],
-      async (tx) => (query === null ? [] : tx.getAll<R>(query, params)),
-      present,
-      listener,
-      onError,
-    )
-  }
-
   /**
    * Watches what `readRows` reads, all of it from the tables of `source`, and the projects and labels
    * of the space, and calls `listener` with what `present` makes of them, now, after every change of
@@ -2987,7 +2833,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
    * another moment than its project, its labels and its parent.
    */
   function watchRead<T, R>(
-    source: [query: string, params: unknown[]] | null,
+    source: [query: string, params: unknown[]],
     readRows: (tx: Pick<Transaction, 'getAll'>) => Promise<R>,
     present: (rows: R, catalog: Catalog) => T,
     listener: (value: T) => void,
@@ -2995,7 +2841,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   ) {
     const { projects, labels, links } = listing.catalog
     return watchTables(
-      [...(source === null ? [] : [source]), [projects], [labels], [links]],
+      [source, [projects], [labels], [links]],
       async (tx) => ({ rows: await readRows(tx), catalog: await readCatalogRows(tx) }),
       ({ rows, catalog }) => present(rows, toCatalog(catalog)),
       listener,

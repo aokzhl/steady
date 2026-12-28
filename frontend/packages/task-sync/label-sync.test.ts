@@ -4,24 +4,12 @@ import type { LabelListItem, TaskDetails, TaskSpace } from '@steady/task-sync'
 import { deliveryNote } from '@steady/task-sync/delivery-note'
 import { labelDeliveryNote, takesLinks } from '@steady/task-sync/label'
 import { device, fakeFocus, sync } from './tooling/test-devices.ts'
+import { shownLabels, when } from './tooling/watches.ts'
 
 const day = '2026-12-23'
 
-/** The first value of a watch that satisfies `expected`. */
-function when<T>(
-  watch: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
-  expected: (value: T) => boolean = () => true,
-) {
-  return new Promise<T>((resolve, reject) => {
-    const stop = watch((value) => {
-      if (!expected(value)) return
-      stop()
-      resolve(value)
-    }, reject)
-  })
-}
 const labelsWhen = (tasks: TaskSpace, expected?: (labels: LabelListItem[]) => boolean) =>
-  when<LabelListItem[]>((...on) => tasks.watchLabels(...on), expected)
+  when<LabelListItem[]>(shownLabels(tasks), expected)
 const detailsWhen = (
   tasks: TaskSpace,
   occurrence: string,

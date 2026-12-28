@@ -8,21 +8,20 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   openAccountTasks,
   taskSchema,
-  type AccountTasks,
   type TaskChangeOperation,
   type TaskChangeOutcome,
   type TaskDetails,
   type TaskList,
-  type TaskListItem,
   type TaskOccurrence,
   type TaskSpace,
   type TaskSyncPorts,
 } from '@steady/task-sync'
+import { itemsOf, shownDay } from './tooling/watches.ts'
 
 const accountA = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const accountB = '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78'
 let dir: string
-const opened: AccountTasks[] = []
+const opened: TaskSpace[] = []
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'steady-task-sync-'))
@@ -251,8 +250,8 @@ function fakeFocus() {
   return focus
 }
 
-const databases = new WeakMap<AccountTasks, PowerSyncDatabase>()
-const database = (tasks: AccountTasks) => databases.get(tasks)!
+const databases = new WeakMap<TaskSpace, PowerSyncDatabase>()
+const database = (tasks: TaskSpace) => databases.get(tasks)!
 
 function open(owner = accountA, focus = fakeFocus()) {
   const file = new PowerSyncDatabase({
@@ -281,10 +280,12 @@ async function closeLast() {
   await opened.pop()?.close()
 }
 
-function nextList(tasks: AccountTasks, day: string) {
+/** The tasks planned for `day` each time they change. */
+function nextList(tasks: TaskSpace, day: string) {
   const lists: TaskOccurrence[][] = []
   const waiters: (() => void)[] = []
-  const stop = tasks.watchDay(day, (list) => {
+  const watch = shownDay(tasks, day)
+  const stop = watch((list) => {
     lists.push(list)
     waiters.splice(0).forEach((wake) => wake())
   })
@@ -307,7 +308,7 @@ const plain = ({ id, taskId, title, completed }: TaskOccurrence) => ({
 const plainList = (list: TaskOccurrence[]) => list.map(plain)
 
 /** The day's tasks as they are listed now. */
-async function listed(tasks: AccountTasks, day = '2026-12-10') {
+async function listed(tasks: TaskSpace, day = '2026-12-10') {
   const watch = nextList(tasks, day)
   const list = await watch.until(() => true)
   watch.stop()
@@ -489,7 +490,7 @@ function sentTimes(focus: FakeFocus) {
 const titleOf = (operation: TaskChangeOperation) =>
   'data' in operation && 'title' in operation.data ? operation.data.title : undefined
 
-async function delivered(tasks: AccountTasks) {
+async function delivered(tasks: TaskSpace) {
   await eventually(async () => (await tasks.unsentChanges()) === 0)
 }
 
@@ -624,7 +625,7 @@ test('only a change of the completion is recorded', async () => {
  * queue is empty. Writing the synced tables directly stands in for the sync service, which
  * these tests do not run.
  */
-async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
+async function checkpoint(tasks: TaskSpace, focus: FakeFocus) {
   expect(await tasks.unsentChanges()).toBe(0)
   await database(tasks).writeTransaction(async (tx) => {
     await tx.execute('DELETE FROM ps_data__tasks')
@@ -663,7 +664,7 @@ async function checkpoint(tasks: AccountTasks, focus: FakeFocus) {
 
 /** An occurrence of a task from another device that Focus holds and a checkpoint brought. */
 async function synced(
-  tasks: AccountTasks,
+  tasks: TaskSpace,
   focus: FakeFocus,
   state: { completed: boolean; revision: number },
 ) {
@@ -812,18 +813,7 @@ test('a conflict keeps the confirmed and the local completion', async () => {
   await checkpoint(tasks, focus)
   expect(await listed(tasks)).toMatchObject([conflict])
   // The lists place it by the completion this device shows, not by the synced one.
-  const inList = (list: TaskList) =>
-    new Promise<TaskListItem[]>((resolve, reject) => {
-      const stop = tasks.watchList(
-        list,
-        '2026-12-20',
-        (items) => {
-          stop()
-          resolve(items)
-        },
-        reject,
-      )
-    })
+  const inList = (list: TaskList) => itemsOf(tasks, '2026-12-20', list)
   expect(await inList('completed')).toMatchObject([conflict])
   expect(await inList('all')).toEqual([])
   await expect(tasks.setCompleted(occurrence, false)).rejects.toThrow()
@@ -873,7 +863,7 @@ test('an answer that reaches a closed space is dropped and the reopened space se
   }) as TaskSyncPorts['authorized']
   const tasks = open(accountA, focus)
   const lists: TaskOccurrence[][] = []
-  tasks.watchDay('2026-12-10', (list) => lists.push(list))
+  shownDay(tasks, '2026-12-10')((list) => lists.push(list))
   await tasks.createTask({ title: 'Позвонить врачу', day: '2026-12-10' })
   await eventually(() => focus.uploads.length === 1)
   // Closing does not wait for Focus.
@@ -945,7 +935,7 @@ test('switching A → B → A keeps the queue of A for A and sends it after the 
   await a.close()
   await expect(a.createTask({ title: 'После выхода', day: '2026-12-10' })).rejects.toThrow()
   await expect(a.setCompleted(occurrence, false)).rejects.toThrow()
-  expect(() => a.watchDay('2026-12-10', () => {})).toThrow()
+  expect(() => shownDay(a, '2026-12-10')(() => {})).toThrow()
 
   // A may have tried to send its mark before it closed; from here on only B may send.
   focus.senders.length = 0
@@ -1110,7 +1100,7 @@ test('a day chosen while another device moved the task conflicts and stays on th
   ).toMatchObject({ scheduledOn: '2026-12-24', plannedTime: null, delivery: conflict })
   expect(focus.scheduled.get(task.id)?.scheduled_on).toBe('2026-12-11')
   // The task is in the list of the day this device chose, not of the one Focus has.
-  expect(await itemsOf(tasks, 'tomorrow')).toEqual([])
+  expect(await listOf(tasks, 'tomorrow')).toEqual([])
 
   // Another day over the conflict stays here too, and the same day on Focus ends the conflict.
   await tasks.setSchedule(task.id, { day: null, plannedTime: null })
@@ -1433,19 +1423,8 @@ test('a refused title keeps the local one with its reason and leaves the mark fr
   expect(focus.occurrences.get(task.id)?.completed).toBe(true)
 })
 
-/** The items of a list as they are now. */
-const itemsOf = (tasks: TaskSpace, list: TaskList) =>
-  new Promise<TaskListItem[]>((resolve, reject) => {
-    const stop = tasks.watchList(
-      list,
-      '2026-12-10',
-      (items) => {
-        stop()
-        resolve(items)
-      },
-      reject,
-    )
-  })
+/** The items of a list of the day of the tasks as they are now. */
+const listOf = (tasks: TaskSpace, list: TaskList) => itemsOf(tasks, '2026-12-10', list)
 
 test('a deletion and a restoration are sent as changes of their group in a chain', async () => {
   const focus = fakeFocus()
@@ -1496,7 +1475,7 @@ test('a deletion here and a restoration elsewhere conflict and keep the local on
   expect(shown.deletedAt).not.toBeNull()
   expect(shown.delivery).toEqual({ state: 'conflict', group: 'deleted', deleted: false })
   expect(await listed(tasks)).toEqual([])
-  expect(await itemsOf(tasks, 'deleted')).toMatchObject([{ id: task.id }])
+  expect(await listOf(tasks, 'deleted')).toMatchObject([{ id: task.id }])
   await expect(tasks.renameTask(task.taskId, 'Другое')).rejects.toThrow('Задача удалена.')
   // Restoring it here is what Focus holds: nothing is left to choose or to send.
   await tasks.restoreTask(task.taskId)
@@ -1514,7 +1493,7 @@ test('a deletion here and a restoration elsewhere conflict and keep the local on
   expect(await listed(tasks)).toMatchObject([
     { id: task.id, delivery: { state: 'conflict', group: 'deleted', deleted: true } },
   ])
-  expect(await itemsOf(tasks, 'deleted')).toEqual([])
+  expect(await listOf(tasks, 'deleted')).toEqual([])
   // The task stays usable here: its other changes are still sent.
   await tasks.setCompleted(task.id, true)
   await delivered(tasks)
@@ -1531,20 +1510,20 @@ test('a task deleted on two devices is no conflict', async () => {
   await tasks.deleteTask(task.taskId)
   await delivered(tasks)
   await checkpoint(tasks, focus)
-  expect(await itemsOf(tasks, 'deleted')).toMatchObject([
+  expect(await listOf(tasks, 'deleted')).toMatchObject([
     { id: task.id, delivery: { state: 'confirmed' }, deletedAt: '2026-12-10T12:00:00.000000Z' },
   ])
 })
 
 /** The changes this device keeps because Focus did not accept them. */
-const keptChanges = (tasks: AccountTasks) =>
+const keptChanges = (tasks: TaskSpace) =>
   database(tasks).getAll<{ reason: string }>('SELECT reason FROM unaccepted_changes')
 
 /**
  * Waits until the device has looked through the conflicts it keeps for `task`, as it does after a
  * change of the tables: in the same pass it forgets one added here, which no longer matters.
  */
-async function conflictsReviewed(tasks: AccountTasks, task: TaskOccurrence) {
+async function conflictsReviewed(tasks: TaskSpace, task: TaskOccurrence) {
   await database(tasks).writeTransaction(async (tx) => {
     await tx.execute(
       `INSERT INTO unaccepted_changes
@@ -1654,8 +1633,8 @@ test('a deletion conflict settled by restoring here does not come back', async (
   // Another device deletes the task later: it is deleted here too.
   inFocus.deleted = { value: '2026-12-10T12:00:00.000000Z', revision: 4 }
   await checkpoint(tasks, focus)
-  expect(await itemsOf(tasks, 'today')).toEqual([])
-  expect(await itemsOf(tasks, 'deleted')).toMatchObject([
+  expect(await listOf(tasks, 'today')).toEqual([])
+  expect(await listOf(tasks, 'deleted')).toMatchObject([
     { id: task.id, delivery: { state: 'confirmed' } },
   ])
 })
@@ -1809,8 +1788,8 @@ test.each(['before', 'after'])(
     await tasks.discardRefused(refused.taskId)
     expect(await tasks.unsentChanges()).toBe(0)
     const gone = async (space: TaskSpace) => {
-      expect(await itemsOf(space, 'today')).toMatchObject([{ id: kept.id }])
-      expect(await itemsOf(space, 'deleted')).toEqual([])
+      expect(await listOf(space, 'today')).toMatchObject([{ id: kept.id }])
+      expect(await listOf(space, 'deleted')).toEqual([])
     }
     await gone(tasks)
     expect(await database(tasks).getAll('SELECT id FROM unaccepted_changes')).toEqual([])

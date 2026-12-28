@@ -21,7 +21,6 @@ import {
   openAccountTasks,
   openGuestTasks,
   untilFirstLoad,
-  type AccountTasks,
   type TaskSpace,
   type SyncToken,
   taskSchema,
@@ -59,6 +58,14 @@ import {
   schemaBeforeSeriesSubtasks,
   schemaBeforeWeeks,
 } from './legacy-client.ts'
+import {
+  calendarOf,
+  shownDay,
+  shownItems,
+  shownLabels,
+  shownPeriod,
+  shownProjects,
+} from './watches.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -145,15 +152,15 @@ function httpApi(origins: Origins) {
 }
 
 /**
- * The open Today of an account space: one watch of the day for as long as the space is open.
+ * The tasks of an account space planned for the day: one watch for as long as the space is open.
  * `until` waits for this same list to match, as the open screen of the app would show it.
  */
 function openToday(tasks: TaskSpace) {
   let list: TaskOccurrence[] | null = null
   let failure: Error | null = null
   const changed = new Set<() => void>()
-  tasks.watchDay(
-    day,
+  const watch = shownDay(tasks, day)
+  watch(
     (next) => {
       list = next
       for (const check of changed) check()
@@ -359,15 +366,13 @@ function listed(
         end(() => reject(new Error(`Timed out, last ${listKey(list)}: ` + JSON.stringify(last)))),
       30_000,
     )
-    const stop = tasks.watchList(
-      list,
-      day,
+    const watch = shownItems(tasks, day, list, filter)
+    const stop = watch(
       (items) => {
         last = items
         if (expected(items)) end(() => resolve(items))
       },
       (error) => end(() => reject(error)),
-      filter,
     )
   })
 }
@@ -385,8 +390,7 @@ function projectsOf(tasks: TaskSpace, expected: (projects: ProjectListItem[]) =>
       () => end(() => reject(new Error('Timed out, last projects: ' + JSON.stringify(last)))),
       30_000,
     )
-    const stop = tasks.watchProjects(
-      {},
+    const stop = shownProjects(tasks, day)(
       (projects) => {
         last = projects
         if (expected(projects)) end(() => resolve(projects))
@@ -409,7 +413,7 @@ function labelsOf(tasks: TaskSpace, expected: (labels: LabelListItem[]) => boole
       () => end(() => reject(new Error('Timed out, last labels: ' + JSON.stringify(last)))),
       30_000,
     )
-    const stop = tasks.watchLabels(
+    const stop = shownLabels(tasks)(
       (labels) => {
         last = labels
         if (expected(labels)) end(() => resolve(labels))
@@ -495,7 +499,7 @@ async function work(tasks: TaskSpace, occurrence: string): Promise<string> {
 }
 const labelNames = (task: TaskOccurrence) => (task.labels ?? []).map(({ name }) => name).join()
 
-async function delivered(tasks: AccountTasks) {
+async function delivered(tasks: TaskSpace) {
   for (let i = 0; (await tasks.unsentChanges()) > 0; i++) {
     // The machines of CI take over ten seconds for a request of a hundred changes.
     if (i > 1800) throw new Error('The queue was not delivered to Focus')
@@ -1544,19 +1548,15 @@ try {
   /** The occurrence of the series of `source` as `tasks` lists it for the days from the 12th on. */
   const dayOfWalk = (tasks: ReturnType<typeof openToday>, source: string) =>
     new Promise<TaskListItem>((resolve, reject) => {
-      const stop = tasks.watchPeriod(
-        { from: d12, through: '2026-12-20' },
-        day,
-        ({ planned }) => {
-          const found = planned.find(
-            (item) => item.taskId === walk.taskId && item.series?.on === source,
-          )
-          if (!found) return
-          setTimeout(() => stop())
-          resolve(found)
-        },
-        reject,
-      )
+      const watch = shownPeriod(tasks, d12, '2026-12-20', day)
+      const stop = watch(({ planned }) => {
+        const found = planned.find(
+          (item) => item.taskId === walk.taskId && item.series?.on === source,
+        )
+        if (!found) return
+        setTimeout(() => stop())
+        resolve(found)
+      }, reject)
     })
   const walkOn = async (
     tasks: ReturnType<typeof openToday>,
@@ -1583,17 +1583,9 @@ try {
         scheduledOn === d14 && completed && delivery.state === 'confirmed',
     )
     assert.equal(moved.id, movedDay)
-    const on = await new Promise<TaskListItem[]>((resolve, reject) => {
-      const stop = tasks.watchPeriod(
-        { from: d12, through: d14 },
-        day,
-        ({ planned }) => {
-          setTimeout(() => stop())
-          resolve(planned.filter(({ taskId }) => taskId === walk.taskId))
-        },
-        reject,
-      )
-    })
+    const on = (await calendarOf(tasks, d12, d14, day)).planned.filter(
+      ({ taskId }) => taskId === walk.taskId,
+    )
     // None on its own day, two on the new one.
     assert.deepEqual(
       on.map(({ scheduledOn }) => scheduledOn),
@@ -1717,18 +1709,14 @@ try {
         stop()
         reject(new Error('The occurrences did not arrive'))
       }, 30_000)
-      const stop = tasks.watchPeriod(
-        { from: day, through: '2026-12-20' },
-        day,
-        ({ planned }) => {
-          const own = planned.filter(({ taskId }) => taskId === task)
-          if (!expected(own)) return
-          clearTimeout(timer)
-          setTimeout(() => stop())
-          resolve(own)
-        },
-        reject,
-      )
+      const watch = shownPeriod(tasks, day, '2026-12-20', day)
+      const stop = watch(({ planned }) => {
+        const own = planned.filter(({ taskId }) => taskId === task)
+        if (!expected(own)) return
+        clearTimeout(timer)
+        setTimeout(() => stop())
+        resolve(own)
+      }, reject)
     })
   const daysIn = (items: readonly TaskListItem[]) =>
     items.map(({ scheduledOn, completed }) => scheduledOn + (completed ? ' ✓' : '')).join(', ')
@@ -2027,20 +2015,16 @@ try {
         stop()
         reject(new Error(`No such ${source} of «Сборы», last: ` + JSON.stringify(last)))
       }, 30_000)
-      const stop = tasks.watchPeriod(
-        { from: now, through: later },
-        now,
-        ({ planned }) => {
-          last = planned.find(
-            ({ taskId, series }) => taskId === packing.taskId && series?.on === source,
-          )
-          if (!last || !expected(last)) return
-          clearTimeout(timer)
-          setTimeout(() => stop())
-          resolve(last)
-        },
-        reject,
-      )
+      const watch = shownPeriod(tasks, now, later, now)
+      const stop = watch(({ planned }) => {
+        last = planned.find(
+          ({ taskId, series }) => taskId === packing.taskId && series?.on === source,
+        )
+        if (!last || !expected(last)) return
+        clearTimeout(timer)
+        setTimeout(() => stop())
+        resolve(last)
+      }, reject)
     })
   const stepsOf = ({ children }: TaskListItem) =>
     children.map(({ title, completed }) => title + (completed ? ' ✓' : '')).join(', ')
@@ -2187,18 +2171,10 @@ try {
     const another = { kind: 'days', days: [((weekday + 2) % 7) + 1] } as const
     await macA.setSchedule(reading.id, { day: worksOn, plannedTime: null, repeat: another })
     for (const tasks of [macA, phoneA]) {
-      const shows = (from: string) =>
-        new Promise<string[]>((resolve, reject) => {
-          const stop = tasks.watchPeriod(
-            { from, through: from },
-            from,
-            ({ planned }) => {
-              setTimeout(() => stop())
-              resolve(planned.filter(({ taskId }) => taskId === reading.taskId).map(({ id }) => id))
-            },
-            reject,
-          )
-        })
+      const shows = async (on: string) =>
+        (await calendarOf(tasks, on, on, on)).planned
+          .filter(({ taskId }) => taskId === reading.taskId)
+          .map(({ id }) => id)
       await waitFor(async () => (await shows(addDays(worksOn, 1))).length === 0)
       assert.deepEqual(await shows(worksOn), [reading.id])
     }

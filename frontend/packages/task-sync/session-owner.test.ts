@@ -9,7 +9,6 @@ import { afterEach, describe, expect, test } from 'vitest'
 import {
   taskSchema,
   type ActiveSession,
-  type PeriodTasks,
   type Repeat,
   type TaskSpace,
   type TimeResult,
@@ -24,7 +23,7 @@ import {
 import { schemaBeforePomodoroPlans } from './tooling/legacy-client.ts'
 import { databases, device, fakeFocus, sync } from './tooling/test-devices.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
-import { addSeries, detailsOf, itemsOf, when } from './tooling/watches.ts'
+import { addSeries, calendarOf, detailsOf, itemsOf, shownPeriod, when } from './tooling/watches.ts'
 
 // What becomes of a session with its task (#178), and of a day of a series with its work (#170).
 
@@ -159,10 +158,8 @@ test('the session of a subtask is called by its path, with the title of now', as
 })
 
 describe('a day of a series with work', () => {
-  const calendarOf = async (tasks: TaskSpace, from: string, through = from) =>
-    (
-      await when<PeriodTasks>((...on) => tasks.watchPeriod({ from, through }, today, ...on))
-    ).planned.map(({ id }) => id)
+  const plannedOn = async (tasks: TaskSpace, day: string) =>
+    (await calendarOf(tasks, day, day, today)).planned.map(({ id }) => id)
   const rows = (tasks: TaskSpace, database = spaces.databaseOf(tasks)) =>
     database.getAll<{ id: string }>('SELECT id FROM task_occurrences ORDER BY id')
   const tomorrow = '2026-12-25'
@@ -202,7 +199,7 @@ describe('a day of a series with work', () => {
         children: [step()],
       })
       const [item] = await itemsOf(tasks, today, 'today')
-      const [planned] = await calendarOf(tasks, tomorrow)
+      const [planned] = await plannedOn(tasks, tomorrow)
       const next = (await detailsOf(tasks, planned!))!
       const target = of === 'task' ? next : next.children[0]!
       const id = await startOn(tasks, target.id)
@@ -210,23 +207,20 @@ describe('a day of a series with work', () => {
       await tasks.pauseSession(id)
       // From today on only on Mondays: Friday is no day of it any more.
       await tasks.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1]) })
-      expect(await calendarOf(tasks, tomorrow)).toEqual([planned])
+      expect(await plannedOn(tasks, tomorrow)).toEqual([planned])
       expect(await sessionOf(tasks)).toMatchObject({ owner: { occurrence: target.id } })
       await tasks.stopSession(id)
-      expect(await calendarOf(tasks, tomorrow)).toEqual([planned])
-      expect(await calendarOf(tasks, '2026-12-26')).toEqual([])
+      expect(await plannedOn(tasks, tomorrow)).toEqual([planned])
+      expect(await plannedOn(tasks, '2026-12-26')).toEqual([])
 
       // One stopped at once left nothing, and its day goes with the session.
       await tasks.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1, 6]) })
-      const [saturday] = await calendarOf(tasks, '2026-12-26')
+      const [saturday] = await plannedOn(tasks, '2026-12-26')
       const short = await startOn(tasks, saturday!)
       await tasks.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1]) })
       const shown: string[][] = []
-      const stop = tasks.watchPeriod(
-        { from: '2026-12-26', through: '2026-12-26' },
-        today,
-        ({ planned: items }) => shown.push(items.map((each) => each.id)),
-      )
+      const watch = shownPeriod(tasks, '2026-12-26', '2026-12-26', today)
+      const stop = watch(({ planned: items }) => shown.push(items.map((each) => each.id)))
       await expect.poll(() => shown.at(-1)).toEqual([saturday])
       await tasks.stopSession(short)
       await expect.poll(() => shown.at(-1)).toEqual([])
@@ -246,7 +240,7 @@ describe('a day of a series with work', () => {
       repeat: { kind: 'weekly' },
     })
     expect(next).toBeNull()
-    expect(await calendarOf(tasks, today)).toEqual([item!.id])
+    expect(await plannedOn(tasks, today)).toEqual([item!.id])
     expect(await sessionOf(tasks)).toMatchObject({ id, owner: { occurrence: item!.id } })
     await tasks.setCompleted(item!.id, true)
     expect(await sessionOf(tasks)).toBeNull()
@@ -270,11 +264,11 @@ describe('a day of a series with work', () => {
       expect(
         await tasks.setSchedule(next!.id, { day: today, plannedTime: null, repeat: only([1]) }),
       ).toBeNull()
-      expect(await calendarOf(tasks, today)).toEqual([next!.id])
+      expect(await plannedOn(tasks, today)).toEqual([next!.id])
       const working = (await sessionOf(tasks))!
       expect((working.parent ?? working.owner!).occurrence).toBe(next!.id)
       await tasks.stopSession(id)
-      expect(await calendarOf(tasks, today)).toEqual([next!.id])
+      expect(await plannedOn(tasks, today)).toEqual([next!.id])
       expect(await resultsOf(tasks)).toMatchObject([
         { activeSeconds: 120, owner: { occurrence: working.owner!.occurrence } },
       ])
@@ -286,7 +280,7 @@ describe('a day of a series with work', () => {
     const mac = device('mac', focus, clocks)
     await addSeries(mac, 'Прогулка', { day: today, repeat: { kind: 'daily' } })
     await sync(mac, focus)
-    const [planned] = await calendarOf(mac, tomorrow)
+    const [planned] = await plannedOn(mac, tomorrow)
     const id = await startOn(mac, planned!)
     pass(3)
     focus.respond = (operations) =>
@@ -302,7 +296,7 @@ describe('a day of a series with work', () => {
     expect(await resultsOf(mac)).toMatchObject([{ refused: 'invalid' }])
     const [item] = await itemsOf(mac, today, 'today')
     await mac.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1]) })
-    expect(await calendarOf(mac, tomorrow)).toEqual([planned])
+    expect(await plannedOn(mac, tomorrow)).toEqual([planned])
   })
 
   test('stays on another device once its result comes', async () => {
@@ -312,7 +306,7 @@ describe('a day of a series with work', () => {
     await addSeries(mac, 'Прогулка', { day: today, repeat: { kind: 'daily' } })
     await sync(mac, focus)
     await sync(phone, focus)
-    const [planned] = await calendarOf(mac, tomorrow)
+    const [planned] = await plannedOn(mac, tomorrow)
     const id = await startOn(mac, planned!)
     pass(3)
     await mac.stopSession(id)
@@ -322,7 +316,7 @@ describe('a day of a series with work', () => {
     await phone.setSchedule(item!.id, { day: today, plannedTime: null, repeat: only([1]) })
     await sync(phone, focus)
     await sync(mac, focus)
-    for (const tasks of [mac, phone]) expect(await calendarOf(tasks, tomorrow)).toEqual([planned])
+    for (const tasks of [mac, phone]) expect(await plannedOn(tasks, tomorrow)).toEqual([planned])
     expect(await rows(phone, databases.get(phone)!)).toContainEqual({ id: planned })
   })
 })

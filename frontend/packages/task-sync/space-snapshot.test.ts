@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import type {
   ListContext,
   ListFilter,
-  ListedRecord,
   SpaceRequest,
   SpaceSnapshot,
   TaskListItem,
@@ -15,8 +14,8 @@ import {
   addSeries,
   countsOf,
   detailsOf,
+  itemsFrom,
   itemsOf,
-  calendarOf,
   ticking,
   when,
 } from './tooling/watches.ts'
@@ -30,53 +29,50 @@ const nothing: SpaceRequest = { today, list: null, period: null, occurrence: nul
 const snapshotOf = (tasks: TaskSpace, request: Partial<SpaceRequest>) =>
   when<SpaceSnapshot>((...on) => tasks.watchSpace({ ...nothing, ...request }, ...on))
 
-/** The items the places of a snapshot stand for, as the lists have them. */
-function itemsFrom(snapshot: SpaceSnapshot, places: readonly ListedRecord[]): TaskListItem[] {
-  return places.map(({ id, children, ...place }) => {
-    const occurrence = snapshot.occurrences.find((record) => record.id === id)!
-    const task = snapshot.tasks.find((record) => record.id === occurrence.taskId)!
-    const project = snapshot.projects.find((record) => record.id === task.projectId)
-    const labels = snapshot.labels.filter((record) => task.labelIds.includes(record.id))
-    return {
-      ...occurrence,
-      ...place,
-      title: task.title,
-      priority: task.priority,
-      project: project
-        ? {
-            id: project.id,
-            name: project.name,
-            color: project.color,
-            archived: project.archived,
-            createdAt: project.createdAt,
-          }
-        : null,
-      labels: labels.map(({ id: label, name, color, createdAt }) => ({
-        id: label,
-        name,
-        color,
-        createdAt,
-      })),
-      children: itemsFrom(snapshot, children),
-    }
-  })
-}
+/**
+ * The items of a list as lines, with all it tells of them but the ids: «Уборка · 2026-12-23 · Дом · #потом
+ * · 1/2», then «› Пыль ✓ · …» for each subtask.
+ */
+const linesOf = (items: readonly TaskListItem[]): string[] =>
+  items.flatMap((item) => [
+    [
+      item.title + (item.completed ? ' ✓' : ''),
+      item.scheduledOn ?? (item.series ? `${item.series.period} ${item.series.on}` : 'без даты'),
+      item.plannedTime !== null && item.plannedTime + ' мин',
+      item.scheduledOn !== null && item.series?.period,
+      item.priority,
+      item.project && item.project.name + (item.project.archived ? ' (архив)' : ''),
+      ...item.labels.map(({ name }) => '#' + name),
+      item.progress && `${item.progress.done}/${item.progress.total}`,
+      item.group.kind === 'overdue' && 'просрочена',
+      item.deletedAt && 'удалена',
+      item.contextOnly && 'ради подзадачи',
+      item.keptForChildren && 'осталась с подзадачей',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    ...linesOf(item.children).map((line) => '› ' + line),
+  ])
 
 describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
+  // Without a session the changes of the account wait for a sign-in.
+  const state = owner === 'guest' ? 'local' : 'signInRequired'
   let tasks: TaskSpace
   /** The occurrences of the tasks by their titles. */
   let ids: Record<string, string>
   let home: string
+  let old: string
   let urgent: string
+  let quiet: string
 
   // Every kind of a task there is, so that nothing of an item is lost on its way through the records.
   beforeEach(async () => {
     tasks = open(owner, ticking('2026-12-20T09:00:00.000Z'))
     ids = {}
     home = (await tasks.createProject({ name: 'Дом', color: 'teal' })).id
-    const old = (await tasks.createProject({ name: 'Старый' })).id
+    old = (await tasks.createProject({ name: 'Старый' })).id
     urgent = (await tasks.createLabel({ name: 'срочно' })).id
-    const quiet = (await tasks.createLabel({ name: 'потом' })).id
+    quiet = (await tasks.createLabel({ name: 'потом' })).id
     const add = async (
       title: string,
       more: Partial<Parameters<TaskSpace['createTask']>[0]> = {},
@@ -97,6 +93,10 @@ describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
     await tasks.setPriority((await add('Важная')).taskId, 'high')
     await tasks.deleteTask((await add('Удалена')).taskId)
     await add('В архиве', { project: old })
+    await tasks.setPlannedTime((await add('Звонок', { day: '2026-12-24' })).id, 600)
+    const report = await add('Отчёт', { project: home })
+    await tasks.addChild(report.taskId, { title: 'Выводы' })
+    await tasks.setCompleted(report.id, true)
     await tasks.archiveProject(old)
     const daily = await addSeries(tasks, 'Зарядка', {
       day: '2026-12-21',
@@ -106,7 +106,7 @@ describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
     await tasks.setCompleted(daily.id, true)
     ids['Зарядка'] = daily.id
     await addSeries(tasks, 'Уроки', { day: '2026-12-21', repeat: { kind: 'weekly' } })
-    // The account finds out by itself that it has no session: until then two reads may tell another delivery.
+    // The account finds out by itself that it has no session: until then a delivery may be told as pending.
     if (owner !== 'guest')
       await expect
         .poll(
@@ -116,37 +116,204 @@ describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
         .not.toContain('pending')
   })
 
-  const shared = ['all', 'today', 'tomorrow', 'next7', 'inbox', 'completed', 'deleted'] as const
-  test('has every list as its own watch', async () => {
-    const lists: [ListContext, ListFilter][] = [
-      ...shared.map((list): [ListContext, ListFilter] => [list, noFilter]),
-      ['all', { ...noFilter, labels: [urgent] }],
-      [{ project: home }, noFilter],
-      [{ project: home }, { ...noFilter, period: 'completed' }],
-      [{ label: urgent }, noFilter],
+  const cleaning = [
+    'Уборка · 2026-12-23 · Дом · #потом · 1/2',
+    '› Пыль ✓ · 2026-12-23 · Дом',
+    '› Пол · 2026-12-23 · Дом · #срочно',
+  ]
+  /** «Зарядка» of a day with its subtask, done or not. */
+  const exerciseOn = (day: string, mark = '') => [
+    `Зарядка${mark} · ${day} · day · 0/1`,
+    `› Разминка · ${day} · day`,
+  ]
+  const keptReport = [
+    'Отчёт ✓ · 2026-12-23 · Дом · 0/1 · осталась с подзадачей',
+    '› Выводы · 2026-12-23 · Дом',
+  ]
+  const report = ['Отчёт ✓ · 2026-12-23 · Дом · 0/1', '› Выводы · 2026-12-23 · Дом']
+  const call = 'Звонок · 2026-12-24 · 600 мин'
+  const lessons = 'Уроки · week 2026-12-21'
+  const ofUrgent = [
+    'Просрочена · 2026-12-20 · #срочно · #потом',
+    'Уборка · 2026-12-23 · Дом · #потом · 1/2 · ради подзадачи',
+    '› Пол · 2026-12-23 · Дом · #срочно',
+  ]
+
+  const everything = [
+    'Просрочена · 2026-12-20 · #срочно · #потом',
+    ...cleaning,
+    'Важная · 2026-12-23 · high',
+    ...keptReport,
+    ...exerciseOn(today),
+    ...[call, lessons, 'Без дня · без даты'],
+  ]
+
+  test('has the items of every list in order, with all a list tells of them', async () => {
+    const lists: [ListContext, ListFilter, string[]][] = [
+      ['all', noFilter, everything],
+      [
+        'today',
+        noFilter,
+        [
+          'Просрочена · 2026-12-20 · #срочно · #потом · просрочена',
+          ...cleaning,
+          'Готова ✓ · 2026-12-23 · Дом',
+          'Важная · 2026-12-23 · high',
+          ...report,
+          ...exerciseOn(today),
+          lessons,
+        ],
+      ],
+      ['tomorrow', noFilter, [call, ...exerciseOn('2026-12-24')]],
+      [
+        'next7',
+        noFilter,
+        [
+          ...cleaning,
+          'Готова ✓ · 2026-12-23 · Дом',
+          'Важная · 2026-12-23 · high',
+          ...report,
+          ...exerciseOn(today),
+          call,
+        ],
+      ],
+      [
+        'inbox',
+        noFilter,
+        [
+          'Просрочена · 2026-12-20 · #срочно · #потом',
+          'Важная · 2026-12-23 · high',
+          ...exerciseOn(today),
+          ...[call, lessons, 'Без дня · без даты'],
+        ],
+      ],
+      ['completed', noFilter, [...exerciseOn('2026-12-21', ' ✓'), 'Готова ✓ · 2026-12-23 · Дом']],
+      ['deleted', noFilter, ['Удалена · 2026-12-23 · удалена']],
+      ['all', { ...noFilter, labels: [urgent] }, ofUrgent],
+      [{ project: home }, noFilter, [...cleaning, ...keptReport]],
+      [{ project: home }, { ...noFilter, period: 'completed' }, ['Готова ✓ · 2026-12-23 · Дом']],
+      [{ project: old }, noFilter, ['В архиве · 2026-12-23 · Старый (архив)']],
+      [{ label: urgent }, noFilter, ofUrgent],
     ]
-    for (const [list, filter] of lists) {
+    for (const [list, filter, expected] of lists) {
       const snapshot = await snapshotOf(tasks, { list: { list, filter } })
-      const expected = await itemsOf(tasks, today, list, filter)
-      expect(itemsFrom(snapshot, snapshot.list!), JSON.stringify([list, filter])).toEqual(expected)
+      const items = itemsFrom(snapshot, snapshot.list!)
+      expect(linesOf(items), JSON.stringify([list, filter])).toEqual(expected)
+      expect(snapshot).toMatchObject({ calendar: null, details: null, hasMore: false })
     }
   })
 
-  test('has the calendar as its own watch', async () => {
+  test('the open tasks can be followed without the rest of it', async () => {
+    const seen: string[][] = []
+    const stop = tasks.watchOpenTasks(today, (items) => seen.push(linesOf(items)))
+    await expect.poll(() => seen.at(-1)).toEqual(everything)
+    await tasks.setCompleted(ids['Важная']!, true)
+    await expect
+      .poll(() => seen.at(-1))
+      .toEqual(everything.filter((line) => !line.startsWith('Важная')))
+    stop()
+    const before = seen.length
+    await tasks.createTask({ title: 'После', day: null })
+    await countsOf(tasks, today)
+    expect(seen).toHaveLength(before)
+  })
+
+  test('has every field of a task, of its subtask and of a day of a series', async () => {
+    const snapshot = await snapshotOf(tasks, { list: { list: 'today', filter: noFilter } })
+    const items = itemsFrom(snapshot, snapshot.list!)
+    const project = {
+      ...{ id: home, name: 'Дом', color: 'teal', archived: false },
+      createdAt: '2026-12-20T09:00:00.400Z',
+    }
+    const label = { id: quiet, name: 'потом', color: null, createdAt: '2026-12-20T09:00:00.700Z' }
+    const task = {
+      ...{ id: ids['Уборка'], taskId: expect.any(String), title: 'Уборка', priority: null },
+      ...{ project, labels: [label], completed: false, completedAt: null, skipped: false },
+      ...{ scheduledOn: today, plannedTime: null, deletedAt: null, delivery: { state } },
+      ...{ series: null, ended: null, parent: null, progress: { done: 1, total: 2 } },
+      ...{ group: { kind: 'project', project: home }, contextOnly: false, keptForChildren: false },
+    }
+    const found = items.find(({ title }) => title === 'Уборка')!
+    const parent = {
+      ...{ id: found.id, taskId: found.taskId, title: 'Уборка' },
+      ...{ completed: false, deletedAt: null },
+    }
+    const subtask = { ...task, id: expect.any(String), labels: [], parent, progress: null }
+    const moment = expect.stringMatching(/^2026-12-20T09:00:.*Z$/)
+    expect(found).toEqual({
+      ...task,
+      children: [
+        { ...subtask, title: 'Пыль', completed: true, completedAt: moment, children: [] },
+        {
+          ...subtask,
+          title: 'Пол',
+          labels: [{ ...label, id: urgent, name: 'срочно', createdAt: '2026-12-20T09:00:00.600Z' }],
+          children: [],
+        },
+      ],
+    })
+    expect(items.find(({ title }) => title === 'Зарядка')).toMatchObject({
+      ...{ priority: null, project: null, labels: [], completed: false, delivery: { state } },
+      ...{ scheduledOn: today, group: { kind: 'project', project: null } },
+      series: {
+        period: 'day',
+        on: today,
+        rule: [{ from: '2026-12-21', repeat: { kind: 'daily' }, time: null }],
+      },
+    })
+  })
+
+  test('has the groups of the calendar', async () => {
     const snapshot = await snapshotOf(tasks, { period })
-    const expected = await calendarOf(tasks, period.from, period.through, today)
-    expect(expected.planned.length).toBeGreaterThan(20)
-    for (const group of ['planned', 'undated', 'week'] as const)
-      expect(itemsFrom(snapshot, snapshot.calendar![group])).toEqual(expected[group])
+    const { planned, undated, week } = snapshot.calendar!
+    const later = Array.from({ length: 17 }, (_, index) =>
+      new Date(Date.UTC(2026, 11, 25 + index)).toISOString().slice(0, 10),
+    )
+    expect(later.at(-1)).toBe(period.through)
+    expect(linesOf(itemsFrom(snapshot, planned))).toEqual([
+      'Просрочена · 2026-12-20 · #срочно · #потом',
+      ...exerciseOn('2026-12-21', ' ✓'),
+      ...exerciseOn('2026-12-22'),
+      ...cleaning,
+      'Готова ✓ · 2026-12-23 · Дом',
+      'Важная · 2026-12-23 · high',
+      ...report,
+      ...exerciseOn(today),
+      call,
+      ...exerciseOn('2026-12-24'),
+      ...later.flatMap((day) => exerciseOn(day)),
+    ])
+    expect(linesOf(itemsFrom(snapshot, undated))).toEqual(['Без дня · без даты'])
+    expect(linesOf(itemsFrom(snapshot, week))).toEqual([lessons])
   })
 
   test('has the projects, the labels, the counts and whether it is empty', async () => {
     const snapshot = await snapshotOf(tasks, {})
     expect(snapshot).toMatchObject({ list: null, calendar: null, details: null, empty: false })
     expect([snapshot.tasks, snapshot.occurrences]).toEqual([[], []])
-    expect(snapshot.projects).toEqual(await when((...on) => tasks.watchProjects({}, ...on)))
-    expect(snapshot.labels).toEqual(await when((...on) => tasks.watchLabels(...on)))
-    expect(snapshot.counts).toEqual(await countsOf(tasks, today))
+    const kept = { delivery: { state }, revisions: { name: 1 } }
+    expect(snapshot.projects).toEqual([
+      {
+        ...{ id: home, name: 'Дом', color: 'teal', archived: false, open: 1, ...kept },
+        createdAt: '2026-12-20T09:00:00.400Z',
+      },
+      // Its open task counts, though no shared list has it.
+      {
+        ...{ id: old, name: 'Старый', color: null, archived: true, open: 1, ...kept },
+        createdAt: '2026-12-20T09:00:00.500Z',
+      },
+    ])
+    expect(snapshot.labels).toEqual([
+      {
+        ...{ id: urgent, name: 'срочно', color: null, ...kept },
+        createdAt: '2026-12-20T09:00:00.600Z',
+      },
+      {
+        ...{ id: quiet, name: 'потом', color: null, ...kept },
+        createdAt: '2026-12-20T09:00:00.700Z',
+      },
+    ])
+    expect(snapshot.counts).toEqual({ all: 7, today: 5, tomorrow: 2, next7: 4, inbox: 6 })
   })
 
   test('has the details with the subtasks, also of a day without a row', async () => {
@@ -206,6 +373,8 @@ describe.each(['guest', accountA])('the snapshot of %s', (owner) => {
   })
 
   test('a change in the middle of a read is not forgotten', async () => {
+    // A write, so that nothing read before it is kept and the snapshot below asks the file.
+    await tasks.createTask({ title: 'До чтения', day: null })
     const database = databaseOf(tasks)
     const read = database.readTransaction.bind(database)
     let between: (() => Promise<unknown>) | null = () =>
@@ -263,4 +432,5 @@ test('a period that is too long and an unknown list are refused', () => {
   expect(() => watch({ period: { from: '2026-01-01', through: '2026-12-31' } })).toThrow('Период')
   expect(() => watch({ list: { list: 'none' as 'all', filter: noFilter } })).toThrow('список')
   expect(() => watch({ today: 'сегодня' })).toThrow('Дата')
+  expect(() => tasks.watchOpenTasks('сегодня', () => {})).toThrow('Дата')
 })

@@ -1,6 +1,7 @@
 // Undoing the creation of an account task (#153) and deleting and restoring one (#155) in the
 // packaged app on the stand. Run by `task-sync-smoke.mjs`.
 import { expect } from '@playwright/test'
+import { storedItems } from './stored-space.mjs'
 import { createTask, deliveryNote, env, focusSql } from './sync-stand.mjs'
 
 const row = (page, title) => page.getByRole('button', { name: title, exact: true })
@@ -16,16 +17,8 @@ const openList = (page, list) =>
 /** The id of the titled task in Focus; '' if it has none. */
 const idInFocus = (title) => focusSql(`SELECT id FROM tasks WHERE title = '${title}'`)
 /** The id of the titled task of Today on this Mac, which Focus may not have. */
-const idOnMac = (page, title) =>
-  page.evaluate(async (title) => {
-    const { scope } = await window.steady.getAccountContext()
-    return new Promise((resolve) => {
-      const stop = window.steady.watchTaskList(scope, 'all', '2026-01-01', (tasks) => {
-        stop()
-        resolve(tasks.find((task) => task.title === title)?.taskId)
-      })
-    })
-  }, title)
+const idOnMac = async (page, title) =>
+  (await storedItems(page, 'all')).find((task) => task.title === title)?.taskId
 /** What Focus holds for a task: its title and whether it is deleted. */
 const inFocus = (task) =>
   focusSql(`SELECT title || '|' || (deleted_at IS NOT NULL) FROM tasks WHERE id = '${task}'`)

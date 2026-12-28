@@ -1,41 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
-import type {
-  TaskDetails,
-  TaskList,
-  TaskListCounts,
-  TaskListItem,
-  TaskOccurrence,
-  TaskSpace,
-} from '@steady/task-sync'
+import type { TaskList, TaskSpace } from '@steady/task-sync'
 import { emptyListTitle, hasQuickAdd, listItems, listTitle, taskLists } from './model/task-lists.ts'
 import { taskRowMeta } from './model/task-row.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { countsOf, detailsOf, isEmpty, itemsOf, periodOf } from './tooling/watches.ts'
 
 const today = '2026-12-21'
 const { open, closeAll, databaseOf } = testSpaces()
 
-/** The first value a watch gives. */
-const first = <T>(
-  watch: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
-) =>
-  new Promise<T>((resolve, reject) => {
-    const stop = watch((value) => {
-      stop()
-      resolve(value)
-    }, reject)
-  })
-
-const listed = (tasks: TaskSpace, list: TaskList) =>
-  first<TaskListItem[]>((...on) => tasks.watchList(list, today, ...on))
+const listed = (tasks: TaskSpace, list: TaskList) => itemsOf(tasks, today, list)
 const titles = async (tasks: TaskSpace, list: TaskList) =>
   (await listed(tasks, list)).map(({ title }) => title)
-const counts = (tasks: TaskSpace) =>
-  first<TaskListCounts>((...on) => tasks.watchCounts(today, ...on))
-const details = (tasks: TaskSpace, occurrence: string) =>
-  first<TaskDetails | null>((...on) => tasks.watchTask(occurrence, ...on))
-const isEmpty = (tasks: TaskSpace) => first<boolean>((...on) => tasks.watchEmpty(...on))
+const counts = (tasks: TaskSpace) => countsOf(tasks, today)
 
 /** Every list that shows `title`. */
 async function listsWith(tasks: TaskSpace, title: string) {
@@ -57,7 +35,7 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
     let tasks = open(owner)
     const task = await overdueTask(tasks)
     await tasks.createTask({ title: 'Купить хлеб', day: today })
-    const before = (await details(tasks, task.id))!
+    const before = (await detailsOf(tasks, task.id))!
     expect(before.deletedAt).toBeNull()
 
     await tasks.deleteTask(task.taskId)
@@ -68,10 +46,9 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
       }
       expect(await listsWith(tasks, task.title)).toEqual(['deleted'])
       expect(await counts(tasks)).toEqual({ all: 1, today: 1, tomorrow: 0, next7: 1, inbox: 1 })
-      const day = await first<TaskOccurrence[]>((...on) => tasks.watchDay('2026-12-19', ...on))
-      expect(day).toEqual([])
+      expect(await periodOf(tasks, '2026-12-19', '2026-12-19')).toEqual([])
     }
-    const { deletedAt, ...deleted } = (await details(tasks, task.id))!
+    const { deletedAt, ...deleted } = (await detailsOf(tasks, task.id))!
     expect(deletedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/)
     expect(deleted).toMatchObject({ id: task.id, title: task.title, scheduledOn: '2026-12-19' })
 
@@ -86,7 +63,7 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
         id: task.id,
         group: { kind: 'overdue' },
       })
-      const { delivery: _, deliveries: _each, ...restored } = (await details(tasks, task.id))!
+      const { delivery: _, deliveries: _each, ...restored } = (await detailsOf(tasks, task.id))!
       expect(before).toMatchObject(restored)
     }
   })
@@ -95,19 +72,19 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
     const tasks = open(owner)
     const task = await overdueTask(tasks)
     await tasks.setCompleted(task.id, true)
-    const { completedAt } = (await details(tasks, task.id))!
+    const { completedAt } = (await detailsOf(tasks, task.id))!
     await tasks.deleteTask(task.taskId)
     expect(await listsWith(tasks, task.title)).toEqual(['deleted'])
     await tasks.restoreTask(task.taskId)
     expect(await listsWith(tasks, task.title)).toEqual(['completed'])
-    expect(await details(tasks, task.id)).toMatchObject({ completed: true, completedAt })
+    expect(await detailsOf(tasks, task.id)).toMatchObject({ completed: true, completedAt })
   })
 
   test('cannot be marked or changed until it is restored', async () => {
     const tasks = open(owner)
     const task = await overdueTask(tasks)
     await tasks.deleteTask(task.taskId)
-    const before = await details(tasks, task.id)
+    const before = await detailsOf(tasks, task.id)
     for (const change of [
       () => tasks.setCompleted(task.id, true),
       () => tasks.setPlannedTime(task.id, 600),
@@ -119,11 +96,11 @@ describe.each(['guest', accountA])('a deleted task of %s', (owner) => {
       await expect(change()).rejects.toThrow('Задача удалена. Восстановите её, чтобы изменить.')
     // Deleting it again keeps the moment of the first deletion.
     await tasks.deleteTask(task.taskId)
-    expect((await details(tasks, task.id))!.deletedAt).toBe(before!.deletedAt)
+    expect((await detailsOf(tasks, task.id))!.deletedAt).toBe(before!.deletedAt)
 
     await tasks.restoreTask(task.taskId)
     await tasks.renameTask(task.taskId, 'Другое')
-    expect((await details(tasks, task.id))!.title).toBe('Другое')
+    expect((await detailsOf(tasks, task.id))!.title).toBe('Другое')
     await expect(tasks.deleteTask(randomUUID())).rejects.toThrow('Задача не найдена.')
     await expect(tasks.restoreTask(randomUUID())).rejects.toThrow('Задача не найдена.')
   })

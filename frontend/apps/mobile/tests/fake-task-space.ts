@@ -894,11 +894,6 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         ),
       )
     },
-    watchLabels: (listener, onError) =>
-      watch(() => {
-        if (device.holdNames) return
-        listener(labelItems())
-      }, onError),
     async createProject({ name, color = null }) {
       await write((all) => all)
       const project = {
@@ -922,13 +917,6 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       return updateProject(id, { archived: true })
     },
     restoreProject: (id) => updateProject(id, { archived: false }),
-    watchProjects: ({ archived }, listener, onError) =>
-      watch(() => {
-        if (device.holdNames) return
-        listener(
-          projectItems().filter((each) => archived === undefined || each.archived === archived),
-        )
-      }, onError),
     async deleteTask(taskId, { stopSession = false } = {}) {
       const { owner } = device.sessions.get(file) ?? {}
       const working = owner?.task === taskId || owner?.parent?.task === taskId
@@ -943,24 +931,9 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         if (device.holdDetails) return
         listener(detailsOf(id))
       }, onError),
-    watchDay: (day, listener, onError) =>
-      watch(
-        () =>
-          listener(
-            stored().filter(
-              (task) => task.scheduledOn === day && !isDeleted(task) && !isArchived(task),
-            ),
-          ),
-        onError,
-      ),
-    watchList: (list, today, listener, onError, filter = noFilter) =>
+    watchOpenTasks: (today, listener, onError) =>
       watch(() => {
-        if (device.holdLists) return
-        listener(listOf(list, today, filter))
-      }, onError),
-    watchPeriod: (period, today, listener, onError) =>
-      watch(() => {
-        if (!device.holdLists) listener(periodOf(period, today))
+        if (!device.holdLists) listener(listOf('all', today, noFilter))
       }, onError),
     watchSpace({ today, list, period, occurrence }, listener, onError) {
       if (list) device.asked.push(list.most)
@@ -1008,12 +981,6 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         stop()
       }
     },
-    watchCounts: (today, listener, onError) =>
-      watch(() => {
-        const { tasks, series } = listed()
-        listener(listCounts(today, tasks, series))
-      }, onError),
-    watchEmpty: (listener, onError) => watch(() => listener(tasks().every(isDeleted)), onError),
     // Only an account loads its tasks from Focus.
     watchFirstLoad: (listener, onError) =>
       watch(() => listener(created.state === 'local' ? 'loaded' : device.firstLoad), onError),

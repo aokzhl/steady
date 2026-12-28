@@ -11,6 +11,7 @@ import {
   type TaskOccurrence,
   type TaskSpace,
 } from '@steady/task-sync'
+import { shownDay, when } from './tooling/watches.ts'
 
 let dir: string
 const opened: TaskSpace[] = []
@@ -49,24 +50,12 @@ async function reopen() {
   return open()
 }
 
-/** The day's tasks once the list satisfies `predicate`. */
-function listedWhen(
+/** The tasks planned for `day` once they satisfy `predicate`. */
+const listedWhen = (
   tasks: TaskSpace,
   day: string,
-  predicate: (list: TaskOccurrence[]) => boolean = () => true,
-) {
-  return new Promise<TaskOccurrence[]>((resolve, reject) => {
-    const stop = tasks.watchDay(
-      day,
-      (list) => {
-        if (!predicate(list)) return
-        stop()
-        resolve(list)
-      },
-      reject,
-    )
-  })
-}
+  predicate?: (list: TaskOccurrence[]) => boolean,
+) => when<TaskOccurrence[]>(shownDay(tasks, day), predicate)
 
 const shown = ({
   title,

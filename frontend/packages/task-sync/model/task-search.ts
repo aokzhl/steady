@@ -133,7 +133,7 @@ export function emptySearchText({
   everywhere,
   storageEmpty,
 }: Pick<TaskSearch, 'list' | 'everywhere'> & {
-  /** Whether the space has no task but deleted ones, see `TaskSpace.watchEmpty`. */
+  /** Whether the space has no task but deleted ones, see `SpaceSnapshot.empty`. */
   storageEmpty: boolean
 }): { title: string; hint: string | null } {
   // «Удалённые» may still have tasks to look through.

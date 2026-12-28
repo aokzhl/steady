@@ -33,7 +33,7 @@ export type SeriesPlace = SeriesSource & { rule: Recurrence }
 
 export { childPlace, occurrencePlace } from './derived-id.ts'
 
-/** The most days `TaskSpace.watchPeriod` takes: the six weeks of the grid of a month. */
+/** The most days `SpaceRequest.period` takes: the six weeks of the grid of a month. */
 export const longestPeriod = 42
 
 /** A subtask of a series as a task, apart from its occurrences, with the moment it was added. */

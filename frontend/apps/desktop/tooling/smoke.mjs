@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { localToday, storedItems } from './stored-space.mjs'
 
 import { expect } from '@playwright/test'
 
@@ -19,21 +20,7 @@ async function expectTools(window) {
 }
 
 /** The guest's tasks of Today as the window lists them, with the moments of their marks. */
-function listedTasks(window) {
-  return window.evaluate(async () => {
-    const { scope } = await window.steady.getAccountContext()
-    const now = new Date()
-    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-      .map((part) => String(part).padStart(2, '0'))
-      .join('-')
-    return new Promise((resolve) => {
-      const stop = window.steady.watchTaskList(scope, 'today', day, (tasks) => {
-        stop()
-        resolve(tasks)
-      })
-    })
-  })
-}
+const listedTasks = (window) => storedItems(window, 'today', localToday())
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-desktop-smoke-'))
 const profile = join(scratch, 'profile')
@@ -598,18 +585,13 @@ try {
   await expect(next.sidebar).toHaveCount(0)
 
   // The selected task was completed elsewhere: its list opens on the first one.
-  const somedayId = await next.page.evaluate(async (title) => {
+  const { id: somedayId } = (await storedItems(next.page, 'all')).find(
+    (task) => task.title === someday,
+  )
+  await next.page.evaluate(async (id) => {
     const { scope } = await window.steady.getAccountContext()
-    const listed = await new Promise((resolve) => {
-      const stop = window.steady.watchTaskList(scope, 'all', '2026-01-01', (tasks) => {
-        stop()
-        resolve(tasks)
-      })
-    })
-    const { id } = listed.find((task) => task.title === title)
     await window.steady.setTaskCompleted(scope, id, true)
-    return id
-  }, someday)
+  }, somedayId)
   await expect(next.all.getByRole('button', { name: someday, exact: true })).toHaveCount(0)
   next = await reopen()
   await expect(next.heading).toHaveText('Все задачи')

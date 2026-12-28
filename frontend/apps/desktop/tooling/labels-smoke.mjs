@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect as playwrightExpect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems, storedSpace } from './stored-space.mjs'
 
 // CI machines are slow, and several checks may share one.
 const expect = playwrightExpect.configure({ timeout: 15_000 })
@@ -27,23 +28,6 @@ async function open() {
   page.setDefaultTimeout(15_000)
   await page.setViewportSize({ width: 1280, height: 820 })
   await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
-  await page.evaluate(() => {
-    const { steady } = window
-    const first = (watch) =>
-      new Promise((resolve) => {
-        const stop = watch((value) => {
-          resolve(value)
-          queueMicrotask(() => stop())
-        })
-      })
-    /** The open task `title` and every label, as the storage has them now. */
-    window.stored = async (title) => {
-      const { scope } = await steady.getAccountContext()
-      const tasks = await first((on) => steady.watchTaskList(scope, 'all', '2026-01-01', on))
-      const labels = await first((on) => steady.watchLabels(scope, on))
-      return { task: tasks.find((task) => task.title === title), labels }
-    }
-  })
 }
 async function reopen() {
   await app.close()
@@ -78,24 +62,23 @@ async function quickAdd(title) {
   await line().press('Enter')
   await expect(line()).toHaveValue('')
 }
+/** The open task `title` as the storage has it now. */
+const storedTask = async (title) =>
+  (await storedItems(page, 'all')).find((task) => task.title === title)
 /** Gives a task a label or takes it away as another device would: the window sees only the result. */
-const elsewhere = (title, label, given) =>
-  page.evaluate(
-    async ([title, label, given]) => {
-      const { steady } = window
-      const { scope } = await steady.getAccountContext()
-      const { task, labels } = await window.stored(title)
-      const { id } = labels.find(({ name }) => name === label)
-      await steady.setTaskLabel(scope, task.taskId, id, given)
+async function elsewhere(title, label, given) {
+  const { taskId } = await storedTask(title)
+  const { id } = (await storedSpace(page)).labels.find(({ name }) => name === label)
+  await page.evaluate(
+    async ([task, label, given]) => {
+      const { scope } = await window.steady.getAccountContext()
+      await window.steady.setTaskLabel(scope, task, label, given)
     },
-    [title, label, given],
+    [taskId, id, given],
   )
+}
 /** The labels of a task in the storage, whatever the window shows. */
-const storedLabels = (title) =>
-  page.evaluate(async (title) => {
-    const { task } = await window.stored(title)
-    return task.labels.map(({ name }) => name)
-  }, title)
+const storedLabels = async (title) => (await storedTask(title)).labels.map(({ name }) => name)
 /** Presses Enter twice, the second time sooner than the first press can be written. */
 const pressEnterTwice = () =>
   page.evaluate(async () => {
@@ -311,17 +294,11 @@ try {
   await menu('временная').click()
   await item('Переименовать').click()
   await nameField().fill('постоянная')
-  await page.evaluate(async () => {
-    const { steady } = window
-    const { scope } = await steady.getAccountContext()
-    const labels = await new Promise((resolve) => {
-      const stop = steady.watchLabels(scope, (labels) => {
-        resolve(labels)
-        queueMicrotask(() => stop())
-      })
-    })
-    await steady.deleteLabel(scope, labels.find(({ name }) => name === 'временная').id)
-  })
+  const temporary = (await storedSpace(page)).labels.find(({ name }) => name === 'временная')
+  await page.evaluate(async (label) => {
+    const { scope } = await window.steady.getAccountContext()
+    await window.steady.deleteLabel(scope, label)
+  }, temporary.id)
   await expect(nameField()).toHaveCount(0)
   await expect(labels().getByRole('alert')).toHaveText(
     'Метка удалена на другом устройстве. Не сохранено: «постоянная»',
