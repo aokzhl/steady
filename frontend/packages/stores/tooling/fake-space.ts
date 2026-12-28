@@ -14,7 +14,7 @@ import type {
 } from '@steady/task-sync'
 import { firstView } from '@steady/task-sync/view-state'
 import { vi } from 'vitest'
-import { SpaceStore, type SpaceApi, type SpacePorts, type SpaceUpdate } from '../index.ts'
+import { SpaceStore, type SpaceApi, type SpacePorts } from '../index.ts'
 
 export const today = '2026-12-23'
 
@@ -67,7 +67,7 @@ export function createFakeSpace({
   view = firstView,
   ...ports
 }: { view?: ViewState } & Partial<Pick<SpacePorts, 'hold' | 'keepsList'>> = {}) {
-  const listeners = new Set<(update: SpaceUpdate | null) => void>()
+  const listeners = new Set<(update: SpaceSnapshot | null) => void>()
   const requests: SpaceRequest[] = []
   let sendSession: Parameters<SpaceApi['focus']['watchSession']>[0] = () => {}
   let sendSettings: (settings: PomodoroSettings | null) => void = () => {}
@@ -129,7 +129,7 @@ export function createFakeSpace({
     space,
     api,
     requests,
-    send: (update: SpaceUpdate | null) => listeners.forEach((listener) => listener(update)),
+    send: (update: SpaceSnapshot | null) => listeners.forEach((listener) => listener(update)),
     sendSession: (read: Parameters<typeof sendSession>[0]) => sendSession(read),
     sendSettings: (settings: PomodoroSettings | null) => sendSettings(settings),
     sendProfile: (profile: Profile | null) => sendProfile(profile),

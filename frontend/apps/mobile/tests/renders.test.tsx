@@ -84,6 +84,17 @@ test('a mark of a subtask draws it and its task, which counts it, and no other s
   })
 })
 
+test('subtasks that show or fold draw neither the filters of the list nor «＋»', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  takeRenders()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: /^Подзадачи: Макет/ })))
+  const { counts } = takeRenders()
+  expect(screen.getByText('Текст')).toBeVisible()
+  expect(counts).toHaveProperty('ListChild')
+  for (const name of ['ListFilters', 'NewTask']) expect(counts).not.toHaveProperty(name)
+})
+
 test('a change from another device draws the row it is of', async () => {
   await openLists(tasks, [house])
   await showList(/^Сегодня/)

@@ -3,11 +3,12 @@ import { dayTitle } from '@steady/task-sync/calendar'
 import { taskCountLabel } from '@steady/task-sync/task-list'
 import { dayAndMonth } from '@steady/task-sync/task-row'
 import { observer } from 'mobx-react-lite'
-import { memo, useMemo, useState, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Text, View, type HostInstance } from 'react-native'
 import { ListRow, TaskGroup, TaskRows, type RowActions } from '@/modules/tasks'
 import { Action } from '@/shared/ui/action'
 import { Appear } from '@/shared/ui/appear'
+import { useScreenScroll } from '@/shared/ui/screen'
 import { spacing, surfaceRadius, typography, useColors } from '@/shared/ui/theme'
 import type { CalendarPlace } from '../model/calendar-place'
 import type { CalendarRows } from '../model/calendar-rows'
@@ -19,17 +20,26 @@ type RowsProps = {
   actions: RowActions
   /** What to tell without any; null while it is not known. */
   empty: string | null
-  /** The task to bring into view, by its id, and where its row is told. */
+  /** The task to bring into view, by its id, and what to call once it is there. */
   added: string | null
-  addedRow: RefObject<HostInstance | null>
+  onAddedShown: () => void
 }
 
 /** How many rows a group shows at first, and adds with «Ещё N», as on the Mac. */
 const portion = 50
 
 /** The rows of a day or a group, drawn anew only with their order: each follows its own task. */
-const Rows = memo(function Rows({ rows, empty, added, addedRow, ...row }: RowsProps) {
+const Rows = memo(function Rows({ rows, empty, added, onAddedShown, ...row }: RowsProps) {
   const colors = useColors()
+  const scroll = useScreenScroll()
+  const addedRow = useRef<HostInstance>(null)
+  // The row may come later than the task was written.
+  const hasAdded = added !== null && rows.some(({ id }) => id === added)
+  useEffect(() => {
+    if (!hasAdded) return
+    scroll.reveal(addedRow)
+    onAddedShown()
+  }, [hasAdded, scroll, onAddedShown])
   if (rows.length === 0)
     return (
       empty !== null && (

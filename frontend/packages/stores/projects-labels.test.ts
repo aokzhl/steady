@@ -1,18 +1,20 @@
 import type { LabelListItem, ProjectListItem } from '@steady/task-sync'
 import { autorun } from 'mobx'
 import { expect, test } from 'vitest'
-import { createFakeSpace, label, project } from './tooling/fake-space.ts'
+import { createFakeSpace, label, project, snapshot } from './tooling/fake-space.ts'
 
 /** A space whose lists the test sends itself. */
 function openSpace(projects = [project('home', 'Дом'), project('work', 'Работа')]) {
   const fake = createFakeSpace()
   const stop = fake.space.watch()
-  fake.send({ projects, labels: [label('urgent', 'срочно')] })
+  let told = snapshot({ projects, labels: [label('urgent', 'срочно')] })
+  const send = (more: Partial<typeof told>) => fake.send((told = { ...told, ...more }))
+  send({})
   return {
     ...fake,
     stop,
-    listProjects: (next: ProjectListItem[]) => fake.send({ projects: next }),
-    listLabels: (next: LabelListItem[]) => fake.send({ labels: next }),
+    listProjects: (next: ProjectListItem[]) => send({ projects: next }),
+    listLabels: (next: LabelListItem[]) => send({ labels: next }),
   }
 }
 

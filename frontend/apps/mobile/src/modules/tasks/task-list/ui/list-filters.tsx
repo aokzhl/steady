@@ -9,7 +9,6 @@ import {
   withLabel,
   type Period,
 } from '@steady/task-sync/list-filter'
-import { firstView } from '@steady/task-sync/view-state'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
@@ -66,9 +65,7 @@ function MorePeriods({ period, onChange }: { period: Period; onChange: (period: 
 export const ListFilters = observer(function ListFilters({ shown }: { shown: ListRows }) {
   const { list, stores } = shown
   const { working, project } = shown.space
-  /** As the user chose it, also what does not work here. */
-  const { filter } = stores.place.view ?? firstView
-  const { narrow } = stores.place
+  const { filter, narrow } = stores.place
   const colors = useColors()
   const [choosing, setChoosing] = useState(false)
   const labels = stores.labels.data ?? []

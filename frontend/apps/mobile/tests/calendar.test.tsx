@@ -37,6 +37,18 @@ jest.mock('@steady/task-sync', () => ({
     }),
 }))
 
+const mockReveal = jest.fn()
+jest.mock('@/shared/lib/reveal', () => {
+  const actual = jest.requireActual<typeof import('@/shared/lib/reveal')>('@/shared/lib/reveal')
+  return {
+    ...actual,
+    useContentReveal: (...of: Parameters<typeof actual.useContentReveal>) => ({
+      ...actual.useContentReveal(...of),
+      reveal: mockReveal,
+    }),
+  }
+})
+
 // How often a day is drawn shows in how often it is named.
 jest.mock('@steady/task-sync/calendar', () => {
   const calendar = jest.requireActual<typeof import('@steady/task-sync/calendar')>(
@@ -252,6 +264,22 @@ test('«＋» adds a task to the chosen day and offers to undo it', async () => 
   expect(screen.getByText('Задача создана')).toBeVisible()
   await press('Отменить')
   expect(dayRows().queryByText('Банк')).toBeNull()
+})
+
+test('a task just added is brought into view once, as soon as its row is there', async () => {
+  await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
+  mockReveal.mockClear()
+  // The day is read anew later than the task is written.
+  device.holdLists = true
+  await addTask('Аптека')
+  expect(mockReveal).not.toHaveBeenCalled()
+  device.holdLists = false
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(dayRows().getByText('Аптека')).toBeVisible()
+  expect(mockReveal).toHaveBeenCalledTimes(1)
+  await chooseDay('2026-12-24')
+  await chooseDay('2026-12-23')
+  expect(mockReveal).toHaveBeenCalledTimes(1)
 })
 
 test('the full form starts with the chosen day, and the calendar follows another one', async () => {

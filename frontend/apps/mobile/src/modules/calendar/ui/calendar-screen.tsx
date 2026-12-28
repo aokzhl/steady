@@ -2,8 +2,8 @@ import type { CalendarGroup, TaskOccurrence } from '@steady/task-sync'
 import { dayTitle, monthOf, monthTitle } from '@steady/task-sync/calendar'
 import { firstLoadTitle } from '@steady/task-sync/task-list'
 import { observer } from 'mobx-react-lite'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AccessibilityInfo, View, type HostInstance } from 'react-native'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { AccessibilityInfo, View } from 'react-native'
 import {
   NewTaskOn,
   OpenedDetails,
@@ -15,7 +15,7 @@ import {
   useTasks,
   type OpenSpace,
 } from '@/modules/tasks'
-import { ScreenContent, useScreenScroll } from '@/shared/ui/screen'
+import { ScreenContent } from '@/shared/ui/screen'
 import { useShownAgain, whileStale } from '@/shared/lib/shown-again'
 import { spacing } from '@/shared/ui/theme'
 import { CalendarPlace } from '../model/calendar-place'
@@ -64,6 +64,7 @@ const RestoredCalendar = observer(function RestoredCalendar({
   const [place] = useState(() => new CalendarPlace(space.stores))
   /** The task just created, by its id, until its row was brought into view. */
   const [added, setAdded] = useState<string | null>(null)
+  const onAddedShown = useCallback(() => setAdded(null), [])
   const [opening, setOpening] = useState<string | null>(null)
   /** Goes to the day of a new task, or opens the group that has it without one. */
   function showAdded(task: TaskOccurrence, { details }: { details: boolean }) {
@@ -84,7 +85,7 @@ const RestoredCalendar = observer(function RestoredCalendar({
         space={space}
         place={place}
         added={added}
-        onAddedShown={() => setAdded(null)}
+        onAddedShown={onAddedShown}
         opening={opening}
         onOpened={() => setOpening(null)}
       />
@@ -129,14 +130,6 @@ const Calendar = observer(function Calendar({
     if (foundHere !== null) clearFound()
   })
 
-  const scroll = useScreenScroll()
-  const addedRow = useRef<HostInstance>(null)
-  useEffect(() => {
-    if (added === null || addedRow.current === null) return
-    scroll.reveal(addedRow)
-    onAddedShown()
-  })
-
   /** Tells a month that came to the screen, which the control that brought it does not. */
   const choose = useCallback(
     (next: string) => {
@@ -151,7 +144,7 @@ const Calendar = observer(function Calendar({
   /** Whether nothing to show means that there are no tasks. */
   const isWhole = space.storage !== null && loading === null
   const { isUnreadable } = space
-  const rows = { shown, actions: tasks.actions, added, addedRow }
+  const rows = { shown, actions: tasks.actions, added, onAddedShown }
   return (
     <View style={{ gap: spacing['space-3'] }}>
       <View>

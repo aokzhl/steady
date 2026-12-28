@@ -11,18 +11,10 @@ import { ProfileStore, type ProfileApi } from './profile.ts'
 import { ProjectsStore, type ProjectsApi } from './projects.ts'
 import { TasksStore, type TasksApi } from './tasks.ts'
 
-/**
- * What a space tells of the open screens: a whole snapshot, or, while a client still reads the tasks by
- * itself, only the parts it has moved here. The parts of the tasks come together or not at all.
- */
-export type SpaceUpdate =
-  | SpaceSnapshot
-  | (Partial<Pick<SpaceSnapshot, 'projects' | 'labels'>> & { tasks?: never })
-
 /** What the stores ask of a space. Each client gives its own, and a test a fake one. */
 export type SpaceApi = {
   /** Follows what `request` names. Null tells that the space cannot be read. */
-  watch(request: SpaceRequest, listener: (update: SpaceUpdate | null) => void): () => void
+  watch(request: SpaceRequest, listener: (update: SpaceSnapshot | null) => void): () => void
   projects: ProjectsApi
   labels: LabelsApi
   tasks: TasksApi
@@ -166,13 +158,13 @@ export class SpaceStore<Place extends string = string> {
     }
   }
 
-  private receive(update: SpaceUpdate | null, request: SpaceRequest) {
+  private receive(update: SpaceSnapshot | null, request: SpaceRequest) {
     this.isUnreadable = update === null
     if (!update) return
     // The relations first: the tasks refer to them.
-    if (update.projects) this.projects.receive(update.projects)
-    if (update.labels) this.labels.receive(update.labels)
-    if (update.tasks) this.tasks.receive(update, request)
+    this.projects.receive(update.projects)
+    this.labels.receive(update.labels)
+    this.tasks.receive(update, request)
   }
 
   /** Gives up what is typed with the space. */

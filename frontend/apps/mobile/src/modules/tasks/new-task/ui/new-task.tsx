@@ -8,7 +8,6 @@ import { plannedFor } from '@steady/task-sync/series'
 import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem, isEmptyDraft } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
-import { firstView } from '@steady/task-sync/view-state'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -474,7 +473,7 @@ function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () =>
  */
 export const NewTask = observer(function NewTask({ space }: { space: NewTaskSpace }) {
   const { place, today } = space.stores
-  const { list } = place.view ?? firstView
+  const { list } = place
   return (
     <NewTaskButton
       space={space}
