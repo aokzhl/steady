@@ -2,67 +2,14 @@ appId: app.steady.mobile
 tags:
   - themes
 # A project is narrowed by a period and by two labels with «Все», and a restart brings the same list
-# back; «Сбросить фильтры» gives them up. The screenshots are for comparing with the references of
-# #212.
+# back; «Сбросить фильтры» gives them up. The seed has a task of the project with both labels and one
+# with the first of them, and the list of that label open. The screenshots are for comparing with the
+# references of #212.
 ---
-- extendedWaitUntil:
-    visible: Задач пока нет
-    timeout: 30000
-- tapOn:
-    id: open-lists
-- tapOn:
-    id: new-project
-- inputText: Студия
-- pressKey: Enter
-- tapOn:
-    id: project
-    text: Студия
-
-# One task with two labels, one with the first of them.
-- tapOn:
-    id: new-task
-- inputText: Собрать выводы
-- tapOn:
-    id: full-form
-- assertVisible:
-    id: create-from-draft
-# «Метки» are under the keyboard of the title.
-- pressKey: Enter
-- tapOn:
-    id: add-label
-- assertVisible:
-    id: label-name
-- inputText: дизайн
-- pressKey: Enter
-- assertVisible:
-    id: label-choice
-    text: дизайн
-- tapOn:
-    id: label-name
-- inputText: важное
-- pressKey: Enter
-- assertVisible:
-    id: label-choice
-    text: важное
-- tapOn:
-    id: labels-done
-- tapOn:
-    id: create-from-draft
-- assertVisible: Детали задачи
-- tapOn: Назад
-- tapOn:
-    id: open-lists
-- tapOn:
-    id: label
-    text: дизайн
-- tapOn:
-    id: new-task
-- inputText: Обновить библиотеку
-- tapOn:
-    id: create-task
-- assertVisible: 'Обновить библиотеку, Метка: дизайн'
-
 # The list of a label is widened by another label, then narrowed to the tasks with both.
+- extendedWaitUntil:
+    visible: 'Обновить библиотеку, Метка: дизайн'
+    timeout: 30000
 - assertVisible: 2 задачи
 - tapOn:
     id: label-filter

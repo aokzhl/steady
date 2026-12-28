@@ -2,28 +2,14 @@ appId: app.steady.mobile
 tags:
   - themes
 # A project is renamed in the drawer and in its heading, gets a colour, goes to the archive, where
-# its tasks can only be read, and comes back. The screenshots are for comparing with the references
-# of #210.
+# its tasks can only be read, and comes back. The seed has both projects; the task is added on the way,
+# so the screenshots before it show empty lists. They are for comparing with the references of #210.
 ---
 - extendedWaitUntil:
     visible: Задач пока нет
     timeout: 30000
 - tapOn:
     id: open-lists
-- tapOn:
-    id: new-project
-- inputText: Студия
-- pressKey: Enter
-- assertVisible:
-    id: project
-    text: Студия
-- tapOn:
-    id: new-project
-- inputText: Обучение
-- pressKey: Enter
-- assertVisible:
-    id: project
-    text: Обучение
 
 # A long press opens the menu of a project in the drawer.
 - longPressOn:

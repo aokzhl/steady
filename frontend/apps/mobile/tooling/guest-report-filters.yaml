@@ -1,50 +1,13 @@
 appId: app.steady.mobile
 # The report of a project with a subtask: its week in its list and the way to the report, the filters by project
-# and labels, the grouping, and all of it after a restart. The screenshots are for comparing with the references
-# of #232 and #233.
+# and labels, the grouping, and all of it after a restart. The seed has the project, open, its task with a label
+# and the subtask; the time is counted here, after the week with nothing in it. The screenshots are for comparing
+# with the references of #232 and #233.
 ---
 - extendedWaitUntil:
-    visible: Задач пока нет
+    visible: 'Подзадачи: Собрать макет'
     timeout: 30000
-- tapOn:
-    id: open-lists
-- tapOn:
-    id: new-project
-- inputText: Студия
-- pressKey: Enter
-- tapOn:
-    id: project
-    text: Студия
 - assertVisible: За неделю записей нет
-- tapOn:
-    id: new-task
-- inputText: Собрать макет
-- tapOn:
-    id: full-form
-- assertVisible:
-    id: create-from-draft
-# «Метки» are under the keyboard of the title.
-- pressKey: Enter
-- tapOn:
-    id: add-label
-- assertVisible:
-    id: label-name
-- inputText: дизайн
-- pressKey: Enter
-- assertVisible:
-    id: label-choice
-    text: дизайн
-- tapOn:
-    id: labels-done
-- tapOn:
-    id: create-from-draft
-- assertVisible: Детали задачи
-- tapOn:
-    id: new-subtask
-- inputText: Черновик
-- pressKey: Enter
-- tapOn: Назад
-- assertNotVisible: Детали задачи
 
 # The subtask is worked on until its mark.
 - tapOn: 'Подзадачи: .*'

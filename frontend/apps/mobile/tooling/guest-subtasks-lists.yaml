@@ -1,0 +1,104 @@
+appId: app.steady.mobile
+tags:
+  - themes
+# Subtasks in the lists: the task that a filter keeps only for its subtask, and the marks of each day of a
+# repeating task. The seed has two tasks of today with their subtasks shown: a done one with open subtasks,
+# as guest-subtasks leaves it, and an open one. The screenshots are for comparing with the references of #213.
+---
+- extendedWaitUntil:
+    visible: Отправить прототип команде › Собрать ссылки на макеты
+    timeout: 30000
+
+# The details of a subtask give it a label. The filter keeps both tasks only for their subtasks then.
+- tapOn: Отправить прототип команде › Собрать ссылки на макеты
+- assertVisible:
+    id: open-parent
+- tapOn:
+    id: add-label
+    childOf:
+      id: child-details
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertVisible: Убрать метку важное
+- tapOn: Назад
+- assertVisible: 'Отправить прототип команде › Собрать ссылки на макеты.*'
+- takeScreenshot: row-children-expanded
+- tapOn:
+    id: label-filter
+- assertVisible:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: label-choice
+    text: важное
+- tapOn:
+    id: labels-done
+- assertNotVisible: 'Подготовить первый экран лендинга › Отправить на ревью'
+- assertVisible: 'Подготовить первый экран лендинга › Собрать черновик.*'
+- takeScreenshot: row-children-context
+
+# A task with subtasks repeats: its marks are of this day, and the next one has all of them open.
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+- tapOn: Отправить прототип команде, Сегодня.*
+- assertVisible: Детали задачи
+- tapOn:
+    id: schedule-chip
+- tapOn:
+    id: schedule-repeat
+- tapOn:
+    id: repeat-kind
+- tapOn: Каждый день
+- tapOn:
+    id: save-schedule
+- assertVisible: Сегодня, Каждый день
+- tapOn:
+    id: subtask-checkbox
+    text: Собрать ссылки на макеты
+- assertVisible: 'Подзадачи: выполнено 1 из 1'
+- takeScreenshot: series-details
+- tapOn: Назад
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: 'Отправить прототип команде, Завтра, Каждый день, Подзадачи: выполнено 0 из 1.*'
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- takeScreenshot: series-tomorrow
+# The first mark of tomorrow lasts through a restart, and so does the one of today.
+- tapOn:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: child-checkbox
+      text: Собрать ссылки на макеты, выполнено
+    timeout: 30000
+- tapOn:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-today
+- assertVisible:
+    id: child-checkbox
+    text: Собрать ссылки на макеты, выполнено

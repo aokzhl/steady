@@ -11,6 +11,12 @@ export function dayIn(days = 0) {
   return day.toLocaleDateString('sv')
 }
 
+/** The clock, which never gives one moment twice: tasks, projects and labels go by when they were created. */
+function createClock() {
+  let last = 0
+  return () => new Date((last = Math.max(Date.now(), last + 1)))
+}
+
 /**
  * Writes `tasks.sqlite` of a guest into the directory of the first argument, with the tasks `fill` adds, for
  * a check that begins with them. They are made by the commands of the space, as the app makes them, so the
@@ -27,7 +33,7 @@ export async function writeGuestFile(fill: (tasks: TaskSpace) => Promise<void>) 
       implementation: { type: 'node:sqlite' },
     },
   })
-  const tasks = openGuestTasks({ database, newId: randomUUID })
+  const tasks = openGuestTasks({ database, newId: randomUUID, now: createClock() })
   try {
     await fill(tasks)
   } finally {

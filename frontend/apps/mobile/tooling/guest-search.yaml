@@ -2,61 +2,13 @@ appId: app.steady.mobile
 tags:
   - themes
 # «Поиск» of the top bar finds the words of titles and notes, first in the open list, then in every
-# task; a result opens its details over a list that shows it, and «Отмена» changes nothing. The
-# screenshots are for comparing with the references of #214. The note is in Latin letters, see
-# guest-note.yaml.
+# task; a result opens its details over a list that shows it, and «Отмена» changes nothing. The seed has
+# a task of today with a subtask, and one of «Входящие» without a day and with a note. The screenshots are
+# for comparing with the references of #214.
 ---
 - extendedWaitUntil:
-    visible: Задач пока нет
+    visible: Подготовить первый экран лендинга
     timeout: 30000
-
-# A task of today with a subtask, and one of «Входящие» without a day and with a note.
-- tapOn:
-    id: new-task
-- inputText: Подготовить первый экран лендинга
-- tapOn:
-    id: create-task
-- assertNotVisible:
-    id: new-task-title
-- tapOn:
-    id: task-title
-- assertVisible: Детали задачи
-- tapOn:
-    id: new-subtask
-- inputText: Черновик лендинга
-- pressKey: Enter
-- assertVisible:
-    id: subtask-title
-    text: Черновик лендинга
-- tapOn: Назад
-- tapOn:
-    id: open-lists
-- tapOn:
-    id: list-inbox
-- tapOn:
-    id: new-task
-- inputText: Позвонить в банк
-- tapOn:
-    id: full-form
-- assertVisible:
-    id: create-from-draft
-# The note is under the keyboard of the title.
-- pressKey: Enter
-- scrollUntilVisible:
-    element: Добавить заметку
-    centerElement: true
-- tapOn: Добавить заметку
-- inputText: Ask about the card limit
-- tapOn:
-    id: note-done
-- tapOn:
-    id: create-from-draft
-- assertVisible: Детали задачи
-- tapOn: Назад
-- tapOn:
-    id: open-lists
-- tapOn:
-    id: list-today
 
 # In the open list: a word of the titles whatever its case.
 - tapOn:
