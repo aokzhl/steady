@@ -74,6 +74,12 @@ process.on('unhandledRejection', (error) => {
 })
 let launches = 0
 
+/** Clicks what ends the app, which may be gone before the click is over; `quitted` tells whether it is. */
+export const clickToQuit = (button) =>
+  button.click().catch((error) => {
+    if (!error.message.includes('has been closed')) throw error
+  })
+
 /** What a text answers to on Linux in place of a shortcut of macOS; the ones of Steady itself stay. */
 const ofLinux = {
   ArrowRight: 'End',

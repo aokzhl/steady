@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
-import { openPackagedApp } from './packaged-app.mjs'
+import { clickToQuit, openPackagedApp } from './packaged-app.mjs'
 import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-note-'))
@@ -272,14 +272,14 @@ try {
     await expect(retry(leave)).not.toHaveAttribute('aria-disabled', { timeout: 15_000 })
     await expect(leave).toBeVisible()
   })
-  await retry(waiting).click()
+  await clickToQuit(retry(waiting))
   await app.quitted
   await app.close()
   await open()
   await noteOf(task).toMatch(/2\. два три четыре$/)
   // «Не сохранять» quits without the text.
   await quitWithUnsaved('пять', async (leave) => {
-    await leave.getByRole('button', { name: 'Не сохранять' }).click()
+    await clickToQuit(leave.getByRole('button', { name: 'Не сохранять' }))
     await app.quitted
   })
   await app.close()

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
-import { openPackagedApp } from './packaged-app.mjs'
+import { clickToQuit, openPackagedApp } from './packaged-app.mjs'
 import { localToday, storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-editing-'))
@@ -352,7 +352,7 @@ try {
     await newTitle().fill('Не сохранится')
     await expect(alert()).toHaveText('Не сохранено')
     app.quit()
-    await page.getByRole('dialog').getByRole('button', { name: 'Не сохранять' }).click()
+    await clickToQuit(page.getByRole('dialog').getByRole('button', { name: 'Не сохранять' }))
     await app.quitted
   })
   await app.close()
