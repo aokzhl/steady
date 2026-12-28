@@ -197,3 +197,44 @@ test('a letter of the title draws no other field of the new task', async () => {
   const others = ['ScheduleField', 'PriorityField', 'ProjectField', 'NotePart', 'ToolsPart']
   for (const name of ['NewTaskSheet', ...others]) expect(counts).not.toHaveProperty(name)
 })
+
+test('the calendar draws the days, the groups and the rows that change, and nothing else', async () => {
+  await openLists(
+    [
+      ...[tasks[0]!, { title: 'Банк', scheduledOn: '2026-12-22' }],
+      ...[{ title: 'Обед', scheduledOn: '2026-12-24', project: house }, { title: 'Идея' }],
+    ],
+    [house],
+  )
+  await act(() => fireEvent.press(screen.getByTestId('nav-calendar')))
+  /** What of the calendar `act` draws. */
+  const drawnThere = async (act: () => Promise<unknown>) => {
+    takeRenders()
+    await act()
+    const { counts } = takeRenders()
+    const parts = ['MonthGrid', 'Day', 'DayTasks', 'UndatedTasks', 'ListRow', 'TaskRow']
+    return Object.fromEntries(parts.flatMap((name) => (counts[name] ? [[name, counts[name]]] : [])))
+  }
+  const change = (title: string, more: object) => () => {
+    const files = device.files.get('guest')!
+    device.files.set(
+      'guest',
+      files.map((each) => (each.title === title ? { ...each, ...more } : each)),
+    )
+    return publish()
+  }
+  expect(await drawnThere(publish)).toEqual({})
+  expect(await drawnThere(change('Врач', { title: 'Врач в 9' }))).toEqual({
+    ListRow: 1,
+    TaskRow: 1,
+  })
+  // Of a day that is not the chosen one there is only its place in the grid.
+  expect(await drawnThere(change('Обед', { title: 'Обед с Аней' }))).toEqual({})
+  const paint = () => {
+    device.projects.set('guest', [{ ...house, color: 'studio' }])
+    return publish()
+  }
+  expect(await drawnThere(paint)).toEqual({ Day: 1 })
+  expect(await drawnThere(change('Идея', { title: 'Мысль' }))).toEqual({ ListRow: 1, TaskRow: 1 })
+  expect(await drawnThere(() => mark('Банк'))).toEqual({ Day: 1, DayTasks: 1 })
+})

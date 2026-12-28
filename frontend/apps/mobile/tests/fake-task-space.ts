@@ -698,6 +698,28 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     const { tasks, series } = listed()
     return listItems(list, today, tasks, working, series)
   }
+  /** The tasks of the days of a period, and the ones without a day. */
+  const periodOf = ({ from, through }: { from: string; through: string }, today: string) => {
+    const { tasks, series } = listed()
+    const planned = [
+      ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),
+      ...series.flatMap((each) =>
+        occurrencesBetween(each, from, through).map((day) => withSubtasks(each, day)),
+      ),
+    ].filter((task) => !isDeleted(task) && (task.completed || !isArchived(task)))
+    const items = (all: ListedOccurrence[]) =>
+      all.sort(compareListed).map((each) => asListItem('all', today, each))
+    const isUndated = (task: ListedOccurrence) =>
+      !task.scheduledOn && !isDeleted(task) && !isArchived(task) && hasOpen(task)
+    const weeks = series.flatMap((each) =>
+      [undatedWeek(each, today) ?? []].flat().map((day) => withSubtasks(each, day)),
+    )
+    return {
+      planned: items(planned),
+      undated: items(tasks.filter(isUndated)),
+      week: items(weeks.filter(isUndated)),
+    }
+  }
   return {
     async createTask({ title, day, project = null, labels = [] }) {
       const task = newTask(title, day, { project, labels })
@@ -936,33 +958,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         if (device.holdLists) return
         listener(listOf(list, today, filter))
       }, onError),
-    watchPeriod: ({ from, through }, today, listener, onError) =>
+    watchPeriod: (period, today, listener, onError) =>
       watch(() => {
-        if (device.holdLists) return
-        const { tasks, series } = listed()
-        const planned = [
-          ...tasks.filter(({ scheduledOn }) => scheduledOn! >= from && scheduledOn! <= through),
-          ...series.flatMap((each) =>
-            occurrencesBetween(each, from, through).map((day) => withSubtasks(each, day)),
-          ),
-        ].filter((task) => !isDeleted(task) && (task.completed || !isArchived(task)))
-        const shown = (items: ListedOccurrence[]) =>
-          items.sort(compareListed).map((each) => asListItem('all', today, each))
-        const isUndated = (task: ListedOccurrence) =>
-          !task.scheduledOn && !isDeleted(task) && !isArchived(task) && hasOpen(task)
-        listener({
-          planned: shown(planned),
-          undated: shown(tasks.filter(isUndated)),
-          week: shown(
-            series
-              .flatMap((each) =>
-                [undatedWeek(each, today) ?? []].flat().map((day) => withSubtasks(each, day)),
-              )
-              .filter(isUndated),
-          ),
-        })
+        if (!device.holdLists) listener(periodOf(period, today))
       }, onError),
-    watchSpace({ today, list, occurrence }, listener, onError) {
+    watchSpace({ today, list, period, occurrence }, listener, onError) {
       if (list) device.asked.push(list.most)
       let isWatched = true
       const show = () => {
@@ -977,6 +977,12 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         const isDone = list && listDays(list.list, today, list.filter).completed !== null
         const most = (isDone && list.most) || Infinity
         const rows = found && records.place(found.slice(0, most))
+        const month = period && periodOf(period, today)
+        const calendar = month && {
+          planned: records.place(month.planned),
+          undated: records.place(month.undated),
+          week: records.place(month.week),
+        }
         const details = shown && {
           ...{ id: shown.id, note: shown.note, deliveries: shown.deliveries },
           ...{ pomodoroPlan: shown.pomodoroPlan, parentPlan: shown.parentPlan },
@@ -986,7 +992,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         listener({
           ...named,
           ...records.all,
-          ...{ list: rows, calendar: null, details },
+          ...{ list: rows, calendar, details },
           hasMore: found !== null && found.length > most,
           counts: listCounts(today, all, series),
           empty: tasks().every(isDeleted),

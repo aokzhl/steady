@@ -1,16 +1,29 @@
-import type { ListedRecord, TaskListItem } from '@steady/task-sync'
+import type { ListContext, ListedRecord, ListFilter, TaskListItem } from '@steady/task-sync'
 import { foundCount, listSections, type TaskListSection } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { compareStructural, computed, makeObservable, observableRef, runInAction } from 'mobx'
+import type { PhoneStore } from '@/modules/space'
 import type { OpenSpace } from './open-space'
 
 /** A group of the list with the places of its tasks; a task itself is read by its row alone. */
 export type ListSection = Omit<TaskListSection, 'items'> & { rows: readonly ListedRecord[] }
 
+/** What is around the rows of a screen, as far as one of them asks. */
+export type RowsPlace = {
+  readonly stores: PhoneStore
+  /** The day they were read for. */
+  readonly day: string
+  /** The list that has them: a row names the project no heading over it tells. */
+  readonly list: ListContext
+  /** What narrows it, see `OpenSpace.working`. */
+  readonly filter: ListFilter
+}
+
 const noSections: readonly ListSection[] = []
 
 /** The open list in its groups. A change of one task gives anew only the groups that tell of it. */
-export class ListRows {
+export class ListRows implements RowsPlace {
+  readonly stores: PhoneStore
   readonly space: OpenSpace
   /** The groups the user folded, by their keys. */
   private folded: readonly string[] = []
@@ -19,6 +32,7 @@ export class ListRows {
 
   constructor(space: OpenSpace) {
     this.space = space
+    this.stores = space.stores
     makeObservable<this, 'folded'>(this, {
       folded: observableRef,
       ...{ rows: computed, day: computed, list: computed },
@@ -27,24 +41,31 @@ export class ListRows {
   }
 
   get list() {
-    return this.space.stores.place.view?.list ?? firstView.list
+    return this.stores.place.view?.list ?? firstView.list
+  }
+  get filter() {
+    return this.space.working
   }
   /** The rows of the list; null until they are read. The ones of another list are not shown meanwhile. */
   get rows() {
-    const { tasks, request } = this.space.stores
+    const { tasks, request } = this.stores
     return tasks.hasRowsOf(request) ? tasks.rows : null
+  }
+  /** The tasks that keep their details open. */
+  get all() {
+    return this.rows
   }
   /**
    * Whether the rows are still of the previous filter: as after midnight, they stay those they were read
    * for until the new ones arrive.
    */
   get isNarrowing() {
-    const { tasks, request } = this.space.stores
+    const { tasks, request } = this.stores
     return tasks.isNarrowing(request)
   }
   /** The day the rows are of. */
   get day() {
-    const { tasks, today } = this.space.stores
+    const { tasks, today } = this.stores
     return (this.rows && tasks.rowsOf?.day) ?? today
   }
   /** How many tasks the list found; null until it is read. */
@@ -54,7 +75,7 @@ export class ListRows {
 
   /** What `listSections` reads of a task, so that nothing else of it makes the groups anew. */
   private readonly grouped = ({ id, group, contextOnly }: ListedRecord) => {
-    const { completed, skipped, task } = this.space.stores.tasks.occurrence(id)!
+    const { completed, skipped, task } = this.stores.tasks.occurrence(id)!
     const project = task.project && {
       ...{ id: task.project.id, name: task.project.name, color: task.project.color },
       ...{ archived: task.project.archived, createdAt: task.project.createdAt },

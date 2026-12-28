@@ -1,6 +1,5 @@
 import { OpenedTask } from '@steady/stores'
-import type { TaskListItem } from '@steady/task-sync'
-import { makeObservable, observableRef, runInAction } from 'mobx'
+import { makeObservable, observableRef, reaction, runInAction } from 'mobx'
 import { AccessibilityInfo } from 'react-native'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import type { OpenSpace } from './open-space'
@@ -13,6 +12,12 @@ export type ShownRow = { id: string; children: readonly { id: string }[] }
 /** Whether `rows` have the task or the subtask `id`. */
 export const hasRow = (rows: readonly ShownRow[], id: string) =>
   rows.some((row) => row.id === id || row.children.some((child) => child.id === id))
+
+/** The rows of a screen and all the tasks it is of, if some have no row; null until they are read. */
+export type ShownRows = {
+  readonly rows: readonly ShownRow[] | null
+  readonly all: readonly ShownRow[] | null
+}
 
 /** What the rows of tasks do; the same object as long as their screen is there. */
 export type RowActions = {
@@ -36,7 +41,7 @@ export class ScreenTasks {
   /** The details the user opened over the screen. */
   sheet: TaskSheet | null = null
   /** The tasks that keep their details open; null until they are read. */
-  private listed: readonly (ShownRow | TaskListItem)[] | null = null
+  private listed: readonly ShownRow[] | null = null
   /** The task or the subtask the user marked last, until the rows came without it. */
   private marked: string | null = null
   private readonly moving = createMovingRows()
@@ -78,23 +83,25 @@ export class ScreenTasks {
   private setSheet(sheet: TaskSheet | null) {
     runInAction(() => (this.sheet = sheet))
   }
-  /** A task as the rows have it, for its details until they are read. */
+  /** A task as the space has it already, for its details until they are read. */
   private known(id: string) {
-    const { tasks } = this.space.stores
-    const occurrence = tasks.occurrence(id)
-    if (occurrence) return new OpenedTask({ occurrence })
-    const item = this.listed
-      ?.flatMap((row) => [row, ...row.children])
-      .find((row): row is TaskListItem => row.id === id && 'taskId' in row)
-    return item ? tasks.openedItem(item) : null
+    const occurrence = this.space.stores.tasks.occurrence(id)
+    return occurrence && new OpenedTask({ occurrence })
   }
 
-  /**
-   * Hears what rows the screen has now, null until they are read, and all the tasks it is of, if some have
-   * no row.
-   */
-  shows(rows: readonly ShownRow[] | null, listed: ScreenTasks['listed'] = rows) {
-    runInAction(() => (this.listed = listed))
+  /** Follows what the screen shows until the returned stop is called. */
+  follow(shown: ShownRows) {
+    return reaction(
+      () => [shown.rows, shown.all] as const,
+      ([rows, all]) => this.show(rows, all),
+      {
+        equals: (before, next) => before.every((rows, at) => rows === next[at]),
+        fireImmediately: true,
+      },
+    )
+  }
+  private show(rows: ShownRows['rows'], all: ShownRows['all']) {
+    runInAction(() => (this.listed = all))
     if (this.marked === null || !rows || hasRow(rows, this.marked)) return
     this.marked = null
     this.moving.moved()
@@ -104,7 +111,11 @@ export class ScreenTasks {
     mark: (id, completed) => {
       if (!this.moving.still()) return null
       this.marked = id
-      return this.commands.complete.run({ id, completed }).then((done) => done !== null)
+      return this.commands.complete.run({ id, completed }).then((done) => {
+        // The row that left with the mark is back, and the others moved under the finger.
+        if (done === null && this.marked !== id) this.moving.moved()
+        return done !== null
+      })
     },
     unskip: (id) => {
       if (!this.moving.still()) return

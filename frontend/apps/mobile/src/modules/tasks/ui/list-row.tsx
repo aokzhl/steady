@@ -4,7 +4,7 @@ import type { TasksStore } from '@steady/stores'
 import { compareStructural, computed } from 'mobx'
 import { observer } from 'mobx-react-lite'
 import { memo, useMemo } from 'react'
-import type { ListRows } from '../model/list-rows'
+import type { RowsPlace } from '../model/list-rows'
 import type { RowActions } from '../model/screen-tasks'
 import { useAskedMark, TaskWithSubtasks } from './task-items'
 import { ChildRow } from './task-row'
@@ -36,16 +36,15 @@ function useItem(tasks: TasksStore, row: ListedRecord) {
 
 type RowProps = {
   row: ListedRecord
-  shown: ListRows
+  shown: RowsPlace
   actions: RowActions
 }
 
 /**
- * A row of the open list. It follows its own task alone: another one that changes does not draw it anew.
+ * A row of the open list or of the calendar. It follows its own task alone: another one that changes does not draw it anew.
  */
 export const ListRow = observer(function ListRow({ row, shown, actions }: RowProps) {
-  const { stores, working } = shown.space
-  const { tasks, place } = stores
+  const { tasks, place } = shown.stores
   const item = useItem(tasks, row)
   const taskId = item?.taskId
   const isExpanded = useMemo(
@@ -60,7 +59,7 @@ export const ListRow = observer(function ListRow({ row, shown, actions }: RowPro
       today={shown.day}
       expanded={isExpanded.get()}
       project={rowProject(shown.list, item)}
-      completedAt={rowCompletedAt(shown.list, working, item)}
+      completedAt={rowCompletedAt(shown.list, shown.filter, item)}
       actions={actions}
       completed={item.completed}
       asked={mark.asked}
@@ -79,7 +78,7 @@ export const ListRow = observer(function ListRow({ row, shown, actions }: RowPro
  */
 const ListChild = memo(
   observer(function ListChild({ row, shown, actions }: RowProps) {
-    const item = useItem(shown.space.stores.tasks, row)
+    const item = useItem(shown.stores.tasks, row)
     const mark = useAskedMark(row.id, actions.mark)
     if (!item) return null
     return (

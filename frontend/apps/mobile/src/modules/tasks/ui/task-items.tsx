@@ -2,29 +2,25 @@ import type { TaskListItem, TaskProject } from '@steady/task-sync'
 import { isArchived } from '@steady/task-sync/task-list'
 import { childrenShown } from '@steady/task-sync/subtask'
 import { observer } from 'mobx-react-lite'
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { checkDelay, strike } from '@/shared/lib/motion'
 import { Alert } from '@/shared/ui/alert'
 import { useAsked } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import type { OpenSpace } from '../model/open-space'
-import { ScreenTasks, type RowActions, type ShownRow } from '../model/screen-tasks'
+import { ScreenTasks, type RowActions, type ShownRows } from '../model/screen-tasks'
 import { markFailed, notRestored, SkipProblem } from './details-problems'
 import { TaskDetails } from './task-details'
-import { ChildRow, TaskRow } from './task-row'
+import { TaskRow } from './task-row'
 
 /**
- * What the user does with the tasks on a screen that shows `rows`: their marks, and whose details are
- * open. They stay open while `all` have the task, null until they are read. `TaskItem` draws a row with it,
- * `TaskProblems` and `OpenedDetails` the rest.
+ * What the user does with the tasks on a screen: their marks, and whose details are open. They stay open
+ * while the screen is of the task, see `ShownRows`. `ListRow` draws a row with it, `TaskProblems` and
+ * `OpenedDetails` the rest.
  */
-export function useOpenTasks(
-  space: OpenSpace,
-  rows: readonly ShownRow[] | null,
-  all: readonly TaskListItem[] | readonly ShownRow[] | null = rows,
-) {
+export function useOpenTasks(space: OpenSpace, shown: ShownRows) {
   const [tasks] = useState(() => new ScreenTasks(space))
-  useEffect(() => tasks.shows(rows, all), [tasks, rows, all])
+  useEffect(() => tasks.follow(shown), [tasks, shown])
   return tasks
 }
 
@@ -117,88 +113,6 @@ export const TaskWithSubtasks = ({
         <FoldingRows glows>{children}</FoldingRows>
       </Fold>
     </>
-  )
-}
-
-/** A mark the user has just made, on the `item` of the last list; `written` once the file has it. */
-type Made = { completed: boolean; written: TaskListItem | null }
-
-/**
- * The mark of a plain item as the user has just made it, until the list tells its own. After the mark is
- * written the first list tells what holds, whatever that is.
- */
-function useMark(item: TaskListItem, mark: RowActions['mark']) {
-  const [made, setMade] = useState<Made | null>(null)
-  const { asked, change } = useAskedMark(item.id, mark)
-  const latest = useRef(item)
-  useEffect(() => {
-    latest.current = item
-  })
-  if (made && (made.completed === item.completed || (made.written && made.written !== item)))
-    setMade(null)
-  return {
-    completed: made?.completed ?? item.completed,
-    asked,
-    onChange(completed: boolean) {
-      const next: Made = { completed, written: null }
-      const own = (change: Made | null) => setMade((last) => (last === next ? change : last))
-      const done = change(completed)
-      if (done === null) return
-      setMade(next)
-      void done.then((written) => own(written ? { completed, written: latest.current } : null))
-    },
-  }
-}
-
-/** A task of a screen that is not on the models yet, as the calendar; the list has `ListRow`. */
-export const TaskItem = memo(function TaskItem({
-  item,
-  expanded,
-  ...props
-}: Pick<TaskProps, 'item' | 'today' | 'project' | 'completedAt' | 'actions'> & {
-  /** The tasks whose subtasks show, see `childrenShown`. */
-  expanded: readonly string[]
-}) {
-  const mark = useMark(item, props.actions.mark)
-  return (
-    <TaskWithSubtasks
-      {...props}
-      item={item}
-      expanded={expanded.includes(item.taskId)}
-      completed={mark.completed}
-      asked={mark.asked}
-      onCompletedChange={mark.onChange}
-    >
-      {item.children.map((child) => (
-        <ChildItem
-          key={child.id}
-          child={child}
-          readOnly={isArchived(item)}
-          actions={props.actions}
-        />
-      ))}
-    </TaskWithSubtasks>
-  )
-})
-
-const ChildItem = ({
-  child,
-  readOnly,
-  actions,
-}: {
-  child: TaskListItem
-  readOnly: boolean
-  actions: RowActions
-}) => {
-  const mark = useMark(child, actions.mark)
-  return (
-    <ChildRow
-      child={mark.completed === child.completed ? child : { ...child, completed: mark.completed }}
-      asked={mark.asked}
-      readOnly={readOnly}
-      onCompletedChange={mark.onChange}
-      onOpen={() => actions.open(child.id)}
-    />
   )
 }
 

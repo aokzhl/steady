@@ -143,7 +143,7 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
   const scroll = useScreenScroll()
   const [shown] = useState(() => new ListRows(space))
   const { rows, sections } = shown
-  const tasks = useOpenTasks(space, rows)
+  const tasks = useOpenTasks(space, shown)
   // What was drawn before another module was open is not shown again: the rows draw themselves first.
   const { stale, renew } = useShownAgain()
   useEffect(renew, [renew])
