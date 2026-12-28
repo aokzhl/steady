@@ -12,11 +12,6 @@ files:
   - package.json
 asarUnpack:
   - out/main/**
-extraResources:
-  - from: node_modules/@powersync/node/lib
-    to: powersync
-    filter:
-      - libpowersync_*.macos.dylib
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
@@ -24,3 +19,17 @@ electronFuses:
 mac:
   identity: '-'
   hardenedRuntime: false
+  extraResources:
+    - from: node_modules/@powersync/node/lib
+      to: powersync
+      filter:
+        - libpowersync_*.macos.dylib
+# Only for the scenarios in CI, see tooling/package.mjs.
+linux:
+  executableName: Steady
+  category: Office
+  extraResources:
+    - from: node_modules/@powersync/node/lib
+      to: powersync
+      filter:
+        - libpowersync_*.linux.so
