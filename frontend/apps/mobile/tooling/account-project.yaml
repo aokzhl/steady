@@ -10,10 +10,8 @@ tags:
     timeout: 15000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Студия
 - pressKey: Enter
 - tapOn:
@@ -21,7 +19,6 @@ tags:
     text: Студия
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать выводы
 - tapOn:
     id: create-task
@@ -30,22 +27,17 @@ tags:
     timeout: 15000
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: Цвет
-- waitForAnimationToEnd
 - tapOn: Фиолетовый
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: Переименовать
-- waitForAnimationToEnd
 - eraseText: 6
 - inputText: Студия дизайна
 - pressKey: Enter
 - assertVisible: Меню проекта Студия дизайна
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: В архив
 - assertVisible: Проект · в архиве
 # A project does not tell that its changes wait to be sent.

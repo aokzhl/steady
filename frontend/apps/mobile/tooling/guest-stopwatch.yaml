@@ -11,7 +11,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: create-task
@@ -19,7 +18,6 @@ tags:
     id: new-task-title
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать выводы из интервью
 - tapOn:
     id: create-task
@@ -114,7 +112,6 @@ tags:
     text: Подготовить первый экран лендинга
 - tapOn: Подготовить первый экран лендинга, Сегодня
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 # Android tells what is under the buttons of the details as visible, so a scroll comes first.
 - scroll
 - scrollUntilVisible:
@@ -123,7 +120,6 @@ tags:
       text: 'Секундомер, (Меньше минуты|\d+ мин)'
     centerElement: false
 - assertVisible: История фокуса
-- waitForAnimationToEnd
 - takeScreenshot: details-focus-history
 
 # «Фокус ▾» of the details starts one more, and «Выполнить» saves it with the mark.

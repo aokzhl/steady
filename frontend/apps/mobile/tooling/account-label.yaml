@@ -10,21 +10,17 @@ tags:
     timeout: 15000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать выводы
 - tapOn:
     id: full-form
 - assertVisible:
     id: add-label
-- waitForAnimationToEnd
 # «Метки» are under the keyboard of the title.
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
 - assertVisible:
     id: label-name
-- waitForAnimationToEnd
 - inputText: дизайн
 - pressKey: Enter
 - assertVisible:
@@ -32,7 +28,6 @@ tags:
     text: дизайн
 - tapOn:
     id: label-name
-- waitForAnimationToEnd
 - inputText: важное
 - pressKey: Enter
 - assertVisible:
@@ -46,26 +41,21 @@ tags:
 - tapOn: Назад
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: label
     text: важное
 - tapOn:
     id: label-menu
-- waitForAnimationToEnd
 - tapOn: Удалить
 - assertVisible: Все задачи
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: label
     text: дизайн
 - tapOn:
     id: label-menu
-- waitForAnimationToEnd
 - tapOn: Переименовать
-- waitForAnimationToEnd
 - eraseText: 6
 - inputText: макеты
 - pressKey: Enter

@@ -8,10 +8,8 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Студия
 - pressKey: Enter
 - tapOn:
@@ -20,21 +18,17 @@ appId: app.steady.mobile
 - assertVisible: За неделю записей нет
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать макет
 - tapOn:
     id: full-form
 - assertVisible:
     id: create-from-draft
-- waitForAnimationToEnd
 # «Метки» are under the keyboard of the title.
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
 - assertVisible:
     id: label-name
-- waitForAnimationToEnd
 - inputText: дизайн
 - pressKey: Enter
 - assertVisible:
@@ -47,10 +41,8 @@ appId: app.steady.mobile
 - assertVisible: Детали задачи
 - tapOn:
     id: new-subtask
-- waitForAnimationToEnd
 - inputText: Черновик
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn: Назад
 - assertNotVisible: Детали задачи
 
@@ -60,7 +52,6 @@ appId: app.steady.mobile
 - assertVisible:
     id: details-title
     text: Черновик
-- waitForAnimationToEnd
 - tapOn:
     id: details-focus
 - tapOn:
@@ -83,7 +74,6 @@ appId: app.steady.mobile
 - assertVisible:
     id: project-week
     text: 'За неделю: меньше минуты'
-- waitForAnimationToEnd
 - takeScreenshot: project-summary
 
 - tapOn:
@@ -95,14 +85,12 @@ appId: app.steady.mobile
 - assertVisible:
     id: report-subtask
     text: 'Собрать макет › Черновик, .*'
-- waitForAnimationToEnd
 - takeScreenshot: report-subtasks
 - tapOn:
     id: report-group-projects
 - assertVisible:
     id: report-row
     text: 'Студия, .*'
-- waitForAnimationToEnd
 - takeScreenshot: report-projects
 - tapOn:
     id: report-group-tools
@@ -115,14 +103,12 @@ appId: app.steady.mobile
     id: label-filter
 - assertVisible:
     id: labels-done
-- waitForAnimationToEnd
 - tapOn:
     id: label-choice
     text: дизайн
 - tapOn:
     id: labels-done
 - assertVisible: Нет записей по выбранным фильтрам
-- waitForAnimationToEnd
 - takeScreenshot: report-filters
 - stopApp
 - launchApp
@@ -138,7 +124,6 @@ appId: app.steady.mobile
     text: Секундомер, Меньше минуты
 - tapOn:
     id: report-project
-- waitForAnimationToEnd
 - takeScreenshot: report-project-menu
 - tapOn: Входящие
 - assertVisible: Нет записей по выбранным фильтрам

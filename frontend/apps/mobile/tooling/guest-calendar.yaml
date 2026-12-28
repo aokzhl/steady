@@ -23,7 +23,6 @@ appId: app.steady.mobile
     id: new-task
 - assertVisible: 'Проект: Входящие'
 - assertVisible: 'День: 15 .*'
-- waitForAnimationToEnd
 - takeScreenshot: calendar-create
 - inputText: Прогулка
 - tapOn:
@@ -37,24 +36,17 @@ appId: app.steady.mobile
 # Every day from then on has it, also the missed ones, which are no debt.
 - tapOn:
     id: task-title
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-repeat
-- waitForAnimationToEnd
 - tapOn:
     id: repeat-kind
-- waitForAnimationToEnd
 - tapOn: Каждый день
-- waitForAnimationToEnd
 - tapOn:
     id: save-schedule
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - assertVisible: Задачи на 14 .* нет, .*
 - assertVisible: Задачи на 17 .* 1 задача, .*
 - tapOn: Задачи на 16 .*
@@ -66,7 +58,6 @@ appId: app.steady.mobile
 - assertVisible: Задачи на 17 .* 1 задача, .*
 - tapOn:
     id: calendar-view
-- waitForAnimationToEnd
 - tapOn:
     id: calendar-completed
 - assertVisible: Прогулка, выполнено
@@ -85,7 +76,6 @@ appId: app.steady.mobile
     id: new-task
 - assertVisible: 'Проект: Входящие'
 - assertVisible: 'День: 15 .*'
-- waitForAnimationToEnd
 - inputText: Отправить письмо
 - tapOn:
     id: create-task
@@ -114,10 +104,8 @@ appId: app.steady.mobile
 - assertNotVisible: Просроченные.*
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-completed
-- waitForAnimationToEnd
 - assertVisible: Отправить письмо, Выполнено сегодня, .*
 - assertVisible: Прогулка, Выполнено сегодня, .*, Каждый день
 
@@ -129,15 +117,12 @@ appId: app.steady.mobile
     id: open-search
 - assertVisible:
     id: search-query
-- waitForAnimationToEnd
 - inputText: письмо
 - tapOn:
     id: search-result
     text: Отправить письмо.*
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - assertVisible: Задачи на 15 .* 2 задачи, .*
 - runFlow:
     when:

@@ -10,7 +10,6 @@ tags:
     timeout: 15000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn:
     id: create-task
@@ -21,7 +20,6 @@ tags:
 - assertVisible: Задач пока нет
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Купить билеты
 - tapOn:
     id: create-task

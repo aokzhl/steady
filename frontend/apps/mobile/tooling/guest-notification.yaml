@@ -9,7 +9,6 @@ appId: app.steady.mobile
     id: nav-focus
 - tapOn:
     id: edit-settings
-- waitForAnimationToEnd
 - tapOn:
     id: plan-work
 - eraseText: 3

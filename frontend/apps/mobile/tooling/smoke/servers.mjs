@@ -31,7 +31,13 @@ export async function startMetro({ platform, log, env, watch }) {
       log,
       cwd: mobile,
       // CI: no reloads, so an edit during the run cannot restart the app in the middle of a flow.
-      env: { ...process.env, ...env, CI: watch ? '' : '1', EXPO_PUBLIC_STEADY_SMOKE: '1' },
+      env: {
+        ...process.env,
+        ...env,
+        CI: watch ? '' : '1',
+        EXPO_PUBLIC_STEADY_SMOKE: '1',
+        EXPO_PUBLIC_STEADY_STILL: watch ? '' : '1',
+      },
     },
   )
   const get = (address, headers) => fetch(address, { headers }).catch(() => null)

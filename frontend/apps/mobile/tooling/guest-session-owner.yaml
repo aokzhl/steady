@@ -7,10 +7,8 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Студия
 - pressKey: Enter
 - tapOn:
@@ -18,7 +16,6 @@ appId: app.steady.mobile
     text: Студия
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать макет
 - tapOn:
     id: create-task
@@ -29,10 +26,8 @@ appId: app.steady.mobile
 - assertVisible: Детали задачи
 - tapOn:
     id: new-subtask
-- waitForAnimationToEnd
 - inputText: Черновик
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn: Назад
 - assertNotVisible: Детали задачи
 - tapOn: 'Подзадачи: .*'
@@ -40,7 +35,6 @@ appId: app.steady.mobile
 - assertVisible:
     id: details-title
     text: Черновик
-- waitForAnimationToEnd
 - tapOn:
     id: details-focus
 - tapOn:
@@ -57,14 +51,12 @@ appId: app.steady.mobile
 - assertVisible:
     id: session-title
     text: Собрать макет › Черновик
-- waitForAnimationToEnd
 - takeScreenshot: session-of-subtask
 - tapOn: Закрыть панель
 
 # The menu of the project tells why it stays, and opens the subtask.
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - assertVisible: В архив, в проекте идёт сессия.*
 - takeScreenshot: project-with-session
 - tapOn:
@@ -72,22 +64,18 @@ appId: app.steady.mobile
 - assertVisible:
     id: details-title
     text: Черновик
-- waitForAnimationToEnd
 - tapOn: Назад
 - assertNotVisible: Детали задачи
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - longPressOn:
     id: project
     text: Студия.*
-- waitForAnimationToEnd
 - tapOn:
     id: open-session-task
 - assertVisible:
     id: details-title
     text: Черновик
-- waitForAnimationToEnd
 
 # «Отмена» leaves both; then the task goes with the session of its subtask.
 - tapOn:
@@ -104,7 +92,6 @@ appId: app.steady.mobile
     id: task-title
     text: Собрать макет.*
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: delete-task
 - assertVisible: Остановить сессию и удалить задачу?

@@ -10,13 +10,10 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-inbox
-- waitForAnimationToEnd
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Записать идеи
 - tapOn:
     id: create-task
@@ -33,10 +30,8 @@ appId: app.steady.mobile
 - tapOn:
     id: task-title
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     text: Сегодня
     childOf:
@@ -47,10 +42,8 @@ appId: app.steady.mobile
 - tapOn:
     id: notice-undo
 - assertVisible: Без даты
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     text: Сегодня
     childOf:
@@ -59,9 +52,7 @@ appId: app.steady.mobile
     id: save-schedule
     waitToSettleTimeoutMs: 500
 - assertVisible: Перенесено
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - scrollUntilVisible:
     element: Без даты, открытых. 0
     centerElement: true
@@ -71,21 +62,16 @@ appId: app.steady.mobile
 # «Отменить» brings the time back with the day it was lost with, and then the task goes to «Без даты».
 - tapOn: Записать идеи, Сегодня
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-time
-- waitForAnimationToEnd
 - tapOn: '18:00'
 - tapOn:
     id: save-schedule
 - assertVisible: Сегодня · 18:00
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn: Убрать дату
 - tapOn:
     id: save-schedule
@@ -93,18 +79,14 @@ appId: app.steady.mobile
 - tapOn:
     id: notice-undo
 - assertVisible: Сегодня · 18:00
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn: Убрать дату
 - tapOn:
     id: save-schedule
     waitToSettleTimeoutMs: 500
 - assertVisible: День убран
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - scrollUntilVisible:
     element: Без даты, открытых. 1
     centerElement: true
@@ -114,7 +96,6 @@ appId: app.steady.mobile
     id: new-task
 - assertVisible: 'Проект: Входящие'
 - assertVisible: 'День: Сегодня'
-- waitForAnimationToEnd
 - inputText: Подвести итоги
 - tapOn:
     id: create-task
@@ -122,24 +103,17 @@ appId: app.steady.mobile
     id: new-task-title
 - tapOn: Подвести итоги, Сегодня
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-repeat
-- waitForAnimationToEnd
 - tapOn:
     id: repeat-kind
-- waitForAnimationToEnd
 - tapOn: Раз в неделю
-- waitForAnimationToEnd
 - tapOn:
     id: save-schedule
 - assertVisible: Эта неделя, Раз в неделю
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - scrollUntilVisible:
     element: На этой неделе · день не выбран, открытых. 1
     centerElement: true
@@ -150,7 +124,6 @@ appId: app.steady.mobile
 # To the very top: under the top bar it counts as visible too.
 - swipe:
     direction: DOWN
-- waitForAnimationToEnd
 - assertVisible: Задачи на .* нет, .*, сегодня
 
 # The groups are in another month too; a restart keeps the fold.
@@ -174,10 +147,8 @@ appId: app.steady.mobile
 # The week takes a day of its own from here.
 - tapOn: Подвести итоги, Эта неделя · день не выбран, Раз в неделю
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     text: Сегодня
     childOf:
@@ -186,9 +157,7 @@ appId: app.steady.mobile
     id: save-schedule
     waitToSettleTimeoutMs: 500
 - assertVisible: Перенесено
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - scrollUntilVisible:
     element: Недельных дел без дня нет
     centerElement: true
@@ -198,7 +167,6 @@ appId: app.steady.mobile
     direction: UP
 - swipe:
     direction: DOWN
-- waitForAnimationToEnd
 - tapOn:
     id: calendar-today
 - assertVisible: Задачи на .* 1 задача, .*, сегодня

@@ -12,7 +12,6 @@ tags:
     id: nav-more
 - assertVisible:
     id: nav-report
-- waitForAnimationToEnd
 - takeScreenshot: module-nav
 - tapOn:
     id: close-more
@@ -29,7 +28,6 @@ tags:
     id: nav-tasks
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: create-task
@@ -54,7 +52,6 @@ tags:
 # «Хронология» of «Фокус» leads to the day.
 - tapOn:
     id: nav-focus
-- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: last-result
@@ -65,7 +62,6 @@ tags:
 - assertVisible:
     id: report-mark
     text: 'Подготовить первый экран лендинга, .* · выполнено'
-- waitForAnimationToEnd
 - takeScreenshot: report-timeline
 - tapOn: Сводка
 - assertVisible:
@@ -75,7 +71,6 @@ tags:
 - assertVisible:
     id: report-range
     text: .* — .*
-- waitForAnimationToEnd
 - takeScreenshot: report-summary
 
 # The week before has nothing, and «Сегодня» comes back.

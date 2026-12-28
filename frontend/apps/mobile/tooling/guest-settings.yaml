@@ -12,14 +12,12 @@ appId: app.steady.mobile
     id: nav-more
 - assertVisible:
     id: nav-report
-- waitForAnimationToEnd
 - takeScreenshot: module-nav-more
 - tapOn:
     id: nav-settings
 - assertVisible: 'Профиль: Гость'
 - assertVisible: 'Внешний вид: Как в системе'
 - assertVisible: 'Войти: Гость'
-- waitForAnimationToEnd
 - takeScreenshot: settings
 
 - tapOn:
@@ -27,7 +25,6 @@ appId: app.steady.mobile
 - assertVisible: Хранится только на этом телефоне
 - tapOn:
     id: profile-name
-- waitForAnimationToEnd
 - inputText: Анна
 - takeScreenshot: settings-profile
 - tapOn:
@@ -36,7 +33,6 @@ appId: app.steady.mobile
 
 - tapOn:
     id: settings-pomodoro
-- waitForAnimationToEnd
 - tapOn:
     id: plan-work-more
 - tapOn:
@@ -45,11 +41,9 @@ appId: app.steady.mobile
 
 - tapOn:
     id: settings-appearance
-- waitForAnimationToEnd
 - takeScreenshot: settings-appearance
 - tapOn:
     id: theme-dark
-- waitForAnimationToEnd
 - takeScreenshot: settings-appearance-dark
 - tapOn:
     id: page-back
@@ -81,5 +75,4 @@ appId: app.steady.mobile
 - tapOn:
     id: nav-tasks
 - assertVisible: Задач пока нет
-- waitForAnimationToEnd
 - takeScreenshot: system-theme

@@ -47,7 +47,6 @@ appId: app.steady.mobile
     id: list-tomorrow
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - tapOn: Продолжить черновик
 - assertVisible: Позвонить в банк
 - assertVisible: 'Приоритет: Средний'
