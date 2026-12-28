@@ -104,8 +104,10 @@ export const addToDayLabel = (day: string, today: string): string =>
  * something to do. A missed day of a series is such, and so is a done task with an open subtask
  * (Q5 (#136) (а)); a skipped week is not.
  */
-export const isInCalendar = (item: TaskListItem, showCompleted: boolean): boolean =>
-  showCompleted || hasOpen(item)
+export const isInCalendar = (
+  item: Parameters<typeof hasOpen>[0],
+  showCompleted: boolean,
+): boolean => showCompleted || hasOpen(item)
 
 /** The planned occurrences by their days, each in the order of `planned`. */
 export function byDay(planned: readonly TaskListItem[]): ReadonlyMap<string, TaskListItem[]> {

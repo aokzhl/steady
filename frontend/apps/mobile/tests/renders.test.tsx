@@ -42,7 +42,7 @@ async function drawn(act: () => Promise<unknown>) {
   takeRenders()
   await act()
   const { counts } = takeRenders()
-  const parts = ['OpenList', 'Section', 'ListRow', 'ListChild', 'TaskRow', 'ChildRow']
+  const parts = ['OpenList', 'Section', 'RowPlace', 'ListRow', 'ListChild', 'TaskRow', 'ChildRow']
   return Object.fromEntries(parts.flatMap((name) => (counts[name] ? [[name, counts[name]]] : [])))
 }
 
@@ -94,6 +94,18 @@ test('a change from another device draws the row it is of', async () => {
   device.files.set('guest', renamed)
   expect(await drawn(publish)).toEqual({ ListRow: 1, TaskRow: 1 })
   expect(screen.getByText('Доклад')).toBeVisible()
+})
+
+test('a long list draws the rows of the first screen before the others, and each of them once', async () => {
+  const many = Array.from({ length: 100 }, (_, index) => ({
+    ...{ title: 'Задача ' + index, scheduledOn: '2026-12-22' },
+    ...(index % 2 ? { project: house } : {}),
+  }))
+  await openLists(many, [house])
+  await showList(/^Завтра/)
+  const rows = await drawn(() => showList(/^Сегодня/))
+  expect(rows).toMatchObject({ RowPlace: 70, ListRow: 100, TaskRow: 100 })
+  expect(screen.getByText('Задача 99')).toBeVisible()
 })
 
 test('a mark reads the records of the rows, and not the plain items of the whole list', async () => {

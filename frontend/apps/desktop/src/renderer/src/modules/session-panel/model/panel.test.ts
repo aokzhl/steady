@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest'
-import type { ActiveSession } from '@steady/task-sync/time-session'
-import { defaultPlan } from '@steady/task-sync/time-session'
+import { type ActiveSession, defaultPlan } from '@steady/task-sync/time-session'
 
 import { earStatus, panelView } from './panel'
 

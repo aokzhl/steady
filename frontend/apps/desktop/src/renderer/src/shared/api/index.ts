@@ -8,16 +8,8 @@ declare global {
 
 export const getAccountContext: DesktopApi['getAccountContext'] = () =>
   window.steady.getAccountContext()
-export const watchTaskList: DesktopApi['watchTaskList'] = (scope, list, today, listener, filter) =>
-  window.steady.watchTaskList(scope, list, today, listener, filter)
-export const watchPeriod: DesktopApi['watchPeriod'] = (scope, period, today, listener) =>
-  window.steady.watchPeriod(scope, period, today, listener)
 export const watchSpace: DesktopApi['watchSpace'] = (scope, request, listener) =>
   window.steady.watchSpace(scope, request, listener)
-export const watchTaskCounts: DesktopApi['watchTaskCounts'] = (scope, today, listener) =>
-  window.steady.watchTaskCounts(scope, today, listener)
-export const watchTasksEmpty: DesktopApi['watchTasksEmpty'] = (scope, listener) =>
-  window.steady.watchTasksEmpty(scope, listener)
 export const watchFirstLoad: DesktopApi['watchFirstLoad'] = (scope, listener) =>
   window.steady.watchFirstLoad(scope, listener)
 export const reopenTasks: DesktopApi['reopenTasks'] = (scope) => window.steady.reopenTasks(scope)
@@ -83,8 +75,6 @@ export const setTaskSchedule: DesktopApi['setTaskSchedule'] = (
 export const moveTask: DesktopApi['moveTask'] = (scope, move) => window.steady.moveTask(scope, move)
 export const undoTaskMove: DesktopApi['undoTaskMove'] = (scope, moved) =>
   window.steady.undoTaskMove(scope, moved)
-export const watchProjects: DesktopApi['watchProjects'] = (scope, listener) =>
-  window.steady.watchProjects(scope, listener)
 export const searchTasks: DesktopApi['searchTasks'] = (scope, search) =>
   window.steady.searchTasks(scope, search)
 export const watchSearched: DesktopApi['watchSearched'] = (scope, listener) =>
@@ -109,8 +99,6 @@ export const archiveProject: DesktopApi['archiveProject'] = (scope, project) =>
   window.steady.archiveProject(scope, project)
 export const restoreProject: DesktopApi['restoreProject'] = (scope, project) =>
   window.steady.restoreProject(scope, project)
-export const watchLabels: DesktopApi['watchLabels'] = (scope, listener) =>
-  window.steady.watchLabels(scope, listener)
 export const setTaskLabel: DesktopApi['setTaskLabel'] = (scope, task, label, given) =>
   window.steady.setTaskLabel(scope, task, label, given)
 export const createLabel: DesktopApi['createLabel'] = (scope, name) =>

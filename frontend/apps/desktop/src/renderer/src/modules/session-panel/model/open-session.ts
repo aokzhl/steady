@@ -1,47 +1,47 @@
-import { useEffect, useMemo, useState } from 'react'
-import { notStarted, type FocusSession, type ShownSession } from '@/modules/focus'
-import { panelApi } from '@/shared/panel-api'
+import { FocusStore, type FocusApi } from '@steady/stores'
+import { makeObservable, observable, runInAction } from 'mobx'
+import type { PanelApi } from '@/shared/panel-api'
 
-const done = (sent: Promise<void>) =>
-  sent.then(
-    () => true,
-    () => false,
-  )
+type SessionApi = Pick<PanelApi, 'watchSession' | 'start' | 'change' | 'adjust' | 'save'>
 
-/**
- * The session of the space that is open in Steady, live from main, with its commands. `shown` is null without
- * one; `open` tells whether there is a space at all, null until it is known.
- */
-export function useOpenSession() {
-  const [read, setRead] = useState<{ open: boolean; shown: ShownSession | null } | null>(null)
-  useEffect(
-    () =>
-      panelApi.watchSession((next) =>
-        setRead({
-          open: next !== null,
-          shown: next?.session
-            ? { session: next.session, at: performance.now() - next.passed }
-            : null,
-        }),
-      ),
-    [],
-  )
-  const commands = useMemo(
-    () => ({
-      /** Null once it runs, else why it does not. */
-      start: (tool: 'pomodoro' | 'stopwatch') =>
-        panelApi.start(tool).then(
-          () => null,
-          () => notStarted[tool],
-        ),
-      change: ((session, action) =>
-        done(panelApi.change(session.id, action))) as FocusSession['change'],
-      adjust: ((session, minutes) =>
-        done(panelApi.adjust(session.id, minutes))) as FocusSession['adjust'],
-      save: () => done(panelApi.save()),
+const notHere = () => Promise.reject(new Error('The panel has no settings'))
+
+/** The commands of the session through main; the panel has nothing else of the space. */
+const focusApi = (api: SessionApi): FocusApi => ({
+  watchSession: (listener) => api.watchSession((read) => listener(read ?? { session: null })),
+  watchSettings: () => () => {},
+  startSession: (tool) =>
+    api.start(tool).catch(() => {
+      // Why main refused it is said in Steady: here the tool only did not start.
+      throw new Error('The tool did not start')
     }),
-    [],
-  )
-  return { open: read?.open ?? null, shown: read?.shown ?? null, ...commands }
+  changeSession: api.change,
+  adjustSession: api.adjust,
+  saveSession: api.save,
+  ...{ savePlan: notHere, saveTaskPlan: notHere, resetCycle: notHere },
+})
+
+/** The session of the space that is open in Steady, live from main, with its commands. */
+export class OpenSession {
+  readonly focus: FocusStore
+  /** Whether there is a space at all; null until it is known. */
+  isOpen: boolean | null = null
+
+  constructor(api: SessionApi) {
+    const watchSession: SessionApi['watchSession'] = (listener) =>
+      api.watchSession((read) =>
+        runInAction(() => {
+          this.isOpen = read !== null
+          listener(read)
+        }),
+      )
+    this.focus = new FocusStore(focusApi({ ...api, watchSession }), {
+      monotonic: () => performance.now(),
+    })
+    makeObservable(this, { isOpen: observable })
+  }
+
+  watch() {
+    return this.focus.watch()
+  }
 }
-export type OpenSession = ReturnType<typeof useOpenSession>

@@ -8,7 +8,7 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand",
+    "test": "jest --maxWorkers=50%",
     "bundle": "expo export --platform ios"
   },
   "dependencies": {

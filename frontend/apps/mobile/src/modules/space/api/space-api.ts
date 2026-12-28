@@ -76,6 +76,8 @@ export const spaceApi = (owner: string): SpaceApi => ({
     adjustSession: async (session, minutes) => tasksFor(owner).adjustSession(session, minutes),
     saveSession: async () => tasksFor(owner).saveSession(),
     savePlan: async (plan) => tasksFor(owner).savePomodoroPlan(plan),
+    saveTaskPlan: async (task, plan, basedOn) =>
+      tasksFor(owner).setPomodoroPlan(task, plan, basedOn),
     resetCycle: async () => tasksFor(owner).resetCycle(),
   },
   profile: {

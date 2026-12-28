@@ -11,7 +11,7 @@ import {
 } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { LabelHeading } from '@/modules/labels'
 import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
@@ -30,6 +30,11 @@ import { ListRow } from './list-row'
 import { OpenedDetails, TaskProblems, useOpenTasks } from './task-items'
 import { EmptyList, ReadError, TaskGroup, TaskRows } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
+
+/** More rows than a screen shows at once. */
+const rowsAtOnce = 30
+/** In place of a row that is not drawn yet, about as high as one. */
+const RowPlace = () => <View style={{ height: 56 }} />
 
 const GroupGap = () => <View style={{ height: spacing['space-3'] }} />
 
@@ -170,6 +175,14 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
     else scroll.toEnd()
     clearAdded()
   })
+  // A long list shows its first rows and takes the taps before the others are drawn right after them. A
+  // task that is to be scrolled to needs all of them at once.
+  const [isAwaited] = useState(found !== null || added !== null)
+  const isRead = rows !== null
+  const isWhole = useDeferredValue(isRead, false) || isAwaited
+  const starts = sections.map((_, at) =>
+    sections.slice(0, at).reduce((sum, section) => sum + section.rows.length, 0),
+  )
   const empty =
     !isUnreadable && rows?.length === 0 && storage
       ? emptyList(list, readFilter, space, storage)
@@ -197,8 +210,12 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
         {!isUnreadable && sections.length > 0 && (
           <View accessibilityLabel={regionName(list, space)}>
             <FoldingRows between={GroupGap}>
-              {sections.map((section) => (
-                <Section key={section.key} section={section} shown={shown} tasks={tasks} />
+              {sections.map((section, at) => (
+                <Section
+                  key={section.key}
+                  {...{ section, shown, tasks }}
+                  drawn={isWhole ? Infinity : rowsAtOnce - starts[at]!}
+                />
               ))}
             </FoldingRows>
           </View>
@@ -226,15 +243,22 @@ const Section = observer(function Section({
   section,
   shown,
   tasks,
+  drawn,
 }: {
   section: ListSection
   shown: ListRows
   tasks: ScreenTasks
+  /** How many of its rows to draw; the others keep their places. */
+  drawn: number
 }) {
   const { key, title, project, open } = section
-  const rows = section.rows.map((row) => (
-    <ListRow key={row.id} row={row} shown={shown} actions={tasks.actions} />
-  ))
+  const rows = section.rows.map((row, at) =>
+    at < drawn ? (
+      <ListRow key={row.id} row={row} shown={shown} actions={tasks.actions} />
+    ) : (
+      <RowPlace key={row.id} />
+    ),
+  )
   if (title === null) return <TaskRows>{rows}</TaskRows>
   return (
     <TaskGroup

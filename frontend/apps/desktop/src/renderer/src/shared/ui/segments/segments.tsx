@@ -14,14 +14,14 @@ type SegmentsProps<Value extends string> = {
 }
 
 /** One of a few values in a row: native radio buttons, so the arrows and Tab work as in any. */
-export function Segments<Value extends string>({
+export const Segments = <Value extends string>({
   label,
   options,
   value,
   onChange,
   disabled = false,
   children,
-}: SegmentsProps<Value>) {
+}: SegmentsProps<Value>) => {
   const group = useId()
   return (
     <div className="segments">

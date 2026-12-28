@@ -52,7 +52,8 @@ jobs:
           TITLE: Падает ночная проверка синхронизации
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          number="$(gh issue list --state open --app github-actions --limit 100 --json number,title \
+          # `gh issue list --app github-actions` finds nothing, so the issue was never closed.
+          number="$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq 'map(select(.title == env.TITLE))[0].number // empty')"
           body="Steady.app с настоящим аккаунтом не прошёл проверку на стенде: $RUN"
           if [ "$RESULT" = success ]; then

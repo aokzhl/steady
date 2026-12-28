@@ -19,6 +19,7 @@ import {
   savePomodoroPlan,
   saveSession,
   saveViewState,
+  setPomodoroPlan,
   setProfileName,
   setProjectColor,
   setTaskCompleted,
@@ -73,6 +74,7 @@ export const spaceApi = (scope: string): SpaceApi => ({
     adjustSession: (session, minutes) => adjustSession(scope, session, minutes),
     saveSession: () => saveSession(scope),
     savePlan: (plan) => savePomodoroPlan(scope, plan),
+    saveTaskPlan: (task, plan, basedOn) => setPomodoroPlan(scope, task, plan, basedOn),
     resetCycle: () => resetCycle(scope),
   },
   profile: {

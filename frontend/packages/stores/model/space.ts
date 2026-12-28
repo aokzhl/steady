@@ -1,8 +1,9 @@
 import type { ListContext, ListFilter, SpaceRequest, SpaceSnapshot } from '@steady/task-sync'
 import { monthDays, shownMonth } from '@steady/task-sync/calendar'
-import { filterKey } from '@steady/task-sync/list-filter'
+import { filterKey, noFilter } from '@steady/task-sync/list-filter'
 import { listKey } from '@steady/task-sync/task-list'
 import { action, computedStruct, makeObservable, observable, observableRef, reaction } from 'mobx'
+import { CalendarStore } from './calendar.ts'
 import { FocusStore, type FocusApi, type FocusPorts } from './focus.ts'
 import { LabelsStore, type LabelsApi } from './labels.ts'
 import { PlaceStore, type PlaceApi } from './place.ts'
@@ -42,6 +43,8 @@ export type SpacePorts = FocusPorts & {
   keepsList?: boolean
 }
 
+/** What «Фокус» offers to start with. */
+const openTasks = { list: 'all', filter: noFilter } as const
 /** How many done tasks a list shows at first, and adds as its end is reached. */
 const partOfDone = 100
 
@@ -50,6 +53,7 @@ export class SpaceStore<Place extends string = string> {
   readonly projects: ProjectsStore<Place>
   readonly labels: LabelsStore<Place>
   readonly tasks: TasksStore
+  readonly calendar: CalendarStore
   readonly focus: FocusStore
   readonly profile: ProfileStore
   readonly place: PlaceStore
@@ -76,6 +80,7 @@ export class SpaceStore<Place extends string = string> {
     this.focus = new FocusStore(api.focus, ports)
     this.profile = new ProfileStore(api.profile)
     this.place = new PlaceStore(api.place)
+    this.calendar = new CalendarStore(this.tasks, this.place)
     makeObservable<this, 'receive' | 'opened' | 'part'>(this, {
       today: observable,
       opened: observable,
@@ -89,19 +94,22 @@ export class SpaceStore<Place extends string = string> {
     })
   }
 
+  /** «Фокус» offers every open task, whatever list was left; a client that keeps the list reads them apart. */
+  private get offersTasks() {
+    return this.place.view?.module === 'focus' && !this.keepsList
+  }
   /** What the open screens show: another one is followed anew. */
   get request(): SpaceRequest {
     const { today } = this
     const { view } = this.place
     if (view === null) return { today, list: null, period: null, occurrence: null }
     const { module, list, filter, occurrence, calendar } = view
+    const isListed = module === 'tasks' || this.keepsList
+    const shown = this.offersTasks ? openTasks : isListed ? { list, filter } : null
     const days = module === 'calendar' ? monthDays(shownMonth(calendar, today)) : null
     return {
       today,
-      list:
-        module === 'tasks' || this.keepsList
-          ? { list, filter, most: this.mostOf({ list, filter }) }
-          : null,
+      list: shown && { ...shown, most: this.mostOf(shown) },
       period: days && { from: days[0]!, through: days.at(-1)! },
       occurrence: this.opened === undefined ? occurrence : this.opened,
     }
@@ -139,10 +147,15 @@ export class SpaceStore<Place extends string = string> {
    */
   watch() {
     let unwatch = () => {}
+    let wereForFocus = false
     const stop = reaction(
       () => this.request,
       (request) => {
         unwatch()
+        const areForFocus = this.offersTasks
+        // «Все задачи» may be the open list too, with a filter that these rows do not know.
+        if (areForFocus !== wereForFocus) this.tasks.forgetRows()
+        wereForFocus = areForFocus
         unwatch = this.api.watch(request, (update) => this.receive(update, request))
       },
       { fireImmediately: true },

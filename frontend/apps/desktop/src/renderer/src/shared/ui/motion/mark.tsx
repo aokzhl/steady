@@ -13,7 +13,7 @@ type MarkProps = {
  * The mark of the chosen one of several, which moves to the next one. It is under them in their parent, and
  * follows its one without a motion as the place around that changes.
  */
-export function Mark({ className, at, of }: MarkProps) {
+export const Mark = ({ className, at, of }: MarkProps) => {
   const mark = useRef<HTMLElement>(null)
   /** Where it is, so that a change elsewhere does not end its motion. */
   const placed = useRef<string | null>(null)

@@ -2,9 +2,9 @@ import type { TaskOccurrence, ViewState } from '@/shared/api'
 import { createFakeSpace, occurrence, row, snapshot, task, today } from '@steady/stores/testing'
 import { firstView } from '@steady/task-sync/view-state'
 import { vi } from 'vitest'
-import type { WindowApi } from '../api/window-api'
+import type { WindowApi } from '../commons/api/window-api'
 import { OpenSpace } from './open-space'
-import { TaskWindow } from './window'
+import { WindowPlace } from '../commons/model/window-place'
 
 /** An answer of the space to a creation. */
 export const created = (id: string, more: Partial<TaskOccurrence> = {}): TaskOccurrence => ({
@@ -16,6 +16,7 @@ export const created = (id: string, more: Partial<TaskOccurrence> = {}): TaskOcc
 /** The window of a space with one-off tasks, whose lists the test sends itself. */
 export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = {}) {
   const fake = createFakeSpace({ view: { ...firstView, list: 'all', ...view } })
+  const resumed = new Set<() => void>()
   const done = () => vi.fn(async (..._args: unknown[]) => {})
   const api = {
     watchFirstLoad(listener) {
@@ -33,7 +34,10 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
       ...{ save: done(), remove: done() },
       create: vi.fn(async () => created('draft')),
     },
-    onResumed: () => () => {},
+    onResumed(listener) {
+      resumed.add(listener)
+      return () => resumed.delete(listener)
+    },
   } satisfies WindowApi
   /** The saves of what is typed and not saved yet. */
   const unsaved = new Set<() => Promise<boolean>>()
@@ -43,11 +47,12 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
   }
   const { space: stores } = fake
   const space = new OpenSpace({ scope: 'guest', stores, api, hold })
-  const window = new TaskWindow({
+  const window = new WindowPlace({
     ...{ day: stores, place: stores.place, space },
     onResumed: api.onResumed,
   })
-  const stop = window.start()
+  const stops = [window.start(), space.start()]
+  const stop = () => stops.reverse().forEach((one) => one())
   await stores.place.restore()
   /** A snapshot whose list has these tasks, `>` before each subtask: `report`, `>text`. */
   const listOf = (...ids: string[]) => {
@@ -81,6 +86,8 @@ export async function openWindow({ view = {} }: { view?: Partial<ViewState> } = 
     requests: fake.requests,
     send: fake.send,
     sendSession: fake.sendSession,
+    /** The Mac woke up. */
+    resume: () => resumed.forEach((listener) => listener()),
     /** Lists these tasks, see `listOf`. */
     list: (...ids: string[]) => fake.send(listOf(...ids)),
     /** Selects a task as the search or the calendar has it. */

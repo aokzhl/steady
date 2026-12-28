@@ -1,17 +1,22 @@
-import { savePomodoroPlan, type PomodoroSettings } from '@/shared/api'
-
+import type { FocusStore } from '@steady/stores'
+import type { PomodoroSettings } from '@/shared/api'
 import { CycleReset } from './cycle-reset'
 import { PlanDialog } from './plan-dialog'
 
 type GeneralPlanDialogProps = {
-  scope: string
+  focus: FocusStore
   settings: PomodoroSettings
   onProblem: (problem: string) => void
   onClose: () => void
 }
 
 /** «Параметры помодоро» of the space itself, with its count towards the long break. */
-export function GeneralPlanDialog({ scope, settings, onProblem, onClose }: GeneralPlanDialogProps) {
+export const GeneralPlanDialog = ({
+  focus,
+  settings,
+  onProblem,
+  onClose,
+}: GeneralPlanDialogProps) => {
   const { plan, cycle } = settings
   return (
     <PlanDialog
@@ -23,15 +28,10 @@ export function GeneralPlanDialog({ scope, settings, onProblem, onClose }: Gener
             Сейчас в цикле {Math.min(cycle, plan.longBreakAfter)} из {plan.longBreakAfter} полных
             интервалов
           </span>
-          <CycleReset scope={scope} cycle={cycle} plan={plan} onProblem={onProblem} />
+          <CycleReset focus={focus} {...settings} onProblem={onProblem} />
         </div>
       }
-      onSave={(chosen) =>
-        savePomodoroPlan(scope, chosen).then(
-          () => null,
-          () => 'Не удалось сохранить параметры помодоро. Повторите попытку.',
-        )
-      }
+      onSave={(chosen) => focus.savePlan(chosen)}
       onClose={onClose}
     />
   )
