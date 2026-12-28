@@ -9,6 +9,7 @@ import {
   withLabel,
   type Period,
 } from '@steady/task-sync/list-filter'
+import { firstView } from '@steady/task-sync/view-state'
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import { observer } from 'mobx-react-lite'
 import { useRef, useState } from 'react'
@@ -18,7 +19,6 @@ import { Menu, MenuChoice, useMenuAnchor } from '@/shared/ui/menu'
 import { Segment, Segments } from '@/shared/ui/segments'
 import { spacing, typography, useColors } from '@/shared/ui/theme'
 import type { ListRows } from '../model/list-rows'
-import { useTasks } from './tasks-provider'
 
 /** «Ещё ▾» with the periods that seldom are chosen; it bears the name of the one that is. */
 function MorePeriods({ period, onChange }: { period: Period; onChange: (period: Period) => void }) {
@@ -64,8 +64,11 @@ function MorePeriods({ period, onChange }: { period: Period; onChange: (period: 
  * and no chip while there is no label to choose.
  */
 export const ListFilters = observer(function ListFilters({ shown }: { shown: ListRows }) {
-  const { list, filter, narrow } = useTasks()
-  const { working, project, stores } = shown.space
+  const { list, stores } = shown
+  const { working, project } = shown.space
+  /** As the user chose it, also what does not work here. */
+  const { filter } = stores.place.view ?? firstView
+  const { narrow } = stores.place
   const colors = useColors()
   const [choosing, setChoosing] = useState(false)
   const labels = stores.labels.data ?? []

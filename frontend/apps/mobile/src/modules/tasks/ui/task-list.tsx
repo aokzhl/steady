@@ -1,130 +1,27 @@
-import type { ListContext, ListFilter, TaskList } from '@steady/task-sync'
-import {
-  emptyListText,
-  firstLoadTitle,
-  hasQuickAdd,
-  listHeading,
-  listKey,
-  listLabel,
-  listProject,
-  quickAddDay,
-} from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
+import { listKey } from '@steady/task-sync/task-list'
 import { observer } from 'mobx-react-lite'
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { LabelHeading } from '@/modules/labels'
-import { ArchiveBanner, ProjectHeading } from '@/modules/projects'
+import { ArchiveBanner } from '@/modules/projects'
+import { useShownAgain, whileStale } from '@/shared/lib/shown-again'
 import { Appear } from '@/shared/ui/appear'
 import { FoldingRows } from '@/shared/ui/fold'
-import { LostName } from '@/shared/ui/name-field'
-import { ScreenHeading, useScreenScroll } from '@/shared/ui/screen'
-import { useShownAgain, whileStale } from '@/shared/lib/shown-again'
+import { useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
-import { dateCaption } from '../model/date-caption'
-import { ListRows, type ListSection } from '../model/list-rows'
-import type { OpenSpace, TaskStorage } from '../model/open-space'
-import type { ScreenTasks } from '../model/screen-tasks'
+import { ListRows } from '../model/list-rows'
+import { emptyList, regionName } from '../model/list-words'
+import type { OpenSpace } from '../model/open-space'
 import { ListFilters } from './list-filters'
-import { ListRow } from './list-row'
-import { OpenedDetails, TaskProblems, useOpenTasks } from './task-items'
-import { EmptyList, ReadError, TaskGroup, TaskRows } from './task-row'
+import { ReadsOn, Section } from './list-parts'
+import { OpenedDetails, TaskProblems, useOpenTasks } from './opened-details'
+import { EmptyList, ReadError } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** More rows than a screen shows at once. */
 const rowsAtOnce = 30
-/** In place of a row that is not drawn yet, about as high as one. */
-const RowPlace = () => <View style={{ height: 56 }} />
 
 const GroupGap = () => <View style={{ height: spacing['space-3'] }} />
-
-/** The name of the list region for assistive technologies. */
-const sharedRegions: Record<TaskList, string> = {
-  all: 'Все задачи',
-  today: 'Задачи на сегодня',
-  tomorrow: 'Задачи на завтра',
-  next7: 'Задачи на следующие 7 дней',
-  inbox: 'Входящие задачи',
-  completed: 'Выполненные задачи',
-  deleted: 'Удалённые задачи',
-}
-
-function regionName(list: ListContext, { project, label }: OpenSpace) {
-  if (typeof list === 'string') return sharedRegions[list]
-  return listLabel(list) === null
-    ? `Задачи проекта «${project?.name ?? ''}»`
-    : `Задачи с меткой «${label?.name ?? ''}»`
-}
-
-/**
- * What a list without tasks tells: that they are still to come from Focus, what narrows it so, or
- * what it lacks and how to add a task, the first of all or one the list shows with its day.
- */
-function emptyList(
-  list: ListContext,
-  filter: ListFilter,
-  { project, stores }: OpenSpace,
-  { empty, firstLoad }: TaskStorage,
-) {
-  const loading = firstLoadTitle(firstLoad)
-  if (loading !== null) return { title: loading, hint: null, reset: false }
-  const text = emptyListText(list, filter, { project, labels: stores.labels.data ?? [] }, empty)
-  if (text.hint !== null) return text
-  if (empty && hasQuickAdd(list, project))
-    return { ...text, hint: 'Добавьте первую задачу кнопкой ＋' }
-  return quickAddDay(list, stores.today) === null
-    ? text
-    : { ...text, hint: 'Добавьте задачу кнопкой ＋' }
-}
-
-/**
- * The current day above the title of the list, or the heading of its project or label, with what
- * narrows it; nothing until the current list is known. `projectSummary` stands under the name of a project.
- */
-export const ListHeading = observer(function ListHeading({
-  projectSummary,
-}: {
-  projectSummary?: ReactNode
-}) {
-  const tasks = useRestoredTasks()
-  if (!tasks) return null
-  const { list, filter, today, space } = tasks
-  const caption = dateCaption(today)
-  const { title, narrowed } = listHeading(list, filter, {
-    project: space?.project ?? null,
-    labels: space?.stores.labels.data ?? [],
-  })
-  if (listLabel(list) !== null && space?.label)
-    return (
-      <LabelHeading
-        label={space.label}
-        caption={caption}
-        title={title}
-        narrowed={narrowed}
-        onRemove={(label) => void space.removeLabel(label)}
-      />
-    )
-  // The name is read a moment after the list is known, unless the file cannot be read.
-  if (listLabel(list) !== null && !space?.isUnreadable) return null
-  if (listProject(list) !== null)
-    return (
-      space && (
-        <ProjectHeading
-          project={space.project}
-          narrowed={narrowed}
-          summary={projectSummary}
-          unreadable={space.isUnreadable}
-        />
-      )
-    )
-  return (
-    <ScreenHeading caption={caption} title={title} narrowed={narrowed}>
-      {/* A name typed in the heading of a list another device took away. */}
-      {space && <LostName names={space.stores.labels.names} place="heading" />}
-      {space && <LostName names={space.stores.projects.names} place="heading" />}
-    </ScreenHeading>
-  )
-})
 
 /** The current list of the guest or an account; nothing until both are known. */
 export const TaskListView = observer(function TaskListView() {
@@ -213,7 +110,8 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
               {sections.map((section, at) => (
                 <Section
                   key={section.key}
-                  {...{ section, shown, tasks }}
+                  {...{ section, shown }}
+                  actions={tasks.actions}
                   drawn={isWhole ? Infinity : rowsAtOnce - starts[at]!}
                 />
               ))}
@@ -224,51 +122,5 @@ const OpenList = observer(function OpenList({ space }: { space: OpenSpace }) {
         <OpenedDetails tasks={tasks} />
       </View>
     </Appear>
-  )
-})
-
-/** A list of the done tasks that has older ones: they are read as the user comes near its end. */
-const ReadsOn = observer(function ReadsOn({ stores }: { stores: OpenSpace['stores'] }) {
-  const { onNearEnd } = useScreenScroll()
-  const { hasMore } = stores.tasks
-  useEffect(
-    () => (hasMore ? onNearEnd(() => stores.showMore()) : undefined),
-    [hasMore, onNearEnd, stores],
-  )
-  return null
-})
-
-/** A group of the list. Only the one of a changed task is drawn anew, and in it the row of the task. */
-const Section = observer(function Section({
-  section,
-  shown,
-  tasks,
-  drawn,
-}: {
-  section: ListSection
-  shown: ListRows
-  tasks: ScreenTasks
-  /** How many of its rows to draw; the others keep their places. */
-  drawn: number
-}) {
-  const { key, title, project, open } = section
-  const rows = section.rows.map((row, at) =>
-    at < drawn ? (
-      <ListRow key={row.id} row={row} shown={shown} actions={tasks.actions} />
-    ) : (
-      <RowPlace key={row.id} />
-    ),
-  )
-  if (title === null) return <TaskRows>{rows}</TaskRows>
-  return (
-    <TaskGroup
-      title={title}
-      project={project}
-      open={open}
-      expanded={!shown.isFolded(key)}
-      onToggle={() => shown.toggle(key)}
-    >
-      {rows}
-    </TaskGroup>
   )
 })

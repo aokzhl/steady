@@ -4,10 +4,9 @@ import type { TasksStore } from '@steady/stores'
 import { compareStructural, computed } from 'mobx'
 import { observer } from 'mobx-react-lite'
 import { memo, useMemo } from 'react'
-import type { RowsPlace } from '../model/list-rows'
-import type { RowActions } from '../model/screen-tasks'
-import { useAskedMark, TaskWithSubtasks } from './task-items'
+import type { RowActions, RowsPlace } from '../model/rows'
 import { ChildRow } from './task-row'
+import { useAskedMark, TaskWithSubtasks } from './task-with-subtasks'
 
 /** What a row tells: of its subtasks, which have rows of their own, only whether they are done. */
 const told = ({ children, ...item }: TaskListItem) => ({

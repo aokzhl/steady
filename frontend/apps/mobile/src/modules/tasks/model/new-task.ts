@@ -1,4 +1,4 @@
-import { Command } from '@steady/stores'
+import { Command, type Project } from '@steady/stores'
 import type { DraftChild, ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import { chosenProjectProblem } from '@steady/task-sync/project'
@@ -15,10 +15,22 @@ import { makeObservable, observable, observableRef, runInAction } from 'mobx'
 import { Alert as SystemDialog, Keyboard, type TextInputInstance } from 'react-native'
 import { createFormControl } from 'react-hook-form'
 import { LabelPicker } from '@/modules/labels'
+import type { PhoneStore } from '@/modules/space'
 import { tasksFor } from '@/modules/task-space'
 import { followed } from '@/shared/lib/followed'
 import type { NoteEditor } from './note-editor'
-import type { OpenSpace } from './open-space'
+
+/** What a new task needs of the open space. */
+export type NewTaskSpace = {
+  readonly owner: string
+  readonly stores: PhoneStore
+  /** The project whose list is open; null for another list and until it is known. */
+  readonly project: Project | null
+  /** The file could not be opened or read, so nothing can be written either. */
+  readonly isUnreadable: boolean
+  /** Shows a task just added in a list that has it, and offers to undo it. */
+  readonly showAdded: OnAdded
+}
 
 /** Where «＋» of a screen puts a new task: as in `list`, on `day`. */
 export type NewTaskPlace = { list: ListContext; day: string | null }
@@ -27,7 +39,7 @@ export type NewTaskPlace = { list: ListContext; day: string | null }
 export type OnAdded = (task: TaskOccurrence, options: { details: boolean }) => void
 
 type NewTaskProps = {
-  space: OpenSpace
+  space: NewTaskSpace
   place: NewTaskPlace
   firstTitle: string
   /** The draft opened instead of the title typed before it, which the next sheet starts with. */
@@ -55,7 +67,7 @@ type Editor = Pick<NoteEditor, 'editing' | 'leave' | 'abandon'>
 export class NewTaskStore {
   readonly form: ReturnType<typeof createFormControl<TaskDraft>>
   readonly place: NewTaskPlace
-  readonly space: OpenSpace
+  readonly space: NewTaskSpace
   readonly picker: LabelPicker
   /** Whether the form is full, so that its input is the draft of the space. */
   isFull = false

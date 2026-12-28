@@ -1,36 +1,39 @@
-import type { ListContext, ListedRecord, ListFilter, TaskListItem } from '@steady/task-sync'
+import type { Label, Project } from '@steady/stores'
+import type { ListedRecord, ListFilter, TaskListItem } from '@steady/task-sync'
 import { foundCount, listSections, type TaskListSection } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { compareStructural, computed, makeObservable, observableRef, runInAction } from 'mobx'
 import type { PhoneStore } from '@/modules/space'
-import type { OpenSpace } from './open-space'
+import type { RowsPlace } from './rows'
 
 /** A group of the list with the places of its tasks; a task itself is read by its row alone. */
 export type ListSection = Omit<TaskListSection, 'items'> & { rows: readonly ListedRecord[] }
 
-/** What is around the rows of a screen, as far as one of them asks. */
-export type RowsPlace = {
-  readonly stores: PhoneStore
-  /** The day they were read for. */
-  readonly day: string
-  /** The list that has them: a row names the project no heading over it tells. */
-  readonly list: ListContext
-  /** What narrows it, see `OpenSpace.working`. */
-  readonly filter: ListFilter
-}
-
 const noSections: readonly ListSection[] = []
+
+/** What the open list needs of the open space. */
+export type ListSpace = {
+  readonly stores: PhoneStore
+  /** The project or the label whose list is open; null for another list and until it is known. */
+  readonly project: Project | null
+  readonly label: Label | null
+  /** What of the filter works in the list. */
+  readonly working: ListFilter
+  /** The file could not be opened or read. */
+  readonly isUnreadable: boolean
+  readonly removeLabel: (label: Label) => Promise<void>
+}
 
 /** The open list in its groups. A change of one task gives anew only the groups that tell of it. */
 export class ListRows implements RowsPlace {
   readonly stores: PhoneStore
-  readonly space: OpenSpace
+  readonly space: ListSpace
   /** The groups the user folded, by their keys. */
   private folded: readonly string[] = []
   /** The last sections, which stay the same objects while they say the same. */
   private last = noSections
 
-  constructor(space: OpenSpace) {
+  constructor(space: ListSpace) {
     this.space = space
     this.stores = space.stores
     makeObservable<this, 'folded'>(this, {

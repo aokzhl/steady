@@ -8,6 +8,7 @@ import { plannedFor } from '@steady/task-sync/series'
 import { dayLabel, scheduleChipLabel } from '@steady/task-sync/task-row'
 import { draftChildProblem, isEmptyDraft } from '@steady/task-sync/task-draft'
 import { noteProblem } from '@steady/task-sync/task-note'
+import { firstView } from '@steady/task-sync/view-state'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -29,9 +30,8 @@ import {
   touchTarget,
   useColors,
 } from '@/shared/ui/theme'
-import { NewTaskStore, type NewTaskPlace, type OnAdded } from '../model/new-task'
+import { NewTaskStore, type NewTaskPlace, type NewTaskSpace, type OnAdded } from '../model/new-task'
 import { useNoteEditor, type NoteEditor } from '../model/note-editor'
-import type { OpenSpace } from '../model/open-space'
 import { DraftSubtaskSheet } from './draft-subtask-sheet'
 import { NoteBar } from './note-bar'
 import { NoteField } from './note-field'
@@ -39,7 +39,6 @@ import { NotSaved } from './not-saved'
 import { PriorityPicker } from './priority'
 import { ScheduleChip, ScheduleSheet } from './schedule-sheet'
 import { SubtasksField } from './subtasks-field'
-import { useRestoredTasks, useTasks } from './tasks-provider'
 
 const createFailed = 'Не удалось создать задачу. Повторите попытку.'
 
@@ -90,7 +89,7 @@ const TitleField = observer(function TitleField({
 
 /** The day, the time and the repeat of the form with «Расписание» over it. */
 const ScheduleField = observer(function ScheduleField({ store }: FieldProps) {
-  const { today } = useTasks()
+  const { today } = store.space.stores
   const day = useField(store, 'day')
   const plannedTime = useField(store, 'plannedTime')
   const repeat = useField(store, 'repeat')
@@ -256,23 +255,24 @@ const FormActions = observer(function FormActions({ store }: FieldProps) {
 const anotherDay = 'another'
 
 /** The day of a task added with its title only; «Другой день…» is chosen in the full form. */
-const DayChip = observer(function DayChip({
+const DayChip = ({
   day,
+  today,
   list,
   disabled,
   onChange,
   onAnother,
 }: {
   day: string | null
+  today: string
   /** The day of the screen the task is added in. */
   list: string | null
   disabled: boolean
   onChange: (day: string | null) => void
   /** Null while there is a draft, which has a day of its own. */
   onAnother: (() => void) | null
-}) {
+}) => {
   const colors = useColors()
-  const { today } = useTasks()
   const icon = <CalendarDays size={dimensions['icon-small']} color={colors['muted-foreground']} />
   const days = new Set([today, addDays(today, 1), list, null])
   return (
@@ -293,7 +293,7 @@ const DayChip = observer(function DayChip({
       onChange={(value) => (value === anotherDay ? onAnother?.() : onChange(value))}
     />
   )
-})
+}
 
 /** The labels of a task added with its title only, first the one of its list; each can be taken away. */
 const QuickLabels = observer(function QuickLabels({ store }: FieldProps) {
@@ -327,6 +327,7 @@ const QuickRow = observer(function QuickRow({
     >
       <DayChip
         day={useField(store, 'day')}
+        today={space.stores.today}
         list={place.day}
         disabled={isCreating}
         onChange={(day) => store.change({ day })}
@@ -473,10 +474,9 @@ function CreateButton({ disabled, onPress }: { disabled: boolean; onPress: () =>
  * archived project and a file that cannot be read have none: a task could not be added there. A task
  * the list does not show opens the list of its project, «Входящие» without one.
  */
-export const NewTask = observer(function NewTask() {
-  const tasks = useRestoredTasks()
-  if (!tasks?.space) return null
-  const { list, today, space } = tasks
+export const NewTask = observer(function NewTask({ space }: { space: NewTaskSpace }) {
+  const { place, today } = space.stores
+  const { list } = place.view ?? firstView
   return (
     <NewTaskButton
       space={space}
@@ -489,19 +489,19 @@ export const NewTask = observer(function NewTask() {
 
 /** «＋» of a day of the calendar: it puts the new task on that day, without a project. */
 export const NewTaskOn = observer(function NewTaskOn({
+  space,
   day,
   onAdded,
 }: {
+  space: NewTaskSpace
   day: string
   onAdded: OnAdded
 }) {
-  const { today, space } = useTasks()
-  if (!space) return null
   return (
     <NewTaskButton
       space={space}
       place={{ list: 'inbox', day }}
-      label={addToDayLabel(day, today)}
+      label={addToDayLabel(day, space.stores.today)}
       onAdded={onAdded}
     />
   )
@@ -514,7 +514,7 @@ const NewTaskButton = observer(function NewTaskButton({
   available = true,
   onAdded,
 }: {
-  space: OpenSpace
+  space: NewTaskSpace
   place: NewTaskPlace
   label?: string
   /** Whether the place takes a new task. */

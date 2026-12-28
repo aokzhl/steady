@@ -2,15 +2,18 @@ import { Command, compareOpened, OpenedTask } from '@steady/stores'
 import type {
   ActiveSession,
   BasedOn,
+  MovedOccurrence,
   PomodoroPlan,
   ScheduleRevisions,
   TaskDetails,
   TaskLabel,
+  TaskOccurrence,
   TaskParent,
   TaskPriority,
   TaskSchedule,
 } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
+import type { SubtaskKeeper } from '@steady/task-sync/subtask-keeper'
 import { asListItem, isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { titleProblem } from '@steady/task-sync/task-title'
@@ -33,11 +36,12 @@ import {
   type TextInputInstance,
 } from 'react-native'
 import { LabelPicker } from '@/modules/labels'
+import type { PhoneStore } from '@/modules/space'
 import { tasksFor, watchSpace } from '@/modules/task-space'
 import { createMovingRows } from '@/shared/lib/moving-rows'
+import type { NoticeStore } from '@/shared/lib/notice-store'
 import { assertDone } from './assert-done'
 import type { NoteEditor } from './note-editor'
-import type { OpenSpace } from './open-space'
 import type { RowCommands } from './row-commands'
 import { TypedSubtask } from './subtasks'
 import { TaskNote } from './task-note'
@@ -52,6 +56,24 @@ const deletedElsewhere = (parent: TaskParent | null) =>
     : parent.deletedAt === null
       ? 'Подзадача удалена на другом устройстве.'
       : `Задача «${parent.title}» удалена на другом устройстве.`
+
+/** What the details need of the open space. */
+export type DetailsSpace = {
+  readonly owner: string
+  readonly stores: PhoneStore
+  readonly notice: NoticeStore
+  /** Counts the openings of its file: what watches it by itself begins anew with each. */
+  readonly opening: number
+  readonly subtaskTitles: SubtaskKeeper
+  /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */
+  readDetails(sheet: { readonly id: string; readonly depth: number }): () => void
+  readonly tellMoved: (moved: MovedOccurrence, onGoOn: (next: TaskOccurrence) => void) => void
+  readonly tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
+  /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
+  forget(taskId: string): void
+  /** Brings a project back from the archive; tells whether it is written. */
+  readonly restoreProject: (id: string) => Promise<boolean>
+}
 
 /** What opened a sheet, and hears where the user goes from it. */
 export type SheetOwner = {
@@ -73,7 +95,7 @@ type OwnDetails = Pick<
 type SheetProps = {
   /** The occurrence the details are of. */
   id: string
-  space: OpenSpace
+  space: DetailsSpace
   /** The marks and the restorations, which its rows share. */
   commands: RowCommands
   owner: SheetOwner
@@ -116,7 +138,7 @@ export class TaskSheet {
   readonly key = ++sheets
   /** The lists may go on with another occurrence of the task, and the details with them. */
   id: string
-  readonly space: OpenSpace
+  readonly space: DetailsSpace
   readonly commands: SheetProps['commands']
   readonly owner: SheetOwner
   /** How many details are under these. */

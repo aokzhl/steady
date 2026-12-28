@@ -1,6 +1,6 @@
 import { Command } from '@steady/stores'
+import type { PhoneStore } from '@/modules/space'
 import { assertDone } from './assert-done'
-import type { OpenSpace } from './open-space'
 import { saveWaitingNotes } from './task-note'
 
 /**
@@ -14,7 +14,7 @@ export class RowCommands {
   /** Brings a deleted task back by its `taskId`. */
   readonly restore: Command<string>
 
-  constructor({ owner, stores: { tasks } }: OpenSpace) {
+  constructor({ owner, stores: { tasks } }: { owner: string; stores: Pick<PhoneStore, 'tasks'> }) {
     // Another row may be marked while the first one is still being written.
     this.complete = new Command(
       async ({ id, completed }) =>
