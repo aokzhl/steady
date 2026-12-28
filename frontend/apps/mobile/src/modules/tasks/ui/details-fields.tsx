@@ -412,7 +412,7 @@ export const SubtasksPart = observer(function SubtasksPart({ sheet }: FieldProps
   const items = opened.subtasks.map(({ id, task, completed, delivery }) => ({
     ...{ id, title: task.title, completed, delivery },
   }))
-  const failedOn = commands.complete.failed?.args[0]
+  const failedOn = commands.complete.failure?.input.id
   return (
     <SubtasksField
       items={items}

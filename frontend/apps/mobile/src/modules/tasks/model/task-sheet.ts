@@ -1,4 +1,4 @@
-import { compareOpened, OpenedTask } from '@steady/stores'
+import { Command, compareOpened, OpenedTask } from '@steady/stores'
 import type {
   ActiveSession,
   BasedOn,
@@ -34,7 +34,6 @@ import {
 } from 'react-native'
 import { LabelPicker } from '@/modules/labels'
 import { tasksFor, watchSpace } from '@/modules/task-space'
-import { Command } from '@/shared/lib/command'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import { assertDone } from './assert-done'
 import type { NoteEditor } from './note-editor'
@@ -155,15 +154,15 @@ export class TaskSheet {
   private ownNote: TaskNote | null = null
   private ownSubtask: TypedSubtask | null = null
 
-  readonly priority: Command<[TaskPriority | null]>
-  readonly project: Command<[project: string | null]>
-  readonly label: Command<[label: string, given: boolean]>
+  readonly priority: Command<TaskPriority | null>
+  readonly project: Command<string | null>
+  readonly label: Command<{ label: string; given: boolean }>
   /** Gives the task pomodoro settings of its own, or with null none. */
-  readonly plan: Command<[plan: PomodoroPlan | null, basedOn: number | undefined]>
-  /** Moves the task to «Удалённые»; `stopSession` if it or a subtask of it has the session. */
-  readonly remove: Command<[stopSession: boolean]>
+  readonly plan: Command<{ plan: PomodoroPlan | null; basedOn: number | undefined }>
+  /** Moves the task to «Удалённые», with true though it or a subtask of it has the session. */
+  readonly remove: Command<boolean>
   /** Removes a task whose creation Focus refused from this device for good. */
-  readonly discard: Command<[]>
+  readonly discard: Command
 
   constructor({
     id,
@@ -204,19 +203,26 @@ export class TaskSheet {
     this.picker = new LabelPicker(stores.labels, (label: TaskLabel, given) => {
       // The list of a label loses the task without it, and its details stay.
       this.keep()
-      void this.label.run(label.id, given)
+      void this.label.run({ label: label.id, given })
     })
-    this.priority = new Command(async (value) =>
-      assertDone(tasks, 'priority', await record().setPriority(value)),
+    // One choice may go over another that is still being written.
+    const overlaps = { overlaps: true }
+    this.priority = new Command(
+      async (value) => assertDone(tasks, 'priority', await record().setPriority(value)),
+      overlaps,
     )
-    this.project = new Command(async (value) =>
-      assertDone(tasks, 'project', await record().setProject(value)),
+    this.project = new Command(
+      async (value) => assertDone(tasks, 'project', await record().setProject(value)),
+      overlaps,
     )
-    this.label = new Command(async (label, given) =>
-      assertDone(tasks, 'labels', await record().setLabel(label, given)),
+    this.label = new Command(
+      async ({ label, given }) =>
+        assertDone(tasks, 'labels', await record().setLabel(label, given)),
+      overlaps,
     )
-    this.plan = new Command(async (plan, basedOn) =>
-      tasksFor(space.owner).setPomodoroPlan(this.taskId, plan, basedOn),
+    this.plan = new Command(
+      ({ plan, basedOn }) => tasksFor(space.owner).setPomodoroPlan(this.taskId, plan, basedOn),
+      overlaps,
     )
     this.remove = new Command(async (stopSession) =>
       assertDone(tasks, 'delete', await record().delete(stopSession)),
@@ -396,7 +402,7 @@ export class TaskSheet {
   }
   /** Keeps a plan chosen over the revision `basedOn`; rejects if it could not be, which the details tell. */
   readonly savePlan = async (plan: PomodoroPlan | null, basedOn: number) => {
-    if (!(await this.plan.run(plan, basedOn))) throw new Error('The plan is not saved')
+    if (!(await this.plan.run({ plan, basedOn }))) throw new Error('The plan is not saved')
   }
 
   readonly toggleMark = async () => {
@@ -409,7 +415,7 @@ export class TaskSheet {
     // A second press while it is being written is the same mark.
     if (this.marking.has(id)) return
     this.marking.add(id)
-    await this.commands.complete.run(id, completed)
+    await this.commands.complete.run({ id, completed })
     this.marking.delete(id)
   }
   /** Skips the week or takes the skip back; the details stay to tell it, wherever the week is listed. */
@@ -419,7 +425,7 @@ export class TaskSheet {
     this.keep()
     // «Вернуть» comes to the place of «Пропустить», and the other way round.
     void this.buttons.run(async () => {
-      if (!(await this.commands.skip.run(id, !skipped))) return false
+      if (!(await this.commands.skip.run({ id, skipped: !skipped }))) return false
       AccessibilityInfo.announceForAccessibilityWithOptions(
         skipped ? 'Пропуск снят' : 'Пропущено',
         { queue: true },

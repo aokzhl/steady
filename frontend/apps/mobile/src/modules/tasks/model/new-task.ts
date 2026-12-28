@@ -1,3 +1,4 @@
+import { Command } from '@steady/stores'
 import type { DraftChild, ListContext, TaskDraft, TaskOccurrence } from '@steady/task-sync'
 import { createDraftKeeper } from '@steady/task-sync/draft-keeper'
 import { chosenProjectProblem } from '@steady/task-sync/project'
@@ -15,7 +16,6 @@ import { Alert as SystemDialog, Keyboard, type TextInputInstance } from 'react-n
 import { createFormControl } from 'react-hook-form'
 import { LabelPicker } from '@/modules/labels'
 import { tasksFor } from '@/modules/task-space'
-import { Command } from '@/shared/lib/command'
 import { followed } from '@/shared/lib/followed'
 import type { NoteEditor } from './note-editor'
 import type { OpenSpace } from './open-space'
@@ -73,10 +73,10 @@ export class NewTaskStore {
   /** The subtask of the draft whose sheet is open, by its id there. */
   openedChild: string | null = null
   /** A task added with its title only, and the one of the draft. */
-  readonly quick: Command<[], TaskOccurrence>
-  readonly full: Command<[], TaskOccurrence>
+  readonly quick: Command<void, TaskOccurrence>
+  readonly full: Command<void, TaskOccurrence>
   /** Reads the draft for the full form, which stays closed if it cannot be read. */
-  readonly opening: Command<[], TaskDraft | null>
+  readonly opening: Command<void, TaskDraft | null>
   readonly subtaskField: { current: TextInputInstance | null } = { current: null }
   private editor: Editor = { editing: false, leave: async () => true, abandon() {} }
   private readonly keeper: ReturnType<typeof createDraftKeeper>
@@ -242,7 +242,7 @@ export class NewTaskStore {
   readonly openForm = async ({ schedules = false }: OpenFormOptions = {}) => {
     // A second press while the draft is being read would set aside its title instead of the typed one.
     if (this.opening.isRunning || this.isFull) return
-    this.quick.forget()
+    if (this.quick.isFailed) this.quick.reset()
     runInAction(() => (this.schedulesFirst = schedules))
     const opened = await this.opening.run()
     if (!opened || !this.isShown) return
@@ -276,7 +276,7 @@ export class NewTaskStore {
     }
     void this.write(this.full, { details: true })
   }
-  private async write(command: Command<[], TaskOccurrence>, options: { details: boolean }) {
+  private async write(command: Command<void, TaskOccurrence>, options: { details: boolean }) {
     const created = await command.run()
     if (!created) return
     this.isDone = true
@@ -316,7 +316,7 @@ export class NewTaskStore {
             runInAction(() => (this.titleProblem = null))
             // An open note would come back with the next letter.
             this.editor.abandon()
-            this.full.forget()
+            if (this.full.isFailed) this.full.reset()
             this.change(this.firstDraft())
             void this.close()
           },

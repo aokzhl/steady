@@ -9,7 +9,7 @@ import { useAsked } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
 import type { OpenSpace } from '../model/open-space'
 import { ScreenTasks, type RowActions, type ShownRow } from '../model/screen-tasks'
-import { markFailed, notRestored, skipFailed } from './details-problems'
+import { markFailed, notRestored, SkipProblem } from './details-problems'
 import { TaskDetails } from './task-details'
 import { ChildRow, TaskRow } from './task-row'
 
@@ -208,9 +208,9 @@ export const TaskProblems = observer(function TaskProblems({ tasks }: { tasks: S
   const { complete, skip, restore } = tasks.commands
   return (
     <>
-      {complete.failed && <Alert>{markFailed}</Alert>}
-      {skip.failed && <Alert>{skip.failed.refusal ?? skipFailed}</Alert>}
-      {restore.failed && <Alert>{notRestored}</Alert>}
+      {complete.isFailed && <Alert>{markFailed}</Alert>}
+      <SkipProblem skip={skip} />
+      {restore.isFailed && <Alert>{notRestored}</Alert>}
     </>
   )
 })

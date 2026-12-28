@@ -65,3 +65,36 @@ test('a command that was forgotten still does what follows, but tells nothing of
   command.reset()
   expect(state()).toBe('')
 })
+
+test('a run gives its own result, and a failure tells what it was asked with and why', async () => {
+  const { command, answers } = openCommand()
+  const first = command.run('one')
+  expect(await command.run('two')).toBeNull()
+  answers[0]!.reject()
+  expect(await first).toBeNull()
+  expect(command.failure).toEqual({ input: 'one', error: new Error('disk') })
+  const next = command.run('three')
+  expect(command.failure).toBeNull()
+  answers[1]!.resolve('done')
+  expect(await next).toEqual({ result: 'done' })
+})
+
+test('choices that go one over another are each sent, and the last tells how it went', async () => {
+  const answers: { resolve: () => void; reject: () => void }[] = []
+  const send = vi.fn(
+    (_choice: string) =>
+      new Promise<void>((resolve, reject) =>
+        answers.push({ resolve, reject: () => reject(new Error('disk')) }),
+      ),
+  )
+  const command = new Command(send, { overlaps: true })
+  const [first, second] = [command.run('high'), command.run('low')]
+  expect(send.mock.calls).toEqual([['high'], ['low']])
+  answers[0]!.reject()
+  expect(await first).toBeNull()
+  // The failure of an earlier choice says nothing of the last one.
+  expect([command.isRunning, command.isFailed]).toEqual([true, false])
+  answers[1]!.resolve()
+  expect(await second).toEqual({ result: undefined })
+  expect([command.isRunning, command.isFailed]).toEqual([false, false])
+})

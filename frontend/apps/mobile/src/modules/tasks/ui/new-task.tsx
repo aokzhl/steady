@@ -217,8 +217,8 @@ const FormProblems = observer(function FormProblems({ store }: FieldProps) {
       {isFull && store.isUnsaved && (
         <NotSaved testID="retry-draft" onRetry={() => void store.save()} />
       )}
-      {(store.quick.failed || store.full.failed) && <Alert>{createFailed}</Alert>}
-      {store.opening.failed && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
+      {(store.quick.isFailed || store.full.isFailed) && <Alert>{createFailed}</Alert>}
+      {store.opening.isFailed && <Alert>Не удалось открыть черновик. Повторите попытку.</Alert>}
       {!isFull && <QuickProjectProblem store={store} />}
     </>
   )

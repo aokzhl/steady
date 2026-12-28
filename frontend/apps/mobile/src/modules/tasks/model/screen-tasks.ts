@@ -104,11 +104,11 @@ export class ScreenTasks {
     mark: (id, completed) => {
       if (!this.moving.still()) return null
       this.marked = id
-      return this.commands.complete.run(id, completed).then((done) => done !== null)
+      return this.commands.complete.run({ id, completed }).then((done) => done !== null)
     },
     unskip: (id) => {
       if (!this.moving.still()) return
-      void this.commands.skip.run(id, false).then((done) => {
+      void this.commands.skip.run({ id, skipped: false }).then((done) => {
         if (done) AccessibilityInfo.announceForAccessibility('Пропуск снят')
       })
     },

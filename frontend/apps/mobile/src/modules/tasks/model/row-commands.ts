@@ -1,4 +1,4 @@
-import { Command } from '@/shared/lib/command'
+import { Command } from '@steady/stores'
 import { assertDone } from './assert-done'
 import type { OpenSpace } from './open-space'
 import { saveWaitingNotes } from './task-note'
@@ -8,18 +8,23 @@ import { saveWaitingNotes } from './task-note'
  * there alone and goes with the screen, as another list begins anew.
  */
 export class RowCommands {
-  readonly complete: Command<[id: string, completed: boolean]>
+  readonly complete: Command<{ id: string; completed: boolean }>
   /** Skips a week of a repeating task, or takes the skip back. */
-  readonly skip: Command<[id: string, skipped: boolean]>
+  readonly skip: Command<{ id: string; skipped: boolean }>
   /** Brings a deleted task back by its `taskId`. */
-  readonly restore: Command<[taskId: string]>
+  readonly restore: Command<string>
 
   constructor({ owner, stores: { tasks } }: OpenSpace) {
-    this.complete = new Command(async (id, completed) =>
-      assertDone(tasks, 'completed', await tasks.occurrenceFor({ id }).setCompleted(completed)),
+    // Another row may be marked while the first one is still being written.
+    this.complete = new Command(
+      async ({ id, completed }) =>
+        assertDone(tasks, 'completed', await tasks.occurrenceFor({ id }).setCompleted(completed)),
+      { overlaps: true },
     )
-    this.skip = new Command(async (id, skipped) =>
-      assertDone(tasks, 'skipped', await tasks.occurrenceFor({ id }).setSkipped(skipped)),
+    this.skip = new Command(
+      async ({ id, skipped }) =>
+        assertDone(tasks, 'skipped', await tasks.occurrenceFor({ id }).setSkipped(skipped)),
+      { overlaps: true },
     )
     this.restore = new Command(async (taskId) => {
       assertDone(tasks, 'restore', await tasks.taskFor(taskId).restore())
