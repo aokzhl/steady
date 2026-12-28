@@ -9,7 +9,7 @@ const options: readonly { value: Theme; name: string }[] = [
 ]
 
 /** The theme of this Mac: a choice shows and stays at once, without «Сохранить». */
-export function ThemeChoice() {
+export const ThemeChoice = () => {
   const [theme, setTheme] = useState<Theme | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {

@@ -39,6 +39,7 @@ const apiOf = (open: TaskSpace): SpaceApi => ({
     adjustSession: async () => {},
     saveSession: async () => {},
     savePlan: (plan) => open.savePomodoroPlan(plan),
+    saveTaskPlan: async () => {},
     resetCycle: async () => {},
   },
   profile: {

@@ -15,7 +15,7 @@ type FocusHistoryProps = {
 }
 
 /** «История фокуса» of a task: what the time tools counted, live, the last ones first. */
-export function FocusHistory({ scope, task, opening }: FocusHistoryProps) {
+export const FocusHistory = ({ scope, task, opening }: FocusHistoryProps) => {
   const [results, setResults] = useState<TimeResult[]>([])
   useEffect(
     () => watchTimeResults(scope, { task, limit }, (read) => read && setResults(read)),

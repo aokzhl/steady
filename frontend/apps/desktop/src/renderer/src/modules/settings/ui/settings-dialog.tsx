@@ -1,6 +1,7 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { CircleUserRound, UserRound, X } from 'lucide-react'
+import type { FocusStore, SpaceStore } from '@steady/stores'
 import { planLabel } from '@steady/task-sync/pomodoro'
 import {
   longestProfileName,
@@ -9,7 +10,7 @@ import {
   profileLabel,
 } from '@steady/task-sync/profile'
 import { currentAccount } from '@/modules/account'
-import { GeneralPlanDialog, usePomodoroSettings } from '@/modules/focus'
+import { GeneralPlanDialog } from '@/modules/focus'
 import { Button } from '@/shared/ui/button'
 import {
   Dialog,
@@ -21,25 +22,30 @@ import {
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 
-import { useProfileName, type ProfileSpace } from '../model/profile'
 import { settings } from '../model/settings'
 import { ThemeChoice } from './theme-choice'
 
 type SettingsDialogProps = {
   /** The open space; null while there is none, as for an account that cannot be opened. */
-  space: ProfileSpace | null
+  stores: SpaceStore | null
+  /** A new opening of the space reads the profile anew. */
+  opening: number
 }
 
 /** «Настройки»: the profile of the space, the theme of this Mac, the pomodoro and the account. */
-export const SettingsDialog = observer(function SettingsDialog({ space }: SettingsDialogProps) {
-  return settings.shown && <OpenedSettings space={space} />
+export const SettingsDialog = observer(function SettingsDialog(props: SettingsDialogProps) {
+  return settings.shown && <OpenedSettings {...props} />
 })
 
-const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialogProps) {
+const OpenedSettings = observer(function OpenedSettings({ stores, opening }: SettingsDialogProps) {
   const { state } = currentAccount
   const isGuest = state.kind === 'guest'
   const email = 'account' in state ? (state.account?.email ?? null) : null
-  const profile = useProfileName(space)
+  const profile = stores?.profile ?? null
+  // It is followed for the dialog alone, and what was typed and not saved goes with it.
+  useEffect(() => profile?.watch(), [profile, opening])
+  useEffect(() => () => profile?.end(), [profile])
+  const { name = '', problem = null, delivery = null } = profile ?? {}
   const [saving, setSaving] = useState(false)
   const id = useId()
   const nameField = useRef<HTMLInputElement>(null)
@@ -51,7 +57,7 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
   async function leave(to: (() => void) | null = null) {
     if (saving) return
     setSaving(true)
-    const saved = await profile.save(to === null)
+    const saved = profile === null || (await profile.save(to === null))
     setSaving(false)
     if (!saved) return nameField.current?.focus()
     next.current = to
@@ -59,9 +65,9 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
   }
   const signIn = () => void leave(() => currentAccount.askSignIn(true))
 
-  const label = profile.name.trim() || email
-  const note = profile.delivery && profileDeliveryNote(profile.delivery)
-  const describedBy = id + (profile.problem ? 'problem' : 'note')
+  const label = name.trim() || email
+  const note = delivery && profileDeliveryNote(delivery)
+  const describedBy = id + (problem ? 'problem' : 'note')
   return (
     <Dialog open onOpenChange={(open) => open || settings.show(false)}>
       <DialogContent
@@ -104,24 +110,24 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
                   id={id + 'name'}
                   autoComplete="off"
                   placeholder={isGuest || email ? profileLabel(null, email) : undefined}
-                  disabled={!profile.isRead}
+                  disabled={!profile?.isRead}
                   readOnly={saving}
-                  aria-invalid={profile.problem ? true : undefined}
+                  aria-invalid={problem ? true : undefined}
                   aria-describedby={describedBy}
-                  value={profile.name}
+                  value={name}
                   // Focus counts an emoji as one character, and `maxLength` does not.
                   onChange={({ target }) => {
                     if ([...target.value].length <= longestProfileName)
-                      return profile.change(target.value)
+                      return profile?.type(target.value)
                     // What does not fit is not taken, and the caret stays before it.
-                    const added = target.value.length - profile.name.length
+                    const added = target.value.length - name.length
                     const at = Math.max(0, (target.selectionStart ?? 0) - added)
                     requestAnimationFrame(() => target.setSelectionRange(at, at))
                   }}
                 />
-                {profile.problem ? (
+                {problem ? (
                   <p id={describedBy} role="alert" className="text-xs text-destructive">
-                    {profile.problem}
+                    {problem}
                   </p>
                 ) : (
                   <p id={describedBy} role="status" className="text-xs text-muted-foreground">
@@ -139,7 +145,13 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
           </section>
           <section aria-labelledby={id + 'pomodoro'}>
             <h3 id={id + 'pomodoro'}>Помодоро</h3>
-            <PomodoroLine space={space} />
+            {stores ? (
+              <PomodoroLine focus={stores.focus} />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Параметры будут доступны, когда откроется аккаунт.
+              </p>
+            )}
           </section>
           <section aria-labelledby={id + 'account'}>
             <h3 id={id + 'account'}>Аккаунт</h3>
@@ -198,18 +210,8 @@ const OpenedSettings = observer(function OpenedSettings({ space }: SettingsDialo
 })
 
 /** The general settings of the pomodoro in short, with their dialog. */
-function PomodoroLine({ space }: SettingsDialogProps) {
-  return space ? (
-    <OpenedPomodoroLine {...space} />
-  ) : (
-    <p className="text-xs text-muted-foreground">
-      Параметры будут доступны, когда откроется аккаунт.
-    </p>
-  )
-}
-
-function OpenedPomodoroLine({ scope, opening }: ProfileSpace) {
-  const read = usePomodoroSettings({ scope, opening })
+const PomodoroLine = observer(function PomodoroLine({ focus }: { focus: FocusStore }) {
+  const { settings: read } = focus
   const [configuring, setConfiguring] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   return (
@@ -237,7 +239,7 @@ function OpenedPomodoroLine({ scope, opening }: ProfileSpace) {
       )}
       {configuring && read && (
         <GeneralPlanDialog
-          scope={scope}
+          focus={focus}
           settings={read}
           onProblem={setProblem}
           onClose={() => setConfiguring(false)}
@@ -245,4 +247,4 @@ function OpenedPomodoroLine({ scope, opening }: ProfileSpace) {
       )}
     </>
   )
-}
+})

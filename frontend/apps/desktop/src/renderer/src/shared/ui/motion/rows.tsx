@@ -5,13 +5,11 @@ import { endWith, isCalm, motionOf, silence, startFrom } from '@/shared/lib/moti
 const mostRows = 12
 
 /** One of `Rows`: what it holds opens and folds with it. */
-export function Fold({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <div className="fold" data-fold={id}>
-      <div className="fold-content">{children}</div>
-    </div>
-  )
-}
+export const Fold = ({ id, children }: { id: string; children: ReactNode }) => (
+  <div className="fold" data-fold={id}>
+    <div className="fold-content">{children}</div>
+  </div>
+)
 
 /** The part of its height a fold in the middle of its motion shows. */
 function partOf(fold: HTMLElement) {

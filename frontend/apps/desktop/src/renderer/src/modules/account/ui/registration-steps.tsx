@@ -6,31 +6,30 @@ import { Button } from '@/shared/ui/button'
 import { DialogDescription } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 
-import { tooManyRequests, type AccountSteps } from '../model/account-steps'
+import type { AccountDialog } from '../model/account-dialog'
+import { tooManyRequests } from '../model/account-steps'
 import { Alert, EmailField, Field, NewPasswordField, type AccountForm } from './account-fields'
 
-type StepProps = {
-  steps: AccountSteps
-  form: AccountForm
-  /** Runs a request of this step; `pending` until it ends. */
-  run: (action: () => Promise<void>) => void
-  pending: boolean
-}
+type StepProps = { dialog: AccountDialog; form: AccountForm }
 
 const linkButton = 'h-auto justify-self-start px-0'
 const twoActions = 'flex flex-wrap items-center justify-between gap-2'
 
 /** «Регистрация» and the first step of «Восстановление пароля»: both ask for a letter. */
-export const RequestCodeStep = observer(function RequestCodeStep(props: StepProps) {
-  const { steps, form, run, pending } = props
+export const RequestCodeStep = observer(function RequestCodeStep({ dialog, form }: StepProps) {
+  const { steps, codeRequest } = dialog
+  const pending = codeRequest.isRunning
   const { problem } = steps
   const registers = steps.step === 'signUp'
   const main = registers ? 'Создать аккаунт' : 'Получить код'
   return (
     <form
       className="grid gap-4"
-      onSubmit={form.handleSubmit(({ email, password }) =>
-        run(() => (registers ? steps.register({ email, password }) : steps.requestReset(email))),
+      onSubmit={form.handleSubmit(
+        ({ email, password }) =>
+          void codeRequest.run(() =>
+            registers ? steps.register({ email, password }) : steps.requestReset(email),
+          ),
       )}
     >
       <DialogDescription>
@@ -77,30 +76,20 @@ export const RequestCodeStep = observer(function RequestCodeStep(props: StepProp
   )
 })
 
-type CodeStepProps = StepProps & {
-  /** Signs in with the password that came with the code. */
-  onSignIn: (password: string) => void
-  signingIn: boolean
-}
-
 /** «Подтвердите email» and the second step of «Восстановление пароля». */
-export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
-  const { steps, form, run, pending, onSignIn, signingIn } = props
+export const CodeStep = observer(function CodeStep({ dialog, form }: StepProps) {
+  const { steps } = dialog
   const { problem } = steps
   const confirms = steps.step === 'confirm'
   const [email, code] = useWatch({ control: form.control, name: ['email', 'code'] })
   const codeProblem = problem?.field === 'code'
-  const busy = pending || signingIn
+  const busy = dialog.codeRequest.isRunning || dialog.isSigningIn
   return (
     <form
       className="grid gap-4"
-      onSubmit={form.handleSubmit((entry) =>
-        run(async () => {
-          const password = await steps.redeem(entry)
-          if (password !== null) onSignIn(password)
-          else form.setFocus('code')
-        }),
-      )}
+      onSubmit={form.handleSubmit(async (entry) => {
+        if (!(await dialog.enterCode(entry))) form.setFocus('code')
+      })}
     >
       <DialogDescription className="break-words">
         {steps.sent ? 'Код из 6 цифр отправлен на ' : 'Введите последний код, отправленный на '}
@@ -156,14 +145,12 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
           form.resetField('code')
           // The button is about to be disabled, which would drop the focus out of the form.
           form.setFocus('code')
-          const password = steps.signsInBeforeResend()
-          if (password !== null) onSignIn(password)
-          else run(() => steps.resend(email))
+          dialog.resendCode()
         }}
       />
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="submit" disabled={busy || code.length !== 6}>
-          {signingIn ? 'Входим…' : confirms ? 'Подтвердить' : 'Сменить пароль'}
+          {dialog.isSigningIn ? 'Входим…' : confirms ? 'Подтвердить' : 'Сменить пароль'}
         </Button>
       </div>
     </form>
@@ -172,7 +159,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
 
 type ResendProps = { until: number; disabled: boolean; onResend: () => void }
 
-function Resend({ until, disabled, onResend }: ResendProps) {
+const Resend = ({ until, disabled, onResend }: ResendProps) => {
   const [now, setNow] = useState(Date.now)
   const left = Math.max(0, Math.ceil((until - now) / 1000))
   useEffect(() => {

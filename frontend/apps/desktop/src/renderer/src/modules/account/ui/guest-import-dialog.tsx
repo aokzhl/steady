@@ -73,7 +73,7 @@ type GuestImportStepProps = {
   canMove: boolean
 }
 
-function GuestImportStep({ shown, email, canMove }: GuestImportStepProps) {
+const GuestImportStep = ({ shown, email, canMove }: GuestImportStepProps) => {
   const { step, begun } = shown
   const offer = offered(shown)
   const isMoving = step === 'moving'

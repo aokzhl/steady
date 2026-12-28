@@ -1,24 +1,25 @@
 import { useId, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
+import type { Session } from '@steady/stores'
 import { canAdjust } from '@steady/task-sync/time-session'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
-import type { FocusSession, ShownSession } from '../model/session'
 import { AdjustmentForm } from './adjustment-form'
 
-type TimeAdjustmentProps = { focus: FocusSession; shown: ShownSession }
+type TimeAdjustmentProps = { session: Session }
 
 /**
  * «Изменить остаток» beside the time of a work interval; the session goes on meanwhile. It begins with the
  * last change, so the same one again is one press.
  */
-export function TimeAdjustment({ focus, shown }: TimeAdjustmentProps) {
-  if (!canAdjust(shown.session)) return null
+export const TimeAdjustment = ({ session }: TimeAdjustmentProps) => {
+  const { data } = session
+  if (!canAdjust(data)) return null
   // The next interval has a closed one of its own, whatever was open as this one ended.
-  return <Adjustment key={shown.session.pomodoro?.interval} focus={focus} shown={shown} />
+  return <Adjustment key={data.pomodoro?.interval} session={session} />
 }
 
-function Adjustment({ focus, shown }: TimeAdjustmentProps) {
+const Adjustment = ({ session }: TimeAdjustmentProps) => {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const place = useRef<Element | null>(null)
@@ -50,8 +51,7 @@ function Adjustment({ focus, shown }: TimeAdjustmentProps) {
         }}
       >
         <AdjustmentForm
-          focus={focus}
-          shown={shown}
+          session={session}
           field={field}
           heading={<h3 id={id}>Изменить остаток</h3>}
           onApply={() => {

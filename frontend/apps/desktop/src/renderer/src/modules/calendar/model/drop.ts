@@ -10,7 +10,8 @@ import type { CalendarGroup, TaskListItem } from '@/shared/api'
 export type DropTarget = CalendarGroup | (string & {})
 
 /** Whether a task can be dragged: a deleted one and one of an archived project take no changes. */
-export const isMovable = (item: TaskListItem) => !isArchived(item) && item.deletedAt === null
+export const isMovable = (item: Pick<TaskListItem, 'project' | 'deletedAt'>) =>
+  !isArchived(item) && item.deletedAt === null
 
 /**
  * What dropping `item` on `target` does: it moves to `day`, null for none, or is refused with a reason to

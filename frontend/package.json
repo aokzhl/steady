@@ -5,7 +5,7 @@
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --deny-warnings . && pnpm run lint:boundaries && pnpm run lint:observers",
-    "lint:boundaries": "oxlint --config oxlint.boundaries.config.mjs apps/mobile/src apps/desktop/src packages && node --test tooling/module-boundaries.test.mjs",
+    "lint:boundaries": "oxlint --config oxlint.boundaries.config.mjs apps/mobile/src apps/desktop/src packages && node --test tooling/module-boundaries.test.mjs && pnpm --dir apps/desktop lint:renderer --quiet",
     "lint:observers": "node --test tooling/observer-check.test.mjs && node tooling/observer-check.mjs"
   },
   "devDependencies": {

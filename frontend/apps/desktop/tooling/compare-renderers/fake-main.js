@@ -10,6 +10,9 @@
   const { setTimeout: later } = window
   window.setTimeout = (run, delay, ...rest) =>
     later(run, delay === noticeTime ? 2 ** 30 : delay, ...rest)
+  // So does the countdown to the next letter with a code.
+  const { setInterval: each } = window
+  window.setInterval = (run, delay, ...rest) => each(run, delay === 1000 ? 2 ** 30 : delay, ...rest)
   const moment = '2026-12-24T10:00:00.000Z'
   const day = new Date().toLocaleDateString('sv')
   const local = { state: 'local' }
@@ -25,7 +28,7 @@
 
   const main = (window.__main = {
     calls: [],
-    /** A command that fails: its name, or `true` for each one. */
+    /** The commands that fail: a name or several, or `true` for each one. */
     fails: null,
     /** The words of the refusal, else the failure is of the disk. */
     refusal: null,
@@ -39,8 +42,18 @@
     /** The same without telling the renderer. */
     prepare: (change) => change(data),
     leave: () => leaving.forEach((ask) => ask()),
+    /** «Настройки…» of the app menu. */
+    askSettings: () => settingsAsked.forEach((ask) => ask()),
+    /** The Mac wakes up. */
+    resume: () => resumed.forEach((listener) => listener()),
+    /** How many times at once each part of main was followed, at most. */
+    followed: {},
+    /** How long the search takes for a query, in ms. */
+    searchDelays: {},
   })
   const leaving = new Set()
+  const settingsAsked = new Set()
+  const resumed = new Set()
 
   const task = (id, more) => ({
     ...{ id, title: id, priority: null, project: null, labels: [], parent: null, note: null },
@@ -69,6 +82,13 @@
     session: null,
     draft: null,
     unreadable: false,
+    settings: { plan, cycle: 2 },
+    profile: { name: null, delivery: local, revision: 1 },
+    theme: 'light',
+    account: null,
+    /** The emails whose code was accepted. */
+    confirmed: [],
+    unsent: 0,
   }
   data.tasks.push(
     task('s1', { title: 'Подзадача А', project: 'p1', parent: 't1' }),
@@ -78,6 +98,24 @@
   data.tasks.forEach(({ id }, index) => {
     data.marks['o-' + id] = { completed: false, scheduledOn: index % 10 ? null : day, time: null }
   })
+  /** The day some days after today, which is in the same grid of the month unless that is told. */
+  const dayIn = (count) => {
+    const date = new Date(day + 'T12:00')
+    date.setDate(date.getDate() + count)
+    return date.toLocaleDateString('sv')
+  }
+  // The month around today: `__main.near` and `far` are on screen with it whatever day it is.
+  const side = Number(day.slice(8)) < 15 ? 1 : -1
+  Object.assign(main, { today: day, near: dayIn(side * 2), far: dayIn(side * 4) })
+  if (window.__flow === 'calendar') {
+    const monday = dayIn(-((new Date(day + 'T12:00').getDay() + 6) % 7))
+    data.tasks.push(task('week', { title: 'Итоги недели', project: 'p1', monday }))
+    data.marks['o-week'] = { completed: false, scheduledOn: null, time: null }
+    ;['t3', 't5', 't1'].forEach((id, index) => {
+      data.marks['o-' + id] = { completed: false, scheduledOn: main.near, time: 540 + index * 30 }
+    })
+    main.outside = dayIn(side * 9)
+  }
 
   const find = (id) => data.tasks.find((one) => one.id === id)
   function itemOf(one) {
@@ -92,8 +130,15 @@
       ...{ id, taskId: one.id, title: one.title, priority: one.priority, project },
       labels: data.labels.filter((label) => one.labels.includes(label.id)),
       ...{ completed: mark.completed, completedAt: mark.completed ? moment : null },
-      ...{ skipped: false, scheduledOn: mark.scheduledOn, plannedTime: mark.time },
-      ...{ deletedAt: one.deletedAt, delivery: local, series: null, ended: null },
+      ...{ skipped: mark.skipped ?? false },
+      ...{ scheduledOn: mark.scheduledOn, plannedTime: mark.time },
+      ...{ deletedAt: one.deletedAt, delivery: local, ended: null },
+      series: one.monday
+        ? {
+            ...{ task: one.id, period: 'week', on: one.monday },
+            rule: [{ from: one.monday, repeat: { kind: 'weekly' }, time: null }],
+          }
+        : null,
       parent: parent
         ? {
             ...{ id: 'o-' + parent.id, taskId: parent.id, title: parent.title },
@@ -151,19 +196,26 @@
     if (!one) return null
     return {
       ...itemOf(one),
-      ...{ note: one.note, pomodoroPlan: null, parentPlan: null },
+      ...{ note: one.note, pomodoroPlan: one.plan ?? null, parentPlan: null },
       deliveries: Object.fromEntries(
         fields.map((field) => [field, one.sending === field ? { state: 'pending' } : local]),
       ),
-      revisions: { ...revisions, title: one.revision },
+      revisions: { ...revisions, title: one.revision, pomodoroPlan: one.planRevision ?? 1 },
     }
   }
+  const byTime = (a, b) =>
+    a.scheduledOn.localeCompare(b.scheduledOn) || (a.plannedTime ?? 1440) - (b.plannedTime ?? 1440)
   function periodOf() {
     const items = all().filter(({ deletedAt, project }) => !deletedAt && !project?.archived)
     return {
-      planned: items.filter(({ scheduledOn }) => scheduledOn),
-      undated: items.filter(({ scheduledOn, completed }) => !scheduledOn && !completed),
-      week: [],
+      planned: items.filter(({ scheduledOn }) => scheduledOn).sort(byTime),
+      undated: items.filter(
+        ({ scheduledOn, completed, series }) => !scheduledOn && !completed && !series,
+      ),
+      week: items.filter(
+        ({ scheduledOn, completed, skipped, series }) =>
+          !scheduledOn && !completed && !skipped && series,
+      ),
     }
   }
   function snapshotOf({ list, period, occurrence }) {
@@ -187,7 +239,7 @@
     const calendar = shown && {
       planned: shown.planned.map(place),
       undated: shown.undated.map(place),
-      week: [],
+      week: shown.week.map(place),
     }
     const open = occurrence && detailsOf(occurrence)
     let details = null
@@ -232,11 +284,36 @@
     async (_scope, ...args) => {
       main.calls.push([name, ...args.map(tell)].join(' '))
       if (main.delay) await new Promise((resolve) => setTimeout(resolve, main.delay))
-      if (main.fails === true || main.fails === name) throw new Error(main.refusal ?? 'disk')
+      if (main.fails === true || [main.fails].flat().includes(name))
+        throw new Error(main.refusal ?? 'disk')
       const result = change(...args)
       emit()
       return result === undefined ? undefined : structuredClone(result)
     }
+  /** The same for a command of the account, which has no scope. */
+  const accountCommand = (name, change) => {
+    const run = command(name, change)
+    return (...args) => run(null, ...args)
+  }
+  const letter = () => ({ status: 'sent' })
+  function takeCode({ email, code }) {
+    if (code !== '222222') return 'wrongCode'
+    data.confirmed.push(email)
+    return 'accepted'
+  }
+  /** A command of the session: what cannot be written leaves it on a pause, `unsaved`. */
+  const sessionCommand = (name, change) => {
+    const run = command(name, (...args) => {
+      if (data.session) data.session = { ...data.session, unsaved: false }
+      change(...args)
+    })
+    return (...args) =>
+      run(...args).catch((error) => {
+        if (data.session) data.session = { ...data.session, running: false, unsaved: true }
+        emit()
+        throw error
+      })
+  }
   const editTask = (id, change) => Object.assign(find(id), change)
   const editMark = (id, change) => (data.marks[id] = { ...data.marks[id], ...change })
   function editNamed(id, change) {
@@ -249,19 +326,28 @@
     data.marks['o-' + id] = { completed: false, scheduledOn, time }
     return itemOf(find(id))
   }
-  const sessionOf = (tool, occurrence) => {
+  const sessionOf = (tool, occurrence, launch) => {
     const one = occurrence && find(occurrence.slice(2))
+    const plan = launch?.plan ?? one?.plan ?? data.settings.plan
+    const pomodoro = {
+      ...{ stage: 'work', waiting: false, interval: 1, plan, leftMs: plan.work * 60_000 },
+      ...{ last: false, adjustment: 5 },
+    }
     return {
       ...{ id: 'session', tool, parent: null, project: one?.project ?? null },
       owner: one ? { task: one.id, occurrence } : null,
       ...{ title: one?.title ?? null, running: false, activeMs: 60_000, unsaved: false },
-      pomodoro: null,
+      pomodoro: tool === 'pomodoro' ? pomodoro : null,
     }
   }
   let deletedLabels = null
 
   const place = {
-    ...{ module: 'tasks', list: 'all', filter: { period: 'all', labels: [], match: 'any' } },
+    ...{
+      module: window.__module ?? 'tasks',
+      list: 'all',
+      filter: { period: 'all', labels: [], match: 'any' },
+    },
     ...{ occurrence: 'o-t0', sidebarHidden: false, detailsHidden: false, expanded: [] },
     calendar: { month: null, day: null, completed: false, folded: [] },
     focusTool: 'pomodoro',
@@ -271,10 +357,27 @@
     },
   }
   const bridge = {
-    getAccountContext: async () =>
-      window.__noSpace
-        ? { kind: 'unavailable', account: null, scope: null }
-        : { kind: 'guest', scope: 'guest' },
+    getAccountContext: async () => {
+      const { account } = data
+      if (window.__flow === 'noSpace') return { kind: 'unavailable', account: null, scope: null }
+      if (!account) return { kind: 'guest', scope: 'guest' }
+      const { kind = 'signedIn', ...own } = account
+      return { kind, account: own, scope: own.id }
+    },
+    signIn: accountCommand('signIn', ({ email, password }) => {
+      if (password === 'не тот') return null
+      if (email.startsWith('new') && !data.confirmed.includes(email)) return 'emailNotConfirmed'
+      data.account = { id: 'account-' + email, email }
+      return data.account
+    }),
+    signOut: accountCommand('signOut', () => void (data.account = null)),
+    register: accountCommand('register', ({ email }) =>
+      email.startsWith('often') ? { status: 'wait', seconds: 600 } : letter(),
+    ),
+    resendConfirmationCode: accountCommand('resend', letter),
+    requestPasswordReset: accountCommand('reset', letter),
+    confirmEmail: accountCommand('confirm', takeCode),
+    resetPassword: accountCommand('newPassword', takeCode),
     readViewState: async () => structuredClone(place),
     saveViewState: async (_scope, change) => {
       const next = JSON.stringify({ ...place, ...change })
@@ -297,9 +400,18 @@
       data.draft = null
       return itemOf(find(taskId))
     }),
-    readTheme: async () => 'light',
+    readTheme: async () => data.theme,
+    chooseTheme: accountCommand('theme', (theme) => void (data.theme = theme)),
+    onSystemResumed(listener) {
+      resumed.add(listener)
+      return () => resumed.delete(listener)
+    },
+    onSettingsAsked(ask) {
+      settingsAsked.add(ask)
+      return () => settingsAsked.delete(ask)
+    },
     readGuestImport: async () => null,
-    readUnsentTaskChanges: async () => 0,
+    readUnsentTaskChanges: async () => data.unsent,
     reopenTasks: command('reopen', () => {}),
     setUnsavedInput: async (isUnsaved) => void main.calls.push('unsaved ' + isUnsaved),
     onLeaveRequested(ask) {
@@ -307,9 +419,16 @@
       return () => leaving.delete(ask)
     },
     answerLeave: async (leave) => void main.calls.push('leave ' + leave),
-    searchTasks: async (_scope, { query }) => {
+    searchTasks: async (_scope, { query, everywhere, list }) => {
+      const delay = main.searchDelays[query]
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      if (main.fails === 'search') throw new Error('disk')
       const found = data.tasks.filter(
-        ({ title, deletedAt }) => !deletedAt && title.toLowerCase().includes(query.toLowerCase()),
+        (one) =>
+          !one.deletedAt &&
+          one.title.toLowerCase().includes(query.toLowerCase()) &&
+          // The search of the other flow goes by its own list.
+          (window.__flow !== 'search' || everywhere || inList(list, itemOf(one))),
       )
       const results = found.slice(0, 50).map((one) => {
         const item = itemOf(one)
@@ -329,17 +448,48 @@
     watchSession: watch(() => ({ session: data.session })),
     watchFirstLoad: once(() => 'loaded'),
     watchTimeResults: once(() => []),
-    watchPomodoroSettings: once(() => ({ plan, cycle: 0 })),
+    watchPomodoroSettings: watch(() => data.settings),
     watchReport: once(() => null),
-    watchProfile: once(() => null),
+    watchProfile: watch(() => data.profile),
     watchResultsQueue: once(() => null),
-    startSession: command('startSession', (tool, occurrence) => {
-      data.session = sessionOf(tool, occurrence)
+    watchSearched(_scope, listener) {
+      const own = { isLive: true, send: () => watches.has(own) && listener() }
+      watches.add(own)
+      return () => watches.delete(own)
+    },
+    startSession: command('startSession', (tool, occurrence, launch) => {
+      data.session = sessionOf(tool, occurrence, launch)
     }),
-    changeSession: command('changeSession', (_id, action) => {
+    changeSession: sessionCommand('changeSession', (_id, action) => {
       if (action === 'stop') data.session = null
+      else data.session = { ...data.session, running: action === 'resume' }
     }),
-    setTaskCompleted: command('mark', (id, completed) => void editMark(id, { completed })),
+    adjustSession: sessionCommand('adjustSession', (_id, minutes) => {
+      const { pomodoro } = data.session
+      const leftMs = pomodoro.leftMs + minutes * 60_000
+      data.session = {
+        ...data.session,
+        pomodoro: { ...pomodoro, leftMs, adjustment: minutes },
+      }
+    }),
+    saveSession: sessionCommand('saveSession', () => {}),
+    savePomodoroPlan: command('savePlan', (plan) => {
+      data.settings = { ...data.settings, plan }
+    }),
+    resetCycle: command('resetCycle', () => void (data.settings = { ...data.settings, cycle: 0 })),
+    setPomodoroPlan: command('taskPlan', (id, plan) => {
+      editTask(id, { plan, planRevision: (find(id).planRevision ?? 1) + 1 })
+    }),
+    setProfileName: command('profileName', (name) => {
+      const { revision } = data.profile
+      data.profile = { ...data.profile, name: name.trim() || null, revision: revision + 1 }
+    }),
+    setTaskSkipped: command('skip', (id, skipped) => {
+      editMark(id, { skipped, completed: false })
+    }),
+    setTaskCompleted: command('mark', (id, completed) => {
+      editMark(id, { completed, skipped: false })
+    }),
     renameTask: command('rename', (id, title) => {
       editTask(id, { title, revision: find(id).revision + 1 })
     }),
@@ -400,6 +550,21 @@
     }),
     undoDeleteLabel: command('undoLabel', () => void (data.labels = deletedLabels)),
   }
+  const followedNow = {}
+  /** Counts who follows a part of main at the same time. */
+  const counted =
+    (name, follow) =>
+    (...args) => {
+      followedNow[name] = (followedNow[name] ?? 0) + 1
+      main.followed[name] = Math.max(main.followed[name] ?? 0, followedNow[name])
+      const stop = follow(...args)
+      return () => {
+        followedNow[name] -= 1
+        stop()
+      }
+    }
+  for (const [name, follow] of Object.entries(bridge))
+    if (name.startsWith('watch')) bridge[name] = counted(name, follow)
   // What no step needs answers nothing.
   window.steady = new Proxy(bridge, {
     get: (known, name) =>
