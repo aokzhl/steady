@@ -13,7 +13,8 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
-const ts = createRequire(join(frontend, 'apps/desktop/package.json'))('typescript')
+// Version 7 has no API for JavaScript; Expo keeps 6 for the same reason.
+const ts = createRequire(join(frontend, 'apps/mobile/package.json'))('typescript')
 
 /** The callbacks of these run at once, with the code around them. */
 const immediate = new Set([
