@@ -26,6 +26,7 @@ import {
   type ScheduleDraft,
 } from './model/task-schedule.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { itemsOf } from './tooling/watches.ts'
 
 const today = '2026-12-22'
 const { open, closeAll } = testSpaces()
@@ -220,19 +221,8 @@ function details(tasks: TaskSpace, occurrence: string) {
   })
 }
 
-function titles(tasks: TaskSpace, list: 'today' | 'tomorrow' | 'inbox' | 'completed') {
-  return new Promise<[string, string][]>((resolve, reject) => {
-    const stop = tasks.watchList(
-      list,
-      today,
-      (items) => {
-        stop()
-        resolve(items.map(({ title, group }) => [title, group.kind]))
-      },
-      reject,
-    )
-  })
-}
+const titles = async (tasks: TaskSpace, list: 'today' | 'tomorrow' | 'inbox' | 'completed') =>
+  (await itemsOf(tasks, today, list)).map(({ title, group }) => [title, group.kind])
 
 describe.each(['guest', accountA])('the schedule of a task of %s', (owner) => {
   test('moves it to the list of its day, also after reopening the file', async () => {

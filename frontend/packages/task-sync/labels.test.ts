@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
 import type {
-  LabelListItem,
   ListContext,
   ListFilter,
   TaskDetails,
@@ -21,31 +20,18 @@ import {
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { quickAddContext, quickAddLabels } from '@steady/task-sync/task-list'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
+import { labelsOf, shownItems, when } from './tooling/watches.ts'
 
 const today = '2026-12-23'
 const { open, closeAll } = testSpaces()
 
-/** The first value of a watch. */
-function first<T>(
-  watch: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
-) {
-  return new Promise<T>((resolve, reject) => {
-    const stop = watch((value) => {
-      stop()
-      resolve(value)
-    }, reject)
-  })
-}
-const labelsOf = (tasks: TaskSpace) => first<LabelListItem[]>((...on) => tasks.watchLabels(...on))
 const names = (labels: readonly TaskLabel[]) => labels.map(({ name }) => name)
 const itemsOf = (tasks: TaskSpace, list: ListContext, filter?: ListFilter) =>
-  first<TaskListItem[]>((listener, onError) =>
-    tasks.watchList(list, today, listener, onError, filter),
-  )
+  when<TaskListItem[]>(shownItems(tasks, today, list, filter))
 const titles = async (...of: Parameters<typeof itemsOf>) =>
   (await itemsOf(...of)).map(({ title }) => title)
 const detailsOf = (tasks: TaskSpace, task: TaskOccurrence) =>
-  first<TaskDetails | null>((...on) => tasks.watchTask(task.id, ...on)).then((found) => found!)
+  when<TaskDetails | null>((...on) => tasks.watchTask(task.id, ...on)).then((found) => found!)
 
 describe.each(['guest', accountA])('the labels of %s', (owner) => {
   test('are given to tasks of any project and stay after reopening the file', async () => {
@@ -183,13 +169,8 @@ describe.each(['guest', accountA])('the labels of %s', (owner) => {
     expect(await titles(tasks, 'all', filter({ labels: [randomUUID()] }))).toHaveLength(3)
     // An open list follows a label given to a task.
     const seen: string[][] = []
-    const stop = tasks.watchList(
-      'all',
-      today,
-      (items) => void seen.push(items.map(({ title }) => title)),
-      undefined,
-      filter({ labels: [urgent.id] }),
-    )
+    const watch = shownItems(tasks, today, 'all', filter({ labels: [urgent.id] }))
+    const stop = watch((items) => void seen.push(items.map(({ title }) => title)))
     await expect.poll(() => seen.at(-1)).toEqual(['Обе'])
     const [one] = (await itemsOf(tasks, 'all')).filter(({ title }) => title === 'Одна')
     await tasks.setTaskLabel(one!.taskId, urgent.id, true)

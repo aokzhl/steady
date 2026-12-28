@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import type {
-  ListContext,
-  ProjectListItem,
-  Repeat,
-  TaskListItem,
-  TaskSpace,
-} from '@steady/task-sync'
+import type { ListContext, Repeat, TaskListItem, TaskSpace } from '@steady/task-sync'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { isInCalendar } from '@steady/task-sync/calendar'
 import { newSubtaskNote } from '@steady/task-sync/series'
@@ -21,6 +15,7 @@ import {
   itemsOf,
   outline,
   periodOf,
+  projectsOf,
   when,
 } from './tooling/watches.ts'
 
@@ -283,7 +278,7 @@ describe.each(['guest', accountA])('the subtasks of a series of %s', (owner) => 
       expect(last).toMatchObject({ id, series: null, completed: done, keptForChildren: done })
       expect(marksOf(last)).toEqual(['Вода'])
       // A done one with an open subtask is no open task of its project.
-      const [counted] = await when<ProjectListItem[]>((...on) => tasks.watchProjects({}, ...on))
+      const [counted] = await projectsOf(tasks, wednesday)
       expect(counted!.open).toBe(done ? 0 : 1)
       await tasks.setCompleted(last.children[0]!.id, true)
       expect(marksOf(await only(tasks, done ? 'completed' : 'all'))).toEqual(['Вода ✓'])

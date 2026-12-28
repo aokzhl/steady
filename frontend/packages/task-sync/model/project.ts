@@ -60,7 +60,7 @@ export type ProjectDelivery =
   | { state: 'conflict'; group: Exclude<ProjectField, 'archived'> }
   | { state: 'conflict'; group: 'archived'; archived: boolean }
 
-/** A project of `TaskSpace.watchProjects`. */
+/** A project of `SpaceSnapshot`. */
 export type ProjectListItem = TaskProject & {
   /** The number of its open tasks, for the sidebar. */
   open: number

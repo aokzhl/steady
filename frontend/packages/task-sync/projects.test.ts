@@ -30,36 +30,30 @@ import {
 import { isEmptyDraft, newDraft } from '@steady/task-sync/task-draft'
 import { readProjectColor } from './model/project-values.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
-import { when } from './tooling/watches.ts'
+import {
+  itemsOf as listItemsOf,
+  periodOf,
+  shownCounts,
+  shownProjects,
+  when,
+} from './tooling/watches.ts'
 
 const today = '2026-12-23'
 const { open, closeAll } = testSpaces()
 
-/** The first value of a watch that satisfies `expected`. */
-function first<T>(
-  watch: (listener: (value: T) => void, onError: (error: Error) => void) => () => void,
-  expected: (value: T) => boolean = () => true,
-) {
-  return new Promise<T>((resolve, reject) => {
-    const stop = watch((value) => {
-      if (!expected(value)) return
-      stop()
-      resolve(value)
-    }, reject)
-  })
-}
-const projectsOf = (tasks: TaskSpace, filter: { archived?: boolean } = {}) =>
-  first<ProjectListItem[]>((...on) => tasks.watchProjects(filter, ...on))
+/** The projects of the space; only the archived or the other ones with `archived`. */
+const projectsOf = async (tasks: TaskSpace, { archived }: { archived?: boolean } = {}) =>
+  (await when<ProjectListItem[]>(shownProjects(tasks, today))).filter(
+    (project) => archived === undefined || project.archived === archived,
+  )
 const numbers = async (tasks: TaskSpace, filter?: { archived?: boolean }) =>
   (await projectsOf(tasks, filter)).map(({ name, open }) => [name, open])
-const itemsOf = (tasks: TaskSpace, list: ListContext) =>
-  first<TaskListItem[]>((...on) => tasks.watchList(list, today, ...on))
+const itemsOf = (tasks: TaskSpace, list: ListContext) => listItemsOf(tasks, today, list)
 const titles = async (tasks: TaskSpace, list: ListContext) =>
   (await itemsOf(tasks, list)).map(({ title }) => title)
-const countsOf = (tasks: TaskSpace) =>
-  first<TaskListCounts>((...on) => tasks.watchCounts(today, ...on))
+const countsOf = (tasks: TaskSpace) => when<TaskListCounts>(shownCounts(tasks, today))
 const detailsOf = (tasks: TaskSpace, task: TaskOccurrence) =>
-  first<TaskDetails | null>((...on) => tasks.watchTask(task.id, ...on)).then((found) => found!)
+  when<TaskDetails | null>((...on) => tasks.watchTask(task.id, ...on)).then((found) => found!)
 
 describe.each(['guest', accountA])('the projects of %s', (owner) => {
   test('are created by a name and keep their tasks after reopening the file', async () => {
@@ -164,7 +158,10 @@ describe.each(['guest', accountA])('the projects of %s', (owner) => {
     for (const list of ['all', 'today', 'tomorrow', 'next7', 'inbox'] as const)
       expect(await titles(reopened, list)).toEqual([])
     expect(await countsOf(reopened)).toEqual({ all: 0, today: 0, tomorrow: 0, next7: 0, inbox: 0 })
-    expect(await first<TaskOccurrence[]>((...on) => reopened.watchDay(today, ...on))).toEqual([])
+    // The day in the calendar has none of its open tasks, only the done one: that is the history.
+    expect((await periodOf(reopened, today, today)).map(({ title }) => title)).toEqual([
+      'Прочитано',
+    ])
     expect(await titles(reopened, { project: project.id })).toEqual([
       'Просрочено',
       'Лекция',

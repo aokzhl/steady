@@ -6,7 +6,7 @@ import { taskCountLabel, type TaskListItem } from './task-lists.ts'
 // The month of «Календарь» and how its days read, the same on every client (spec #141). A month is
 // `YYYY-MM`. Pure: no database, no platform. `@steady/task-sync/calendar` exports it for every client.
 
-/** What `TaskSpace.watchPeriod` shows, all of one moment: a moved task is in one place only. */
+/** The groups of the calendar, all of one moment: a moved task is in one place only. */
 export type PeriodTasks = {
   /** The occurrences planned for the days of the period, in the order of the lists. */
   planned: TaskListItem[]
@@ -68,7 +68,7 @@ export function shiftMonth(month: string, count: number): string {
 
 /**
  * The days of the grid of `month`: whole weeks from Monday, four to six of them, so the first and the
- * last one may have days of the months beside it. `watchPeriod` takes them all.
+ * last one may have days of the months beside it. A `SpaceRequest` takes them all.
  */
 export function monthDays(month: string): string[] {
   const from = mondayOf(month + '-01')

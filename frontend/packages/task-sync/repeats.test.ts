@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import type { ListContext, ProjectListItem, TaskSpace } from '@steady/task-sync'
+import type { ListContext, TaskSpace } from '@steady/task-sync'
 import { newDraft } from '@steady/task-sync/task-draft'
 import { localDay } from '@steady/task-sync/task-list'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
@@ -10,10 +10,13 @@ import {
   countsOf,
   daysOf,
   detailsOf,
+  isEmpty,
   itemsOf,
   periodOf,
+  projectsOf,
+  shownItems,
+  shownPeriod,
   ticking,
-  when,
 } from './tooling/watches.ts'
 
 const { open, closeAll, databaseOf } = testSpaces()
@@ -74,7 +77,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
       next7: 1,
       inbox: 1,
     })
-    expect(await when<boolean>((...on) => reopened.watchEmpty(...on))).toBe(false)
+    expect(await isEmpty(reopened)).toBe(false)
   })
 
   test('a mark is of one day, whose row is written once', async () => {
@@ -225,7 +228,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
     expect(await daysIn(tasks, 'inbox')).toEqual([])
     expect(await daysIn(tasks, { project: project.id })).toEqual(['2026-12-24'])
     expect(await daysIn(tasks, { label: label.id })).toEqual(['2026-12-24'])
-    const [listed] = await when<ProjectListItem[]>((...on) => tasks.watchProjects({}, ...on))
+    const [listed] = await projectsOf(tasks, today)
     expect(listed!.open).toBe(1)
   })
 
@@ -237,7 +240,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
     expect(await daysIn(tasks, 'deleted')).toEqual([today])
     for (const list of lists) expect(await daysIn(tasks, list)).toEqual([])
     expect(await periodOf(tasks, '2026-12-21', '2026-12-27')).toEqual([])
-    expect(await when<boolean>((...on) => tasks.watchEmpty(...on))).toBe(true)
+    expect(await isEmpty(tasks)).toBe(true)
     await expect(tasks.setCompleted(id, true)).rejects.toThrow('удалена')
     await expect(tasks.renameTask(taskId, 'Бег')).rejects.toThrow('удалена')
     await tasks.restoreTask(taskId)
@@ -356,8 +359,7 @@ describe.each(['guest', accountA])('the series of %s', (owner) => {
 
   test('a period is not longer than six weeks', async () => {
     const tasks = start()
-    const watch = (through: string) =>
-      tasks.watchPeriod({ from: '2026-11-30', through }, today, () => {})
+    const watch = (through: string) => shownPeriod(tasks, '2026-11-30', through, today)(() => {})
     expect(() => watch('2027-01-11')).toThrow('шести недель')
     expect(() => watch('2026-11-29')).toThrow('шести недель')
     watch('2027-01-10')()
@@ -465,7 +467,7 @@ test('midnight and another time zone move the lists on to another day of the ser
   await tasks.setCompleted(id, true)
   const seen: string[][] = []
   const watching = (day: string) =>
-    tasks.watchList('today', day, (items) => void seen.push(daysOf(items)))
+    shownItems(tasks, day, 'today')((items) => void seen.push(daysOf(items)))
   let stop = watching(today)
   await expect.poll(() => seen.at(-1)).toEqual([today + ' ✓'])
   stop()

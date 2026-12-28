@@ -15,6 +15,7 @@ import {
   type TaskListItem,
   type TaskSpace,
 } from '@steady/task-sync'
+import { shownCounts, shownItems, when } from './tooling/watches.ts'
 
 const account = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const today = '2026-12-21'
@@ -70,43 +71,18 @@ const spaces = {
 }
 
 /** The items of `list` once they satisfy `predicate`. */
-function listedWhen(
+const listedWhen = (
   tasks: TaskSpace,
   list: TaskList,
   day: string,
-  predicate: (items: TaskListItem[]) => boolean = () => true,
-) {
-  return new Promise<TaskListItem[]>((resolve, reject) => {
-    const stop = tasks.watchList(
-      list,
-      day,
-      (items) => {
-        if (!predicate(items)) return
-        stop()
-        resolve(items)
-      },
-      reject,
-    )
-  })
-}
+  predicate?: (items: TaskListItem[]) => boolean,
+) => when<TaskListItem[]>(shownItems(tasks, day, list), predicate)
 
-function countedWhen(
+const countedWhen = (
   tasks: TaskSpace,
   day: string,
-  predicate: (counts: TaskListCounts) => boolean = () => true,
-) {
-  return new Promise<TaskListCounts>((resolve, reject) => {
-    const stop = tasks.watchCounts(
-      day,
-      (counts) => {
-        if (!predicate(counts)) return
-        stop()
-        resolve(counts)
-      },
-      reject,
-    )
-  })
-}
+  predicate?: (counts: TaskListCounts) => boolean,
+) => when<TaskListCounts>(shownCounts(tasks, day), predicate)
 
 const rows = (items: TaskListItem[]) =>
   items.map(({ title, completed, scheduledOn, plannedTime, group }) => ({

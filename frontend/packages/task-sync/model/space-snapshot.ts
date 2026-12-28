@@ -18,7 +18,7 @@ export type SpaceRequest = {
     /** How many of the done tasks to show, the last marked first; all of them without it. */
     most?: number
   } | null
-  /** The days of the calendar, 42 at most, as in `TaskSpace.watchPeriod`. */
+  /** The days of the calendar, 42 at most. */
   period: { from: string; through: string } | null
   /** The occurrence whose details are open. */
   occurrence: string | null

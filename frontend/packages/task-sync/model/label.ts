@@ -25,7 +25,7 @@ export type LabelDelivery =
   /** Another device made another change of `group` first; the label keeps the local one. */
   | { state: 'conflict'; group: 'name' | 'color' }
 
-/** A label of `TaskSpace.watchLabels`. */
+/** A label of `SpaceSnapshot`. */
 export type LabelListItem = TaskLabel & {
   delivery: LabelDelivery
   /** The revision a rename begins on, see `TaskSpace.renameLabel`. */

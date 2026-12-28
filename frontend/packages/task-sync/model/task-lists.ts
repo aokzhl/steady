@@ -633,8 +633,7 @@ export function emptyListText(
 
 /**
  * The title of an empty list. With `storageEmpty` the space has no task but deleted ones
- * (`watchEmpty`),
- * which reads differently in every list tasks can be added in; each client hints there how to add
+ * (`SpaceSnapshot.empty`), which reads differently in every list tasks can be added in; each client hints there how to add
  * the first one.
  */
 export function emptyListTitle(list: ListContext, storageEmpty = false): string {

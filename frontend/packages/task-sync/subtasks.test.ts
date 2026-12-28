@@ -20,7 +20,16 @@ import { foundCount, listSections } from '@steady/task-sync/task-list'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { childOccurrenceId } from './model/derived-id.ts'
 import { accountA, testSpaces } from './tooling/test-spaces.ts'
-import { countsOf, detailsOf, itemsOf, outline, ticking, when } from './tooling/watches.ts'
+import {
+  countsOf,
+  detailsOf,
+  isEmpty,
+  itemsOf,
+  outline,
+  periodOf,
+  projectsOf,
+  ticking,
+} from './tooling/watches.ts'
 
 const today = '2026-12-23'
 const { open, closeAll } = testSpaces()
@@ -97,9 +106,7 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
     await parentWithTwo(tasks, studio.id)
     const { all, today: ofToday } = await countsOf(tasks, today)
     expect([all, ofToday]).toEqual([1, 1])
-    const [project] = await when((...on: Parameters<TaskSpace['watchLabels']>) =>
-      tasks.watchProjects({}, on[0] as never, on[1]),
-    )
+    const [project] = await projectsOf(tasks, today)
     expect(project).toMatchObject({ open: 1 })
     for (const list of ['all', 'today', 'next7', { project: studio.id }] as const)
       expect(await outlineOf(tasks, today, list)).toEqual([
@@ -109,11 +116,8 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
       ])
     for (const list of ['tomorrow', 'inbox', 'completed', 'deleted'] as const)
       expect(await outlineOf(tasks, today, list)).toEqual([])
-    // The list of the installed phone build shows the parent alone.
-    const day = await when((...on: Parameters<TaskSpace['watchLabels']>) =>
-      tasks.watchDay(today, on[0] as never, on[1]),
-    )
-    expect(day).toMatchObject([{ title: 'Макет' }])
+    // The day of the calendar has them under their parent alone.
+    expect(await periodOf(tasks, today, today)).toMatchObject([{ title: 'Макет' }])
   })
 
   test('have no project, day, time, priority or subtasks of their own', async () => {
@@ -288,11 +292,9 @@ describe.each(['guest', accountA])('the subtasks of %s', (owner) => {
   test('a storage with only a deleted parent is empty', async () => {
     const tasks = open(owner, ticking())
     const { parent } = await parentWithTwo(tasks)
-    const empty = () =>
-      when((...on: Parameters<TaskSpace['watchLabels']>) => tasks.watchEmpty(on[0] as never, on[1]))
-    expect(await empty()).toBe(false)
+    expect(await isEmpty(tasks)).toBe(false)
     await tasks.deleteTask(parent.taskId)
-    expect(await empty()).toBe(true)
+    expect(await isEmpty(tasks)).toBe(true)
   })
 
   test('of the draft are created with their parent, labels, notes and the title still typed', async () => {

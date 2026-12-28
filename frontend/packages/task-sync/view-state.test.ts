@@ -14,6 +14,7 @@ import {
   type TaskSpace,
   type ViewState,
 } from '@steady/task-sync'
+import { itemsOf, shownEmpty, shownItems, when } from './tooling/watches.ts'
 
 const accountA = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const accountB = '0b5e7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11'
@@ -78,15 +79,8 @@ async function closeAll() {
 }
 
 /** Resolves once the space reports that it has no task, or that it has one. */
-function emptyWhen(tasks: TaskSpace, expected: boolean) {
-  return new Promise<boolean>((resolve, reject) => {
-    const stop = tasks.watchEmpty((empty) => {
-      if (empty !== expected) return
-      stop()
-      resolve(empty)
-    }, reject)
-  })
-}
+const emptyWhen = (tasks: TaskSpace, expected: boolean) =>
+  when<boolean>(shownEmpty(tasks), (empty) => empty === expected)
 
 describe.each(['guest', accountA])('the view state of %s', (owner) => {
   test('opens Today without a task on the first run', async () => {
@@ -175,18 +169,7 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     const kept = async (period: 'today' | 'tomorrow', today: string) => {
       await tasks.saveViewState({ list: { project }, filter: { ...firstView.filter, period } })
       const { list, filter } = await tasks.readViewState()
-      return new Promise<string[]>((resolve, reject) => {
-        const stop = tasks.watchList(
-          list,
-          today,
-          (items) => {
-            stop()
-            resolve(items.map(({ title }) => title))
-          },
-          reject,
-          filter,
-        )
-      })
+      return (await itemsOf(tasks, today, list, filter)).map(({ title }) => title)
     }
     expect(await kept('tomorrow', '2026-12-23')).toEqual(['2026-12-24'])
     expect(await kept('tomorrow', '2026-12-24')).toEqual(['2026-12-25'])
@@ -273,9 +256,8 @@ describe.each(['guest', accountA])('the space of %s', (owner) => {
     const failure = (start: (fail: (error: unknown) => void) => unknown) =>
       new Promise((resolve) => void start(resolve))
     const failures = await Promise.all([
-      failure((fail) => broken.watchList('today', '2026-12-22', () => {}, fail)),
-      failure((fail) => broken.watchCounts('2026-12-22', () => {}, fail)),
-      failure((fail) => broken.watchEmpty(() => {}, fail)),
+      failure((fail) => shownItems(broken, '2026-12-22', 'today')(() => {}, fail)),
+      failure((fail) => broken.watchOpenTasks('2026-12-22', () => {}, fail)),
       failure((fail) => broken.watchFirstLoad(() => {}, fail)),
       failure((fail) => broken.readViewState().catch(fail)),
       failure((fail) => broken.saveViewState({ list: 'today' }).catch(fail)),
