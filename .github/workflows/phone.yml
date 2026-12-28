@@ -77,7 +77,7 @@ jobs:
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
     # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
     # the report would miss it.
-    timeout-minutes: 190
+    timeout-minutes: 220
     permissions:
       contents: read
     env:
@@ -142,9 +142,11 @@ jobs:
           mkdir -p "$HOME/.android/avd"
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
       - name: Run the flows
-        timeout-minutes: 100
+        timeout-minutes: 130
         env:
-          FLOWS: ${{ inputs.flows }}
+          # The night runs each flow once, in the light theme: the dark one changes colours, not behaviour,
+          # and both did not fit the limit.
+          FLOWS: ${{ github.event_name == 'schedule' && 'light' || inputs.flows }}
         run: |
           read -ra flows <<< "$FLOWS"
           mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM" "${flows[@]}"
