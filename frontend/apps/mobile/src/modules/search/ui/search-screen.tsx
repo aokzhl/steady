@@ -10,7 +10,8 @@ import { projectLabel } from '@steady/task-sync/project'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import SearchIcon from 'lucide-react-native/icons/search'
 import X from 'lucide-react-native/icons/x'
-import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react'
+import { observer } from 'mobx-react-lite'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, View, type TextInputInstance } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
@@ -24,13 +25,14 @@ import { useComing } from '@/shared/ui/coming'
 import { IconButton } from '@/shared/ui/icon-button'
 import { Input } from '@/shared/ui/input'
 import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
-import { useSearch, type SearchPlace, type ShownResults } from '../model/search'
+import { searchApi } from '../api/search-api'
+import { FoundTasks, type SearchPlace, type ShownResults } from '../model/found-tasks'
 import { Window } from '@/shared/ui/window'
 
 const placeholder = 'Найти задачу…'
 
 /** A found task, a subtask after the title of its task, which gives way to the one of the subtask. */
-function ResultRow({ result, onPress }: { result: SearchResult; onPress: () => void }) {
+const ResultRow = ({ result, onPress }: { result: SearchResult; onPress: () => void }) => {
   const colors = useColors()
   const { item } = result
   const { title, parent, project, completed, skipped } = item
@@ -120,7 +122,7 @@ const Results = memo(function Results({
 })
 
 /** What stands in the middle of the screen without results. */
-function Message({
+const Message = ({
   title,
   hint,
   children,
@@ -128,7 +130,7 @@ function Message({
   title: string
   hint?: string | null
   children?: ReactNode
-}) {
+}) => {
   const colors = useColors()
   return (
     <View
@@ -165,7 +167,7 @@ function Message({
 type SearchProps = {
   owner: string
   place: SearchPlace
-  /** Counts the openings of the file, see `useSearch`. */
+  /** Counts the openings of the file: each is asked anew. */
   opening: number
   /** Whether the space has no task but deleted ones. */
   storageEmpty: boolean
@@ -181,15 +183,13 @@ type SearchProps = {
  * «Искать во всех задачах» through every task. It changes nothing; «Отмена» and the system back
  * leave everything as it was.
  */
-export function SearchScreen(props: SearchProps) {
-  return (
-    <Window onRequestClose={props.onClose}>
-      <OpenSearch {...props} />
-    </Window>
-  )
-}
+export const SearchScreen = (props: SearchProps) => (
+  <Window onRequestClose={props.onClose}>
+    <OpenSearch {...props} />
+  </Window>
+)
 
-function OpenSearch({
+const OpenSearch = observer(function OpenSearch({
   owner,
   place,
   opening,
@@ -201,7 +201,11 @@ function OpenSearch({
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const field = useRef<TextInputInstance>(null)
-  const { query, type, everywhere, widen, shown, failed, again } = useSearch(owner, place, opening)
+  const [found] = useState(() => new FoundTasks(searchApi(owner), place))
+  const { list, filter, today } = place
+  useEffect(() => found.lookIn({ list, filter, today }), [found, list, filter, today])
+  useEffect(() => found.watch(), [found, opening])
+  const { query, isEverywhere, shown } = found
   const keyboardShown = useKeyboardShown()
   const coming = useComing({ fades: true })
   const seen = useAnimatedStyle(() => ({ opacity: coming.shown.get() }))
@@ -223,7 +227,12 @@ function OpenSearch({
   )
   const empty =
     loading === null
-      ? emptySearchText({ list: place.list, everywhere, storageEmpty })
+      ? emptySearchText({
+          list,
+          // Until the wider search has answered it is still the narrow one that found nothing.
+          everywhere: shown?.everywhere ?? isEverywhere,
+          storageEmpty,
+        })
       : { title: loading, hint: null }
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: colors.background }, seen]}>
@@ -260,7 +269,7 @@ function OpenSearch({
               placeholder={placeholder}
               placeholderTextColor={colors['muted-foreground']}
               value={query}
-              onChangeText={type}
+              onChangeText={found.type}
               style={{
                 flex: 1,
                 minHeight: touchTarget,
@@ -278,7 +287,7 @@ function OpenSearch({
                 subtle
                 testID="clear-search"
                 onPress={() => {
-                  type('')
+                  found.type('')
                   field.current?.focus()
                 }}
               />
@@ -301,14 +310,14 @@ function OpenSearch({
               paddingRight: Math.max(insets.right, spacing['space-2']),
             }}
           >
-            {failed ? (
+            {found.isFailed ? (
               <View style={{ gap: spacing['space-3'], padding: spacing['space-4'] }}>
                 <Alert>Не удалось найти задачи. Повторите попытку.</Alert>
                 <Action
                   label="Повторить"
                   variant="secondary"
                   testID="retry-search"
-                  onPress={again}
+                  onPress={found.retry}
                 />
               </View>
             ) : shown === null ? null : shown.results.length > 0 ? (
@@ -317,12 +326,12 @@ function OpenSearch({
               <Message {...empty} />
             )}
           </ScrollView>
-          {!everywhere && (
+          {!isEverywhere && (
             <Pressable
               accessibilityRole="button"
               testID="search-everywhere"
               onPress={() => {
-                widen()
+                found.widen()
                 // A result may come to the place of this button.
                 rows.moved()
               }}
@@ -352,4 +361,4 @@ function OpenSearch({
       </KeyboardAvoidingView>
     </Animated.View>
   )
-}
+})

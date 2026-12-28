@@ -6,11 +6,9 @@ import { LaunchSheet } from './launch-sheet'
  * screen. The modules have one, and so does each sheet with a `ToolMenu`: iPhone shows a sheet only over the
  * one it belongs to.
  */
-export function FocusOver({ place }: { place: string }) {
-  return (
-    <>
-      <LaunchSheet place={place} />
-      <FullFocus place={place} />
-    </>
-  )
-}
+export const FocusOver = ({ place }: { place: string }) => (
+  <>
+    <LaunchSheet place={place} />
+    <FullFocus place={place} />
+  </>
+)

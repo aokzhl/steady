@@ -101,6 +101,22 @@ test('sign-out without unsent task changes asks nothing', async () => {
   expect(close).toHaveBeenCalled()
 })
 
+test('a second press while it is checked what is unsent asks and signs out once', async () => {
+  let answer = (_unsent: number) => {}
+  const unsent = jest.fn(() => new Promise<number>((resolve) => (answer = resolve)))
+  const close = await openMenu(unsent)
+  const button = await screen.findByTestId('sign-out')
+  await act(() => {
+    fireEvent.press(button)
+    fireEvent.press(button)
+  })
+  expect(unsent).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('sign-out')).toBeDisabled()
+  await act(async () => answer(0))
+  expect(accountStore.workspaceOwner).toBe('guest')
+  expect(close).toHaveBeenCalledTimes(1)
+})
+
 test('sign-out tells about input that could not be saved together with the unsent changes', async () => {
   const lost = 'Название проекта не сохранено. Если сменить аккаунт, оно пропадёт.'
   let notSaved: string | null = lost

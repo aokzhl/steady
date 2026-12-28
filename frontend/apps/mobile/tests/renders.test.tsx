@@ -84,6 +84,17 @@ test('a mark of a subtask draws it and its task, which counts it, and no other s
   })
 })
 
+test('subtasks that show or fold draw neither the filters of the list nor «＋»', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  takeRenders()
+  await act(() => fireEvent.press(screen.getByRole('button', { name: /^Подзадачи: Макет/ })))
+  const { counts } = takeRenders()
+  expect(screen.getByText('Текст')).toBeVisible()
+  expect(counts).toHaveProperty('ListChild')
+  for (const name of ['ListFilters', 'NewTask']) expect(counts).not.toHaveProperty(name)
+})
+
 test('a change from another device draws the row it is of', async () => {
   await openLists(tasks, [house])
   await showList(/^Сегодня/)
@@ -196,4 +207,69 @@ test('a letter of the title draws no other field of the new task', async () => {
   expect(counts).toMatchObject({ TitleField: 1, FormActions: 1 })
   const others = ['ScheduleField', 'PriorityField', 'ProjectField', 'NotePart', 'ToolsPart']
   for (const name of ['NewTaskSheet', ...others]) expect(counts).not.toHaveProperty(name)
+})
+
+test('the calendar draws the days, the groups and the rows that change, and nothing else', async () => {
+  await openLists(
+    [
+      ...[tasks[0]!, { title: 'Банк', scheduledOn: '2026-12-22' }],
+      ...[{ title: 'Обед', scheduledOn: '2026-12-24', project: house }, { title: 'Идея' }],
+    ],
+    [house],
+  )
+  await act(() => fireEvent.press(screen.getByTestId('nav-calendar')))
+  /** What of the calendar `act` draws. */
+  const drawnThere = async (act: () => Promise<unknown>) => {
+    takeRenders()
+    await act()
+    const { counts } = takeRenders()
+    const parts = ['MonthGrid', 'Day', 'DayTasks', 'UndatedTasks', 'ListRow', 'TaskRow']
+    return Object.fromEntries(parts.flatMap((name) => (counts[name] ? [[name, counts[name]]] : [])))
+  }
+  const change = (title: string, more: object) => () => {
+    const files = device.files.get('guest')!
+    device.files.set(
+      'guest',
+      files.map((each) => (each.title === title ? { ...each, ...more } : each)),
+    )
+    return publish()
+  }
+  expect(await drawnThere(publish)).toEqual({})
+  expect(await drawnThere(change('Врач', { title: 'Врач в 9' }))).toEqual({
+    ListRow: 1,
+    TaskRow: 1,
+  })
+  // Of a day that is not the chosen one there is only its place in the grid.
+  expect(await drawnThere(change('Обед', { title: 'Обед с Аней' }))).toEqual({})
+  const paint = () => {
+    device.projects.set('guest', [{ ...house, color: 'studio' }])
+    return publish()
+  }
+  expect(await drawnThere(paint)).toEqual({ Day: 1 })
+  expect(await drawnThere(change('Идея', { title: 'Мысль' }))).toEqual({ ListRow: 1, TaskRow: 1 })
+  expect(await drawnThere(() => mark('Банк'))).toEqual({ Day: 1, DayTasks: 1 })
+})
+
+test('the time that goes on draws itself alone: in the bar, in its panel, on the dial and in the sheet', async () => {
+  await openLists(tasks, [house])
+  const tap = (id: string) => act(() => fireEvent.press(screen.getByTestId(id)))
+  const second = async () => {
+    takeRenders()
+    await act(() => jest.advanceTimersByTime(1000))
+    const { counts } = takeRenders()
+    // Not the icons, the shapes and the texts they are made of.
+    const own =
+      /^(Session|Panel|Capsule|Adjust|Dial|Action|Tool|Top|Sheet|Focus|Start|Running|Workspace|Modules|Popover)/
+    return Object.keys(counts)
+      .filter((name) => own.test(name))
+      .sort()
+  }
+  await tap('nav-focus')
+  await tap('start-session')
+  expect(await second()).toEqual(['Capsule', 'Dial', 'SessionDial'])
+  await tap('session-indicator')
+  expect(await second()).toEqual(['Capsule', 'Dial', 'PanelTime', 'SessionDial'])
+  await act(() => fireEvent.press(screen.getByRole('button', { name: 'Закрыть панель' })))
+  await tap('adjust-time')
+  expect(await second()).toEqual(['AdjustedTime', 'Capsule', 'Dial', 'SessionDial'])
 })

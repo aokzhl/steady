@@ -1,20 +1,24 @@
+import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
-import { useSavePlan } from '../model/task-plan'
+import { assertDone } from '../model/task-plan'
 import { useFocus } from './focus-provider'
 import { PlanSheet } from './plan-sheet'
 
 /** «Параметры помодоро» of the open space; nothing until they are read. */
-export function GeneralPlanSheet({ onClose }: { onClose: () => void }) {
-  const { owner, settings } = useFocus()
-  const save = useSavePlan(owner)
+export const GeneralPlanSheet = observer(function GeneralPlanSheet({
+  onClose,
+}: {
+  onClose: () => void
+}) {
+  const { store, settings } = useFocus()
   /** The ones it was opened with, whatever comes meanwhile. */
   const [opened] = useState(settings)
-  if (opened === null) return null
+  if (store === null || opened === null) return null
   return (
     <PlanSheet
       plan={opened.plan}
-      onSave={(plan) => save.mutateAsync({ task: null, plan })}
+      onSave={async (plan) => assertDone(await store.savePlan(plan))}
       onClose={onClose}
     />
   )
-}
+})

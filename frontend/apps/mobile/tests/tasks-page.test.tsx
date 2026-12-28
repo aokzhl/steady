@@ -5,10 +5,8 @@ import type {
   TaskSpace,
   TaskSyncPorts,
 } from '@steady/task-sync'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { router } from 'expo-router'
-import type { ReactNode } from 'react'
 import { Alert } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { guestMoveEnds, followWorkspaceTasks } from '@/modules/task-space'
@@ -104,13 +102,7 @@ beforeEach(async () => {
 
 afterEach(() => stopFollowing())
 
-async function renderToday() {
-  const client = new QueryClient()
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  )
-  return render(<WorkspacePage />, { wrapper })
-}
+const renderToday = () => render(<WorkspacePage />)
 
 /** «＋» opens the create sheet; «Готово» adds the task for today. */
 async function createTask(title: string) {

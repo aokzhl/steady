@@ -1,16 +1,16 @@
+import type { Session } from '@steady/stores'
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { tasksFor } from '@/modules/task-space'
 import { steadyNow } from '@/shared/lib/steady-clock'
 import { plannedEnds, planNotifications, type ComingEnd } from '../service/stage-notifications'
-import type { ShownSession } from './session'
 
 /** The next ends of the stages of a session in the space of `owner`, by how long they are away. */
-function comingEnds(owner: string, session: ShownSession): ComingEnd[] {
-  if (!session.running || !session.pomodoro) return []
+function comingEnds(owner: string, { data, at: toldAt }: Session): ComingEnd[] {
+  if (!data.running || !data.pomodoro) return []
   const ends = tasksFor(owner).stageEnds(plannedEnds)
-  const passed = steadyNow() - session.toldAt
-  const first = session.pomodoro.leftMs - passed
+  const passed = steadyNow() - toldAt
+  const first = data.pomodoro.leftMs - passed
   // The first one is when the time on screen runs out, whatever the user did with the clock of the phone.
   return ends.map(({ at, ...end }) => ({ ...end, after: first + at - ends[0]!.at }))
 }
@@ -21,10 +21,7 @@ function comingEnds(owner: string, session: ShownSession): ComingEnd[] {
  * ends to come. The space tells the session anew with whatever changes those. An undefined `session` is
  * not read yet, so what the system has planned stays.
  */
-export function useSessionKeeping(
-  owner: string | null,
-  session: ShownSession | null | undefined,
-): void {
+export function useSessionKeeping(owner: string | null, session: Session | null | undefined): void {
   useEffect(() => {
     if (owner === null) return
     const appState = AppState.addEventListener('change', (state) => {

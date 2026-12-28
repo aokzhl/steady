@@ -1,8 +1,7 @@
 import type { PomodoroPlan } from '@steady/task-sync'
 import { effectivePlan } from '@steady/task-sync/pomodoro'
-import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { command, tasksFor, watchSpace } from '@/modules/task-space'
+import { watchSpace } from '@/modules/task-space'
 
 /** The pomodoro settings of a task, by `taskId`, with the revision of its own ones. */
 export type TaskPlan = {
@@ -20,6 +19,13 @@ export type TaskPlan = {
 export function useTaskPlan(owner: string | null, occurrence: string | null, opening: number) {
   const [read, setRead] = useState<{ of: string; plan: TaskPlan | null } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  // The same task chosen again may have other settings by now.
+  const [chosen, setChosen] = useState(occurrence)
+  if (chosen !== occurrence) {
+    setChosen(occurrence)
+    setRead(null)
+    setFailure(null)
+  }
   useEffect(() => {
     if (owner === null || occurrence === null) return
     return watchSpace(
@@ -27,7 +33,8 @@ export function useTaskPlan(owner: string | null, occurrence: string | null, ope
       (space, onError) =>
         space.watchTask(
           occurrence,
-          (task) =>
+          (task) => {
+            setFailure(null)
             setRead({
               of: occurrence,
               plan: task && {
@@ -37,7 +44,8 @@ export function useTaskPlan(owner: string | null, occurrence: string | null, ope
                 parentPlan: task.parentPlan,
                 revision: task.revisions.pomodoroPlan,
               },
-            }),
+            })
+          },
           onError,
         ),
       () => setFailure(occurrence),
@@ -61,24 +69,7 @@ export const planOfNext = (
   return general && task ? effectivePlan(task, general) : (own ?? general)
 }
 
-/**
- * Saves a plan for the next pomodoros: the one of a task over its `revision`, or without a task the general
- * one of this phone.
- */
-export function useSavePlan(owner: string | null) {
-  return useMutation({
-    mutationFn: async ({
-      task,
-      plan,
-    }: {
-      task: { taskId: string; revision: number } | null
-      plan: PomodoroPlan
-    }) => {
-      const space = tasksFor(owner ?? '')
-      return task
-        ? space.setPomodoroPlan(task.taskId, plan, task.revision)
-        : space.savePomodoroPlan(plan)
-    },
-    ...command,
-  })
+/** For a sheet that closes with what is done: fails with `problem`, the words of the store. */
+export function assertDone(problem: string | null) {
+  if (problem !== null) throw new Error(problem)
 }

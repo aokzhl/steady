@@ -110,7 +110,6 @@ export class TasksStore {
       empty: observableRef,
       hasMore: observableRef,
       rows: computed,
-      items: computed,
       openedDetails: computed({ equals: compareOpened }),
       forgetRows: action,
       receive: action,
@@ -191,11 +190,6 @@ export class TasksStore {
     }
   }
 
-  // The same as plain items, for the screens that are not on the models yet.
-
-  get items() {
-    return this.rows?.map((row) => this.itemOf(row)) ?? null
-  }
   // A task with its subtasks for the details, from where it is known.
 
   /** A task or a subtask of the open list. */

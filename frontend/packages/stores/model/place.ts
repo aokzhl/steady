@@ -49,6 +49,14 @@ export class PlaceStore {
   get view(): ViewState | null {
     return this.isOpen ? { ...firstView, ...this.stored, ...this.changed } : null
   }
+  // For whoever shows only that: the whole place is another one after every move.
+  get list() {
+    return (this.view ?? firstView).list
+  }
+  /** As the user chose it, also what does not work in the list. */
+  get filter() {
+    return (this.view ?? firstView).filter
+  }
   /** Whether the kept place was read, so `view` is not a stand-in for it. */
   get isKnown() {
     return this.stored !== null

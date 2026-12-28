@@ -13,6 +13,7 @@ import {
   restartApp,
   showList,
   stopApp,
+  underSheets,
 } from './task-page'
 
 // Expo's Jest preset loads CommonJS. Exercise the same MobX store through its Node entry.
@@ -35,6 +36,18 @@ jest.mock('@steady/task-sync', () => ({
       state: 'local',
     }),
 }))
+
+const mockReveal = jest.fn()
+jest.mock('@/shared/lib/reveal', () => {
+  const actual = jest.requireActual<typeof import('@/shared/lib/reveal')>('@/shared/lib/reveal')
+  return {
+    ...actual,
+    useContentReveal: (...of: Parameters<typeof actual.useContentReveal>) => ({
+      ...actual.useContentReveal(...of),
+      reveal: mockReveal,
+    }),
+  }
+})
 
 // How often a day is drawn shows in how often it is named.
 jest.mock('@steady/task-sync/calendar', () => {
@@ -251,6 +264,22 @@ test('«＋» adds a task to the chosen day and offers to undo it', async () => 
   expect(screen.getByText('Задача создана')).toBeVisible()
   await press('Отменить')
   expect(dayRows().queryByText('Банк')).toBeNull()
+})
+
+test('a task just added is brought into view once, as soon as its row is there', async () => {
+  await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
+  mockReveal.mockClear()
+  // The day is read anew later than the task is written.
+  device.holdLists = true
+  await addTask('Аптека')
+  expect(mockReveal).not.toHaveBeenCalled()
+  device.holdLists = false
+  await act(() => device.spaces.at(-1)!.publish())
+  expect(dayRows().getByText('Аптека')).toBeVisible()
+  expect(mockReveal).toHaveBeenCalledTimes(1)
+  await chooseDay('2026-12-24')
+  await chooseDay('2026-12-23')
+  expect(mockReveal).toHaveBeenCalledTimes(1)
 })
 
 test('the full form starts with the chosen day, and the calendar follows another one', async () => {
@@ -488,4 +517,68 @@ test('choosing a day and creating a task draw only the days that change', async 
   drawn.mockClear()
   await addTask('Врач')
   expect(new Set(drawn.mock.calls.map(([each]) => each))).toEqual(new Set(['2026-12-28']))
+})
+
+/** Another device changes the tasks of the file. */
+const otherDevice = (change: (tasks: NonNullable<ReturnType<typeof device.files.get>>) => void) =>
+  act(async () => {
+    change(device.files.get('guest')!)
+    device.spaces.at(-1)!.publish()
+  })
+
+test('a mark that cannot be written brings the task back, and a quick tap marks no other one', async () => {
+  await openCalendar([
+    { title: 'Врач', scheduledOn: '2026-12-23' },
+    { title: 'Банк', scheduledOn: '2026-12-23' },
+  ])
+  let write = () => {}
+  device.writing = new Promise((resolve) => (write = resolve))
+  await mark('Врач')
+  // It is done at once, before the file has it.
+  expect(day('2026-12-23')).toHaveAccessibleName(/: 1 задача/)
+  expect(dayRows().queryByText('Врач')).toBeNull()
+  wait()
+  device.failWrites = true
+  await act(async () => write())
+  expect(screen.getByText('Не удалось изменить отметку. Повторите попытку.')).toBeVisible()
+  device.failWrites = false
+  await mark('Врач')
+  expect(dayRows().getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
+  wait()
+  await mark('Врач')
+  expect(dayRows().getAllByRole('checkbox')).toHaveLength(1)
+  expect(screen.queryByText('Не удалось изменить отметку. Повторите попытку.')).toBeNull()
+})
+
+test('the details stay with a task another device has done, and the days under them go on', async () => {
+  await openCalendar([
+    { title: 'Врач', scheduledOn: '2026-12-23' },
+    { title: 'Банк', scheduledOn: '2026-12-24' },
+  ])
+  await act(() => fireEvent.press(dayRows().getByRole('button', { name: /^Врач/ })))
+  await otherDevice(([doctor, bank]) => {
+    doctor!.completed = true
+    bank!.scheduledOn = '2026-12-23'
+  })
+  expect(screen.getByRole('header', { name: 'Детали задачи' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Выполнено' })).toBeVisible()
+  const agenda = within(screen.getByTestId('calendar-agenda', underSheets))
+  expect(agenda.getByText('Банк', underSheets)).toBeOnTheScreen()
+  expect(agenda.queryByText('Врач', underSheets)).toBeNull()
+  // One that is gone from the month takes them away.
+  await otherDevice(([doctor]) => {
+    doctor!.deletedAt = '2026-12-23T07:00:00.000Z'
+  })
+  expect(screen.queryByRole('header', { name: 'Детали задачи' })).toBeNull()
+})
+
+test('a task moved to another day while the calendar was away is only there', async () => {
+  await openCalendar([{ title: 'Врач', scheduledOn: '2026-12-23' }])
+  await press('Задачи')
+  await otherDevice(([doctor]) => {
+    doctor!.scheduledOn = '2026-12-24'
+  })
+  await press('Календарь')
+  expect(dayRows().queryByText('Врач')).toBeNull()
+  expect(day('2026-12-24')).toHaveAccessibleName(/: 1 задача/)
 })

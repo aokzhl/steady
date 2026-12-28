@@ -1,3 +1,4 @@
+import type { Session } from '@steady/stores'
 import type { ActiveSession } from '@steady/task-sync'
 import { sessionStatus, sessionTime, sessionTitle } from '@steady/task-sync/time-session'
 import { timeToolName } from '@steady/task-sync/time-results'
@@ -7,7 +8,8 @@ import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Coffee from 'lucide-react-native/icons/coffee'
 import Pause from 'lucide-react-native/icons/pause'
 import Timer from 'lucide-react-native/icons/timer'
-import { useRef } from 'react'
+import { observer } from 'mobx-react-lite'
+import { useRef, type RefObject } from 'react'
 import {
   Platform,
   Pressable,
@@ -16,10 +18,11 @@ import {
   View,
   type HostInstance,
 } from 'react-native'
+import { useCommand } from '@/shared/lib/use-command'
 import { useMenuAnchor } from '@/shared/ui/menu'
 import { Popover } from '@/shared/ui/popover'
 import { controlHeight, spacing, touchSlop, touchTarget, useColors } from '@/shared/ui/theme'
-import { usePassedMs, useSaveSession, type ShownSession } from '../model/session'
+import { usePassedMs } from '../model/session-clock'
 import { useFocus } from './focus-provider'
 import { SessionActions } from './session-actions'
 
@@ -52,106 +55,130 @@ function stateOf({
 }
 
 /** «Секундомер», «Помодоро · Интервал 1 из 4». */
-const stageOf = (session: ShownSession) =>
+const stageOf = (session: ActiveSession) =>
   session.pomodoro
     ? `${timeToolName(session.tool)} · ${sessionStatus(session)}`
     : timeToolName(session.tool)
 
 /**
- * The session in the top bar: its time, which opens the panel with its commands. It draws itself anew
- * each second, and nothing around it. While the session is not saved, the capsule of iPhone says
- * «Повторить» and does it, as the mockups draw it; the chip of Android has it in the panel.
+ * The session in the top bar: its time, which opens the panel with its commands. While the session is not
+ * saved, the capsule of iPhone says «Повторить» and does it, as the mockups draw it; the chip of Android has
+ * it in the panel.
  */
-export function SessionIndicator({ session }: { session: ShownSession }) {
-  const colors = useColors()
+export const SessionIndicator = ({ session }: { session: Session }) => {
   const trigger = useRef<HostInstance>(null)
   const panel = useMenuAnchor(trigger)
-  const { owner } = useFocus()
-  const save = useSaveSession(owner)
-  const time = sessionTime(session, usePassedMs(session)).text
-  const state = stateOf(session)
-  const color = colors[state.color]
-  const Icon = state.icon
-  const retries = session.unsaved && !android
-  const told = [stageOf(session), time, session.running ? 'идёт' : state.status.toLowerCase()].join(
-    ', ',
-  )
   return (
     <>
-      <Pressable
-        ref={trigger}
-        accessibilityRole="button"
-        accessibilityLabel={
-          retries
-            ? `Не удалось сохранить сессию, ${time}. Повторить`
-            : session.unsaved
-              ? told + ', не сохранено'
-              : told
-        }
-        accessibilityState={retries ? { busy: save.isPending } : { expanded: panel.open }}
-        testID="session-indicator"
-        disabled={retries && save.isPending}
-        onPress={retries ? () => save.mutate() : panel.show}
-        hitSlop={(touchTarget - height) / 2}
-        style={({ pressed }) => ({
-          height,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 7,
-          paddingLeft: android ? 12 : 13,
-          paddingRight: android ? 12 : 15,
-          borderWidth: android ? 0 : 1,
-          borderColor: colors[session.unsaved ? 'destructive' : 'primary'] + '38',
-          borderRadius: height / 2,
-          backgroundColor: session.unsaved
-            ? colors.destructive + '1F'
-            : pressed
-              ? colors.accent
-              : colors.active,
-          opacity: retries && (pressed || save.isPending) ? 0.6 : 1,
-        })}
-      >
-        <Icon size={android ? 17 : 16} color={color} />
-        <Text
-          maxFontSizeMultiplier={retries ? 1.2 : maxTextScale}
-          numberOfLines={1}
-          style={{
-            color,
-            fontSize: android ? 13 : 14,
-            fontWeight: '700',
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {retries ? 'Повторить' : time}
-        </Text>
-        {android && (
-          <View style={{ marginLeft: 1, transform: [{ rotate: panel.open ? '180deg' : '0deg' }] }}>
-            <ChevronDown size={13} color={color} />
-          </View>
-        )}
-      </Pressable>
+      <Capsule session={session} trigger={trigger} isOpen={panel.open} onOpen={panel.show} />
       {panel.open && (
         <Popover anchor={panel.anchor} label="Сессия фокуса" onClose={panel.close}>
-          <SessionPanel session={session} time={time} status={state.status} onClose={panel.close} />
+          <SessionPanel session={session} onClose={panel.close} />
         </Popover>
       )}
     </>
   )
 }
 
-/** What the session is of, its time and its commands. */
-function SessionPanel({
+/** The button of the indicator. It draws itself anew each second, and nothing around it. */
+const Capsule = observer(function Capsule({
   session,
-  time,
-  status,
-  onClose,
+  trigger,
+  isOpen,
+  onOpen,
 }: {
-  session: ShownSession
-  time: string
-  status: string
-  onClose: () => void
+  session: Session
+  trigger: RefObject<HostInstance | null>
+  isOpen: boolean
+  onOpen: () => void
 }) {
+  const colors = useColors()
+  const { data } = session
+  const save = useCommand(() => session.save())
+  const time = sessionTime(data, usePassedMs(session)).text
+  const state = stateOf(data)
+  const color = colors[state.color]
+  const Icon = state.icon
+  const retries = data.unsaved && !android
+  const told = [stageOf(data), time, data.running ? 'идёт' : state.status.toLowerCase()].join(', ')
+  return (
+    <Pressable
+      ref={trigger}
+      accessibilityRole="button"
+      accessibilityLabel={
+        retries
+          ? `Не удалось сохранить сессию, ${time}. Повторить`
+          : data.unsaved
+            ? told + ', не сохранено'
+            : told
+      }
+      accessibilityState={retries ? { busy: save.isRunning } : { expanded: isOpen }}
+      testID="session-indicator"
+      disabled={retries && save.isRunning}
+      onPress={retries ? () => void save.run() : onOpen}
+      hitSlop={(touchTarget - height) / 2}
+      style={({ pressed }) => ({
+        height,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        paddingLeft: android ? 12 : 13,
+        paddingRight: android ? 12 : 15,
+        borderWidth: android ? 0 : 1,
+        borderColor: colors[data.unsaved ? 'destructive' : 'primary'] + '38',
+        borderRadius: height / 2,
+        backgroundColor: data.unsaved
+          ? colors.destructive + '1F'
+          : pressed
+            ? colors.accent
+            : colors.active,
+        opacity: retries && (pressed || save.isRunning) ? 0.6 : 1,
+      })}
+    >
+      <Icon size={android ? 17 : 16} color={color} />
+      <Text
+        maxFontSizeMultiplier={retries ? 1.2 : maxTextScale}
+        numberOfLines={1}
+        style={{
+          color,
+          fontSize: android ? 13 : 14,
+          fontWeight: '700',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {retries ? 'Повторить' : time}
+      </Text>
+      {android && (
+        <View style={{ marginLeft: 1, transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}>
+          <ChevronDown size={13} color={color} />
+        </View>
+      )}
+    </Pressable>
+  )
+})
+
+/** The time in the panel. It alone is drawn each second. */
+const PanelTime = ({ session }: { session: Session }) => {
+  const colors = useColors()
+  return (
+    <Text
+      maxFontSizeMultiplier={2}
+      style={{
+        color: colors.primary,
+        fontSize: 26,
+        lineHeight: 30,
+        fontWeight: '600',
+        fontVariant: ['tabular-nums'],
+      }}
+    >
+      {sessionTime(session.data, usePassedMs(session)).text}
+    </Text>
+  )
+}
+
+/** What the session is of, its time and its commands. */
+const SessionPanel = ({ session, onClose }: { session: Session; onClose: () => void }) => {
   const colors = useColors()
   const { openFocus } = useFocus()
   // Beside the time the largest text would leave the title a few letters in a line.
@@ -168,7 +195,7 @@ function SessionPanel({
       >
         <View style={{ flexShrink: 1 }}>
           <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '600' }}>
-            {stageOf(session)}
+            {stageOf(session.data)}
           </Text>
           <Text
             testID="session-title"
@@ -180,23 +207,14 @@ function SessionPanel({
               fontWeight: '600',
             }}
           >
-            {sessionTitle(session)}
+            {sessionTitle(session.data)}
           </Text>
         </View>
         <View style={{ gap: 2, alignItems: stacked ? 'flex-start' : 'flex-end' }}>
-          <Text
-            maxFontSizeMultiplier={2}
-            style={{
-              color: colors.primary,
-              fontSize: 26,
-              lineHeight: 30,
-              fontWeight: '600',
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {time}
+          <PanelTime session={session} />
+          <Text style={{ color: colors['muted-foreground'], fontSize: 11 }}>
+            {stateOf(session.data).status}
           </Text>
-          <Text style={{ color: colors['muted-foreground'], fontSize: 11 }}>{status}</Text>
         </View>
       </View>
       <SessionActions session={session} panel />

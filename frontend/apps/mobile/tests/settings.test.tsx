@@ -207,6 +207,42 @@ test('a name written slowly does not bring closed settings back', async () => {
   expect(screen.getByTestId('focus-dial')).toBeOnTheScreen()
 })
 
+test('a name written slowly is sent once, and leaves no page opened anew', async () => {
+  await openSettings()
+  await tap('settings-profile')
+  await type('Анна')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await press('Сохранить')
+  // Another page does not forget that it is being saved.
+  await tap('page-back')
+  await tap('settings-profile')
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
+  await tap('nav-focus')
+  await tap('nav-more')
+  await tap('nav-settings')
+  await tap('settings-profile')
+  // What was typed went with the settings that were closed.
+  expect(screen.getByTestId('profile-name')).toHaveDisplayValue('')
+  await act(async () => written())
+  expect(title('Профиль')).toBeOnTheScreen()
+  expect(screen.getByTestId('profile-name')).toHaveDisplayValue('Анна')
+})
+
+test('a name another device changed meanwhile does not take what is typed away', async () => {
+  await openSettings()
+  await tap('settings-profile')
+  await type('Анна')
+  device.names.set('guest', 'Аня')
+  await publish()
+  expect(screen.getByTestId('profile-name')).toHaveDisplayValue('Анна')
+  await tap('page-back')
+  // The settings tell the name the space has.
+  await press('Профиль: Аня, Имя не сохранено')
+  await press('Сохранить')
+  expect(device.names.get('guest')).toBe('Анна')
+})
+
 test('a name that cannot be read is told', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
   await openSettings()

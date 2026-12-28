@@ -39,7 +39,8 @@ export const ProjectMenu = observer(function ProjectMenu({
   onLeave?: () => void
   onClose: () => void
 }) {
-  const { session, openTask } = useFocus()
+  const focus = useFocus()
+  const session = focus.session?.data ?? null
   const working = session?.project === project.id ? (session.owner?.occurrence ?? null) : null
   const colorItem = useRef<HostInstance>(null)
   const colors = useMenuAnchor(colorItem)
@@ -107,7 +108,7 @@ export const ProjectMenu = observer(function ProjectMenu({
             onPress={() => {
               onClose()
               onLeave?.()
-              openTask(working)
+              focus.openTask(working)
             }}
           />
         </>

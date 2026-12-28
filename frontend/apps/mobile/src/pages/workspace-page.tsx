@@ -1,5 +1,4 @@
-import type { ReportPlace, ViewModule } from '@steady/task-sync'
-import { noReportFilter } from '@steady/task-sync/time-report'
+import type { ViewModule } from '@steady/task-sync'
 import BarChart3 from 'lucide-react-native/icons/bar-chart-3'
 import CalendarDays from 'lucide-react-native/icons/calendar-days'
 import ListChecks from 'lucide-react-native/icons/list-checks'
@@ -7,7 +6,7 @@ import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
 import { CalendarScreen } from '@/modules/calendar'
 import {
@@ -19,7 +18,6 @@ import {
   useFocus,
 } from '@/modules/focus'
 import {
-  knownLists,
   ListHeading,
   ListsButton,
   NewTask,
@@ -58,20 +56,6 @@ const morePlaces: readonly BottomNavItem<Place>[] = [
 /** The places in the order of the bar. */
 const order: readonly Place[] = [...modules, ...morePlaces].map(({ key }) => key)
 
-/** «Отчёт» with the projects and the labels as plain data: it alone is drawn anew with them. */
-const Report = observer(function Report({
-  space,
-  ...props
-}: Omit<ComponentProps<typeof ReportScreen>, 'space'> & { space: OpenSpace | null }) {
-  const plain = space && {
-    owner: space.owner,
-    opening: space.opening,
-    retry: () => void space.retry(),
-    ...knownLists(space.stores),
-  }
-  return <ReportScreen {...props} space={plain} />
-})
-
 /** The modules over the bar that switches them. */
 const Modules = observer(function Modules({
   bar,
@@ -86,19 +70,14 @@ const Modules = observer(function Modules({
   const [settings, setSettings] = useState<SettingsPage | null>(null)
   const last = tasks?.module ?? null
   const showModule = tasks?.showModule
-  /** What of the report another module asked for last. */
-  const [requested, setRequested] = useState<Partial<ReportPlace> | null>(null)
-  const forgetRequested = useCallback(() => setRequested(null), [])
-  function openReport(place: Partial<ReportPlace>) {
-    setRequested({ day: null, ...noReportFilter, ...place })
-    showModule?.('report')
-  }
+  /** Another module has just led to the report. */
+  const [isReportRequested, setReportRequested] = useState(false)
+  const forgetRequest = useCallback(() => setReportRequested(false), [])
   const space = tasks?.space ?? null
-  /** The space for the modules that are not on the stores yet. */
-  const plain = space && {
-    owner: space.owner,
-    opening: space.opening,
-    retry: () => void space.retry(),
+  function openReport(open: (place: OpenSpace['stores']['place']) => void) {
+    if (!space) return
+    setReportRequested(true)
+    open(space.stores.place)
   }
   /** «←» of the settings and the system back in them: to their first page, then to the module. */
   const leaveSettings = useCallback(
@@ -153,12 +132,7 @@ const Modules = observer(function Modules({
                       project={space.project.id}
                       today={tasks!.today}
                       onOpen={() =>
-                        openReport({
-                          period: 'week',
-                          view: 'summary',
-                          group: 'tasks',
-                          project: space.project!.id,
-                        })
+                        openReport((place) => place.openProjectReport(space.project!.id))
                       }
                     />
                   )
@@ -171,29 +145,26 @@ const Modules = observer(function Modules({
           calendar: <CalendarScreen covered={covered}>{problem}</CalendarScreen>,
           focus: tasks && (
             <FocusScreen
-              space={plain}
-              today={tasks.today}
               covered={covered}
-              onTimeline={() => openReport({ period: 'day', view: 'timeline' })}
+              onTimeline={() => openReport((place) => place.openTimeline())}
             >
               {problem}
             </FocusScreen>
           ),
           report: tasks && (
-            <Report
+            <ReportScreen
               space={space}
-              requested={requested}
-              onFollowed={forgetRequested}
-              today={tasks.today}
+              isRequested={isReportRequested}
+              onFollowed={forgetRequest}
               covered={covered}
               onSignIn={() => router.push('/account')}
             >
               {problem}
-            </Report>
+            </ReportScreen>
           ),
           settings: settings !== null && (
             <SettingsScreen
-              space={plain}
+              space={space}
               page={settings}
               covered={covered}
               onPage={setSettings}
@@ -210,26 +181,12 @@ const Modules = observer(function Modules({
 
 /** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
 const FocusOfTasks = observer(function FocusOfTasks({ children }: { children: ReactNode }) {
-  const tasks = useRestoredTasks()
-  const space = tasks?.space ?? null
-  return (
-    <FocusProvider
-      owner={space?.owner ?? null}
-      opening={space?.opening ?? 0}
-      onOpenModule={() => tasks?.showModule('focus')}
-      onOpenTask={(occurrence) =>
-        void space
-          ?.showOccurrence(occurrence)
-          .catch((error: unknown) => console.error('Steady session', error))
-      }
-    >
-      {children}
-    </FocusProvider>
-  )
+  const space = useRestoredTasks()?.space ?? null
+  return <FocusProvider space={space}>{children}</FocusProvider>
 })
 
 /** The top bar with the session in the place of the logo while there is one. */
-function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
+const WorkspaceBar = observer(function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
   const { session } = useFocus()
   return (
     <TopBar
@@ -244,7 +201,7 @@ function WorkspaceBar({ needsSignIn }: { needsSignIn: boolean }) {
       }
     />
   )
-}
+})
 
 /** The tasks of the guest or the account in the module the user left them at. */
 export const WorkspacePage = observer(function WorkspacePage() {

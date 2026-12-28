@@ -1,3 +1,4 @@
+import type { Session } from '@steady/stores'
 import type { PomodoroPlan, SessionTool } from '@steady/task-sync'
 import { clockText, planLabel, sessionStatus, sessionTime } from '@steady/task-sync/time-session'
 import { timeToolName } from '@steady/task-sync/time-results'
@@ -12,7 +13,7 @@ import Animated, {
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg'
 import { instant, useReducedMotion } from '@/shared/lib/motion'
 import { typography, useColors } from '@/shared/ui/theme'
-import { usePassedMs, type ShownSession } from '../model/session'
+import { usePassedMs } from '../model/session-clock'
 
 const minute = 60_000
 /** The ring of the progress stands this far inside the edge. */
@@ -20,7 +21,7 @@ const ringInset = 9
 const ringWidth = 4
 
 /** The round clock of «Фокус»: `name` over the time, `caption` under it, and the `progress` around, 0–1. */
-function Dial({
+const Dial = ({
   width,
   name,
   time,
@@ -35,7 +36,7 @@ function Dial({
   caption: string
   progress: number
   color: string
-}) {
+}) => {
   const colors = useColors()
   const window = useWindowDimensions()
   const gradient = useId()
@@ -130,7 +131,7 @@ function Dial({
 const AnimatedCircle = Animated.createAnimatedComponent(Circle)
 
 /** How much of the ring has passed. The time comes once a second, and the ring goes on evenly between. */
-function Arc({
+const Arc = ({
   centre,
   radius,
   progress,
@@ -140,7 +141,7 @@ function Arc({
   radius: number
   progress: number
   color: string
-}) {
+}) => {
   const reduced = useReducedMotion()
   const passed = useSharedValue(progress)
   const round = 2 * Math.PI * radius
@@ -168,7 +169,7 @@ function Arc({
 }
 
 /** The dial before a session: the time its tool begins with. The `plan` is null until it is read. */
-export function IdleDial({ tool, plan }: { tool: SessionTool; plan: PomodoroPlan | null }) {
+export const IdleDial = ({ tool, plan }: { tool: SessionTool; plan: PomodoroPlan | null }) => {
   const colors = useColors()
   return (
     <Dial
@@ -183,18 +184,19 @@ export function IdleDial({ tool, plan }: { tool: SessionTool; plan: PomodoroPlan
 }
 
 /** The dial of a session. It draws itself anew with each second, and nothing around it. */
-export function SessionDial({ session, width }: { session: ShownSession; width: number }) {
+export const SessionDial = ({ session, width }: { session: Session; width: number }) => {
   const colors = useColors()
   const passed = usePassedMs(session)
-  const { pomodoro, running, tool } = session
+  const { data } = session
+  const { pomodoro, running, tool } = data
   const paused = !running && !pomodoro?.waiting
   const left = pomodoro ? Math.max(0, pomodoro.leftMs - (running ? passed : 0)) : 0
   return (
     <Dial
       width={width}
       name={paused ? 'Пауза' : timeToolName(tool)}
-      time={sessionTime(session, passed).text}
-      caption={pomodoro ? sessionStatus(session) : 'Активное время'}
+      time={sessionTime(data, passed).text}
+      caption={pomodoro ? sessionStatus(data) : 'Активное время'}
       progress={pomodoro ? Math.max(0, 1 - left / (pomodoro.plan[pomodoro.stage] * minute)) : 0}
       color={
         colors[

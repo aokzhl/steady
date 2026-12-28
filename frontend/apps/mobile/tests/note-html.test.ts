@@ -4,7 +4,7 @@ import {
   noteHtml,
   noteOf,
   openedNote,
-} from '@/modules/tasks/model/note-html'
+} from '@/modules/task-note/model/note-html'
 
 // The HTML below is what the native editor of each platform gave for these notes on a device.
 

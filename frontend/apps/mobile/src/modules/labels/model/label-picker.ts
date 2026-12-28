@@ -1,10 +1,9 @@
-import type { LabelsStore } from '@steady/stores'
+import { Command, type LabelsStore } from '@steady/stores'
 import type { TaskLabel } from '@steady/task-sync'
 import { labelChoices } from '@steady/task-sync/label'
 import { makeObservable, observable, runInAction } from 'mobx'
 import { useEffect, useState } from 'react'
 import { useLabels } from '@/modules/space'
-import { Command } from '@/shared/lib/command'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 
 /** Gives a task a label or takes it away; every choice is kept at once. */
@@ -18,7 +17,7 @@ export class LabelPicker {
   isOpen = false
   typed = ''
   private readonly rows = createMovingRows()
-  private readonly creation: Command<[name: string], TaskLabel>
+  private readonly creation: Command<string, TaskLabel>
   private readonly labels: Pick<LabelsStore, 'create' | 'offered'>
   private onSet: SetLabel
 
@@ -34,7 +33,7 @@ export class LabelPicker {
   }
   /** The last label could not be created; the name is still typed. */
   get isFailed() {
-    return this.creation.failed !== null
+    return this.creation.isFailed
   }
   /** The labels to choose from: not one the server refused, whose links it would refuse too. */
   get offered(): readonly TaskLabel[] {
@@ -61,7 +60,7 @@ export class LabelPicker {
 
   readonly type = (text: string) => {
     this.setTyped(text)
-    if (this.isFailed) this.creation.forget()
+    if (this.isFailed) this.creation.reset()
   }
   /** Creates the label with the typed name, or takes the one that has it, and gives it to the task. */
   readonly create = () => {
@@ -79,7 +78,7 @@ export class LabelPicker {
   /** Gives a label or takes it away, unless the rows have just moved under the finger. */
   readonly set = (label: TaskLabel, assigned: boolean) => {
     if (!this.rows.still()) return
-    if (this.isFailed) this.creation.forget()
+    if (this.isFailed) this.creation.reset()
     this.onSet(label, assigned)
   }
 

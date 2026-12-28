@@ -16,7 +16,7 @@ const toolLabel = (tool: SessionTool | null) => (tool ? timeToolName(tool) : 'В
  * What the report counts: the tasks of one project, the archived ones too, the ones with the chosen labels,
  * and one tool. Every choice works at once. There is no chip «Метки» while there is no label to choose.
  */
-export function ReportFilters({
+export const ReportFilters = ({
   place,
   kept,
   projects,
@@ -27,25 +27,26 @@ export function ReportFilters({
   place: ReportPlace
   /** The filters as the user chose them: a label deleted meanwhile stays among them for its undo. */
   kept: ReportPlace
-  projects: { all: readonly ProjectListItem[] | null }
-  labels: { all: readonly LabelListItem[] | null }
+  /** Null until they are read. */
+  projects: readonly ProjectListItem[] | null
+  labels: readonly LabelListItem[] | null
   onChange: (change: Partial<ReportPlace>) => void
-}) {
+}) => {
   const [choosing, setChoosing] = useState(false)
   const { project, tool, match } = place
   // Beside another control the largest text would have room for a few letters.
   const alone = useWindowDimensions().fontScale > 1.6
-  const all = projects.all ?? []
+  const all = projects ?? []
   // A chosen project has no name yet, and the chosen labels keep their place.
   const projectName =
-    projects.all || project === null || project === 'inbox' ? reportProjectLabel(project, all) : ' '
-  const byLabels = labels.all ? labels.all.length > 0 : place.labels.length > 0
+    projects || project === null || project === 'inbox' ? reportProjectLabel(project, all) : ' '
+  const byLabels = labels ? labels.length > 0 : place.labels.length > 0
   // The last label was deleted: the sheet does not come back with the next one.
   if (choosing && !byLabels) setChoosing(false)
   const filter = { ...noFilter, labels: place.labels, match }
   // As the list of all the tasks names them: «#дизайн или #важное».
-  const [named = null] = listHeading('all', filter, { labels: labels.all ?? [] }).narrowed
-  const words = labels.all ? named : ' '
+  const [named = null] = listHeading('all', filter, { labels: labels ?? [] }).narrowed
+  const words = labels ? named : ' '
   return (
     <>
       <View style={alone ? { width: '100%' } : { flexGrow: 1, flexBasis: 132, maxWidth: 260 }}>
@@ -82,7 +83,7 @@ export function ReportFilters({
       </View>
       {choosing && (
         <LabelFilterSheet
-          labels={labels.all ?? []}
+          labels={labels ?? []}
           chosen={place.labels}
           own={null}
           match={match}

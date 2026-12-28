@@ -1,9 +1,9 @@
-import type { TaskListItem } from '@steady/task-sync'
 import { dayTasksLabel, dayTitle, monthDays, monthOf } from '@steady/task-sync/calendar'
-import { projectColorToken } from '@steady/task-sync/project'
-import { memo, useMemo } from 'react'
+import { observer } from 'mobx-react-lite'
+import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { spacing, useColors } from '@/shared/ui/theme'
+import type { CalendarRows } from '../model/calendar-rows'
 import { weekDayNames, weekDayOf } from '../model/week-days'
 
 const shortNames = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
@@ -13,24 +13,15 @@ const dayHeight = 43
 const gap = 2
 /** Seven columns have no room for the largest text. */
 const largestScale = 1.6
-/** How many projects a day shows by their dots. */
-const dotCount = 3
 
-type Dot = ReturnType<typeof dotOf>
-const dotOf = ({ project }: Pick<TaskListItem, 'project'>) =>
-  projectColorToken(project?.color ?? null) ?? 'muted-foreground'
-
-/**
- * One day of the month. Its properties are plain values, so choosing another day or a change of one
- * task draws only the days that differ.
- */
-const Day = memo(function Day({
+/** One day of the month. It follows its own tasks: a change of another day does not draw it. */
+const Day = observer(function Day({
   day,
   today,
   outside,
   chosen,
-  count,
-  dots,
+  shown,
+  isRead,
   onChoose,
 }: {
   day: string
@@ -38,14 +29,16 @@ const Day = memo(function Day({
   /** It is of a month beside the one on screen. */
   outside: boolean
   chosen: boolean
-  /** How many tasks it shows; null until they are read. */
-  count: number | null
-  /** The colours of the first ones, joined by a space. */
-  dots: string
+  /** Null while its tasks are of before another module was open. */
+  shown: CalendarRows | null
+  /** Whether they are of this month; until then a day without any may have some. */
+  isRead: boolean
   onChoose: (day: string) => void
 }) {
   const colors = useColors()
   const current = day === today
+  const { count, dots } = shown?.dayOf(day) ?? { count: 0, dots: [] }
+  const isKnown = count > 0 || isRead
   const color = chosen
     ? 'primary-foreground'
     : current
@@ -57,7 +50,7 @@ const Day = memo(function Day({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
-        count === null ? 'Задачи на ' + dayTitle(day, today) : dayTasksLabel(day, today, count),
+        isKnown ? dayTasksLabel(day, today, count) : 'Задачи на ' + dayTitle(day, today),
         weekDayNames[weekDayOf(day)],
         ...(current ? ['сегодня'] : []),
       ].join(', ')}
@@ -94,18 +87,17 @@ const Day = memo(function Day({
             {Number(day.slice(8))}
           </Text>
           <View style={{ height: 4, flexDirection: 'row', gap: 2 }}>
-            {dots !== '' &&
-              dots.split(' ').map((dot, index) => (
-                <View
-                  key={index}
-                  style={{
-                    width: 4,
-                    height: 4,
-                    borderRadius: 2,
-                    backgroundColor: colors[chosen ? 'primary-foreground' : (dot as Dot)],
-                  }}
-                />
-              ))}
+            {dots.map((dot, index) => (
+              <View
+                key={index}
+                style={{
+                  width: 4,
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: colors[chosen ? 'primary-foreground' : dot],
+                }}
+              />
+            ))}
           </View>
         </View>
       )}
@@ -118,25 +110,23 @@ const Day = memo(function Day({
  * three dots of the projects of its tasks and tells their number to a screen reader; today has an
  * outline, the chosen day is filled.
  */
-export const MonthGrid = memo(function MonthGrid({
+export const MonthGrid = observer(function MonthGrid({
   month,
   today,
   chosen,
-  tasks,
-  isRead,
+  shown,
   onChoose,
 }: {
   /** `YYYY-MM` */
   month: string
   today: string
   chosen: string
-  /** What each day shows. */
-  tasks: ReadonlyMap<string, readonly TaskListItem[]>
-  /** Whether `tasks` are of this month; until then a day without any may have some. */
-  isRead: boolean
+  /** Null while the tasks are of before another module was open: the numbers of the days stay. */
+  shown: CalendarRows | null
   onChoose: (day: string) => void
 }) {
   const colors = useColors()
+  const isRead = shown?.isRead ?? false
   const weeks = useMemo(() => {
     const days = monthDays(month)
     return Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7))
@@ -172,21 +162,18 @@ export const MonthGrid = memo(function MonthGrid({
       {weeks.map((week, row) => (
         // By their places: another month changes the days in them and makes no new ones.
         <View key={row} style={{ flexDirection: 'row', gap }}>
-          {week.map((day, column) => {
-            const shown = tasks.get(day)
-            return (
-              <Day
-                key={column}
-                day={day}
-                today={today}
-                outside={monthOf(day) !== month}
-                chosen={day === chosen}
-                count={shown?.length ?? (isRead ? 0 : null)}
-                dots={shown?.slice(0, dotCount).map(dotOf).join(' ') ?? ''}
-                onChoose={onChoose}
-              />
-            )
-          })}
+          {week.map((day, column) => (
+            <Day
+              key={column}
+              day={day}
+              today={today}
+              outside={monthOf(day) !== month}
+              chosen={day === chosen}
+              shown={shown}
+              isRead={isRead}
+              onChoose={onChoose}
+            />
+          ))}
         </View>
       ))}
     </View>

@@ -1,7 +1,5 @@
 import type { Recurrence, TaskLabel, TaskOccurrence, TaskProject } from '@steady/task-sync'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
-import type { ReactNode } from 'react'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
 import { CountRenders } from './count-renders'
@@ -72,14 +70,7 @@ export async function openLists(
 /** The app starts with what the files on the device hold. */
 export async function startApp() {
   stopFollowing = followWorkspaceTasks()
-  const client = new QueryClient()
-  await render(<WorkspacePage />, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <CountRenders>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      </CountRenders>
-    ),
-  })
+  await render(<WorkspacePage />, { wrapper: CountRenders })
   await act(async () => {})
 }
 

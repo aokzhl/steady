@@ -358,6 +358,20 @@ test('a priority that could not be written tells so and keeps the previous one',
   expect(screen.queryByText('Не удалось изменить приоритет. Повторите попытку.')).toBeNull()
 })
 
+test('a priority chosen over one that is still being written is the one that is kept', async () => {
+  await openLists([{ title: 'Купить билеты', scheduledOn: today() }])
+  await press('Купить билеты, Сегодня')
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await act(() => fireEvent.press(flag('Без приоритета')))
+  await choose('Высокий')
+  await act(() => fireEvent.press(flag('Высокий')))
+  await choose('Низкий')
+  await act(async () => written())
+  expect(stored()[0]).toMatchObject({ priority: 'low' })
+  expect(flag('Низкий')).toBeVisible()
+})
+
 test('opening the priorities leaves the title, which is kept', async () => {
   await openLists([{ title: 'Позвонить в банк', scheduledOn: today() }])
   await press('Позвонить в банк, Сегодня')
@@ -404,4 +418,15 @@ test('a mark that was not written is told in its list alone', async () => {
   expect(screen.getByRole('checkbox', { name: 'Врач' })).not.toBeChecked()
   await showList(/^Входящие/)
   expect(screen.queryByText(told)).toBeNull()
+})
+
+test('another row is marked while the first mark is still being written', async () => {
+  await openLists([{ title: 'Врач' }, { title: 'Банк' }])
+  await showList(/^Все/)
+  let written = () => {}
+  device.writing = new Promise((resolve) => (written = resolve))
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Врач' })))
+  await act(() => fireEvent.press(screen.getByRole('checkbox', { name: 'Банк' })))
+  await act(async () => written())
+  expect(stored().map(({ completed }) => completed)).toEqual([true, true])
 })
