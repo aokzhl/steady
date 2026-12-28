@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems, storedSpace } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-subtasks-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -93,27 +94,15 @@ const storedView = () =>
  * scope, the id of the task `title` if there is one, and the ids of the labels.
  */
 async function elsewhere(title, command) {
-  const found = await page.evaluate(async (title) => {
-    const { steady } = window
-    const { scope } = await steady.getAccountContext()
-    const first = (watch) =>
-      new Promise((resolve) => {
-        const stop = watch((value) => {
-          if (value === null) return
-          setTimeout(() => stop())
-          resolve(value)
-        })
-      })
-    const items = await Promise.all(
-      ['all', 'deleted'].map((list) =>
-        first((listener) => steady.watchTaskList(scope, list, '2026-12-23', listener)),
-      ),
-    )
-    const labels = await first((listener) => steady.watchLabels(scope, listener))
-    const task = items.flat().find((item) => item.title === title)?.taskId
-    return { scope, task, labels: labels.map(({ id }) => id) }
-  }, title)
-  await page.evaluate(command, found)
+  const day = '2026-12-23'
+  const items = [
+    ...(await storedItems(page, 'all', day)),
+    ...(await storedItems(page, 'deleted', day)),
+  ]
+  const task = items.find((item) => item.title === title)?.taskId
+  const labels = (await storedSpace(page)).labels.map(({ id }) => id)
+  const { scope } = await page.evaluate(() => window.steady.getAccountContext())
+  await page.evaluate(command, { scope, task, labels })
 }
 
 try {

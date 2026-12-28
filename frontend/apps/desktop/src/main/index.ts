@@ -27,7 +27,7 @@ import {
 } from './modules/session-surfaces'
 import { createTrustedSenders } from './trusted-senders'
 import { createTaskSpaces, removeDemoTask } from './modules/tasks'
-import { labelMatches, mainPeriods, morePeriods, noFilter } from '@steady/task-sync/list-filter'
+import { labelMatches, mainPeriods, morePeriods } from '@steady/task-sync/list-filter'
 import { isTaskList } from '@steady/task-sync/task-list'
 import { isPlan } from '@steady/task-sync/pomodoro'
 import { projectColors } from '@steady/task-sync/project'
@@ -72,16 +72,10 @@ import {
   signOutChannel,
   flushRevocationsChannel,
   newPasswordProblem,
-  watchTaskListChannel,
-  watchPeriodChannel,
   watchSpaceChannel,
-  watchTaskCountsChannel,
-  watchTasksEmptyChannel,
   searchTasksChannel,
   watchSearchedChannel,
   watchFirstLoadChannel,
-  watchProjectsChannel,
-  watchLabelsChannel,
   systemResumedChannel,
   watchSessionChannel,
   startSessionChannel,
@@ -340,36 +334,6 @@ function startApplication() {
     labels: labelIds,
     match: z.literal(labelMatches),
   } satisfies Record<keyof ListFilter, z.ZodType>)
-  const listRequest = z.tuple([listContext, z.iso.date(), listFilter.default(noFilter), z.uuid()])
-  ipcMain.handle(
-    watchTaskListChannel,
-    (event, scope: unknown, list: unknown, today: unknown, filter: unknown, id: unknown) => {
-      assertTrustedSender(event)
-      const owner = account.taskOwner(scope)
-      const [name, day, narrowed, watch] = listRequest.parse([list, today, filter, id])
-      const sender = event.sender
-      spaces.watchList(owner, name, narrowed, day, watch, (items) => {
-        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, items)
-      })
-    },
-  )
-  const periodRequest = z.tuple([
-    z.strictObject({ from: z.iso.date(), through: z.iso.date() }),
-    z.iso.date(),
-    z.uuid(),
-  ])
-  ipcMain.handle(
-    watchPeriodChannel,
-    (event, scope: unknown, period: unknown, today: unknown, id: unknown) => {
-      assertTrustedSender(event)
-      const owner = account.taskOwner(scope)
-      const [days, day, watch] = periodRequest.parse([period, today, id])
-      const sender = event.sender
-      spaces.watchPeriod(owner, days, day, watch, (tasks) => {
-        if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, tasks)
-      })
-    },
-  )
   const spaceRequest = z.tuple([
     z.strictObject({
       today: z.iso.date(),
@@ -394,34 +358,6 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, snapshot)
     })
   })
-  const countsRequest = z.tuple([z.iso.date(), z.uuid()])
-  ipcMain.handle(watchTaskCountsChannel, (event, scope: unknown, today: unknown, id: unknown) => {
-    assertTrustedSender(event)
-    const owner = account.taskOwner(scope)
-    const [day, watch] = countsRequest.parse([today, id])
-    const sender = event.sender
-    spaces.watchCounts(owner, day, watch, (counts) => {
-      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, counts)
-    })
-  })
-  ipcMain.handle(watchProjectsChannel, (event, scope: unknown, id: unknown) => {
-    assertTrustedSender(event)
-    const owner = account.taskOwner(scope)
-    const watch = z.uuid().parse(id)
-    const sender = event.sender
-    spaces.watchProjects(owner, watch, (projects) => {
-      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, projects)
-    })
-  })
-  ipcMain.handle(watchLabelsChannel, (event, scope: unknown, id: unknown) => {
-    assertTrustedSender(event)
-    const owner = account.taskOwner(scope)
-    const watch = z.uuid().parse(id)
-    const sender = event.sender
-    spaces.watchLabels(owner, watch, (labels) => {
-      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, labels)
-    })
-  })
   const taskSearch = z.strictObject({
     query: z.string(),
     list: listContext,
@@ -440,15 +376,6 @@ function startApplication() {
     const sender = event.sender
     spaces.watchSearched(owner, watch, (changed) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, changed)
-    })
-  })
-  ipcMain.handle(watchTasksEmptyChannel, (event, scope: unknown, id: unknown) => {
-    assertTrustedSender(event)
-    const owner = account.taskOwner(scope)
-    const watch = z.uuid().parse(id)
-    const sender = event.sender
-    spaces.watchEmpty(owner, watch, (empty) => {
-      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, empty)
     })
   })
   ipcMain.handle(watchFirstLoadChannel, (event, scope: unknown, id: unknown) => {

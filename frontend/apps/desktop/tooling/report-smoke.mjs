@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { addResults, fitsWidth, unavailableServices } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedSpace } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-report-'))
 const services = await unavailableServices()
@@ -201,18 +202,14 @@ try {
   await project().press('Enter')
   await page.getByRole('menuitemradio', { name: 'Студия', exact: true }).press('Enter')
   await expect(total()).toContainText('25 мин')
-  await page.evaluate(async (task) => {
-    const { steady } = window
-    const { scope } = await steady.getAccountContext()
-    const projects = await new Promise((resolve) => {
-      const stop = steady.watchProjects(scope, (read) => {
-        if (!read) return
-        queueMicrotask(() => stop())
-        resolve(read)
-      })
-    })
-    await steady.setTaskProject(scope, task, projects.find(({ name }) => name === 'Дом').id)
-  }, made.layout)
+  const home = (await storedSpace(page)).projects.find(({ name }) => name === 'Дом').id
+  await page.evaluate(
+    async ([task, project]) => {
+      const { scope } = await window.steady.getAccountContext()
+      await window.steady.setTaskProject(scope, task, project)
+    },
+    [made.layout, home],
+  )
   await expect(main()).toContainText('Нет записей по выбранным фильтрам')
 
   // The week over the list of a project, and the way to its report and back.

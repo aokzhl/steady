@@ -438,13 +438,7 @@
       return structuredClone({ results, total: found.length })
     },
     watchSpace: watch((_scope, request) => snapshotOf(request)),
-    watchTaskList: watch((_scope, list, _day, _listener, filter) => listOf(list, filter)),
-    watchTaskCounts: watch(countsOf),
-    watchProjects: watch(projectsOf),
-    watchLabels: watch(labelsOf),
-    watchTasksEmpty: watch(() => false),
     watchTask: watch((_scope, id) => detailsOf(id)),
-    watchPeriod: watch(periodOf),
     watchSession: watch(() => ({ session: data.session })),
     watchFirstLoad: once(() => 'loaded'),
     watchTimeResults: once(() => []),

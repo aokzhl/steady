@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-repeats-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -123,22 +124,10 @@ async function addElsewhere(title, day, repeat = null) {
   return elsewhere('createTaskFromDraft')
 }
 /** The days of a task in a list as they are stored, «2026-12-24 ✓» for a done one. */
-const days = (list, title) =>
-  page.evaluate(
-    async ([list, title, today]) => {
-      const { scope } = await window.steady.getAccountContext()
-      const items = await new Promise((resolve) => {
-        const stop = window.steady.watchTaskList(scope, list, today, (items) => {
-          setTimeout(() => stop())
-          resolve(items)
-        })
-      })
-      return items
-        .filter((item) => item.title === title)
-        .map((item) => item.scheduledOn + (item.completed ? ' ✓' : ''))
-    },
-    [list, title, dayIn(0).iso],
-  )
+const days = async (list, title) =>
+  (await storedItems(page, list, dayIn(0).iso))
+    .filter((item) => item.title === title)
+    .map((item) => item.scheduledOn + (item.completed ? ' ✓' : ''))
 const [today, tomorrow] = [dayIn(0).iso, dayIn(1).iso]
 
 try {

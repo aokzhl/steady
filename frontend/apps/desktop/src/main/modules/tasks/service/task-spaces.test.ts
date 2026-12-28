@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import type { ActiveSession, TaskListItem, TimeResult } from '@steady/task-sync'
+import type { ActiveSession, SpaceRequest, SpaceSnapshot, TimeResult } from '@steady/task-sync'
 
 // The bundle has the worker of the app; the tests take the one of the package.
 vi.mock('../api/powersync-worker', () => ({
@@ -49,14 +49,20 @@ async function quit(spaces: Spaces) {
 }
 
 let watches = 0
+const titlesIn = ({ list, occurrences, tasks }: SpaceSnapshot) =>
+  list!.map(({ id }) => {
+    const { taskId } = occurrences.find((occurrence) => occurrence.id === id)!
+    return tasks.find((task) => task.id === taskId)!.title
+  })
 /** The titles of «Все задачи» of a space; null when it cannot be read. */
 const titlesOf = (spaces: Spaces, owner: TaskOwner) =>
   new Promise<string[] | null>((resolve) => {
     const id = 'watch ' + ++watches
-    const noFilter = { period: 'all', labels: [], match: 'any' } as const
-    spaces.watchList(owner, 'all', noFilter, day, id, (items: TaskListItem[] | null) => {
+    const filter = { period: 'all', labels: [], match: 'any' } as const
+    const request = { today: day, list: { list: 'all', filter }, period: null, occurrence: null }
+    spaces.watchSpace(owner, request as SpaceRequest, id, (snapshot) => {
       afterwards(() => spaces.unwatch(id))
-      resolve(items && items.map(({ title }) => title))
+      resolve(snapshot && titlesIn(snapshot))
     })
   })
 /** Runs after the watch has been given its end. */

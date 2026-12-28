@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-series-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -129,20 +130,8 @@ async function addElsewhere(title, day, repeat) {
   return elsewhere('createTaskFromDraft')
 }
 /** The items of a task in a list as they are stored, whatever the window shows. */
-const stored = (list, title) =>
-  page.evaluate(
-    async ([list, title, today]) => {
-      const { scope } = await window.steady.getAccountContext()
-      const items = await new Promise((resolve) => {
-        const stop = window.steady.watchTaskList(scope, list, today, (items) => {
-          setTimeout(() => stop())
-          resolve(items)
-        })
-      })
-      return items.filter((item) => item.title === title)
-    },
-    [list, title, today],
-  )
+const stored = async (list, title) =>
+  (await storedItems(page, list, today)).filter((item) => item.title === title)
 /** «2026-12-24 ✓», and what an occurrence of a week without a day is of: «week 2026-12-21». */
 const days = async (list, title) =>
   (await stored(list, title)).map(

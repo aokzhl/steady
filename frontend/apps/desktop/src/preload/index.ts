@@ -10,14 +10,8 @@ import {
   resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
-  watchTaskListChannel,
-  watchPeriodChannel,
   watchSpaceChannel,
-  watchTaskCountsChannel,
-  watchTasksEmptyChannel,
   watchFirstLoadChannel,
-  watchProjectsChannel,
-  watchLabelsChannel,
   systemResumedChannel,
   unwatchTasksChannel,
   tasksChangedChannel,
@@ -130,17 +124,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke(setTaskScheduleChannel, scope, occurrence, schedule, basedOn),
   moveTask: (scope, move) => ipcRenderer.invoke(moveTaskChannel, scope, move),
   undoTaskMove: (scope, moved) => ipcRenderer.invoke(undoTaskMoveChannel, scope, moved),
-  watchTaskList: (scope, list, today, listener, filter) =>
-    watch(watchTaskListChannel, [scope, list, today, filter], listener),
-  watchPeriod: (scope, period, today, listener) =>
-    watch(watchPeriodChannel, [scope, period, today], listener),
   watchSpace: (scope, request, listener) => watch(watchSpaceChannel, [scope, request], listener),
-  watchTaskCounts: (scope, today, listener) =>
-    watch(watchTaskCountsChannel, [scope, today], listener),
-  watchTasksEmpty: (scope, listener) => watch(watchTasksEmptyChannel, [scope], listener),
   watchFirstLoad: (scope, listener) => watch(watchFirstLoadChannel, [scope], listener),
-  watchProjects: (scope, listener) => watch(watchProjectsChannel, [scope], listener),
-  watchLabels: (scope, listener) => watch(watchLabelsChannel, [scope], listener),
   searchTasks: (scope, search) => ipcRenderer.invoke(searchTasksChannel, scope, search),
   watchSearched: (scope, listener) => watch(watchSearchedChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>

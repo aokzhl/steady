@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { fitsWidth, unavailableServices, whileLocked } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
+import { storedItems } from './stored-space.mjs'
 
 const scratch = await mkdtemp(join(tmpdir(), 'steady-task-note-'))
 const guestFile = join(scratch, 'profile', 'guest', 'tasks.sqlite')
@@ -41,22 +42,18 @@ const press = (keys) => page.keyboard.press(keys)
 const type = (text) => page.keyboard.type(text)
 
 /** The task as the package gives it to the details, by its title. */
-const stored = (title) =>
-  page.evaluate(async (title) => {
+const stored = async (title) => {
+  const { id } = (await storedItems(page, 'all')).find((item) => item.title === title)
+  return page.evaluate(async (id) => {
     const { scope } = await window.steady.getAccountContext()
-    const once = (watch) =>
-      new Promise((resolve) => {
-        const stop = watch((value) => {
-          stop()
-          resolve(value)
-        })
+    return new Promise((resolve) => {
+      const stop = window.steady.watchTask(scope, id, (task) => {
+        stop()
+        resolve(task)
       })
-    const items = await once((listener) =>
-      window.steady.watchTaskList(scope, 'all', '2026-01-01', listener),
-    )
-    const { id } = items.find((item) => item.title === title)
-    return once((listener) => window.steady.watchTask(scope, id, listener))
-  }, title)
+    })
+  }, id)
+}
 const noteOf = (title) => expect.poll(async () => (await stored(title)).note)
 const setNote = async (title, text) => {
   const { taskId } = await stored(title)
