@@ -4,7 +4,8 @@ set -euo pipefail
 # The HTTPS stand: sso, Focus, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
 #   auth     registration, password reset, session contracts and token lifetimes of sso and Focus
-#   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone
+#   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone; `--part 1/2` after it
+#            runs one half of `replication-smoke.ts`, for two machines at the same time
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
 #            it name the scenarios of `task-sync-smoke.mjs` to run instead of all
 # `images` alone downloads the images of the stand, all at once, for a machine that has none of them.
@@ -13,7 +14,7 @@ postgres_image=postgres:17.12-bookworm
 mailpit_image=axllent/mailpit:v1.35.1
 powersync_image=journeyapps/powersync-service:1.29.1
 images=("$postgres_image" "$mailpit_image" "$powersync_image")
-usage='Usage: bash tooling/stand.sh {auth|sync|desktop [scenario...]}... | bash tooling/stand.sh command [args...]'
+usage='Usage: bash tooling/stand.sh {auth|sync [--part K/N]|desktop [scenario...]}... | bash tooling/stand.sh images | bash tooling/stand.sh command [args...]'
 case ${1:-} in
   '') echo "$usage" >&2; exit 2 ;;
   images)
@@ -23,10 +24,8 @@ case ${1:-} in
     exit
     ;;
   auth | sync | desktop)
-    for check; do
-      [[ $check != desktop ]] || break
-      [[ $check == auth || $check == sync ]] || { echo "$usage" >&2; exit 2; }
-    done
+    checks='^((auth|sync( --part [1-9][0-9]*/[1-9][0-9]*)?) )*(desktop .*)?$'
+    [[ "$* " =~ $checks ]] || { echo "$usage" >&2; exit 2; }
     ;;
 esac
 root=$(pwd)
@@ -205,7 +204,9 @@ while (($#)); do
         -m pytest -q tooling/test_access_token_expiry.py || failed+=(access-token-expiry)
       ;;
     sync)
-      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts) || failed+=(sync)
+      part=()
+      if [[ ${1:-} == --part ]]; then part=("$1" "$2"); shift 2; fi
+      (cd "$root/frontend/packages/task-sync" && node --experimental-strip-types --no-warnings tooling/replication-smoke.ts ${part[@]+"${part[@]}"}) || failed+=(sync)
       ;;
     desktop)
       (cd "$root/frontend/apps/desktop" && node --no-warnings tooling/task-sync-smoke.mjs "$@") || failed+=(desktop)
