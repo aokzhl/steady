@@ -21,9 +21,8 @@ import { useReveal } from '@/shared/lib/reveal'
 import { showKeyboard } from '@/shared/lib/show-keyboard'
 import { TextField } from '@/shared/ui/text-field'
 import { typography, useColors } from '@/shared/ui/theme'
+import type { AccountInput } from '../model/account-page'
 
-/** What the steps of the account screen share. It lives only while the screen is open. */
-export type AccountInput = { email: string; password: string; code: string }
 export type AccountForm = UseFormReturn<AccountInput>
 
 /** The muted text of a step: what it does, or a hint under it. */

@@ -166,6 +166,47 @@ test('the last results stay until the next ones, and a late answer replaces no n
   expect(found()).toEqual(['Лендинг студии › Собрать черновик'])
 })
 
+test('an answer that comes after the search was closed shows in no other one', async () => {
+  await openStudio()
+  await press('Поиск')
+  let answer = () => {}
+  device.searching = new Promise((resolve) => (answer = resolve))
+  await look('черновик')
+  await press('Отмена')
+  device.searching = Promise.resolve()
+  await press('Поиск')
+  await act(async () => answer())
+  expect(field()).toHaveDisplayValue('')
+  expect(found()).toEqual(['Лендинг студии', 'Лендинг студии › Собрать черновик'])
+})
+
+test('until the wider search has answered, nothing is told of every task', async () => {
+  await openStudio()
+  await press('Поиск')
+  await look('макет')
+  const narrow = 'В этом списке совпадений нет. Попробуйте искать во всех задачах.'
+  expect(screen.getByText(narrow)).toBeVisible()
+  let answer = () => {}
+  device.searching = new Promise((resolve) => (answer = resolve))
+  await widen()
+  expect(screen.getByText(narrow)).toBeVisible()
+  await act(async () => answer())
+  expect(found()).toEqual(['Макет лендинга'])
+})
+
+test('the same query typed again is searched anew', async () => {
+  await openStudio()
+  await press('Поиск')
+  await look('письмо')
+  await look('письма')
+  let answer = () => {}
+  device.searching = new Promise((resolve) => (answer = resolve))
+  await act(async () => void (device.files.get('guest')![0]!.title = 'Письмо'))
+  await look('письмо')
+  await act(async () => answer())
+  expect(found()).toEqual(['Письмо'])
+})
+
 test('a change from another device is found at once', async () => {
   await openStudio()
   await press('Поиск')

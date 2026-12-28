@@ -1,3 +1,4 @@
+import { Command } from '@steady/stores'
 import { makeAutoObservable, runInAction } from 'mobx'
 import type { CodeEntry, CodeOutcome } from '../api/session-api'
 import { sessionClient } from '../api/session-client'
@@ -31,7 +32,6 @@ export class PasswordReset {
   resendAt = 0
   /** Why the last action of this step failed. */
   problem: Problem | null = null
-  pending: 'request' | 'redeem' | null = null
   /** sso took the new password, but signing in with it has not followed. */
   changed = false
   /** The answer to a request that the user did not wait for belongs to an earlier visit. */
@@ -41,14 +41,28 @@ export class PasswordReset {
   /** Whether the sign-in under way tries the first of them after sso refused the code. */
   private doubt = false
 
+  private readonly request = new Command((email: string) =>
+    sessionClient.requestPasswordReset(email),
+  )
+  private readonly redemption = new Command((entry: CodeEntry) =>
+    sessionClient.resetPassword(entry),
+  )
+
   constructor() {
-    makeAutoObservable(this)
+    makeAutoObservable<this, 'request' | 'redemption'>(this, { request: false, redemption: false })
+  }
+
+  /** What this step waits for. */
+  get pending() {
+    if (this.request.isRunning) return 'request'
+    return this.redemption.isRunning ? 'redeem' : null
   }
 
   private show(step: 'email' | 'code' | null) {
     this.visit++
     this.step = step
-    this.pending = null
+    this.request.reset()
+    this.redemption.reset()
     this.doubt = false
     this.forgetProblem()
   }
@@ -88,23 +102,18 @@ export class PasswordReset {
     this.unanswered = []
   }
 
-  private async ask<T>(pending: 'request' | 'redeem', request: () => Promise<T>, failure: string) {
-    const visit = this.visit
+  /** The answer, null for none: also if the user has left the step meanwhile. */
+  private async ask<Input, Answer>(
+    command: Command<Input, Answer>,
+    input: Input,
+    failure: string,
+  ): Promise<Answer | null> {
+    const { visit } = this
     this.forgetProblem()
-    this.pending = pending
-    try {
-      const answer = await request()
-      return visit === this.visit ? answer : null
-    } catch {
-      runInAction(() => {
-        if (visit === this.visit) this.problem = { field: 'form', text: failure }
-      })
-      return null
-    } finally {
-      runInAction(() => {
-        if (visit === this.visit) this.pending = null
-      })
-    }
+    const answer = await command.run(input)
+    if (visit !== this.visit) return null
+    if (!answer) runInAction(() => (this.problem = { field: 'form', text: failure }))
+    return answer?.result ?? null
   }
 
   /**
@@ -120,11 +129,7 @@ export class PasswordReset {
       this.show('code')
       return false
     }
-    const outcome = await this.ask(
-      'request',
-      () => sessionClient.requestPasswordReset(email),
-      notSent,
-    )
+    const outcome = await this.ask(this.request, email, notSent)
     if (!outcome) return false
     return runInAction(() => {
       if (outcome.status === 'invalidEmail') {
@@ -153,7 +158,7 @@ export class PasswordReset {
   async redeem({ code, password }: Omit<CodeEntry, 'email'>) {
     if (this.pending) return null
     const entry = { email: this.email, code, password }
-    const outcome = await this.ask('redeem', () => sessionClient.resetPassword(entry), notChecked)
+    const outcome = await this.ask(this.redemption, entry, notChecked)
     return runInAction(() => {
       if (!outcome) {
         if (!this.unanswered.includes(password)) this.unanswered.push(password)
