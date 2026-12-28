@@ -28,6 +28,7 @@ jobs:
       contents: read
     outputs:
       platforms: ${{ steps.plan.outputs.platforms }}
+      parts: ${{ steps.plan.outputs.parts }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ inputs.platform }}
+          FLOWS: ${{ inputs.flows }}
         run: |
           case "$PLATFORM" in
             both) platforms='android ios' ;;
@@ -48,8 +50,8 @@ jobs:
               green=
               while read -r run sha; do
                 [ -n "$run" ] || continue
-                result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
-                  --jq '.jobs[] | select(.name == "phone (android)") | .conclusion')"
+                result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+                  --jq '[.jobs[] | select(.name | startswith("phone (android")) | .conclusion] | unique | join(" ")')"
                 if [ "$result" = success ]; then green="$sha"; break; fi
               done <<< "$runs"
               echo "Last green at ${green:-no commit}"
@@ -62,22 +64,27 @@ jobs:
           esac
           # shellcheck disable=SC2086
           echo "platforms=$(jq -cn '$ARGS.positional' --args $platforms)" | tee -a "$GITHUB_OUTPUT"
+          # Linux machines come at once, so Android takes several; the few flows named by hand need one, and
+          # so does iPhone, whose machines hardly come at all.
+          parts=1
+          case "$FLOWS" in *guest-*) ;; *) parts=8 ;; esac
+          # shellcheck disable=SC2086
+          jq -cn --argjson parts "$parts" '[$ARGS.positional[] as $platform
+            | range(if $platform == "android" then $parts else 1 end) + 1
+            | {platform: $platform, part: "\(.)/\(if $platform == "android" then $parts else 1 end)"}]' \
+            --args $platforms | sed 's/^/parts=/' | tee -a "$GITHUB_OUTPUT"
 
-  phone:
+  # One release app for all the parts: compiling its native code takes half an hour when that has changed.
+  app:
     needs: plan
     if: needs.plan.outputs.platforms != '[]'
     strategy:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
-    name: phone (${{ matrix.platform }})
-    # A run in progress finishes; of those that wait for it, only the last one runs.
-    concurrency: phone-${{ matrix.platform }}-${{ github.ref }}
     # README asks for Xcode 26.4 or newer, which macos-15 does not have.
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
-    # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
-    # the report would miss it.
-    timeout-minutes: 220
+    timeout-minutes: 80
     permissions:
       contents: read
     env:
@@ -113,6 +120,54 @@ jobs:
         with:
           path: ${{ env.RESULTS }}/native
           key: phone-${{ matrix.platform }}-${{ steps.fingerprint.outputs.hash }}
+      # An artifact keeps neither links nor permissions, which the app of iPhone needs.
+      - run: |
+          folder=native
+          if [ -d "$RESULTS/repacked" ]; then folder=repacked; fi
+          tar -cf app.tar -C "$RESULTS" "$folder"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-${{ matrix.platform }}
+          path: app.tar
+          retention-days: 3
+
+  phone:
+    needs: [plan, app]
+    if: needs.plan.outputs.platforms != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
+    name: phone (${{ matrix.platform }}, ${{ matrix.part }})
+    # A run in progress finishes; of those that wait for it, only the last one runs.
+    concurrency: phone-${{ matrix.platform }}-${{ matrix.part }}-${{ github.ref }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    # The steps have limits of their own: a job stopped by its limit would count as cancelled, and
+    # the report would miss it.
+    timeout-minutes: 160
+    permissions:
+      contents: read
+    env:
+      RESULTS: frontend/apps/mobile/test-results/release/${{ matrix.platform }}
+      SMOKE: frontend/apps/mobile/tooling/release-smoke.mjs
+      PLATFORM: ${{ matrix.platform }}
+      MISE_ENABLE_TOOLS: node,pnpm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.2.23
+      - run: mise exec -- pnpm --dir frontend --filter '@steady/mobile...' install --frozen-lockfile
+        timeout-minutes: 10
+      - name: Use JDK 17 on Linux
+        if: matrix.platform == 'android'
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-${{ matrix.platform }}
+      - run: mkdir -p "$RESULTS" && tar -xf app.tar -C "$RESULTS" && rm app.tar
 
       - name: Install Maestro
         timeout-minutes: 5
@@ -147,14 +202,15 @@ jobs:
           # The night runs each flow once, in the light theme: the dark one changes colours, not behaviour,
           # and both did not fit the limit.
           FLOWS: ${{ github.event_name == 'schedule' && 'light' || inputs.flows }}
+          PART: ${{ matrix.part }}
         run: |
           read -ra flows <<< "$FLOWS"
-          mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM" "${flows[@]}"
+          mise exec -- node --no-warnings "$SMOKE" flows "$PLATFORM" --part "$PART" "${flows[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         # A passed run keeps its screenshots too.
         if: ${{ !cancelled() }}
         with:
-          name: phone-${{ matrix.platform }}
+          name: phone-${{ matrix.platform }}-${{ strategy.job-index }}
           path: |
             ${{ env.RESULTS }}
             !${{ env.RESULTS }}/native
@@ -199,7 +255,9 @@ jobs:
             fi
           done < <(read_api "$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
             | select(.name | startswith("phone ("))
-            | [(.name | ltrimstr("phone (") | rtrimstr(")")), .conclusion, .html_url] | join(" ")')
+            | {platform: (.name | ltrimstr("phone (") | split(",")[0]), conclusion, html_url}' |
+            jq -rs 'group_by(.platform)[] | (map(select(.conclusion == "failure"))[0] // map(select(.conclusion != "success"))[0] // .[0])
+              | "\(.platform) \(.conclusion) \(.html_url)"')
           failing="$(sed '/^$/d' <<< "$failing")"
 
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

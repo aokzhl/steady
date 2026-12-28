@@ -2,26 +2,31 @@
 //
 //   node release-smoke.mjs fingerprint ios|android   print the Expo Fingerprint, the cache key
 //   node release-smoke.mjs build ios|android         make the release app
-//   node release-smoke.mjs flows ios|android [light] [dark] [flow…]
-//                                                    run the named guest flows in it, or all of them
+//   node release-smoke.mjs flows ios|android [light] [dark] [flow…] [--part 1/8]
+//                                                    run the named guest flows in it, or all of them;
+//                                                    `--part` is for one of several machines
 //
 // A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
 // when its cached copy is missing; otherwise the current JavaScript is put into that copy.
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
-import { emptyDirectory, knownFlows, maestro, withSeed } from './smoke/flows.mjs'
+import { runTogether } from './smoke/batch.mjs'
+import { emptyDirectory, knownFlows, withSeed } from './smoke/flows.mjs'
 import { mobile, prepareToolchains, run, say } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { buildNative, fingerprint, product } from './smoke/native-build.mjs'
 import { releasePorts, startSsoStub } from './smoke/sso-stub.mjs'
 
-const [command, platform, ...words] = process.argv.slice(2)
+const [command, platform, ...rest] = process.argv.slice(2)
+const at = rest.indexOf('--part')
+const part = at < 0 ? undefined : rest[at + 1]
+const words = at < 0 ? rest : rest.toSpliced(at, 2)
 const themes = ['light', 'dark']
 const names = words.filter((word) => !themes.includes(word))
 /** The themes of every flow; without them a flow tagged `themes` runs in both, the rest in light. */
-const named = themes.filter((theme) => words.includes(theme))
+const chosenThemes = themes.filter((theme) => words.includes(theme))
 const start = { ios: startIos, android: startAndroid }[platform]
 if (!start) throw new Error('Укажите платформу: ios или android.')
 
@@ -79,12 +84,28 @@ const prepare = {
   },
 }
 
+/** The flows of the part `number` out of `count`: the longest first, each to the part with the least. */
+function partOf(flows, number, count) {
+  // About what a flow takes: each one opens a clean app, and then goes step by step.
+  const weight = ({ file }) => 20 + (readFileSync(file, 'utf8').match(/^ *- /gm)?.length ?? 0)
+  const parts = Array.from({ length: count }, () => ({ weight: 0, flows: [] }))
+  for (const flow of flows.toSorted((a, b) => weight(b) - weight(a))) {
+    const least = parts.reduce((a, b) => (b.weight < a.weight ? b : a))
+    least.flows.push(flow)
+    least.weight += weight(flow)
+  }
+  return parts[number - 1].flows
+}
+
 async function flows() {
   const known = knownFlows().filter(({ account }) => !account)
   const unknown = names.find((name) => !known.some((flow) => flow.name === name))
   if (unknown)
     throw new Error(`Нет сценария «${unknown}». Есть: ${known.map(({ name }) => name).join(', ')}.`)
-  const chosen = known.filter(({ name }) => !names.length || names.includes(name))
+  const named = known.filter(({ name }) => !names.length || names.includes(name))
+  const [number, count] = (part ?? '1/1').split('/').map(Number)
+  if (!(number >= 1 && number <= count)) throw new Error('Укажите часть, например: --part 1/8.')
+  const chosen = partOf(named, number, count)
   const device = await start({ build: existsSync(repacked) ? repacked : native })
   const failed = []
   let recording
@@ -96,23 +117,27 @@ async function flows() {
     if (stub) await device.trust?.(stub.ca)
     if (chosen.some(({ seed }) => existsSync(seed))) await device.becomeRoot?.()
     recording = device.record?.(join(results, 'logcat.txt'))
-    for (const flow of chosen) {
-      const wanted = named.length ? named : flow.themes ? themes : ['light']
-      for (const theme of wanted) {
-        const name = theme === 'dark' ? `${flow.name}-dark` : flow.name
-        const output = join(results, 'flows', name)
-        emptyDirectory(output)
-        try {
+    for (const theme of themes) {
+      const wanted = chosen.filter((flow) =>
+        (chosenThemes.length ? chosenThemes : flow.themes ? themes : ['light']).includes(theme),
+      )
+      if (!wanted.length) continue
+      const suffix = theme === 'dark' ? '-dark' : ''
+      const output = join(results, 'flows' + suffix)
+      emptyDirectory(output)
+      await runTogether({
+        ...{ device, output, flows: wanted },
+        async prepare(flow) {
           await withSeed(flow, (seed) => device.reset({ theme, ca: flow.sso && stub.ca, seed }))
           await device.open()
-          await maestro({ device, flow, output })
-          say(`${name} прошёл`)
-        } catch (error) {
-          failed.push(name)
-          say(`${name} УПАЛ`)
-          console.error(error.message)
-        }
-      }
+        },
+        onDone({ name, took, failure }) {
+          say(`${name}${suffix} ${failure === null ? 'прошёл' : 'УПАЛ'}${took ? `, ${took}` : ''}`)
+          if (failure === null) return
+          failed.push(name + suffix)
+          console.error(failure)
+        },
+      })
     }
   } finally {
     await recording?.stop()
