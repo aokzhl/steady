@@ -12,8 +12,7 @@ export function useOpenTasksToStart(owner: string | null, today: string, opening
     return watchSpace(
       owner,
       (space, onError) =>
-        space.watchList(
-          'all',
+        space.watchOpenTasks(
           today,
           (items) =>
             setTasks(
