@@ -114,7 +114,7 @@ export const DraftSubtaskSheet = observer(function DraftSubtaskSheet({
         problem={noteProblem(note)}
       />
       <TaskTools
-        title={child.title}
+        titleNow={() => child.title}
         plan={child.pomodoroPlan ?? null}
         parentPlan={parentPlan}
         subtask

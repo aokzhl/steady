@@ -1,5 +1,5 @@
 import { TasksStore } from '@steady/stores'
-import { act, fireEvent, screen } from '@testing-library/react-native'
+import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { accountStore } from '@/modules/account'
 import { takeRenders } from './count-renders'
 import { device, fakeSpace } from './fake-task-space'
@@ -123,6 +123,22 @@ test('a change of one field draws no other field of the details', async () => {
   await showList(/^Сегодня/)
   await act(() => fireEvent.press(screen.getByRole('button', { name: /^Врач/ })))
   expect(await drawnFields(publish)).toEqual([])
+  /** Another device changes the field, and the file has its next revision. */
+  const change = (title: string, note: string | null = null) => {
+    const [first, ...others] = device.files.get('guest')!
+    device.files.set('guest', [{ ...first!, title, note }, ...others])
+    return publish()
+  }
+  device.titleRevision = 2
+  // The label of «Фокус ▾» has the title.
+  expect(await drawnFields(() => change('Врач в 9'))).toEqual(['TitleField', 'DetailsActions'])
+  device.noteRevision = 2
+  expect(await drawnFields(() => change('Врач в 9', 'Взять полис'))).toEqual(['NotePart'])
+  // As the server accepts what was changed here.
+  device.titleRevision = 3
+  expect(await drawnFields(publish)).toEqual([])
+  device.planRevision = 2
+  expect(await drawnFields(publish)).toEqual(['ToolsPart'])
   const press = (name: string) => act(() => fireEvent.press(screen.getByRole('button', { name })))
   await press('Приоритет: Без приоритета')
   const choose = () => act(() => fireEvent.press(screen.getByRole('radio', { name: 'Высокий' })))
@@ -131,6 +147,30 @@ test('a change of one field draws no other field of the details', async () => {
   expect(await drawnFields(() => act(() => fireEvent.changeText(title, 'Врачи')))).toEqual([
     'TitleField',
   ])
+})
+
+test('a subtask added, opened or closed draws no other field of its task', async () => {
+  await openLists(tasks, [house])
+  await showList(/^Сегодня/)
+  await act(() => fireEvent.press(screen.getByRole('button', { name: /^Макет/ })))
+  const added = { id: 'added', taskId: 'added', title: 'Шрифты' }
+  const add = () => {
+    const files = device.files.get('guest')!
+    device.files.set('guest', [...files, { ...files[2]!, ...added }])
+    return publish()
+  }
+  expect(await drawnFields(add)).toEqual(['SubtasksPart'])
+  // The rows have just moved, and a tap waits for them to stand.
+  jest.setSystemTime(Date.now() + 1000)
+  await act(() => fireEvent.press(screen.getByText('Шрифты')))
+  const close = () =>
+    act(() =>
+      fireEvent.press(
+        within(screen.getByTestId('child-details')).getByRole('button', { name: 'Назад' }),
+      ),
+    )
+  expect(await drawnFields(close)).toEqual([])
+  expect(screen.queryByTestId('child-details')).toBeNull()
 })
 
 test('a letter of the title draws no other field of the new task', async () => {
@@ -142,6 +182,6 @@ test('a letter of the title draws no other field of the new task', async () => {
   await act(() => fireEvent.changeText(screen.getByLabelText('Название'), 'Врач'))
   const { counts } = takeRenders()
   expect(counts).toMatchObject({ TitleField: 1, FormActions: 1 })
-  for (const name of ['NewTaskSheet', 'ScheduleField', 'PriorityField', 'ProjectField', 'NotePart'])
-    expect(counts).not.toHaveProperty(name)
+  const others = ['ScheduleField', 'PriorityField', 'ProjectField', 'NotePart', 'ToolsPart']
+  for (const name of ['NewTaskSheet', ...others]) expect(counts).not.toHaveProperty(name)
 })

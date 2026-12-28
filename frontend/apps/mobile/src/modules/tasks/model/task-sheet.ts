@@ -1,17 +1,17 @@
-import { OpenedTask } from '@steady/stores'
+import { compareOpened, OpenedTask } from '@steady/stores'
 import type {
   ActiveSession,
   BasedOn,
-  DetailsRecord,
   PomodoroPlan,
   ScheduleRevisions,
+  TaskDetails,
   TaskLabel,
   TaskParent,
   TaskPriority,
   TaskSchedule,
 } from '@steady/task-sync'
 import { awaitsChoice } from '@steady/task-sync/delivery-note'
-import { isArchived, isDeleted } from '@steady/task-sync/task-list'
+import { asListItem, isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { titleProblem } from '@steady/task-sync/task-title'
 import { isSessionOf, sessionTitle } from '@steady/task-sync/time-session'
@@ -33,7 +33,7 @@ import {
   type TextInputInstance,
 } from 'react-native'
 import { LabelPicker } from '@/modules/labels'
-import { tasksFor } from '@/modules/task-space'
+import { tasksFor, watchSpace } from '@/modules/task-space'
 import { Command } from '@/shared/lib/command'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import { assertDone } from './assert-done'
@@ -64,6 +64,12 @@ export type SheetOwner = {
   /** Goes on with the occurrence `next` where the lists have `from` no more, both by their ids. */
   goOn: (from: string, next: string) => void
 }
+
+/** What only the details have of a task. */
+type OwnDetails = Pick<
+  TaskDetails,
+  'note' | 'pomodoroPlan' | 'parentPlan' | 'deliveries' | 'revisions'
+>
 
 type SheetProps = {
   /** The occurrence the details are of. */
@@ -117,8 +123,8 @@ export class TaskSheet {
   /** How many details are under these. */
   readonly depth: number
   private readonly isHeld: boolean
-  /** What the space read of it last: it stays while the details of a subtask are read instead. */
-  private last: { details: DetailsRecord | null; task: OpenedTask | null } | null = null
+  /** What was read of it last: the space reads the details of a subtask over these instead of them. */
+  private last: { details: OwnDetails | null; task: OpenedTask | null } | null = null
   private readonly first: OpenedTask | null
   /** The task as it was last: the sheet still shows it as it goes away. */
   private shown: OpenedTask | null
@@ -139,7 +145,8 @@ export class TaskSheet {
   private editor = noEditor
   /** «Удалить задачу» comes to the place of «Удалить подзадачу» as the details of a subtask close. */
   readonly buttons = createMovingRows()
-  private isMarking = false
+  /** The task and the subtasks whose marks are being written, by the ids of the occurrences. */
+  private readonly marking = new Set<string>()
 
   readonly titleField: { current: TextInputInstance | null } = { current: null }
   readonly subtaskField: { current: TextInputInstance | null } = { current: null }
@@ -184,7 +191,10 @@ export class TaskSheet {
       ...{ id: observable, last: observableRef, isKept: observable, isScheduling: observable },
       ...{ child: observableRef, isConfiguring: observable, isEditingNote: observable },
       ...{ isLive: computed, isListed: computed, isGone: computed, isLeft: computed },
-      ...{ details: computed, parent: computedStruct, blocked: computed, isRefused: computed },
+      ...{ details: computed, hasDetails: computed, ownPlan: computedStruct },
+      // Its fields read the occurrence, which stays the same as subtasks come and go.
+      ...{ task: computed({ equals: compareOpened }), occurrence: computed, taskId: computed },
+      ...{ parent: computedStruct, blocked: computed, isRefused: computed },
       ...{ isDeleted: computed, isArchived: computed, deliveries: computedStruct },
       ...{ titleRevision: computed, scheduleRevisions: computedStruct },
     })
@@ -224,8 +234,17 @@ export class TaskSheet {
     return this.isLive || this.last !== null
   }
   /** What only the details have of the task; null until they are read. */
-  get details(): DetailsRecord | null {
+  get details(): OwnDetails | null {
     return this.isLive ? this.space.stores.tasks.details : (this.last?.details ?? null)
+  }
+  get hasDetails() {
+    return this.details !== null
+  }
+  /** The settings of its pomodoro with their revision. */
+  get ownPlan() {
+    if (!this.details) return null
+    const { pomodoroPlan, parentPlan, revisions } = this.details
+    return { plan: pomodoroPlan, parentPlan, basedOn: revisions.pomodoroPlan }
   }
   /** The task as its details read it, until then as the list has it; null once it is gone. */
   get task(): OpenedTask | null {
@@ -382,12 +401,16 @@ export class TaskSheet {
 
   readonly toggleMark = async () => {
     this.leaveFields()
-    // A second press while it is being written is the same mark.
-    if (this.isMarking) return
-    this.isMarking = true
     const { id, completed } = this.occurrence
-    await this.commands.complete.run(id, !completed)
-    this.isMarking = false
+    await this.mark(id, !completed)
+  }
+  /** Marks the task or a subtask of it, or takes the mark back. */
+  readonly mark = async (id: string, completed: boolean) => {
+    // A second press while it is being written is the same mark.
+    if (this.marking.has(id)) return
+    this.marking.add(id)
+    await this.commands.complete.run(id, completed)
+    this.marking.delete(id)
   }
   /** Skips the week or takes the skip back; the details stay to tell it, wherever the week is listed. */
   readonly toggleSkip = () => {
@@ -426,7 +449,7 @@ export class TaskSheet {
         },
         goOn() {},
       },
-      // These are not read meanwhile, so the subtask itself tells that it is deleted.
+      // The subtask itself may tell that it is deleted before its task is read anew.
       isListed: () =>
         (this.isListed || this.isKept) &&
         !isDeleted(occurrence) &&
@@ -622,8 +645,19 @@ export class TaskSheet {
   /** Reads the details until the returned stop is called. */
   start() {
     const { tasks } = this.space.stores
+    let unfollow = () => {}
     const stops = [
       this.space.readDetails(this),
+      // Another device may change the task under its open subtask. A file opened anew is watched anew.
+      reaction(
+        () => (this.child ? { id: this.id, opening: this.space.opening } : null),
+        (isUnder) => {
+          unfollow()
+          unfollow = isUnder ? this.followUnder() : () => {}
+        },
+        { equals: compareStructural },
+      ),
+      () => unfollow(),
       reaction(
         () => (this.isLive ? { details: tasks.details, task: tasks.openedDetails } : null),
         (read) => read && runInAction(() => (this.last = read)),
@@ -631,6 +665,20 @@ export class TaskSheet {
       ),
     ]
     return () => stops.forEach((stop) => stop())
+  }
+  /** Reads the task by itself, while the space reads the details over it, until the returned stop is called. */
+  private followUnder() {
+    const { owner, stores } = this.space
+    const show = (read: TaskDetails | null) => {
+      const task = read && stores.tasks.openedItem(asListItem('all', stores.today, read))
+      runInAction(() => (this.last = { details: read, task }))
+    }
+    return watchSpace(
+      owner,
+      (space, onError) => space.watchTask(this.id, show, onError),
+      // What was read last stays, and the space tells that the file cannot be read.
+      () => {},
+    )
   }
   /** Follows its task, once it is known, until the returned stop is called, which saves its note. */
   startEditing() {

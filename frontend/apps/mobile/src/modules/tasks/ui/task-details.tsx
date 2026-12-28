@@ -65,9 +65,8 @@ const OpenDetails = observer(function OpenDetails({ sheet }: { sheet: TaskSheet 
   useEffect(() => sheet.attachEditor(editor))
   useEffect(() => sheet.setEditingNote(editing), [sheet, editing])
   useEffect(() => sheet.startEditing(), [sheet])
-  const { parent, blocked, details, child, isDeleted, isArchived } = sheet
-  const isRead = details !== null
-  const note = isRead && <NotePart sheet={sheet} editor={editor} />
+  const { parent, blocked, hasDetails, child, isDeleted, isArchived } = sheet
+  const note = hasDetails && <NotePart sheet={sheet} editor={editor} />
   const labels = <LabelsPart sheet={sheet} />
   return (
     <>
@@ -100,7 +99,7 @@ const OpenDetails = observer(function OpenDetails({ sheet }: { sheet: TaskSheet 
           </View>
         )}
         {blocked === null && !parent && <ProjectField sheet={sheet} />}
-        {isRead && !parent && <SubtasksPart sheet={sheet} />}
+        {hasDetails && !parent && <SubtasksPart sheet={sheet} />}
         {/* The mockups draw the labels of a subtask over its note. */}
         {parent ? labels : note}
         {parent ? note : labels}

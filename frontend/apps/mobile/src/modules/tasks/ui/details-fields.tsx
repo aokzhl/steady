@@ -151,13 +151,13 @@ const ParentPath = observer(function ParentPath({
 /** Where the task is: its project, or for a subtask its task. */
 export const PlaceField = observer(function PlaceField({ sheet }: FieldProps) {
   const { parent, occurrence, today } = sheet
-  const { project, title } = occurrence.task
+  const { project } = occurrence.task
   if (!parent) return <ProjectLine project={project} place={seriesPlaceLabel(occurrence, today)} />
   return (
     <ParentPath
       parent={parent}
       project={project}
-      title={title}
+      title={occurrence.task.title}
       onOpen={() => void sheet.close(() => sheet.owner.openParent(parent))}
     />
   )
@@ -424,7 +424,7 @@ export const SubtasksPart = observer(function SubtasksPart({ sheet }: FieldProps
       blocked={sheet.blocked}
       note={newSubtaskNote(occurrence, sheet.today)}
       onOpen={sheet.openChild}
-      onMark={(id, completed) => void commands.complete.run(id, completed)}
+      onMark={(id, completed) => void sheet.mark(id, completed)}
       failure={items.some(({ id }) => id === failedOn) ? markFailed : null}
       onChange={subtask.change}
       onAdd={() => void subtask.add()}
@@ -464,14 +464,14 @@ export const NotePart = observer(function NotePart({
 })
 
 export const ToolsPart = observer(function ToolsPart({ sheet }: FieldProps) {
-  const { details, blocked } = sheet
-  if (!details || blocked !== null) return null
-  const { pomodoroPlan: basedOn } = details.revisions
+  const { ownPlan, blocked } = sheet
+  if (!ownPlan || blocked !== null) return null
+  const { plan, parentPlan, basedOn } = ownPlan
   return (
     <TaskTools
-      title={sheet.occurrence.task.title}
-      plan={details.pomodoroPlan}
-      parentPlan={details.parentPlan}
+      titleNow={() => sheet.occurrence.task.title}
+      plan={plan}
+      parentPlan={parentPlan}
       subtask={sheet.parent !== null}
       disabled={sheet.isRefused || sheet.remove.isRunning}
       onOpen={sheet.leaveFields}

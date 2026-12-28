@@ -200,7 +200,7 @@ const LabelsPart = observer(function LabelsPart({ store }: FieldProps) {
 const ToolsPart = observer(function ToolsPart({ store }: FieldProps) {
   return (
     <TaskTools
-      title={useField(store, 'title')}
+      titleNow={() => store.form.getValues('title')}
       plan={useField(store, 'pomodoroPlan') ?? null}
       disabled={store.isCreating}
       onOpen={store.leaveFields}

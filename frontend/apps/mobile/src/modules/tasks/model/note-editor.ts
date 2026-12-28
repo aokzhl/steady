@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Keyboard, Platform } from 'react-native'
 import type { EnrichedTextInputInstance } from 'react-native-enriched-html'
 import { noteMarkers, useColors } from '@/shared/ui/theme'
@@ -243,21 +243,19 @@ export function useNoteEditor(edited: EditedNote) {
   const editing = opened !== null
 
   /** Reads the editor; false if the formats of the last change are still not known. */
-  async function read() {
-    return (await reader.read()) || !reader.isPending()
-  }
+  const read = useCallback(async () => (await reader.read()) || !reader.isPending(), [reader])
 
   /** Ends the editing without what the editor may still have. */
-  function abandon() {
+  const abandon = useCallback(() => {
     reader.close()
     editor.current?.blur()
     setOpened(null)
     setLink(null)
     setUnread(false)
-  }
+  }, [reader])
 
   /** Ends the editing; false if the editor does not give its text, which keeps it open. */
-  function leave() {
+  const leave = useCallback(() => {
     if (!editing) return Promise.resolve(true)
     leaving.current ??= (async () => {
       const done = await read()
@@ -269,7 +267,7 @@ export function useNoteEditor(edited: EditedNote) {
       return done
     })()
     return leaving.current
-  }
+  }, [abandon, editing, read])
 
   // The effects below follow the editor for as long as it is open.
   const actions = useRef({ leave, read, linking })
@@ -351,66 +349,89 @@ export function useNoteEditor(edited: EditedNote) {
     [marker, reader],
   )
 
-  function closeLink() {
+  const closeLink = useCallback(() => {
     clearTimeout(linkCloses.current)
     setLink(null)
     setTimeout(() => (returning.current = false), 300)
-  }
+  }, [])
+  /** The editor is on screen, until the returned function is called. */
+  const draw = useCallback(() => {
+    setDrawn(true)
+    return () => setDrawn(false)
+  }, [])
+  /** Whether the editor gives its HTML with every change. */
+  const follows = edited.note.length <= longNote
 
-  return {
-    editor,
-    /** The editor is on screen, until the returned function is called. */
-    draw: useCallback(() => {
-      setDrawn(true)
-      return () => setDrawn(false)
-    }, []),
-    opened,
-    editing,
-    /** Whether `NoteBar` is shown: while the note is edited and the keyboard is not hidden. */
-    bar: editing && (linking || !keyboardHidden),
-    format,
-    link,
-    marker,
-    begin,
-    leave,
-    abandon,
-    /** The note could not be closed: the editor does not give its text. */
-    unread,
-    retry: () => void read(),
-    onHtml: reader.onHtml,
-    onText: reader.onText,
-    onFormat: reader.onFormat,
-    /** Whether the editor gives its HTML with every change. */
-    follows: edited.note.length <= longNote,
-    setFormat,
-    select: ({ start, end, text }: { start: number; end: number; text: string }) => {
-      selection.current = { start, end, text }
-    },
-    /** The link at the caret; an empty address tells that the caret left it. */
-    detectLink: ({ start, end, text, url }: LinkInput) => {
-      linkAtCaret.current = url ? { start, end, text, url } : null
-    },
-    startLink: () =>
-      setLink((format.link ? linkAtCaret.current : null) ?? { ...selection.current, url: '' }),
-    /**
-     * The note takes the focus back from the address field, which stays until `linkLeft`: a field
-     * that goes away with the focus hides the keyboard, and on Android it may not come back.
-     */
-    endLink() {
-      returning.current = true
-      clearTimeout(away.current)
-      setKeyboardHidden(false)
-      editor.current?.focus()
-      clearTimeout(linkCloses.current)
-      linkCloses.current = setTimeout(closeLink, 1000)
-    },
-    /** The address field has lost the focus to the note. */
-    linkLeft: closeLink,
-    /** The editor lost the focus. */
-    blurred() {
-      if (!linking && !returning.current) void leave()
-    },
-  }
+  // The same object until something of it changes: whoever has it is not drawn with its sheet.
+  return useMemo(
+    () => ({
+      editor,
+      draw,
+      opened,
+      editing,
+      /** Whether `NoteBar` is shown: while the note is edited and the keyboard is not hidden. */
+      bar: editing && (linking || !keyboardHidden),
+      format,
+      link,
+      marker,
+      begin,
+      leave,
+      abandon,
+      /** The note could not be closed: the editor does not give its text. */
+      unread,
+      retry: () => void read(),
+      onHtml: reader.onHtml,
+      onText: reader.onText,
+      onFormat: reader.onFormat,
+      follows,
+      setFormat,
+      select: ({ start, end, text }: { start: number; end: number; text: string }) => {
+        selection.current = { start, end, text }
+      },
+      /** The link at the caret; an empty address tells that the caret left it. */
+      detectLink: ({ start, end, text, url }: LinkInput) => {
+        linkAtCaret.current = url ? { start, end, text, url } : null
+      },
+      startLink: () =>
+        setLink((format.link ? linkAtCaret.current : null) ?? { ...selection.current, url: '' }),
+      /**
+       * The note takes the focus back from the address field, which stays until `linkLeft`: a field
+       * that goes away with the focus hides the keyboard, and on Android it may not come back.
+       */
+      endLink() {
+        returning.current = true
+        clearTimeout(away.current)
+        setKeyboardHidden(false)
+        editor.current?.focus()
+        clearTimeout(linkCloses.current)
+        linkCloses.current = setTimeout(closeLink, 1000)
+      },
+      /** The address field has lost the focus to the note. */
+      linkLeft: closeLink,
+      /** The editor lost the focus. */
+      blurred() {
+        if (!linking && !returning.current) void leave()
+      },
+    }),
+    [
+      abandon,
+      begin,
+      closeLink,
+      draw,
+      editing,
+      follows,
+      format,
+      keyboardHidden,
+      leave,
+      link,
+      linking,
+      marker,
+      opened,
+      read,
+      reader,
+      unread,
+    ],
+  )
 }
 
 export type NoteEditor = ReturnType<typeof useNoteEditor>

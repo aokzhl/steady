@@ -15,7 +15,7 @@ import { PlanSheet } from './plan-sheet'
  * general ones, for a subtask the ones of its task (`parentPlan`). Own ones begin as those it had.
  */
 export function TaskTools({
-  title,
+  titleNow,
   plan,
   parentPlan = null,
   subtask = false,
@@ -23,7 +23,8 @@ export function TaskTools({
   onOpen,
   onChange,
 }: {
-  title: string
+  /** The title for the dialog as it opens: a change of it draws nothing here. */
+  titleNow: () => string
   plan: PomodoroPlan | null
   parentPlan?: PomodoroPlan | null
   subtask?: boolean
@@ -38,6 +39,7 @@ export function TaskTools({
   /** What was there as the dialog opened, and how to keep the next one over it, whatever comes meanwhile. */
   const [editing, setEditing] = useState<{
     plan: PomodoroPlan
+    title: string
     save: (plan: PomodoroPlan) => Promise<unknown>
   } | null>(null)
   /** Null until the general ones are read, if they are the ones. */
@@ -105,7 +107,7 @@ export function TaskTools({
             testID="edit-plan"
             onPress={() => {
               onOpen()
-              setEditing({ plan, save: onChange })
+              setEditing({ plan, title: titleNow(), save: onChange })
             }}
           />
         )}
@@ -113,7 +115,7 @@ export function TaskTools({
       {editing && (
         <PlanSheet
           plan={editing.plan}
-          title={title}
+          title={editing.title}
           onSave={editing.save}
           onClose={() => setEditing(null)}
         />
