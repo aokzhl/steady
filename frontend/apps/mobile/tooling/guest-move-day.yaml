@@ -8,24 +8,18 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Прогулка перед работой
 - tapOn:
     id: create-task
 - tapOn:
     id: task-title
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-repeat
-- waitForAnimationToEnd
 - tapOn:
     id: repeat-kind
-- waitForAnimationToEnd
 - tapOn: Каждый день
-- waitForAnimationToEnd
 - tapOn:
     id: save-schedule
 - assertVisible: Сегодня, Каждый день
@@ -33,7 +27,6 @@ appId: app.steady.mobile
 # The day moves alone, and «Отменить» brings it back.
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - assertVisible: Новый день перенесёт только это выполнение
 - assertNotVisible: Убрать дату
 - takeScreenshot: schedule-occurrence
@@ -50,7 +43,6 @@ appId: app.steady.mobile
 # Moved again, it leaves today and stands beside the day of the series.
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn: Завтра
 - tapOn:
     id: save-schedule

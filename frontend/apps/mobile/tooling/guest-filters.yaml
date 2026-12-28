@@ -10,10 +10,8 @@ tags:
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Студия
 - pressKey: Enter
 - tapOn:
@@ -23,21 +21,17 @@ tags:
 # One task with two labels, one with the first of them.
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать выводы
 - tapOn:
     id: full-form
 - assertVisible:
     id: create-from-draft
-- waitForAnimationToEnd
 # «Метки» are under the keyboard of the title.
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
 - assertVisible:
     id: label-name
-- waitForAnimationToEnd
 - inputText: дизайн
 - pressKey: Enter
 - assertVisible:
@@ -45,7 +39,6 @@ tags:
     text: дизайн
 - tapOn:
     id: label-name
-- waitForAnimationToEnd
 - inputText: важное
 - pressKey: Enter
 - assertVisible:
@@ -59,13 +52,11 @@ tags:
 - tapOn: Назад
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: label
     text: дизайн
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Обновить библиотеку
 - tapOn:
     id: create-task
@@ -77,13 +68,11 @@ tags:
     id: label-filter
 - assertVisible:
     id: labels-done
-- waitForAnimationToEnd
 - tapOn:
     id: label-choice
     text: важное
 - tapOn:
     id: match-all
-- waitForAnimationToEnd
 - takeScreenshot: filters-labels-all
 - tapOn:
     id: labels-done
@@ -94,7 +83,6 @@ tags:
 # The period of a project.
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: project
     text: 'Студия.*'
@@ -106,7 +94,6 @@ tags:
 - tapOn:
     id: more-periods
 - assertVisible: Без даты
-- waitForAnimationToEnd
 - takeScreenshot: filters-project-period
 - tapOn: Без даты
 - assertVisible: Студия · Без даты
@@ -118,18 +105,15 @@ tags:
     id: label-filter
 - assertVisible:
     id: labels-done
-- waitForAnimationToEnd
 - tapOn:
     id: label-choice
     text: дизайн
 - tapOn:
     id: labels-done
 - assertVisible: 'Студия · #дизайн'
-- waitForAnimationToEnd
 - tapOn:
     id: more-periods
 - assertVisible: Без даты
-- waitForAnimationToEnd
 - tapOn: Без даты
 - assertVisible: 'Студия · Без даты · #дизайн'
 
@@ -144,7 +128,6 @@ tags:
 - tapOn:
     id: period-tomorrow
 - assertVisible: Нет задач по выбранным фильтрам
-- waitForAnimationToEnd
 - takeScreenshot: filters-no-matches
 - tapOn:
     id: reset-filters

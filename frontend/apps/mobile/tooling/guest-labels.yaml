@@ -12,21 +12,17 @@ tags:
 # The full form creates two labels: «Создать «…»» and «Готово» of the keyboard.
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Собрать выводы
 - tapOn:
     id: full-form
 - assertVisible:
     id: create-from-draft
-- waitForAnimationToEnd
 # «Метки» are under the keyboard of the title.
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
 - assertVisible:
     id: label-name
-- waitForAnimationToEnd
 - inputText: дизайн
 - tapOn:
     id: create-label
@@ -35,7 +31,6 @@ tags:
     text: дизайн
 - tapOn:
     id: label-name
-- waitForAnimationToEnd
 - inputText: важное
 - pressKey: Enter
 - assertVisible:
@@ -51,7 +46,6 @@ tags:
 # The details take one away and give it back; the name in another case offers the same label.
 - tapOn: Убрать метку важное
 - assertNotVisible: Убрать метку важное
-- waitForAnimationToEnd
 - takeScreenshot: details-labels
 - tapOn:
     id: add-label
@@ -59,7 +53,6 @@ tags:
     id: label-name
 - tapOn:
     id: label-name
-- waitForAnimationToEnd
 - inputText: ВАЖНОЕ
 - assertNotVisible:
     id: create-label
@@ -69,11 +62,9 @@ tags:
     text: важное
 - tapOn:
     id: label-name
-- waitForAnimationToEnd
 - inputText: важн
 - assertVisible:
     id: create-label
-- waitForAnimationToEnd
 - takeScreenshot: label-picker
 - tapOn:
     id: labels-done
@@ -83,7 +74,6 @@ tags:
 # «＋» of the list of a label gives its label.
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: label
     text: важное
@@ -92,7 +82,6 @@ tags:
 - tapOn:
     id: new-task
 - assertVisible: Убрать метку важное
-- waitForAnimationToEnd
 - inputText: Обновить библиотеку
 - tapOn:
     id: create-task
@@ -107,12 +96,10 @@ tags:
 - tapOn:
     id: label-menu
 - assertVisible: Переименовать
-- waitForAnimationToEnd
 - takeScreenshot: label-menu
 - tapOn: Переименовать
 - assertVisible:
     id: typed-name
-- waitForAnimationToEnd
 - eraseText: 6
 - inputText: срочное
 - pressKey: Enter
@@ -122,12 +109,10 @@ tags:
 # The drawer deletes it; the tasks stay, and «Отменить» gives them the label back.
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - longPressOn:
     id: label
     text: срочное
 - assertVisible: Удалить
-- waitForAnimationToEnd
 - tapOn:
     text: Удалить
     waitToSettleTimeoutMs: 500
@@ -142,7 +127,6 @@ tags:
 - assertVisible: 'Обновить библиотеку, Метка: срочное'
 - tapOn:
     id: label-menu
-- waitForAnimationToEnd
 - tapOn:
     text: Удалить
     waitToSettleTimeoutMs: 500
@@ -158,7 +142,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - assertVisible:
     id: label
     text: дизайн

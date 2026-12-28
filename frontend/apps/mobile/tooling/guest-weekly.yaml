@@ -9,37 +9,29 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подвести итоги недели
 - tapOn:
     id: create-task
 - tapOn:
     id: task-title
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-repeat
-- waitForAnimationToEnd
 - tapOn:
     id: repeat-kind
-- waitForAnimationToEnd
 - tapOn: Раз в неделю
-- waitForAnimationToEnd
 - assertVisible: Одно дело на неделю пн–вс.*
 - takeScreenshot: schedule-weekly
 - tapOn:
     id: save-schedule
 - assertVisible: Эта неделя, Раз в неделю
 - assertVisible: .*Эта неделя · день не выбран
-- waitForAnimationToEnd
 - takeScreenshot: details-skip
 
 # A week from now is another week on any day, and today is always of this one.
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - assertVisible: День не выбран.*
 - takeScreenshot: schedule-week
 - tapOn: Через неделю.*
@@ -57,7 +49,6 @@ appId: app.steady.mobile
 - assertVisible: Сегодня, Раз в неделю
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn: Убрать день
 - tapOn:
     id: save-schedule
@@ -72,7 +63,6 @@ appId: app.steady.mobile
     id: start-stopwatch
 - assertVisible:
     id: skip-blocked
-- waitForAnimationToEnd
 - takeScreenshot: details-skip-blocked
 - tapOn: Назад
 - tapOn:
@@ -86,18 +76,15 @@ appId: app.steady.mobile
 - assertVisible: Детали задачи
 - assertNotVisible:
     id: skip-blocked
-- waitForAnimationToEnd
 
 # A skipped week stays in «Сегодня» and is not among the done ones; the next one has its own.
 - tapOn:
     id: skip-task
 - assertVisible:
     id: skipped
-- waitForAnimationToEnd
 - takeScreenshot: details-skipped
 - tapOn: Назад
 - assertVisible: Подвести итоги недели, Эта неделя · день не выбран, пропущено, Раз в неделю
-- waitForAnimationToEnd
 - takeScreenshot: today-weekly
 - stopApp
 - launchApp

@@ -21,7 +21,6 @@ appId: app.steady.mobile
 - eraseText: 16
 - inputText: Написать в страховую
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: priority-flag
 - assertVisible: Без приоритета

@@ -10,7 +10,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Гостевое письмо
 - tapOn:
     id: create-task
@@ -36,7 +35,6 @@ tags:
     id: nav-focus
 - tapOn:
     id: edit-settings
-- waitForAnimationToEnd
 - tapOn:
     id: plan-work-more
 - tapOn:
@@ -55,28 +53,22 @@ tags:
 
 # The stub knows an account once its password was changed.
 - tapOn: Войти
-- waitForAnimationToEnd
 - tapOn:
     id: sign-in-email
-- waitForAnimationToEnd
 - inputText: anna@example.test
 - tapOn:
     id: forgot-password
 - assertVisible: Восстановление пароля
-- waitForAnimationToEnd
 - tapOn:
     id: request-code
 - extendedWaitUntil:
     visible: Код из 6 цифр отправлен на anna@example.test.
     timeout: 15000
-- waitForAnimationToEnd
 - inputText: '246810'
 - tapOn:
     id: new-password
-- waitForAnimationToEnd
 - inputText: new-test-password
 - tapOn: Код из 6 цифр отправлен на.*
-- waitForAnimationToEnd
 - tapOn:
     id: change-password
 # iOS may offer to save the password seconds after the form closes and cover the screen.
@@ -97,7 +89,6 @@ tags:
 - assertVisible: 'Задачи: 1 задача'
 - assertVisible: 'Результаты: 1 результат'
 - assertVisible: 'Настройки помодоро: Перенести'
-- waitForAnimationToEnd
 - takeScreenshot: guest-import-offer
 - tapOn:
     id: move-guest

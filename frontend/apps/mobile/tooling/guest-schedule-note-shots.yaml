@@ -21,105 +21,84 @@ tags:
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: create-task
 - tapOn:
     id: task-title
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - takeScreenshot: schedule
 - tapOn:
     id: schedule-time
-- waitForAnimationToEnd
 - tapOn: '13:00'
-- waitForAnimationToEnd
 - takeScreenshot: schedule-time
 - tapOn:
     id: save-schedule
-- waitForAnimationToEnd
 
 - tapOn: Добавить заметку
-- waitForAnimationToEnd
 - inputText: ${output.build}
 - tapOn: Жирный
-- waitForAnimationToEnd
 - inputText: ${output.versions}
 - tapOn: Жирный
-- waitForAnimationToEnd
 - inputText: ${output.rest}
 - pressKey: Enter
 - tapOn: Маркированный список
-- waitForAnimationToEnd
 - inputText: ${output.check}
 - tapOn: Выделение
-- waitForAnimationToEnd
 - inputText: ${output.contrast}
 - tapOn: Выделение
 - pressKey: Enter
-- waitForAnimationToEnd
 - inputText: ${output.narrow}
 - pressKey: Enter
 - pressKey: Enter
-- waitForAnimationToEnd
 - inputText: ${output.brief}
 - tapOn: Ссылка
-- waitForAnimationToEnd
 - inputText: example.com/landing
-- waitForAnimationToEnd
 - takeScreenshot: note-link
 - tapOn:
     id: apply-link
-- waitForAnimationToEnd
 - pressKey: Enter
 - tapOn: Нумерованный список
-- waitForAnimationToEnd
 - inputText: ${output.contrast}
-- waitForAnimationToEnd
 - takeScreenshot: details-note
 - tapOn:
     id: note-done
-- waitForAnimationToEnd
 - takeScreenshot: details-note-shown
 - tapOn:
     id: delete-task
-- waitForAnimationToEnd
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-deleted
 - tapOn:
     id: task-title
-- waitForAnimationToEnd
 - takeScreenshot: trash-details
 - tapOn: Назад
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-today
 
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Позвонить в банк
 - tapOn: Подробнее
-- waitForAnimationToEnd
+# On iPhone the note is behind the actions of the form, which stand on the keyboard.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,45%
+          end: 50%,20%
+      - waitForAnimationToEnd
 - tapOn: Добавить заметку
-- waitForAnimationToEnd
 - inputText: ${output.ask}
 - tapOn: Выделение
-- waitForAnimationToEnd
 - inputText: ${output.limit}
 - tapOn: Выделение
-- waitForAnimationToEnd
 - inputText: ${output.until}
-- waitForAnimationToEnd
 - tapOn:
     id: note-done
-- waitForAnimationToEnd
 - takeScreenshot: create-form

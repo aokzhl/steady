@@ -13,7 +13,6 @@ tags:
     id: nav-focus
 - tapOn:
     id: edit-settings
-- waitForAnimationToEnd
 - assertVisible: 'Сбросить цикл: 0 из 4'
 - takeScreenshot: pomodoro-settings
 - tapOn:
@@ -55,7 +54,6 @@ tags:
 - assertVisible:
     id: session-indicator
     text: Помодоро · Короткий отдых, 05:00, ожидание
-- waitForAnimationToEnd
 - takeScreenshot: focus-page-waiting
 - tapOn: Начать отдых
 - assertVisible:
@@ -67,7 +65,6 @@ tags:
     text: 'Помодоро, .*, Интервал 2 из 4'
 - tapOn:
     id: adjust-time
-- waitForAnimationToEnd
 - assertVisible:
     id: adjusted-time
     text: 'Новый остаток: 05:\d\d'
@@ -105,7 +102,6 @@ tags:
     id: nav-tasks
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: create-task
@@ -114,7 +110,6 @@ tags:
 - tapOn: 'Инструменты времени: Подготовить первый экран лендинга'
 - tapOn:
     id: configure-pomodoro
-- waitForAnimationToEnd
 - tapOn:
     id: plan-work-more
 - tapOn:
@@ -127,7 +122,6 @@ tags:
 - assertVisible:
     id: focus-dial
     text: 'Помодоро, 0[12]:\d\d, Интервал 1 из 4'
-- waitForAnimationToEnd
 - tapOn:
     id: stop-session
 - assertNotVisible:
@@ -141,17 +135,14 @@ tags:
 - swipe:
     start: 50%, 70%
     end: 50%, 25%
-- waitForAnimationToEnd
 - assertVisible:
     id: edit-plan
 - assertVisible:
     id: task-plan
     text: 4 × 2 мин · отдых 5 / 15 мин
-- waitForAnimationToEnd
 - takeScreenshot: details-tools
 - tapOn:
     id: edit-plan
-- waitForAnimationToEnd
 - tapOn:
     id: plan-intervals
 - eraseText: 2

@@ -11,7 +11,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Гостевое письмо
 - tapOn:
     id: create-task
@@ -37,7 +36,6 @@ tags:
     id: nav-focus
 - tapOn:
     id: edit-settings
-- waitForAnimationToEnd
 - tapOn:
     id: plan-work-more
 - tapOn:
@@ -77,7 +75,6 @@ tags:
 - assertVisible: 'Задачи: 1 задача'
 - assertVisible: 'Результаты: 1 результат'
 - assertVisible: 'Настройки помодоро: Перенести'
-- waitForAnimationToEnd
 - takeScreenshot: guest-import-offer
 - tapOn:
     id: leave-guest

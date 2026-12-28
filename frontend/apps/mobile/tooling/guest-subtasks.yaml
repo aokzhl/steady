@@ -14,31 +14,25 @@ tags:
 # The form takes subtasks before the task is there: «Готово» of the keyboard adds one after another.
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: full-form
 - assertVisible:
     id: create-from-draft
-- waitForAnimationToEnd
 # «Подзадачи» may be under the keyboard of the title.
 - pressKey: Enter
-- waitForAnimationToEnd
 - tapOn:
     id: new-subtask
-- waitForAnimationToEnd
 - inputText: Подобрать референсы
 - pressKey: Enter
 - assertVisible:
     id: subtask-title
     text: Подобрать референсы
-- waitForAnimationToEnd
 - inputText: Собрать черновик
 - pressKey: Enter
 - assertVisible:
     id: subtask-title
     text: Собрать черновик
-- waitForAnimationToEnd
 - takeScreenshot: new-task-subtasks
 
 # A subtask of the form has a label and a note of its own. On Android the sheet behind has the same
@@ -48,14 +42,12 @@ tags:
     text: Собрать черновик
 - assertVisible:
     id: draft-subtask-title
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
     childOf:
       id: draft-subtask
 - assertVisible:
     id: label-name
-- waitForAnimationToEnd
 - inputText: важное
 - tapOn:
     id: create-label
@@ -65,17 +57,13 @@ tags:
 - tapOn:
     id: labels-done
 - assertVisible: Убрать метку важное
-- waitForAnimationToEnd
 - tapOn:
     text: Добавить заметку
     childOf:
       id: draft-subtask
-- waitForAnimationToEnd
 - inputText: ${output.note}
-- waitForAnimationToEnd
 - tapOn:
     id: note-done
-- waitForAnimationToEnd
 - takeScreenshot: draft-subtask
 - tapOn:
     id: draft-subtask-done
@@ -86,16 +74,13 @@ tags:
 - assertVisible: Детали задачи
 
 # The details of the created task add one more and mark the first.
-- waitForAnimationToEnd
 - tapOn:
     id: new-subtask
-- waitForAnimationToEnd
 - inputText: Отправить на ревью
 - pressKey: Enter
 - assertVisible:
     id: subtask-title
     text: Отправить на ревью
-- waitForAnimationToEnd
 - tapOn:
     id: subtask-checkbox
     text: Подобрать референсы
@@ -112,13 +97,11 @@ tags:
     text: 'Приоритет: Без приоритета'
     childOf:
       id: child-details
-- waitForAnimationToEnd
 - takeScreenshot: child-details
 - tapOn:
     id: open-parent
 - assertNotVisible:
     id: open-parent
-- waitForAnimationToEnd
 - takeScreenshot: details-subtasks
 - tapOn: Назад
 
@@ -135,7 +118,6 @@ tags:
 - tapOn: Подготовить первый экран лендинга › Отправить на ревью
 - assertVisible:
     id: open-parent
-- waitForAnimationToEnd
 - tapOn:
     id: delete-task
     waitToSettleTimeoutMs: 500
@@ -162,20 +144,16 @@ tags:
 # The filter keeps both tasks only for their subtasks: the second gets one with the label too.
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Отправить прототип команде
 - tapOn:
     id: create-task
 - assertVisible:
     id: task-checkbox
     text: Отправить прототип команде
-- waitForAnimationToEnd
 - tapOn: Отправить прототип команде, Сегодня
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: new-subtask
-- waitForAnimationToEnd
 - inputText: Собрать ссылки на макеты
 - pressKey: Enter
 - assertVisible:
@@ -186,7 +164,6 @@ tags:
     text: Собрать ссылки на макеты
 - assertVisible:
     id: open-parent
-- waitForAnimationToEnd
 - tapOn:
     id: add-label
     childOf:
@@ -194,21 +171,17 @@ tags:
 - assertVisible:
     id: label-choice
     text: важное
-- waitForAnimationToEnd
 - tapOn:
     id: label-choice
     text: важное
 - tapOn:
     id: labels-done
 - assertVisible: Убрать метку важное
-- waitForAnimationToEnd
 - tapOn:
     id: open-parent
 - assertNotVisible:
     id: open-parent
-- waitForAnimationToEnd
 - tapOn: Назад
-- waitForAnimationToEnd
 - tapOn:
     id: subtasks-arrow
     index: 1
@@ -223,7 +196,6 @@ tags:
 - assertVisible:
     id: label-choice
     text: важное
-- waitForAnimationToEnd
 - tapOn:
     id: label-choice
     text: важное
@@ -231,7 +203,6 @@ tags:
     id: labels-done
 - assertNotVisible: 'Подготовить первый экран лендинга › Отправить на ревью'
 - assertVisible: 'Подготовить первый экран лендинга › Собрать черновик.*'
-- waitForAnimationToEnd
 - takeScreenshot: row-children-context
 
 # A task with subtasks repeats: its marks are of this day, and the next one has all of them open.
@@ -239,33 +210,24 @@ tags:
     id: open-lists
 - tapOn:
     id: list-all
-- waitForAnimationToEnd
 - tapOn: Отправить прототип команде, Сегодня.*
 - assertVisible: Детали задачи
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-chip
-- waitForAnimationToEnd
 - tapOn:
     id: schedule-repeat
-- waitForAnimationToEnd
 - tapOn:
     id: repeat-kind
-- waitForAnimationToEnd
 - tapOn: Каждый день
-- waitForAnimationToEnd
 - tapOn:
     id: save-schedule
 - assertVisible: Сегодня, Каждый день
-- waitForAnimationToEnd
 - tapOn:
     id: subtask-checkbox
     text: Собрать ссылки на макеты
 - assertVisible: 'Подзадачи: выполнено 1 из 1'
-- waitForAnimationToEnd
 - takeScreenshot: series-details
 - tapOn: Назад
-- waitForAnimationToEnd
 - tapOn:
     id: open-lists
 - tapOn:
@@ -274,7 +236,6 @@ tags:
 - assertVisible:
     id: child-checkbox
     text: Собрать ссылки на макеты
-- waitForAnimationToEnd
 - takeScreenshot: series-tomorrow
 # The first mark of tomorrow lasts through a restart, and so does the one of today.
 - tapOn:

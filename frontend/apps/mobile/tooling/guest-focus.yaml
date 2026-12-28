@@ -11,7 +11,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Подготовить первый экран лендинга
 - tapOn:
     id: create-task
@@ -118,7 +117,6 @@ tags:
 - assertVisible:
     id: focus-dial
     text: 'Помодоро, .*, Интервал 1 из 4'
-- waitForAnimationToEnd
 - takeScreenshot: focus-fullscreen
 - tapOn:
     id: close-focus
@@ -151,7 +149,6 @@ tags:
     id: start-pomodoro
 - assertVisible:
     id: close-focus
-- waitForAnimationToEnd
 - extendedWaitUntil:
     visible: Нет такого текста
     timeout: 1500
@@ -172,7 +169,6 @@ tags:
     id: start-pomodoro
 - assertVisible:
     id: close-focus
-- waitForAnimationToEnd
 - tapOn:
     id: close-focus
 - assertVisible: Детали задачи

@@ -25,6 +25,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
+import { runTogether } from './smoke/batch.mjs'
 import { emptyDirectory, flowUntil, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
 import {
   cache,
@@ -68,15 +69,22 @@ function parse(args) {
   }
 }
 
-async function runFlow({ device, flow, theme, output, metro, stand, stub }) {
-  emptyDirectory(output)
-  const account = flow.account && (await stand.createAccount())
+/** Opens a clean app for a flow. */
+async function openClean({ device, flow, theme, metro, account, stand, stub }) {
   await device.reset({ theme, metro: metro.port, ca: account ? stand.ca : flow.sso && stub.ca })
   await device.open(metro.url)
   await until(device.connected, {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
   })
+}
+
+/** Runs one flow by itself, as those of an account, each with its own. */
+async function runFlow({ flow, output, ...run }) {
+  const { device, stand } = run
+  emptyDirectory(output)
+  const account = flow.account && (await stand.createAccount())
+  await openClean({ ...run, flow, account })
   const env = account ? { EMAIL: account.email, PASSWORD: account.password, MAIL: stand.mail } : {}
   await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)
@@ -174,9 +182,34 @@ async function main() {
     }
     // A theme at a time: switching it restarts nothing but takes the device a moment.
     for (const theme of themes) {
-      for (const flow of flows) {
-        const wanted = chosen.length ? chosen : flow.themes ? themes : ['light']
-        if (!wanted.includes(theme)) continue
+      const suffix = theme === 'dark' ? '-dark' : ''
+      const wanted = flows.filter((flow) =>
+        (chosen.length ? chosen : flow.themes ? themes : ['light']).includes(theme),
+      )
+      const together = wanted.filter(({ account }) => !account)
+      if (together.length) {
+        const output = join(results, platform, 'guest' + suffix)
+        emptyDirectory(output)
+        const before = failed.length
+        await runTogether({
+          ...{ device, output, flows: together },
+          prepare(flow) {
+            say(`${platform}: ${flow.name}${suffix}…`)
+            return openClean({ device, flow, theme, metro, stand, stub })
+          },
+          onDone({ name, took, failure }) {
+            if (stopping) return
+            const variant = `${platform}: ${name}${suffix}`
+            say(`${variant} ${failure === null ? 'прошёл' : 'УПАЛ'}${took ? `, ${took}` : ''}`)
+            if (failure === null) return
+            failed.push(variant)
+            console.error(failure)
+          },
+        })
+        if (stopping) return
+        if (failed.length > before) console.error(`Снимки и логи: ${output}`)
+      }
+      for (const flow of wanted.filter(({ account }) => account)) {
         const variant = theme === 'dark' ? `${flow.name}-dark` : flow.name
         const name = `${platform}: ${variant}`
         const output = join(results, platform, variant)

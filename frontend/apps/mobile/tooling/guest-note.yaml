@@ -11,7 +11,6 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Лендинг
 - tapOn:
     id: create-task
@@ -23,35 +22,27 @@ appId: app.steady.mobile
 # The formats of the bar apply to what is typed next, Enter begins a new line or item.
 - tapOn: Добавить заметку
 - assertVisible: Жирный
-- waitForAnimationToEnd
 - inputText: 'Draft '
 - tapOn: Жирный
-- waitForAnimationToEnd
 - inputText: two versions
 - tapOn: Жирный
-- waitForAnimationToEnd
 - inputText: ' of it'
 - pressKey: Enter
 - tapOn: Маркированный список
-- waitForAnimationToEnd
 - inputText: 'Check '
 - tapOn: Выделение
-- waitForAnimationToEnd
 - inputText: contrast
 - tapOn: Выделение
 - pressKey: Enter
-- waitForAnimationToEnd
 - inputText: Small screen
 - pressKey: Enter
 - pressKey: Enter
 # «Ссылка» without a selection inserts the address.
 - tapOn: Ссылка
-- waitForAnimationToEnd
 - inputText: example.com/m
 - tapOn:
     id: apply-link
 - assertVisible: Жирный
-- waitForAnimationToEnd
 - assertVisible: Сохранено
 - tapOn:
     id: note-done
@@ -64,9 +55,7 @@ appId: app.steady.mobile
 # A change stays without «Готово» once the note tells it is saved.
 - tapOn: Small screen
 - assertVisible: Жирный
-- waitForAnimationToEnd
 - inputText: ' of a phone'
-- waitForAnimationToEnd
 - extendedWaitUntil:
     visible: Сохранено
     timeout: 10000
@@ -86,10 +75,8 @@ appId: app.steady.mobile
 # The draft of the full form keeps the note, and the created task has it.
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Банк
 - tapOn: Подробнее
-- waitForAnimationToEnd
 # The keyboard stays and covers the note.
 - runFlow:
     when:
@@ -108,7 +95,6 @@ appId: app.steady.mobile
       - waitForAnimationToEnd
 - tapOn: Добавить заметку
 - assertVisible: Жирный
-- waitForAnimationToEnd
 - inputText: Ask the limit
 # The keyboard goes away with the bar.
 - runFlow:
@@ -132,9 +118,7 @@ appId: app.steady.mobile
     timeout: 30000
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - tapOn: Продолжить черновик
-- waitForAnimationToEnd
 - assertVisible: Ask the limit
 - tapOn: Создать задачу
 - assertVisible: Детали задачи

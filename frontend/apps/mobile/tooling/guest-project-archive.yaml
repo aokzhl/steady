@@ -10,10 +10,8 @@ tags:
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Студия
 - pressKey: Enter
 - assertVisible:
@@ -21,7 +19,6 @@ tags:
     text: Студия
 - tapOn:
     id: new-project
-- waitForAnimationToEnd
 - inputText: Обучение
 - pressKey: Enter
 - assertVisible:
@@ -32,12 +29,9 @@ tags:
 - longPressOn:
     id: project
     text: Студия
-- waitForAnimationToEnd
 - tapOn: Переименовать
-- waitForAnimationToEnd
 - eraseText: 6
 - inputText: Студия дизайна
-- waitForAnimationToEnd
 - takeScreenshot: project-rename
 - pressKey: Enter
 - assertVisible:
@@ -51,15 +45,11 @@ tags:
 # «⋯» of the heading: the colour, then the name in place.
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: Цвет
-- waitForAnimationToEnd
 - tapOn: Синий
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: Цвет
-- waitForAnimationToEnd
 - takeScreenshot: project-menu
 # The middle of «Закрыть меню» is under the menu.
 - tapOn:
@@ -67,12 +57,9 @@ tags:
 - assertNotVisible: Закрыть меню
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: Переименовать
-- waitForAnimationToEnd
 - eraseText: 14
 - inputText: Студия
-- waitForAnimationToEnd
 - takeScreenshot: heading-rename
 - pressKey: Enter
 - assertNotVisible:
@@ -82,35 +69,29 @@ tags:
 # The archive: the tasks leave the shared lists and can only be read in the project.
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: project
     text: Обучение
 - tapOn:
     id: new-task
-- waitForAnimationToEnd
 - inputText: Посмотреть лекцию
 - tapOn:
     id: create-task
 - assertVisible: Посмотреть лекцию
 - tapOn:
     id: project-menu
-- waitForAnimationToEnd
 - tapOn: В архив
 - assertVisible: Проект · в архиве
 - assertNotVisible:
     id: new-task
-- waitForAnimationToEnd
 - takeScreenshot: archived-list
 - tapOn:
     id: task-title
 - assertVisible: Восстановите проект, чтобы изменить задачу.
-- waitForAnimationToEnd
 - takeScreenshot: archived-details
 - tapOn: Назад
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-inbox
 - assertNotVisible: Посмотреть лекцию.*
@@ -122,7 +103,6 @@ tags:
     timeout: 30000
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - assertNotVisible: 'Обучение.*'
 - tapOn:
     id: project-archive
@@ -132,7 +112,6 @@ tags:
 - assertVisible: Проект · в архиве
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - takeScreenshot: project-archived
 - tapOn:
     id: restore-project
@@ -146,7 +125,6 @@ tags:
 - assertVisible: Посмотреть лекцию
 - tapOn:
     id: open-lists
-- waitForAnimationToEnd
 - tapOn:
     id: list-all
 - assertVisible: 'Обучение, открытых: 1'
