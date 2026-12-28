@@ -52,6 +52,14 @@ export function childModuleRules(rootDir, source) {
         `${source}/modules/!(${directoryName(parent)})/**`,
       ],
     })
+    // What binds the children together is not theirs to know: they name what they need of it by a type.
+    rules.push({
+      name: `${parent} composition files`,
+      targets: [...moduleSegments]
+        .filter((segment) => segment !== 'commons')
+        .map((segment) => `${parent}/${segment}/**`),
+      allowedIn: compositionFiles(children),
+    })
     for (const child of children) {
       rules.push(privateFiles(child, [`${child}/**`]), {
         name: `${child} owner`,
