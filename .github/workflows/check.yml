@@ -88,6 +88,8 @@ jobs:
     if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      MISE_ENABLE_TOOLS: node,pnpm
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -177,6 +179,9 @@ jobs:
     # The arm64 app of the developers is checked by desktop:smoke before a pull request.
     runs-on: macos-15-intel
     timeout-minutes: 20
+    env:
+      # The other tools check the code on Linux; each one is one more download that may break.
+      MISE_ENABLE_TOOLS: node,pnpm
     strategy:
       fail-fast: false
       matrix:
