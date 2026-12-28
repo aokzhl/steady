@@ -80,7 +80,7 @@ const ofLinux = {
   ArrowLeft: 'Home',
   ArrowUp: 'Control+Home',
   ArrowDown: 'Control+End',
-  ...Object.fromEntries([...'abiuzxcv'].map((key) => [key, 'Control+' + key])),
+  ...Object.fromEntries([...'abihuzxcv'].map((key) => [key, 'Control+' + key])),
 }
 /** Lets the scenarios press the shortcuts of macOS on Linux too. */
 function pressAsOnLinux(page) {
