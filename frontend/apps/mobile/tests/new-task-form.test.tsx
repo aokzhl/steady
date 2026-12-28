@@ -320,6 +320,22 @@ test('a draft that cannot be read leaves the typed title in its row, and the nex
   expect(title()).toHaveDisplayValue('Позвонить в банк')
 })
 
+test('a second press on «Черновик» while it is being read keeps the title typed before it', async () => {
+  await openLists()
+  device.drafts.set('guest', { ...newDraft('today', today()), title: 'Черновик отчёта' })
+  await press('Новая задача')
+  await typeTitle('Позвонить в банк')
+  const open = screen.getByRole('button', { name: 'Продолжить черновик' })
+  await act(async () => {
+    fireEvent.press(open)
+    fireEvent.press(open)
+  })
+  expect(title()).toHaveDisplayValue('Черновик отчёта')
+  await press('Назад')
+  await press('Новая задача')
+  expect(title()).toHaveDisplayValue('Позвонить в банк')
+})
+
 test('a second press adds the task once, and its answer closes no sheet opened meanwhile', async () => {
   await openLists()
   let written = () => {}

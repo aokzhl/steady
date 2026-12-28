@@ -240,6 +240,8 @@ export class NewTaskStore {
 
   /** Turns the row into the full form with the stored draft or, without one, with what is typed. */
   readonly openForm = async ({ schedules = false }: OpenFormOptions = {}) => {
+    // A second press while the draft is being read would set aside its title instead of the typed one.
+    if (this.opening.isRunning || this.isFull) return
     this.quick.forget()
     runInAction(() => (this.schedulesFirst = schedules))
     const opened = await this.opening.run()
