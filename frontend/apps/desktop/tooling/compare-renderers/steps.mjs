@@ -552,16 +552,16 @@ function calendarSteps(page) {
     'открыть день с «Ещё»': async () => (await dayOf('today')).locator('.month-more').click(),
     'снова к месяцу': () => inHeading('К месяцу').click(),
     'неделя на свой день': async () => {
-      await main(() =>
+      const monday = await main(() => {
+        let day = null
         window.__main.change(({ marks, tasks }) => {
-          marks['o-week'].scheduledOn = tasks.find(({ id }) => id === 'week').monday
-        }),
-      )
-      await pause()
-      await page.evaluate(() => {
-        const cell = document.querySelector('[data-task-id="o-week"]')?.closest('[data-day]')
-        cell?.querySelector('.month-date').click()
+          day = marks['o-week'].scheduledOn = tasks.find(({ id }) => id === 'week').monday
+        })
+        return day
       })
+      await pause()
+      // By its day: on a Monday the task is under «Ещё N» of today.
+      await page.locator(`[data-day="${monday}"] .month-date`).click()
     },
     'пропустить неделю в дне': async () => {
       await row('week')
