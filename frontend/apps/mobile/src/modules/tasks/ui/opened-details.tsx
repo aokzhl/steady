@@ -2,10 +2,10 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useState } from 'react'
 import { Alert } from '@/shared/ui/alert'
 import type { OpenSpace } from '../model/open-space'
-import type { ShownRows } from '../model/rows'
+import type { ShownRows } from '../commons/model/rows'
 import { ScreenTasks } from '../model/screen-tasks'
-import { markFailed, notRestored, SkipProblem } from './row-problems'
-import { TaskDetails } from './task-details'
+import { markFailed, notRestored, SkipProblem } from '../commons/ui/row-problems'
+import { TaskDetails } from '../task-details'
 
 /**
  * What the user does with the tasks on a screen: their marks, and whose details are open. They stay open

@@ -9,13 +9,18 @@ import { Appear } from '@/shared/ui/appear'
 import { FoldingRows } from '@/shared/ui/fold'
 import { useScreenScroll } from '@/shared/ui/screen'
 import { spacing } from '@/shared/ui/theme'
-import { ListRows } from '../model/list-rows'
-import { emptyList, regionName } from '../model/list-words'
+import {
+  emptyList,
+  EmptyList,
+  ListFilters,
+  ListRows,
+  ReadError,
+  ReadsOn,
+  regionName,
+  Section,
+} from '../task-list'
 import type { OpenSpace } from '../model/open-space'
-import { ListFilters } from './list-filters'
-import { ReadsOn, Section } from './list-parts'
 import { OpenedDetails, TaskProblems, useOpenTasks } from './opened-details'
-import { EmptyList, ReadError } from './task-row'
 import { useRestoredTasks, useTasks } from './tasks-provider'
 
 /** More rows than a screen shows at once. */

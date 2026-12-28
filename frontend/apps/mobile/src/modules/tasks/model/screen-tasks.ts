@@ -3,9 +3,9 @@ import { makeObservable, observableRef, reaction, runInAction } from 'mobx'
 import { AccessibilityInfo } from 'react-native'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import type { OpenSpace } from './open-space'
-import { RowCommands } from './row-commands'
-import { hasRow, type RowActions, type ShownRow, type ShownRows } from './rows'
-import { TaskSheet } from './task-sheet'
+import { RowCommands } from '../commons/model/row-commands'
+import { hasRow, type RowActions, type ShownRow, type ShownRows } from '../commons/model/rows'
+import { TaskSheet } from '../task-details'
 
 /** What the user does with the tasks of one screen: their marks, and whose details are open over it. */
 export class ScreenTasks {

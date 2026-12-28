@@ -28,6 +28,7 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { ToolMenu } from '@/modules/focus'
 import { LabelBadges } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
+import { RepeatMark } from '@/modules/task-schedule'
 import { Action } from '@/shared/ui/action'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows } from '@/shared/ui/fold'
@@ -42,8 +43,7 @@ import {
   typography,
   useColors,
 } from '@/shared/ui/theme'
-import { PriorityMark } from './priority'
-import { RepeatMark } from './schedule-sheet'
+import { PriorityMark } from '../../commons/ui/priority'
 
 /** How much of a task shows that is in the list only to tell where its subtask belongs. */
 const contextOpacity = 0.55

@@ -17,8 +17,8 @@ import { createFormControl } from 'react-hook-form'
 import { LabelPicker } from '@/modules/labels'
 import type { PhoneStore } from '@/modules/space'
 import { tasksFor } from '@/modules/task-space'
+import type { NoteEditor } from '@/modules/task-note'
 import { followed } from '@/shared/lib/followed'
-import type { NoteEditor } from './note-editor'
 
 /** What a new task needs of the open space. */
 export type NewTaskSpace = {

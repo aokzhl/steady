@@ -4,7 +4,7 @@ import type { TasksStore } from '@steady/stores'
 import { compareStructural, computed } from 'mobx'
 import { observer } from 'mobx-react-lite'
 import { memo, useMemo } from 'react'
-import type { RowActions, RowsPlace } from '../model/rows'
+import type { RowActions, RowsPlace } from '../../commons/model/rows'
 import { ChildRow } from './task-row'
 import { useAskedMark, TaskWithSubtasks } from './task-with-subtasks'
 

@@ -1,7 +1,7 @@
 import { Command } from '@steady/stores'
 import type { PhoneStore } from '@/modules/space'
+import { saveWaitingNotes } from '@/modules/task-note'
 import { assertDone } from './assert-done'
-import { saveWaitingNotes } from './task-note'
 
 /**
  * The commands of the rows of one screen, which the details over it share. What could not be done is told

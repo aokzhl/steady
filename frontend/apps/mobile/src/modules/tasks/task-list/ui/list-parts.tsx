@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import type { PhoneStore } from '@/modules/space'
 import { useScreenScroll } from '@/shared/ui/screen'
 import type { ListRows, ListSection } from '../model/list-rows'
-import type { RowActions } from '../model/rows'
+import type { RowActions } from '../../commons/model/rows'
 import { ListRow } from './list-row'
 import { TaskGroup, TaskRows } from './task-row'
 

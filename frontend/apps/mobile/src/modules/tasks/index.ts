@@ -1,10 +1,9 @@
 export type { OpenSpace } from './model/open-space'
-export type { RowActions, RowsPlace, ShownRows } from './model/rows'
+export type { RowActions, RowsPlace, ShownRows } from './commons/model/rows'
 export { TaskNotice, TasksProvider, useRestoredTasks, useTasks } from './ui/tasks-provider'
 export { ListHeading, ListsButton, NewTask, NewTaskOn } from './ui/screen-parts'
 export { TaskListView } from './ui/task-list'
 export { SearchButton } from './ui/task-search'
 // For the other screens with tasks, as the calendar.
-export { ListRow } from './ui/list-row'
+export { ListRow, ReadError, TaskGroup, TaskRows } from './task-list'
 export { OpenedDetails, TaskProblems, useOpenTasks } from './ui/opened-details'
-export { ReadError, TaskGroup, TaskRows } from './ui/task-row'

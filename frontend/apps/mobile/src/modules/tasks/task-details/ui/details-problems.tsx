@@ -7,7 +7,7 @@ import { Text } from 'react-native'
 import { Alert } from '@/shared/ui/alert'
 import { typography, useColors } from '@/shared/ui/theme'
 import type { TaskSheet } from '../model/task-sheet'
-import { markFailed, notRestored, SkipProblem } from './row-problems'
+import { markFailed, notRestored, SkipProblem } from '../../commons/ui/row-problems'
 
 /** How far the changes of the task got, each note once. */
 const DeliveryNotes = ({ deliveries }: { deliveries: TaskDetails['deliveries'] }) => {

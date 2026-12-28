@@ -1,8 +1,8 @@
 import { observer } from 'mobx-react-lite'
 import type { ComponentProps, ReactNode } from 'react'
-import { ListHeading as Heading } from './list-heading'
-import { ListsButton as Lists } from './lists-drawer'
-import { NewTask as NewTaskButton, NewTaskOn as NewTaskOnDay } from './new-task'
+import { ListHeading as Heading } from '../task-list'
+import { ListsButton as Lists } from '../sidebar'
+import { NewTask as NewTaskButton, NewTaskOn as NewTaskOnDay } from '../new-task'
 import { useRestoredTasks } from './tasks-provider'
 
 // The parts of the module with the open space given to them. Until the space and the place the user left it

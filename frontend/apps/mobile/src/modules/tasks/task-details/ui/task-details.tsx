@@ -2,9 +2,9 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useId } from 'react'
 import { View } from 'react-native'
 import { FocusOver, useFocus } from '@/modules/focus'
+import { NoteBar, useNoteEditor } from '@/modules/task-note'
 import { Sheet } from '@/shared/ui/sheet'
 import { spacing } from '@/shared/ui/theme'
-import { useNoteEditor } from '../model/note-editor'
 import type { TaskSheet } from '../model/task-sheet'
 import { DetailsActions, RestoreAction } from './details-actions'
 import {
@@ -22,7 +22,6 @@ import {
   ToolsPart,
 } from './details-fields'
 import { DetailsProblems, NotRestorable, PlanProblem, whyNotRestorable } from './details-problems'
-import { NoteBar } from './note-bar'
 
 /**
  * The details of an occurrence: its title, schedule, priority, note, «Фокус ▾», the mark

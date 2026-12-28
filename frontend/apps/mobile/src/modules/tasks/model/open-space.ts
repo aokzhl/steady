@@ -34,11 +34,11 @@ import {
 } from 'mobx'
 import type { PhoneStore } from '@/modules/space'
 import { reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
+import { forgetNotes, restoreTask, saveWaitingNotes } from '@/modules/task-note'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import { NoticeStore } from '@/shared/lib/notice-store'
-import { createSubtaskTitles } from './subtasks'
+import { createSubtaskTitles } from '../commons/model/subtasks'
 import { readTask } from './read-task'
-import { forgetNotes, restoreTask, saveWaitingNotes } from './task-note'
 
 type AddedTask = {
   id: string

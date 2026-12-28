@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { checkDelay, strike } from '@/shared/lib/motion'
 import { useAsked } from '@/shared/ui/checkbox'
 import { Fold, FoldingRows, useStaying } from '@/shared/ui/fold'
-import type { RowActions } from '../model/rows'
+import type { RowActions } from '../../commons/model/rows'
 import { TaskRow } from './task-row'
 
 /** How long a row that a mark takes away stays for the mark to be seen, in ms. */

@@ -4,7 +4,7 @@ import { foundCount, listSections, type TaskListSection } from '@steady/task-syn
 import { firstView } from '@steady/task-sync/view-state'
 import { compareStructural, computed, makeObservable, observableRef, runInAction } from 'mobx'
 import type { PhoneStore } from '@/modules/space'
-import type { RowsPlace } from './rows'
+import type { RowsPlace } from '../../commons/model/rows'
 
 /** A group of the list with the places of its tasks; a task itself is read by its row alone. */
 export type ListSection = Omit<TaskListSection, 'items'> & { rows: readonly ListedRecord[] }

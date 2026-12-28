@@ -7,12 +7,10 @@ import { Keyboard, View, type TextInputInstance } from 'react-native'
 import { TaskTools } from '@/modules/focus'
 import { LabelsField, useLabelPicker } from '@/modules/labels'
 import { useLabels } from '@/modules/space'
+import { NoteBar, NoteField, useNoteEditor } from '@/modules/task-note'
 import { Action } from '@/shared/ui/action'
 import { Sheet } from '@/shared/ui/sheet'
 import { TextField } from '@/shared/ui/text-field'
-import { useNoteEditor } from '../model/note-editor'
-import { NoteBar } from './note-bar'
-import { NoteField } from './note-field'
 import { NotSaved } from './not-saved'
 
 /**
