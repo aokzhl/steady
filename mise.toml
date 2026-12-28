@@ -96,11 +96,11 @@ description = "Проверить сессии sso и Focus по HTTPS на ст
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth"
 
 [tasks."sync:smoke"]
-description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30)"
+description = "Проверить синхронизацию задач между двумя клиентами на стенде с PowerSync (MVP 27–30): [--part 1/2]"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh sync"
 
 [tasks."stand:smoke"]
-description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI"
+description = "Выполнить auth:smoke и sync:smoke на одном стенде, как CI на двух машинах: [--part 1/2]"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth sync"
 
 [tasks."desktop:sync-smoke"]

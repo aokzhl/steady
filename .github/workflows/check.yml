@@ -120,11 +120,21 @@ jobs:
             backend/services/sso/coverage.xml
             backend/services/focus/coverage.xml
 
+  # Two machines share the check of the synchronisation; replication-smoke.ts parts it.
   stand:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Sign-in takes a few seconds, so one machine is enough for it.
+          - part: 1
+            task: stand:smoke
+          - part: 2
+            task: sync:smoke
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -132,8 +142,15 @@ jobs:
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
           version: 2026.2.23
-      - run: mise run setup
-      - run: mise run stand:smoke
+      # Docker takes the images of the stand meanwhile.
+      - run: |
+          bash tooling/stand.sh images & images=$!
+          mise run setup
+          wait "$images"
+      - run: mise run "$TASK" --part "$PART/2"
+        env:
+          TASK: ${{ matrix.task }}
+          PART: ${{ matrix.part }}
 
   # Railway builds these images from main right after a merge, so a broken one would stop the release.
   images:
