@@ -59,6 +59,20 @@ test('the results of the search before stay until the ones of the next one come'
   expect(shown('макеты')).toBe('1')
 })
 
+test('what was found before another search is not taken for an answer of now', async () => {
+  const { ask, asked, shown, settle } = openSearch()
+  ask('макет')
+  asked[0]!.resolve(1)
+  await settle()
+  ask('отчёт')
+  ask('макет')
+  // The task may have been deleted in between.
+  expect(shown('макет')).toBe('1…')
+  asked[2]!.resolve(0)
+  await settle()
+  expect(shown('макет')).toBe('0')
+})
+
 test('an answer that comes late does not take the place of a newer one', async () => {
   const { ask, asked, shown, settle } = openSearch()
   ask('м')

@@ -140,10 +140,15 @@ export class SpaceStore<Place extends string = string> {
    */
   watch() {
     let unwatch = () => {}
+    let wereForFocus = false
     const stop = reaction(
       () => this.request,
       (request) => {
         unwatch()
+        const areForFocus = this.place.view?.module === 'focus'
+        // «Все задачи» may be the open list too, with a filter that these rows do not know.
+        if (areForFocus !== wereForFocus) this.tasks.forgetRows()
+        wereForFocus = areForFocus
         unwatch = this.api.watch(request, (update) => this.receive(update, request))
       },
       { fireImmediately: true },

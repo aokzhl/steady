@@ -109,6 +109,7 @@ export class TasksStore {
       rows: computed,
       items: computed,
       openedDetails: computed({ equals: compareOpened }),
+      forgetRows: action,
       receive: action,
     })
   }
@@ -258,6 +259,10 @@ export class TasksStore {
     return this.runner.problem(kind)
   }
 
+  /** The rows are not to show any more, though the next ones may be of the same list. */
+  forgetRows() {
+    this.read = null
+  }
   receive(
     { tasks, occurrences, list, hasMore, calendar, details, counts, empty }: TasksSnapshot,
     request: SpaceRequest,

@@ -110,6 +110,15 @@ test('a done task with an open subtask still has something to do', async () => {
   expect(take()).toEqual(['23 doctor,lunch'])
 })
 
+test('a task that was done meanwhile is found though it shows no more', async () => {
+  const { calendar, send } = await openCalendar()
+  const next = month()
+  next.occurrences[0] = occurrence('doctor', 'doctor', { completed: true, plannedTime: 600 })
+  send(next)
+  expect(calendar.rowsOn(today).map(({ id }) => id)).toEqual(['lunch'])
+  expect(calendar.find('doctor')?.id).toBe('doctor')
+})
+
 test('a task is found wherever it is now, until the calendar has it no more', async () => {
   const { calendar, tasks, send, space } = await openCalendar()
   await tasks.occurrence('doctor')!.move(null)

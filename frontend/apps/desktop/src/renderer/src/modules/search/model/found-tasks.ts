@@ -25,8 +25,8 @@ const keyOf = ({ query, list, filter, today, everywhere }: TaskSearch) =>
  * came before it, and the ones of the search before stay until the next ones come.
  */
 export class FoundTasks {
-  /** The last answer with the search it is of and its place among the requests. */
-  private found: { key: string; data: Answer; turn: number } | null = null
+  /** The last answer, its place among the requests and its search; null once another one was asked for. */
+  private found: { key: string | null; data: Answer; turn: number } | null = null
   /** The search that could not be made. */
   private failed: string | null = null
   private asked: { key: string; search: TaskSearch } | null = null
@@ -67,6 +67,8 @@ export class FoundTasks {
     if (this.asked?.key === key) return
     this.asked = { key, search }
     this.failed = null
+    // The tasks were not followed for it since: also the same search has to be answered anew.
+    if (this.found) this.found = { ...this.found, key: null }
     void this.read()
   }
   /** Reads the last search anew; a failure stays until its answer comes, and «Повторить» with the focus. */
@@ -86,7 +88,7 @@ export class FoundTasks {
       }
       const { found } = this
       if (found?.key === key && found.turn > turn) return
-      const isSame = found?.key === key && compareStructural(found.data, data)
+      const isSame = found && compareStructural(found.data, data)
       this.found = { key, turn, data: isSame ? found.data : data }
       if (turn === this.turn) this.failed = null
     })

@@ -43,6 +43,25 @@ test('«Фокус» has every open task to choose from, whatever list was left'
   expect(requests.at(-1)?.list).toBeNull()
 })
 
+test('the tasks «Фокус» has read are not taken for the ones of a narrowed list, nor the other way', async () => {
+  const filter = { ...noFilter, period: 'today' } as const
+  const { space, send } = createFakeSpace({ view: { ...firstView, list: 'all', filter } })
+  await space.place.restore()
+  space.watch()
+  const told = snapshot({ list: [] })
+  send(told)
+  expect(space.tasks.rows).toEqual([])
+  space.place.openModule('focus')
+  expect(space.tasks.rows).toBeNull()
+  send(told)
+  expect(space.tasks.hasRowsOf(space.request)).toBe(true)
+  space.place.openModule('tasks')
+  expect(space.tasks.rows).toBeNull()
+  // Nor while the file cannot be read.
+  send(null)
+  expect(space.tasks.rows).toBeNull()
+})
+
 test('rows of another list are told from the ones of the previous filter', async () => {
   const { space, send } = createFakeSpace()
   await space.place.restore()

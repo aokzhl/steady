@@ -58,8 +58,9 @@ export class CalendarStore {
   get rows(): Rows {
     return [...this.places.values()].flat()
   }
+  /** Also a done task that does not show: it may be done elsewhere while it is dragged here. */
   find(id: string) {
-    return this.rows.find((row) => row.id === id) ?? null
+    return this.all(this.tasks.calendar).find((row) => row.id === id) ?? null
   }
   /** How many tasks the days of a month have, and how many of them show. */
   countIn(month: string) {
