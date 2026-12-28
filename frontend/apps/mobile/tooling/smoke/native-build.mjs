@@ -125,12 +125,8 @@ function prune(platform) {
   for (const name of old) rmSync(join(builds, name), { recursive: true })
 }
 
-/**
- * The app under test looks for its services on this machine: a release build knows only production. Its
- * movements are at their end at once, so that no flow waits for them.
- */
+/** The app under test looks for its services on this machine: a release build knows only production. */
 export function nameServices(platform) {
-  process.env.EXPO_PUBLIC_STEADY_STILL = '1'
   const host = platform === 'android' ? '10.0.2.2' : 'localhost'
   for (const [index, name] of ['SSO', 'FOCUS', 'SYNC'].entries())
     process.env[`EXPO_PUBLIC_STEADY_${name}_ORIGIN`] = `https://${host}:${8001 + index}`

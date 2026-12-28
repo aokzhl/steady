@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 import { appId, run } from './host.mjs'
 
-// The movements of the system; the ones of the app are off by `EXPO_PUBLIC_STEADY_STILL`.
+// The system asks for less motion, and Steady follows it as for any user: no flow waits for what moves.
 const config = `platform:
   ios:
     disableAnimations: true

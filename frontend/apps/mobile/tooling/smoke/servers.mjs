@@ -36,7 +36,6 @@ export async function startMetro({ platform, log, env, watch }) {
         ...env,
         CI: watch ? '' : '1',
         EXPO_PUBLIC_STEADY_SMOKE: '1',
-        EXPO_PUBLIC_STEADY_STILL: watch ? '' : '1',
       },
     },
   )
