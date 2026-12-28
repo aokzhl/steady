@@ -1,13 +1,15 @@
 // mise run mobile:smoke [ios|android] [light] [dark] [flow...]
 //
-// Runs Maestro flows from this directory in the dev build of the app, on devices without windows.
+// Runs Maestro flows from this directory on devices without windows. The guest flows of iPhone take the
+// release build: it opens and answers faster than the dev one, and no menu of the developer comes over it.
+// Android, the flows of an account and `look` take the dev build with Metro.
 // Without a platform both run; without flows, every flow that needs no account. A flow is a name
 // («guest-today») or a path to a YAML file anywhere.
 //
 // Flows run in the light theme unless the command names a theme; a flow tagged `themes`, such as
 // one that takes screenshots, runs in both.
 //
-// Each flow starts with a clean app that is open and connected to Metro. A flow tagged `account`
+// Each flow starts with a clean app that is open. A flow tagged `account`
 // runs on iOS only and gets the HTTPS stand with a fresh account in EMAIL and PASSWORD. An SQL
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
@@ -26,7 +28,14 @@ import { join, resolve } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
 import { runTogether } from './smoke/batch.mjs'
-import { emptyDirectory, flowUntil, knownFlows, maestro, readFlow } from './smoke/flows.mjs'
+import {
+  emptyDirectory,
+  flowUntil,
+  knownFlows,
+  maestro,
+  readFlow,
+  withSeed,
+} from './smoke/flows.mjs'
 import {
   cache,
   mobile,
@@ -39,9 +48,9 @@ import {
 } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { stayOpen } from './smoke/look.mjs'
-import { nativeBuild } from './smoke/native-build.mjs'
+import { nameServices, nativeBuild, product, withJavaScript } from './smoke/native-build.mjs'
 import { startMetro, startStand } from './smoke/servers.mjs'
-import { startSsoStub } from './smoke/sso-stub.mjs'
+import { releasePorts, startSsoStub } from './smoke/sso-stub.mjs'
 
 const looking = process.argv[2] === 'look'
 // Metro watches the code while a screen is open, and every new picture in this repository would make
@@ -69,10 +78,12 @@ function parse(args) {
   }
 }
 
-/** Opens a clean app for a flow. */
+/** Opens a clean app for a flow, which has only the tasks of its `.seed.ts`. */
 async function openClean({ device, flow, theme, metro, account, stand, stub }) {
-  await device.reset({ theme, metro: metro.port, ca: account ? stand.ca : flow.sso && stub.ca })
-  await device.open(metro.url)
+  const ca = account ? stand.ca : flow.sso && stub.ca
+  await withSeed(flow, (seed) => device.reset({ theme, metro: metro?.port, ca, seed }))
+  await device.open(metro?.url)
+  if (!metro) return
   await until(device.connected, {
     timeout: 120_000,
     failure: 'Приложение не подключилось к Metro за 2 минуты.',
@@ -137,15 +148,20 @@ async function main() {
       await run('uv', ['sync', '--locked', '--project', `backend/services/${service}`])
     }
   }
+  const isReleased = (platform) => platform === 'ios' && !looking && !needsStand
   const builds = {}
-  for (const platform of platforms) builds[platform] = await nativeBuild(platform)
+  for (const platform of platforms)
+    builds[platform] = await nativeBuild(platform, isReleased(platform) ? 'Release' : 'Debug')
 
   let stand
   let stub
   const failed = []
   // One device at a time: two together starve a laptop and make the flows time out.
   for (const platform of platforms) {
-    const device = await start[platform]({ build: builds[platform] })
+    const released = isReleased(platform)
+    const native = builds[platform]
+    const packed = join(results, platform, 'app', product[platform])
+    const device = await start[platform]({ build: released ? packed : native })
     // The next platform needs the memory of this one.
     const last = platform === platforms.at(-1)
     stops.push(() => (last && device.rest ? device.rest() : device.stop()))
@@ -158,17 +174,23 @@ async function main() {
       stops.unshift(stand.stop)
     }
     if (needsStub) {
-      stub = await startSsoStub({ platform })
+      stub = await startSsoStub({ platform, ...(released && { ports: releasePorts }) })
       stops.unshift(stub.stop)
     }
-    const metro = await startMetro({
-      platform,
-      log: join(results, platform, 'metro.log'),
-      env: (stand ?? stub)?.env,
-      watch: looking,
-    })
-    stops.push(metro.stop)
-    const [bundle] = await Promise.all([metro.bundle(), booted])
+    let metro
+    if (released) {
+      nameServices(platform)
+      const log = join(results, platform, 'repack.log')
+      await Promise.all([withJavaScript(platform, { native, output: packed, log }), booted])
+    } else
+      metro = await startMetro({
+        platform,
+        log: join(results, platform, 'metro.log'),
+        env: (stand ?? stub)?.env,
+        watch: looking,
+      })
+    if (metro) stops.push(metro.stop)
+    const [bundle] = await Promise.all([metro?.bundle(), booted])
     if (looking) {
       const [flow] = flows
       const theme = chosen[0] ?? 'light'
@@ -226,7 +248,7 @@ async function main() {
         }
       }
     }
-    await stops.pop()()
+    if (metro) await stops.pop()()
     await stops.pop()()
   }
   if (failed.length) {

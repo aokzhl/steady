@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 import { appId, run } from './host.mjs'
 
-// The movements of the system; the ones of the app are off by `EXPO_PUBLIC_STEADY_STILL`.
+// The system asks for less motion, and Steady follows it as for any user: no flow waits for what moves.
 const config = `platform:
   ios:
     disableAnimations: true
@@ -64,6 +64,7 @@ export async function runTogether({ device, flows, output, prepare, onDone }) {
     writeFileSync(file, around(flow, origin))
     return file
   })
+  const began = Date.now()
   let failure = null
   try {
     await run(
@@ -82,6 +83,12 @@ export async function runTogether({ device, flows, output, prepare, onDone }) {
     rmSync(directory, { recursive: true })
   }
   tell()
+  // Of a single flow Maestro tells its steps instead, and its exit code how it went.
+  if (flows.length === 1 && failure === null && left.delete(flows[0].name))
+    onDone({
+      ...{ name: flows[0].name, failure: null },
+      took: `${Math.round((Date.now() - began) / 1000)}s`,
+    })
   for (const name of left.keys())
     onDone({ name, took: null, failure: failure ?? 'Maestro о нём не сообщил.' })
 }

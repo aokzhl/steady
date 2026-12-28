@@ -1,5 +1,5 @@
-// Builds the native app for one platform. The dev build is reused while its Expo Fingerprint stays
-// the same; CI keeps its release build by the same fingerprint (release-smoke.mjs).
+// Builds the native app for one platform. A build is reused while its Expo Fingerprint stays the same; CI
+// keeps its release build by the same fingerprint (release-smoke.mjs).
 import {
   copyFileSync,
   existsSync,
@@ -11,12 +11,12 @@ import {
   utimesSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { cache, mobile, run, say, tryLock, until } from './host.mjs'
 
 const builds = join(cache, 'builds')
-const keptBuilds = 4
+const keptBuilds = 6
 export const product = { ios: 'Steady.app', android: 'app-debug.apk' }
 const arm = process.arch === 'arm64'
 
@@ -125,15 +125,37 @@ function prune(platform) {
   for (const name of old) rmSync(join(builds, name), { recursive: true })
 }
 
-async function build(platform, key) {
+/** The app under test looks for its services on this machine: a release build knows only production. */
+export function nameServices(platform) {
+  const host = platform === 'android' ? '10.0.2.2' : 'localhost'
+  for (const [index, name] of ['SSO', 'FOCUS', 'SYNC'].entries())
+    process.env[`EXPO_PUBLIC_STEADY_${name}_ORIGIN`] = `https://${host}:${8001 + index}`
+}
+
+/** Puts the current JavaScript into a copy of the release build `native`. */
+export async function withJavaScript(platform, { native, output, log }) {
+  rmSync(output, { recursive: true, force: true })
+  mkdirSync(dirname(output), { recursive: true })
+  await run(
+    'mise',
+    [
+      ...['exec', 'npm:@expo/repack-app@0.11.0', '--', 'repack-app', '--platform', platform],
+      ...['--source-app', native, '--output', output, '--verbose', mobile],
+    ],
+    { log, env: { ...process.env, CI: '1' } },
+  )
+  say(`${platform}: в готовую нативную сборку вложен новый JavaScript`)
+}
+
+async function build(platform, key, configuration) {
   const partial = join(builds, key + '.partial')
   const log = join(cache, key + '.log')
   rmSync(partial, { recursive: true, force: true })
   rmSync(log, { force: true })
   mkdirSync(partial)
-  say(`${platform}: нативная часть изменилась, собираю dev-сборку. Лог: ${log}`)
+  say(`${platform}: нативная часть изменилась, собираю её (${configuration}). Лог: ${log}`)
   try {
-    await buildNative(platform, { output: partial, log, configuration: 'Debug' })
+    await buildNative(platform, { output: partial, log, configuration })
     renameSync(partial, join(builds, key))
     rmSync(log)
   } finally {
@@ -142,27 +164,31 @@ async function build(platform, key) {
   prune(platform)
 }
 
-/** The path of the dev build for the current native dependencies, built if no worktree has it. */
-export async function nativeBuild(platform) {
-  const key = `${platform}-${await fingerprint(platform)}`
+/**
+ * The path of the build for the current native dependencies, built if no worktree has it: the dev build,
+ * whose JavaScript comes from Metro, or the release one, see `withJavaScript`.
+ */
+export async function nativeBuild(platform, configuration = 'Debug') {
+  const kind = configuration === 'Debug' ? platform : `${platform}-release`
+  const key = `${kind}-${await fingerprint(platform)}`
   const directory = join(builds, key)
   mkdirSync(builds, { recursive: true })
   if (!existsSync(directory)) {
     let release = tryLock(key)
-    if (!release) say(`${platform}: такую же dev-сборку уже собирает другой прогон, жду её`)
+    if (!release) say(`${platform}: такую же сборку уже собирает другой прогон, жду её`)
     release ??= await until(() => tryLock(key), {
       timeout: 60 * 60_000,
       every: 2000,
       failure: 'Другой прогон не закончил сборку за час.',
     })
     try {
-      if (!existsSync(directory)) await build(platform, key)
+      if (!existsSync(directory)) await build(platform, key, configuration)
     } finally {
       release()
     }
   }
   const now = new Date()
   utimesSync(directory, now, now)
-  say(`${platform}: dev-сборка ${key} готова`)
+  say(`${platform}: сборка ${key} готова`)
   return join(directory, product[platform])
 }

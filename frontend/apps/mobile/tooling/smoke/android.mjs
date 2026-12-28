@@ -98,19 +98,27 @@ export async function startAndroid({ build }) {
     }
   }
 
+  /**
+   * Lets the commands here change files of the system and of the app, until the emulator stops. It restarts
+   * adbd, which ends a `record`, so a run that needs both does this first.
+   */
+  async function becomeRoot() {
+    if ((await shell('id -u')).trim() === '0') return
+    await device(['root'])
+    await device(['wait-for-device'])
+  }
+
   let trusted
   /**
    * Adds a certificate to those of the system, which the app trusts, until the emulator restarts.
-   * Android 14 keeps them in an APEX, and every zygote has its own view of the file system. It
-   * restarts adbd, which ends a `record`.
+   * Android 14 keeps them in an APEX, and every zygote has its own view of the file system.
    */
   async function trust(ca) {
     if (trusted === ca) return
     const hash = await run('openssl', ['x509', '-subject_hash_old', '-noout', '-in', ca])
     const pushed = '/data/local/tmp/steady-ca.pem'
     await device(['push', ca, pushed])
-    await device(['root'])
-    await device(['wait-for-device'])
+    await becomeRoot()
     const script = `set -e
       apex=/apex/com.android.conscrypt/cacerts
       store=/system/etc/security/cacerts
@@ -125,9 +133,23 @@ export async function startAndroid({ build }) {
         nsenter --mount=/proc/$pid/ns/mnt -- /system/bin/mount --bind $store $apex
       done`
     await shell('sh', { input: script })
-    await device(['unroot'])
-    await device(['wait-for-device'])
     trusted = ca
+  }
+
+  /** Puts a file of the guest in place before the app opens it. A release build lets only root in. */
+  async function plant(seed) {
+    const pushed = '/data/local/tmp/steady-tasks.sqlite'
+    await device(['push', seed, pushed])
+    await becomeRoot()
+    const script = `set -e
+      home=/data/data/${appId}
+      mkdir -p $home/databases/guest
+      cp ${pushed} $home/databases/guest/tasks.sqlite
+      chown -R $(stat -c %u:%g $home) $home/databases
+      chmod 771 $home/databases $home/databases/guest
+      chmod 660 $home/databases/guest/tasks.sqlite
+      restorecon -R $home/databases`
+    await shell('sh', { input: script })
   }
 
   return {
@@ -149,13 +171,17 @@ export async function startAndroid({ build }) {
       await device(['install', '-r', build])
       say(`android: эмулятор ${name} запущен`)
     },
+    becomeRoot,
     trust,
     /** Writes everything the system logs to a file until the returned process is stopped. */
     record(log) {
       return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })
     },
-    /** Without `metro` the build is a release one: it has no dev client to set up. */
-    async reset({ theme, metro, ca }) {
+    /**
+     * Without `metro` the build is a release one: it has no dev client to set up. `seed` is a file of the
+     * guest to begin with.
+     */
+    async reset({ theme, metro, ca, seed }) {
       // adb loses a device for a moment soon after its boot, and CI ran every flow into that gap.
       let problem
       const cleared = async () => {
@@ -171,6 +197,7 @@ export async function startAndroid({ build }) {
         throw new Error([error.message, problem?.message].join('\n'))
       })
       if (ca) await trust(ca)
+      if (seed) await plant(seed)
       if (!metro) return
       await device(['reverse', `tcp:${metro}`, `tcp:${metro}`])
       // The dev client asks for it on its first launch.

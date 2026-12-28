@@ -16,8 +16,8 @@ import {
  * the UI thread, and a spring that is given another end goes on from where it is, with its speed.
  */
 
-/** Tests and the flows of `mobile:smoke` show the end of every movement at once. */
-export const instant: boolean = process.env.EXPO_PUBLIC_STEADY_STILL === '1'
+/** Tests show the end of every movement at once, see `tests/setup.ts`. */
+export const instant = false
 
 /** A spring as Apple describes it: how long it seems to last, in seconds, and its bounce. */
 const spring = (duration: number, bounce = 0): WithSpringConfig => {
