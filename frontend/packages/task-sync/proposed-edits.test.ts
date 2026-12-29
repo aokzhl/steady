@@ -15,6 +15,7 @@ import {
   editRows,
   isMove,
   isOfSeries,
+  longestReadNote,
   offeredDays,
   plannedLabel,
   proposalId,
@@ -456,7 +457,7 @@ describe('the session of a time tool', () => {
     })
     await tasks.startSession({ tool: 'stopwatch', occurrence: id })
     const asked = edits([other.taskId, { mark: 'done' }], [taskId, { mark: 'skipped' }])
-    expect(await applyAll(tasks, asked)).toEqual({ problem: sessionSkipProblem })
+    expect(await applyAll(tasks, asked)).toEqual({ problem: `«Уборка»: ${sessionSkipProblem}` })
     expect((await one(tasks, 'Анкета')).completed).toBe(false)
   })
 })
@@ -631,6 +632,111 @@ describe('a Proposal of subtasks', () => {
   })
 })
 
+describe('what a Proposal must not lose', () => {
+  const steps = { kind: 'subtasks' as const }
+  test('a subtask with a note, also when the user has deleted it since', async () => {
+    const tasks = open(accountA)
+    const { taskId } = await add(tasks, 'Прототип')
+    await show(tasks, { ...steps, task: taskId, titles: ['Раз', 'Два'] })
+    const subtasks = ['Раз', 'Два'].map((title, index) => ({ index, title }))
+    const answer = await tasks.applyProposal(proposal, { ...steps, subtasks })
+    const [first, second] = (stateOf(answer).result as SubtasksAdded).added
+    await tasks.setNote(first!.id, 'Важное')
+    await tasks.deleteTask(first!.id)
+    expect(await undo(tasks)).toEqual({ problem: subtasksChangedProblem })
+    expect(await itemsOf(tasks, today, 'deleted')).toHaveLength(1)
+    // One without any work is no reason to refuse.
+    await tasks.restoreTask(first!.id)
+    await tasks.setNote(first!.id, null)
+    await tasks.deleteTask(second!.id)
+    stateOf(await undo(tasks))
+    expect(await itemsOf(tasks, today, 'deleted')).toEqual([])
+  })
+
+  test('the time of a series that ended, whose last day gets a date', async () => {
+    const tasks = open(accountA)
+    const gym = await addSeries(tasks, 'Зал', { day: today, repeat: daily, plannedTime: 600 })
+    await tasks.setSchedule(gym.id, { day: today, plannedTime: 600, repeat: null })
+    await tasks.moveTask({ occurrence: gym.id, from: today, to: null })
+    stateOf(await applyAll(tasks, edits([gym.taskId, { day: tomorrow }])))
+    expect(await one(tasks, 'Зал')).toMatchObject({ scheduledOn: tomorrow, plannedTime: 600 })
+    stateOf(await undo(tasks))
+    expect((await one(tasks, 'Зал')).scheduledOn).toBeNull()
+    await tasks.moveTask({ occurrence: gym.id, from: null, to: tomorrow })
+    expect((await one(tasks, 'Зал')).plannedTime).toBe(600)
+  })
+
+  test('a session the user has begun since on a task that was done', async () => {
+    const tasks = open(accountA)
+    const { id, taskId } = await add(tasks, 'Анкета')
+    await tasks.setCompleted(id, true)
+    stateOf(await applyAll(tasks, edits([taskId, { mark: 'open' }])))
+    await tasks.startSession({ tool: 'stopwatch', occurrence: id })
+    expect(await undo(tasks)).toEqual({ problem: sessionOwnerProblem })
+    expect(await sessionOf(tasks)).not.toBeNull()
+  })
+
+  test('what has changed within the subtasks of a deleted task', async () => {
+    const tasks = open(accountA)
+    const { taskId } = await add(tasks, 'Макет')
+    const child = await tasks.addChild(taskId, { title: 'Черновик' })
+    const asked = { kind: 'delete' as const, tasks: [taskId] }
+    const accepted = { ...asked, stopSession: false }
+    await show(tasks, asked)
+    await tasks.setNote(child.taskId, 'Две версии')
+    expect(await tasks.applyProposal(proposal, accepted)).toEqual({ stale: tasksStaleProblem })
+    await show(tasks, asked)
+    await tasks.setCompleted(child.id, true)
+    expect(await tasks.applyProposal(proposal, accepted)).toEqual({ stale: tasksStaleProblem })
+  })
+
+  test('the time, when the user gives a day in place of «Без даты»', async () => {
+    const tasks = open(accountA)
+    const { id, taskId } = await add(tasks, 'Созвон', today)
+    await tasks.setPlannedTime(id, 600)
+    await show(tasks, edits([taskId, { day: null }]))
+    const accepted = { kind: 'edit' as const, tasks: [{ task: taskId, day: tomorrow }] }
+    stateOf(await tasks.applyProposal(proposal, accepted))
+    expect(await one(tasks, 'Созвон')).toMatchObject({ scheduledOn: tomorrow, plannedTime: 600 })
+    stateOf(await undo(tasks))
+    expect(await one(tasks, 'Созвон')).toMatchObject({ scheduledOn: today, plannedTime: 600 })
+  })
+
+  test('the end of a note the model gets only the beginning of', async () => {
+    const tasks = open(accountA)
+    const { taskId } = await add(tasks, 'Конспект')
+    await tasks.setNote(taskId, 'а'.repeat(longestReadNote + 1))
+    expect(await tasks.checkChange(proposal, edits([taskId, { note: 'Коротко' }]))).toEqual([
+      expect.stringContaining('note: Заметка длиннее'),
+    ])
+    expect(await tasks.checkChange(proposal, edits([taskId, { add_to_note: 'Ещё' }]))).toEqual([])
+  })
+
+  test('the reason, with the task it is of', async () => {
+    const tasks = open(accountA)
+    const old = await tasks.createProject({ name: 'Старое' })
+    const { taskId } = await tasks.createTask({ title: 'Анкета', day: today, project: old.id })
+    const other = await add(tasks, 'Лекция')
+    const label = await tasks.createLabel({ name: 'важное' })
+    const asked = { kind: 'delete' as const, tasks: [taskId, other.taskId] }
+    await show(tasks, asked)
+    await tasks.archiveProject(old.id)
+    const accepted = { ...asked, stopSession: false }
+    expect(await tasks.applyProposal(proposal, accepted)).toEqual({ stale: tasksStaleProblem })
+    const again = await show(tasks, asked)
+    expect(again.tasks.map(({ problem }) => problem)).toEqual([projectArchivedProblem, null])
+
+    // A label that is gone is not told as given.
+    const labelling = proposalId(message, 'call_2')
+    const given = edits([other.taskId, { add_labels: [label.id], day: monday }])
+    const card = await show(tasks, given, labelling)
+    await tasks.deleteLabel(label.id)
+    const whole = { kind: 'edit' as const, tasks: card.tasks.map(({ task }) => ({ task })) }
+    expect(await tasks.applyProposal(labelling, whole)).toEqual({ stale: tasksStaleProblem })
+    expect((await show(tasks, given, labelling)).tasks[0]!.edit).toEqual({ day: monday })
+  })
+})
+
 describe('two devices', () => {
   async function pair() {
     const focus = fakeFocus()
@@ -751,7 +857,7 @@ test('what the model has wrong is told by the name of the task', async () => {
   expect(await tasks.checkChange(proposal, wrong)).toEqual([
     `Задачи ${unknown} нет. Возьми id из результата find_tasks.`,
     `${taskId}: title: Введите название задачи.`,
-    `${taskId}: time: Время без дня не бывает: назови и день.`,
+    `${taskId}: time: Время без дня не бывает.`,
     `${taskId}: project: Проект не найден. Выберите другой.`,
     `${taskId}: add_labels: Метки ${label} нет.`,
   ])

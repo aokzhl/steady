@@ -5,6 +5,7 @@ import { hasLabel } from '../model/label.ts'
 import {
   changeProblems,
   draftOf,
+  isOfTools,
   mostProposed,
   proposalChangedProblem,
   readChange,
@@ -106,11 +107,6 @@ type ProposalPorts = Omit<ToolPorts, 'theme'> & {
 /** The ids of all the tasks a Proposal can create. */
 const proposedRows = (proposal: string) =>
   Array.from({ length: mostProposed }, (_, index) => proposedTaskIds(proposal, index).task)
-
-const isOfTools = <Change extends { kind: string }>(
-  change: Change,
-): change is Extract<Change, { kind: 'timer' | 'settings' }> =>
-  change.kind === 'timer' || change.kind === 'settings'
 
 type StoredProposal = {
   result: string | null

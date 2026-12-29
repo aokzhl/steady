@@ -1965,8 +1965,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async schedule(occurrence, schedule) {
       await scheduleOccurrence(tx, occurrence, schedule)
     },
-    async moveBack(move) {
-      await moveBack(tx, move)
+    async move({ occurrence, now: to, day: from }) {
+      await moveBack(tx, { occurrence, from, to })
     },
     label: (task, label, given) => labelTask(tx, task, label, given),
     async mark(occurrence, mark, at) {

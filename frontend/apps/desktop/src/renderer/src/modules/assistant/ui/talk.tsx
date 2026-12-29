@@ -4,12 +4,13 @@ import { observer } from 'mobx-react-lite'
 import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
 import { answerOrder, type AnswerPart } from '../model/answer-order'
+import { examples } from '../model/examples'
 import { functionWords } from '../model/function-words'
 import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
 import { ShownReport } from './shown-report'
-import { moveOverdue, ShownTasks } from './shown-tasks'
+import { ShownTasks } from './shown-tasks'
 
 /** While it writes, the words tell so themselves. */
 const activities: Record<Activity, string | null> = {
@@ -18,13 +19,6 @@ const activities: Record<Activity, string | null> = {
   reconnecting: 'Восстанавливаю связь…',
   stopping: 'Останавливаю…',
 }
-
-const examples = [
-  'Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал',
-  moveOverdue,
-  'Где я писал про страховку машины?',
-  'Что я не успел на этой неделе?',
-]
 
 /** How far from the end, in px, the user still counts as reading it. */
 const nearEnd = 48

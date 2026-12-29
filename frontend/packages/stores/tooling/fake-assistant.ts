@@ -55,7 +55,7 @@ function appliedBy(change: Exclude<AcceptedChange, { kind: 'create' }>): Proposa
   if (change.kind === 'subtasks')
     return {
       ...{ status: 'applied', parent: named('parent') },
-      added: change.subtasks.map(({ index, title }) => ({ id: `step-${index}`, title })),
+      added: change.subtasks.map(({ index, title }) => ({ id: `subtask-${index}`, title })),
     }
   return { status: 'applied', settings: {} }
 }
@@ -111,7 +111,8 @@ function createFunctions() {
       decided.push(decision)
       if (decision.kind === 'apply' && decision.change.kind !== 'create' && isStale) {
         isStale = false
-        return { stale: 'Настройки уже изменились' }
+        const { kind } = decision.change
+        return { stale: `${kind === 'settings' ? 'Настройки' : 'Задачи'} уже изменились` }
       }
       const result: ProposalResult | null =
         decision.kind === 'undo'

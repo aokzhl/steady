@@ -1,4 +1,4 @@
-import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
+import type { Transaction } from '@powersync/common'
 
 import type { PomodoroPlan } from '../model/pomodoro.ts'
 import type {
@@ -7,7 +7,6 @@ import type {
   ProposalResult,
   ProposalState,
   ProposedChange,
-  ShownChanges,
 } from '../model/proposal.ts'
 import {
   noSessionProblem,
@@ -31,26 +30,12 @@ import {
 } from '../model/proposed-tools.ts'
 import { refusalOf } from '../model/task-refusal.ts'
 import { sessionTitle, type ActiveSession, type SessionAction } from '../model/time-session.ts'
+import { isAppliedHere, wrong, type Checked, type Decisions } from './decisions.ts'
 import type { openThemeChange } from './theme-change.ts'
 import type { SessionStart } from './time-tools.ts'
 
 /** What a tool is for, as it is called now. */
 type Named = Pick<ProposedTimer, 'title' | 'project'>
-
-/** The decisions about the Proposals, as `openProposals` keeps them. */
-export type Decisions = {
-  read: Pick<CommonPowerSyncDatabase, 'readTransaction'>['readTransaction']
-  stored(tx: Pick<Transaction, 'getOptional'>, proposal: string): Promise<ProposalState | null>
-  shownOf<Kind extends keyof ShownChanges>(
-    tx: Pick<Transaction, 'getOptional'>,
-    proposal: string,
-    kind: Kind,
-  ): Promise<ShownChanges[Kind] | null>
-  decide(tx: Transaction, proposal: string, result: ProposalResult | null): Promise<ProposalState>
-  keepRow(tx: Transaction, proposal: string, shown: ProposedChange | null): Promise<void>
-  /** Keeps what the card shows in place of what it did. */
-  keepShown(tx: Transaction, proposal: string, shown: ProposedChange): Promise<void>
-}
 
 export type ToolPorts = {
   theme: ReturnType<typeof openThemeChange>
@@ -81,9 +66,6 @@ export type ToolPorts = {
   writeSettings(tx: Transaction, values: SettingsValues): Promise<void>
 }
 
-type Checked = { shown: ProposedChange | null; problems: string[] }
-const wrong = (...problems: string[]): Checked => ({ shown: null, problems })
-
 const nameOf = (session: ActiveSession): Named => ({
   title: session.owner && sessionTitle(session),
   project: session.project,
@@ -100,13 +82,8 @@ const notApplied = (own: ProposalState | null, problem: string): ProposalAnswer 
   own && own.version > 0 ? { state: own } : { problem }
 
 /** The Proposals that change no tasks: of the time tools and of the settings (#340). */
-export function openProposedTools(
-  { read, stored, shownOf, decide, keepRow, keepShown }: Decisions,
-  { theme, ...ports }: ToolPorts,
-) {
-  /** Whether this device has applied it: only then what its card shows is what was done. */
-  const isAppliedHere = async (tx: Pick<Transaction, 'getOptional'>, proposal: string) =>
-    (await stored(tx, proposal))?.result?.status === 'applied'
+export function openProposedTools(decisions: Decisions, { theme, ...ports }: ToolPorts) {
+  const { read, stored, shownOf, decide, keepRow, keepShown } = decisions
 
   async function checkTimer(tx: Transaction, asked: AskedTimer): Promise<Checked> {
     const { action, task, tool: named } = asked
@@ -134,7 +111,8 @@ export function openProposedTools(
   }
   async function showTimer(tx: Transaction, proposal: string, result: ProposalResult | null) {
     const isApplied = result?.status === 'applied' && 'timer' in result
-    if (isApplied && !(await isAppliedHere(tx, proposal))) return timerElsewhere(result.timer)
+    if (isApplied && !(await isAppliedHere(decisions, tx, proposal)))
+      return timerElsewhere(result.timer)
     return shownOf(tx, proposal, 'timer')
   }
   async function applyTimer(proposal: string): Promise<ProposalAnswer> {
@@ -209,7 +187,8 @@ export function openProposedTools(
   ): Promise<ProposedSettings> {
     const asked = readSettings(change)
     // It may have been applied since the state was read: what was before stays known then.
-    if (await isAppliedHere(tx, proposal)) return (await shownOf(tx, proposal, 'settings'))!
+    if (await isAppliedHere(decisions, tx, proposal))
+      return (await shownOf(tx, proposal, 'settings'))!
     if (result) return { ...asked, before: null }
     const shown = { ...asked, before: settingsOf(await currentSettings(tx), asked) }
     await keepRow(tx, proposal, shown)

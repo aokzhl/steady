@@ -1,6 +1,7 @@
 import { taskReference } from './asked-tasks.ts'
 import { addDays, isCalendarDay } from './calendar-day.ts'
 import { awaitsChoice } from './delivery-note.ts'
+import { labelGone } from './label.ts'
 import { chosenProjectProblem, type ProjectListItem } from './project.ts'
 import { mondayOf, sameRepeat, type Repeat } from './recurrence.ts'
 import { repeatOf } from './series.ts'
@@ -42,8 +43,8 @@ export type TaskValues = {
   repeat: Repeat | null
   /** The Monday of the week an occurrence «Раз в неделю» is of. */
   week: string | null
-  /** The titles of the subtasks. */
-  subtasks: readonly string[]
+  /** What is done with the task goes for its subtasks too, or beside them. */
+  subtasks: readonly { title: string; mark: TaskMark; note: string | null }[]
 }
 
 /** New values of a task; what is not there stays as it is. */
@@ -139,11 +140,20 @@ export const subtasksChangedProblem = 'Эти подзадачи уже изме
 export const undoElsewhereProblem = 'Отменить можно на том устройстве, где это применили.'
 const goneProblem = 'Задачи больше нет.'
 const alreadyProblem = 'Уже так.'
+/** The longest part of a note the model gets, in characters. */
+export const longestReadNote = 20_000
+const cutNoteProblem =
+  'Заметка длиннее, чем прочитал Ассистент: замена стёрла бы её конец. Её можно только дополнить.'
 /** For the model, when nothing of what it asks is left to do. */
 export const allAlreadyProblem = 'Всё уже так, менять нечего.'
 const seriesTimeProblem = 'Время у повтора одно на все дни, для одного дня его не изменить.'
 
-type Known = { item: TaskListItem; note: string | null }
+type Known = {
+  item: TaskListItem
+  note: string | null
+  /** The notes of its subtasks, in their order. */
+  childNotes: readonly (string | null)[]
+}
 type Catalog = {
   projects: readonly Pick<ProjectListItem, 'id' | 'archived' | 'delivery'>[]
   labels: readonly { id: string }[]
@@ -152,14 +162,16 @@ type Catalog = {
 const markOf = ({ completed, skipped }: TaskListItem): TaskMark =>
   completed ? 'done' : skipped ? 'skipped' : 'open'
 
-function valuesOf({ item, note }: Known): TaskValues {
+function valuesOf({ item, note, childNotes }: Known): TaskValues {
   const { title, scheduledOn: day, plannedTime, project, priority, labels, series } = item
   return {
     ...{ title, day, time: plannedTime === null ? null : formatPlannedTime(plannedTime) },
     ...{ mark: markOf(item), project: project?.id ?? null, priority },
     ...{ labels: labels.map(({ id }) => id), note, repeat: repeatOf(item) },
     week: series?.period === 'week' ? series.on : null,
-    subtasks: item.children.map((child) => child.title),
+    subtasks: item.children.map((child, index) => ({
+      ...{ title: child.title, mark: markOf(child), note: childNotes[index] ?? null },
+    })),
   }
 }
 
@@ -191,9 +203,11 @@ function valuesIn(edit: TaskEdit): (keyof TaskValues)[] {
 
 const sameValue = (a: TaskValues, b: TaskValues, name: keyof TaskValues) => {
   if (name === 'repeat') return sameRepeat(a.repeat, b.repeat)
-  const [one, other] = [a[name], b[name]]
-  if (!Array.isArray(one) || !Array.isArray(other)) return one === other
-  return JSON.stringify([...one].sort()) === JSON.stringify([...other].sort())
+  if (name === 'labels')
+    return JSON.stringify([...a.labels].sort()) === JSON.stringify([...b.labels].sort())
+  return name === 'subtasks'
+    ? JSON.stringify(a.subtasks) === JSON.stringify(b.subtasks)
+    : a[name] === b[name]
 }
 const sameValues = (a: TaskValues, b: TaskValues, names: readonly (keyof TaskValues)[]) =>
   names.every((name) => sameValue(a, b, name))
@@ -215,21 +229,40 @@ export function isAsShown(change: 'edit' | 'subtasks' | 'delete', task: Task, no
     change === 'subtasks'
       ? ['title', 'mark', 'repeat', 'subtasks']
       : (Object.keys(before) as (keyof TaskValues)[])
+  /** The subtasks as far as they matter: a new one goes beside them, and each day of a series has marks of its own. */
+  const within = (each: TaskValues): TaskValues => ({
+    ...each,
+    subtasks: each.subtasks.map(({ title, mark, note }) => ({
+      title,
+      mark: change === 'subtasks' || before.repeat !== null ? 'open' : mark,
+      note: change === 'subtasks' ? null : note,
+    })),
+  })
   // It is of all the days of a series.
   return sameValues(
-    before,
-    values,
+    within(before),
+    within(values),
     names.filter((name) => before.repeat === null || !valuesOfDay.includes(name)),
   )
 }
 
+/**
+ * Whether only the day of an occurrence changes, and the time it shows then is of the rule: of a series, also of the
+ * last occurrence of one that ended, which shows none while it has no date.
+ */
+export const isDayAlone = ({ day, time }: TaskEdit, { item }: Pick<Known, 'item'>) =>
+  day !== undefined && time === undefined && (item.series ?? item.ended) !== null
+
 /** Whether a task still has what the change `edit` has left. */
-export const isAsLeft = ({ before, edit = {} }: Task, now: Known) =>
-  before !== null && sameValues(editedValues(before, edit), valuesOf(now), valuesIn(edit))
+export function isAsLeft({ before, edit = {} }: Task, now: Known) {
+  if (!before) return false
+  const names = valuesIn(edit).filter((name) => name !== 'time' || !isDayAlone(edit, now))
+  return sameValues(editedValues(before, edit), valuesOf(now), names)
+}
 
 /** `edit` without what is so already. */
-function changing(edit: TaskEdit, { item, note }: Known): TaskEdit {
-  const now = valuesOf({ item, note })
+function changing(edit: TaskEdit, known: Known): TaskEdit {
+  const now = valuesOf(known)
   const { add_labels: added = [], remove_labels: removed = [], ...rest } = edit
   const adds = added.filter((label) => !now.labels.includes(label))
   const removes = removed.filter((label) => now.labels.includes(label))
@@ -255,7 +288,10 @@ function readEdit(edit: TaskEdit, { item }: Known): TaskEdit {
 }
 
 /** Why a task takes no changes at all; null when it does. */
-function lockedProblem({ item }: Known, change: 'edit' | 'subtasks' | 'delete'): string | null {
+export function lockedProblem(
+  { item }: Known,
+  change: 'edit' | 'subtasks' | 'delete',
+): string | null {
   if (isDeleted(item)) return 'Задача уже удалена.'
   if (isArchived(item)) return projectArchivedProblem
   // Focus has refused its creation, or keeps another decision about it.
@@ -265,14 +301,17 @@ function lockedProblem({ item }: Known, change: 'edit' | 'subtasks' | 'delete'):
   return change === 'subtasks' && item.parent ? noChildrenProblem : null
 }
 
+type Problem = { name: string; problem: string }
+
 /** What is wrong in the new values, by their names; empty for valid ones. */
-function valueProblems(edit: TaskEdit, now: Known, { projects, labels }: Catalog): string[] {
-  const { item } = now
+function valueProblems(edit: TaskEdit, now: Known, { projects, labels }: Catalog): Problem[] {
+  const { item, note } = now
   const { title, day, time, mark, project, add_to_note: added } = edit
   const after = editedValues(valuesOf(now), edit)
   const isOfParent = [day, time, project, edit.priority].some((value) => value !== undefined)
   const isWeek = item.series?.period === 'week'
-  const problems: [name: string, problem: string | null | false | undefined][] = [
+  const isCut = edit.note !== undefined && (note?.length ?? 0) > longestReadNote
+  const problems: [name: string, problem: string | null | false | undefined | 0][] = [
     ['task', item.parent !== null && isOfParent && ownOfParentProblem],
     ['title', title !== undefined && titleProblem(title)],
     ['day', day && !isCalendarDay(day) ? 'Такого дня нет.' : null],
@@ -280,23 +319,28 @@ function valueProblems(edit: TaskEdit, now: Known, { projects, labels }: Catalog
     ['day', day && isWeek && mondayOf(day) !== item.series!.on ? weekDayProblem + '.' : null],
     ['time', time && parsePlannedTime(time) === null ? 'Такого времени нет.' : null],
     ['time', time !== undefined && item.series ? seriesTimeProblem : null],
-    ['time', time && after.day === null ? 'Время без дня не бывает: назови и день.' : null],
+    ['time', time && after.day === null ? 'Время без дня не бывает.' : null],
     ['project', project !== undefined && chosenProjectProblem(project, projects)],
     ['mark', mark === 'skipped' && (!isWeek || item.parent !== null) && skipProblem],
     ['mark', mark !== undefined && awaitsChoice(item.delivery) && taskNotAcceptedProblem],
     ['note', noteProblem(after.note)],
+    ['note', isCut && cutNoteProblem],
     ['note', edit.note !== undefined && added !== undefined && 'Назови note или add_to_note.'],
     ...(edit.add_labels ?? []).map((label): [string, string | null] => [
       'add_labels',
       labels.some(({ id }) => id === label) ? null : `Метки ${label} нет.`,
     ]),
   ]
-  return problems.flatMap(([name, problem]) => (problem ? [`${name}: ${problem}`] : []))
+  return problems.flatMap(([name, problem]) => (problem ? [{ name, problem }] : []))
 }
 
-const cardTask = ({ item, note }: Known, task: string): CardTask => ({
-  ...{ task, title: item.title, parent: item.parent?.title ?? null, problem: null },
-  ...{ before: valuesOf({ item, note }), markedAt: item.completedAt },
+const cardTask = (now: Known, task: string): CardTask => ({
+  ...{ task, title: now.item.title, parent: now.item.parent?.title ?? null, problem: null },
+  ...{ before: valuesOf(now), markedAt: now.item.completedAt },
+})
+/** A task another device has done something with: what was there before is not known here. */
+export const elsewhere = ({ id: task, title }: { id: string; title: string }): CardTask => ({
+  ...{ task, title, parent: null, before: null, markedAt: null, problem: null },
 })
 
 /** A task as its card shows it now; one that is gone stays as it was known. */
@@ -316,24 +360,33 @@ export function readEditedTask(
   catalog: Catalog,
 ): EditedTask | null {
   if (!now) return known && { ...known, problem: goneProblem }
-  const read = readEdit(asked, now)
-  const edit = changing(read, now)
-  const [wrong] = valueProblems(edit, now, catalog)
+  const { add_labels: adds, ...others } = readEdit(asked, now)
+  // One deleted since is not given, as in `createTask`.
+  const there = adds?.filter((label) => catalog.labels.some(({ id }) => id === label)) ?? []
+  const edit = changing({ ...others, ...(there.length > 0 && { add_labels: there }) }, now)
+  const isEmpty = Object.keys(edit).length === 0
   const problem =
     lockedProblem(now, 'edit') ??
-    wrong?.replace(/^\w+: /, '') ??
-    (Object.keys(edit).length === 0 ? alreadyProblem : null)
+    editProblem(edit, now, catalog) ??
+    (isEmpty ? (there.length < (adds?.length ?? 0) ? labelGone : alreadyProblem) : null)
   return { ...cardTask(now, taskReference(now.item)), problem, edit, asked }
 }
+
+/** Why a change cannot be made, for the user; null when it can. */
+export const editProblem = (edit: TaskEdit, now: Known, catalog: Catalog): string | null =>
+  valueProblems(edit, now, catalog)[0]?.problem ?? null
 
 /** What is wrong in what the model asks of a task, for it to correct; empty for a valid one. */
 export function editProblems(asked: TaskEdit, now: Known, catalog: Catalog): string[] {
   const locked = lockedProblem(now, 'edit')
-  return locked ? [locked] : valueProblems(readEdit(asked, now), now, catalog)
+  if (locked) return [locked]
+  return valueProblems(readEdit(asked, now), now, catalog).map(
+    ({ name, problem }) => `${name}: ${problem}`,
+  )
 }
 
 /** Whether nothing of what is asked is left to do. */
-export const isDone = (asked: TaskEdit, now: Known) =>
+export const isAlreadySo = (asked: TaskEdit, now: Known) =>
   Object.keys(changing(readEdit(asked, now), now)).length === 0
 
 /** Two changes of the same occurrence as one; null when they are of the same value. */
@@ -354,11 +407,15 @@ export const isOfSeries = ({ before, edit }: EditedTask) =>
 
 /** The change with the day the user has chosen in the card. */
 export function withChosenDay(
-  { edit, before }: Pick<EditedTask, 'edit' | 'before'>,
+  { edit, asked, before }: Pick<EditedTask, 'edit' | 'asked' | 'before'>,
   day: string | null | undefined,
 ): TaskEdit {
   if (day === undefined || edit.day === undefined) return edit
-  return { ...edit, day, ...(day === null && before?.repeat == null ? { time: null } : {}) }
+  if (day === null) return { ...edit, day, ...(before?.repeat == null && { time: null }) }
+  const { time, ...others } = edit
+  // The time went only with the date, and comes back with a day.
+  const isKept = time === undefined || (time === null && asked.time !== null)
+  return { ...others, day, ...(!isKept && { time }) }
 }
 
 /** What a card of changes is: only days and times are a move. */
@@ -436,13 +493,6 @@ export function editRows(
 export const editedElsewhere = ({ changed }: EditsApplied): ProposedEdits => ({
   kind: 'edit',
   tasks: changed.map(({ id, title, ...edit }) => ({
-    ...{ task: id, title, parent: null, before: null, markedAt: null, problem: null },
-    ...{ edit, asked: edit },
-  })),
-})
-export const deletedElsewhere = ({ deleted }: TasksDeleted): ProposedDeletion => ({
-  kind: 'delete',
-  tasks: deleted.map(({ id, title }) => ({
-    ...{ task: id, title, parent: null, before: null, markedAt: null, problem: null },
+    ...{ ...elsewhere({ id, title }), edit, asked: edit },
   })),
 })

@@ -14,7 +14,9 @@ export const assistantDesk = (space: OpenSpace, place: WindowPlace): AssistantDe
   async stopsSession(tasks) {
     const session = space.stores.focus.session?.data ?? null
     const own = tasks.find(({ taskId }) => isSessionOf(session, taskId))
-    return own ? space.stopping.ask(session, own) : false
+    if (!own) return false
+    const { taskId, isSubtask } = own
+    return space.stopping.ask(session, { taskId, parent: isSubtask ? own : null })
   },
   openScreen(screen) {
     if (screen.kind === 'list') return place.showList(screen.list)

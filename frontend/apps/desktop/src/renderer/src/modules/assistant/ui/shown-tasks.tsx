@@ -9,6 +9,7 @@ import { useSpace } from '@/modules/space'
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
+import { moveOverdue } from '../model/examples'
 
 type ShownTasksProps = {
   shown: Extract<ShownResult, { kind: 'tasks' }>
@@ -17,9 +18,6 @@ type ShownTasksProps = {
   onAsk: ((text: string) => void) | null
   isReady: boolean
 }
-
-/** One of the examples as well, see `Talk`. */
-export const moveOverdue = 'Перенеси всё просроченное на понедельник'
 
 /** The tasks the Assistant shows, as they are now: a row opens the details of its task. */
 export const ShownTasks = observer(function ShownTasks({

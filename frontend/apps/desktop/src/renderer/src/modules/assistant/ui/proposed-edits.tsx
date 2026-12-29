@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
-import { ArrowRight, CircleAlert } from 'lucide-react'
+import { Fragment } from 'react'
+import { CircleAlert } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { CardStatus, Proposal, ProposedTaskItem } from '@steady/stores/assistant'
 import { projectLabel } from '@steady/task-sync/project'
@@ -12,12 +12,14 @@ import {
   proposedDays,
   withChosenDay,
   type EditedTask,
+  type TaskValues,
 } from '@steady/task-sync/proposal'
 import { useLabels, useProjects, useSpace } from '@/modules/space'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { ProjectName } from './project-name'
 import { Choice, RepeatOf } from './proposed-tasks'
+import { Turned } from './turned'
 
 type ProposedPartsProps = {
   proposal: Proposal
@@ -31,12 +33,12 @@ export const ProposedTaskRows = observer(function ProposedTaskRows({
   status,
 }: ProposedPartsProps) {
   const isOpen = status === 'pending'
-  return proposal.tasks.map(
-    (item) =>
-      (isOpen || item.isChosen) && (
-        <TaskRow key={item.task.task} item={item} isOpen={isOpen} isLeft={status !== 'applied'} />
-      ),
-  )
+  const { tasks } = proposal
+  const chosen = tasks.filter(({ isChosen }) => isChosen)
+  // With nothing chosen a declined card still tells what was proposed.
+  return (isOpen || chosen.length === 0 ? tasks : chosen).map((item) => (
+    <TaskRow key={item.task.task} item={item} isOpen={isOpen} isLeft={status !== 'applied'} />
+  ))
 })
 
 type TaskRowProps = {
@@ -83,9 +85,7 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
           )}
         </div>
         {edited && <OtherValues edited={edited} />}
-        {!edited && before?.repeat && (
-          <p className="assistant-row-meta">Удалятся все дни повтора</p>
-        )}
+        {!edited && before && <GoesToo {...before} />}
         {isLeft && problem !== null && (
           <p className="assistant-row-problem">
             <CircleAlert aria-hidden />
@@ -97,14 +97,14 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
   )
 })
 
-/** «Было → стало». */
-const Turned = ({ was, now }: { was: ReactNode; now: ReactNode }) => (
-  <>
-    <s>{was}</s>
-    <ArrowRight aria-label="станет" />
-    {now}
-  </>
-)
+/** What a deletion takes along. */
+const GoesToo = ({ repeat, subtasks }: Pick<TaskValues, 'repeat' | 'subtasks'>) => {
+  const words = [
+    ...(repeat ? ['все дни повтора'] : []),
+    ...(subtasks.length > 0 ? [`подзадачи: ${subtasks.length}`] : []),
+  ]
+  return words.length > 0 && <p className="assistant-row-meta">Удалятся и {words.join(', ')}</p>
+}
 
 const DayOf = observer(function DayOf({ task }: Pick<ProposedTaskItem, 'task'>) {
   const { today } = useSpace()
@@ -171,22 +171,22 @@ const OtherValues = observer(function OtherValues({ edited }: { edited: EditedTa
 })
 
 /** The subtasks of a Proposal: to correct while it waits, then what was added, or what was not. */
-export const ProposedSteps = observer(function ProposedSteps({
+export const ProposedSubtasks = observer(function ProposedSubtasks({
   proposal,
   status,
 }: ProposedPartsProps) {
-  const { steps, chosen, added } = proposal
+  const { subtasks, chosen, added } = proposal
   if (status === 'applied')
     return added.map(({ id, title }) => (
       <li key={id} className="assistant-row">
         <span className="assistant-row-title">{title}</span>
       </li>
     ))
-  return steps.map((step, index) => {
-    const { title, isChosen, change } = step
+  return subtasks.map((subtask, index) => {
+    const { title, isChosen, change } = subtask
     if (status !== 'pending')
       return (
-        chosen.includes(step) && (
+        chosen.includes(subtask) && (
           <li key={index} className="assistant-row">
             <span className="assistant-row-title">{title}</span>
           </li>

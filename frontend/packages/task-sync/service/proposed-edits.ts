@@ -13,14 +13,17 @@ import {
 } from '../model/proposal.ts'
 import {
   allAlreadyProblem,
-  deletedElsewhere,
   editedElsewhere,
+  elsewhere,
   editedValues,
+  editProblem,
   editProblems,
   isAsLeft,
   isAsShown,
-  isDone,
+  isDayAlone,
+  isAlreadySo,
   joinedEdits,
+  lockedProblem,
   readCardTask,
   readEditedTask,
   sharedValues,
@@ -42,6 +45,7 @@ import {
   type SubtasksAdded,
   type TaskEdit,
   type TaskMark,
+  type TaskValues,
   type TasksDeleted,
 } from '../model/proposed-edits.ts'
 import { restoreProblem } from '../model/subtask.ts'
@@ -51,7 +55,7 @@ import { parsePlannedTime } from '../model/task-row.ts'
 import { normalTitle, titleProblem } from '../model/task-title.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import type { AssignableCatalog, ReferredTask } from './assistant-reads.ts'
-import type { Decisions } from './proposed-tools.ts'
+import { isAppliedHere, wrong, type Checked, type Decisions } from './decisions.ts'
 
 type Kinds = 'edit' | 'subtasks' | 'delete'
 type Shown = Pick<ShownChanges, Kinds>
@@ -70,8 +74,8 @@ export type TaskWrites = {
     occurrence: string,
     schedule: { day: string | null; plannedTime: number | null },
   ): Promise<void>
-  /** Brings an occurrence back from the day `to` to `from`, as `undoMove`. */
-  moveBack(move: { occurrence: string; from: string | null; to: string | null }): Promise<void>
+  /** Moves an occurrence of a series, also of one that ended, from `now` to `day`: its time is of the rule. */
+  move(move: { occurrence: string; now: string | null; day: string | null }): Promise<void>
   label(task: string, label: string, given: boolean): Promise<void>
   /** `at` is the moment of a mark that is done. */
   mark(occurrence: string, mark: TaskMark, at: string): Promise<void>
@@ -97,14 +101,9 @@ type Ports = EditPorts & {
   removeTask(tx: Transaction, task: string): Promise<void>
 }
 
-type Checked = { shown: ProposedChange | null; problems: string[] }
-const wrong = (...problems: string[]): Checked => ({ shown: null, problems })
-
 const missing = (task: string) => `Задачи ${task} нет. Возьми id из результата find_tasks.`
 const nothingChosenProblem = 'Выберите хотя бы одну задачу.'
 const taskIdOf = ({ task }: { task: string }) => readTaskReference(task)!.task
-/** Which task of several a problem is of. */
-const told = ({ title }: { title: string }, problem: string) => `«${title}»: ${problem}`
 
 /** Thrown to leave a transaction as it was, with the answer to the user. */
 class Refused extends Error {
@@ -115,11 +114,32 @@ class Refused extends Error {
   }
 }
 
+/** Carries out what `run` does for each task in turn; what refuses one of several is told with its title. */
+async function forEach<Task extends { title: string }>(
+  tasks: readonly Task[],
+  run: (task: Task) => Promise<unknown>,
+) {
+  const told = ({ title }: Task, problem: string) =>
+    new Refused({ problem: tasks.length > 1 ? `«${title}»: ${problem}` : problem })
+  for (const task of tasks)
+    try {
+      await run(task)
+    } catch (error) {
+      if (error instanceof Refused) {
+        const { answer } = error
+        throw 'problem' in answer ? told(task, answer.problem) : error
+      }
+      const problem = refusalOf(error)
+      throw problem === null ? error : told(task, problem)
+    }
+}
+
 /** The Proposals that change tasks which are there: their values, their subtasks and their deletion (#338). */
 export function openProposedEdits(
-  { stored, shownOf, keepShown, decide }: Decisions,
+  decisions: Decisions,
   { readTasks, sessionTasks, writeInTurn, now, readChoices, removeTask }: Ports,
 ) {
+  const { stored, shownOf, keepShown, decide } = decisions
   type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
   /** The tasks by their names as they are now, in the same order; null for one that is gone. */
   async function readNamed(tx: Reading, names: readonly string[]) {
@@ -169,7 +189,7 @@ export function openProposedEdits(
       series.set(taskId, shared)
     }
     if (problems.length > 0) return wrong(...problems)
-    const left = edits.filter(({ edit, now }) => !isDone(edit, now))
+    const left = edits.filter(({ edit, now }) => !isAlreadySo(edit, now))
     if (left.length === 0) return wrong(allAlreadyProblem)
     const tasks = left.map(({ edit, now }) =>
       readEditedTask({ asked: edit, known: null }, now, catalog)!,
@@ -203,25 +223,21 @@ export function openProposedEdits(
     return { shown: { kind: 'subtasks', parent, titles: asked.titles.map(normalTitle) }, problems }
   }
 
-  /** Whether this device has applied it: only then what its card shows is what was there before. */
-  const isAppliedHere = async (tx: Pick<Transaction, 'getOptional'>, proposal: string) =>
-    (await stored(tx, proposal))?.result?.status === 'applied'
-
   /**
    * What the card shows. While it waits, the tasks are read anew each time: `apply` goes by what it shows. A
    * declined one stays as it was.
    */
-  async function show<Kind extends keyof Shown>(
+  async function show<Asked extends AskedEdits | AskedSubtasks | AskedDeletion>(
     tx: Transaction,
     proposal: string,
-    asked: { kind: Kind },
+    asked: Asked,
     result: ProposalResult | null,
-    readAnew: (kept: Shown[Kind]) => Promise<ProposedChange>,
+    readAnew: (kept: Shown[Asked['kind']]) => Promise<ProposedChange>,
   ): Promise<ProposedChange | null> {
-    const kept = await shownOf(tx, proposal, asked.kind)
+    const kept = await shownOf<Asked['kind']>(tx, proposal, asked.kind)
     if (!kept) {
       // Another device has declined it: its tasks are read as they are now, if they are there.
-      const checked = await check(tx, asked as never)
+      const checked = await check(tx, asked)
       return checked.shown
     }
     if (result) return kept
@@ -236,7 +252,9 @@ export function openProposedEdits(
     result: ProposalResult | null,
   ) {
     if (result?.status === 'applied' && 'changed' in result) {
-      const kept = (await isAppliedHere(tx, proposal)) ? await shownOf(tx, proposal, 'edit') : null
+      const kept = (await isAppliedHere(decisions, tx, proposal))
+        ? await shownOf(tx, proposal, 'edit')
+        : null
       return kept
         ? { kind: 'edit' as const, tasks: appliedIn(kept, result) }
         : editedElsewhere(result)
@@ -263,8 +281,8 @@ export function openProposedEdits(
   ) {
     if (result?.status === 'applied' && 'deleted' in result) {
       const kept = await shownOf(tx, proposal, 'delete')
-      const tasks = deletedElsewhere(result).tasks.map(
-        (task) => kept?.tasks.find((each) => each.task === task.task) ?? task,
+      const tasks = result.deleted.map(
+        (deleted) => kept?.tasks.find(({ task }) => task === deleted.id) ?? elsewhere(deleted),
       )
       return { kind: 'delete' as const, tasks }
     }
@@ -287,10 +305,7 @@ export function openProposedEdits(
   ) {
     if (result?.status === 'applied' && 'added' in result) {
       const kept = await shownOf(tx, proposal, 'subtasks')
-      const { id: task, title } = result.parent
-      const parent: CardTask = kept?.parent ?? {
-        ...{ task, title, parent: null, before: null, markedAt: null, problem: null },
-      }
+      const parent = kept?.parent ?? elsewhere(result.parent)
       return {
         kind: 'subtasks' as const,
         ...{ parent, titles: result.added.map((each) => each.title) },
@@ -347,9 +362,10 @@ export function openProposedEdits(
     )
     return tasks.map((task, index) => {
       const now = read[index] ?? null
-      if (task.problem !== null || !isAsShown(kind, task, now))
-        throw new Refused({ stale: tasksStaleProblem })
-      return { ...task, now: now! }
+      // One whose project went to the archive looks the same, but takes no changes.
+      const isLocked = !now || task.problem !== null || lockedProblem(now, kind) !== null
+      if (isLocked || !isAsShown(kind, task, now)) throw new Refused({ stale: tasksStaleProblem })
+      return { ...task, now }
     })
   }
   /** The ones the session is of go last: once it ends, nothing else can fail but the file itself. */
@@ -361,13 +377,20 @@ export function openProposedEdits(
 
   const minutesOf = (time: string | null) => (time === null ? null : parsePlannedTime(time))
 
-  /** Writes the values of the task itself that `edit` has; `values` are the new ones. */
-  async function writeValues(
+  /** Writes the day and the time that `edit` changes; `values` are the new ones. */
+  async function writeSchedule(
     writes: TaskWrites,
-    task: string,
+    now: ReferredTask,
     edit: TaskEdit,
-    values: ReturnType<typeof editedValues>,
+    { day, time }: Pick<TaskValues, 'day' | 'time'>,
   ) {
+    const { id: occurrence, scheduledOn } = now.item
+    if (isDayAlone(edit, now)) return writes.move({ occurrence, now: scheduledOn, day })
+    if (edit.day === undefined && edit.time === undefined) return
+    await writes.schedule(occurrence, { day, plannedTime: minutesOf(time) })
+  }
+  /** Writes the values of the task itself that `edit` has; `values` are the new ones. */
+  async function writeValues(writes: TaskWrites, task: string, edit: TaskEdit, values: TaskValues) {
     const { title, priority, project, note } = values
     if (edit.title !== undefined) await writes.change(task, 'title', { title })
     if (edit.priority !== undefined) await writes.change(task, 'priority', { priority })
@@ -387,22 +410,24 @@ export function openProposedEdits(
         }),
       )
       const catalog = await readChoices(tx)
-      for (const task of chosen) {
-        const [problem] = editProblems(task.edit, task.now, catalog)
-        if (problem) throw new Refused({ problem: told(task, problem.replace(/^\w+: /, '')) })
-      }
-      for (const { edit, before, now } of chosen) {
-        const { id, taskId } = now.item
+      const isThere = (label: string) => catalog.labels.some(({ id }) => id === label)
+      if (chosen.some(({ edit }) => !(edit.add_labels ?? []).every(isThere)))
+        throw new Refused({ stale: tasksStaleProblem })
+      await forEach(chosen, async ({ edit, before, now }) => {
+        const problem = editProblem(edit, now, catalog)
+        if (problem !== null) throw new Refused({ problem })
+        const { taskId } = now.item
         const values = editedValues(before!, edit)
-        if (edit.day !== undefined || edit.time !== undefined)
-          await writes.schedule(id, { day: values.day, plannedTime: minutesOf(values.time) })
+        await writeSchedule(writes, now, edit, values)
         await writeValues(writes, taskId, edit, values)
         for (const label of edit.remove_labels ?? []) await writes.label(taskId, label, false)
         for (const label of edit.add_labels ?? []) await writes.label(taskId, label, true)
-      }
+      })
       const at = now().toISOString()
-      for (const { edit, now: known } of await sessionLast(tx, chosen))
-        if (edit.mark) await writes.mark(known.item.id, edit.mark, at)
+      const marked = chosen.filter(({ edit }) => edit.mark)
+      await forEach(await sessionLast(tx, marked), ({ edit, now }) =>
+        writes.mark(now.item.id, edit.mark!, at),
+      )
       return {
         status: 'applied',
         changed: chosen.map(({ task: id, title: before, edit: { title, ...edit } }) => ({
@@ -423,8 +448,9 @@ export function openProposedEdits(
       const isWorking = chosen.some(({ now: { item } }) => working.includes(item.taskId))
       if (isWorking && !stopSession) throw new Refused({ problem: sessionOwnerProblem })
       const deletedAt = now().toISOString()
-      for (const { now: known } of chosen)
-        await writes.change(known.item.taskId, 'deleted', { deleted_at: deletedAt })
+      await forEach(chosen, ({ now }) =>
+        writes.change(now.item.taskId, 'deleted', { deleted_at: deletedAt }),
+      )
       await keepShown(tx, proposal, { ...shown, deletedAt })
       if (isWorking) await writes.stopSession()
       return {
@@ -468,7 +494,9 @@ export function openProposedEdits(
   type StateOf = (tx: Transaction) => Promise<ProposalState>
   const undoEdits = (proposal: string, stateOf: StateOf) =>
     undoing<'edit'>(proposal, stateOf, async (tx, result, writes) => {
-      const shown = (await isAppliedHere(tx, proposal)) ? await shownOf(tx, proposal, 'edit') : null
+      const shown = (await isAppliedHere(decisions, tx, proposal))
+        ? await shownOf(tx, proposal, 'edit')
+        : null
       if (!shown) throw new Refused({ problem: undoElsewhereProblem })
       const applied = appliedIn(shown, result)
       const read = await readNamed(
@@ -484,21 +512,29 @@ export function openProposedEdits(
       for (const { edit, before } of tasks)
         if (edit.project !== undefined && chosenProjectProblem(before.project, projects))
           throw new Refused({ problem: 'Прежний проект в архиве. Отменить нельзя.' })
-      for (const { edit, before, now } of tasks) {
-        const { id, taskId, scheduledOn, series } = now.item
-        if (edit.day !== undefined || edit.time !== undefined)
-          await (series
-            ? writes.moveBack({ occurrence: id, from: before.day, to: scheduledOn })
-            : writes.schedule(id, { day: before.day, plannedTime: minutesOf(before.time) }))
+      const working = await sessionTasks(tx)
+      // The mark would end a session the user has begun since.
+      if (
+        tasks.some(
+          ({ edit, before, now }) =>
+            edit.mark && before.mark === 'done' && working.includes(now.item.taskId),
+        )
+      )
+        throw new Refused({ problem: sessionOwnerProblem })
+      await forEach(tasks, async ({ edit, before, now }) => {
+        const { taskId } = now.item
+        await writeSchedule(writes, now, edit, before)
         await writeValues(writes, taskId, edit, before)
         for (const label of edit.add_labels ?? []) await writes.label(taskId, label, false)
         // One that is gone since is not given again.
         for (const label of edit.remove_labels ?? [])
           if (labels.some((known) => known.id === label)) await writes.label(taskId, label, true)
-      }
-      for (const { edit, before, markedAt, now: known } of await sessionLast(tx, tasks))
-        if (edit.mark)
-          await writes.mark(known.item.id, before.mark, markedAt ?? now().toISOString())
+      })
+      const at = now().toISOString()
+      await forEach(
+        tasks.filter(({ edit }) => edit.mark),
+        ({ before, markedAt, now }) => writes.mark(now.item.id, before.mark, markedAt ?? at),
+      )
     })
 
   const undoDeletion = (proposal: string, stateOf: StateOf) =>
@@ -538,10 +574,9 @@ export function openProposedEdits(
       )
       const read = await readNamed(tx, ids)
       for (const { id, is_used: isUsed } of rows) {
+        // One the user has only deleted is no reason to refuse.
         const now = read[ids.indexOf(id)]
         const { title } = added[ids.indexOf(id)]!
-        // One the user has deleted is no reason to refuse.
-        if (now && isDeleted(now.item)) continue
         const isTouched = now?.item.title !== title || now.note || now.item.labels.length > 0
         if (isUsed === 1 || isTouched) throw new Refused({ problem: subtasksChangedProblem })
       }

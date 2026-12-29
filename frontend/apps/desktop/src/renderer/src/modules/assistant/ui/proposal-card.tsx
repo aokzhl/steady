@@ -3,13 +3,19 @@ import { Check, CircleAlert, Trash2 } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { CardStatus, Proposal, ReadNote } from '@steady/stores/assistant'
 import type { ProposedChange, TimerAction } from '@steady/task-sync'
-import { canUndoTimer, isMove, reverseOf, timerProblem } from '@steady/task-sync/proposal'
+import {
+  canUndoTimer,
+  isMove,
+  isOfTools,
+  reverseOf,
+  timerProblem,
+} from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { sessionTitle } from '@steady/task-sync/time-session'
 import { useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
-import { ProposedSteps, ProposedTaskRows } from './proposed-edits'
+import { ProposedSubtasks, ProposedTaskRows } from './proposed-edits'
 import { ProposedTasks } from './proposed-tasks'
 import { SettingsBody, TimerBody, type BusySession } from './proposed-tools'
 
@@ -36,7 +42,7 @@ function namesOf(change: ProposedChange): [title: string, verb: string, done: st
 /** What is beside the title: what the card is of, or how many tasks it has. */
 function sizeOf({ change, items, tasks }: Proposal): string | number | null {
   if (change.kind === 'subtasks') return `«${change.parent.title}»`
-  if (change.kind === 'timer' || change.kind === 'settings') return null
+  if (isOfTools(change)) return null
   return items.length + tasks.length
 }
 
@@ -71,11 +77,10 @@ function useStanding({ change, status, staleness, isDeciding }: Proposal): Stand
   const [decidedAt, setDecidedAt] = useState<typeof focus.session | undefined>(undefined)
   if (isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
   // Only the device that has changed them knows what was there.
-  const isKnown =
+  const canUndo =
     change.kind === 'edit'
       ? change.tasks.every(({ before }) => before !== null)
       : change.kind !== 'settings' || change.before !== null
-  const canUndo = isKnown
   const standing = { status, staleness, busy: null, canUndo }
   if (change.kind !== 'timer') return standing
   if (isDeciding || !focus.isKnown || decidedAt === focus.session)
@@ -125,10 +130,7 @@ export const ProposalCard = observer(function ProposalCard({
   async function apply() {
     const deleted = change.kind === 'delete' ? proposal.tasks.filter((item) => item.isChosen) : []
     const stopSession = await desk?.stopsSession(
-      deleted.map(({ task: { task, parent } }) => ({
-        taskId: task,
-        parent: parent === null ? null : {},
-      })),
+      deleted.map(({ task: { task, parent } }) => ({ taskId: task, isSubtask: parent !== null })),
     )
     if (stopSession === null) return
     keepingFocus(() => proposal.apply({ stopSession: stopSession ?? false }))()
@@ -162,7 +164,7 @@ export const ProposalCard = observer(function ProposalCard({
       {size !== null && (
         <ul>
           {change.kind === 'create' && <ProposedTasks proposal={proposal} status={status} />}
-          {change.kind === 'subtasks' && <ProposedSteps proposal={proposal} status={status} />}
+          {change.kind === 'subtasks' && <ProposedSubtasks proposal={proposal} status={status} />}
           {(change.kind === 'edit' || isDeletion) && (
             <ProposedTaskRows proposal={proposal} status={status} />
           )}

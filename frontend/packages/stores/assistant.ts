@@ -41,6 +41,6 @@ export type {
   CardStatus,
   Proposal,
   ProposedItem,
-  ProposedStep,
+  ProposedSubtask,
   ProposedTaskItem,
 } from './model/assistant/proposal.ts'

@@ -11,7 +11,7 @@ export type AssistantDesk = {
    * agreed, false when it is of none of them, null to leave everything as it is.
    */
   stopsSession: (
-    tasks: readonly { taskId: string; parent: object | null }[],
+    tasks: readonly { taskId: string; isSubtask: boolean }[],
   ) => Promise<boolean | null>
   openScreen: (screen: AskedScreen) => void
 }

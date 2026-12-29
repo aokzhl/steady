@@ -85,6 +85,12 @@ export type ProposedChange =
   | ProposedTimer
   | ProposedSettings
 
+/** Whether a change is of a time tool or of the settings: it has no parts to choose and changes no tasks. */
+export const isOfTools = <Change extends { kind: string }>(
+  change: Change,
+): change is Extract<Change, { kind: 'timer' | 'settings' }> =>
+  change.kind === 'timer' || change.kind === 'settings'
+
 /** A change by its kind, as its card shows it. */
 export type ShownChanges = {
   [Kind in ProposedChange['kind']]: Extract<ProposedChange, { kind: Kind }>

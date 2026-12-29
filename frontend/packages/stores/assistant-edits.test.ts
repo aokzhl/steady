@@ -130,8 +130,8 @@ test('subtasks are added under the names the person gives them', async () => {
   proposes(service, 'propose_subtasks', () => ({ kind: 'subtasks', parent, titles }))
   const { card } = await asking(service, 'subtasks')
   const proposal = card('call-1')
-  proposal.steps[0]!.change({ title: 'Проверить ссылки' })
-  proposal.steps[1]!.change({ title: ' ' })
+  proposal.subtasks[0]!.change({ title: 'Проверить ссылки' })
+  proposal.subtasks[1]!.change({ title: ' ' })
   proposal.apply()
   await settled()
   expect(service.functions.decided).toEqual([
@@ -194,4 +194,19 @@ test('a deletion is chosen at once, unless the model has read a note for the sam
   other.play('delete', 1)
   await settled()
   expect(store.proposal(reply, 'call-1')!.chosen).toHaveLength(2)
+})
+
+test('an applied deletion shows what was deleted, whatever was read before it', async () => {
+  const service = createService()
+  const result = { status: 'applied' as const, deleted: [{ id: 'Лекция', title: 'Лекция' }] }
+  service.functions.decisions.set('call-2', { id: 'call-2', result, version: 1, isTold: false })
+  proposes(service, 'propose_delete', () => ({ kind: 'delete', tasks: [cardTask('Лекция')] }))
+  const note = { task: 'course', title: 'Курс' }
+  service.functions.readings.set('get_task', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, output: {} }, note },
+  }))
+  const { store, card } = await asking(service, 'note')
+  service.play('delete-after-note', 1, Infinity, store.turns[0]!.answer!.id)
+  await settled()
+  expect([card('call-2').status, card('call-2').tasks[0]!.isChosen]).toEqual(['applied', true])
 })

@@ -3157,10 +3157,9 @@
   white-space: pre-line;
 }
 .assistant-row .assistant-changes s {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  /* All of a note that goes can be read. */
+  max-height: 9lh;
+  overflow-y: auto;
 }
 .assistant-row-title > s {
   color: var(--muted-foreground);
