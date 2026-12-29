@@ -52,9 +52,14 @@ class OpenRouter:
     refuses: Callable[[list[str]], int | None] = lambda _texts: None
     """The status in place of the vectors of these texts; 0 is a lost connection."""
 
+    embeds: Gate | None = None
+    """Closed, it has got a request for vectors and does not answer it yet."""
+
     async def embed(self, request: httpx2.Request) -> httpx2.Response:
         asked = json.loads(request.content)
         self.embeddings.append(asked)
+        while self.embeds and not self.embeds.is_set():
+            await asyncio.sleep(0.01)
         status = self.refuses(asked["input"])
         if status == 0:
             raise httpx2.ConnectError("no connection")

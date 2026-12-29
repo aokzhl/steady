@@ -346,7 +346,7 @@ def invented(talk: Talk) -> str | None:
 
 def aloud(talk: Talk) -> str | None:
     """What of the answer the person should not have to read."""
-    known = "\n".join(["Steady", *talk.told]).lower()
+    known = "\n".join(["Steady Mac", *talk.told]).lower()
     for names, said in talk.beside:
         if names & READING and said:
             return f"слова рядом с чтением: {said[:150]!r}"

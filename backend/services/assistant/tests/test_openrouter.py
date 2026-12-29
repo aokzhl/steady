@@ -6,7 +6,15 @@ import pytest
 from openrouter_stub import KEY, Answer, called, words
 from pydantic_ai import ToolDefinition
 from script import Gate
-from service import message, read_events, read_until, results, text_of, until
+from service import (
+    message,
+    read_events,
+    read_until,
+    results,
+    text_of,
+    types_of,
+    until,
+)
 from test_functions import CONTEXT
 
 from assistant import expenses, replies
@@ -74,6 +82,32 @@ def test_a_setting_lets_the_model_think_without_showing_it(
     reasoning = router.asked[0]["reasoning"]
     assert reasoning["effort"] == sent
     assert reasoning.get("exclude", False) is (sent == "low")
+
+
+def test_what_the_model_thinks_is_not_for_the_person_but_it_gets_it_back(
+    serve, router, monkeypatch
+):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "anthropic/good-model")
+    monkeypatch.setenv("ASSISTANT_CHAT_THINKING", "low")
+    # Claude sends its thinking also when it is asked not to.
+    thought = {
+        **{"type": "reasoning.text", "text": "Let me think", "signature": "signed"},
+        **{"format": "anthropic-claude-v1", "index": 0},
+    }
+    router.answers = [
+        Answer(
+            [{"reasoning_details": [thought]}, called("find_tasks", "{}", "call-1")]
+        ),
+        Answer([words("Нашёл")]),
+    ]
+    chat = serve(tools=[FIND_TASKS]).chat()
+    events = chat.say("Найди")
+    assert [kind for kind in types_of(events) if "reasoning" in kind] == []
+    assert [number for number, _ in events] == list(range(1, len(events) + 1))
+    chat.ask(results(call_1="одна"))
+    assert "Let me think" not in str(chat.read())
+    assert "reasoning" not in str(chat.read())
+    assert "Let me think" in str(router.asked[1]["messages"])
 
 
 def test_without_a_fitting_provider_the_person_sees_an_error(serve, router, caplog):

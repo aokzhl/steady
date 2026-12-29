@@ -109,7 +109,8 @@ def openrouter_model(
 
     `providers` are the only ones that may answer; without them it is any that keeps no data.
 
-    `thinks` is for a model that refuses to answer without thinking: it does so as little as it can, unseen.
+    `thinks` lets the model think, as little as it can. Some keep it out of the answer, and what the others send
+    of it the person does not see (`Replies`).
     """
     http = create_async_httpx2_client()
     http.event_hooks = {"response": [_note_generation]}

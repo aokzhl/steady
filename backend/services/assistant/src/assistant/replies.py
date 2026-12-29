@@ -43,6 +43,9 @@ from pydantic_ai.ui.vercel_ai.response_types import (
     BaseChunk,
     DoneChunk,
     ErrorChunk,
+    ReasoningDeltaChunk,
+    ReasoningEndChunk,
+    ReasoningStartChunk,
     TextDeltaChunk,
     TextEndChunk,
     TextStartChunk,
@@ -100,6 +103,8 @@ MOST_CALLS = 8
 MOST_REQUESTS = MOST_CALLS + 2
 """To the model for one reply, which goes on by itself after a search of the service: one more after each call, and
 one for a model that calls against the word it was given."""
+
+THOUGHTS = (ReasoningStartChunk, ReasoningDeltaChunk, ReasoningEndChunk)
 
 # The client shows its own words for it. What went wrong stays in the log: the text of an exception
 # may hold the request to the model.
@@ -453,7 +458,8 @@ class Replies:
         )
         async with aclosing(cast(AsyncGenerator[BaseChunk], chunks)):
             async for chunk in chunks:
-                if not calls.allow(chunk):
+                # What the model thinks is for the model alone, and it is kept for it in the messages.
+                if isinstance(chunk, THOUGHTS) or not calls.allow(chunk):
                     continue
                 if isinstance(chunk, ErrorChunk):
                     status, chunk = "interrupted", ErrorChunk(error_text=INTERRUPTED)

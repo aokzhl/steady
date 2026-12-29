@@ -255,6 +255,7 @@ def shown_messages(
         history, generate_message_id=message_id, sdk_version=5
     ):
         dumped = message.model_dump(mode="json", by_alias=True)
+        dumped["parts"] = [p for p in dumped["parts"] if p["type"] != "reasoning"]
         if shown and shown[-1]["id"] == dumped["id"]:
             # A reply that goes on after the results of functions writes the same message.
             parts = shown[-1]["parts"]

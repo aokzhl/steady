@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from focus_side import FocusSide, internal_access, text
 from openrouter_stub import Answer, called, words
-from script import Script, call
+from script import Gate, Script, call
 from service import Account, message, results, until
 from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
@@ -352,6 +352,23 @@ def test_a_refused_text_holds_up_nobody_and_words_find_it(start, router, caplog)
     # It is not asked for again at once, and the log has no words of it.
     assert [each["input"] for each in router.embeddings[asked:]] == [["яд"]]
     assert "Полис" not in caplog.text
+
+
+def test_no_text_goes_out_after_the_consent_is_taken_back(start, router):
+    router.embeds = Gate()
+    router.refuses = lambda _: 400
+    service, focus = start()
+    account = service.account()
+    focus.give(account.id, text("Полис"), text("Паспорт"))
+    until(lambda: bool(router.embeddings))
+    # The indexer has read both texts, and would now try them one by one.
+    assert account.withdraw().status_code == 204
+    router.embeds.set()
+    other = service.account()
+    focus.give(other.id, text("Зубной"))
+    until(lambda: ["Зубной"] in [each["input"] for each in router.embeddings])
+    asked = [text for each in router.embeddings[1:] for text in each["input"]]
+    assert set(asked) == {"Зубной"}
 
 
 @pytest.mark.parametrize("failure", [0, 500, 429])
