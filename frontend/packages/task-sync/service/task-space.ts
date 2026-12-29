@@ -1866,7 +1866,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
   }
 
-  const randomIds = (): NewTaskIds => ({ task: newId(), occurrence: newId(), child: newId })
+  const randomIds = (): NewTaskIds => ({ task: newId(), occurrence: newId(), child: () => newId() })
 
   /**
    * Writes a new task with its occurrence and its subtasks in the transaction of a command. `made` gives it ids
