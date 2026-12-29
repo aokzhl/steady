@@ -124,6 +124,9 @@ const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }:
   const { parts } = answer
   const shownIn = (part: (typeof parts)[number]) =>
     'toolCallId' in part ? chat.shown(answer.id, part.toolCallId) : null
+  /** A card that follows has a question of its own. */
+  const hasCardAfter = (index: number) =>
+    parts.slice(index + 1).some((part) => 'toolCallId' in part)
   const kinds = parts.map((part): AnswerPart => {
     // An empty one says nothing yet.
     if (part.type === 'text') return part.text.trim() === '' ? 'other' : 'text'
@@ -150,7 +153,7 @@ const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }:
           key={index}
           shown={shown}
           watchTasks={chat.watchTasks}
-          onAsk={isLast && !isReadOnly ? chat.send : null}
+          onAsk={isLast && !isReadOnly && !hasCardAfter(index) ? chat.send : null}
           isReady={isLast && chat.isReady}
         />
       )
