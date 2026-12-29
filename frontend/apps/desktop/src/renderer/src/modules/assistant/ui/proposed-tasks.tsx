@@ -118,7 +118,7 @@ type ChoiceProps = {
 }
 
 /** A value in the line of a task that a menu changes. */
-const Choice = ({ label, shown, children }: ChoiceProps) => (
+export const Choice = ({ label, shown, children }: ChoiceProps) => (
   <DropdownMenu>
     <DropdownMenuTrigger className="assistant-pick" aria-label={label}>
       {shown}
@@ -128,7 +128,7 @@ const Choice = ({ label, shown, children }: ChoiceProps) => (
   </DropdownMenu>
 )
 
-const RepeatOf = ({ repeat }: Pick<ProposedItem['value'], 'repeat'>) =>
+export const RepeatOf = ({ repeat }: Pick<ProposedItem['value'], 'repeat'>) =>
   repeat && (
     <span>
       <Repeat aria-hidden />

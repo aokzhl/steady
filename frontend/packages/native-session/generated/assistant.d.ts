@@ -284,6 +284,33 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    propose_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Changes
+         * @description Предложить изменить задачи, которые уже есть: день, время, название, проект, приоритет, метки, заметку, отметку.
+         *
+         *     Человек видит «было → стало» каждой задачи и применяет карточку сам.
+         *     Сначала узнай id каждой задачи. Задачу, о которой сказано хоть одним словом («анкета», «к осмотру»), найди
+         *     find_tasks, даже если на экране открыта другая: seen годится только для «эта», «её» без названия. Просроченные –
+         *     where = overdue. Бери все подходящие и ничего сверх просьбы; если непонятно, какую из похожих, спроси ask_choice.
+         *     Все правки одной просьбы – в одном вызове, каждая у той задачи, о которой сказана. Указывай только то, что меняется.
+         *     Чтобы закончить или сменить повтор, функции пока нет: скажи об этом.
+         */
+        post: operations["proposeChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     propose_create: {
         parameters: {
             query?: never;
@@ -297,11 +324,36 @@ export interface webhooks {
          * Propose Create
          * @description Предложить новые задачи. Человек видит карточку, правит её и добавляет задачи сам.
          *
-         *     Только для новых дел. Перенести, изменить, отметить или удалить задачу, которая уже есть, пока нельзя: скажи
-         *     об этом и не предлагай вместо неё копию.
+         *     Только для новых дел. Задачу, которая уже есть, меняют propose_changes, propose_subtasks и propose_delete: копию
+         *     вместо неё не предлагай.
          *     До его решения ничего не создано. В ответе – то, что он добавил на деле, или отказ.
          */
         post: operations["proposeCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    propose_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Delete
+         * @description Предложить удалить задачи. Человек видит их и удаляет сам, вернуть их можно из «Удалённых».
+         *
+         *     Только если человек просит удалить. Сделано – это отметка, а не удаление.
+         *     Сначала найди задачи find_tasks. Повторяющаяся задача удаляется целиком, со всеми днями. Если человек назвал один
+         *     её день («прогулку в четверг»), не вызывай функцию: скажи, что один день удалить нельзя, и предложи его перенести,
+         *     а «раз в неделю» – пропустить.
+         */
+        post: operations["proposeDelete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -326,6 +378,29 @@ export interface webhooks {
          *     границами, функцию не вызывай и ближайшее не предлагай: назови границы и спроси. Человек увидит «было → стало» и решит сам, до этого ничего не изменится.
          */
         post: operations["proposeSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    propose_subtasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Subtasks
+         * @description Предложить подзадачи для задачи, которая уже есть. Человек правит названия и добавляет их сам.
+         *
+         *     «Разбей на шаги» – прочитай задачу get_task и предложи от трёх до семи конкретных шагов без тех, что уже есть.
+         *     У подзадачи своих подзадач не бывает.
+         */
+        post: operations["proposeSubtasks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -457,6 +532,52 @@ export interface components {
              * @constant
              */
             status: "cancelled";
+        };
+        /**
+         * ChangedTask
+         * @description A task the person has changed: beside the title there are only the values that are new.
+         */
+        ChangedTask: {
+            /**
+             * Add Labels
+             * @default []
+             */
+            add_labels: string[];
+            /** Add To Note */
+            add_to_note?: string | null;
+            /**
+             * Day
+             * @description null – the day is taken away
+             */
+            day?: string | null;
+            /**
+             * Id
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
+             */
+            id: string;
+            /** Mark */
+            mark?: ("done" | "open" | "skipped") | null;
+            /** Note */
+            note?: string | null;
+            /** Priority */
+            priority?: ("highest" | "high" | "medium" | "low" | "lowest") | null;
+            /**
+             * Project
+             * @description null – «Входящие»
+             */
+            project?: string | null;
+            /**
+             * Remove Labels
+             * @default []
+             */
+            remove_labels: string[];
+            /**
+             * Time
+             * @description null – it is taken away
+             */
+            time?: string | null;
+            /** Title */
+            title: string;
         };
         /** Chat */
         Chat: {
@@ -868,10 +989,36 @@ export interface components {
             /** Work */
             work: number;
         };
+        /** ProposeChanges */
+        ProposeChanges: {
+            /**
+             * Changes
+             * @description Одинаковая правка многих задач – одна запись со всеми ids, а не по записи на каждую
+             */
+            changes: components["schemas"]["TaskChange"][];
+        };
         /** ProposeCreate */
         ProposeCreate: {
             /** Tasks */
             tasks: components["schemas"]["NewTask"][];
+        };
+        /** ProposeDelete */
+        ProposeDelete: {
+            /** Tasks */
+            tasks: string[];
+        };
+        /** ProposeSubtasks */
+        ProposeSubtasks: {
+            /**
+             * Task
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
+             */
+            task: string;
+            /**
+             * Titles
+             * @description Названия новых подзадач, коротко и по порядку
+             */
+            titles: string[];
         };
         /** ProposeTimer */
         ProposeTimer: {
@@ -1164,6 +1311,87 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SubtasksAdded */
+        SubtasksAdded: {
+            /** Added */
+            added: components["schemas"]["CreatedSubtask"][];
+            parent: components["schemas"]["TaskNamed"];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+        };
+        /**
+         * TaskChange
+         * @description What is not named, or null, stays as it is.
+         */
+        TaskChange: {
+            /**
+             * Add Labels
+             * @description id меток, которые добавить
+             * @default []
+             */
+            add_labels: string[];
+            /**
+             * Add To Note
+             * @description Дописать в конец заметки. Прежнюю для этого не читай
+             */
+            add_to_note?: string | null;
+            /**
+             * Day
+             * @description Новый день, ГГГГ-ММ-ДД; none – убрать дату. У повтора переносится только этот день, убрать его нельзя. Дело «раз в неделю» остаётся в своей неделе, none – день не выбран
+             */
+            day?: string | null;
+            /**
+             * Ids
+             * @description id задач, которые меняются одинаково. День повтора – с @, иначе ближайший
+             */
+            ids: string[];
+            /**
+             * Mark
+             * @description done – отметить выполненной, open – снять отметку или пропуск, skipped – пропустить неделю, только для повтора «раз в неделю»
+             */
+            mark?: ("done" | "open" | "skipped") | null;
+            /**
+             * Note
+             * @description Новая заметка целиком вместо прежней; none – убрать
+             */
+            note?: string | null;
+            /** Priority */
+            priority?: ("highest" | "high" | "medium" | "low" | "lowest") | "none" | null;
+            /**
+             * Project
+             * @description id проекта из <app_data>; "inbox" – «Входящие»
+             */
+            project?: string | null;
+            /**
+             * Remove Labels
+             * @description id меток, которые снять
+             * @default []
+             */
+            remove_labels: string[];
+            /**
+             * Time
+             * @description Новое время, ЧЧ:ММ; none – убрать. У задачи без дня назови и day. У повтора время одно на все дни, здесь его не изменить
+             */
+            time?: string | null;
+            /**
+             * Title
+             * @description Новое название одной задачи
+             */
+            title?: string | null;
+        };
+        /** TaskNamed */
+        TaskNamed: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /** TaskRead */
         TaskRead: {
             note: components["schemas"]["NoteText"] | null;
@@ -1177,6 +1405,16 @@ export interface components {
             subtasks_left: number;
             task: components["schemas"]["FoundTask"];
         };
+        /** TasksChanged */
+        TasksChanged: {
+            /** Changed */
+            changed: components["schemas"]["ChangedTask"][];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+        };
         /** TasksCreated */
         TasksCreated: {
             /**
@@ -1186,6 +1424,16 @@ export interface components {
             status: "applied";
             /** Tasks */
             tasks: components["schemas"]["CreatedTask"][];
+        };
+        /** TasksDeleted */
+        TasksDeleted: {
+            /** Deleted */
+            deleted: components["schemas"]["TaskNamed"][];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
         };
         /** TasksFound */
         TasksFound: {
@@ -2099,6 +2347,39 @@ export interface operations {
             };
         };
     };
+    proposeChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksChanged"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     proposeCreate: {
         parameters: {
             query?: never;
@@ -2132,6 +2413,39 @@ export interface operations {
             };
         };
     };
+    proposeDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDelete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksDeleted"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     proposeSettings: {
         parameters: {
             query?: never;
@@ -2152,6 +2466,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsApplied"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposeSubtasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeSubtasks"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtasksAdded"] | components["schemas"]["Cancelled"];
                 };
             };
             /** @description Validation Error */

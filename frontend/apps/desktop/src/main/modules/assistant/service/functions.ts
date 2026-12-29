@@ -1,7 +1,6 @@
 import type { components, webhooks } from '@steady/native-session/assistant'
 import type { FunctionCall, OpenedCall, ProposalDecision } from '@steady/stores/assistant-api'
 import type {
-  AskedChange,
   AssistantReads,
   ProposalAnswer,
   ProposalCommands,
@@ -12,6 +11,7 @@ import type {
 import { mostProposed, proposalId, themes, timerActions } from '@steady/task-sync/proposal'
 import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
+import { editingFunctions, editingResults, type ProposingFunction } from './editing-functions'
 import { FunctionProblem } from './function-problem'
 import {
   readingFunctions,
@@ -29,11 +29,7 @@ export type FunctionSpace = AssistantReads & ProposalCommands
  * that `proposes` reads the change that a card shows and the person decides about. One that is `heard` the service
  * has carried out itself.
  */
-type ClientFunction =
-  | RunningFunction
-  | AskingFunction
-  | HeardFunction
-  | { kind: 'proposes'; read: (input: unknown) => AskedChange }
+type ClientFunction = RunningFunction | AskingFunction | HeardFunction | ProposingFunction
 
 type Schemas = components['schemas']
 
@@ -89,6 +85,7 @@ const named = (input: unknown) =>
 
 const functions: Record<keyof webhooks | 'search_notes', ClientFunction> = {
   ...readingFunctions,
+  ...editingFunctions,
   propose_create: {
     kind: 'proposes',
     read: (input) => {
@@ -126,6 +123,7 @@ const proposalResult = z.union([
       } satisfies Record<keyof Schemas['CreatedTask'], z.ZodType>),
     ),
   } satisfies Record<keyof Schemas['TasksCreated'], z.ZodType>),
+  ...editingResults,
   z.object({
     status: z.literal('applied'),
     timer: z.object({
@@ -184,7 +182,8 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   const state = await space.readProposal(proposal, heard)
   if (state.version === 0 && state.result === null) {
     const problems = await space.checkChange(proposal, change)
-    // The session and the settings are of this Mac: the card may wait on another one, which has them.
+    // The session and the settings are of this Mac, and a task may not have come from another one yet: the card may
+    // wait there.
     if (problems.length > 0 && change.kind !== 'create' && !call.isAskedHere)
       return { kind: 'answered', result: null }
     if (problems.length > 0) throw new FunctionProblem(problems.join('\n'))
