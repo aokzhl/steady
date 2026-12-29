@@ -117,6 +117,14 @@ export const deleteDraft: DesktopApi['deleteDraft'] = (scope) => window.steady.d
 export const createTaskFromDraft: DesktopApi['createTaskFromDraft'] = (scope) =>
   window.steady.createTaskFromDraft(scope)
 export const hasAssistant: DesktopApi['hasAssistant'] = () => window.steady.hasAssistant()
+export const readAccess: DesktopApi['readAccess'] = (scope) => window.steady.readAccess(scope)
+export const giveConsent: DesktopApi['giveConsent'] = (scope, version) =>
+  window.steady.giveConsent(scope, version)
+export const withdrawConsent: DesktopApi['withdrawConsent'] = (scope, deleteChats) =>
+  window.steady.withdrawConsent(scope, deleteChats)
+export const listChats: DesktopApi['listChats'] = (scope) => window.steady.listChats(scope)
+export const deleteChat: DesktopApi['deleteChat'] = (scope, chat) =>
+  window.steady.deleteChat(scope, chat)
 export const readChat: DesktopApi['readChat'] = (scope, chat) => window.steady.readChat(scope, chat)
 export const startReply: DesktopApi['startReply'] = (scope, chat, asked, listener) =>
   window.steady.startReply(scope, chat, asked, listener)

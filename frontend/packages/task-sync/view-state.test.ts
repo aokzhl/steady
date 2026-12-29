@@ -33,6 +33,7 @@ const firstView: ViewState = {
     ...{ tool: null, project: null, labels: [], match: 'any' },
   },
   chat: null,
+  assistant: null,
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -135,12 +136,17 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
   test('keeps the open chat with the Assistant beside the rest of the place', async () => {
     const chat = 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10'
     const tasks = open(owner)
-    await tasks.saveViewState({ chat })
+    await tasks.saveViewState({ chat, assistant: 'off' })
     await tasks.saveViewState({ list: 'inbox' })
     await closeAll()
     const reopened = open(owner)
-    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'inbox', chat })
-    await reopened.saveViewState({ chat: null })
+    expect(await reopened.readViewState()).toEqual({
+      ...firstView,
+      list: 'inbox',
+      chat,
+      assistant: 'off',
+    })
+    await reopened.saveViewState({ chat: null, assistant: null })
     expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'inbox' })
   })
 

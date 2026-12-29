@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./calendar": "./model/calendar.ts",
+    "./counted": "./model/counted.ts",
     "./delivery-note": "./model/delivery-note.ts",
     "./draft-keeper": "./model/draft-keeper.ts",
     "./focus-day": "./model/focus-day.ts",

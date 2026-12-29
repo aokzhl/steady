@@ -3,14 +3,14 @@ import { observer } from 'mobx-react-lite'
 import { useSidePanel, type SidePanel } from '@/modules/side-panel'
 import { useCommandKey } from '@/shared/lib/shortcut'
 import { Button } from '@/shared/ui/button'
-import { useChat } from '../model/chat-context'
+import { useAssistant } from '../model/assistant-context'
 
-/** «Ассистент» of the title bar with ⌘J, which open and close it; nothing where there is no Assistant. */
-export const AssistantButton = () => {
+/** «Ассистент» of the title bar with ⌘J, which open and close it; nothing for whoever may not use it. */
+export const AssistantButton = observer(function AssistantButton() {
   const panel = useSidePanel()
-  const chat = useChat()
-  return panel && chat && <PanelButton panel={panel} />
-}
+  const { assistant } = useAssistant()
+  return panel && assistant?.isThere && <PanelButton panel={panel} />
+})
 
 const PanelButton = observer(function PanelButton({ panel }: { panel: SidePanel }) {
   useCommandKey('j', panel.toggleAssistant)

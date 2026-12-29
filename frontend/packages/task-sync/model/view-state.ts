@@ -76,6 +76,11 @@ export type ViewState = {
   report: ReportPlace
   /** The open chat with the Assistant, whose messages the service keeps; null before the first one. */
   chat: string | null
+  /**
+   * What the service last told of the Assistant: whether the account of the beta has consented to it. It shows
+   * before the service answers; null for an account that may not use it.
+   */
+  assistant: 'on' | 'off' | null
 }
 
 /** The place of the first run: Today with nothing selected. */
@@ -91,6 +96,7 @@ export const firstView: ViewState & { list: TaskList } = {
   focusTool: 'pomodoro',
   report: { period: 'week', day: null, view: 'summary', group: 'tasks', ...noReportFilter },
   chat: null,
+  assistant: null,
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -120,6 +126,7 @@ export type StoredView = {
   report_labels: string | null
   report_match: string | null
   chat: string | null
+  assistant: string | null
 }
 
 /**
@@ -145,6 +152,7 @@ export function readView(row: StoredView | null): ViewState {
     focusTool: sessionTools.find((known) => known === row.focus_tool) ?? firstView.focusTool,
     report: readReport(row),
     chat: row.chat,
+    assistant: row.assistant === 'on' || row.assistant === 'off' ? row.assistant : null,
   }
 }
 
@@ -182,7 +190,7 @@ function readList({ list, project, label }: StoredView): ListContext {
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
   const { module, list, filter, occurrence, sidebarHidden, expanded, calendar, focusTool } = change
-  const { report, detailsHidden, chat } = change
+  const { report, detailsHidden, chat, assistant } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
   if (focusTool !== undefined && !sessionTools.includes(focusTool))
@@ -246,5 +254,6 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
         }
       : {}),
     ...(chat !== undefined ? { chat } : {}),
+    ...(assistant !== undefined ? { assistant } : {}),
   }
 }

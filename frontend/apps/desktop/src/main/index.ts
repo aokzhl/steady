@@ -632,6 +632,7 @@ function startApplication() {
       } satisfies Record<keyof ReportPlace, z.ZodType>)
       .exactOptional(),
     chat: z.uuid().nullable().exactOptional(),
+    assistant: z.enum(['on', 'off']).nullable().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)

@@ -150,6 +150,10 @@ def test_the_replayed_refusal_over_the_limit_is_the_one_the_service_sends(serve)
     compare("daily-limit", without_chance({"asked": asked, "refused": refused}, {}))
 
 
+def test_the_replayed_access_is_the_one_the_service_tells(serve):
+    compare("access", serve().account(consents=False).access())
+
+
 def compare(name: str, taken: dict[str, Any]) -> None:
     file = FOLDER / f"{name}.json"
     if os.environ.get("RECORD_STREAMS"):
@@ -163,4 +167,4 @@ def compare(name: str, taken: dict[str, Any]) -> None:
 
 def test_every_recorded_stream_has_its_recording():
     recorded = {file.stem for file in FOLDER.glob("*.json")}
-    assert recorded == {*RECORDINGS, "daily-limit"}
+    assert recorded == {*RECORDINGS, "access", "daily-limit"}

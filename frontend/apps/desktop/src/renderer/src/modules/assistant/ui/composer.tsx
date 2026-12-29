@@ -84,3 +84,15 @@ const Reason = ({ isOffline, text, children }: ReasonProps) => (
     {children}
   </div>
 )
+
+/** In place of the field while a chat is read without the consent. */
+export const ReadOnlyBar = ({ onTurnOn }: { onTurnOn: () => void }) => (
+  <div className="assistant-composer">
+    <div className="assistant-readonly">
+      <span>Ассистент отключён. Чтобы писать, нужно ваше согласие.</span>
+      <Button type="button" variant="secondary" size="sm" onClick={onTurnOn}>
+        Включить…
+      </Button>
+    </div>
+  </div>
+)

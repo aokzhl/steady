@@ -26,7 +26,7 @@ const nearEnd = 48
 
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
 export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
-  const { turns, activity, isEmpty, blocked } = chat
+  const { turns, activity, isEmpty, blocked, isReadOnly } = chat
   const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
   const asked = turns.at(-1)?.asked.id
@@ -56,7 +56,8 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           key={turn.asked.id}
           {...turn}
           proposal={chat.proposal}
-          onRetry={index === turns.length - 1 ? chat.retry : null}
+          isReadOnly={isReadOnly}
+          onRetry={index === turns.length - 1 && !isReadOnly ? chat.retry : null}
           canRetry={chat.isReady}
         />
       ))}
@@ -88,6 +89,8 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
 type TurnViewProps = Turn & {
   /** The card of a call in a message. */
   proposal: AssistantChat['proposal']
+  /** Whether the cards only show what was proposed. */
+  isReadOnly: boolean
   /** Null for any turn but the last one. */
   onRetry: (() => void) | null
   canRetry: boolean
@@ -100,6 +103,7 @@ const TurnView = observer(function TurnView({
   ending,
   isApplied,
   proposal,
+  isReadOnly,
   onRetry,
   canRetry,
 }: TurnViewProps) {
@@ -112,7 +116,7 @@ const TurnView = observer(function TurnView({
         if (part.type === 'text')
           return part.text !== '' && <ReplyText key={index} text={part.text} />
         const card = 'toolCallId' in part ? proposal(answer.id, part.toolCallId) : null
-        return card && <ProposalCard key={card.call.call} proposal={card} />
+        return card && <ProposalCard key={card.call.call} proposal={card} isReadOnly={isReadOnly} />
       })}
       {ending === 'stopped' && (
         <p className="assistant-muted">

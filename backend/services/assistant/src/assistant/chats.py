@@ -277,7 +277,11 @@ async def list_chats(owner: Owner, engine: Database, response: Response) -> Past
     async with engine.connect() as db:
         return PastChats(
             chats=[
-                PastChat.model_validate(chat, from_attributes=True)
+                PastChat(
+                    id=chat.id,
+                    title=chat.title,
+                    last_message_at=chat.last_message_at.astimezone(UTC),
+                )
                 for chat in await chats_of(db, owner)
             ]
         )
