@@ -181,6 +181,11 @@ export class AssistantChat {
   private get canAsk() {
     return this.blocked === null && this.reading === 'read' && !this.isReplying
   }
+  /** Whether the results of functions can be sent: they are no messages, so the limit of the day is not theirs. */
+  private get canAnswer() {
+    const isOfDay = this.blocked === 'limit' && this.limit?.of === 'day'
+    return (this.blocked === null || isOfDay) && this.reading === 'read' && !this.isReplying
+  }
   get canSend() {
     return this.isReady && this.draft.trim() !== ''
   }
@@ -321,7 +326,7 @@ export class AssistantChat {
       // A reply may have ended meanwhile with calls of its own.
       return isOpened ? this.settle() : undefined
     }
-    if (this.isEnded || !this.canAsk) return
+    if (this.isEnded || !this.canAnswer) return
     const open = openIn(this.messages.messages.at(-1))
     const results = open.flatMap((call) => this.calls.resultOf(call) ?? [])
     if (open.length > 0 && results.length === open.length) this.goOn(results)

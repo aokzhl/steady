@@ -62,7 +62,12 @@ def instructions_for(context: ClientContext | None) -> str:
             f"Сегодня {today}, {WEEK_DAYS[today.weekday()]}, {context.time}. "
             f"Часовой пояс: {context.time_zone or 'неизвестен'}.",
             "Ближайшие дни: "
-            + ", ".join(f"{WEEK_DAYS[day.weekday()]} {day}" for day in days[1:])
+            + ", ".join(
+                f"{name}{WEEK_DAYS[day.weekday()]} {day}"
+                for name, day in zip(
+                    ["завтра – ", "послезавтра – ", *[""] * 6], days[1:], strict=False
+                )
+            )
             + ".",
             *(
                 f"{name}: {json.dumps(given, ensure_ascii=False)}"

@@ -964,10 +964,25 @@ test('a message waits for the decision that is being kept', async () => {
 })
 
 /** The service refuses the last request: something is used up until an hour later. */
-function refusesByLimit(service: ReturnType<typeof createService>) {
+function refusesByLimit(service: ReturnType<typeof createService>, of: 'day' | 'month' = 'month') {
   const until = new Date(Date.now() + 3_600_000).toISOString()
-  service.last().send({ kind: 'limited', limit: { of: 'month', until } })
+  service.last().send({ kind: 'limited', limit: { of, until } })
 }
+
+test('a decision is no message: it is told also after the messages of the day', async () => {
+  const { service, store, answer } = await withCard()
+  service.stores({ kind: 'read', chat: chatOf(service, answer) })
+  store.send('И ещё одно')
+  await settled()
+  refusesByLimit(service, 'day')
+  await settled()
+  store.proposal(answer, 'call-1')!.decline()
+  await settled()
+  expect(service.last().asked).toMatchObject({ results: [{ output: { status: 'cancelled' } }] })
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect([store.blocked, store.canSend, store.draft]).toEqual(['limit', false, 'И ещё одно'])
+})
 
 test('a decision over a limit stays with its card and is told once the Assistant answers again', async () => {
   const { service, store, card, answer } = await withCard()

@@ -9,6 +9,7 @@ import type {
   Repeat,
 } from '@steady/task-sync'
 import { mostProposed, proposalId, readChange } from '@steady/task-sync/proposal'
+import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
 
 /** The open space of the account, as far as the functions need it. */
@@ -57,7 +58,15 @@ const proposeCreate = z.strictObject({
 const functions: Record<keyof webhooks, ClientFunction> = {
   propose_create: {
     kind: 'proposes',
-    read: (input) => ({ kind: 'create', tasks: proposeCreate.parse(input).tasks }),
+    read: (input) => {
+      const { tasks } = proposeCreate.parse(input)
+      // A repeat without a day begins today, as in «Расписание».
+      const today = localDay(new Date())
+      return {
+        kind: 'create',
+        tasks: tasks.map((task) => (task.repeat ? { ...task, day: task.day ?? today } : task)),
+      }
+    },
   },
 }
 
