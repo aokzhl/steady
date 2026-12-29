@@ -12,9 +12,10 @@ const ofService: ReadonlySet<string> = new Set(['search_notes'])
 const isAnswered = (part: Part): part is CallPart =>
   isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
 
+export const isOfService = ({ name }: Pick<FunctionCall, 'name'>) => ofService.has(name)
 const isAnsweredHere = (part: Part) => isAnswered(part) && !ofService.has(getToolName(part))
 
-/** A call with what the client has given the model for it. */
+/** A call with what the model has been given for it. */
 export type AnsweredCall = { call: FunctionCall; result: CallResult }
 
 export type CallsOfMessage = {

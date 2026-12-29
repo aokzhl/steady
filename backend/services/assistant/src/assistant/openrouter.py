@@ -155,11 +155,12 @@ class OpenRouterEmbedder:
                 timeout=EMBEDDING_TIMEOUT,
             )
         except httpx2.HTTPError as error:
-            raise EmbeddingFailed(type(error).__name__, False, None) from error
+            raise EmbeddingFailed(type(error).__name__) from error
         status = response.status_code
         if status != 200:
             # Nothing is billed for a refusal.
-            raise EmbeddingFailed(str(status), status in (400, 413, 422), Decimal(0))
+            is_of_text = status in (400, 413, 422)
+            raise EmbeddingFailed(str(status), is_of_text=is_of_text, cost=Decimal(0))
         generation = response.headers.get("x-generation-id")
         try:
             answer = response.json()
@@ -168,7 +169,7 @@ class OpenRouterEmbedder:
             vectors = [by_text[index] for index in range(len(texts))]
         except (ArithmeticError, KeyError, TypeError, ValueError) as error:
             # OpenRouter also answers 200 with an error of the provider inside.
-            raise EmbeddingFailed("not understood", False, None) from error
+            raise EmbeddingFailed("not understood") from error
         return Embedded(vectors, cost, generation)
 
     async def close(self) -> None:

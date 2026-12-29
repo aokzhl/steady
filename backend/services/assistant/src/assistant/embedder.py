@@ -20,7 +20,9 @@ class Embedded:
 
 
 class EmbeddingFailed(Exception):
-    def __init__(self, reason: str, is_of_text: bool, cost: Decimal | None):
+    def __init__(
+        self, reason: str, *, is_of_text: bool = False, cost: Decimal | None = None
+    ):
         super().__init__(reason)
         self.is_of_text = is_of_text
         """Whether the texts are what is wrong, so that the same request fails again."""

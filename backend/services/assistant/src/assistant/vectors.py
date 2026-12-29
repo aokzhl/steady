@@ -75,9 +75,14 @@ class Indexer:
     async def tend(self) -> None:
         clock = asyncio.get_running_loop().time
         refreshed = float("-inf")
+        is_new = True
         while True:
             pause = LOOK_EVERY
             try:
+                if is_new:
+                    # Another model, which comes only with a start, may take what the one before refused.
+                    await self._try_refused_again()
+                    is_new = False
                 if clock() - refreshed > REFRESH_EVERY:
                     async with self._engine.begin() as db:
                         # Also of those who have left the beta or agreed to an earlier text.
@@ -96,6 +101,17 @@ class Indexer:
                 pause = PAUSES[min(self._failures, len(PAUSES) - 1)]
                 self._failures += 1
             await asyncio.sleep(pause)
+
+    async def _try_refused_again(self) -> None:
+        async with self._engine.begin() as db:
+            await db.execute(
+                update(text_parts)
+                .where(
+                    text_parts.c.vector_model.is_(None),
+                    text_parts.c.retry_at > func.now(),
+                )
+                .values(retry_at=func.now())
+            )
 
     async def _forget_other_models(self) -> None:
         """Put the parts whose vectors are of another model back into the queue: nothing compares them any more."""
@@ -156,6 +172,13 @@ class Indexer:
 
     async def _fill_or_put_off(self, owner: UUID, key: int, text: str) -> None:
         """One of the texts is what the model refuses: the others must not wait for it."""
+        async with self._engine.connect() as db:
+            is_there = await db.scalar(
+                select(text_parts.c.key).where(text_parts.c.key == key)
+            )
+        if is_there is None:
+            # The consent may have ended since the texts were read.
+            return
         try:
             await self._fill(owner, {key: text})
         except EmbeddingFailed as error:

@@ -1,10 +1,11 @@
 import { ChevronRight, FileText } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { AssistantChat, ShownResult } from '@steady/stores/assistant'
+import type { ReferredTask } from '@steady/task-sync'
 import { noteQuote } from '@steady/task-sync/note-quote'
 import { pathLabel } from '@steady/task-sync/subtask'
 import { useAssistant } from '../model/assistant-context'
-import { useReferred, type Referred } from '../model/use-referred'
+import { useReferred } from '../model/use-referred'
 
 type ShownNotesProps = {
   shown: Extract<ShownResult, { kind: 'notes' }>
@@ -42,11 +43,13 @@ const NoteLink = observer(function NoteLink({
   item,
   note,
   words,
-}: Referred & { words: string | null }) {
+}: ReferredTask & { words: string | null }) {
   const { desk } = useAssistant()
   // The note may have lost the words since.
   const quote = noteQuote(note, words) ?? noteQuote(note, null)
-  const what = item.parent ? 'подзадачи' : 'задачи'
+  const [what, bare] = item.parent
+    ? ['подзадачи', 'Подзадача без заметки']
+    : ['задачи', 'Задача без заметки']
   const deleted = item.deletedAt === null ? '' : 'удалённой '
   return (
     <button
@@ -68,7 +71,7 @@ const NoteLink = observer(function NoteLink({
           )}
         </span>
         <span className="assistant-row-meta">
-          {quote ? `Заметка ${deleted}${what} «${pathLabel(item)}»` : 'Задача без заметки'}
+          {quote ? `Заметка ${deleted}${what} «${pathLabel(item)}»` : bare}
         </span>
       </span>
       <ChevronRight aria-hidden />

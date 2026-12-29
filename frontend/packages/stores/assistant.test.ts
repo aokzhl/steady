@@ -1049,6 +1049,25 @@ test('a reply that broke off after a search of the service is asked for by its m
   expect(service.last().asked).toEqual({ id: expect.any(String), message })
 })
 
+test('a reply that breaks off after a decision is asked for without the result of the service', async () => {
+  const service = createService()
+  service.functions.readings.set('search_notes', () => ({ kind: 'answered', result: null }))
+  service.functions.readings.set('show_notes', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, output: { status: 'shown' } } },
+  }))
+  const { store } = createChat(service)
+  await store.open()
+  store.send(recording('notes').asked)
+  service.play('notes', 1)
+  await settled()
+  const { answer } = store.turns[0]!
+  service.play('interrupted', 1, Infinity, answer!.id)
+  await settled()
+  expect(store.turns[0]!.ending).toBe('interrupted')
+  store.retry()
+  expect(service.last().asked!.results).toEqual([{ call: 'call-2', output: { status: 'shown' } }])
+})
+
 test('a card without a word before it goes on, and so does one that failed', async () => {
   const service = createService()
   readsTasks(service)

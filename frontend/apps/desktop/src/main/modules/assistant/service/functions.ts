@@ -83,7 +83,7 @@ const named = (input: unknown) =>
     ? Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null))
     : input
 
-const functions: Record<keyof webhooks | 'search_notes', ClientFunction> = {
+const functions: Record<keyof webhooks, ClientFunction> = {
   ...readingFunctions,
   ...editingFunctions,
   propose_create: {
@@ -144,7 +144,7 @@ const readHeard = (output: unknown): ProposalResult | null =>
   (proposalResult.safeParse(output).data as ProposalResult | undefined) ?? null
 
 const functionOf = (name: string): ClientFunction | null =>
-  Object.hasOwn(functions, name) ? functions[name as keyof typeof functions] : null
+  Object.hasOwn(functions, name) ? functions[name as keyof webhooks] : null
 
 const idOf = ({ message, call }: FunctionCall) => proposalId(message, call)
 
@@ -164,7 +164,8 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   const known = functionOf(name)
   if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
   if (known.kind === 'asks') return readInput(() => known.read(input))
-  if (known.kind === 'heard') return { kind: 'answered', result: null, ...known.told(output) }
+  if (known.kind === 'heard')
+    return { kind: 'answered', result: null, ...known.told(input, output) }
   if (known.kind === 'runs') {
     const { told = () => ({}), isLast } = known
     if (isAnswered) return { kind: 'answered', result: null, ...told(input, output) }

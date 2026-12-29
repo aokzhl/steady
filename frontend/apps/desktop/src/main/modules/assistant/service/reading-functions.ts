@@ -67,7 +67,7 @@ export type RunningFunction = {
 export type AskingFunction = { kind: 'asks'; read: (input: unknown) => AskedChoice }
 
 /** A function of the service: here is only what the chat has of its result. */
-export type HeardFunction = { kind: 'heard'; told: (output: unknown) => Told }
+export type HeardFunction = { kind: 'heard'; told: (input: unknown, output: unknown) => Told }
 
 const day = z.iso.date().nullable().default(null)
 const reference = z.string().transform((text, context) => {
@@ -139,8 +139,12 @@ const keptTask = z.object({
 })
 /** What the service has found: see `note_search.py`. A task without a note comes with its title alone. */
 const foundNotes = z.object({
-  notes: z.array(z.object({ id: z.string(), title: z.string(), text: z.string().nullable() })),
-})
+  notes: z.array(
+    z.object({
+      ...{ id: z.string(), title: z.string(), text: z.string().nullable() },
+    } satisfies Record<keyof Schemas['FoundNote'], z.ZodType>),
+  ),
+} satisfies Partial<Record<keyof Schemas['NotesFound'], z.ZodType>>)
 const keptReport = z.object({
   first_day: z.iso.date(),
   last_day: z.iso.date(),
@@ -309,7 +313,7 @@ export const readingFunctions = {
   },
   search_notes: {
     kind: 'heard',
-    told(output) {
+    told(_input, output) {
       const found = foundNotes.safeParse(output).data?.notes ?? []
       const read = found.filter(({ text }) => text !== null)
       return { notes: read.map(({ id: task, title }) => ({ task, title })) }

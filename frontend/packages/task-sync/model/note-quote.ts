@@ -14,7 +14,7 @@ const isSpace = (letter: string) => /\s/.test(letter)
 function find(note: string, words: string) {
   const pattern = words
     .split(/\s+/)
-    .map((word) => word.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&').replace(/[её]/gi, '[её]'))
+    .map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/[её]/gi, '[её]'))
     .join('\\s+')
   return new RegExp(pattern, 'iu').exec(note)
 }

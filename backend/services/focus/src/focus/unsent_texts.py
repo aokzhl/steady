@@ -151,14 +151,18 @@ class TextSender:
             if known.get(owner) != indexes.get(owner):
                 self._take_index(owner, indexes.get(owner))
 
+    def _keep_uploads_out(self, db: Connection, owner: UUID) -> None:
+        """Until the end of the transaction, those of the account that change texts."""
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock, hashtext(:owner))"),
+            {"lock": TAKING, "owner": str(owner)},
+        )
+
     def _take_index(self, owner: UUID, index: int | None) -> None:
         """Begin with all the texts of the account anew, or forget it when there is no index any more."""
         with self._database.begin() as db:
             of_owner = {"owner": owner}
-            db.execute(
-                text("SELECT pg_advisory_xact_lock(:lock, hashtext(:owner))"),
-                {"lock": TAKING, "owner": str(owner)},
-            )
+            self._keep_uploads_out(db, owner)
             db.execute(
                 text("DELETE FROM unsent_texts WHERE owner_id = :owner"), of_owner
             )
@@ -226,6 +230,8 @@ class TextSender:
             # The index went a moment ago: the next look tells what is instead.
             return False
         with self._database.begin() as db:
+            # Apart from the uploads, which hold rows of the same tasks in an order of their own.
+            self._keep_uploads_out(db, owner)
             # A task that has changed meanwhile waits again.
             db.execute(
                 text(

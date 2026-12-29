@@ -17,6 +17,8 @@ test('words the note does not have are no quote', () => {
 })
 
 test('words with signs are words, also over two lines', () => {
+  for (const words of ['Санкт-Петербург', '123-45-67', 'и/или', '[x] {y} ^$ a|b', '\\d+'])
+    expect(noteQuote(`Там ${words} и всё`, words)?.words).toBe(words)
   expect(noteQuote('Сумма (12 000 ₸) + НДС', '(12 000 ₸) + НДС')?.words).toBe('(12 000 ₸) + НДС')
   expect(noteQuote('Один\nдва три', 'один два')).toEqual({
     ...{ before: '', words: 'Один два', after: ' три' },

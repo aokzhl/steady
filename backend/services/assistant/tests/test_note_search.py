@@ -319,7 +319,21 @@ def test_another_model_makes_every_vector_anew(start, router, monkeypatch):
     monkeypatch.setenv("ASSISTANT_EMBEDDING_MODEL", "somebody/other-vectors")
     service, _ = start()
     until(lambda: router.embeddings[-1]["model"] == "somebody/other-vectors")
-    assert sorted(router.embeddings[-1]["input"]) >= ["Паспорт", "Полис"]
+    assert sorted(router.embeddings[-1]["input"]) == ["Паспорт", "Полис"]
+
+
+def test_another_model_gets_what_the_one_before_refused(start, router, monkeypatch):
+    router.refuses = lambda _: 400
+    service, focus = start()
+    focus.give(service.account().id, text("Полис"))
+    # In the batch and then alone.
+    until(lambda: len(router.embeddings) == 2)
+    service.shut_down()
+    router.refuses = lambda _: None
+    monkeypatch.setenv("ASSISTANT_EMBEDDING_MODEL", "somebody/other-vectors")
+    start()
+    until(lambda: len(router.embeddings) == 3)
+    assert router.embeddings[-1]["input"] == ["Полис"]
 
 
 def test_a_refused_text_holds_up_nobody_and_words_find_it(start, router, caplog):

@@ -96,6 +96,9 @@ ANSWER_TIMEOUT = 120.0
 """How long one answer of the model may take from the request to its last word."""
 MOST_CALLS = 8
 """How many functions the model may call to answer one message of the person."""
+MOST_REQUESTS = MOST_CALLS + 2
+"""To the model for one reply, which goes on by itself after a search of the service: one more after each call, and
+one for a model that calls against the word it was given."""
 
 # The client shows its own words for it. What went wrong stays in the log: the text of an exception
 # may hold the request to the model.
@@ -435,7 +438,7 @@ class Replies:
                         turn.call_ids,
                     ),
                     model_settings=settings,
-                    usage_limits=UsageLimits(request_limit=MOST_CALLS + 2),
+                    usage_limits=UsageLimits(request_limit=MOST_REQUESTS),
                     deps=Answering(turn.owner, self._search, calls.refused),
                     instructions=instructions_for(turn.context),
                     capabilities=[
