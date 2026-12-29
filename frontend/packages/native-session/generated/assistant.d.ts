@@ -284,6 +284,33 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    propose_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Catalog
+         * @description Предложить изменить проекты и метки: создать, переименовать, сменить цвет, убрать в архив, вернуть, удалить метку.
+         *
+         *     Человек видит карточку, правит названия и цвет и применяет её сам.
+         *     Проекты в Steady не удаляются. Просят удалить проект – предложи archive_project и скажи: «Проекты не удаляются, могу
+         *     убрать его в архив: задачи сохранятся.» Метку удалить можно, задачи с ней останутся.
+         *     Метка с тем же названием, в любом регистре, может быть только одна. Если такая уже есть, всё равно вызови функцию:
+         *     карточка назовёт причину и даст выбрать другое название.
+         *     Все изменения одной просьбы – в одном вызове. Названия задач меняет propose_changes.
+         */
+        post: operations["proposeCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     propose_changes: {
         parameters: {
             query?: never;
@@ -302,7 +329,7 @@ export interface webhooks {
          *     find_tasks, даже если на экране открыта другая: seen годится только для «эта», «её» без названия. Просроченные –
          *     where = overdue. Бери все подходящие и ничего сверх просьбы; если непонятно, какую из похожих, спроси ask_choice.
          *     Все правки одной просьбы – в одном вызове, каждая у той задачи, о которой сказана. Указывай только то, что меняется.
-         *     Чтобы закончить или сменить повтор, функции пока нет: скажи об этом.
+         *     Правило повтора, его время и конец меняет propose_repeat.
          */
         post: operations["proposeChanges"];
         delete?: never;
@@ -324,7 +351,8 @@ export interface webhooks {
          * Propose Create
          * @description Предложить новые задачи. Человек видит карточку, правит её и добавляет задачи сам.
          *
-         *     Только для новых дел. Задачу, которая уже есть, меняют propose_changes, propose_subtasks и propose_delete: копию
+         *     Только для новых дел. Если вся просьба – как часто повторять одно дело, сначала поищи его find_tasks: уже
+         *     записанному меняют повтор через propose_repeat. Задачу, которая уже есть, меняют propose_changes, propose_subtasks и propose_delete: копию
          *     вместо неё не предлагай.
          *     До его решения ничего не создано. В ответе – то, что он добавил на деле, или отказ.
          */
@@ -354,6 +382,36 @@ export interface webhooks {
          *     а «раз в неделю» – пропустить.
          */
         post: operations["proposeDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    propose_repeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Repeat
+         * @description Предложить новое правило повтора задачи, новое время всех её дней, конец повтора или сделать разовую задачу
+         *     повторяющейся.
+         *
+         *     Человек видит «было → стало» и день, с которого это действует, и применяет сам. Прошлые, выполненные, пропущенные и
+         *     перенесённые дни не меняются. Сначала найди задачу find_tasks, даже если человек не сказал «измени»: «зал по вторникам
+         *     и четвергам» или «список покупок составляю каждое воскресенье» – обычно о задаче, которая уже есть. Если такой нет,
+         *     предложи новую через propose_create.
+         *     Повторы бывают только такие: каждый день, по будням, по дням недели, раз в неделю. Просят другой, например «каждые
+         *     три дня», «раз в две недели» или «каждое первое число», – не вызывай функцию и не подменяй его похожим: скажи, что
+         *     такого повтора в Steady пока нет, и назови те, что есть.
+         *     Перенести, отметить или пропустить один день – это propose_changes, а не конец повтора.
+         */
+        post: operations["proposeRepeat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -559,6 +617,63 @@ export interface components {
              * @constant
              */
             status: "cancelled";
+        };
+        /** CatalogChange */
+        CatalogChange: {
+            /**
+             * Action
+             * @description create – создать, rename – переименовать, recolor – сменить цвет, archive – убрать проект в архив, restore – вернуть из архива, delete – удалить метку
+             * @enum {string}
+             */
+            action: "create_project" | "rename_project" | "recolor_project" | "archive_project" | "restore_project" | "create_label" | "rename_label" | "delete_label";
+            /**
+             * Color
+             * @description Цвет проекта, только для create_project и recolor_project: studio – синий, personal – зелёный, learning – коричневый, violet – фиолетовый, rose – розовый, teal – бирюзовый, amber – жёлтый, none – без цвета. Других нет. Не назван – не указывай
+             */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | "none" | null;
+            /**
+             * Id
+             * @description id проекта или метки из <app_data>. Проектов в архиве там нет: для них – название. Для create не нужен
+             */
+            id?: string | null;
+            /**
+             * Name
+             * @description Название нового или новое название, как его написал человек. Только для create и rename
+             */
+            name?: string | null;
+        };
+        /** CatalogChanged */
+        CatalogChanged: {
+            /** Catalog */
+            catalog: components["schemas"]["ChangedEntity"][];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+        };
+        /**
+         * ChangedEntity
+         * @description A project or a label the person has changed, with the name it has now.
+         */
+        ChangedEntity: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create_project" | "rename_project" | "recolor_project" | "archive_project" | "restore_project" | "create_label" | "rename_label" | "delete_label";
+            /**
+             * Color
+             * @description Only of a project that is new or has another one; null is none
+             */
+            color?: ("studio" | "personal" | "learning" | "violet" | "rose" | "teal" | "amber") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * ChangedTask
@@ -1044,6 +1159,14 @@ export interface components {
             /** Work */
             work: number;
         };
+        /** ProposeCatalog */
+        ProposeCatalog: {
+            /**
+             * Changes
+             * @description Все изменения одной просьбы, по порядку, каждое отдельной записью
+             */
+            changes: components["schemas"]["CatalogChange"][];
+        };
         /** ProposeChanges */
         ProposeChanges: {
             /**
@@ -1061,6 +1184,32 @@ export interface components {
         ProposeDelete: {
             /** Tasks */
             tasks: string[];
+        };
+        /** ProposeRepeat */
+        ProposeRepeat: {
+            /**
+             * Ends
+             * @description true – закончить повтор, тогда repeat и time не нужны
+             * @default false
+             */
+            ends: boolean;
+            /**
+             * From Day
+             * @description С какого дня действует, не раньше сегодня. Для ends – первый день, когда дела уже нет: «с понедельника больше не гуляю» – этот понедельник, «последний раз в пятницу» – суббота. Человек не назвал дня – оставь null, сам не подбирай: новое правило начнётся сегодня, а конец будет после ближайшего раза
+             */
+            from_day?: string | null;
+            /** @description Новое правило целиком. null – прежнее или конец повтора */
+            repeat?: components["schemas"]["Repeat"] | null;
+            /**
+             * Task
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
+             */
+            task: string;
+            /**
+             * Time
+             * @description Новое время всех дней с этого, ЧЧ:ММ; none – убрать. null – прежнее
+             */
+            time?: string | null;
         };
         /** ProposeSubtasks */
         ProposeSubtasks: {
@@ -1128,6 +1277,34 @@ export interface components {
              * @enum {string}
              */
             kind: "daily" | "weekdays" | "days" | "weekly";
+        };
+        /** RepeatChanged */
+        RepeatChanged: {
+            repeated: components["schemas"]["RepeatedTask"];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+        };
+        /** RepeatedTask */
+        RepeatedTask: {
+            /**
+             * From Day
+             * @description Since when it is so; for an end the first day without it
+             */
+            from_day: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description null – it does not repeat any more */
+            repeat: components["schemas"]["Repeat"] | null;
+            /** Time */
+            time: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * ReplyRequest
@@ -1436,7 +1613,7 @@ export interface components {
             remove_labels: string[];
             /**
              * Time
-             * @description Новое время, ЧЧ:ММ; none – убрать. У задачи без дня назови и day. У повтора время одно на все дни, здесь его не изменить
+             * @description Новое время, ЧЧ:ММ; none – убрать. У задачи без дня назови и day. У повтора время одно на все дни: для одного дня его не изменить. Скажи это и предложи propose_repeat с новым временем с этого дня
              */
             time?: string | null;
             /**
@@ -2410,6 +2587,39 @@ export interface operations {
             };
         };
     };
+    proposeCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCatalog"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogChanged"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     proposeChanges: {
         parameters: {
             query?: never;
@@ -2496,6 +2706,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TasksDeleted"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposeRepeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeRepeat"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepeatChanged"] | components["schemas"]["Cancelled"];
                 };
             };
             /** @description Validation Error */

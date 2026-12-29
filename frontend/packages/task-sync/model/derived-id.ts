@@ -76,6 +76,9 @@ export function proposedTaskIds(proposal: string, index: number): NewTaskIds {
   }
 }
 
+/** The id of a project or a label that a Proposal has in the place `name`, as `label/0`. */
+export const proposedEntityId = (proposal: string, name: string) => pairId(proposal, name)
+
 /** A subtask by its task, and the occurrence of its parent that an occurrence of it belongs to. */
 export type ChildPlace = { task: string; parent: string }
 

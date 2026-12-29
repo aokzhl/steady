@@ -476,7 +476,7 @@
 .phone-preview .task-row > .skip-mark { width: 40px; height: var(--touch-target); }
 
 /* The session capsule of the iPhone in the header (#220, M3 (#136)). */
-.ios-toolbar > .ios-session-capsule {
+:is(.ios-toolbar, .as-head) > .ios-session-capsule {
   justify-self: center;
   width: auto;
   height: 38px;
@@ -492,10 +492,10 @@
   font-weight: 660;
   font-variant-numeric: tabular-nums;
 }
-.ios-toolbar > .ios-session-capsule svg { width: 16px; height: 16px; }
-.ios-toolbar > .ios-session-capsule[data-status="rest"] { color: var(--status-rest); }
-.ios-toolbar > .ios-session-capsule[data-status="paused"] { color: var(--status-pause); }
-.ios-toolbar > .ios-session-capsule[data-status="error"] { border-color: color-mix(in srgb, var(--destructive) 30%, transparent); background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); }
+:is(.ios-toolbar, .as-head) > .ios-session-capsule svg { width: 16px; height: 16px; }
+:is(.ios-toolbar, .as-head) > .ios-session-capsule[data-status="rest"] { color: var(--status-rest); }
+:is(.ios-toolbar, .as-head) > .ios-session-capsule[data-status="paused"] { color: var(--status-pause); }
+:is(.ios-toolbar, .as-head) > .ios-session-capsule[data-status="error"] { border-color: color-mix(in srgb, var(--destructive) 30%, transparent); background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); }
 
 /* «Фокус» of the phone: the cycle, the save error and the day under the card (#223–#226). */
 .phone-preview .focus-card .cycle-reset { margin-top: -6px; min-height: 34px; }

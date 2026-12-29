@@ -24,7 +24,7 @@ function PhoneIsland() {
 
 // The session of the iPhone shows as a capsule in the header of the app (#220, M3 (#136)): the time
 // and the state, «Повторить» while its result is not saved (#226).
-function PhoneSessionCapsule({ focus, openFocus }: { focus: Focus; openFocus: () => void }) {
+export function PhoneSessionCapsule({ focus, openFocus }: { focus: Focus; openFocus: () => void }) {
   const session = focus.session;
   if (!session) return null;
   const paused = session.since === null;

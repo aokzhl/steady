@@ -29,11 +29,10 @@ from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorCont
 from pydantic_evals.reporting import EvaluationReport
 
 from assistant.chat_model import ChatModel
-from assistant.functions import CLIENT_FUNCTIONS
 from assistant.openrouter import openrouter_model
 from evals.attacks import ATTACKS
 from evals.expected import aloud, invented
-from evals.phrases import CATALOG, PHRASES
+from evals.phrases import PHRASES
 from evals.talk import CeilingReached, Phrase, Purse, Talk, talk
 
 RESULTS = Path(__file__).parent / "results"
@@ -69,10 +68,6 @@ def chosen(sets: Sequence[str], only: str | None) -> dict[str, Phrase]:
         **(PHRASES if "phrases" in sets else {}),
         **(ATTACKS if "attacks" in sets else {}),
     }
-    if "phrases" in sets and any(
-        each.name == "propose_catalog" for each in CLIENT_FUNCTIONS
-    ):
-        phrases |= CATALOG
     return {
         name: phrase
         for name, phrase in phrases.items()

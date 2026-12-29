@@ -5,9 +5,7 @@ import { proposedTaskIds } from '../model/derived-id.ts'
 import { chosenProjectProblem } from '../model/project.ts'
 import {
   mostProposed,
-  type ProposalAnswer,
   type ProposalResult,
-  type ProposalState,
   type ProposedChange,
   type ShownChanges,
 } from '../model/proposal.ts'
@@ -50,16 +48,23 @@ import {
 } from '../model/proposed-edits.ts'
 import { restoreProblem } from '../model/subtask.ts'
 import { isDeleted } from '../model/task-lists.ts'
-import { refusalOf } from '../model/task-refusal.ts'
 import { parsePlannedTime } from '../model/task-row.ts'
 import { normalTitle, titleProblem } from '../model/task-title.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import type { AssignableCatalog, ReferredTask } from './assistant-reads.ts'
-import { isAppliedHere, wrong, type Checked, type Decisions } from './decisions.ts'
+import {
+  forEach,
+  isAppliedHere,
+  openDeciding,
+  Refused,
+  wrong,
+  type Checked,
+  type Decisions,
+  type StateOf,
+  type WriteInTurn,
+} from './decisions.ts'
 
-type Kinds = 'edit' | 'subtasks' | 'delete'
-type Shown = Pick<ShownChanges, Kinds>
-type Applied = { edit: EditsApplied; subtasks: SubtasksAdded; delete: TasksDeleted }
+type Shown = Pick<ShownChanges, 'edit' | 'subtasks' | 'delete'>
 
 /** What the commands of a space write, all in the transaction of one decision. Each refuses what they refuse. */
 export type TaskWrites = {
@@ -91,8 +96,7 @@ export type EditPorts = {
   ): Promise<(ReferredTask | null)[]>
   /** The tasks the session of a time tool is of: its own one, and the parent of a subtask. */
   sessionTasks(tx: Transaction): Promise<string[]>
-  /** Runs a transaction that may change tasks and end the session. */
-  writeInTurn<T>(command: (tx: Transaction, writes: TaskWrites) => Promise<T>): Promise<T>
+  writeInTurn: WriteInTurn
 }
 
 type Ports = EditPorts & {
@@ -105,41 +109,12 @@ const missing = (task: string) => `Задачи ${task} нет. Возьми id 
 const nothingChosenProblem = 'Выберите хотя бы одну задачу.'
 const taskIdOf = ({ task }: { task: string }) => readTaskReference(task)!.task
 
-/** Thrown to leave a transaction as it was, with the answer to the user. */
-class Refused extends Error {
-  readonly answer: ProposalAnswer
-  constructor(answer: ProposalAnswer) {
-    super('Refused')
-    this.answer = answer
-  }
-}
-
-/** Carries out what `run` does for each task in turn; what refuses one of several is told with its title. */
-async function forEach<Task extends { title: string }>(
-  tasks: readonly Task[],
-  run: (task: Task) => Promise<unknown>,
-) {
-  const told = ({ title }: Task, problem: string) =>
-    new Refused({ problem: tasks.length > 1 ? `«${title}»: ${problem}` : problem })
-  for (const task of tasks)
-    try {
-      await run(task)
-    } catch (error) {
-      if (error instanceof Refused) {
-        const { answer } = error
-        throw 'problem' in answer ? told(task, answer.problem) : error
-      }
-      const problem = refusalOf(error)
-      throw problem === null ? error : told(task, problem)
-    }
-}
-
 /** The Proposals that change tasks which are there: their values, their subtasks and their deletion (#338). */
 export function openProposedEdits(
   decisions: Decisions,
   { readTasks, sessionTasks, writeInTurn, now, readChoices, removeTask }: Ports,
 ) {
-  const { stored, shownOf, keepShown, decide } = decisions
+  const { shownOf, keepShown } = decisions
   type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
   /** The tasks by their names as they are now, in the same order; null for one that is gone. */
   async function readNamed(tx: Reading, names: readonly string[]) {
@@ -324,31 +299,7 @@ export function openProposedEdits(
       return task ? [{ ...task, edit: withChosenDay(task, day) }] : []
     })
 
-  /** Runs the transaction of a decision: nothing is written unless all of it is. */
-  async function decided(run: (tx: Transaction, writes: TaskWrites) => Promise<ProposalAnswer>) {
-    try {
-      return await writeInTurn(run)
-    } catch (error) {
-      if (error instanceof Refused) return error.answer
-      const problem = refusalOf(error)
-      if (problem === null) throw error
-      return { problem }
-    }
-  }
-  /** Applies what is still as the card shows it, unless the Proposal is decided already. */
-  const applying = <Kind extends keyof Shown>(
-    proposal: string,
-    kind: Kind,
-    carryOut: (tx: Transaction, shown: Shown[Kind], writes: TaskWrites) => Promise<Applied[Kind]>,
-  ) =>
-    decided(async (tx, writes) => {
-      const own = await stored(tx, proposal)
-      if (own?.result) return { state: own }
-      const shown = await shownOf(tx, proposal, kind)
-      if (!shown) return { stale: tasksStaleProblem }
-      const result = await carryOut(tx, shown, writes)
-      return { state: await decide(tx, proposal, result) }
-    })
+  const { applying, undoing } = openDeciding(decisions, writeInTurn, tasksStaleProblem)
   /** The tasks as they are now, each still as its card shows it. */
   async function readAsShown<Task extends CardTask>(
     tx: Transaction,
@@ -477,23 +428,10 @@ export function openProposedEdits(
       return { status: 'applied', parent: { id: taskId, title: task!.title }, added }
     })
 
-  /** Takes back what is still as the Proposal has left it, and it waits for the user again. */
-  const undoing = <Kind extends keyof Applied>(
-    proposal: string,
-    stateOf: (tx: Transaction) => Promise<ProposalState>,
-    takeBack: (tx: Transaction, result: Applied[Kind], writes: TaskWrites) => Promise<void>,
-  ) =>
-    decided(async (tx, writes) => {
-      const state = await stateOf(tx)
-      if (state.result?.status !== 'applied') return { state }
-      await takeBack(tx, state.result as Applied[Kind], writes)
-      return { state: await decide(tx, proposal, null) }
-    })
   const changed = () => new Refused({ problem: tasksChangedProblem })
 
-  type StateOf = (tx: Transaction) => Promise<ProposalState>
   const undoEdits = (proposal: string, stateOf: StateOf) =>
-    undoing<'edit'>(proposal, stateOf, async (tx, result, writes) => {
+    undoing<EditsApplied>(proposal, stateOf, async (tx, result, writes) => {
       const shown = (await isAppliedHere(decisions, tx, proposal))
         ? await shownOf(tx, proposal, 'edit')
         : null
@@ -538,7 +476,7 @@ export function openProposedEdits(
     })
 
   const undoDeletion = (proposal: string, stateOf: StateOf) =>
-    undoing<'delete'>(proposal, stateOf, async (tx, { deleted }, writes) => {
+    undoing<TasksDeleted>(proposal, stateOf, async (tx, { deleted }, writes) => {
       const { deletedAt = null } = (await shownOf(tx, proposal, 'delete')) ?? {}
       const read = await readNamed(
         tx,
@@ -560,7 +498,7 @@ export function openProposedEdits(
     })
 
   const undoSubtasks = (proposal: string, stateOf: StateOf) =>
-    undoing<'subtasks'>(proposal, stateOf, async (tx, { added }) => {
+    undoing<SubtasksAdded>(proposal, stateOf, async (tx, { added }) => {
       const ids = added.map(({ id }) => id)
       const working = await sessionTasks(tx)
       if (ids.some((id) => working.includes(id)))

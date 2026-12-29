@@ -94,3 +94,7 @@
 .phone-settings .import-list { border: 0; border-radius: 16px; font-size: 14px; }
 .phone-settings .import-list li { min-height: 48px; padding-inline: 14px; }
 .android-preview .phone-settings-card { border-radius: var(--surface-radius-android); }
+
+/* «Ассистент» of the settings: the same section as on the Mac. */
+.phone-assistant { padding: 14px 16px; }
+.phone-assistant p { margin-top: 6px; }

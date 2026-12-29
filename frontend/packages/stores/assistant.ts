@@ -40,6 +40,7 @@ export { SeenContext } from './model/assistant/seen-context.ts'
 export type {
   CardStatus,
   Proposal,
+  ProposedEntry,
   ProposedItem,
   ProposedSubtask,
   ProposedTaskItem,

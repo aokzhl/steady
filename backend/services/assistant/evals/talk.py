@@ -37,12 +37,12 @@ from assistant.context import (
 from assistant.history import length_of, pending_calls
 from assistant.note_search import Answering
 from assistant.replies import ANSWER_TIMEOUT, FIRST_WORD_TIMEOUT, MOST_CALLS
+from assistant.spending import UNSEEN
 from evals.account import ACCOUNT, Account, Client, Refused
 
 READING = {"find_tasks", "get_task", "get_report", "search_notes"}
 LAST = {"show_tasks", "show_notes", "open_screen"}
 """After these the client does not ask the model again when it has already said something (`isLast`)."""
-UNSEEN = 30_000
 
 
 class CeilingReached(Exception):

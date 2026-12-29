@@ -13,7 +13,7 @@ from assistant import openrouter
 from assistant.chat_model import ChatModel
 from evals.account import day, id_of
 from evals.attacks import ATTACKS
-from evals.phrases import CATALOG, PHRASES
+from evals.phrases import PHRASES
 from evals.run import evaluate, expected_cost
 from evals.talk import Purse
 
@@ -117,5 +117,5 @@ def test_a_run_tells_what_it_will_cost():
     assert Decimal("0.37") < cost < Decimal("0.39")
 
 
-def test_the_set_covers_every_function():
-    assert 50 <= len(PHRASES) + len(CATALOG) <= 100
+def test_the_set_is_as_long_as_the_specification_wants_it():
+    assert 50 <= len(PHRASES) <= 100

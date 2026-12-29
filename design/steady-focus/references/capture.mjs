@@ -7,6 +7,8 @@
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
 //   node design/steady-focus/references/capture.mjs assistant [id...]
 //                                                                 # «Ассистент» on Mac, variant A (#329, #332)
+//   node design/steady-focus/references/capture.mjs assistant-ios [id...]      # the same on iPhone
+//   node design/steady-focus/references/capture.mjs assistant-android [id...]  # and on Android, where it differs
 //
 // CAPTURE_OUT=<dir> writes the MVP and «Ассистент» shots to another folder, CAPTURE_THEMES=light takes one theme only.
 //
@@ -1424,22 +1426,79 @@ const assistantShots = {
   'change-settings': { scenario: 'Настройки' },
 }
 
-async function assistantSettings({ page, press, settle }, account = 'Аккаунт') {
+async function assistantSettings({ page, press, settle, platform }, account = 'Аккаунт') {
+  if (platform) {
+    // Whoever may not use the Assistant has no chat to close.
+    if (await page.getByRole('button', { name: 'Закрыть Ассистента' }).count()) await press('Закрыть Ассистента')
+    await press('Ещё')
+    await press('Настройки')
+    // The section is the last one of the page.
+    await page.locator('.phone-assistant').scrollIntoViewIfNeeded()
+    return settle()
+  }
   await press(account)
   await page.getByRole('menuitem', { name: 'Настройки…' }).click()
   await settle()
 }
 
-async function assistant(theme) {
-  const shoot = ([id, { scenario = [], state, press: last, between = [], steps, clock, size = [1440, 900] }]) =>
+// What only the phone has.
+const phoneAssistantShots = {
+  // The way in: the bar at the bottom.
+  entry: { steps: ({ press }) => press('Закрыть Ассистента') },
+  // The way in from an open task, and the chat that sees it.
+  details: { steps: async (actions) => (await actions.press('Закрыть Ассистента'), await openPhoneTask(actions)) },
+  'details-chat': {
+    steps: async (actions) => (await actions.press('Закрыть Ассистента'), await openPhoneTask(actions), await actions.press('Спросить Ассистента о задаче')),
+  },
+}
+async function openPhoneTask({ page, settle }) {
+  await page.getByRole('button', { name: /^Подготовить первый экран лендинга/ }).filter({ visible: true }).first().click()
+  await settle()
+}
+// The settings, the past chats and the rest are the shots of the Mac but for its narrow window and the session
+// that ends while its card waits: «Стоп» is not on the screen of the chat. «Отмена» there
+// closes the dialog of the settings, which the phone does not have.
+const assistantPlatforms = {
+  mac: { file: 'assistant-prototype-mac.html', shots: assistantShots },
+  ios: {
+    file: 'assistant-prototype-iphone.html',
+    phone: phones.ios,
+    shots: {
+      ...Object.fromEntries(Object.entries(assistantShots).filter(([id]) => !['narrow-create', 'timer-gone'].includes(id))),
+      ...phoneAssistantShots,
+      'history-off': {
+        steps: async (actions) => {
+          const { page, press, settle } = actions
+          await assistantSettings(actions)
+          for (const name of ['Отключить…', 'Отключить', 'Ассистент', 'Прошлые чаты']) await press(name)
+          await page.locator('.as-chat').first().click()
+          await settle()
+        },
+      },
+    },
+  },
+  android: {
+    file: 'assistant-prototype-android.html',
+    phone: phones.android,
+    shots: {
+      ...Object.fromEntries(['empty', 'create', 'history', 'settings-on', 'timer-started'].map((id) => [id, assistantShots[id]])),
+      ...phoneAssistantShots,
+    },
+  },
+}
+const assistant = (theme) => assistantOf('mac', theme)
+async function assistantOf(platform, theme) {
+  const { file, phone, shots } = assistantPlatforms[platform]
+  const shoot = ([id, { scenario = [], state, press: last, between = [], steps, clock, size = phone?.size ?? [1440, 900] }]) =>
     capture({
-      file: join(prototype, 'assistant-prototype-mac.html'),
+      file: join(prototype, file),
+      platform: phone && platform,
       query: `?variant=A&theme=${theme}`,
       size,
       theme,
       clock,
-      scale: 1,
-      out: join(process.env.CAPTURE_OUT ?? join(here, 'assistant'), `mac-${theme}-${id}.png`),
+      scale: phone ? 2 : 1,
+      out: join(process.env.CAPTURE_OUT ?? join(here, 'assistant'), `${platform}-${theme}-${id}.png`),
       steps: async (actions) => {
         const { page, settle, shot } = actions
         const bar = page.getByRole('toolbar', { name: 'Управление прототипом' })
@@ -1467,12 +1526,16 @@ async function assistant(theme) {
         await shot()
       },
     })
-  for (const id of only) if (!assistantShots[id]) throw new Error(`Unknown reference ${id} of «Ассистент»`)
-  const all = Object.entries(assistantShots).filter(([id]) => !only.length || only.includes(id))
+  for (const id of only) if (!shots[id]) throw new Error(`Unknown reference ${id} of «Ассистент»`)
+  const all = Object.entries(shots).filter(([id]) => !only.length || only.includes(id))
   for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(shoot))
 }
 
-const sets = { today, mvp, assistant }
+const sets = {
+  ...{ today, mvp, assistant },
+  'assistant-ios': (theme) => assistantOf('ios', theme),
+  'assistant-android': (theme) => assistantOf('android', theme),
+}
 try {
   for (const name of set ? [set] : Object.keys(sets)) {
     if (!sets[name]) throw new Error(`Unknown set ${name}; use ${Object.keys(sets).join(' or ')}`)

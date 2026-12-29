@@ -229,6 +229,87 @@ describe('the changes of tasks that are there', () => {
   })
 })
 
+describe('projects, labels and repeats', () => {
+  const task = randomUUID()
+  async function asked(name: string, input: unknown) {
+    const space = createSpace()
+    const opened = await openCall(space, call(input, { name }))
+    return space.checkChange.mock.calls[0]?.[1] ?? opened
+  }
+
+  test('what the model leaves out is not asked for, and «none» takes a value away', async () => {
+    const changes = [
+      { action: 'create_project', name: 'Ремонт', color: 'amber' },
+      { action: 'recolor_project', id: project, color: 'none' },
+      { action: 'restore_project', id: 'Студия', name: null, color: null },
+    ]
+    expect(await asked('propose_catalog', { changes })).toEqual({
+      kind: 'catalog',
+      changes: [
+        { action: 'create_project', target: null, name: 'Ремонт', color: 'amber' },
+        { action: 'recolor_project', target: project, name: null, color: null },
+        { action: 'restore_project', target: 'Студия', name: null, color: null },
+      ],
+    })
+    const days = { kind: 'days', days: [2, 4] }
+    expect(await asked('propose_repeat', { task, repeat: days, time: null })).toEqual({
+      ...{ kind: 'repeat', task, repeat: days, ends: false, from: null, time: undefined },
+    })
+    const rest = { from_day: '2027-01-04', time: 'none' }
+    expect(await asked('propose_repeat', { task, ...rest })).toEqual({
+      ...{ kind: 'repeat', task, repeat: null, ends: false, from: '2027-01-04', time: null },
+    })
+  })
+
+  test.each([
+    ['propose_catalog', { changes: [] }, /changes/],
+    ['propose_catalog', { changes: [{ action: 'delete_project', id: project }] }, /action/],
+    ['propose_catalog', { changes: [{ action: 'recolor_project', id: project }] }, /color/],
+    [
+      'propose_catalog',
+      { changes: [{ action: 'recolor_project', id: project, color: 'red' }] },
+      /color/,
+    ],
+    ['propose_repeat', { task, repeat: { kind: 'every_three_days' } }, /repeat/],
+    ['propose_repeat', { task, repeat: { kind: 'days', days: [8] } }, /days/],
+  ])('%s with %j has no card, and the model is told', async (name, input, told) => {
+    expect(await asked(name, input)).toMatchObject({
+      result: { error: expect.stringMatching(told) },
+    })
+  })
+
+  test('what was applied is read back, also by another device', async () => {
+    const results: [name: string, input: unknown, output: unknown][] = [
+      [
+        'propose_catalog',
+        { changes: [{ action: 'delete_label', id: project }] },
+        {
+          status: 'applied',
+          catalog: [
+            { action: 'recolor_project', id: project, name: 'Студия', color: null },
+            { action: 'delete_label', id: task, name: 'чтение' },
+          ],
+        },
+      ],
+      [
+        'propose_repeat',
+        { task, ends: true },
+        {
+          status: 'applied',
+          repeated: {
+            ...{ id: task, title: 'Прогулка', repeat: null, from_day: '2027-01-04', time: null },
+          },
+        },
+      ],
+    ]
+    for (const [name, input, output] of results) {
+      const space = createSpace()
+      await openCall(space, call(input, { name, output }))
+      expect(space.readProposal.mock.calls[0]![1]).toEqual(output)
+    }
+  })
+})
+
 describe('the time tools and the settings', () => {
   const tool = (name: string, input: unknown, more: Partial<FunctionCall> = {}) =>
     call(input, { name, ...more })

@@ -13,7 +13,7 @@ type Schemas = components['schemas']
 export type ProposingFunction = { kind: 'proposes'; read: (input: unknown) => AskedChange }
 
 /** What the model writes to take a value away: null, which it may write for any field, leaves the value alone. */
-const none = 'none'
+export const none = 'none'
 const id = z.uuid()
 const names = z.array(z.string()).min(1).max(mostProposed)
 const text = z.string().nullable().default(null)

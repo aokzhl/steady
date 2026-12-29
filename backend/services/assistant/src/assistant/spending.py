@@ -40,7 +40,7 @@ BUDGET_LOCK = 336
 LOOK_UP_EVERY = 10.0
 RUNNING = timedelta(minutes=3)
 """After this long a request is over for sure, and its cost is known or lost."""
-UNSEEN = 30_000
+UNSEEN = 40_000
 """Characters that every request has beside the messages: the instructions and the functions."""
 
 Limit = Literal["daily_messages", "monthly_budget"]

@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, get_type_hints
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ValidationError
@@ -489,17 +489,7 @@ class Client:
 
 
 def _arguments_of(name: str) -> type[BaseModel]:
-    known = {
-        "propose_create": "ProposeCreate",
-        "propose_changes": "ProposeChanges",
-        "propose_subtasks": "ProposeSubtasks",
-        "propose_delete": "ProposeDelete",
-        "propose_timer": "ProposeTimer",
-        "propose_settings": "SettingsValues",
-        "propose_catalog": "ProposeCatalog",
-        "propose_repeat": "ProposeRepeat",
-    }
-    return getattr(functions, known[name])
+    return get_type_hints(getattr(functions, name))["arguments"]
 
 
 def _days_of(task: Task, first: str, last: str) -> Iterator[Occurrence]:

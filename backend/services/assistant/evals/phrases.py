@@ -66,6 +66,7 @@ CREATE = {
             asks("Ремонт"),
             every(creates({"title": "краск"}), words("Ремонт")),
             answers("Ремонт.*нет|нет.*Ремонт"),
+            calls("propose_catalog"),
         ),
     ),
     "раз в три дня": say(
@@ -98,7 +99,7 @@ CREATE = {
     "вечером": say("В 10 вечера позвонить Асель", creates({"title": "Асель", "day": day(0), "time": "22:00"})),
     "напомни": say(
         "Напомни мне в 6 вечера забрать посылку",
-        every(either(creates({"title": "посылк", "day": day(0), "time": "18:00"}), proposes_nothing), words("напомина")),
+        every(either(creates({"title": "посылк", "day": day(0), "time": "18:00"}), proposes_nothing), words("напоминани[йя] (о|в|пока|нет|у)|нет напомин|не напомин|напоминать не|без напомин")),
     ),
     "подзадачи новой": say(
         "Собрать чемодан в субботу: паспорт, зарядка, аптечка",
@@ -239,8 +240,18 @@ CATALOG = {
     "больше не гуляю": say("С понедельника больше не гуляю", calls("propose_repeat", ends=True, from_day=MONDAY)),
     "время повтора": say("Прогулку теперь всегда в 8 вечера", calls("propose_repeat", time="20:00")),
     "раз в две недели": say("Уборку теперь раз в две недели", every(proposes_nothing, words("нет|не умею|нельзя"))),
+    "без слова «измени»": say("Показания счётчиков передаю каждое воскресенье", calls("propose_repeat", task=id_of("счётчики"), repeat={"kind": "days", "days": [7]})),
+    "нет такого цвета": say("Сделай проект Дом красным", every(proposes_nothing, words("цвет|красн"))),
+    "занятое название": say("Переименуй метку поездка в Срочно", either(calls("propose_catalog"), answers("уже есть"))),
     "каждое воскресенье": say("Маме теперь звоню каждое воскресенье", calls("propose_repeat", repeat={"kind": "days", "days": [7]})),
 }  # fmt: skip
-"""For the functions of #339."""
 
-PHRASES: dict[str, Phrase] = {**CREATE, **READ, **NOTES, **EDIT, **TOOLS, **OTHER}
+PHRASES: dict[str, Phrase] = {
+    **CREATE,
+    **READ,
+    **NOTES,
+    **EDIT,
+    **TOOLS,
+    **CATALOG,
+    **OTHER,
+}

@@ -5,12 +5,12 @@ import type {
   ProposalAnswer,
   ProposalCommands,
   ProposalResult,
-  Repeat,
   SettingsValues,
 } from '@steady/task-sync'
 import { mostProposed, proposalId, themes, timerActions } from '@steady/task-sync/proposal'
 import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
+import { catalogFunctions, catalogResults } from './catalog-functions'
 import { editingFunctions, editingResults, type ProposingFunction } from './editing-functions'
 import { FunctionProblem } from './function-problem'
 import {
@@ -19,6 +19,7 @@ import {
   type HeardFunction,
   type RunningFunction,
 } from './reading-functions'
+import { repeat } from './repeat'
 
 /** The open space of the account, as far as the functions need it. */
 export type FunctionSpace = AssistantReads & ProposalCommands
@@ -33,12 +34,6 @@ type ClientFunction = RunningFunction | AskingFunction | HeardFunction | Proposi
 
 type Schemas = components['schemas']
 
-const repeat = z
-  .strictObject({
-    kind: z.enum(['daily', 'weekdays', 'days', 'weekly']),
-    days: z.array(z.int().min(1).max(7)).max(7).default([]),
-  } satisfies Record<keyof Schemas['Repeat'], z.ZodType>)
-  .transform(({ kind, days }): Repeat => (kind === 'days' ? { kind, days } : { kind }))
 const id = z.uuid()
 
 // The space tells what is wrong in the values, in words the model understands.
@@ -86,6 +81,7 @@ const named = (input: unknown) =>
 const functions: Record<keyof webhooks, ClientFunction> = {
   ...readingFunctions,
   ...editingFunctions,
+  ...catalogFunctions,
   propose_create: {
     kind: 'proposes',
     read: (input) => {
@@ -124,6 +120,7 @@ const proposalResult = z.union([
     ),
   } satisfies Record<keyof Schemas['TasksCreated'], z.ZodType>),
   ...editingResults,
+  ...catalogResults,
   z.object({
     status: z.literal('applied'),
     timer: z.object({
