@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from contextvars import ContextVar
 from decimal import Decimal
+from typing import Any
 
 import httpx2
 from pydantic import SecretStr
@@ -92,22 +93,41 @@ class OpenRouterBilling:
         await self._http.aclose()
 
 
+def _only(providers: Sequence[str] | None) -> dict[str, Any]:
+    return {"only": list(providers)} if providers else {}
+
+
 def openrouter_model(
     name: str,
     key: SecretStr,
     input_price: Decimal,
     output_price: Decimal,
+    providers: Sequence[str] | None = None,
+    thinks: bool = False,
 ) -> ChatModel:
-    """`input_price` and `output_price` are the most that may be paid, in dollars for a million tokens."""
+    """`input_price` and `output_price` are the most that may be paid, in dollars for a million tokens.
+
+    `providers` are the only ones that may answer; without them it is any that keeps no data.
+
+    `thinks` is for a model that refuses to answer without thinking: it does so as little as it can, unseen.
+    """
     http = create_async_httpx2_client()
     http.event_hooks = {"response": [_note_generation]}
     settings = OpenRouterModelSettings(
         max_tokens=LONGEST_ANSWER,
-        # Thinking is slow and paid for. What it is worth here is for the choice of the model to tell (#342).
-        thinking=False,
+        # Thinking is slow and paid for.
+        openrouter_reasoning={"effort": "low", "exclude": True}
+        if thinks
+        else {"effort": "none"},
         # A second try would hide what the first one has cost. The person has «Повторить».
         max_retries=0,
+        # The functions and the instructions are the same in every request and cost a tenth from the cache.
+        # Providers that cache by themselves take no notice of these.
+        openrouter_cache_tool_definitions=True,
+        openrouter_cache_instructions=True,
+        openrouter_cache_messages=True,
         openrouter_provider={
+            **_only(providers),
             **KEEPS_NOTHING,
             "require_parameters": True,
             "max_price": {
@@ -127,12 +147,19 @@ def openrouter_model(
 class OpenRouterEmbedder:
     """https://openrouter.ai/docs/api/reference/embeddings"""
 
-    def __init__(self, model: str, key: SecretStr, price: Decimal):
+    def __init__(
+        self,
+        model: str,
+        key: SecretStr,
+        price: Decimal,
+        providers: Sequence[str] | None = None,
+    ):
         """`price` is the most that may be paid, in dollars for a million tokens."""
         self.name = f"{model}/{DIMENSIONS}"
         self._model = model
         self._key = key
         self._price = price
+        self._providers = providers
         self._http = create_async_httpx2_client()
 
     def most(self, characters: int) -> Decimal:
@@ -145,7 +172,11 @@ class OpenRouterEmbedder:
             "dimensions": DIMENSIONS,
             "encoding_format": "float",
             "input_type": "search_query" if kind == "question" else "search_document",
-            "provider": {**KEEPS_NOTHING, "max_price": {"prompt": float(self._price)}},
+            "provider": {
+                **_only(self._providers),
+                **KEEPS_NOTHING,
+                "max_price": {"prompt": float(self._price)},
+            },
         }
         try:
             response = await self._http.post(

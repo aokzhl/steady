@@ -8,12 +8,41 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import SecretStr
 
 from assistant.chat_model import ChatModel
+from assistant.consent import ConsentText, consent_to
 from assistant.embedder import Embedder, ScriptedEmbedder
 from assistant.openrouter import OpenRouterEmbedder, openrouter_model
 from assistant.scripted_model import scripted_model
 
 EMBEDDING_MODEL = "cohere/embed-5-fast"
 """The right one of some fifty Russian notes was among its first five for each of 78 questions (ADR-0016)."""
+
+
+PROVIDERS = {
+    "amazon-bedrock": "Amazon",
+    "azure": "Microsoft",
+    "cohere": "Cohere",
+    "deepinfra": "DeepInfra",
+    "featherless": "Featherless",
+    "google-vertex": "Google",
+    "mistral": "Mistral",
+    "openai": "OpenAI",
+}
+"""Who may get the data, by their names in OpenRouter, and what the consent calls them. Another one is added here."""
+
+
+@dataclass(frozen=True)
+class Providers:
+    """The only ones the requests go to, whatever others OpenRouter has for the model."""
+
+    chat: tuple[str, ...]
+    search: tuple[str, ...]
+
+    @property
+    def consent(self) -> ConsentText:
+        return consent_to(
+            [PROVIDERS[each] for each in self.chat],
+            [PROVIDERS[each] for each in self.search],
+        )
 
 
 @dataclass(frozen=True)
@@ -60,6 +89,28 @@ def limits_from(environ: Mapping[str, str]) -> Limits:
     )
 
 
+def _providers(environ: Mapping[str, str], name: str, default: str) -> tuple[str, ...]:
+    given = (environ.get(name) or default).split(",")
+    providers = tuple(dict.fromkeys(each.strip() for each in given))
+    if not PROVIDERS.keys() >= set(providers):
+        raise ValueError(f"{name} must be some of {', '.join(PROVIDERS)}")
+    return providers
+
+
+def providers_from(environ: Mapping[str, str]) -> Providers:
+    return Providers(
+        _providers(environ, "ASSISTANT_CHAT_PROVIDERS", "google-vertex,amazon-bedrock"),
+        _providers(environ, "ASSISTANT_EMBEDDING_PROVIDERS", "cohere"),
+    )
+
+
+def _thinks(environ: Mapping[str, str]) -> bool:
+    given = environ.get("ASSISTANT_CHAT_THINKING") or "none"
+    if given not in ("none", "low"):
+        raise ValueError("ASSISTANT_CHAT_THINKING must be none or low")
+    return given == "low"
+
+
 def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
     """The model that `ASSISTANT_CHAT_MODEL` names, by its id in OpenRouter; without one, the scripted model."""
     name = environ.get("ASSISTANT_CHAT_MODEL")
@@ -73,6 +124,8 @@ def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
         SecretStr(key),
         _number(environ, "ASSISTANT_MAX_INPUT_PRICE_USD", Decimal(1)),
         _number(environ, "ASSISTANT_MAX_OUTPUT_PRICE_USD", Decimal(5)),
+        providers=providers_from(environ).chat,
+        thinks=_thinks(environ),
     )
 
 
@@ -85,6 +138,7 @@ def embedder_from(environ: Mapping[str, str]) -> Embedder:
         environ.get("ASSISTANT_EMBEDDING_MODEL") or EMBEDDING_MODEL,
         SecretStr(key),
         _number(environ, "ASSISTANT_MAX_EMBEDDING_PRICE_USD", Decimal("0.2")),
+        providers_from(environ).search,
     )
 
 

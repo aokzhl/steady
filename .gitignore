@@ -35,3 +35,6 @@ feod-probe-*/
 .env
 .env.*
 !.env.example
+
+# What the comparison of the models has answered
+/backend/services/assistant/evals/results/

@@ -16,8 +16,7 @@ from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
 
 from assistant import beta, expenses, vectors
-from assistant.consent import CONSENT
-from assistant.settings import Limits
+from assistant.settings import Limits, providers_from
 from assistant.tables import text_indexes
 
 QUESTION = "страховка"
@@ -205,7 +204,9 @@ def test_an_account_out_of_the_beta_or_with_an_earlier_text_has_no_index(
     assert focus.index_of(account.id) is None
 
     other = service.account()
-    changed, focus = start(consent=replace(CONSENT, purpose="Другое"))
+    changed, focus = start(
+        consent=replace(providers_from({}).consent, purpose="Другое")
+    )
     assert focus.index_of(other.id) is None
 
 
@@ -298,7 +299,7 @@ def test_the_vectors_come_from_a_provider_that_keeps_nothing_and_are_paid_for(
     [asked] = router.embeddings
     assert asked["model"] == "cohere/embed-5-fast"
     assert asked["provider"] == {
-        **{"zdr": True, "data_collection": "deny"},
+        **{"only": ["cohere"], "zdr": True, "data_collection": "deny"},
         "max_price": {"prompt": 0.2},
     }
     assert asked["input"] == ["Документы\n\nПолис ОСАГО"]

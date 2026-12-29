@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from pydantic_ai import Agent, DeferredToolRequests, ExternalToolset, ToolDefinition
+from pydantic_ai import ToolDefinition
 from pydantic_ai.models import Model
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -15,17 +15,18 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant.access import router as access_router
+from assistant.agent import assistant_agent
 from assistant.auth import SigningKeys
 from assistant.chat_model import ChatModel
 from assistant.chats import refuse_over_limit
 from assistant.chats import router as chats_router
-from assistant.consent import CONSENT, ConsentText
+from assistant.consent import ConsentText
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
 from assistant.embedder import Embedder
 from assistant.functions import CLIENT_FUNCTIONS, webhooks
 from assistant.internal_api import internal_server
-from assistant.note_search import Answering, NoteSearch, note_functions
+from assistant.note_search import NoteSearch
 from assistant.replies import Replies
 from assistant.settings import (
     InternalAccess,
@@ -34,6 +35,7 @@ from assistant.settings import (
     embedder_from,
     internal_access_from,
     limits_from,
+    providers_from,
 )
 from assistant.spending import LimitReached, Spending
 from assistant.vectors import Indexer, Vectors
@@ -58,7 +60,7 @@ def create_app(
     model: Model | None = None,
     tools: Sequence[ToolDefinition] = CLIENT_FUNCTIONS,
     limits: Limits | None = None,
-    consent: ConsentText = CONSENT,
+    consent: ConsentText | None = None,
     embedder: Embedder | None = None,
     internal: InternalAccess | None = None,
 ) -> FastAPI:
@@ -70,12 +72,8 @@ def create_app(
     limits = limits or limits_from(os.environ)
     embedder = embedder or embedder_from(os.environ)
     internal = internal or internal_access_from(os.environ)
-    agent = Agent(
-        chat_model.model,
-        deps_type=Answering,
-        output_type=[str, DeferredToolRequests],
-        toolsets=[ExternalToolset(list(tools)), note_functions()],
-    )
+    text_of_consent = consent or providers_from(os.environ).consent
+    agent = assistant_agent(chat_model.model, tools)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -89,7 +87,7 @@ def create_app(
         app.state.signing_keys = keys
         spending = Spending(engine, chat_model, limits)
         app.state.spending = spending
-        app.state.consent = consent
+        app.state.consent = text_of_consent
         vectors = Vectors(embedder, spending)
         replies = Replies(engine, agent, spending, NoteSearch(engine, vectors))
         app.state.replies = replies
@@ -102,12 +100,12 @@ def create_app(
         tasks = [
             create_task(replies.tend()),
             create_task(spending.tend()),
-            create_task(Indexer(engine, vectors, consent).tend()),
+            create_task(Indexer(engine, vectors, text_of_consent).tend()),
         ]
         if keys:
             tasks.append(create_task(update_keys(keys)))
         try:
-            async with internal_server(engine, internal, consent):
+            async with internal_server(engine, internal, text_of_consent):
                 yield
         finally:
             for task in tasks:

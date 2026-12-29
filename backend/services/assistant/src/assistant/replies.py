@@ -23,7 +23,6 @@ from typing import Literal, cast
 from uuid import UUID
 
 from pydantic_ai import (
-    Agent,
     CancellationToken,
     DeferredToolRequests,
     ModelMessage,
@@ -60,9 +59,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from assistant.agent import ReplyAgent
 from assistant.context import (
     ClientContext,
     WithClientData,
+    changing,
     data_for,
     instructions_for,
 )
@@ -106,7 +107,6 @@ INTERRUPTED = "interrupted"
 
 Ending = Literal["completed", "stopped", "interrupted"]
 Status = Literal["running"] | Ending
-ReplyAgent = Agent[Answering, str | DeferredToolRequests]
 
 
 class ReplyClosed(Exception):
@@ -440,7 +440,7 @@ class Replies:
                     model_settings=settings,
                     usage_limits=UsageLimits(request_limit=MOST_REQUESTS),
                     deps=Answering(turn.owner, self._search, calls.refused),
-                    instructions=instructions_for(turn.context),
+                    instructions=changing(instructions_for(turn.context)),
                     capabilities=[
                         WithClientData(data_for(turn.context)),
                         _LastWord(calls),

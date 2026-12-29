@@ -6,7 +6,7 @@ weight than any other text.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cache
@@ -27,7 +27,6 @@ from pydantic_ai.models import ModelRequestContext
 
 from assistant.functions import Time
 from assistant.history import is_asked
-from assistant.instructions import ROLE
 
 WEEK_DAYS = [
     "понедельник",
@@ -129,16 +128,21 @@ def _with_data(messages: Sequence[ModelMessage], data: str) -> list[ModelMessage
     ]
 
 
-def instructions_for(context: ClientContext | None) -> str:
+def changing(told: str | None) -> Callable[[RunContext[Any]], str | None]:
+    """Instructions that differ between requests: as a function they come after what a provider keeps in its cache."""
+    return lambda _: told
+
+
+def instructions_for(context: ClientContext | None) -> str | None:
+    """What the instructions of the agent do not know: the day and the time of the device."""
     if context is None:
-        return ROLE
+        return None
     today = context.today
     # Models are poor at weekdays, and «по понедельникам» needs one.
     days = [today + timedelta(days=after) for after in range(8)]
     monday = today - timedelta(days=today.weekday())
     return "\n".join(
         [
-            ROLE,
             f"Сегодня {today}, {WEEK_DAYS[today.weekday()]}, {context.time}. "
             f"Часовой пояс: {context.time_zone or 'неизвестен'}.",
             "Ближайшие дни: "
