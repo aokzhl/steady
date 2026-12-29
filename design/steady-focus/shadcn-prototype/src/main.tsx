@@ -15,7 +15,7 @@ import { FocusPanel, FocusShelf } from "./focus-panels";
 import { ReportPanel } from "./report-panel";
 import { useFocus, type Tool } from "./focus-state";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
-import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
+import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneSessionCapsule, PhoneNewTask, PhoneQuickCreate } from "./phone-preview";
 import { PhoneSettings, settingsParents, settingsTitles, type SettingsPage } from "./phone-settings";
 import { addDays as shiftDays, startOfWeek } from "date-fns";
 import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
@@ -191,6 +191,8 @@ function App() {
   const [assistantTab, setAssistantTab] = useState(true);
   const [stageTurn, setStageTurn] = useState<string | null>(null);
   const [contextOff, setContextOff] = useState("");
+  /** The task whose details have opened the chat on the phone. */
+  const [askedTask, setAskedTask] = useState<string | null>(null);
   const lastTurn = a.turns.at(-1);
   const lastStage = hasStage(lastTurn) ? lastTurn?.id ?? null : null;
   useEffect(() => { if (lastStage) setStageTurn(lastStage); }, [lastStage]);
@@ -204,16 +206,15 @@ function App() {
   const showAssistant = () => { setAssistantOpen(true); setAssistantTab(true); };
   const sidePanel = hasAssistant && assistantOpen && variant !== "C" && !isPhonePreview;
   const stage = sidePanel && variant === "B" ? a.turns.find(turn => turn.id === stageTurn && hasStage(turn)) : undefined;
-  const seen = module === "tasks" && selected && (!isPhonePreview || detailsOpen) && activeTask && !activeTask.deleted ? `задача «${activeTask.title}»` : module === "tasks" ? scopeName(scope) : modules.find(([id]) => id === module)?.[1] ?? "";
+  const seen = askedTask ? `задача «${askedTask}»` : module === "tasks" && selected && (!isPhonePreview || detailsOpen) && activeTask && !activeTask.deleted ? `задача «${activeTask.title}»` : module === "tasks" ? scopeName(scope) : modules.find(([id]) => id === module)?.[1] ?? "";
   const assistantShared = {
     a, tasks,
     context: contextOff === seen ? null : { label: seen, clear: () => setContextOff(seen) },
-    close: () => setAssistantOpen(false),
+    close: () => { setAssistantOpen(false); setAskedTask(null); },
     openTask: (id: string) => {
       const task = tasks.find(entry => entry.id === id);
       if (!task) return;
       setModule("tasks"); setScope("all"); setStageTurn(null); setAssistantTab(false);
-      if (isPhonePreview) setAssistantOpen(false);
       openTask({ id, date: findOccurrence(task, "all") });
     },
   };
@@ -581,7 +582,8 @@ function App() {
           </main>
           {sidePanel && (assistantTab || !docked) && <AssistantPanel variant={variant} {...assistantShared} docked={docked} stage={setStageTurn}
             header={<div className="as-tabs"><button aria-pressed={false} onClick={() => setAssistantTab(false)}>Детали</button><button aria-pressed>Ассистент</button></div>} />}
-          {hasAssistant && assistantOpen && isPhonePreview && <AssistantPanel variant={variant} {...assistantShared} />}
+          {hasAssistant && assistantOpen && isPhonePreview && <AssistantPanel variant={variant} {...assistantShared}
+            session={<PhoneSessionCapsule focus={focus} openFocus={() => { setAssistantOpen(false); openPhoneFocus(); }} />} />}
           {hasAssistant && assistantOpen && variant === "C" && !isPhonePreview && <AssistantBar {...assistantShared} />}
           {docked && !(sidePanel && assistantTab) && (
             <aside className="inspector" aria-label="Инспектор">
@@ -623,6 +625,8 @@ function App() {
           <SheetHeader className="flex-row items-center gap-2 border-b">
             <Button variant="ghost" size="icon-sm" aria-label="Назад" onClick={() => { setDetailsOpen(false); setCreateOpen(false); }}><ArrowLeft /></Button>
             <SheetTitle>{createOpen ? "Новая задача" : "Детали задачи"}</SheetTitle>
+            {/* The chat about the open task: the bar with «Ассистент» is under this sheet. */}
+            {isPhonePreview && hasAssistant && !createOpen && <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Спросить Ассистента о задаче" onClick={() => { showAssistant(); setAskedTask(activeTask?.title ?? null); setDetailsOpen(false); }}><Sparkles /></Button>}
             <SheetDescription className="sr-only">{createOpen && minimalCreate && !fullForm ? "Название новой задачи" : "Расписание, приоритет, метки, подзадачи и заметка"}</SheetDescription>
           </SheetHeader>
           {form || details}

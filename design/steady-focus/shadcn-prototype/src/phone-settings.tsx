@@ -25,7 +25,7 @@ export type SettingsPage = keyof typeof settingsTitles;
 // The page that «←» opens from a page.
 export const settingsParents: Partial<Record<SettingsPage, SettingsPage>> = { reset: "signIn", resetCode: "reset" };
 
-export function PhoneSettings({ page, onPageChange, account, setAccount, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, guest, onImport, pending }:
+export function PhoneSettings({ page, onPageChange, account, setAccount, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, guest, onImport, pending, assistant }:
   Omit<SettingsProps, "signIn" | "signOut" | "onClose" | "account"> & {
     page: SettingsPage;
     onPageChange: (page: SettingsPage) => void;
@@ -239,6 +239,10 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
           </Button>
         )}
       </div>
+      {assistant && <>
+        <h2 className="phone-settings-heading">Ассистент</h2>
+        <div className="phone-settings-card phone-assistant">{assistant(() => {})}</div>
+      </>}
       {pomodoro && (
         <PomodoroSettingsDialog initialPlan={plan} cycle={{ cycles, reset: resetCycle }}
           onClose={() => setPomodoro(false)} onSave={value => { setPlan(value); setPomodoro(false); }} />
