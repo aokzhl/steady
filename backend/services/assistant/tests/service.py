@@ -122,21 +122,23 @@ class Chat:
         ]
 
 
-def message(text: str, message_id: str | None = None) -> dict[str, Any]:
+def message(text: str, message_id: str | None = None, **more: Any) -> dict[str, Any]:
     return {
         "id": str(uuid4()),
         "message": {"id": message_id or str(uuid4()), "text": text},
+        **more,
     }
+
+
+def results_of(**outputs: Any) -> list[dict[str, Any]]:
+    return [
+        {"tool_call_id": call.replace("_", "-"), "output": output}
+        for call, output in outputs.items()
+    ]
 
 
 def results(**outputs: Any) -> dict[str, Any]:
-    return {
-        "id": str(uuid4()),
-        "tool_results": [
-            {"tool_call_id": call.replace("_", "-"), "output": output}
-            for call, output in outputs.items()
-        ],
-    }
+    return {"id": str(uuid4()), "tool_results": results_of(**outputs)}
 
 
 @dataclass

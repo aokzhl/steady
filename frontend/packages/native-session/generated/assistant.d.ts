@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Access */
+        get: operations["getAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chats */
+        get: operations["listChats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chats/{chat_id}": {
         parameters: {
             query?: never;
@@ -15,7 +49,11 @@ export interface paths {
         get: operations["getChat"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Chat
+         * @description Delete a chat with everything in it. A reply that is being written ends.
+         */
+        delete: operations["deleteChat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -83,6 +121,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give Consent
+         * @description Agree to the text of the given version. From then on the account may send messages.
+         */
+        put: operations["giveConsent"];
+        post?: never;
+        /**
+         * Withdraw Consent
+         * @description Stop sending anything at once, the replies that are being written as well.
+         */
+        delete: operations["withdrawConsent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/ready": {
         parameters: {
             query?: never;
@@ -101,9 +163,59 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    propose_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Create
+         * @description Предложить новые задачи. Человек видит карточку, правит её и добавляет задачи сам.
+         *
+         *     До его решения ничего не создано. В ответе – то, что он добавил на деле, или отказ.
+         */
+        post: operations["proposeCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
+        /** Access */
+        Access: {
+            consent: components["schemas"]["ShownConsent"];
+            /**
+             * Consent Given
+             * @description Whether the account has agreed to exactly this text
+             */
+            consent_given: boolean;
+            /** In Beta */
+            in_beta: boolean;
+        };
+        /**
+         * Cancelled
+         * @description The person has declined the Proposal, or written instead of deciding: nothing is changed.
+         */
+        Cancelled: {
+            /**
+             * Closed By Message
+             * @default false
+             */
+            closed_by_message: boolean;
+            /**
+             * Status
+             * @constant
+             */
+            status: "cancelled";
+        };
         /** Chat */
         Chat: {
             /**
@@ -120,6 +232,77 @@ export interface components {
             messages: {
                 [key: string]: components["schemas"]["JsonValue"];
             }[];
+        };
+        /**
+         * ClientContext
+         * @description The device as it is at the moment of the request.
+         */
+        ClientContext: {
+            /** Labels */
+            labels: components["schemas"]["Named"][];
+            /**
+             * Projects
+             * @description The projects that take tasks
+             */
+            projects: components["schemas"]["Named"][];
+            /**
+             * Time
+             * @description Время, ЧЧ:ММ
+             */
+            time: string;
+            /**
+             * Time Zone
+             * @description The IANA name, null where it is not known
+             */
+            time_zone: string | null;
+            /**
+             * Today
+             * Format: date
+             * @description The calendar day of the device
+             */
+            today: string;
+        };
+        /** CreatedSubtask */
+        CreatedSubtask: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CreatedTask
+         * @description A task as the person has added it, with what they have corrected in the card.
+         */
+        CreatedTask: {
+            /** Day */
+            day: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Labels */
+            labels: string[];
+            /** Project */
+            project: string | null;
+            repeat: components["schemas"]["Repeat"] | null;
+            /** Subtasks */
+            subtasks: components["schemas"]["CreatedSubtask"][];
+            /** Time */
+            time: string | null;
+            /** Title */
+            title: string;
+        };
+        /** GivenConsent */
+        GivenConsent: {
+            /**
+             * Version
+             * @description The version the person was shown
+             */
+            version: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -144,6 +327,84 @@ export interface components {
             /** Status */
             status: "running" | ("completed" | "stopped" | "interrupted");
         };
+        /** Named */
+        Named: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** NewTask */
+        NewTask: {
+            /**
+             * Day
+             * @description null – без даты. Повтору день нужен: он первый
+             */
+            day?: string | null;
+            /**
+             * Labels
+             * @description id меток
+             * @default []
+             */
+            labels: string[];
+            /**
+             * Project
+             * @description id проекта; null – «Входящие»
+             */
+            project?: string | null;
+            repeat?: components["schemas"]["Repeat"] | null;
+            /**
+             * Subtasks
+             * @description Названия подзадач
+             * @default []
+             */
+            subtasks: string[];
+            /**
+             * Time
+             * @description Только вместе с днём
+             */
+            time?: string | null;
+            /**
+             * Title
+             * @description Коротко, без дня и времени
+             */
+            title: string;
+        };
+        /** PastChat */
+        PastChat: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Message At
+             * Format: date-time
+             * @description When the person last wrote in it
+             */
+            last_message_at: string;
+            /**
+             * Title
+             * @description The beginning of its first message
+             */
+            title: string;
+        };
+        /** PastChats */
+        PastChats: {
+            /**
+             * Chats
+             * @description The last used first
+             */
+            chats: components["schemas"]["PastChat"][];
+        };
+        /** ProposeCreate */
+        ProposeCreate: {
+            /** Tasks */
+            tasks: components["schemas"]["NewTask"][];
+        };
         /** ReadyStatus */
         ReadyStatus: {
             /**
@@ -152,13 +413,30 @@ export interface components {
              */
             status: "ready";
         };
+        /** Repeat */
+        Repeat: {
+            /**
+             * Days
+             * @description Только для kind = days: 1 – понедельник, 7 – воскресенье
+             * @default []
+             */
+            days: number[];
+            /**
+             * Kind
+             * @description daily – каждый день, weekdays – по будням, days – по дням недели из days, weekly – раз в неделю в любой день. Других повторов нет.
+             * @enum {string}
+             */
+            kind: "daily" | "weekdays" | "days" | "weekly";
+        };
         /**
          * ReplyRequest
-         * @description Either a message of the person or the results of the functions that the last reply has asked for.
+         * @description A message of the person, the results of the functions that the last reply has asked for, or both.
          *
          *     There is no place for a history here: the service keeps it.
          */
         ReplyRequest: {
+            /** @description A repeated request may have another one: only the first counts. */
+            context?: components["schemas"]["ClientContext"] | null;
             /**
              * Id
              * Format: uuid
@@ -169,13 +447,54 @@ export interface components {
             message?: components["schemas"]["HumanMessage"] | null;
             /**
              * Tool Results
-             * @description The results of all the functions that the last reply has asked for.
+             * @description The results of the functions that the last reply has asked for: without a message, of all of them. The result of an earlier call takes the place of the one it has, as when the person has undone what they applied.
              */
             tool_results?: components["schemas"]["ToolResult"][] | null;
         };
-        /** ToolResult */
+        /**
+         * ShownConsent
+         * @description The text to agree to. A client shows these words and none of its own.
+         */
+        ShownConsent: {
+            /** Changes */
+            changes: string;
+            /** Purpose */
+            purpose: string;
+            /** Recipients */
+            recipients: string[];
+            /** Recipients Note */
+            recipients_note: string;
+            /** Sent */
+            sent: string;
+            /**
+             * Summary
+             * @description All of it in a line, for the settings
+             */
+            summary: string;
+            /** Version */
+            version: string;
+        };
+        /** TasksCreated */
+        TasksCreated: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+            /** Tasks */
+            tasks: components["schemas"]["CreatedTask"][];
+        };
+        /**
+         * ToolResult
+         * @description What came of a function, or why it could not be carried out, such as wrong arguments.
+         */
         ToolResult: {
-            output: components["schemas"]["JsonValue"];
+            /**
+             * Error
+             * @description For the model, in place of `output`
+             */
+            error?: string | null;
+            output?: components["schemas"]["JsonValue"];
             /** Tool Call Id */
             tool_call_id: string;
         };
@@ -209,6 +528,94 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    listChats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PastChats"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
     getChat: {
         parameters: {
             query?: never;
@@ -228,6 +635,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Chat"];
                 };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description The account has none */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    deleteChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Missing or invalid access token */
             401: {
@@ -312,6 +784,21 @@ export interface operations {
                     };
                 };
             };
+            /** @description The account may not use the model */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @enum {string}
+                         */
+                        detail: "not_in_beta" | "consent_required";
+                    };
+                };
+            };
             /** @description The request does not fit the chat */
             409: {
                 headers: {
@@ -323,7 +810,7 @@ export interface operations {
                          * Detail
                          * @enum {string}
                          */
-                        detail: "reply_id_reused" | "reply_in_progress" | "message_already_answered" | "tool_results_not_requested";
+                        detail: "reply_id_reused" | "reply_in_progress" | "message_already_answered" | "tool_results_not_requested" | "chat_deleted";
                     };
                 };
             };
@@ -532,6 +1019,147 @@ export interface operations {
             };
         };
     };
+    giveConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GivenConsent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description The account is not in the beta */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @constant
+                         */
+                        detail: "not_in_beta";
+                    };
+                };
+            };
+            /** @description Another text is to be agreed to now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @constant
+                         */
+                        detail: "consent_changed";
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    withdrawConsent: {
+        parameters: {
+            query?: {
+                /** @description Delete all chats as well */
+                delete_chats?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
     getAssistantReadiness: {
         parameters: {
             query?: never;
@@ -557,6 +1185,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnavailableStatus"];
+                };
+            };
+        };
+    };
+    proposeCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksCreated"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

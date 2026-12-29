@@ -3,6 +3,7 @@ import { CircleAlert, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
+import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
 
 /** While it writes, the words tell so themselves. */
@@ -54,6 +55,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
         <TurnView
           key={turn.asked.id}
           {...turn}
+          proposal={chat.proposal}
           onRetry={index === turns.length - 1 ? chat.retry : null}
           canRetry={chat.isReady}
         />
@@ -84,6 +86,8 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
 )
 
 type TurnViewProps = Turn & {
+  /** The card of a call in a message. */
+  proposal: AssistantChat['proposal']
   /** Null for any turn but the last one. */
   onRetry: (() => void) | null
   canRetry: boolean
@@ -94,6 +98,8 @@ const TurnView = observer(function TurnView({
   asked,
   answer,
   ending,
+  isApplied,
+  proposal,
   onRetry,
   canRetry,
 }: TurnViewProps) {
@@ -102,11 +108,12 @@ const TurnView = observer(function TurnView({
       <div className="assistant-asked">
         {asked.parts.map((part) => (part.type === 'text' ? part.text : ''))}
       </div>
-      {/* The cards of the functions will stand among the texts, in the order of the parts (#334, #337). */}
-      {answer?.parts.map(
-        (part, index) =>
-          part.type === 'text' && part.text !== '' && <ReplyText key={index} text={part.text} />,
-      )}
+      {answer?.parts.map((part, index) => {
+        if (part.type === 'text')
+          return part.text !== '' && <ReplyText key={index} text={part.text} />
+        const card = 'toolCallId' in part ? proposal(answer.id, part.toolCallId) : null
+        return card && <ProposalCard key={card.call.call} proposal={card} />
+      })}
       {ending === 'stopped' && (
         <p className="assistant-muted">
           Остановлено
@@ -121,7 +128,11 @@ const TurnView = observer(function TurnView({
         (onRetry ? (
           <div role="alert" className="assistant-error">
             <CircleAlert aria-hidden />
-            <span>Ответ оборвался. Задачи не изменились.</span>
+            <span>
+              {isApplied
+                ? 'Ответ оборвался. Применённые изменения сохранены.'
+                : 'Ответ оборвался. Задачи не изменились.'}
+            </span>
             <Button
               type="button"
               variant="secondary"

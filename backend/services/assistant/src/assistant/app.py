@@ -22,7 +22,7 @@ from assistant.chats import router as chats_router
 from assistant.consent import CONSENT, ConsentText
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
-from assistant.instructions import NO_FUNCTIONS, ROLE
+from assistant.functions import CLIENT_FUNCTIONS, webhooks
 from assistant.replies import Replies
 from assistant.settings import Limits, chat_model_from, limits_from
 from assistant.spending import LimitReached, Spending
@@ -45,7 +45,7 @@ class UnavailableStatus(BaseModel):
 def create_app(
     database_url: str | None = None,
     model: Model | None = None,
-    tools: Sequence[ToolDefinition] = (),
+    tools: Sequence[ToolDefinition] = CLIENT_FUNCTIONS,
     limits: Limits | None = None,
     consent: ConsentText = CONSENT,
 ) -> FastAPI:
@@ -57,7 +57,6 @@ def create_app(
     limits = limits or limits_from(os.environ)
     agent = Agent(
         chat_model.model,
-        instructions=ROLE if tools else [ROLE, NO_FUNCTIONS],
         output_type=[str, DeferredToolRequests],
         toolsets=[ExternalToolset(list(tools))],
     )
@@ -102,6 +101,7 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
         max_body_size=MAX_BODY,
+        webhooks=webhooks,
     )
 
     app.include_router(access_router)

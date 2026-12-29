@@ -1,5 +1,12 @@
 import type { Account, Credentials } from '@steady/native-session'
-import type { AskedReply, ChatReading, ReplyUpdate } from '@steady/stores/assistant-api'
+import type {
+  AskedReply,
+  ChatReading,
+  FunctionCall,
+  OpenedCall,
+  ProposalDecision,
+  ReplyUpdate,
+} from '@steady/stores/assistant-api'
 import type {
   ActiveSession,
   BasedOn,
@@ -10,6 +17,7 @@ import type {
   PomodoroPlan,
   PomodoroSettings,
   Profile,
+  ProposalAnswer,
   TaskDetails,
   TaskDraft,
   ProjectColor,
@@ -167,6 +175,9 @@ export const readChatChannel = 'assistant:readChat'
 export const startReplyChannel = 'assistant:startReply'
 export const followReplyChannel = 'assistant:followReply'
 export const stopReplyChannel = 'assistant:stopReply'
+export const openCallsChannel = 'assistant:openCalls'
+export const decideProposalChannel = 'assistant:decideProposal'
+export const keepProposalToldChannel = 'assistant:keepProposalTold'
 export const replyUpdateChannel = 'assistant:replyUpdate'
 export const leaveReplyChannel = 'assistant:leaveReply'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
@@ -447,6 +458,16 @@ export interface DesktopApi {
   ): () => void
   /** «Стоп»: ends a reply in the service; true once it has heard, also of a reply it does not know. */
   stopReply(scope: string, chat: string, reply: string): Promise<boolean>
+  /** Carries out the functions the model has called with the tasks of `scope`, or tells what they propose. */
+  openCalls(scope: string, calls: readonly FunctionCall[]): Promise<OpenedCall[]>
+  /** Carries out what the person has decided about a call that proposes a change. */
+  decideProposal(
+    scope: string,
+    call: FunctionCall,
+    decision: ProposalDecision,
+  ): Promise<ProposalAnswer>
+  /** Keeps that the service has heard of the decision `version` about a call. */
+  keepProposalTold(scope: string, call: FunctionCall, version: number): Promise<void>
   /** Tells whether the window holds input that quitting or closing it would lose. */
   setUnsavedInput(unsaved: boolean): Promise<void>
   /**

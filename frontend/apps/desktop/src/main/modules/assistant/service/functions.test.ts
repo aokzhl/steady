@@ -1,0 +1,120 @@
+import { randomUUID } from 'node:crypto'
+import type { FunctionCall } from '@steady/stores/assistant-api'
+import type { AcceptedChange, ProposalResult, ProposedChange } from '@steady/task-sync'
+import { proposalId } from '@steady/task-sync/proposal'
+import { expect, test, vi } from 'vitest'
+import { decide, openCall, type FunctionSpace } from './functions'
+
+const message = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
+const project = randomUUID()
+const call = (input: unknown, more: Partial<FunctionCall> = {}): FunctionCall => ({
+  ...{ message, call: 'call-1', name: 'propose_create', input },
+  ...more,
+})
+const doctor = { title: 'Сходить к врачу', day: '2026-12-30' }
+const waiting = { result: null, version: 0, isTold: true }
+const whole = {
+  ...{ ...doctor, time: null, project: null, labels: [], repeat: null, subtasks: [] },
+}
+
+/** The tasks of the account, whose rules the tests of the package check. */
+function createSpace(problems: string[] = []) {
+  return {
+    readAssignable: vi.fn(),
+    checkChange: vi.fn(async (_proposal: string, _change: ProposedChange) => problems),
+    readProposal: vi.fn(async (_proposal: string, heard: ProposalResult | null) => ({
+      ...{ ...waiting, result: heard },
+    })),
+    applyProposal: vi.fn(async (_proposal: string, _change: AcceptedChange) => ({
+      state: waiting,
+    })),
+    declineProposal: vi.fn(async () => waiting),
+    undoProposal: vi.fn(async () => ({ state: waiting })),
+    keepTold: vi.fn(),
+  } satisfies FunctionSpace
+}
+
+test('what the model leaves out has its first value, and a card waits', async () => {
+  const space = createSpace()
+  const gym = { title: 'Зал', day: '2026-12-29', repeat: { kind: 'days', days: [1] } }
+  const opened = await openCall(space, call({ tasks: [doctor, gym] }))
+  expect(opened).toEqual({
+    ...{ kind: 'proposed', state: waiting },
+    change: {
+      kind: 'create',
+      // The first Monday from the day on.
+      tasks: [whole, { ...whole, ...gym, day: '2027-01-04' }],
+    },
+  })
+  expect(space.readProposal).toHaveBeenCalledWith(proposalId(message, 'call-1'), null)
+})
+
+test.each<[string, Partial<FunctionCall> & { input: unknown }, RegExp]>([
+  ['no tasks', { input: { tasks: [] } }, /tasks/],
+  ['a made up field', { input: { tasks: [{ ...doctor, mood: 'good' }] } }, /mood/],
+  ['a project that is no id', { input: { tasks: [{ ...doctor, project: 'Личное' }] } }, /project/],
+  [
+    'an unknown repeat',
+    { input: { tasks: [{ ...doctor, repeat: { kind: 'monthly' } }] } },
+    /repeat/,
+  ],
+  ['a list in place of the arguments', { input: [doctor] }, /./],
+  ['an unknown function', { input: {}, name: 'drop_tables' }, /drop_tables/],
+  ['a name every object has', { input: {}, name: 'constructor' }, /constructor/],
+])('the model is told of %s, and there is no card', async (_name, { input, ...more }, told) => {
+  const space = createSpace()
+  const opened = await openCall(space, call(input, more))
+  expect(opened).toMatchObject({ kind: 'answered', result: { call: 'call-1' } })
+  const { result } = opened as Extract<typeof opened, { kind: 'answered' }>
+  expect(result && 'error' in result && result.error).toMatch(told)
+  expect(space.readProposal).not.toHaveBeenCalled()
+})
+
+test('the model is told what the tasks of the account refuse', async () => {
+  const space = createSpace([
+    'tasks[0].project: Проект не найден.',
+    'tasks[0].day: Такого дня нет.',
+  ])
+  expect(await openCall(space, call({ tasks: [{ ...doctor, project }] }))).toEqual({
+    kind: 'answered',
+    result: {
+      call: 'call-1',
+      error: 'tasks[0].project: Проект не найден.\ntasks[0].day: Такого дня нет.',
+    },
+  })
+})
+
+test('a decided Proposal is shown whatever has become of its projects', async () => {
+  const space = createSpace(['tasks[0].project: Проект в архиве.'])
+  const output = { status: 'cancelled', closed_by_message: true }
+  const opened = await openCall(space, call({ tasks: [doctor] }, { output }))
+  expect(opened).toMatchObject({ kind: 'proposed', state: { result: output } })
+  expect(space.checkChange).not.toHaveBeenCalled()
+  // What cannot be read is not shown, and the model is not answered twice.
+  for (const wrong of [{ status: 'later' }, 1, null])
+    expect(await openCall(space, call({ tasks: [doctor] }, { output: wrong }))).toEqual({
+      ...{ kind: 'answered', result: null },
+    })
+})
+
+test('a decision goes to the Proposal of the call', async () => {
+  const space = createSpace()
+  const proposal = proposalId(message, 'call-1')
+  const change: AcceptedChange = { kind: 'create', tasks: [{ ...whole, index: 2 }] }
+  await decide(space, call({}), { kind: 'apply', change })
+  expect(space.applyProposal).toHaveBeenCalledWith(proposal, change)
+  await decide(space, call({}), { kind: 'decline', byMessage: true })
+  expect(space.declineProposal).toHaveBeenCalledWith(proposal, { kind: 'decline', byMessage: true })
+  // Another device has applied it: what it has created comes from the service.
+  const { labels: _labels, ...task } = whole
+  const output = { status: 'applied', tasks: [{ ...task, labels: [], id: project }] }
+  await decide(space, call({}, { output }), { kind: 'undo' })
+  expect(space.undoProposal).toHaveBeenCalledWith(proposal, output)
+  await expect(decide(space, call({}, { name: 'find' }), { kind: 'undo' })).rejects.toThrow()
+})
+
+test('what a function throws by itself is no answer for the model', async () => {
+  const space = createSpace()
+  space.readProposal.mockRejectedValue(new Error('disk'))
+  await expect(openCall(space, call({ tasks: [doctor] }))).rejects.toThrow('disk')
+})

@@ -1,6 +1,6 @@
 """The messages of a chat, as the model is shown them and as the client shows them."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Literal
 
@@ -15,7 +15,7 @@ from pydantic_ai import (
     UserPromptPart,
 )
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from sqlalchemy import Row, insert, select
+from sqlalchemy import Row, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant.tables import messages, replies
@@ -26,11 +26,13 @@ async def store_messages(
 ) -> None:
     await db.execute(
         insert(messages).values(
-            chat_key=chat_key,
-            reply_key=reply_key,
-            payload=ModelMessagesTypeAdapter.dump_json(list(added)).decode(),
+            chat_key=chat_key, reply_key=reply_key, payload=_payload(added)
         )
     )
+
+
+def _payload(added: Sequence[ModelMessage]) -> str:
+    return ModelMessagesTypeAdapter.dump_json(list(added)).decode()
 
 
 async def stored_messages(
@@ -38,7 +40,7 @@ async def stored_messages(
 ) -> list[tuple[Row, list[ModelMessage]]]:
     """The messages of the chat in their order, each group with the reply that added it."""
     rows = await db.execute(
-        select(replies, messages.c.payload)
+        select(replies, messages.c.key.label("group_key"), messages.c.payload)
         .join(messages, messages.c.reply_key == replies.c.key)
         .where(messages.c.chat_key == chat_key)
         .order_by(messages.c.key)
@@ -64,6 +66,57 @@ def pending_calls(history: Sequence[ModelMessage]) -> dict[str, ToolCallPart]:
                 # The person has written instead of answering the calls.
                 pending = {}
     return pending
+
+
+def call_ids(history: Sequence[ModelMessage]) -> set[str]:
+    return {
+        part.tool_call_id
+        for message in history
+        if isinstance(message, ModelResponse)
+        for part in message.parts
+        if isinstance(part, ToolCallPart)
+    }
+
+
+def results_in(history: Sequence[ModelMessage]) -> dict[str, ToolReturnPart]:
+    """The results the model has been given, by the ids of their calls."""
+    return {
+        part.tool_call_id: part
+        for message in history
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    }
+
+
+async def change_results(
+    db: AsyncConnection,
+    stored: Sequence[tuple[Row, list[ModelMessage]]],
+    changed: Mapping[str, ToolReturnPart],
+) -> None:
+    """Give calls other results than the ones they have."""
+    for row, added in stored:
+        if not results_in(added).keys() & changed.keys():
+            continue
+        renewed = [
+            replace(
+                message,
+                parts=[
+                    changed.get(part.tool_call_id, part)
+                    if isinstance(part, ToolReturnPart)
+                    else part
+                    for part in message.parts
+                ],
+            )
+            if isinstance(message, ModelRequest)
+            else message
+            for message in added
+        ]
+        await db.execute(
+            update(messages)
+            .where(messages.c.key == row.group_key)
+            .values(payload=_payload(renewed))
+        )
 
 
 def without_pending_calls(added: Sequence[ModelMessage]) -> list[ModelMessage]:

@@ -217,6 +217,24 @@ export function stillUnaccepted(change: Unaccepted, synced: Values | null): Valu
 }
 
 /**
+ * Forgets the refused creations of rows that Focus has all the same: another device applied the same Proposal of
+ * the Assistant, so the same rows came from there with values of its own. A row this device wrote itself has no
+ * revisions, and it goes away with the next checkpoint.
+ */
+async function dropMadeElsewhere(tx: Transaction) {
+  const refused = await tx.getAll<Unaccepted>(
+    'SELECT * FROM unaccepted_changes WHERE field_group IS NULL',
+  )
+  for (const { id, row_table: table, row_id: rowId } of refused) {
+    const [group] = Object.values(tableSpec(table).groups)
+    if (!group) continue
+    const row = await tx.getOptional<Values>(`SELECT * FROM ${table} WHERE id = ?`, [rowId])
+    if (row && row[group.revision] !== null)
+      await tx.execute('DELETE FROM unaccepted_changes WHERE id = ?', [id])
+  }
+}
+
+/**
  * Forgets the conflicts that no longer matter, so a later change on another device does not revive
  * them. Until the synced row shows the same values at the revision of the conflict, its record
  * stays: the next change here takes the revision from it.
@@ -240,12 +258,16 @@ export async function dropSettled(tx: Transaction) {
   }
 }
 
-/** `dropSettled` for a checkpoint; without kept conflicts it only reads. */
+/** `dropSettled` for a checkpoint, and the refused creations it settles; without either it only reads. */
 export async function dropSettledIn(database: CommonPowerSyncDatabase) {
-  const conflict = await database.getOptional(
-    "SELECT id FROM unaccepted_changes WHERE reason = 'conflict' LIMIT 1",
+  const kept = await database.getOptional(
+    `SELECT id FROM unaccepted_changes WHERE reason = 'conflict' OR field_group IS NULL LIMIT 1`,
   )
-  if (conflict) await database.writeTransaction(dropSettled)
+  if (!kept) return
+  await database.writeTransaction(async (tx) => {
+    await dropSettled(tx)
+    await dropMadeElsewhere(tx)
+  })
 }
 
 /**

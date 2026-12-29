@@ -12,16 +12,20 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
-from pydantic_ai import ModelMessage, ModelRequest, ToolReturnPart
+from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart, ToolReturnPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import TextUIPart, UIMessage
 from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from assistant.context import ClientContext, instructions_for
 from assistant.history import (
+    call_ids,
+    change_results,
     length_of,
     pending_calls,
+    results_in,
     shortened,
     store_messages,
     stored_messages,
@@ -55,14 +59,43 @@ class HumanMessage(BaseModel):
 
 
 class ToolResult(BaseModel):
+    """What came of a function, or why it could not be carried out, such as wrong arguments."""
+
     model_config = ConfigDict(extra="forbid")
 
     tool_call_id: ShortId
-    output: JsonValue
+    output: JsonValue = None
+    error: Annotated[
+        str | None,
+        StringConstraints(min_length=1, max_length=20_000),
+        Field(description="For the model, in place of `output`"),
+    ] = None
+
+    @model_validator(mode="after")
+    def one_end(self) -> "ToolResult":
+        if self.model_fields_set >= {"output", "error"} or not (
+            self.model_fields_set & {"output", "error"}
+        ):
+            raise ValueError("Expected either an output or an error")
+        return self
+
+    def answers(self, call: ToolCallPart | ToolReturnPart) -> ToolReturnPart:
+        """The result under the name of the call the model has made."""
+        failed = self.error is not None
+        return ToolReturnPart(
+            tool_name=call.tool_name,
+            content=self.error if failed else self.output,
+            tool_call_id=self.tool_call_id,
+            outcome="failed" if failed else "success",
+        )
+
+
+NOT_CARRIED_OUT: JsonValue = {"status": "cancelled", "closed_by_message": True}
+"""The result of a call the person has written past, unless the client gives another one."""
 
 
 class ReplyRequest(BaseModel):
-    """Either a message of the person or the results of the functions that the last reply has asked for.
+    """A message of the person, the results of the functions that the last reply has asked for, or both.
 
     There is no place for a history here: the service keeps it.
     """
@@ -88,18 +121,30 @@ class ReplyRequest(BaseModel):
         Field(
             min_length=1,
             max_length=32,
-            description="The results of all the functions that the last reply has asked for.",
+            description="The results of the functions that the last reply has asked for: without a "
+            "message, of all of them. The result of an earlier call takes the place of the one it "
+            "has, as when the person has undone what they applied.",
+        ),
+    ] = None
+    context: Annotated[
+        ClientContext | None,
+        Field(
+            description="A repeated request may have another one: only the first counts."
         ),
     ] = None
 
     @model_validator(mode="after")
-    def one_input(self) -> "ReplyRequest":
-        if (self.message is None) == (self.tool_results is None):
-            raise ValueError("Expected either a message or tool results")
+    def some_input(self) -> "ReplyRequest":
+        if self.message is None and self.tool_results is None:
+            raise ValueError("Expected a message or tool results")
+        ids = [result.tool_call_id for result in self.tool_results or []]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Expected one result of a call")
         return self
 
     def digest(self) -> str:
-        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+        asked = self.model_dump_json(exclude={"context"})
+        return hashlib.sha256(asked.encode()).hexdigest()
 
 
 Conflict = Literal[
@@ -163,6 +208,7 @@ async def accept(
         await db.execute(delete(messages).where(messages.c.reply_key == last.key))
     elif asked.message and await _has_message(db, chat_key, asked.message.id):
         raise DoesNotFit("message_already_answered")
+    answered = await _take_results(db, chat_key, asked)
     history = [
         message for _, added in await stored_messages(db, chat_key) for message in added
     ]
@@ -171,7 +217,7 @@ async def accept(
     if message:
         added = VercelAIAdapter.load_messages([message])
     else:
-        added = [requested_results(history, asked.tool_results or [])]
+        added = [answered]
         assert last
         answer_id = last.answer_id
     reply_key = (
@@ -198,7 +244,8 @@ async def accept(
     await store_messages(db, chat_key, reply_key, added)
     shown = shortened([*history, *added])
     # The month first: when both are over, it is the one that lasts.
-    model_request = await spending.reserve(db, owner, reply_key, length_of(shown))
+    characters = length_of(shown) + len(instructions_for(asked.context))
+    model_request = await spending.reserve(db, owner, reply_key, characters)
     # Another try for a reply that broke off is not a new message; one after «Стоп» was the person's choice.
     if message and not (last and tries_again and last.status == "interrupted"):
         await spending.count_message(db, owner)
@@ -211,27 +258,49 @@ async def accept(
         # The model goes on from the results as from any history, while the adapter adds the message.
         history=shown[: -len(added)] if message else shown,
         message=message,
+        context=asked.context,
+        call_ids=call_ids(history),
         model_request=model_request,
     )
 
 
-def requested_results(
-    history: list[ModelMessage], given: list[ToolResult]
+async def _take_results(
+    db: AsyncConnection, chat_key: int, asked: ReplyRequest
 ) -> ModelMessage:
-    """The results as the model is shown them: of the calls it has made, and under their names."""
-    pending = pending_calls(history)
-    if sorted(result.tool_call_id for result in given) != sorted(pending):
+    """Put the given results into the chat: of the calls the model has made, and under their names.
+
+    With a message the open calls get theirs at once, as part of the reply that has made them, so that they
+    stay when the reply to the message is tried again. Without one the results are returned instead: they
+    are what the new reply goes on from.
+    """
+    stored = await stored_messages(db, chat_key)
+    history = [message for _, added in stored for message in added]
+    pending, answered = pending_calls(history), results_in(history)
+    given = {result.tool_call_id: result for result in asked.tool_results or []}
+    unasked = given.keys() - pending.keys() - answered.keys()
+    missing = pending.keys() - given.keys()
+    if unasked or (asked.message is None and (missing or not pending)):
         raise DoesNotFit("tool_results_not_requested")
-    return ModelRequest(
+    await change_results(
+        db,
+        stored,
+        {
+            call_id: result.answers(answered[call_id])
+            for call_id, result in given.items()
+            if call_id not in pending
+        },
+    )
+    closed = ModelRequest(
         parts=[
-            ToolReturnPart(
-                tool_name=pending[result.tool_call_id].tool_name,
-                content=result.output,
-                tool_call_id=result.tool_call_id,
-            )
-            for result in given
+            given.get(
+                call_id, ToolResult(tool_call_id=call_id, output=NOT_CARRIED_OUT)
+            ).answers(call)
+            for call_id, call in pending.items()
         ]
     )
+    if asked.message and pending:
+        await store_messages(db, chat_key, stored[-1][0].key, [closed])
+    return closed
 
 
 def _tries_again(last: Row, asked: ReplyRequest) -> bool:

@@ -3,6 +3,20 @@ import { join } from 'node:path'
 
 const recordings = join(import.meta.dirname, '../../../../contracts/assistant-streams')
 
+const dayAfter = (day, count) =>
+  new Date(Date.parse(day + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
+
+/** What stands in the recordings for the days, the project and the label the client has told of. */
+function namesOf({ today, projects, labels }) {
+  const weekDay = new Date(today + 'T00:00:00Z').getUTCDay()
+  const next = (day) => dayAfter(today, ((day - weekDay + 6) % 7) + 1)
+  return {
+    ...{ '{tomorrow}': dayAfter(today, 1), '{wednesday}': next(3), '{monday}': next(1) },
+    '"{project}"': JSON.stringify(projects[0]?.id ?? null),
+    '["{label}"]': JSON.stringify(labels.slice(0, 1).map(({ id }) => id)),
+  }
+}
+
 /**
  * The service of the Assistant for the checks. What it says is not written here: it replays the streams that the
  * tests of the service recorded (`mise run assistant:record`), so it cannot drift from the service. A new
@@ -20,27 +34,61 @@ export function createAssistantFixture() {
   let isReachable = true
 
   const read = async (name) => JSON.parse(await readFile(join(recordings, name + '.json'), 'utf8'))
+  /** A recorded part with the ids of the reply, and the days, the project and the label of the client. */
   const ofReply = (reply, part) =>
     JSON.parse(
-      JSON.stringify(part)
-        .replaceAll('{reply}', reply.id)
-        .replaceAll('"id":"message"', JSON.stringify({ id: reply.message.id }).slice(1, -1)),
+      Object.entries(reply.names).reduce(
+        (text, [name, value]) => text.replaceAll(name, value),
+        JSON.stringify(part),
+      ),
     )
 
-  async function start(chat, { id, message }) {
+  async function start(chat, { id, message, tool_results: results = [], context }) {
     const replies = chats.get(chat) ?? []
     const known = replies.find((reply) => reply.id === id)
     if (known) return known
     if (next.length === 0) throw new Error('The check has not named the next answer')
     const recording = await read(next.shift())
-    if (recording.asked !== message.text) throw new Error('Recorded for: ' + recording.asked)
+    if (recording.asked !== (message?.text ?? null))
+      throw new Error('Recorded for: ' + recording.asked)
     if (recording.refused) return { refused: recording.refused }
+    const last = replies.at(-1)
     // Another try takes the place of the one before.
-    if (replies.at(-1)?.message.id === message.id) replies.pop()
-    const reply = { id, message, recording, sent: recording.waits_after ?? recording.events.length }
+    if (last && last.recording.chat.last_reply.status !== 'completed')
+      if (last.message?.id === message?.id) replies.pop()
+    // A reply that goes on after results writes the message that has the calls.
+    const answer = message ? id : replies.at(-1).answer
+    const names = {
+      ...{ '{reply}': id, '{answer}': answer, ...namesOf(context) },
+      ...(message && { '"id":"message"': JSON.stringify({ id: message.id }).slice(1, -1) }),
+    }
+    const reply = {
+      ...{ id, message, results, answer, names, recording },
+      sent: recording.waits_after ?? recording.events.length,
+    }
     replies.push(reply)
     chats.set(chat, replies)
     return reply
+  }
+  /** The chat as the service keeps it: each result is at its call, whichever request has brought it. */
+  function messagesOf(replies) {
+    const messages = []
+    for (const reply of replies) {
+      for (const { tool_call_id: call, output, error } of reply.results) {
+        // The recorded calls have the same id each time: the last one is meant.
+        const part = messages.flatMap(({ parts }) => parts).findLast((p) => p.toolCallId === call)
+        if (error === undefined) Object.assign(part, { state: 'output-available', output })
+        else Object.assign(part, { state: 'output-error', errorText: error })
+      }
+      const kept = ofReply(reply, reply.recording.chat.messages)
+      if (reply.message) messages.push(...(isOver(reply) ? kept : kept.slice(0, 1)))
+      else if (isOver(reply)) {
+        const { parts } = kept.at(-1)
+        const from = parts.findLastIndex(({ toolCallId }) => toolCallId) + 1
+        messages.at(-1).parts.push(...parts.slice(from))
+      }
+    }
+    return messages
   }
   /** Sends what is written after the number `after`, now and as it goes on. */
   function follow(reply, after, res) {
@@ -100,10 +148,7 @@ export function createAssistantFixture() {
       if (!id) {
         const last = replies.at(-1)
         const status = isOver(last) ? last.recording.chat.last_reply.status : 'running'
-        const messages = replies.flatMap((reply) => {
-          const kept = ofReply(reply, reply.recording.chat.messages)
-          return isOver(reply) ? kept : kept.slice(0, 1)
-        })
+        const messages = messagesOf(replies)
         return json(200, { id: chat, messages, last_reply: { id: last.id, status } })
       }
       const reply = replies.find((known) => known.id === id)

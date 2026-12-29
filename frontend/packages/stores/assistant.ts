@@ -2,8 +2,12 @@
 export type {
   AskedReply,
   AssistantApi,
+  CallResult,
   ChatReading,
+  FunctionCall,
   Limit,
+  OpenedCall,
+  ProposalDecision,
   Refusal,
   ReplyEnding,
   ReplyUpdate,
@@ -16,3 +20,4 @@ export {
   type Turn,
 } from './model/assistant/assistant-chat.ts'
 export { longestMessage } from './model/assistant/assistant-api.ts'
+export type { Proposal, ProposedItem } from './model/assistant/proposal.ts'

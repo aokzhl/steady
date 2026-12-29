@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { when } from 'mobx'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { ProposalResult, ProposalState, ProposedTask } from '@steady/task-sync'
 import {
   AssistantChat,
   type AskedReply,
   type AssistantApi,
   type ChatReading,
+  type FunctionCall,
+  type OpenedCall,
   type ReplyUpdate,
   type StoredChat,
 } from './assistant.ts'
@@ -18,10 +21,86 @@ type Recording = {
 }
 
 /** What the service itself has sent: its tests write these files. */
-function recording(name: string, reply = '{reply}', message = 'message'): Recording {
+function recording(
+  name: string,
+  reply = '{reply}',
+  message = 'message',
+  answer = '{answer}',
+): Recording {
   const file = new URL(`../../../contracts/assistant-streams/${name}.json`, import.meta.url)
-  const text = readFileSync(file, 'utf8').replaceAll('{reply}', reply)
+  const text = readFileSync(file, 'utf8')
+    .replaceAll('{reply}', reply)
+    .replaceAll('{answer}', answer)
   return JSON.parse(text.replaceAll('"id": "message"', `"id": ${JSON.stringify(message)}`))
+}
+
+type Decision = ProposalState & { id: string }
+/** What the recorded calls always have. */
+type Named = Pick<ProposedTask, 'title' | 'day' | 'project'>
+
+/** The functions of a device: it keeps what was decided, as the file of the account does, also over a restart. */
+function createFunctions() {
+  const decisions = new Map<string, Decision>()
+  const heard: string[] = []
+  let isBroken = false
+  let writing = Promise.resolve()
+  const waiting = { result: null, version: 0, isTold: true }
+  const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
+    openCalls: vi.fn(async (calls: readonly FunctionCall[]) =>
+      calls.map(({ call, name, input, output }): OpenedCall => {
+        const { tasks } = input as { tasks?: (Partial<ProposedTask> & Named)[] }
+        if (name !== 'propose_create' || !tasks)
+          return {
+            kind: 'answered',
+            result:
+              output !== undefined ? null : tasks ? { call, output: 1 } : { call, error: 'no' },
+          }
+        const kept = decisions.get(call)
+        const told = { result: (output ?? null) as ProposalResult | null, version: 0, isTold: true }
+        const change = {
+          ...{ kind: 'create' as const },
+          tasks: tasks.map((task) => ({
+            ...{ time: null, labels: [], repeat: null, subtasks: [], ...task },
+          })),
+        }
+        return { kind: 'proposed', change, state: kept && !kept.isTold ? kept : told }
+      }),
+    ),
+    async decide({ call }, decision) {
+      await writing
+      if (isBroken) throw new Error('disk')
+      const { version } = decisions.get(call) ?? waiting
+      const result: ProposalResult | null =
+        decision.kind === 'undo'
+          ? null
+          : decision.kind === 'decline'
+            ? { status: 'cancelled', closed_by_message: decision.byMessage }
+            : {
+                status: 'applied',
+                tasks: decision.change.tasks.map(({ index, ...task }) => ({
+                  ...{ ...task, id: 'task-' + index, subtasks: [] },
+                })),
+              }
+      const state = { id: call, result, version: version + 1, isTold: false }
+      decisions.set(call, state)
+      return { state }
+    },
+    async keepTold({ call }, version) {
+      heard.push(`${call}/${version}`)
+      const kept = decisions.get(call)
+      if (kept?.version === version) kept.isTold = true
+    },
+  }
+  return {
+    ...{ api, heard, decisions },
+    breaks: (broken: boolean) => void (isBroken = broken),
+    /** Holds the decisions back until the returned function. */
+    holds() {
+      let release = () => {}
+      writing = new Promise((resolve) => (release = resolve))
+      return release
+    },
+  }
 }
 
 /** A service whose connections the test opens, cuts and feeds with recorded events. */
@@ -45,7 +124,9 @@ function createService() {
     connections.push(connection)
     return () => void (connection.isOpen = false)
   }
+  const functions = createFunctions()
   const api: AssistantApi = {
+    ...functions.api,
     readChat: vi.fn(async () => stored),
     startReply: (chat, asked, send) => connect({ chat, asked, reply: asked.id, after: 0, send }),
     followReply: (chat, reply, after, send) => connect({ chat, asked: null, reply, after, send }),
@@ -61,14 +142,14 @@ function createService() {
   }
   const last = () => connections.at(-1)!
   return {
-    ...{ api, connections, stopped, last },
+    ...{ api, connections, stopped, last, functions },
     stores: (chat: ChatReading) => void (stored = chat),
     refusesStop: (refuses: boolean) => void (canStop = !refuses),
     goOnline: (isOnline: boolean) => tellOnline(isOnline),
     /** Sends the events of a recorded reply with the numbers `from` to `to`, both included. */
-    play(name: string, from: number, to = Infinity) {
+    play(name: string, from: number, to = Infinity, answer?: string) {
       const connection = last()
-      recording(name, connection.reply).events.forEach((event, index) => {
+      recording(name, connection.reply, 'message', answer).events.forEach((event, index) => {
         if (index + 1 < from || index + 1 > to) return
         const data = typeof event === 'string' ? event : JSON.stringify(event)
         connection.send({ kind: 'event', number: index + 1, data })
@@ -116,7 +197,7 @@ test('an answer comes as it is written and ends as the service keeps it', async 
   // The chat gets its id with the first message, and the next start finds it.
   const { chat, asked } = service.last()
   expect(opened.remembered).toEqual([chat])
-  expect(asked!.message.text).toBe(question)
+  expect(asked!.message!.text).toBe(question)
   expect([store.draft, store.activity, store.canSend]).toEqual(['', 'thinking', false])
   expect(said(opened)).toEqual([[question, null, null]])
 
@@ -128,7 +209,7 @@ test('an answer comes as it is written and ends as the service keeps it', async 
   await settled()
   expect(said(opened)).toEqual([[question, whole, null]])
   expect([store.activity, store.isReplying, service.last().isOpen]).toEqual([null, false, false])
-  const kept = recording('answer', asked!.id, asked!.message.id).chat.messages
+  const kept = recording('answer', asked!.id, asked!.message!.id).chat.messages
   expect(store.turns.map(({ answer }) => answer?.id)).toEqual([kept[1]!.id])
 
   store.draft = 'Дальше'
@@ -237,7 +318,7 @@ test('«Стоп» of a message that has not reached the service ends it here', 
   // It may have got there all the same: the service is told too. The words can be sent again.
   expect(service.stopped).toEqual([service.last().reply])
   opened.store.retry()
-  expect(service.last().asked!.message.text).toBe(question)
+  expect(service.last().asked!.message!.text).toBe(question)
 })
 
 test('«Стоп» without a connection ends the reply at once here, and in the service once it is back', async () => {
@@ -409,7 +490,7 @@ test('events the service no longer has give way to the messages it keeps', async
   const { store } = opened
   await store.open()
   store.send(question)
-  const { message } = service.last().asked!
+  const message = service.last().asked!.message!
   service.play('answer', 1, 4)
   service.last().send({ kind: 'lost' })
   await vi.advanceTimersByTimeAsync(5_000)
@@ -467,7 +548,7 @@ test('another try over a limit leaves the reply that was stopped as it is', asyn
   const { messages, last_reply: lastReply } = recording(
     'stopped',
     asked!.id,
-    asked!.message.id,
+    asked!.message!.id,
   ).chat
   service.stores({ kind: 'read', chat: { messages, lastReply } })
   const before = said(opened)
@@ -527,4 +608,409 @@ test('what is observed is told of every word', async () => {
   service.play('answer', 1)
   await settled()
   await told
+})
+
+const phrase = recording('proposal').asked
+const intro = 'Получилось три задачи. Проверьте дни перед добавлением.'
+
+/** A chat with the card of the recorded Proposal, which waits for the person. */
+async function withCard(service = createService()) {
+  const opened = createChat(service)
+  const { store } = opened
+  await store.open()
+  store.send(phrase)
+  const answer = service.last().reply
+  service.play('proposal', 1)
+  await settled()
+  const card = store.proposal(answer, 'call-1')!
+  return { ...opened, service, answer, card }
+}
+/** The chat as the service has it once the model has proposed, or after more. */
+const chatWithCard = (
+  reply: Partial<StoredChat['lastReply']> = {},
+  output?: unknown,
+): StoredChat => {
+  const { messages } = recording('proposal', 'answer').chat
+  const [asked, said] = messages as [Message, Message]
+  const parts = said.parts.map((part) =>
+    output !== undefined && 'toolCallId' in part
+      ? { ...part, state: 'output-available', output }
+      : part,
+  )
+  return {
+    messages: [asked, { ...said, parts } as Message],
+    lastReply: { id: 'answer', status: 'completed', ...reply },
+  }
+}
+type Message = StoredChat['messages'][number]
+const partsOf = (store: AssistantChat) => store.turns.at(-1)!.answer!.parts.map(({ type }) => type)
+
+test('a proposal waits as a card, and the reply goes on once the person has decided', async () => {
+  const { service, store, answer, card } = await withCard()
+  expect(card.items.map(({ title }) => title)).toEqual([
+    ...['Сходить к врачу', 'Собрать документы', 'Зал'],
+  ])
+  expect([card.status, card.canApply, store.isReplying]).toEqual(['pending', true, false])
+  expect(service.connections).toHaveLength(1)
+
+  const [doctor, documents] = card.items
+  doctor!.change({ title: 'Терапевт', day: null, project: null })
+  documents!.change({ isChosen: false })
+  expect(card.chosen).toHaveLength(2)
+  card.apply()
+  // A second press.
+  card.apply()
+  await settled()
+  expect(card.status).toBe('applied')
+  const { asked } = service.last()
+  expect(asked!.message).toBeUndefined()
+  // The model gets what is there now, with the corrections; without a day there is no time.
+  expect(asked!.results).toMatchObject([
+    {
+      call: 'call-1',
+      output: {
+        status: 'applied',
+        tasks: [{ id: 'task-0', title: 'Терапевт', day: null, time: null }, { id: 'task-2' }],
+      },
+    },
+  ])
+  expect(service.connections).toHaveLength(2)
+  expect(service.functions.heard).toEqual([])
+  service.play('decided', 1, 4, answer)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  service.play('decided', 5, Infinity, answer)
+  await settled()
+  // It goes on in the same message, after the card.
+  expect(said({ store })).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
+  expect(partsOf(store).filter((type) => type !== 'step-start')).toEqual([
+    ...['text', 'tool-propose_create', 'text'],
+  ])
+  expect([store.turns[0]!.isApplied, store.isReady]).toEqual([true, true])
+  expect(service.connections).toHaveLength(2)
+})
+
+test('nothing chosen, or chosen without a title, cannot be applied', async () => {
+  const { card } = await withCard()
+  const [doctor, ...others] = card.items
+  for (const other of others) other.change({ isChosen: false })
+  expect(card.canApply).toBe(true)
+  doctor!.change({ title: ' ' })
+  expect(card.canApply).toBe(false)
+  card.apply()
+  await settled()
+  expect(card.status).toBe('pending')
+})
+
+test('the next message closes an open card and tells the model so', async () => {
+  const { service, store, card } = await withCard()
+  store.send('Запиши созвон с Аней')
+  expect(store.canSend).toBe(false)
+  await settled()
+  expect([card.status, card.isClosedByMessage]).toEqual(['cancelled', true])
+  expect(service.connections).toHaveLength(2)
+  expect(service.last().asked).toMatchObject({
+    message: { text: 'Запиши созвон с Аней' },
+    results: [{ call: 'call-1', output: { status: 'cancelled', closed_by_message: true } }],
+  })
+  service.play('answer', 1)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  store.send('Ещё')
+  expect(service.last().asked!.results).toBeUndefined()
+})
+
+test('a decision made without a network is told once it is back', async () => {
+  const { service, card } = await withCard()
+  service.goOnline(false)
+  card.decline()
+  await settled()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect([card.status, service.connections.length]).toEqual(['cancelled', 1])
+  service.goOnline(true)
+  await settled()
+  expect(service.last().asked!.results).toEqual([
+    { call: 'call-1', output: { status: 'cancelled', closed_by_message: false } },
+  ])
+})
+
+test('a decision the service has not heard of is told after a restart, also with the next message', async () => {
+  const { service, card, stop } = await withCard()
+  service.goOnline(false)
+  card.apply()
+  await settled()
+  stop()
+  service.stores({ kind: 'read', chat: chatWithCard() })
+  const next = createChat(service, 'chat')
+  await next.store.open()
+  await settled()
+  expect(next.store.proposal('answer', 'call-1')!.status).toBe('applied')
+  expect(service.last().asked!.results).toMatchObject([
+    { call: 'call-1', output: { status: 'applied', tasks: [{}, {}, {}] } },
+  ])
+  // It has got there, and the answer was lost: it is the same request, not another one.
+  const first = service.last().asked
+  service.last().send({ kind: 'lost' })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(service.last().asked).toEqual(first)
+})
+
+test('a card nobody has decided about waits after a restart too', async () => {
+  const service = createService()
+  service.stores({ kind: 'read', chat: chatWithCard() })
+  const { store } = createChat(service, 'chat')
+  await store.open()
+  await settled()
+  const card = store.proposal('answer', 'call-1')!
+  expect([card.status, card.items.length, service.connections.length]).toEqual(['pending', 3, 0])
+})
+
+test('«Отменить» makes the card wait again, and the model hears of it with the next message', async () => {
+  const { service, store, answer, card } = await withCard()
+  card.apply()
+  await settled()
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  card.undo()
+  await settled()
+  expect([card.status, card.canApply, store.turns[0]!.isApplied]).toEqual(['pending', true, false])
+  expect(service.connections).toHaveLength(2)
+  store.send('Что дальше?')
+  await settled()
+  expect(service.last().asked!.results).toEqual([
+    { call: 'call-1', output: { status: 'cancelled', closed_by_message: true } },
+  ])
+})
+
+test('the next start goes on with a reply after results and keeps what was before them', async () => {
+  const service = createService()
+  const cancelled = { status: 'cancelled', closed_by_message: false }
+  service.stores({
+    kind: 'read',
+    chat: chatWithCard({ id: 'second', status: 'running' }, cancelled),
+  })
+  const opened = createChat(service, 'chat')
+  await opened.store.open()
+  await settled()
+  expect(service.last()).toMatchObject({ asked: null, reply: 'second', after: 0 })
+  service.play('decided', 1, Infinity, 'answer')
+  await settled()
+  expect(said(opened)).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
+  expect(opened.store.proposal('answer', 'call-1')!.status).toBe('cancelled')
+  // Main takes a call with these fields alone.
+  const [[given]] = vi.mocked(service.api.openCalls).mock.lastCall!
+  expect(given).toEqual({
+    ...{ message: 'answer', call: 'call-1', name: 'propose_create', output: cancelled },
+    input: { tasks: expect.any(Array) },
+  })
+  expect(service.connections).toHaveLength(1)
+})
+
+test('a reply after results that broke off is tried again with the same results', async () => {
+  const { service, store, answer, card } = await withCard()
+  card.apply()
+  await settled()
+  const first = service.last().asked!
+  breaksOff(service, answer)
+  await settled()
+  expect(store.turns.at(-1)).toMatchObject({ ending: 'interrupted', isApplied: true })
+  store.retry()
+  const second = service.last().asked!
+  expect(second.results).toEqual(first.results)
+  expect(second.id).not.toBe(first.id)
+  expect(said({ store })).toEqual([[phrase, intro, null]])
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect(said({ store })).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
+})
+
+/** The reply to a decision ends in its middle. */
+function breaksOff(service: ReturnType<typeof createService>, answer: string) {
+  service.play('decided', 1, 4, answer)
+  const error = '{"type":"error","errorText":"interrupted"}'
+  service.last().send({ kind: 'event', number: 5, data: error })
+  service.last().send({ kind: 'event', number: 6, data: '[DONE]' })
+}
+
+/** The chat with the open card as the service has it, under the ids of this one. */
+function chatOf(service: ReturnType<typeof createService>, answer: string): StoredChat {
+  const { messages, last_reply: lastReply } = recording(
+    ...(['proposal', answer, service.last().asked!.message!.id] as const),
+  ).chat
+  return { messages, lastReply }
+}
+
+/** A reply that ends on the given calls. */
+async function answersWithCalls(service: ReturnType<typeof createService>, ...inputs: unknown[]) {
+  const chunks = [
+    { type: 'start', messageId: service.last().reply },
+    { type: 'start-step' },
+    ...inputs.map((input, index) => ({
+      ...{ type: 'tool-input-available', toolCallId: 'call-' + (index + 1) },
+      ...{ toolName: 'find_tasks', input },
+    })),
+    { type: 'finish-step' },
+    { type: 'finish' },
+  ]
+  for (const [index, chunk] of chunks.entries())
+    service.last().send({ kind: 'event', number: index + 1, data: JSON.stringify(chunk) })
+  service.last().send({ kind: 'event', number: chunks.length + 1, data: '[DONE]' })
+  await settled()
+}
+
+test('functions that run at once give their results together, errors too', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send('Что завтра?')
+  await answersWithCalls(service, { tasks: [] }, {})
+  expect(service.last().asked).toMatchObject({
+    results: [
+      { call: 'call-1', output: 1 },
+      { call: 'call-2', error: 'no' },
+    ],
+  })
+  expect(service.api.openCalls).toHaveBeenCalledOnce()
+  expect(store.proposal(store.turns[0]!.answer!.id, 'call-1')).toBeNull()
+})
+
+test('results that another device has given already make place for the chat as it is', async () => {
+  const { service, store, card } = await withCard()
+  card.decline()
+  await settled()
+  const cancelled = { status: 'cancelled', closed_by_message: true }
+  service.stores({ kind: 'read', chat: chatWithCard({}, cancelled) })
+  service.last().send({ kind: 'refused', reason: 'conflict' })
+  await settled()
+  expect(said({ store })).toEqual([[phrase, intro, null]])
+  expect([store.draft, store.isReplying]).toEqual(['', false])
+  expect(service.connections).toHaveLength(2)
+})
+
+test('a closed session keeps the messages when only results were to be sent', async () => {
+  const { service, store, card } = await withCard()
+  card.apply()
+  await settled()
+  service.last().send({ kind: 'refused', reason: 'signIn' })
+  await settled()
+  expect([store.blocked, store.draft]).toEqual(['signIn', ''])
+  expect(said({ store })).toEqual([[phrase, intro, null]])
+  expect(card.status).toBe('applied')
+})
+
+test('a decision that cannot be kept changes nothing and says so', async () => {
+  const { service, card } = await withCard()
+  service.functions.breaks(true)
+  card.apply()
+  await settled()
+  expect([card.status, card.problem]).toEqual([
+    ...['pending', 'Не удалось сохранить. Попробуйте ещё раз.'],
+  ])
+  expect(service.connections).toHaveLength(1)
+  service.functions.breaks(false)
+  card.apply()
+  await settled()
+  expect([card.status, card.problem]).toEqual(['applied', null])
+})
+
+test('nobody waits for a call of a stopped reply', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send(phrase)
+  const answer = service.last().reply
+  const { events } = recording('proposal', answer)
+  service.play('proposal', 1, events.length - 3)
+  service.last().send({ kind: 'event', number: events.length, data: '{"type":"abort"}' })
+  service.last().send({ kind: 'event', number: events.length + 1, data: '[DONE]' })
+  await settled()
+  expect(store.turns.at(-1)!.ending).toBe('stopped')
+  expect(store.proposal(answer, 'call-1')).toBeNull()
+  expect(service.connections).toHaveLength(1)
+})
+
+test('«Отменить» before another try is not told as applied, and stays to be told', async () => {
+  const { service, store, answer, card, stop } = await withCard()
+  card.apply()
+  await settled()
+  breaksOff(service, answer)
+  await settled()
+  card.undo()
+  await settled()
+  store.retry()
+  const cancelled = { call: 'call-1', output: { status: 'cancelled', closed_by_message: false } }
+  expect(service.last().asked!.results).toEqual([cancelled])
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  expect(card.status).toBe('pending')
+  stop()
+})
+
+test('a message waits for the decision that is being kept', async () => {
+  const { service, store, card } = await withCard()
+  const release = service.functions.holds()
+  card.apply()
+  store.send('И ещё одно')
+  await settled()
+  expect(service.connections).toHaveLength(1)
+  release()
+  await settled()
+  expect(card.status).toBe('applied')
+  expect(service.last().asked).toMatchObject({
+    message: { text: 'И ещё одно' },
+    results: [{ output: { status: 'applied' } }],
+  })
+})
+
+/** The service refuses the last request: something is used up until an hour later. */
+function refusesByLimit(service: ReturnType<typeof createService>) {
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  service.last().send({ kind: 'limited', limit: { of: 'month', until } })
+}
+
+test('a decision over a limit stays with its card and is told once the Assistant answers again', async () => {
+  const { service, store, card, answer } = await withCard()
+  service.stores({ kind: 'read', chat: chatOf(service, answer) })
+  card.items[2]!.change({ isChosen: false })
+  card.apply()
+  await settled()
+  const refused = service.last().asked!
+  refusesByLimit(service)
+  await settled()
+  const shown = () => store.proposal(answer, 'call-1')!
+  expect([shown().status, shown().created.length, store.blocked]).toEqual(['applied', 2, 'limit'])
+  expect(said({ store })).toEqual([[phrase, intro, null]])
+  // It does not ask again until then.
+  await vi.advanceTimersByTimeAsync(3_000_000)
+  expect(service.connections).toHaveLength(2)
+  expect(service.functions.heard).toEqual([])
+  await vi.advanceTimersByTimeAsync(700_000)
+  expect(store.blocked).toBeNull()
+  expect(service.connections).toHaveLength(3)
+  expect(service.last().asked!.results).toEqual(refused.results)
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  expect(said({ store })).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
+})
+
+test('a message over a limit leaves the card open, with what was corrected in it', async () => {
+  const { service, store, card, answer } = await withCard()
+  service.stores({ kind: 'read', chat: chatOf(service, answer) })
+  card.items[0]!.change({ title: 'Терапевт' })
+  store.send('И ещё одно')
+  await settled()
+  expect(card.isClosedByMessage).toBe(true)
+  refusesByLimit(service)
+  await settled()
+  const shown = store.proposal(answer, 'call-1')!
+  expect([shown.status, shown.items[0]!.title, shown.canApply]).toEqual([
+    ...['pending', 'Терапевт', true],
+  ])
+  expect([store.draft, service.functions.decisions.size]).toEqual(['И ещё одно', 0])
+  // It can be decided about without the Assistant.
+  shown.apply()
+  await settled()
+  expect([shown.status, service.connections.length]).toEqual(['applied', 2])
 })

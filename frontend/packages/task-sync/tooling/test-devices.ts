@@ -142,7 +142,10 @@ export function fakeFocus() {
         return { id, status: 'rejected', reason: 'invalid' }
       if (table === 'profiles' || (data.period ?? data.parent_occurrence_id) != null)
         return change(operation, data, revisions)
-      rows.set(rowId, { table, values: { ...data, ...revisions } })
+      const there = rows.get(rowId)
+      if (there && Object.entries(data).some(([name, value]) => there.values[name] !== value))
+        return { id, status: 'rejected', reason: 'refused' }
+      if (!there) rows.set(rowId, { table, values: { ...data, ...revisions } })
       return { id, status: 'applied', revisions: {} }
     }
     if (operation.op === 'delete') {

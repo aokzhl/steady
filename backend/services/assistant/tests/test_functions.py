@@ -1,0 +1,110 @@
+"""What the model is told of the client: its functions, and the day, projects and labels of the person."""
+
+import json
+from uuid import uuid4
+
+from script import Script, call
+from service import message, read_events, results_of
+
+from assistant.functions import ProposeCreate
+from assistant.scripted_model import TASKS_PHRASE
+
+PROJECT = {"id": "5a0c6b0e-2f0e-4a55-9a53-0a5cf3a2b0c1", "name": "Личное"}
+LABEL = {"id": "9c1d7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11", "name": "важное"}
+CONTEXT = {
+    "today": "2026-12-31",
+    "time": "23:40",
+    "time_zone": "Asia/Almaty",
+    "projects": [PROJECT],
+    "labels": [LABEL],
+}
+
+
+def test_the_model_gets_the_functions_of_the_client(serve):
+    script = Script(["Ответ"])
+    serve(model=script.model).chat().say("Привет")
+    [create] = [each for each in script.functions if each.name == "propose_create"]
+    assert "ничего не создано" in (create.description or "")
+    task = create.parameters_json_schema["$defs"]["NewTask"]["properties"]
+    assert set(task) == {
+        *("title", "day", "time", "project", "labels", "repeat", "subtasks")
+    }
+
+
+def test_the_model_is_told_the_day_the_projects_and_the_labels_of_the_device(serve):
+    script = Script(["Ответ"])
+    chat = serve(model=script.model).chat()
+    list(read_events(chat.ask(message("Завтра врач", context=CONTEXT))))
+    [told] = script.instructions
+    assert "Сегодня 2026-12-31, четверг, 23:40. Часовой пояс: Asia/Almaty." in told
+    # The days of the next year, and the Monday a repeat begins on.
+    assert "пятница 2027-01-01" in told and "понедельник 2027-01-04" in told
+    assert json.dumps([PROJECT], ensure_ascii=False) in told
+    assert json.dumps([LABEL], ensure_ascii=False) in told
+
+
+def test_each_request_tells_the_day_anew(serve):
+    script = Script([call("propose_create", "{}", "call-1")], ["Готово"])
+    chat = serve(model=script.model).chat()
+    chat.ask(message("Завтра врач", context=CONTEXT))
+    later = {**CONTEXT, "today": "2027-01-02"}
+    chat.ask(
+        {
+            "id": "7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d",
+            "tool_results": results_of(call_1="одна"),
+            "context": later,
+        }
+    )
+    assert "Сегодня 2027-01-02, суббота" in script.instructions[-1]
+
+
+def test_a_request_repeated_a_minute_later_is_the_same_one(serve):
+    script = Script(["Один ответ"])
+    chat = serve(model=script.model).chat()
+    asked = message("Завтра врач", context=CONTEXT)
+    first = list(read_events(chat.ask(asked)))
+    later = {**asked, "context": {**CONTEXT, "time": "23:41"}}
+    assert list(read_events(chat.ask(later))) == first
+    assert len(script.requests) == 1
+
+
+def test_a_context_that_is_no_context_is_refused(serve):
+    chat = serve(model=Script().model).chat()
+    for wrong in ({"today": "завтра"}, {"time": "25:00"}, {"mood": "хорошее"}):
+        asked = message("Привет", context={**CONTEXT, **wrong})
+        assert chat.ask(asked).status_code == 422
+
+
+def test_the_scripted_model_reads_the_day_of_the_client(serve):
+    """The stand and a local run have it in place of a real one."""
+    chat = serve().chat()
+    said = message(TASKS_PHRASE, context=CONTEXT)
+    list(read_events(chat.ask(said)))
+    [_, answered] = chat.read()["messages"]
+    proposed = answered["parts"][-1]
+    assert (proposed["type"], proposed["state"]) == (
+        "tool-propose_create",
+        "input-available",
+    )
+    tasks = ProposeCreate.model_validate(proposed["input"]).tasks
+    assert [(task.title, task.day) for task in tasks] == [
+        ("Сходить к врачу", "2027-01-01"),
+        ("Собрать документы", "2027-01-06"),
+        ("Зал", "2027-01-04"),
+    ]
+
+
+def test_the_last_answer_is_told_the_day_and_that_the_calls_are_over(serve):
+    calls = [[call("propose_create", "{}", f"call-{n}")] for n in range(1, 9)]
+    script = Script(*calls, ["Не вышло"])
+    chat = serve(model=script.model).chat()
+    chat.ask(message("Завтра врач", context=CONTEXT))
+    for n in range(1, 9):
+        given = {
+            "id": str(uuid4()),
+            "tool_results": [{"tool_call_id": f"call-{n}", "error": "Нет."}],
+        }
+        assert chat.ask({**given, "context": CONTEXT}).status_code == 200
+    assert "Сегодня 2026-12-31" in script.instructions[-1]
+    assert "Вызовы функций для этого сообщения закончились" in script.instructions[-1]
+    assert "закончились" not in script.instructions[-2]
