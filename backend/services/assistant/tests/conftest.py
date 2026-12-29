@@ -8,13 +8,14 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric import rsa
+from openrouter_stub import KEY, OpenRouter
 from pydantic_ai import models
 from service import Service, running
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from tokens import ISSUER, KeyEndpoint, public_key
 
-from assistant import auth
+from assistant import auth, openrouter, spending
 
 ASSISTANT_ROOT = os.path.dirname(os.path.dirname(__file__))
 POSTGRES_IMAGE = "postgres:17.12-bookworm"
@@ -131,6 +132,24 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 def serve(database_url, key_endpoint, keys) -> Iterator[Callable[..., Service]]:
-    """Starts the service on a port of its own; `model` and `tools` go to `create_app`."""
+    """Starts the service on a port of its own; the options go to `create_app`."""
     with running(database_url, keys[0]) as start:
         yield start
+
+
+@pytest.fixture
+def router(monkeypatch, database_url, key_endpoint):
+    """The service with a real model named in its settings, and a stub of OpenRouter under it."""
+    stub = OpenRouter()
+    monkeypatch.setattr(openrouter, "create_async_httpx2_client", stub.client)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    monkeypatch.setattr(spending, "LOOK_UP_EVERY", 0.05)
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "somebody/good-model")
+    monkeypatch.setenv("ASSISTANT_OPENROUTER_API_KEY", KEY)
+    monkeypatch.setenv("ASSISTANT_DATABASE_URL", database_url)
+    engine = create_engine(database_url)
+    with engine.begin() as db:
+        # The tests share the month.
+        db.execute(text("DELETE FROM model_requests"))
+    engine.dispose()
+    return stub

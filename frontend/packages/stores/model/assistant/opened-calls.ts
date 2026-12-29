@@ -4,7 +4,7 @@ import type { AnsweredCall } from './function-calls.ts'
 import { Proposal } from './proposal.ts'
 
 type OpenedCallsProps = {
-  api: Pick<AssistantApi, 'openCalls' | 'decide'>
+  api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'>
   /** The person has decided about a Proposal, or taken a decision back. */
   onDecided: () => void
 }
@@ -60,13 +60,22 @@ export class OpenedCalls {
             : new Proposal({
                 ...{ call, opened: answer, onDecided },
                 decide: (decision) => api.decide(call, decision),
+                keepTold: (version) => api.keepTold(call, version),
               }),
         )
       }),
     )
   }
-  /** The chat is read anew: what other devices have decided comes with it. */
-  forget() {
-    this.opened.clear()
+  /**
+   * The chat is read anew: what other devices have decided comes with it. The cards of the calls that still wait
+   * stay with what the person has corrected in them.
+   */
+  forget(open: readonly FunctionCall[]) {
+    const kept = new Set(open.map(keyOf))
+    for (const [key, opened] of this.opened) {
+      if (opened instanceof Proposal) opened.reopen()
+      if (!kept.has(key) || !(opened instanceof Proposal) || opened.status !== 'pending')
+        this.opened.delete(key)
+    }
   }
 }

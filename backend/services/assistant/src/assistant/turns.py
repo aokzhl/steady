@@ -19,15 +19,19 @@ from sqlalchemy import Row, delete, exists, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.context import ClientContext
+from assistant.context import ClientContext, instructions_for
 from assistant.history import (
+    call_ids,
     change_results,
+    length_of,
     pending_calls,
     results_in,
+    shortened,
     store_messages,
     stored_messages,
 )
 from assistant.replies import Turn, lease_end
+from assistant.spending import Spending
 from assistant.tables import chats, messages, replies
 
 ShortId = Annotated[
@@ -158,7 +162,11 @@ class DoesNotFit(Exception):
 
 
 async def accept(
-    db: AsyncConnection, owner: UUID, chat_id: UUID, asked: ReplyRequest
+    db: AsyncConnection,
+    spending: Spending,
+    owner: UUID,
+    chat_id: UUID,
+    asked: ReplyRequest,
 ) -> Row | Turn:
     """Store the request and return the turn to run, or the reply that the same request got before."""
     await db.execute(
@@ -184,7 +192,8 @@ async def accept(
     if last and last.status == "running":
         raise DoesNotFit("reply_in_progress")
 
-    if last and _tries_again(last, asked):
+    tries_again = bool(last and _tries_again(last, asked))
+    if last and tries_again:
         # The new reply takes the place of the one that broke off.
         await db.execute(delete(messages).where(messages.c.reply_key == last.key))
     elif asked.message and await _has_message(db, chat_key, asked.message.id):
@@ -217,15 +226,25 @@ async def accept(
     ).scalar_one()
     # Before the reply, so that they stay whatever happens to the reply.
     await store_messages(db, chat_key, reply_key, added)
+    shown = shortened([*history, *added])
+    # The month first: when both are over, it is the one that lasts.
+    characters = length_of(shown) + len(instructions_for(asked.context))
+    model_request = await spending.reserve(db, owner, reply_key, characters)
+    # Another try for a reply that broke off is not a new message; one after «Стоп» was the person's choice.
+    if message and not (last and tries_again and last.status == "interrupted"):
+        await spending.count_message(db, owner)
     return Turn(
+        owner=owner,
         chat_id=chat_id,
         reply_id=asked.id,
         reply_key=reply_key,
         answer_id=answer_id,
         # The model goes on from the results as from any history, while the adapter adds the message.
-        history=history if message else [*history, *added],
+        history=shown[: -len(added)] if message else shown,
         message=message,
         context=asked.context,
+        call_ids=call_ids(history),
+        model_request=model_request,
     )
 
 

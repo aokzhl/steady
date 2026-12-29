@@ -5,6 +5,7 @@ export type {
   CallResult,
   ChatReading,
   FunctionCall,
+  Limit,
   OpenedCall,
   ProposalDecision,
   Refusal,

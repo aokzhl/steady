@@ -18,6 +18,13 @@ export type ReplyEnding = 'stopped' | 'interrupted'
  */
 export type Refusal = 'conflict' | 'gone' | 'unknown' | 'signIn' | 'failed'
 
+/** What is used up: the messages of the person for the day or the money of the whole service for the month. */
+export type Limit = {
+  of: 'day' | 'month'
+  /** When the Assistant answers again, in ISO 8601. */
+  until: string
+}
+
 /** What came of the call `call` of a function, for the model, or why it could not be carried out. */
 export type CallResult = { call: string } & ({ output: unknown } | { error: string })
 
@@ -75,6 +82,8 @@ export type ReplyUpdate =
   /** The connection is over, whether or not the reply is. */
   | { kind: 'lost' }
   | { kind: 'refused'; reason: Refusal }
+  /** The service did not take the request. */
+  | { kind: 'limited'; limit: Limit }
 
 export type StoredChat = {
   messages: UIMessage[]

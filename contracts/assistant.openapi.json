@@ -878,6 +878,37 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "answers_again_at": {
+                      "description": "When a message will be answered again",
+                      "format": "date-time",
+                      "title": "Answers Again At",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": [
+                        "daily_messages",
+                        "monthly_budget"
+                      ],
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "answers_again_at"
+                  ],
+                  "title": "LimitDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The messages of the day or the month's money are used up"
+          },
           "503": {
             "content": {
               "application/json": {

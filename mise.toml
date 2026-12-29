@@ -32,6 +32,10 @@ run = "docker compose $([ -e .env ] && echo --env-file .env) -f infra/compose.ya
 description = "Остановить локальное серверное окружение"
 run = "docker compose -f infra/compose.yaml down"
 
+[tasks."assistant:try"]
+description = "Открыть Steady с Ассистентом на этом Mac, с настоящей моделью, если в .env есть ключ: [reset|expenses]"
+run = "bash tooling/try-assistant.sh"
+
 [tasks."sso:check"]
 description = "Проверить сервис sso"
 dir = "backend/services/sso"
@@ -133,7 +137,12 @@ run = "tooling/one-at-a-time.sh bash tooling/stand.sh desktop"
 
 [tasks."ci:check"]
 description = "Проверить конфигурацию Compose, GitHub Actions и Git-хуков"
-run = ["docker compose -f infra/compose.yaml config --quiet", "actionlint", "lefthook validate"]
+run = [
+  "docker compose -f infra/compose.yaml config --quiet",
+  "STEADY_TRY_STATE=/tmp docker compose -f infra/compose.yaml -f infra/try/compose.yaml config --quiet",
+  "actionlint",
+  "lefthook validate",
+]
 
 [tasks."mobile:ios"]
 description = "Собрать и открыть Steady на симуляторе iOS"

@@ -513,6 +513,66 @@ test('a closed session asks to sign in, and the message waits in the field', asy
   expect([said(opened), opened.store.draft]).toEqual([[], question])
 })
 
+test('over a limit the message waits in the field until the Assistant answers again', async () => {
+  const service = createService()
+  const opened = createChat(service)
+  const { store } = opened
+  await store.open()
+  store.send(question)
+  const limit = {
+    of: 'month',
+    until: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+  } as const
+  service.last().send({ kind: 'limited', limit })
+  await settled()
+  expect([store.blocked, store.limit, store.isReplying]).toEqual(['limit', limit, false])
+  expect([said(opened), store.draft]).toEqual([[], question])
+  store.send()
+  expect(service.connections).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(store.blocked).toBe('limit')
+  // The Mac slept until then.
+  vi.setSystemTime(limit.until)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect([store.blocked, store.canSend]).toEqual([null, true])
+})
+
+test('another try over a limit leaves the reply that was stopped as it is', async () => {
+  const service = createService()
+  const opened = createChat(service)
+  await opened.store.open()
+  opened.store.send('Расскажи подробно')
+  service.play('stopped', 1)
+  await settled()
+  const { asked } = service.last()
+  const { messages, last_reply: lastReply } = recording(
+    'stopped',
+    asked!.id,
+    asked!.message!.id,
+  ).chat
+  service.stores({ kind: 'read', chat: { messages, lastReply } })
+  const before = said(opened)
+  opened.store.retry()
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  service.last().send({ kind: 'limited', limit: { of: 'day', until } })
+  await settled()
+  expect(said(opened)).toEqual(before)
+  expect([opened.store.blocked, opened.store.draft]).toEqual(['limit', ''])
+})
+
+test('it thinks until the first word, though the reply has begun', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send(question)
+  service.play('answer', 1, 3)
+  await settled()
+  expect(store.activity).toBe('thinking')
+  service.play('answer', 4, 4)
+  await settled()
+  expect(store.activity).toBe('writing')
+})
+
 test('the chat of a window that is gone listens to nothing, and the reply is not stopped', async () => {
   const service = createService()
   const { store, stop } = createChat(service)
@@ -772,6 +832,14 @@ function breaksOff(service: ReturnType<typeof createService>, answer: string) {
   service.last().send({ kind: 'event', number: 6, data: '[DONE]' })
 }
 
+/** The chat with the open card as the service has it, under the ids of this one. */
+function chatOf(service: ReturnType<typeof createService>, answer: string): StoredChat {
+  const { messages, last_reply: lastReply } = recording(
+    ...(['proposal', answer, service.last().asked!.message!.id] as const),
+  ).chat
+  return { messages, lastReply }
+}
+
 /** A reply that ends on the given calls. */
 async function answersWithCalls(service: ReturnType<typeof createService>, ...inputs: unknown[]) {
   const chunks = [
@@ -895,11 +963,54 @@ test('a message waits for the decision that is being kept', async () => {
   })
 })
 
-test('a message does not go past a card that cannot be closed', async () => {
-  const { service, store, card } = await withCard()
-  service.functions.breaks(true)
+/** The service refuses the last request: something is used up until an hour later. */
+function refusesByLimit(service: ReturnType<typeof createService>) {
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  service.last().send({ kind: 'limited', limit: { of: 'month', until } })
+}
+
+test('a decision over a limit stays with its card and is told once the Assistant answers again', async () => {
+  const { service, store, card, answer } = await withCard()
+  service.stores({ kind: 'read', chat: chatOf(service, answer) })
+  card.items[2]!.change({ isChosen: false })
+  card.apply()
+  await settled()
+  const refused = service.last().asked!
+  refusesByLimit(service)
+  await settled()
+  const shown = () => store.proposal(answer, 'call-1')!
+  expect([shown().status, shown().created.length, store.blocked]).toEqual(['applied', 2, 'limit'])
+  expect(said({ store })).toEqual([[phrase, intro, null]])
+  // It does not ask again until then.
+  await vi.advanceTimersByTimeAsync(3_000_000)
+  expect(service.connections).toHaveLength(2)
+  expect(service.functions.heard).toEqual([])
+  await vi.advanceTimersByTimeAsync(700_000)
+  expect(store.blocked).toBeNull()
+  expect(service.connections).toHaveLength(3)
+  expect(service.last().asked!.results).toEqual(refused.results)
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  expect(said({ store })).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
+})
+
+test('a message over a limit leaves the card open, with what was corrected in it', async () => {
+  const { service, store, card, answer } = await withCard()
+  service.stores({ kind: 'read', chat: chatOf(service, answer) })
+  card.items[0]!.change({ title: 'Терапевт' })
   store.send('И ещё одно')
   await settled()
-  expect([store.draft, card.status, card.problem !== null]).toEqual(['И ещё одно', 'pending', true])
-  expect([service.connections.length, store.canSend]).toEqual([1, true])
+  expect(card.isClosedByMessage).toBe(true)
+  refusesByLimit(service)
+  await settled()
+  const shown = store.proposal(answer, 'call-1')!
+  expect([shown.status, shown.items[0]!.title, shown.canApply]).toEqual([
+    ...['pending', 'Терапевт', true],
+  ])
+  expect([store.draft, service.functions.decisions.size]).toEqual(['И ещё одно', 0])
+  // It can be decided about without the Assistant.
+  shown.apply()
+  await settled()
+  expect([shown.status, service.connections.length]).toEqual(['applied', 2])
 })

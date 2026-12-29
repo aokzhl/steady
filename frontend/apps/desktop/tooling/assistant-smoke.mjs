@@ -1,6 +1,6 @@
 // The chat with the Assistant in the packaged app (#333): the panel, a reply as it is written, a lost connection,
-// «Стоп», another try, a restart in the middle of a reply and the work without a network. The service is a stub
-// that replays the streams recorded by the tests of the real one.
+// «Стоп», another try, a restart in the middle of a reply, the limit of a day (#336) and the work without a
+// network. The service is a stub that replays the streams recorded by the tests of the real one.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -155,6 +155,21 @@ async function verifyStopAndRetry(page) {
   await expect(error).toBeVisible()
 }
 
+/** The message comes back into the field, and the reason tells when to send it. */
+async function verifyLimit(page) {
+  service.answersWith('daily-limit')
+  const asked = 'Успею сегодня ещё что-нибудь?'
+  const before = await panel(page).getByRole('article').count()
+  await field(page).fill(asked)
+  await field(page).press('Enter')
+  await expect(panel(page).getByRole('status')).toHaveText(
+    'Дневной лимит исчерпан. Ассистент снова ответит завтра.',
+  )
+  await expect(field(page)).toHaveValue(asked)
+  await expect(inPanel(page, 'Отправить')).toBeDisabled()
+  await expect(panel(page).getByRole('article')).toHaveCount(before)
+}
+
 /** The window has neither the token nor a way to the service, and nothing loosened its policy. */
 async function verifyWindowIsClosed(page, origin, requests, complaints) {
   expect(requests.filter((url) => !url.startsWith('file:'))).toEqual([])
@@ -284,6 +299,7 @@ try {
   await expect(replies(page).last().getByRole('listitem')).toHaveCount(4)
   await expect(panel(page).getByText(question)).toHaveCount(2)
   await expect(inPanel(page, 'Остановить')).toHaveCount(0)
+  await verifyLimit(page)
 
   // Signed out, the guest has none again.
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
@@ -293,7 +309,7 @@ try {
   await expect(button(page)).toHaveCount(0)
   await expect(panel(page)).toHaveCount(0)
   console.log(
-    'Packaged fixture verified the Assistant: the panel, a reply over a lost connection, stop, retry, restart, no network and the guest.',
+    'Packaged fixture verified the Assistant: the panel, a reply over a lost connection, stop, retry, restart, the limit, no network and the guest.',
   )
 } finally {
   await app?.close()

@@ -13,4 +13,6 @@ def open_database(url: str) -> AsyncEngine:
         connect_args={"connect_timeout": 2, "options": "-c statement_timeout=2000"},
         pool_pre_ping=True,
         pool_timeout=2,
+        # The parameters hold what people have written, and an error goes to the log.
+        hide_parameters=True,
     )

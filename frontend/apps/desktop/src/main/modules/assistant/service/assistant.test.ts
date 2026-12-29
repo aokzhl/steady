@@ -175,6 +175,18 @@ test.each([
   expect(updates).toEqual([update])
 })
 
+test.each([
+  ['daily_messages', 'day'],
+  ['monthly_budget', 'month'],
+] as const)('a limit that is used up, %s, is told with the moment it ends', async (detail, of) => {
+  const until = '2026-12-31T19:00:00Z'
+  createNetwork([{ status: 429, body: JSON.stringify({ detail, answers_again_at: until }) }])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  expect(updates).toEqual([{ kind: 'limited', limit: { of, until } }])
+})
+
 test('one token serves until it is old or refused', async () => {
   const requests = createNetwork([
     { status: 204 },

@@ -1,10 +1,12 @@
 """The chats of an account: a message or the results of functions come in, a numbered stream goes out."""
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import Row, select
@@ -13,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from assistant.auth import ErrorDetail, Owner, verified_owner
 from assistant.history import shown_messages, stored_messages
 from assistant.replies import Replies, Status, Turn
+from assistant.spending import Limit, LimitReached, Spending
 from assistant.tables import chats, replies
 from assistant.turns import Conflict, DoesNotFit, ReplyRequest, accept
 
@@ -44,6 +47,21 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 class ConflictDetail(BaseModel):
     detail: Conflict
+
+
+class LimitDetail(BaseModel):
+    detail: Limit
+    answers_again_at: Annotated[
+        datetime, Field(description="When a message will be answered again")
+    ]
+
+
+async def refuse_over_limit(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, LimitReached)
+    detail = LimitDetail(
+        detail=error.limit, answers_again_at=error.answers_again_at.astimezone(UTC)
+    )
+    return JSONResponse(detail.model_dump(mode="json"), 429, headers=NO_STORE)
 
 
 class LastReply(BaseModel):
@@ -90,8 +108,13 @@ def reply_service(request: Request) -> Replies:
     return request.app.state.replies
 
 
+def spending_service(request: Request) -> Spending:
+    return request.app.state.spending
+
+
 Database = Annotated[AsyncEngine, Depends(database)]
 ReplyService = Annotated[Replies, Depends(reply_service)]
+SpendingService = Annotated[Spending, Depends(spending_service)]
 
 
 async def requested_reply(
@@ -126,10 +149,11 @@ async def accepted_reply(
     owner: Owner,
     engine: Database,
     service: ReplyService,
+    spending: SpendingService,
 ) -> int:
     try:
         async with engine.begin() as db:
-            accepted = await accept(db, owner, chat_id, asked)
+            accepted = await accept(db, spending, owner, chat_id, asked)
     except DoesNotFit as error:
         raise HTTPException(409, error.conflict, headers=NO_STORE) from error
     if isinstance(accepted, Turn):
@@ -171,6 +195,9 @@ async def numbered(
     responses={
         **refusal(409, ConflictDetail, "The request does not fit the chat"),
         **GONE,
+        **refusal(
+            429, LimitDetail, "The messages of the day or the month's money are used up"
+        ),
     },
 )
 async def start_reply(

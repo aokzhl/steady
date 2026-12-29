@@ -1,6 +1,7 @@
 """What the model is told of the client: its functions, and the day, projects and labels of the person."""
 
 import json
+from uuid import uuid4
 
 from script import Script, call
 from service import message, read_events, results_of
@@ -91,3 +92,19 @@ def test_the_scripted_model_reads_the_day_of_the_client(serve):
         ("Собрать документы", "2027-01-06"),
         ("Зал", "2027-01-04"),
     ]
+
+
+def test_the_last_answer_is_told_the_day_and_that_the_calls_are_over(serve):
+    calls = [[call("propose_create", "{}", f"call-{n}")] for n in range(1, 9)]
+    script = Script(*calls, ["Не вышло"])
+    chat = serve(model=script.model).chat()
+    chat.ask(message("Завтра врач", context=CONTEXT))
+    for n in range(1, 9):
+        given = {
+            "id": str(uuid4()),
+            "tool_results": [{"tool_call_id": f"call-{n}", "error": "Нет."}],
+        }
+        assert chat.ask({**given, "context": CONTEXT}).status_code == 200
+    assert "Сегодня 2026-12-31" in script.instructions[-1]
+    assert "Вызовы функций для этого сообщения закончились" in script.instructions[-1]
+    assert "закончились" not in script.instructions[-2]

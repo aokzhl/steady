@@ -5,6 +5,7 @@ import {
   type AskedReply,
   type AssistantApi,
   type CallResult,
+  type Limit,
   type ReplyEnding,
   type StoredChat,
 } from './assistant-api.ts'
@@ -12,7 +13,7 @@ import { ChatMessages } from './chat-messages.ts'
 import { callsOf, upToResults, withResults } from './function-calls.ts'
 import { OpenedCalls } from './opened-calls.ts'
 import type { Proposal } from './proposal.ts'
-import { ReplyFeed, ReplyRefused } from './reply-feed.ts'
+import { ReplyFeed, ReplyLimited, ReplyRefused } from './reply-feed.ts'
 import { Retry } from './retry.ts'
 
 type AssistantChatProps = {
@@ -30,7 +31,7 @@ type AssistantChatProps = {
 /** What the Assistant does now. The functions it calls will name what they do here (#337). */
 export type Activity = 'thinking' | 'writing' | 'reconnecting' | 'stopping'
 /** Why no message can be sent. */
-export type Blocked = 'offline' | 'signIn' | 'unreachable'
+export type Blocked = 'offline' | 'signIn' | 'limit' | 'unreachable'
 
 /** A message of the person with what the Assistant has answered to it so far. */
 export type Turn = {
@@ -52,10 +53,6 @@ class Assembler extends AbstractChat<UIMessage> {
 const textOf = (message: UIMessage) =>
   message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
 
-/** Whether the last thing in a message is a call: its arguments are written, and nothing shows yet. */
-const endsWithCall = (message: UIMessage | undefined) =>
-  message?.role === 'assistant' && message.parts.at(-1)?.type.startsWith('tool-') === true
-
 const lastAsked = (messages: readonly UIMessage[]) =>
   messages.filter(({ role }) => role === 'user').at(-1)
 
@@ -70,6 +67,9 @@ export class AssistantChat {
   private reading: 'not yet' | 'reading' | 'lost' | 'read' = 'not yet'
   private isOnline = true
   private isSignInNeeded = false
+  /** What is used up; null when nothing is, or as long as the service has not told. */
+  limit: Limit | null = null
+  private limitTimer: ReturnType<typeof setTimeout> | undefined
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
   /** The functions the last reply has called are carried out, or the open cards are closed. */
@@ -112,10 +112,11 @@ export class AssistantChat {
       | 'feed'
       | 'finish'
       | 'show'
+      | 'keepLimit'
     >(this, {
       ...{ draft: observable, reading: observable, isOnline: observable },
       ...{ isSignInNeeded: observable, isStopping: observable, feed: observableRef },
-      isSettling: observable,
+      ...{ isSettling: observable, limit: observableRef },
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
       ...{
         canSend: computed,
@@ -124,6 +125,7 @@ export class AssistantChat {
         type: action,
         finish: action,
         show: action,
+        keepLimit: action,
       },
     })
   }
@@ -161,13 +163,15 @@ export class AssistantChat {
     if (!this.isReplying) return null
     if (this.isStopping) return 'stopping'
     if (this.feed?.isLost) return 'reconnecting'
-    if (this.messages.status === 'submitted' || endsWithCall(this.messages.messages.at(-1)))
-      return 'thinking'
-    return 'writing'
+    // The reply begins before the model does.
+    const last = this.messages.messages.at(-1)
+    const part = last?.role === 'assistant' ? last.parts.at(-1) : undefined
+    return part?.type === 'text' && part.text !== '' ? 'writing' : 'thinking'
   }
   get blocked(): Blocked | null {
     if (!this.isOnline) return 'offline'
     if (this.isSignInNeeded) return 'signIn'
+    if (this.limit) return 'limit'
     return this.reading === 'lost' ? 'unreachable' : null
   }
   /** Whether a message can be sent, if there is one. */
@@ -197,6 +201,7 @@ export class AssistantChat {
       unwatch()
       this.retryReading.cancel()
       this.retryStop.cancel()
+      clearTimeout(this.limitTimer)
       void this.assembler.stop()
     }
   }
@@ -222,10 +227,7 @@ export class AssistantChat {
     runInAction(() => (this.isSettling = true))
     void Promise.all(undecided.map((proposal) => proposal.close())).then(() => {
       runInAction(() => (this.isSettling = false))
-      if (this.isEnded) return
-      // A card that could not be closed says why, and the words wait in the field.
-      if (undecided.some(({ isOpen }) => isOpen)) return this.putBack(message)
-      this.ask(message)
+      if (!this.isEnded) this.ask(message)
     })
   }
   private ask(text: string) {
@@ -367,11 +369,7 @@ export class AssistantChat {
       onChange: () => {
         this.askToStop()
         if (!feed.hasBegun) return
-        for (const { proposal, version } of told.splice(0)) {
-          proposal.wasTold(version)
-          // Not kept, it is told once more after a restart, which changes nothing.
-          api.keepTold(proposal.call, version).catch(() => {})
-        }
+        for (const { proposal, version } of told.splice(0)) void proposal.wasHeard(version)
       },
     })
     runInAction(() => (this.feed = feed))
@@ -393,6 +391,10 @@ export class AssistantChat {
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
     if (!isError) return void this.settle()
+    if (error instanceof ReplyLimited) {
+      this.keepLimit(error.limit)
+      return void this.read(feed.isOfMessage ? asked : undefined)
+    }
     const reason = error instanceof ReplyRefused ? error.reason : null
     // The service knows more about the chat than this device.
     if (reason === 'conflict' || reason === 'gone' || reason === 'unknown')
@@ -402,6 +404,22 @@ export class AssistantChat {
     if (this.isSignInNeeded && !feed.hasBegun)
       return feed.isOfMessage ? this.takeBack(asked) : undefined
     this.endings.set(asked.id, 'interrupted')
+  }
+
+  /** Holds the limit until its end, in short waits: a timer stands while the Mac sleeps and cannot last a month. */
+  private keepLimit(limit: Limit) {
+    // A new object: what is shown says «завтра», and that changes with the day.
+    this.limit = { ...limit }
+    const left = Date.parse(limit.until) - Date.now()
+    this.limitTimer = setTimeout(
+      () => {
+        if (Date.now() < Date.parse(limit.until)) return this.keepLimit(limit)
+        runInAction(() => (this.limit = null))
+        // What was decided meanwhile waits to be told.
+        void this.settle()
+      },
+      Math.min(Math.max(left, 1000), 60_000),
+    )
   }
 
   /** Shows the chat as the service keeps it. `asked` is a message it may not have taken. */
@@ -425,10 +443,8 @@ export class AssistantChat {
   /** Puts a message the service has no place for back into the field, before what is typed since. */
   private takeBack(asked: UIMessage) {
     this.messages.messages = this.messages.messages.filter(({ id }) => id !== asked.id)
-    this.putBack(textOf(asked))
-  }
-  private putBack(message: string) {
-    this.type([message, this.draft].filter((text) => text !== '').join('\n'))
+    this.draft = [textOf(asked), this.draft].filter((text) => text !== '').join('\n')
+    for (const proposal of this.calls.proposals) proposal.reopen()
   }
 
   private show(chat: StoredChat | null, asked?: UIMessage) {
@@ -436,18 +452,19 @@ export class AssistantChat {
     this.reading = 'read'
     this.messages.messages = messages
     this.endings.clear()
-    this.calls.forget()
+    const last = messages.at(-1)
+    this.calls.forget(last?.role === 'assistant' ? callsOf(last).open : [])
     if (asked && !messages.some(({ id }) => id === asked.id)) this.takeBack(asked)
     if (!chat) return
     const { id, status } = chat.lastReply
-    const last = lastAsked(messages)
-    if (last && (status === 'stopped' || status === 'interrupted'))
-      this.endings.set(last.id, status)
+    const answered = lastAsked(messages)
+    if (answered && (status === 'stopped' || status === 'interrupted'))
+      this.endings.set(answered.id, status)
     if (status === 'running') {
       this.follow(id, null)
       // A reply that goes on from results writes the message that has them. The package begins a resumed one from
       // nothing, and what the message had would be gone.
-      if (messages.at(-1)?.role === 'assistant') void this.assembler.sendMessage()
+      if (last?.role === 'assistant') void this.assembler.sendMessage()
       else void this.assembler.resumeStream()
     }
     void this.settle()

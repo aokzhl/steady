@@ -2,6 +2,7 @@ import type {
   AcceptedChange,
   CreatedTask,
   ProposalAnswer,
+  ProposalResult,
   ProposalState,
   ProposedTask,
 } from '@steady/task-sync'
@@ -14,6 +15,8 @@ type ProposalProps = {
   opened: OpenedProposal
   /** Carries the decision out; rejects when it cannot be kept. */
   decide: (decision: ProposalDecision) => Promise<ProposalAnswer>
+  /** Keeps that the service has heard of the decision `version`. */
+  keepTold: (version: number) => Promise<void>
   onDecided: () => void
 }
 
@@ -60,6 +63,11 @@ export class Proposal {
   /** The decision that is being kept now. */
   private deciding: Promise<void> | null = null
   private state: ProposalState
+  /**
+   * The next message is on its way and takes the place of a decision. It is kept only once the service has the
+   * message: over a limit it comes back, and the card waits again.
+   */
+  private closing: ProposalResult | null = null
   private readonly props: ProposalProps
 
   constructor(props: ProposalProps) {
@@ -68,9 +76,10 @@ export class Proposal {
     this.call = call
     this.items = opened.change.tasks.map((task) => new ProposedItem(task))
     this.state = opened.state
-    makeObservable<this, 'deciding' | 'state'>(this, {
+    makeObservable<this, 'deciding' | 'state' | 'closing'>(this, {
       ...{ problem: observable, deciding: observableRef, state: observableRef },
-      ...{ status: computed, chosen: computed, canApply: computed, wasTold: action },
+      ...{ closing: observableRef, reopen: action },
+      ...{ status: computed, chosen: computed, canApply: computed },
     })
   }
 
@@ -78,8 +87,11 @@ export class Proposal {
   get kind() {
     return this.props.opened.change.kind
   }
+  private get decision(): ProposalResult | null {
+    return this.closing ?? this.state.result
+  }
   get status(): ProposalStatus {
-    return proposalStatus(this.state)
+    return proposalStatus({ result: this.decision })
   }
   /** The tasks «Добавить» creates: a chosen one without a title is not one yet. */
   get chosen(): readonly ProposedItem[] {
@@ -94,30 +106,30 @@ export class Proposal {
   }
   /** What was created; empty unless it is applied. */
   get created(): readonly CreatedTask[] {
-    const { result } = this.state
-    return result?.status === 'applied' ? result.tasks : []
+    const { decision } = this
+    return decision?.status === 'applied' ? decision.tasks : []
   }
   /** Whether the next message took the place of a decision. */
   get isClosedByMessage() {
-    const { result } = this.state
-    return result?.status === 'cancelled' && result.closed_by_message
+    const { decision } = this
+    return decision?.status === 'cancelled' && decision.closed_by_message
   }
   /** The decision for the model; null while there is none. */
   get result(): CallResult | null {
-    const { result } = this.state
-    return result && { call: this.call.call, output: result }
+    const { decision } = this
+    return decision && { call: this.call.call, output: decision }
   }
   /** Whether `sent` is the decision as it is now, not an earlier one. */
   isToldBy(sent: CallResult) {
-    const { result } = this.state
-    return result !== null && 'output' in sent && sent.output === result
+    const { decision } = this
+    return decision !== null && 'output' in sent && sent.output === decision
   }
   get version() {
     return this.state.version
   }
   /** Whether the service of the Assistant has yet to hear of the decision. */
   get isUntold() {
-    return !this.state.isTold
+    return this.closing !== null || !this.state.isTold
   }
 
   readonly apply = () => {
@@ -130,14 +142,39 @@ export class Proposal {
   }
   readonly decline = () => void this.decide({ kind: 'decline', byMessage: false })
   readonly undo = () => void this.decide({ kind: 'undo' })
-  /** The person has written on: a Proposal without a decision is declined with it. */
+  /** The person has written on: the message goes with a refusal of a Proposal without a decision. */
   readonly close = async () => {
     await this.deciding
-    if (this.status === 'pending') await this.decide({ kind: 'decline', byMessage: true })
+    if (this.status !== 'pending') return
+    runInAction(() => (this.closing = { status: 'cancelled', closed_by_message: true }))
+  }
+  /** The message did not get through, and the card waits as before. */
+  reopen() {
+    this.closing = null
   }
 
-  wasTold(version: number) {
-    if (version === this.state.version) this.state = { ...this.state, isTold: true }
+  /** The service has the decision `version`, or the message that has closed the card. */
+  async wasHeard(version: number) {
+    const { decide, keepTold } = this.props
+    let heard = version
+    try {
+      if (this.closing) {
+        const answer = await decide({ kind: 'decline', byMessage: true })
+        // Another device had applied it before the message.
+        if ('problem' in answer || answer.state.result?.status !== 'cancelled') return
+        heard = answer.state.version
+        runInAction(() => {
+          this.state = answer.state
+          this.closing = null
+        })
+      }
+      runInAction(() => {
+        if (heard === this.state.version) this.state = { ...this.state, isTold: true }
+      })
+      await keepTold(heard)
+    } catch {
+      // Not kept, it is told once more after a restart, which changes nothing.
+    }
   }
 
   private decide(decision: ProposalDecision) {
