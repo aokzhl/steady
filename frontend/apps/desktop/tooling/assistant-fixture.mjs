@@ -29,16 +29,17 @@ export function createAssistantFixture() {
 
   async function start(chat, { id, message }) {
     const replies = chats.get(chat) ?? []
-    chats.set(chat, replies)
     const known = replies.find((reply) => reply.id === id)
     if (known) return known
     if (next.length === 0) throw new Error('The check has not named the next answer')
     const recording = await read(next.shift())
     if (recording.asked !== message.text) throw new Error('Recorded for: ' + recording.asked)
+    if (recording.refused) return { refused: recording.refused }
     // Another try takes the place of the one before.
     if (replies.at(-1)?.message.id === message.id) replies.pop()
     const reply = { id, message, recording, sent: recording.waits_after ?? recording.events.length }
     replies.push(reply)
+    chats.set(chat, replies)
     return reply
   }
   /** Sends what is written after the number `after`, now and as it goes on. */
@@ -87,7 +88,12 @@ export function createAssistantFixture() {
       const [, chat, , id, action] = url.pathname.split('/').slice(1)
       if (req.method === 'POST' && !id) {
         asked.push(body)
-        return follow(await start(chat, body), 0, res)
+        const started = await start(chat, body)
+        if (!started.refused) return follow(started, 0, res)
+        const { refused } = started
+        // The recorded moment is long past.
+        const midnight = new Date(new Date().setHours(24, 0, 0, 0)).toISOString()
+        return json(refused.status, { ...refused.body, answers_again_at: midnight })
       }
       const replies = chats.get(chat)
       if (!replies) return json(404, { detail: 'Not found' })

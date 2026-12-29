@@ -18,6 +18,8 @@ from pydantic_ai import ToolDefinition
 from script import Gate, Script
 from service import Chat, message, read_events, read_until
 
+from assistant.settings import Limits
+
 FOLDER = Path(__file__).parents[4] / "contracts" / "assistant-streams"
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MOMENT = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z")
@@ -100,7 +102,17 @@ def test_the_replayed_streams_are_the_ones_the_service_sends(serve, name):
     recording = RECORDINGS[name]()
     script = Script(recording.answer)
     chat = serve(model=script.model, tools=recording.tools).chat()
-    taken = recorded(chat, recording)
+    compare(name, recorded(chat, recording))
+
+
+def test_the_replayed_refusal_over_the_limit_is_the_one_the_service_sends(serve):
+    asked = "Успею сегодня ещё что-нибудь?"
+    refusal = serve(limits=Limits(daily_messages=0)).chat().ask(message(asked))
+    refused = {"status": refusal.status_code, "body": refusal.json()}
+    compare("daily-limit", without_chance({"asked": asked, "refused": refused}, {}))
+
+
+def compare(name: str, taken: dict[str, Any]) -> None:
     file = FOLDER / f"{name}.json"
     if os.environ.get("RECORD_STREAMS"):
         FOLDER.mkdir(exist_ok=True)
@@ -112,4 +124,5 @@ def test_the_replayed_streams_are_the_ones_the_service_sends(serve, name):
 
 
 def test_every_recorded_stream_has_its_recording():
-    assert {file.stem for file in FOLDER.glob("*.json")} == set(RECORDINGS)
+    recorded = {file.stem for file in FOLDER.glob("*.json")}
+    assert recorded == {*RECORDINGS, "daily-limit"}

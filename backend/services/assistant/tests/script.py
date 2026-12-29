@@ -24,12 +24,16 @@ class Script:
     def __init__(self, *answers: list[Any]):
         self.answers = list(answers)
         self.requests: list[list[ModelMessage]] = []
+        self.settings: list[Any] = []
+        self.instructions: list[str] = []
         self.model = FunctionModel(stream_function=self.answer, model_name="script")
 
     async def answer(
-        self, messages: list[ModelMessage], _: AgentInfo
+        self, messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[Any]:
         self.requests.append(list(messages))
+        self.settings.append(dict(info.model_settings or {}))
+        self.instructions.append(info.instructions or "")
         for step in self.answers[len(self.requests) - 1]:
             if isinstance(step, Gate):
                 while not step.is_set():

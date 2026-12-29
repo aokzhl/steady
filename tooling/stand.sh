@@ -31,7 +31,7 @@ esac
 root=$(pwd)
 umask 077
 # The Assistant of the stand never asks a real model, and nobody else needs the key.
-unset ASSISTANT_OPENROUTER_API_KEY
+unset ASSISTANT_OPENROUTER_API_KEY ASSISTANT_CHAT_MODEL
 # Bare mktemp ignores TMPDIR on macOS, and Docker in CI sees only the home directory.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/steady-stand.XXXXXX")
 id=$(uuidgen | tr '[:upper:]' '[:lower:]')

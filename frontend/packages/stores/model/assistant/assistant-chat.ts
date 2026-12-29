@@ -1,8 +1,8 @@
 import { AbstractChat, type ChatInit, type ChatTransport, type UIMessage } from 'ai/ui'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
-import type { AssistantApi, ReplyEnding, StoredChat } from './assistant-api.ts'
+import type { AssistantApi, Limit, ReplyEnding, StoredChat } from './assistant-api.ts'
 import { ChatMessages } from './chat-messages.ts'
-import { ReplyFeed, ReplyRefused } from './reply-feed.ts'
+import { ReplyFeed, ReplyLimited, ReplyRefused } from './reply-feed.ts'
 import { Retry } from './retry.ts'
 
 type AssistantChatProps = {
@@ -20,7 +20,7 @@ type AssistantChatProps = {
 /** What the Assistant does now. The functions it calls will name what they do here (#337). */
 export type Activity = 'thinking' | 'writing' | 'reconnecting' | 'stopping'
 /** Why no message can be sent. */
-export type Blocked = 'offline' | 'signIn' | 'unreachable'
+export type Blocked = 'offline' | 'signIn' | 'limit' | 'unreachable'
 
 /** A message of the person with what the Assistant has answered to it so far. */
 export type Turn = {
@@ -54,6 +54,9 @@ export class AssistantChat {
   private reading: 'not yet' | 'reading' | 'lost' | 'read' = 'not yet'
   private isOnline = true
   private isSignInNeeded = false
+  /** What is used up; null when nothing is, or as long as the service has not told. */
+  limit: Limit | null = null
+  private limitTimer: ReturnType<typeof setTimeout> | undefined
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
   /** The reply that is written now. */
@@ -94,10 +97,18 @@ export class AssistantChat {
     })
     makeObservable<
       this,
-      'reading' | 'isOnline' | 'isSignInNeeded' | 'isStopping' | 'feed' | 'finish' | 'show'
+      | 'reading'
+      | 'isOnline'
+      | 'isSignInNeeded'
+      | 'isStopping'
+      | 'feed'
+      | 'finish'
+      | 'show'
+      | 'keepLimit'
     >(this, {
       ...{ draft: observable, reading: observable, isOnline: observable },
       ...{ isSignInNeeded: observable, isStopping: observable, feed: observableRef },
+      limit: observableRef,
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
       ...{
         canSend: computed,
@@ -106,6 +117,7 @@ export class AssistantChat {
         type: action,
         finish: action,
         show: action,
+        keepLimit: action,
       },
     })
   }
@@ -132,11 +144,15 @@ export class AssistantChat {
     if (!this.isReplying) return null
     if (this.isStopping) return 'stopping'
     if (this.feed?.isLost) return 'reconnecting'
-    return this.messages.status === 'submitted' ? 'thinking' : 'writing'
+    // The reply begins before the model does.
+    const last = this.messages.messages.at(-1)
+    const part = last?.role === 'assistant' ? last.parts.at(-1) : undefined
+    return part?.type === 'text' && part.text !== '' ? 'writing' : 'thinking'
   }
   get blocked(): Blocked | null {
     if (!this.isOnline) return 'offline'
     if (this.isSignInNeeded) return 'signIn'
+    if (this.limit) return 'limit'
     return this.reading === 'lost' ? 'unreachable' : null
   }
   /** Whether a message can be sent, if there is one. */
@@ -162,6 +178,7 @@ export class AssistantChat {
       unwatch()
       this.retryReading.cancel()
       this.retryStop.cancel()
+      clearTimeout(this.limitTimer)
       void this.assembler.stop()
     }
   }
@@ -245,6 +262,10 @@ export class AssistantChat {
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
     if (!isError) return
+    if (error instanceof ReplyLimited) {
+      this.keepLimit(error.limit)
+      return void this.read(asked)
+    }
     const reason = error instanceof ReplyRefused ? error.reason : null
     // The service knows more about the chat than this device.
     if (reason === 'conflict' || reason === 'gone' || reason === 'unknown')
@@ -253,6 +274,20 @@ export class AssistantChat {
     // The next sign-in opens the chat anew, without a message the service has not got.
     if (this.isSignInNeeded && !feed.hasBegun) return this.takeBack(asked)
     this.endings.set(asked.id, 'interrupted')
+  }
+
+  /** Holds the limit until its end, in short waits: a timer stands while the Mac sleeps and cannot last a month. */
+  private keepLimit(limit: Limit) {
+    // A new object: what is shown says «завтра», and that changes with the day.
+    this.limit = { ...limit }
+    const left = Date.parse(limit.until) - Date.now()
+    this.limitTimer = setTimeout(
+      () => {
+        if (Date.now() < Date.parse(limit.until)) return this.keepLimit(limit)
+        runInAction(() => (this.limit = null))
+      },
+      Math.min(Math.max(left, 1000), 60_000),
+    )
   }
 
   /** Shows the chat as the service keeps it. `asked` is a message it may not have taken. */

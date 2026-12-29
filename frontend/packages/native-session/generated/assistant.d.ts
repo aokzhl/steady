@@ -348,6 +348,27 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description The messages of the day or the month's money are used up */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Answers Again At
+                         * Format: date-time
+                         * @description When a message will be answered again
+                         */
+                        answers_again_at: string;
+                        /**
+                         * Detail
+                         * @enum {string}
+                         */
+                        detail: "daily_messages" | "monthly_budget";
+                    };
+                };
+            };
             /** @description Identity provider unavailable */
             503: {
                 headers: {

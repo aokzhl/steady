@@ -89,7 +89,7 @@ services:
     depends_on: *database-ready
     environment:
       ASSISTANT_DATABASE_URL: postgresql+psycopg://assistant:steady-local-assistant@postgres:5432/assistant
-      # The only service that gets the key. Nothing uses it yet: a scripted model answers.
+      # The only service that gets the key. Only `assistant:try` names a model for it: here a script answers.
       ASSISTANT_OPENROUTER_API_KEY: ${ASSISTANT_OPENROUTER_API_KEY:-}
       WATCHFILES_FORCE_POLLING: "true"
     command:

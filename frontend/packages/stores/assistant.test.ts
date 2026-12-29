@@ -432,6 +432,66 @@ test('a closed session asks to sign in, and the message waits in the field', asy
   expect([said(opened), opened.store.draft]).toEqual([[], question])
 })
 
+test('over a limit the message waits in the field until the Assistant answers again', async () => {
+  const service = createService()
+  const opened = createChat(service)
+  const { store } = opened
+  await store.open()
+  store.send(question)
+  const limit = {
+    of: 'month',
+    until: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+  } as const
+  service.last().send({ kind: 'limited', limit })
+  await settled()
+  expect([store.blocked, store.limit, store.isReplying]).toEqual(['limit', limit, false])
+  expect([said(opened), store.draft]).toEqual([[], question])
+  store.send()
+  expect(service.connections).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(store.blocked).toBe('limit')
+  // The Mac slept until then.
+  vi.setSystemTime(limit.until)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect([store.blocked, store.canSend]).toEqual([null, true])
+})
+
+test('another try over a limit leaves the reply that was stopped as it is', async () => {
+  const service = createService()
+  const opened = createChat(service)
+  await opened.store.open()
+  opened.store.send('Расскажи подробно')
+  service.play('stopped', 1)
+  await settled()
+  const { asked } = service.last()
+  const { messages, last_reply: lastReply } = recording(
+    'stopped',
+    asked!.id,
+    asked!.message.id,
+  ).chat
+  service.stores({ kind: 'read', chat: { messages, lastReply } })
+  const before = said(opened)
+  opened.store.retry()
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  service.last().send({ kind: 'limited', limit: { of: 'day', until } })
+  await settled()
+  expect(said(opened)).toEqual(before)
+  expect([opened.store.blocked, opened.store.draft]).toEqual(['limit', ''])
+})
+
+test('it thinks until the first word, though the reply has begun', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send(question)
+  service.play('answer', 1, 3)
+  await settled()
+  expect(store.activity).toBe('thinking')
+  service.play('answer', 4, 4)
+  await settled()
+  expect(store.activity).toBe('writing')
+})
+
 test('the chat of a window that is gone listens to nothing, and the reply is not stopped', async () => {
   const service = createService()
   const { store, stop } = createChat(service)

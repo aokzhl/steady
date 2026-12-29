@@ -1,0 +1,21 @@
+# One HTTPS address for the services of compose.yaml, as the app asks for: https://localhost:8443/sso and so on.
+{
+	auto_https off
+	admin off
+}
+
+:8443 {
+	tls /state/tls.pem /state/tls.key
+	handle_path /sso/* {
+		reverse_proxy sso:8000
+	}
+	handle_path /focus/* {
+		reverse_proxy focus:8000
+	}
+	handle_path /sync/* {
+		reverse_proxy powersync:8080
+	}
+	handle_path /assistant/* {
+		reverse_proxy assistant:8000
+	}
+}

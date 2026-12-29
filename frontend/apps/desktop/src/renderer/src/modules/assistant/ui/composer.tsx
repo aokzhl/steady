@@ -3,8 +3,9 @@ import { ArrowUp, CircleAlert, Square, WifiOff } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { longestMessage, type AssistantChat, type Blocked } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
+import { limitReason } from '../model/limit-reason'
 
-const reasons: Record<Blocked, string> = {
+const reasons: Record<Exclude<Blocked, 'limit'>, string> = {
   offline: 'Нет сети. Ассистент ответит, когда она появится, задачи работают как обычно.',
   unreachable: 'Ассистент пока не отвечает. Задачи работают как обычно.',
   signIn: 'Сессия завершилась. Войдите снова, чтобы продолжить разговор.',
@@ -18,11 +19,14 @@ type ComposerProps = {
 
 /** The field for a message with «Отправить» or «Остановить», and over it why nothing can be sent. */
 export const Composer = observer(function Composer({ ref, chat, onSignIn }: ComposerProps) {
-  const { blocked, isReplying } = chat
+  const { blocked, limit, isReplying } = chat
   return (
     <div className="assistant-composer">
       {blocked && (
-        <Reason of={blocked}>
+        <Reason
+          isOffline={blocked === 'offline'}
+          text={blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]}
+        >
           {blocked === 'signIn' && (
             <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
               Войти
@@ -71,10 +75,12 @@ export const Composer = observer(function Composer({ ref, chat, onSignIn }: Comp
   )
 })
 
-const Reason = ({ of, children }: { of: Blocked; children: ReactNode }) => (
+type ReasonProps = { isOffline: boolean; text: string; children: ReactNode }
+
+const Reason = ({ isOffline, text, children }: ReasonProps) => (
   <div role="status" className="assistant-blocked">
-    {of === 'offline' ? <WifiOff aria-hidden /> : <CircleAlert aria-hidden />}
-    <span>{reasons[of]}</span>
+    {isOffline ? <WifiOff aria-hidden /> : <CircleAlert aria-hidden />}
+    <span>{text}</span>
     {children}
   </div>
 )

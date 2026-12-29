@@ -15,11 +15,15 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant.auth import SigningKeys
+from assistant.chat_model import ChatModel
+from assistant.chats import refuse_over_limit
 from assistant.chats import router as chats_router
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
+from assistant.instructions import NO_FUNCTIONS, ROLE
 from assistant.replies import Replies
-from assistant.scripted_model import scripted_model
+from assistant.settings import Limits, chat_model_from, limits_from
+from assistant.spending import LimitReached, Spending
 
 # Its banner asks pydantic.dev for newer versions once a day; a server has nobody to show them to.
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
@@ -40,10 +44,17 @@ def create_app(
     database_url: str | None = None,
     model: Model | None = None,
     tools: Sequence[ToolDefinition] = (),
+    limits: Limits | None = None,
 ) -> FastAPI:
-    """`tools` are the functions the client carries out: a reply ends on a call of one."""
+    """`tools` are the functions the client carries out: a reply ends on a call of one.
+
+    The environment names the model and the limits that are not given.
+    """
+    chat_model = ChatModel(model) if model else chat_model_from(os.environ)
+    limits = limits or limits_from(os.environ)
     agent = Agent(
-        model or scripted_model(),
+        chat_model.model,
+        instructions=ROLE if tools else [ROLE, NO_FUNCTIONS],
         output_type=[str, DeferredToolRequests],
         toolsets=[ExternalToolset(list(tools))],
     )
@@ -58,7 +69,9 @@ def create_app(
             raise ValueError("ASSISTANT_ISSUER requires HTTPS")
         keys = SigningKeys(url) if url else None
         app.state.signing_keys = keys
-        replies = Replies(engine, agent)
+        spending = Spending(engine, chat_model, limits)
+        app.state.spending = spending
+        replies = Replies(engine, agent, spending)
         app.state.replies = replies
 
         async def update_keys(keys: SigningKeys) -> None:
@@ -66,7 +79,7 @@ def create_app(
                 await to_thread(keys.refresh)
                 await sleep(300)
 
-        tasks = [create_task(replies.tend())]
+        tasks = [create_task(replies.tend()), create_task(spending.tend())]
         if keys:
             tasks.append(create_task(update_keys(keys)))
         try:
@@ -77,6 +90,7 @@ def create_app(
                 with suppress(CancelledError):
                     await task
             await replies.shut_down()
+            await spending.shut_down()
             await engine.dispose()
 
     app = FastAPI(
@@ -87,6 +101,7 @@ def create_app(
     )
 
     app.include_router(chats_router)
+    app.add_exception_handler(LimitReached, refuse_over_limit)
 
     @app.get(
         "/health/ready",
