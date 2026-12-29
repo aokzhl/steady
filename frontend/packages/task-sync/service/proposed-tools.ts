@@ -7,6 +7,7 @@ import type {
   ProposalResult,
   ProposalState,
   ProposedChange,
+  ShownChanges,
 } from '../model/proposal.ts'
 import {
   noSessionProblem,
@@ -35,19 +36,20 @@ import type { SessionStart } from './time-tools.ts'
 
 /** What a tool is for, as it is called now. */
 type Named = Pick<ProposedTimer, 'title' | 'project'>
-export type ToolChanges = { timer: ProposedTimer; settings: ProposedSettings }
 
 /** The decisions about the Proposals, as `openProposals` keeps them. */
-type Decisions = {
+export type Decisions = {
   read: Pick<CommonPowerSyncDatabase, 'readTransaction'>['readTransaction']
   stored(tx: Pick<Transaction, 'getOptional'>, proposal: string): Promise<ProposalState | null>
-  shownOf<Kind extends keyof ToolChanges>(
+  shownOf<Kind extends keyof ShownChanges>(
     tx: Pick<Transaction, 'getOptional'>,
     proposal: string,
     kind: Kind,
-  ): Promise<ToolChanges[Kind] | null>
+  ): Promise<ShownChanges[Kind] | null>
   decide(tx: Transaction, proposal: string, result: ProposalResult | null): Promise<ProposalState>
   keepRow(tx: Transaction, proposal: string, shown: ProposedChange | null): Promise<void>
+  /** Keeps what the card shows in place of what it did. */
+  keepShown(tx: Transaction, proposal: string, shown: ProposedChange): Promise<void>
 }
 
 export type ToolPorts = {
@@ -99,7 +101,7 @@ const notApplied = (own: ProposalState | null, problem: string): ProposalAnswer 
 
 /** The Proposals that change no tasks: of the time tools and of the settings (#340). */
 export function openProposedTools(
-  { read, stored, shownOf, decide, keepRow }: Decisions,
+  { read, stored, shownOf, decide, keepRow, keepShown }: Decisions,
   { theme, ...ports }: ToolPorts,
 ) {
   /** Whether this device has applied it: only then what its card shows is what was done. */
@@ -211,9 +213,7 @@ export function openProposedTools(
     if (result) return { ...asked, before: null }
     const shown = { ...asked, before: settingsOf(await currentSettings(tx), asked) }
     await keepRow(tx, proposal, shown)
-    await tx.execute('UPDATE proposals SET shown = ? WHERE id = ?', [
-      ...[JSON.stringify(shown), proposal],
-    ])
+    await keepShown(tx, proposal, shown)
     return shown
   }
   /** Puts `next` in place of `now` with the decision `result`, unless there are others by now: then `changed`. */

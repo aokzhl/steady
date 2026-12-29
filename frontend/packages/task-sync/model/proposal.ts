@@ -2,6 +2,20 @@ import { addDays, isCalendarDay } from './calendar-day.ts'
 import { proposalId } from './derived-id.ts'
 import { chosenProjectProblem, type ProjectListItem } from './project.ts'
 import type {
+  AcceptedDeletion,
+  AcceptedEdits,
+  AcceptedSubtasks,
+  AskedDeletion,
+  AskedEdits,
+  AskedSubtasks,
+  EditsApplied,
+  ProposedDeletion,
+  ProposedEdits,
+  ProposedSubtasks,
+  SubtasksAdded,
+  TasksDeleted,
+} from './proposed-edits.ts'
+import type {
   AskedSettings,
   AskedTimer,
   PlanValues,
@@ -29,6 +43,7 @@ import { normalTitle, titleProblem } from './task-title.ts'
 // database, no platform. `@steady/task-sync/proposal` exports it for every client.
 
 export { proposalId }
+export * from './proposed-edits.ts'
 export * from './proposed-tools.ts'
 
 /** The most tasks one Proposal has, as the service describes the function (`functions.py`). */
@@ -53,10 +68,27 @@ export type ProposedTask = {
 export type NewTasks = { kind: 'create'; tasks: readonly ProposedTask[] }
 
 /** What a function of the model proposes to change. */
-export type AskedChange = NewTasks | AskedTimer | AskedSettings
+export type AskedChange =
+  | NewTasks
+  | AskedEdits
+  | AskedSubtasks
+  | AskedDeletion
+  | AskedTimer
+  | AskedSettings
 
 /** The same with what this device knows of it, as its card shows it. */
-export type ProposedChange = NewTasks | ProposedTimer | ProposedSettings
+export type ProposedChange =
+  | NewTasks
+  | ProposedEdits
+  | ProposedSubtasks
+  | ProposedDeletion
+  | ProposedTimer
+  | ProposedSettings
+
+/** A change by its kind, as its card shows it. */
+export type ShownChanges = {
+  [Kind in ProposedChange['kind']]: Extract<ProposedChange, { kind: Kind }>
+}
 
 /**
  * The tasks the user left chosen, as they corrected them. `index` is the place of a task among all the proposed
@@ -67,8 +99,14 @@ export type AcceptedTasks = {
   tasks: readonly (ProposedTask & { index: number })[]
 }
 
-/** What the user applies of it. The others have nothing to correct: they are applied as the card showed them. */
-export type AcceptedChange = AcceptedTasks | { kind: 'timer' } | { kind: 'settings' }
+/** What the user applies of it. A tool and the settings have nothing to correct: they are applied as the card showed them. */
+export type AcceptedChange =
+  | AcceptedTasks
+  | AcceptedEdits
+  | AcceptedSubtasks
+  | AcceptedDeletion
+  | { kind: 'timer' }
+  | { kind: 'settings' }
 
 /** A task that a Proposal has created. */
 export type CreatedTask = Omit<ProposedTask, 'subtasks'> & {
@@ -84,6 +122,9 @@ export type AppliedTimer = Pick<ProposedTimer, 'action' | 'tool' | 'task' | 'tit
 /** What the model is told of the decision. */
 export type ProposalResult =
   | { status: 'applied'; tasks: readonly CreatedTask[] }
+  | EditsApplied
+  | SubtasksAdded
+  | TasksDeleted
   | { status: 'applied'; timer: AppliedTimer }
   | { status: 'applied'; settings: SettingsValues }
   /** Nothing was changed. The user has declined it, or written the next message instead of deciding. */

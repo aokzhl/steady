@@ -104,12 +104,15 @@ import {
   endedSeriesProblem,
   movedElsewhereProblem,
   movedMeanwhileProblem,
+  noChildrenProblem,
+  ownOfParentProblem,
   projectArchivedProblem,
   seriesDayProblem,
   seriesScheduleProblem,
   skipProblem,
   taskDeletedProblem,
   taskDoneProblem,
+  taskNotAcceptedProblem,
   unknownRepeatProblem,
   weekDayProblem,
 } from '../model/task-refusal.ts'
@@ -158,6 +161,7 @@ import {
 import { readTaskReference } from '../model/asked-tasks.ts'
 import { openAssistantReads, type AssistantReads, type TaskRange } from './assistant-reads.ts'
 import { openProposals, type ProposalCommands } from './proposals.ts'
+import type { TaskWrites } from './proposed-edits.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
@@ -813,7 +817,9 @@ export function notFound(table: SyncedTableName) {
 }
 export function notAccepted(table: SyncedTableName) {
   const changed = { projects: 'этого проекта', labels: 'этой метки', profiles: 'имени профиля' }
-  return `Сервер не принял изменение ${table in changed ? changed[table as 'labels'] : 'этой задачи'}.`
+  return table in changed
+    ? `Сервер не принял изменение ${changed[table as 'labels']}.`
+    : taskNotAcceptedProblem
 }
 export const notRefused = 'Сервер не отклонял создание этой задачи.'
 
@@ -831,8 +837,6 @@ function assertSchedule(schedule: TaskSchedule) {
   if (day === null && repeat) throw new Error('Повторять можно только задачу с датой.')
 }
 
-const noChildren = 'У подзадачи не бывает своих подзадач.'
-const ownOfParent = 'Проект, расписание и приоритет у подзадачи — как у её задачи.'
 const timeWithoutDay = 'Время можно задать только задаче с датой.'
 
 /**
@@ -1058,6 +1062,17 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     readCreated,
     isInSession,
     removeTask,
+    edits: {
+      readTasks: referred,
+      async sessionTasks(tx) {
+        const owner = (await readSession(tx))?.owner
+        return owner ? [owner.task, ...(owner.parent ? [owner.parent.task] : [])] : []
+      },
+      writeInTurn(command) {
+        const reading = timeTools.read()
+        return timeTools.inTurn(() => write((tx) => command(tx, writesIn(tx, reading))))
+      },
+    },
     theme: theme ?? null,
     readOwner,
     async readSession(tx) {
@@ -1118,23 +1133,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       const name = validTitle(title)
       await opening
-      return write(async (tx) => {
-        const catalog = await readCatalog(tx)
-        const [row] = await tx.getAll<Row>(listing.query(ofTask, byDay), [parent])
-        if (!row) throw new Error(notFound('tasks'))
-        if (row.parent_occurrence_id !== null) throw new Error(noChildren)
-        const task = listing.toDetails(row, catalog)
-        assertTakesChanges(task)
-        // Focus would refuse it with its parent.
-        if (awaitsChoice(task.deliveries.deleted)) throw new Error(notAccepted('tasks'))
-        const current =
-          row.of_series === 1 ? await currentOf(tx, parent, catalog, localDay(now())) : null
-        const shown = current ?? task
-        // Every subtask has an occurrence with a row, which refers to the one of its parent.
-        await keepRow(tx, shown.id)
-        const child = { title: name, note: null, labels: [] }
-        return addChildTask(tx, shown, child, catalog, now())
-      })
+      return write((tx) => addChildTo(tx, parent, name, { at: now() }))
     },
     async undoCreation(task) {
       assertOpen()
@@ -1162,24 +1161,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       assertOpen()
       const reading = timeTools.read()
       await opening
-      const mark = async (tx: Transaction) => {
-        const [shown] = await shownOccurrence(tx, occurrence)
-        // A day of a series whose task is gone would be written without it.
-        if (!shown) throw new Error(notFound('tasks'))
-        assertTakesChanges(shown)
-        // The first mark of a subtask for a day of a series refers to the row of that day.
-        if (shown.parent && shown.completed !== completed) await keepRow(tx, shown.parent.id)
-        // The mark changes which occurrence is the current one.
-        const ends = completed && (await endsSession(tx, shown))
-        // The moment of the mark changes with it; unmarking clears it.
-        await changeCompletion(tx, occurrence, {
-          completed: completed ? 1 : 0,
-          completed_at: completed ? now().toISOString() : null,
-          // It takes the place of a skip, also of one that does not show any more.
-          ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
-        })
-        if (ends) await timeTools.completeOwner(tx, reading)
-      }
+      const mark = (tx: Transaction) =>
+        markOccurrence(tx, occurrence, completed, { at: now().toISOString(), reading })
       if (!completed) return write(mark)
       // Only a mark may end the session, and the one of another task leaves its time alone.
       const working = timeTools.task()
@@ -1190,47 +1173,13 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async setSkipped(occurrence, skipped) {
       assertOpen()
       await opening
-      await write(async (tx) => {
-        const [shown] = await shownOccurrence(tx, occurrence)
-        if (!shown) throw new Error(notFound('tasks'))
-        assertTakesChanges(shown)
-        if (!isOfWeek(shown)) throw new Error(skipProblem)
-        const owner = (await readSession(tx))?.owner
-        if (skipped && [owner?.occurrence, owner?.parent?.occurrence].includes(occurrence))
-          throw new Error(sessionSkipProblem)
-        await changeCompletion(
-          tx,
-          occurrence,
-          skipped ? { completed: 0, completed_at: null, skipped: 1 } : { skipped: 0 },
-        )
-      })
+      await write((tx) => skipOccurrence(tx, occurrence, skipped))
     },
     async setSchedule(occurrence, schedule, basedOn = {}) {
       assertOpen()
       assertValues(schedule)
       await opening
-      return write(async (tx) => {
-        const [shown] = await shownOccurrence(tx, occurrence)
-        if (!shown) throw new Error(notFound('tasks'))
-        assertTakesChanges(shown, 'schedule')
-        const change = { shown, schedule, basedOn }
-        if (shown.series) return changeSeries(tx, shown.series, change)
-        assertSchedule(schedule)
-        if (shown.ended) return changeLast(tx, shown.ended, change)
-        const { day, plannedTime, repeat = null } = schedule
-        if (!repeat || day === null) {
-          await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
-          return null
-        }
-        const rule = newRule(day, repeat, plannedTime)
-        const made = await changeRule(tx, shown.taskId, null, rule, basedOn.recurrence)
-        if (repeat.kind === 'weekly')
-          // The day only tells the first week (Q10 (#136)), and the time is the one of the rule.
-          await resetSchedule(tx, occurrence, { scheduled_on: null, planned_time: null }, made)
-        else
-          await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
-        return goesOnWith(tx, occurrence, { past: false })
-      })
+      return write((tx) => scheduleOccurrence(tx, occurrence, schedule, basedOn))
     },
     async moveTask({ occurrence, from, to }) {
       assertOpen()
@@ -1258,23 +1207,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       if (from !== null) assertDay(from)
       assertPlannedTime(plannedTime)
       await opening
-      return write(async (tx) => {
-        const [shown] = await shownOccurrence(tx, occurrence)
-        if (!shown) throw new Error(notFound('tasks'))
-        assertTakesChanges(shown, 'schedule')
-        if ((shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
-        if (!shown.series && !shown.ended) {
-          // Only a date that was taken away took the time with it, and only one that goes takes it now.
-          const time = from === null ? null : to === null ? plannedTime : undefined
-          await changeSchedule(tx, occurrence, {
-            day: from,
-            ...(time === undefined ? {} : { plannedTime: time }),
-          })
-          return null
-        }
-        await moveOccurrence(tx, occurrence, from)
-        return goesOnWith(tx, occurrence, { past: true })
-      })
+      return write((tx) => moveBack(tx, { occurrence, from, to, plannedTime }))
     },
     async setPlannedTime(occurrence, minutes) {
       assertOpen()
@@ -1333,19 +1266,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async setTaskLabel(task, label, given) {
       assertOpen()
       await opening
-      await write(async (tx) => {
-        const catalog = await readCatalog(tx)
-        const [shown] = toDetails(
-          await readFamily(tx, ofTask, [task], { children: false }),
-          catalog,
-        )
-        if (!shown) throw new Error(notFound('tasks'))
-        assertTakesChanges(shown)
-        if (awaitsChoice(shown.deliveries.labels)) throw new Error(notAccepted('tasks'))
-        if (hasLabel(shown.labels, label) === given) return
-        if (!given) return writer.remove(tx, 'task_labels', labelLinkId(task, label))
-        if (hasLabel(assignable(catalog), label)) await addLink(tx, task, label)
-      })
+      await write((tx) => labelTask(tx, task, label, given))
     },
     async createLabel({ name, color = null }) {
       assertOpen()
@@ -1913,6 +1834,153 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     assertTakesChanges(shown)
     if (shown.completed || shown.skipped) throw new Error(taskDoneProblem)
   }
+
+  /** Adds a subtask to a task, see `addChild`. `id` is for one that every device makes the same. */
+  async function addChildTo(
+    tx: Transaction,
+    parent: string,
+    title: string,
+    { id, at }: { id?: string; at: Date },
+  ) {
+    const catalog = await readCatalog(tx)
+    const [row] = await tx.getAll<Row>(listing.query(ofTask, byDay), [parent])
+    if (!row) throw new Error(notFound('tasks'))
+    if (row.parent_occurrence_id !== null) throw new Error(noChildrenProblem)
+    const task = listing.toDetails(row, catalog)
+    assertTakesChanges(task)
+    // Focus would refuse it with its parent.
+    if (awaitsChoice(task.deliveries.deleted)) throw new Error(notAccepted('tasks'))
+    const current =
+      row.of_series === 1 ? await currentOf(tx, parent, catalog, localDay(now())) : null
+    const shown = current ?? task
+    // Every subtask has an occurrence with a row, which refers to the one of its parent.
+    await keepRow(tx, shown.id)
+    return addChildTask(tx, shown, { title, note: null, labels: [] }, catalog, at, id)
+  }
+  /** Marks or unmarks an occurrence, see `setCompleted`; `reading` is when the user asked for it. */
+  async function markOccurrence(
+    tx: Transaction,
+    occurrence: string,
+    completed: boolean,
+    { at, reading }: { at: string; reading: ReturnType<typeof timeTools.read> },
+  ) {
+    const [shown] = await shownOccurrence(tx, occurrence)
+    // A day of a series whose task is gone would be written without it.
+    if (!shown) throw new Error(notFound('tasks'))
+    assertTakesChanges(shown)
+    // The first mark of a subtask for a day of a series refers to the row of that day.
+    if (shown.parent && shown.completed !== completed) await keepRow(tx, shown.parent.id)
+    // The mark changes which occurrence is the current one.
+    const ends = completed && (await endsSession(tx, shown))
+    // The moment of the mark changes with it; unmarking clears it.
+    await changeCompletion(tx, occurrence, {
+      completed: completed ? 1 : 0,
+      completed_at: completed ? at : null,
+      // It takes the place of a skip, also of one that does not show any more.
+      ...((await isSkipped(tx, occurrence)) ? { skipped: 0 } : {}),
+    })
+    if (ends) await timeTools.completeOwner(tx, reading)
+  }
+  /** See `setSkipped`. */
+  async function skipOccurrence(tx: Transaction, occurrence: string, skipped: boolean) {
+    const [shown] = await shownOccurrence(tx, occurrence)
+    if (!shown) throw new Error(notFound('tasks'))
+    assertTakesChanges(shown)
+    if (!isOfWeek(shown)) throw new Error(skipProblem)
+    const owner = (await readSession(tx))?.owner
+    if (skipped && [owner?.occurrence, owner?.parent?.occurrence].includes(occurrence))
+      throw new Error(sessionSkipProblem)
+    await changeCompletion(
+      tx,
+      occurrence,
+      skipped ? { completed: 0, completed_at: null, skipped: 1 } : { skipped: 0 },
+    )
+  }
+  /** See `setSchedule`. */
+  async function scheduleOccurrence(
+    tx: Transaction,
+    occurrence: string,
+    schedule: TaskSchedule,
+    basedOn: BasedOn = {},
+  ) {
+    const [shown] = await shownOccurrence(tx, occurrence)
+    if (!shown) throw new Error(notFound('tasks'))
+    assertTakesChanges(shown, 'schedule')
+    const change = { shown, schedule, basedOn }
+    if (shown.series) return changeSeries(tx, shown.series, change)
+    assertSchedule(schedule)
+    if (shown.ended) return changeLast(tx, shown.ended, change)
+    const { day, plannedTime, repeat = null } = schedule
+    if (!repeat || day === null) {
+      await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
+      return null
+    }
+    const rule = newRule(day, repeat, plannedTime)
+    const made = await changeRule(tx, shown.taskId, null, rule, basedOn.recurrence)
+    if (repeat.kind === 'weekly')
+      // The day only tells the first week (Q10 (#136)), and the time is the one of the rule.
+      await resetSchedule(tx, occurrence, { scheduled_on: null, planned_time: null }, made)
+    else await changeSchedule(tx, occurrence, { day, plannedTime }, { basedOn: basedOn.schedule })
+    return goesOnWith(tx, occurrence, { past: false })
+  }
+  /** See `undoMove`. */
+  async function moveBack(
+    tx: Transaction,
+    { occurrence, from, to, plannedTime = null }: MovedOccurrence,
+  ) {
+    const [shown] = await shownOccurrence(tx, occurrence)
+    if (!shown) throw new Error(notFound('tasks'))
+    assertTakesChanges(shown, 'schedule')
+    if ((shown.scheduledOn ?? null) !== to) throw new Error(movedElsewhereProblem)
+    if (!shown.series && !shown.ended) {
+      // Only a date that was taken away took the time with it, and only one that goes takes it now.
+      const time = from === null ? null : to === null ? plannedTime : undefined
+      await changeSchedule(tx, occurrence, {
+        day: from,
+        ...(time === undefined ? {} : { plannedTime: time }),
+      })
+      return null
+    }
+    await moveOccurrence(tx, occurrence, from)
+    return goesOnWith(tx, occurrence, { past: true })
+  }
+  /** See `setTaskLabel`. */
+  async function labelTask(tx: Transaction, task: string, label: string, given: boolean) {
+    const catalog = await readCatalog(tx)
+    const [shown] = toDetails(await readFamily(tx, ofTask, [task], { children: false }), catalog)
+    if (!shown) throw new Error(notFound('tasks'))
+    assertTakesChanges(shown)
+    if (awaitsChoice(shown.deliveries.labels)) throw new Error(notAccepted('tasks'))
+    if (hasLabel(shown.labels, label) === given) return
+    if (!given) return writer.remove(tx, 'task_labels', labelLinkId(task, label))
+    if (hasLabel(assignable(catalog), label)) await addLink(tx, task, label)
+  }
+  /** What the Proposals of the Assistant write in the transaction `tx`, asked for at `reading`. */
+  const writesIn = (tx: Transaction, reading: ReturnType<typeof timeTools.read>): TaskWrites => ({
+    async change(task, group, values) {
+      await changeTaskIn(tx, task, group, values, undefined, async () => {
+        if (group === 'project') assertTakesTasks(await readCatalog(tx), values.project_id ?? null)
+      })
+    },
+    async schedule(occurrence, schedule) {
+      await scheduleOccurrence(tx, occurrence, schedule)
+    },
+    async moveBack(move) {
+      await moveBack(tx, move)
+    },
+    label: (task, label, given) => labelTask(tx, task, label, given),
+    async mark(occurrence, mark, at) {
+      if (mark === 'done') return markOccurrence(tx, occurrence, true, { at, reading })
+      if (mark === 'skipped') return skipOccurrence(tx, occurrence, true)
+      await ((await isSkipped(tx, occurrence))
+        ? skipOccurrence(tx, occurrence, false)
+        : markOccurrence(tx, occurrence, false, { at, reading }))
+    },
+    async addChild(parent, { title, ...made }) {
+      await addChildTo(tx, parent, title, made)
+    },
+    stopSession: () => timeTools.stop(tx, reading),
+  })
 
   async function isInSession(tx: Transaction, tasks: readonly string[]) {
     const working = (await readSession(tx))?.owner?.task
@@ -2677,7 +2745,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     if (isDeleted(shown) && !again) throw new Error(taskDeletedProblem)
     if (isArchived(shown)) throw new Error(projectArchivedProblem)
     if (shown.parent && group && ['project', 'priority', 'schedule'].includes(group))
-      throw new Error(ownOfParent)
+      throw new Error(ownOfParentProblem)
   }
   async function assertRestorable(tx: Transaction, task: string) {
     const [shown] = await shownTask(tx, task)
@@ -2733,18 +2801,26 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     check: (tx: Transaction) => Promise<unknown> = async () => {},
   ) {
     await opening
-    await write(async (tx) => {
-      if (values.deleted_at === null) await assertRestorable(tx, task)
-      else await assertEditable(tx, task, group)
-      await check(tx)
-      await writer.change(tx, {
-        table: 'tasks',
-        rowId: task,
-        group,
-        values,
-        joinUnaccepted: true,
-        basedOn,
-      })
+    await write((tx) => changeTaskIn(tx, task, group, values, basedOn, check))
+  }
+  async function changeTaskIn(
+    tx: Transaction,
+    task: string,
+    group: string,
+    values: Values,
+    basedOn: number | undefined,
+    check: (tx: Transaction) => Promise<unknown>,
+  ) {
+    if (values.deleted_at === null) await assertRestorable(tx, task)
+    else await assertEditable(tx, task, group)
+    await check(tx)
+    await writer.change(tx, {
+      table: 'tasks',
+      rowId: task,
+      group,
+      values,
+      joinUnaccepted: true,
+      basedOn,
     })
   }
 

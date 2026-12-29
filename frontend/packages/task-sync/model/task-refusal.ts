@@ -6,6 +6,10 @@ import { activeSessionProblem } from './project.ts'
 import { sessionBusyProblem, sessionOwnerProblem, sessionSkipProblem } from './time-session.ts'
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
+/** What Focus finally did not accept waits for the choice of the user, which is a later stage. */
+export const taskNotAcceptedProblem = 'Сервер не принял изменение этой задачи.'
+export const noChildrenProblem = 'У подзадачи не бывает своих подзадач.'
+export const ownOfParentProblem = 'Проект, расписание и приоритет у подзадачи — как у её задачи.'
 /** For a time tool: a done task or a skipped week takes no time. */
 export const taskDoneProblem = 'Задача уже выполнена или пропущена.'
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
@@ -25,6 +29,9 @@ export const movedElsewhereProblem = 'День уже изменили посл�
 const refusals = [
   taskDeletedProblem,
   taskDoneProblem,
+  taskNotAcceptedProblem,
+  noChildrenProblem,
+  ownOfParentProblem,
   projectArchivedProblem,
   seriesScheduleProblem,
   unknownRepeatProblem,
