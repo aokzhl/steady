@@ -3,6 +3,7 @@ import { PlaceStore } from '@steady/stores'
 import { localDay } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { action, observable } from 'mobx'
+import { SidePanelContext } from '@/modules/side-panel'
 import { SpaceProvider, useSpace } from '@/modules/space'
 import { onSystemResumed } from '@/shared/api'
 import { windowApi } from '../commons/api/window-api'
@@ -53,8 +54,10 @@ const SpaceWindow = ({ scope, children }: { scope: string; children: ReactNode }
   return (
     <PlaceContext value={place}>
       <SpaceContext value={space}>
-        {children}
-        <SpaceDialogs space={space} />
+        <SidePanelContext value={space.panel}>
+          {children}
+          <SpaceDialogs space={space} />
+        </SidePanelContext>
       </SpaceContext>
     </PlaceContext>
   )

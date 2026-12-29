@@ -1,0 +1,75 @@
+{
+  "asked": "Расскажи подробно",
+  "waits_after": 5,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-1"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Начну ",
+      "id": "id-1"
+    },
+    {
+      "type": "text-delta",
+      "delta": "с начала. ",
+      "id": "id-1"
+    },
+    {
+      "type": "text-end",
+      "id": "id-1"
+    },
+    {
+      "type": "abort",
+      "reason": "The agent run was cancelled."
+    },
+    {
+      "type": "finish-step"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Расскажи подробно",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Начну с начала. ",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "stopped"
+    }
+  }
+}

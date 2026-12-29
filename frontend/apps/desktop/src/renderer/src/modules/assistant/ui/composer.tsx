@@ -1,0 +1,80 @@
+import type { ReactNode, Ref } from 'react'
+import { ArrowUp, CircleAlert, Square, WifiOff } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import { longestMessage, type AssistantChat, type Blocked } from '@steady/stores/assistant'
+import { Button } from '@/shared/ui/button'
+
+const reasons: Record<Blocked, string> = {
+  offline: 'Нет сети. Ассистент ответит, когда она появится, задачи работают как обычно.',
+  unreachable: 'Ассистент пока не отвечает. Задачи работают как обычно.',
+  signIn: 'Сессия завершилась. Войдите снова, чтобы продолжить разговор.',
+}
+
+type ComposerProps = {
+  ref: Ref<HTMLTextAreaElement>
+  chat: AssistantChat
+  onSignIn: () => void
+}
+
+/** The field for a message with «Отправить» or «Остановить», and over it why nothing can be sent. */
+export const Composer = observer(function Composer({ ref, chat, onSignIn }: ComposerProps) {
+  const { blocked, isReplying } = chat
+  return (
+    <div className="assistant-composer">
+      {blocked && (
+        <Reason of={blocked}>
+          {blocked === 'signIn' && (
+            <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
+              Войти
+            </Button>
+          )}
+        </Reason>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          chat.send()
+        }}
+      >
+        <textarea
+          ref={ref}
+          rows={1}
+          maxLength={longestMessage}
+          aria-label="Сообщение Ассистенту"
+          placeholder="Спросите или попросите…"
+          value={chat.draft}
+          onChange={(event) => chat.type(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            chat.send()
+          }}
+        />
+        {isReplying ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon-sm"
+            aria-label="Остановить"
+            disabled={chat.activity === 'stopping'}
+            onClick={chat.stop}
+          >
+            <Square />
+          </Button>
+        ) : (
+          <Button type="submit" size="icon-sm" aria-label="Отправить" disabled={!chat.canSend}>
+            <ArrowUp />
+          </Button>
+        )}
+      </form>
+    </div>
+  )
+})
+
+const Reason = ({ of, children }: { of: Blocked; children: ReactNode }) => (
+  <div role="status" className="assistant-blocked">
+    {of === 'offline' ? <WifiOff aria-hidden /> : <CircleAlert aria-hidden />}
+    <span>{reasons[of]}</span>
+    {children}
+  </div>
+)

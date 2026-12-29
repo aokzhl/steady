@@ -1,0 +1,111 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const recordings = join(import.meta.dirname, '../../../../contracts/assistant-streams')
+
+/**
+ * The service of the Assistant for the checks. What it says is not written here: it replays the streams that the
+ * tests of the service recorded (`mise run assistant:record`), so it cannot drift from the service. A new
+ * scenario records its stream there and names it with `answersWith`.
+ */
+export function createAssistantFixture() {
+  /** The names of the recordings the next replies replay. */
+  const next = []
+  /** By the id of the chat, the replies in their order. */
+  const chats = new Map()
+  const listeners = new Set()
+  /** The requests for a reply, to tell a repeated one from a new one. */
+  const asked = []
+  const stopped = []
+  let isReachable = true
+
+  const read = async (name) => JSON.parse(await readFile(join(recordings, name + '.json'), 'utf8'))
+  const ofReply = (reply, part) =>
+    JSON.parse(
+      JSON.stringify(part)
+        .replaceAll('{reply}', reply.id)
+        .replaceAll('"id":"message"', JSON.stringify({ id: reply.message.id }).slice(1, -1)),
+    )
+
+  async function start(chat, { id, message }) {
+    const replies = chats.get(chat) ?? []
+    chats.set(chat, replies)
+    const known = replies.find((reply) => reply.id === id)
+    if (known) return known
+    if (next.length === 0) throw new Error('The check has not named the next answer')
+    const recording = await read(next.shift())
+    if (recording.asked !== message.text) throw new Error('Recorded for: ' + recording.asked)
+    // Another try takes the place of the one before.
+    if (replies.at(-1)?.message.id === message.id) replies.pop()
+    const reply = { id, message, recording, sent: recording.waits_after ?? recording.events.length }
+    replies.push(reply)
+    return reply
+  }
+  /** Sends what is written after the number `after`, now and as it goes on. */
+  function follow(reply, after, res) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+    res.flushHeaders()
+    const { events } = reply.recording
+    const listener = { res, tell }
+    let last = after
+    function tell() {
+      for (; last < reply.sent; last += 1) {
+        const event = events[last]
+        const data = typeof event === 'string' ? event : JSON.stringify(ofReply(reply, event))
+        res.write(`id: ${last + 1}\ndata: ${data}\n\n`)
+      }
+      if (last < events.length) return
+      listeners.delete(listener)
+      res.end()
+    }
+    listeners.add(listener)
+    res.on('close', () => listeners.delete(listener))
+    tell()
+  }
+  const isOver = (reply) => reply.sent === reply.recording.events.length
+  function goOn(reply) {
+    reply.sent = reply.recording.events.length
+    for (const { tell } of [...listeners]) tell()
+  }
+  const lastReply = () => [...chats.values()].flat().at(-1)
+
+  return {
+    ...{ asked, stopped },
+    answersWith: (...names) => void next.push(...names),
+    /** The model writes the rest of the last reply, whether or not anybody listens. */
+    writeOn: () => goOn(lastReply()),
+    /** Cuts every connection, and takes no new one until it is reachable again. */
+    setReachable(reachable) {
+      isReachable = reachable
+      if (!reachable) for (const { res } of [...listeners]) res.destroy()
+    },
+    /** Answers a request under `/assistant` of an account; `url` is what follows it. */
+    async handle(req, res, url, body) {
+      if (!isReachable) return res.destroy()
+      const json = (status, data) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+      const [, chat, , id, action] = url.pathname.split('/').slice(1)
+      if (req.method === 'POST' && !id) {
+        asked.push(body)
+        return follow(await start(chat, body), 0, res)
+      }
+      const replies = chats.get(chat)
+      if (!replies) return json(404, { detail: 'Not found' })
+      if (!id) {
+        const last = replies.at(-1)
+        const status = isOver(last) ? last.recording.chat.last_reply.status : 'running'
+        const messages = replies.flatMap((reply) => {
+          const kept = ofReply(reply, reply.recording.chat.messages)
+          return isOver(reply) ? kept : kept.slice(0, 1)
+        })
+        return json(200, { id: chat, messages, last_reply: { id: last.id, status } })
+      }
+      const reply = replies.find((known) => known.id === id)
+      if (!reply) return json(404, { detail: 'Not found' })
+      if (action === 'events') return follow(reply, Number(url.searchParams.get('after') ?? 0), res)
+      stopped.push(id)
+      goOn(reply)
+      res.writeHead(204).end()
+    },
+  }
+}

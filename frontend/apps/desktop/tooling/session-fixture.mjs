@@ -5,8 +5,9 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
 
-// Control Focus 401s and sso delivery independently, without changing production token lifetimes.
-export async function startSessionFixture(directory) {
+// Control Focus 401s and sso delivery independently, without changing production token lifetimes. `assistant` is
+// the service of the Assistant for its checks, see `assistant-fixture.mjs`.
+export async function startSessionFixture(directory, { assistant = null } = {}) {
   const cert = join(directory, 'ca.pem')
   const key = join(directory, 'key.pem')
   execFileSync(
@@ -38,6 +39,7 @@ export async function startSessionFixture(directory) {
   const letters = []
   const tokensByAccess = new Map()
   const tokensByRefresh = new Map()
+  const assistantTokens = new Set()
   const refreshes = []
   const logoutAttempts = []
   const revoked = []
@@ -95,13 +97,28 @@ export async function startSessionFixture(directory) {
       function json(status, data) {
         res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
       }
+      const token = req.headers.authorization?.replace(/^Bearer /, '')
+      if (assistant && req.url.startsWith('/assistant/')) {
+        // Neither the token of Focus nor any other opens it.
+        if (!assistantTokens.has(token)) return json(401, {})
+        let input = ''
+        for await (const chunk of req) input += chunk
+        const url = new URL(req.url.slice('/assistant'.length), 'https://steady.test')
+        return assistant.handle(req, res, url, input ? JSON.parse(input) : null)
+      }
       if (req.method === 'GET') {
         if (req.url.endsWith('/health/ready')) return json(200, { status: 'ready' })
         if (req.url !== '/focus/account') return json(404, {})
-        const owner = tokensByAccess.get(req.headers.authorization?.replace(/^Bearer /, ''))
+        const owner = tokensByAccess.get(token)
         return owner ? json(200, owner) : json(401, {})
       }
       if (req.method !== 'POST') return json(405, {})
+      if (req.url === '/sso/assistant-tokens') {
+        if (!tokensByAccess.has(token)) return json(401, {})
+        const issued = 'assistant-' + randomUUID()
+        assistantTokens.add(issued)
+        return json(200, { token: issued, expires_in: 600 })
+      }
       let input = ''
       for await (const chunk of req) input += chunk
       const body = JSON.parse(input)
@@ -149,6 +166,7 @@ export async function startSessionFixture(directory) {
       STEADY_FOCUS_ORIGIN: base + '/focus',
       // Nothing answers there: these checks are not about synchronisation.
       STEADY_SYNC_ORIGIN: 'http://127.0.0.1:8003',
+      ...(assistant ? { STEADY_ASSISTANT_ORIGIN: base + '/assistant' } : {}),
       STEADY_TEST_EMAIL: accounts[0].email,
       STEADY_TEST_ACCOUNT_ID: accounts[0].id,
       STEADY_TEST_PASSWORD: password,
@@ -164,6 +182,7 @@ export async function startSessionFixture(directory) {
     closeSessions() {
       tokensByAccess.clear()
       tokensByRefresh.clear()
+      assistantTokens.clear()
     },
     acceptRevocations(accept) {
       canRevoke = accept

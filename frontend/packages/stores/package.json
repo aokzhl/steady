@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./assistant": "./assistant.ts",
+    "./assistant-api": "./model/assistant/assistant-api.ts",
     "./testing": "./tooling/fake-space.ts"
   },
   "scripts": {
@@ -11,7 +13,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@steady/task-sync": "workspace:*"
+    "@steady/task-sync": "workspace:*",
+    "ai": "7.1.22"
   },
   "devDependencies": {
     "@powersync/common": "2.5.1",

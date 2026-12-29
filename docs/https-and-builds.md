@@ -21,7 +21,7 @@
 | sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше). Если секреты передаются только переменными, как на Railway, задайте сам PEM в `SSO_SIGNING_KEY` вместо файла |
 | Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
 | Ассистент | `ASSISTANT_ISSUER` совпадает с `SSO_ISSUER`, `ASSISTANT_JWKS_URL` – с `FOCUS_JWKS_URL` |
-| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync` |
+| Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync`, `STEADY_ASSISTANT_ORIGIN=https://steady.example/assistant` |
 
 При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессам Focus и Ассистента — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
@@ -65,7 +65,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Адреса серверов
 
-Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN` и `STEADY_SYNC_ORIGIN` при запуске; проверки без них не начинаются, чтобы не писать в production.
+Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Без адреса Ассистента (в production его пока нет, #343; пустая переменная убирает и известный) приложение работает как прежде, а кнопки и ⌘J нет.
 
 ## Подпись Steady.app
 

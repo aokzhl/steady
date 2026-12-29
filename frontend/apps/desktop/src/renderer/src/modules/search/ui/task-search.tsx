@@ -56,7 +56,7 @@ export const TaskSearch = ({ place }: { place: SearchPlace | null }) => {
         type="button"
         variant="ghost"
         size="sm"
-        className="search-button"
+        className="title-command"
         aria-label="Поиск"
         aria-keyshortcuts="Meta+K"
         aria-haspopup="dialog"

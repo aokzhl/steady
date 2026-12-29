@@ -32,6 +32,7 @@ const firstView: ViewState = {
     ...{ period: 'week', day: null, view: 'summary', group: 'tasks' },
     ...{ tool: null, project: null, labels: [], match: 'any' },
   },
+  chat: null,
 }
 let dir: string
 const opened: TaskSpace[] = []
@@ -129,6 +130,18 @@ describe.each(['guest', accountA])('the view state of %s', (owner) => {
     })
     await databases.get(reopened)!.execute('UPDATE view_state SET details_hidden = NULL')
     expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'all' })
+  })
+
+  test('keeps the open chat with the Assistant beside the rest of the place', async () => {
+    const chat = 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10'
+    const tasks = open(owner)
+    await tasks.saveViewState({ chat })
+    await tasks.saveViewState({ list: 'inbox' })
+    await closeAll()
+    const reopened = open(owner)
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'inbox', chat })
+    await reopened.saveViewState({ chat: null })
+    expect(await reopened.readViewState()).toEqual({ ...firstView, list: 'inbox' })
   })
 
   test('forgets the opened tasks that are gone for good', async () => {

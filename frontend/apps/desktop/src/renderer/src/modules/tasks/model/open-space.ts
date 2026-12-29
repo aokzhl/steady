@@ -13,6 +13,7 @@ import {
 } from '@steady/task-sync/task-list'
 import { firstView } from '@steady/task-sync/view-state'
 import { action, makeObservable, observable, reaction, runInAction } from 'mobx'
+import { SidePanel } from '@/modules/side-panel'
 import type { SearchResult, TaskListItem, TaskOccurrence } from '@/shared/api'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 import type { WindowApi } from '../commons/api/window-api'
@@ -53,6 +54,8 @@ export class OpenSpace {
   readonly commands: TaskCommands
   readonly newTask: NewTaskStore
   readonly tools: TimeTools
+  /** The details and the Assistant share it. */
+  readonly panel = new SidePanel()
   /** The occurrence whose details open once it is selected; null without one. */
   found: string | null = null
   /** Counts the requests to move the focus to the list, once it is there. */
@@ -194,7 +197,11 @@ export class OpenSpace {
    * Opens the form «Новая задача», for `day` if one is given: a draft goes to it. Without it a new form has
    * the day of the open list or of the calendar.
    */
-  readonly openForm = (day?: string) => this.afterTitle(() => this.newTask.open(day))
+  readonly openForm = (day?: string) =>
+    this.afterTitle(() => {
+      this.panel.bringDetailsForward()
+      this.newTask.open(day)
+    })
   /** Creates the task of the form and shows it; null if it was not created, which `newTask` tells. */
   async create() {
     const at = this.placeNow()

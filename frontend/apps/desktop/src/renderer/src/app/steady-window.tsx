@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { AccountMenu, currentAccount, GuestImportDialog } from '@/modules/account'
+import { AssistantButton, AssistantPanel, AssistantProvider } from '@/modules/assistant'
 import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import { settings, SettingsDialog } from '@/modules/settings'
@@ -54,6 +55,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
           </div>
           <div className="top-actions">
             <SidebarToggle />
+            <AssistantButton />
             <AccountMenu
               mayLeave={() => mayLeave('space')}
               waiting={<PlacedResults />}
@@ -66,6 +68,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
         <ModuleRail />
         <PlacedSidebar />
         <ModulePage />
+        <PlacedAssistant />
         <PlacedShelf />
         <PlacedImport />
         <PlacedSettings />
@@ -80,13 +83,25 @@ export const SteadyWindow = observer(function SteadyWindow() {
  */
 const WindowFrame = observer(function WindowFrame({ children }: { children: ReactNode }) {
   const place = useRestoredPlace()
+  const space = useOpenSpace()
+  const { accountScope } = currentAccount
+  const panel = space?.panel
   return (
     <div
       className="today-window"
       data-window=""
+      data-assistant={
+        panel?.isAssistantOpen ? (panel.isAssistantShown ? 'shown' : 'behind') : undefined
+      }
       data-sidebar-hidden={place?.sidebarHidden || undefined}
     >
-      {children}
+      <AssistantProvider
+        account={currentAccount.accountId}
+        scope={space && space.opening.scope === accountScope ? accountScope : null}
+        place={space?.stores.place ?? null}
+      >
+        {children}
+      </AssistantProvider>
       <LeaveDialog />
     </div>
   )
@@ -114,6 +129,17 @@ const PlacedSearch = observer(function PlacedSearch() {
         storageEmpty: space.stores.tasks.empty,
         ...{ open: space.openFound, focusList: space.focusList },
       }}
+    />
+  )
+})
+
+/** The Assistant of the open account, over every module. */
+const PlacedAssistant = observer(function PlacedAssistant() {
+  const space = useOpenSpace()
+  return (
+    <AssistantPanel
+      onSignIn={() => currentAccount.askSignIn(true)}
+      focusBack={() => space?.focusList()}
     />
   )
 })

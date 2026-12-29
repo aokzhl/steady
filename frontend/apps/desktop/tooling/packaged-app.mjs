@@ -133,7 +133,12 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
     // The checked app stays behind the apps the developer works in.
-    { cwd: scratch, env: { ...env, STEADY_BACKGROUND: '1' }, stdio: ['ignore', 'pipe', 'pipe'] },
+    // Only the checks that name an address have the Assistant: never the one of production.
+    {
+      cwd: scratch,
+      env: { STEADY_ASSISTANT_ORIGIN: '', ...env, STEADY_BACKGROUND: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
   )
   electronApp.stdout.on('data', (chunk) => {
     process.stdout.write(chunk)

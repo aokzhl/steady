@@ -62,6 +62,12 @@ run = [
   "uv run --locked pytest --cov=assistant --cov-report=term-missing --cov-report=xml:coverage.xml",
 ]
 
+[tasks."assistant:record"]
+description = "Записать потоки сервиса Ассистента, которые отдаёт заглушка в desktop:smoke"
+dir = "backend/services/assistant"
+env = { RECORD_STREAMS = "1" }
+run = "uv run --locked pytest -q tests/test_recorded_streams.py"
+
 [tasks."contracts:export"]
 description = "Экспортировать OpenAPI из sso, Focus и Ассистента"
 run = [

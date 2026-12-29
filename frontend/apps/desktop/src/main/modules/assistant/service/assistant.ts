@@ -1,0 +1,166 @@
+import type { AskedReply, ChatReading, Refusal, ReplyUpdate } from '@steady/stores/assistant-api'
+import { httpsBase } from '../../account'
+import { createAssistantHttp, readEvents, type Answer } from '../api/assistant-http'
+
+type AssistantSession = {
+  /** Whose the scope is; throws for one that is no longer current. */
+  taskOwner(scope: unknown): string
+  /** A token of the signed-in account for the Assistant; null when its session is closed. */
+  issueAssistantToken(): Promise<{ token: string; expires_in: number } | null>
+}
+
+type AssistantProps = {
+  /** Null when this build does not know where the Assistant is. */
+  origin: string | null
+  session: AssistantSession
+}
+
+/** The service pings every 15 s: a connection silent for longer is dead, as after the Mac slept. */
+const longestSilence = 40_000
+/** How long before its end a token is no longer used. */
+const tokenReserve = 30_000
+
+const refusals: Record<number, Refusal> = { 404: 'unknown', 409: 'conflict', 410: 'gone' }
+
+function refusalOf(
+  status: number | 'unreadable',
+): Extract<ReplyUpdate, { kind: 'lost' | 'refused' }> {
+  if (status === 'unreadable') return { kind: 'refused', reason: 'failed' }
+  // A fresh token was refused: the service does not know the keys of sso yet.
+  if (status >= 500 || status === 401 || status === 408 || status === 429) return { kind: 'lost' }
+  return { kind: 'refused', reason: refusals[status] ?? 'failed' }
+}
+
+export type Assistant = ReturnType<typeof createAssistant>
+
+/**
+ * The network of the chat with the Assistant: it holds the token, which the window never sees, and hands on
+ * the events of a reply as they come. Every call is of the scope of an account, as the ones of its tasks.
+ */
+export function createAssistant({ origin, session }: AssistantProps) {
+  let kept: { scope: unknown; token: string; until: number } | null = null
+
+  function assertAccount(scope: unknown) {
+    if (origin === null) throw new Error('Адрес Ассистента неизвестен.')
+    if (session.taskOwner(scope) === 'guest') throw new Error('Ассистент доступен в аккаунте.')
+    return createAssistantHttp(httpsBase(origin))
+  }
+
+  async function tokenFor(scope: unknown) {
+    if (kept && kept.scope === scope && Date.now() < kept.until) return kept.token
+    const issued = await session.issueAssistantToken()
+    // The account may have changed meanwhile, and the token would be of the other one.
+    session.taskOwner(scope)
+    kept = issued && {
+      ...{ scope, token: issued.token },
+      until: Date.now() + issued.expires_in * 1000 - tokenReserve,
+    }
+    return issued?.token ?? null
+  }
+
+  /** Asks with the token of the scope, once more with a new one if it is refused; null without a session. */
+  async function authorized<T>(scope: unknown, ask: (token: string) => Promise<Answer<T>>) {
+    for (let isFresh = false; ; isFresh = true) {
+      const token = await tokenFor(scope)
+      if (token === null) return null
+      const answer = await ask(token)
+      if (isFresh || !('refused' in answer) || answer.refused !== 401) return answer
+      if (kept?.token === token) kept = null
+    }
+  }
+
+  /** Listens to one connection until it is over or the returned function is called. */
+  function listen(
+    scope: unknown,
+    connect: (token: string, signal: AbortSignal) => Promise<Answer<ReadableStream<Uint8Array>>>,
+    listener: (update: ReplyUpdate) => void,
+  ) {
+    const connection = new AbortController()
+    let silence: NodeJS.Timeout | undefined
+    const heard = () => {
+      clearTimeout(silence)
+      silence = setTimeout(() => connection.abort(), longestSilence)
+    }
+    let isLeft = false
+    const tell = (update: ReplyUpdate) => {
+      if (isLeft) return
+      try {
+        session.taskOwner(scope)
+      } catch {
+        return leave()
+      }
+      listener(update)
+    }
+    function leave() {
+      isLeft = true
+      clearTimeout(silence)
+      connection.abort()
+    }
+    async function read(): Promise<ReplyUpdate> {
+      const answer = await authorized(scope, (token) => connect(token, connection.signal))
+      if (answer === null) return { kind: 'refused', reason: 'signIn' }
+      if ('refused' in answer) return refusalOf(answer.refused)
+      tell({ kind: 'open' })
+      await readEvents(answer.data, (number, data) => tell({ kind: 'event', number, data }), heard)
+      return { kind: 'lost' }
+    }
+    heard()
+    void read()
+      .catch((): ReplyUpdate => ({ kind: 'lost' }))
+      .then((end) => {
+        clearTimeout(silence)
+        tell(end)
+      })
+    return leave
+  }
+
+  return {
+    isThere: origin !== null,
+    async readChat(scope: unknown, chat: string): Promise<ChatReading> {
+      const http = assertAccount(scope)
+      let answer
+      try {
+        answer = await authorized(scope, (token) => http.readChat(token, chat))
+      } catch {
+        return { kind: 'lost' }
+      } finally {
+        session.taskOwner(scope)
+      }
+      if (answer === null) return { kind: 'refused', reason: 'signIn' }
+      if ('data' in answer) return { kind: 'read', chat: answer.data }
+      return answer.refused === 404 ? { kind: 'read', chat: null } : refusalOf(answer.refused)
+    },
+    startReply(
+      scope: unknown,
+      chat: string,
+      asked: AskedReply,
+      listener: (update: ReplyUpdate) => void,
+    ) {
+      const http = assertAccount(scope)
+      return listen(scope, (token, signal) => http.startReply(token, chat, asked, signal), listener)
+    },
+    followReply(
+      scope: unknown,
+      chat: string,
+      reply: string,
+      after: number,
+      listener: (update: ReplyUpdate) => void,
+    ) {
+      const http = assertAccount(scope)
+      const follow = (token: string, signal: AbortSignal) =>
+        http.followReply(token, chat, reply, after, signal)
+      return listen(scope, follow, listener)
+    },
+    async stopReply(scope: unknown, chat: string, reply: string) {
+      const http = assertAccount(scope)
+      try {
+        const answer = await authorized(scope, (token) => http.stopReply(token, chat, reply))
+        if (answer === null) return false
+        // A reply it does not know is nothing to stop.
+        return 'data' in answer || refusalOf(answer.refused).kind === 'refused'
+      } catch {
+        return false
+      }
+    },
+  }
+}

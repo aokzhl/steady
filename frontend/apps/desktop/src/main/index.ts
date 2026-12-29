@@ -18,6 +18,7 @@ import {
 import { productionOrigins } from '@steady/native-session'
 
 import { createDesktopSession } from './modules/account'
+import { createAssistant, handleAssistantChannels } from './modules/assistant'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
 import {
@@ -151,11 +152,14 @@ const known = app.isPackaged
       sso: 'http://127.0.0.1:8001',
       focus: 'http://127.0.0.1:8002',
       sync: 'http://127.0.0.1:8003',
+      assistant: 'http://127.0.0.1:8004',
     }
 const origins = {
   sso: process.env.STEADY_SSO_ORIGIN ?? known.sso,
   focus: process.env.STEADY_FOCUS_ORIGIN ?? known.focus,
 }
+// An empty one leaves the app without the Assistant.
+const assistantOrigin = (process.env.STEADY_ASSISTANT_ORIGIN ?? known.assistant) || null
 const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? known.sync
 // Stand checks run the packaged app while the developer works in other apps: it must not take
 // the focus, switch screens or show up in the Dock.
@@ -307,7 +311,14 @@ function startApplication() {
   removeDemoTask(profile)
   const theme = createThemeSetting(profile, nativeTheme)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
-  endPageWatches = spaces.unwatchAll
+  const endReplies = handleAssistantChannels(ipcMain, {
+    assistant: createAssistant({ origin: assistantOrigin, session: account }),
+    assertWindow: assertTrustedSender,
+  })
+  endPageWatches = () => {
+    spaces.unwatchAll()
+    endReplies()
+  }
   const surfaces = createSessionSurfaces({
     session: spaces.session,
     url: panelUrl,
@@ -618,6 +629,7 @@ function startApplication() {
         ...reportFilter,
       } satisfies Record<keyof ReportPlace, z.ZodType>)
       .exactOptional(),
+    chat: z.uuid().nullable().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)

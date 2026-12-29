@@ -33,8 +33,8 @@ export function useTaskDesk(
   shown: ShownRows,
   formBack: () => HTMLElement | null,
 ) {
-  const { sidebarHidden, visit } = useWindowPlace()
-  const { select, showDetails, newTask, focusList } = space
+  const { sidebarHidden, visit, module } = useWindowPlace()
+  const { select, showDetails, newTask, focusList, panel } = space
   const { selected, selectedId } = space.selection
   const details = useDetailsFocus(selectedId, visit, focusList)
   const formClosed = useRef(false)
@@ -46,6 +46,7 @@ export function useTaskDesk(
   useEffect(() => {
     if (found === null || found !== selectedId) return
     openDetails(found)
+    panel.bringDetailsForward()
     showDetails(true)
     foundOpened()
     revealed.current = false
@@ -93,6 +94,8 @@ export function useTaskDesk(
       select(task, keep)
       showDetails(true)
       details.open(task.id)
+      // Beside the lists a click also selects a task to talk about: the Assistant stays.
+      if (module !== 'tasks' || !isWide()) panel.bringDetailsForward()
     })
   /** `openTask` as it is now, for the rows that are not drawn again with every change. */
   const latest = useRef(openTask)
@@ -122,7 +125,7 @@ export const DeskInspector = observer(function DeskInspector({
   docked = null,
 }: DeskInspectorProps) {
   const { space, shown: rows, details, notice, openTask, closeForm } = desk
-  const { select, newTask, commands, focusList } = space
+  const { select, newTask, commands, focusList, panel } = space
   const { selected } = space.selection
   const { tasks } = space.stores
   /** The task of the selected subtask, from its row if there is one; null for any other. */
@@ -141,6 +144,24 @@ export const DeskInspector = observer(function DeskInspector({
   const [stood, setStood] = useState(() => reading && !isMoving())
   if (!reading && stood !== wanted) setStood(wanted)
   const waits = !wanted && reading && stood
+  const isThere = wanted || waits
+  useLayoutEffect(() => {
+    if (!isThere) panel.detailsGone()
+  }, [isThere, panel])
+  /** What «Детали» of the panel opens: the form, or the selected task. */
+  const hasForm = newTask.isShown
+  const hasTask = selected !== null
+  const openAgain = useRef(() => {})
+  useLayoutEffect(() => {
+    openAgain.current = () => {
+      if (hasForm) space.openForm()
+      else if (selected) openTask(selected, keep)
+    }
+  })
+  useLayoutEffect(() => {
+    panel.offerDetails(hasForm || hasTask ? () => openAgain.current() : null)
+    return () => panel.offerDetails(null)
+  }, [panel, hasForm, hasTask])
   /**
    * Closes the details: beside a list they stay closed until a task is opened. The focus goes back to the
    * row only from them. In a wide window a note that could not be saved keeps them open, as a title does,
@@ -163,7 +184,8 @@ export const DeskInspector = observer(function DeskInspector({
   // Escape in the list closes them too, but for a field, which has a use of its own for it.
   const latest = useRef({ leave, closes: false })
   useEffect(() => {
-    latest.current = { leave, closes: Boolean(docked && shown) && !newTask.isShown }
+    const closes = Boolean(docked && shown) && !newTask.isShown && !panel.isAssistantShown
+    latest.current = { leave, closes }
   })
   useEffect(() => {
     const pressed = (event: globalThis.KeyboardEvent) => {

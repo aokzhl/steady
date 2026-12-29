@@ -1,0 +1,234 @@
+import type { ReplyUpdate } from '@steady/stores/assistant-api'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createAssistant } from './assistant'
+
+const chat = 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10'
+const reply = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
+const asked = { id: reply, message: { id: 'message', text: 'Привет' } }
+const origin = 'https://steady.test/assistant'
+
+type Answer = { status?: number; body?: string | ReturnType<typeof createStream> }
+
+/** The service as the network shows it: the requests it got and what it answers to each. */
+function createNetwork(answers: Answer[]) {
+  const requests: { method: string; path: string; token: string; body: unknown }[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const { pathname, search } = new URL(request.url)
+    requests.push({
+      method: request.method,
+      path: pathname.replace('/assistant/chats/' + chat, '') + search,
+      token: request.headers.get('authorization') ?? '',
+      body: request.body ? await request.json() : null,
+    })
+    const answer = answers.shift()
+    if (!answer) throw new TypeError('fetch failed')
+    const { status = 200, body = null } = answer
+    if (body === null || typeof body === 'string')
+      return new Response(body, { status, headers: { 'Content-Type': 'application/json' } })
+    // The real `fetch` breaks the body off as well.
+    request.signal.addEventListener('abort', body.cut)
+    return new Response(body.body, { headers: { 'Content-Type': 'text/event-stream' } })
+  })
+  return requests
+}
+
+function createAccount() {
+  let scope = 'scope'
+  let issued = 0
+  let isOpen = true
+  return {
+    session: {
+      taskOwner(asking: unknown) {
+        if (asking !== scope) throw new Error('Контекст задачи изменился.')
+        return scope === 'guest' ? 'guest' : 'account'
+      },
+      issueAssistantToken: async () =>
+        isOpen ? { token: 'token-' + ++issued, expires_in: 600 } : null,
+    },
+    changeTo: (next: string) => void (scope = next),
+    close: () => void (isOpen = false),
+  }
+}
+
+/** A stream the test writes to as the service does. */
+function createStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (own) => void (controller = own) })
+  const encoder = new TextEncoder()
+  return {
+    body,
+    write: (text: string) => controller.enqueue(encoder.encode(text)),
+    writeBytes: (bytes: Uint8Array) => controller.enqueue(bytes),
+    end: () => controller.close(),
+    cut: () => controller.error(new TypeError('terminated')),
+  }
+}
+
+const updates: ReplyUpdate[] = []
+const listener = (update: ReplyUpdate) => void updates.push(update)
+const settled = () => vi.advanceTimersByTimeAsync(0)
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  updates.length = 0
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+test('a reply comes event by event, however the network cuts it into pieces', async () => {
+  const stream = createStream()
+  const requests = createNetwork([{ body: stream }])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  expect(requests).toEqual([
+    { method: 'POST', path: '/replies', token: 'Bearer token-1', body: asked },
+  ])
+  expect(updates).toEqual([{ kind: 'open' }])
+  const bytes = new TextEncoder().encode(
+    'id: 1\ndata: {"delta":"Привет"}\n\n: ping\n\nid: 2\ndata: [DONE]\n\n',
+  )
+  // In the middle of a letter.
+  stream.writeBytes(bytes.slice(0, 26))
+  await settled()
+  expect(updates).toHaveLength(1)
+  stream.writeBytes(bytes.slice(26))
+  stream.end()
+  await settled()
+  expect(updates.slice(1)).toEqual([
+    { kind: 'event', number: 1, data: '{"delta":"Привет"}' },
+    { kind: 'event', number: 2, data: '[DONE]' },
+    { kind: 'lost' },
+  ])
+})
+
+test('a reply is followed from a number, and stopped listening to without an end of it', async () => {
+  const stream = createStream()
+  const requests = createNetwork([{ body: stream }])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  const leave = assistant.followReply('scope', chat, reply, 7, listener)
+  await settled()
+  expect(requests[0]).toMatchObject({ method: 'GET', path: `/replies/${reply}/events?after=7` })
+  leave()
+  await settled()
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(updates).toEqual([{ kind: 'open' }])
+  expect(requests).toHaveLength(1)
+})
+
+test('a connection that is cut, or silent for longer than the pings of the service, is lost', async () => {
+  const [cut, silent] = [createStream(), createStream()]
+  createNetwork([{ body: cut }, { body: silent }])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  cut.cut()
+  await settled()
+  expect(updates.splice(0)).toEqual([{ kind: 'open' }, { kind: 'lost' }])
+  assistant.followReply('scope', chat, reply, 1, listener)
+  await settled()
+  for (let ping = 0; ping < 5; ping += 1) {
+    await vi.advanceTimersByTimeAsync(15_000)
+    silent.write(': ping\n\n')
+  }
+  await settled()
+  expect(updates.splice(0)).toEqual([{ kind: 'open' }])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(updates).toEqual([{ kind: 'lost' }])
+})
+
+test.each([
+  [404, { kind: 'refused', reason: 'unknown' }],
+  [409, { kind: 'refused', reason: 'conflict' }],
+  [410, { kind: 'refused', reason: 'gone' }],
+  [422, { kind: 'refused', reason: 'failed' }],
+  [429, { kind: 'lost' }],
+  [503, { kind: 'lost' }],
+] as const)('the answer %i is told as what it means', async (status, update) => {
+  createNetwork([{ status, body: '{"detail":"no"}' }])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  expect(updates).toEqual([update])
+})
+
+test('one token serves until it is old or refused', async () => {
+  const requests = createNetwork([
+    { status: 204 },
+    { status: 204 },
+    { status: 401, body: '{}' },
+    { status: 204 },
+    { status: 204 },
+  ])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  const stop = () => assistant.stopReply('scope', chat, reply)
+  expect([await stop(), await stop(), await stop()]).toEqual([true, true, true])
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(await stop()).toBe(true)
+  expect(requests.map(({ token }) => token.at(-1))).toEqual(['1', '1', '1', '2', '3'])
+  // Nothing answers any more.
+  expect(await stop()).toBe(false)
+})
+
+test('a reply the service does not know is stopped as well, and one it did not hear of is not', async () => {
+  createNetwork([
+    { status: 404, body: '{}' },
+    { status: 503, body: '{}' },
+  ])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  expect(await assistant.stopReply('scope', chat, reply)).toBe(true)
+  expect(await assistant.stopReply('scope', chat, reply)).toBe(false)
+})
+
+test('a chat is read as the service keeps it, and an unknown one is none', async () => {
+  const messages = [{ id: 'message', role: 'user', parts: [{ type: 'text', text: 'Привет' }] }]
+  const body = JSON.stringify({ id: chat, messages, last_reply: { id: reply, status: 'running' } })
+  createNetwork([{ body }, { status: 404, body: '{}' }, { body: '{"messages":"?"}' }])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  const read = () => assistant.readChat('scope', chat)
+  expect(await read()).toEqual({
+    kind: 'read',
+    chat: { messages, lastReply: { id: reply, status: 'running' } },
+  })
+  expect(await read()).toEqual({ kind: 'read', chat: null })
+  expect(await read()).toEqual({ kind: 'refused', reason: 'failed' })
+  expect(await read()).toEqual({ kind: 'lost' })
+})
+
+test('a closed session asks to sign in, and a guest or another account gets nothing', async () => {
+  const requests = createNetwork([])
+  const account = createAccount()
+  const assistant = createAssistant({ origin, session: account.session })
+  account.close()
+  expect(await assistant.readChat('scope', chat)).toEqual({ kind: 'refused', reason: 'signIn' })
+  account.changeTo('guest')
+  await expect(assistant.readChat('guest', chat)).rejects.toThrow()
+  await expect(assistant.readChat('scope', chat)).rejects.toThrow()
+  expect(() => assistant.startReply('scope', chat, asked, listener)).toThrow()
+  expect(requests).toEqual([])
+})
+
+test('nothing of an account comes once another one is open', async () => {
+  const stream = createStream()
+  const requests = createNetwork([{ body: stream }, { status: 204 }])
+  const account = createAccount()
+  const assistant = createAssistant({ origin, session: account.session })
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  updates.length = 0
+  account.changeTo('other')
+  stream.write('id: 1\ndata: {}\n\n')
+  await settled()
+  expect(updates).toEqual([])
+  // Neither its token.
+  await assistant.stopReply('other', chat, reply)
+  expect(requests.at(-1)!.token).toBe('Bearer token-2')
+})
+
+test('without an address there is no Assistant', async () => {
+  const assistant = createAssistant({ origin: null, session: createAccount().session })
+  expect(assistant.isThere).toBe(false)
+  await expect(assistant.readChat('scope', chat)).rejects.toThrow()
+})

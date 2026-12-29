@@ -1,0 +1,63 @@
+{
+  "asked": "Перенеси всё просроченное на понедельник",
+  "waits_after": 5,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-1"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Нашёл просроченные ",
+      "id": "id-1"
+    },
+    {
+      "type": "text-delta",
+      "delta": "задачи. ",
+      "id": "id-1"
+    },
+    {
+      "type": "text-end",
+      "id": "id-1"
+    },
+    {
+      "type": "error",
+      "errorText": "interrupted"
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish",
+      "finishReason": "error"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Перенеси всё просроченное на понедельник",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "interrupted"
+    }
+  }
+}
