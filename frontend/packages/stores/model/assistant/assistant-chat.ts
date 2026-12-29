@@ -69,8 +69,6 @@ export type Turn = {
   ending: ReplyEnding | null
   /** Whether a Proposal of the answer is applied, so that something has changed. */
   isApplied: boolean
-  /** The tasks whose notes the model has read for the answer: a stranger may have written in them. */
-  readNotes: readonly ReadNote[]
 }
 
 /** The chat of the package `ai`, which the constructor of it leaves abstract. */
@@ -176,7 +174,7 @@ export class AssistantChat {
       const last = turns.at(-1)
       if (message.role === 'user')
         turns.push({
-          ...{ asked: message, answer: null, isApplied: false, readNotes: [] },
+          ...{ asked: message, answer: null, isApplied: false },
           ending: this.endings.get(message.id) ?? null,
         })
       else if (last) {
@@ -184,7 +182,6 @@ export class AssistantChat {
         last.isApplied = this.calls.proposals.some(
           ({ call, status }) => call.message === message.id && status === 'applied',
         )
-        last.readNotes = this.calls.notesIn(message.id)
       }
     }
     return turns
@@ -194,6 +191,8 @@ export class AssistantChat {
     this.calls.proposal(message, call)
   /** The card or the question of the call `call` in the message `message`; null for a call that shows none. */
   readonly shown = (message: string, call: string) => this.calls.shown(message, call)
+  /** The tasks whose notes the model has read for the answer `message`: a stranger may have written in them. */
+  readonly notesReadFor = (message: string): ReadNote[] => this.calls.notesIn(message)
   /** What the user has open and lets the Assistant see. */
   get context() {
     return this.props.context

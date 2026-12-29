@@ -135,6 +135,7 @@ def instructions_for(context: ClientContext | None) -> str:
     today = context.today
     # Models are poor at weekdays, and «по понедельникам» needs one.
     days = [today + timedelta(days=after) for after in range(8)]
+    monday = today - timedelta(days=today.weekday())
     return "\n".join(
         [
             ROLE,
@@ -148,5 +149,7 @@ def instructions_for(context: ClientContext | None) -> str:
                 )
             )
             + ".",
+            f"Эта неделя – с {monday} по {monday + timedelta(days=6)}, "
+            f"прошлая – с {monday - timedelta(days=7)} по {monday - timedelta(days=1)}.",
         ]
     )

@@ -934,7 +934,7 @@ test('what a question needs is read at once, and the card ends the answer', asyn
   await settled()
   const [turn] = store.turns
   expect(store.shown(turn!.answer!.id, 'call-2')).toMatchObject({ title: 'Не закрыто' })
-  expect(turn!.readNotes).toEqual([{ task: 'task', title: 'Конспект' }])
+  expect(store.notesReadFor(turn!.answer!.id)).toEqual([{ task: 'task', title: 'Конспект' }])
   // Nothing more is asked of the model: it hears of the card with the next message.
   expect([service.connections.length, store.isReplying, store.isReady]).toEqual([2, false, true])
   store.send('Спасибо')
