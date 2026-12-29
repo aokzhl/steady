@@ -5,6 +5,7 @@
 //   node design/steady-focus/references/capture.mjs today        # Today on Mac, iPhone and Android
 //   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
+//   node design/steady-focus/references/capture.mjs assistant    # «Ассистент» on Mac, variant A (#329)
 //
 // CAPTURE_OUT=<dir> writes the MVP shots to another folder, CAPTURE_THEMES=light takes one theme only.
 //
@@ -1329,7 +1330,63 @@ async function mvp(theme) {
   }
 }
 
-const sets = { today, mvp }
+// «Ассистент» on Mac: variant A of its throwaway prototype (#329). `scenario` and `state` are the
+// menus of the yellow prototype bar, which the reference leaves out.
+const assistantShots = {
+  empty: {},
+  create: { scenario: 'Текст → задачи' },
+  'create-applied': { scenario: 'Текст → задачи', press: 'Добавить 3' },
+  'create-cancelled': { scenario: 'Текст → задачи', press: 'Не надо' },
+  move: { scenario: 'Перенос пачкой' },
+  stale: { state: 'Карточка устарела', scenario: 'Перенос пачкой', press: 'Перенести 3' },
+  subtasks: { scenario: 'Подзадачи' },
+  delete: { scenario: 'Удаление' },
+  'delete-after-note': { scenario: 'Prompt injection' },
+  tasks: { scenario: 'Вопрос по датам' },
+  notes: { scenario: 'Поиск по смыслу' },
+  report: { scenario: 'Отчёт' },
+  choices: { scenario: 'Уточнение' },
+  consent: { state: 'Первый запуск: согласие' },
+  offline: { state: 'Нет сети' },
+  limit: { state: 'Дневной лимит' },
+  error: { state: 'Ответ оборвался', scenario: 'Перенос пачкой' },
+  'narrow-create': { scenario: 'Текст → задачи', size: [900, 800] },
+}
+
+async function assistant(theme) {
+  const shoot = ([id, { scenario, state, press, size = [1440, 900] }]) =>
+    capture({
+      file: join(prototype, 'assistant-prototype-mac.html'),
+      query: `?variant=A&theme=${theme}`,
+      size,
+      theme,
+      scale: 1,
+      out: join(process.env.CAPTURE_OUT ?? join(here, 'assistant'), `mac-${theme}-${id}.png`),
+      steps: async ({ page, settle, shot }) => {
+        const bar = page.getByRole('toolbar', { name: 'Управление прототипом' })
+        const choose = async (menu, name) => {
+          await bar.getByRole('button', { name: menu }).click()
+          await page.getByRole('menuitem', { name, exact: true }).click()
+          await settle()
+        }
+        if (state) await choose('Обычная работа', state)
+        if (scenario) {
+          await choose('Сценарий', scenario)
+          await page.getByRole('button', { name: 'Остановить' }).waitFor({ state: 'detached' })
+        }
+        if (press) await page.getByRole('button', { name: press, exact: true }).click()
+        await page.addStyleTag({ content: '.as-switcher { display: none !important }' })
+        await page.evaluate(() => document.activeElement?.blur())
+        await page.mouse.move(0, 0)
+        await settle()
+        await shot()
+      },
+    })
+  const all = Object.entries(assistantShots)
+  for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(shoot))
+}
+
+const sets = { today, mvp, assistant }
 try {
   for (const name of set ? [set] : Object.keys(sets)) {
     if (!sets[name]) throw new Error(`Unknown set ${name}; use ${Object.keys(sets).join(' or ')}`)

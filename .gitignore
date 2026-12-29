@@ -30,3 +30,8 @@
 
 # What renderer-boundaries.test.ts lints: the checks beside it must not read files that are about to go.
 feod-probe-*/
+
+# Local secrets. `.env.example` lists the names without values.
+.env
+.env.*
+!.env.example

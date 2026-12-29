@@ -12,6 +12,9 @@
     "dev:design-system": "vite --mode design-system",
     "build:design-system": "npm run check && vite build --mode design-system && cp dist/index.html steady-design-system.html",
     "build": "npm run check && vite build",
+    "dev:assistant": "VITE_ASSISTANT=1 vite",
+    "dev:assistant-ios": "VITE_ASSISTANT=1 vite --mode ios",
+    "build:assistant": "npm run check && VITE_ASSISTANT=1 vite build --outDir dist/assistant && cp dist/assistant/index.html assistant-prototype-mac.html && VITE_ASSISTANT=1 vite build --mode ios --outDir dist/assistant-ios && cp dist/assistant-ios/index.html assistant-prototype-iphone.html && perl -pi -e 's/[ \\t]+$//' assistant-prototype-mac.html assistant-prototype-iphone.html",
     "tokens:build": "node scripts/design-tokens.mjs",
     "tokens:check": "node scripts/design-tokens.mjs --check",
     "check": "npm run tokens:check && tsc --noEmit"
