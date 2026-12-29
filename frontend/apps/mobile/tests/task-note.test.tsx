@@ -1,5 +1,13 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
-import { Alert, AppState, Keyboard, Linking, type AppStateStatus } from 'react-native'
+import {
+  Alert,
+  AppState,
+  Keyboard,
+  Linking,
+  Platform,
+  useColorScheme,
+  type AppStateStatus,
+} from 'react-native'
 import { accountStore } from '@/modules/account'
 import { noteEditor, noteInput } from './fake-note-editor'
 import { device, fakeSpace } from './fake-task-space'
@@ -52,6 +60,7 @@ beforeEach(async () => {
   })
   device.reset()
   noteEditor.reset()
+  jest.mocked(useColorScheme).mockReturnValue('light')
   alert.mockClear()
   openURL.mockReset().mockResolvedValue(undefined)
   await accountStore.restore()
@@ -238,6 +247,155 @@ test('the formats of the editor are kept, and the toolbar tells the ones at the 
   await noteEditor.become('<html>\n<ol>\n<li><b>макет</b> готов</li>\n</ol>\n</html>')
   await press('Готово')
   expect(stored()[0]!.note).toBe('1. **макет** готов')
+})
+
+describe('an open note after the theme has changed', () => {
+  /** The system changes its theme while `Проверить` is selected. */
+  async function change(theme: 'light' | 'dark') {
+    jest.mocked(useColorScheme).mockReturnValue(theme)
+    await noteEditor.select('Проверить')
+  }
+  const dark = { backgroundColor: '#D8AA6452' }
+  const { OS } = Platform
+  /** Once the note is open: on Android the opening itself sends the editor other commands. */
+  const onAndroid = () => void (Platform.OS = 'android')
+  afterEach(() => void (Platform.OS = OS))
+
+  test('gets its highlights in the new colour on Android, and the selection back', async () => {
+    await openTask('- Проверить ==контраст==\n3. третий ==**пункт**==')
+    await tap(/^Проверить/)
+    onAndroid()
+    noteEditor.reset()
+    await change('dark')
+    expect(noteEditor.commands).toEqual([
+      ['setSelection', 10, 18],
+      ['setStyle', dark],
+      ['setSelection', 29, 34],
+      ['setStyle', dark],
+      ['setSelection', 0, 9],
+    ])
+  })
+
+  test('gets all of them at once on iOS, with the empty lines the editor has dropped at its end', async () => {
+    await openTask('Проверить ==контраст==')
+    await tap(/^Проверить/)
+    const line = '<p>Проверить <span style="background-color: #F2C14E70">контраст</span></p>'
+    await noteEditor.become(`<html>${line}<br><br></html>`)
+    await noteEditor.caret(20)
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    jest.mocked(useColorScheme).mockReturnValue('dark')
+    await keyboard('keyboardDidHide')
+    noteEditor.answers = 'now'
+    await noteEditor.become(`<html>${line}</html>`)
+    await noteEditor.caret(18)
+    await pause()
+    expect(noteEditor.commands).toEqual([
+      ['setValue', `<html>${line.replace('#F2C14E70', '#D8AA6452')}<br><br></html>`],
+      ['setSelection', 20, 20],
+    ])
+    await keyboard('keyboardDidShow')
+    await press('Готово')
+    expect(stored()[0]!.note).toBe('Проверить ==контраст==')
+  })
+
+  test('gets only the selection back where it has no highlight, as iOS forgets the format there', async () => {
+    await openTask('- Проверить')
+    await tap('Проверить')
+    noteEditor.reset()
+    await change('dark')
+    expect(noteEditor.commands).toEqual([['setSelection', 0, 9]])
+  })
+
+  test('has the colour of the last theme when it changes there and back at once', async () => {
+    await openTask('Проверить ==контраст==')
+    await tap(/^Проверить/)
+    onAndroid()
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    await change('dark')
+    await change('light')
+    await noteEditor.answer()
+    expect(noteEditor.commands.filter(([name]) => name === 'setStyle')).toEqual([])
+  })
+
+  test('finds the highlights where typing has moved them meanwhile', async () => {
+    await openTask('Проверить ==контраст==')
+    await tap(/^Проверить/)
+    onAndroid()
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    await change('dark')
+    await noteEditor.become(
+      '<html><p>Проверить всё <span style="background-color: #F2C14E70">контраст</span></p></html>',
+    )
+    noteEditor.answers = 'now'
+    await noteEditor.answer()
+    expect(noteEditor.commands).toEqual([])
+    await pause()
+    expect(noteEditor.commands.slice(0, 2)).toEqual([
+      ['setSelection', 14, 22],
+      ['setStyle', dark],
+    ])
+    await press('Готово')
+    expect(stored()[0]!.note).toBe('Проверить всё ==контраст==')
+  })
+
+  test('is asked again when its editor leaves the question without an answer', async () => {
+    await openTask('Проверить ==контраст==')
+    await tap(/^Проверить/)
+    onAndroid()
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    await change('dark')
+    noteEditor.answers = 'now'
+    await pause()
+    const commands = [
+      ['setSelection', 10, 18],
+      ['setStyle', dark],
+      ['setSelection', 0, 9],
+    ]
+    expect(noteEditor.commands).toEqual(commands)
+    // The first answer comes after all.
+    await noteEditor.answer()
+    expect(noteEditor.commands).toEqual(commands)
+  })
+
+  test('takes the first answer of a slow editor, once', async () => {
+    await openTask('Проверить ==контраст **и** размер==')
+    await tap(/^Проверить/)
+    onAndroid()
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    await change('dark')
+    await pause()
+    await noteEditor.answer()
+    // What touches is one highlight.
+    expect(noteEditor.commands).toEqual([
+      ['setSelection', 10, 27],
+      ['setStyle', dark],
+      ['setSelection', 0, 9],
+    ])
+  })
+
+  test('keeps the caret at the tapped line, of which the editor has told nothing', async () => {
+    await openTask('Проверить ==контраст==\nи размер')
+    await tap(/^Проверить/)
+    noteEditor.reset()
+    jest.mocked(useColorScheme).mockReturnValue('dark')
+    await keyboard('keyboardDidHide')
+    expect(noteEditor.commands.at(-1)).toEqual(['setSelection', 18, 18])
+  })
+
+  test('has nothing to save', async () => {
+    // Spaces at the end are what the editor does not give back.
+    await openTask('Проверить ==контраст==\n   ')
+    await tap(/^Проверить/)
+    await change('dark')
+    await noteEditor.become(noteEditor.html.replace('#F2C14E70', '#D8AA6452'))
+    await press('Готово')
+    expect(device.notes).toEqual([])
+  })
 })
 
 test('«Ссылка» asks for the address, which the selected text or the address itself shows', async () => {
