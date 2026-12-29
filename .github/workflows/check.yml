@@ -56,7 +56,7 @@ jobs:
             backend=true
           fi
           images="$(printf '%s\n' "$files" |
-            grep -oE '^(backend/services/(sso|focus)|infra/(postgres|powersync))/' | sort -u |
+            grep -oE '^(backend/services/(sso|focus|assistant)|infra/(postgres|powersync))/' | sort -u |
             jq -Rnc '[inputs | rtrimstr("/")]')"
           {
             echo "images=$images"
@@ -146,6 +146,7 @@ jobs:
           path: |
             backend/services/sso/coverage.xml
             backend/services/focus/coverage.xml
+            backend/services/assistant/coverage.xml
 
   # Two machines share the check of the synchronisation; replication-smoke.ts parts it.
   stand:
@@ -179,7 +180,7 @@ jobs:
           TASK: ${{ matrix.task }}
           PART: ${{ matrix.part }}
 
-  # Railway builds these images from main right after a merge, so a broken one would stop the release.
+  # Railway builds the images of production from main right after a merge, so a broken one would stop the release.
   images:
     needs: changes
     if: needs.changes.outputs.images != '[]'

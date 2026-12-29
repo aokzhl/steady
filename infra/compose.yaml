@@ -21,9 +21,10 @@ services:
         condition: service_healthy
     environment:
       PGPASSWORD: steady-local-postgres
-    command: ["psql", "-X", "-h", "postgres", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/provision-services.sql"]
+    command: ["psql", "-X", "-h", "postgres", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/provision-services.sql", "-f", "/provision-assistant.sql"]
     volumes:
       - ./postgres/provision-services.sql:/provision-services.sql:ro
+      - ./assistant/provision-database.sql:/provision-assistant.sql:ro
 
   # Catches the letters of sso: nothing leaves this machine. Only the web interface is published.
   mailpit:
@@ -80,6 +81,28 @@ services:
     volumes:
       - ../backend/services/focus/src:/app/src:ro
       - ../backend/services/focus/migrations:/app/migrations:ro
+    healthcheck: *api-healthcheck
+
+  assistant:
+    build: ../backend/services/assistant
+    init: true
+    depends_on: *database-ready
+    environment:
+      ASSISTANT_DATABASE_URL: postgresql+psycopg://assistant:steady-local-assistant@postgres:5432/assistant
+      # The only service that gets the key. Nothing uses it yet: a scripted model answers.
+      ASSISTANT_OPENROUTER_API_KEY: ${ASSISTANT_OPENROUTER_API_KEY:-}
+      WATCHFILES_FORCE_POLLING: "true"
+    command:
+      - sh
+      - -ec
+      - |
+        alembic upgrade head
+        exec uvicorn assistant.app:create_app --factory --app-dir src --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5 --reload --reload-dir src
+    ports:
+      - "127.0.0.1:${STEADY_ASSISTANT_PORT:-8004}:8000"
+    volumes:
+      - ../backend/services/assistant/src:/app/src:ro
+      - ../backend/services/assistant/migrations:/app/migrations:ro
     healthcheck: *api-healthcheck
 
   powersync:

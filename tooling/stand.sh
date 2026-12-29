@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The HTTPS stand: sso, Focus, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
+# The HTTPS stand: sso, Focus, the Assistant with a scripted model, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
-#   auth     registration, password reset, session contracts and token lifetimes of sso and Focus
+#   auth     registration, password reset, session contracts, token lifetimes of sso and Focus, a reply of the Assistant
 #   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone; `--part 1/2` after it
 #            runs one half of `replication-smoke.ts`, for two machines at the same time
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
@@ -30,6 +30,8 @@ case ${1:-} in
 esac
 root=$(pwd)
 umask 077
+# The Assistant of the stand never asks a real model, and nobody else needs the key.
+unset ASSISTANT_OPENROUTER_API_KEY
 # Bare mktemp ignores TMPDIR on macOS, and Docker in CI sees only the home directory.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/steady-stand.XXXXXX")
 id=$(uuidgen | tr '[:upper:]' '[:lower:]')
@@ -61,16 +63,18 @@ POSTGRES_PASSWORD=$(openssl rand -hex 24)
 docker run -d --rm --name "$postgres" --network "$network" --network-alias postgres \
   -e POSTGRES_PASSWORD -p 127.0.0.1::5432 \
   -v "$root/infra/postgres/provision-services.sql:/docker-entrypoint-initdb.d/01.sql:ro" \
+  -v "$root/infra/assistant/provision-database.sql:/docker-entrypoint-initdb.d/02.sql:ro" \
   "$postgres_image" -c wal_level=logical >/dev/null
 for ((i=0; i<60; i++)); do
   # The init scripts restart the server once; wait for the last provisioned role.
-  if docker exec "$postgres" psql -U postgres -tAc "select 1 from pg_roles where rolname='powersync'" 2>/dev/null | grep -q 1 \
+  if docker exec "$postgres" psql -U postgres -tAc "select 1 from pg_roles where rolname='assistant'" 2>/dev/null | grep -q 1 \
      && docker exec "$postgres" pg_isready -h 127.0.0.1 >/dev/null 2>&1; then break; fi
   sleep 1
 done
 sleep 2
 # Each service role reaches only its own database.
-for check in sso:focus sso:postgres sso:template1 focus:sso focus:postgres focus:template1; do
+for check in sso:focus sso:assistant sso:postgres sso:template1 focus:sso focus:assistant focus:postgres \
+  focus:template1 assistant:sso assistant:focus assistant:postgres assistant:template1; do
   role=${check%%:*} db=${check#*:}
   if denial=$(docker exec -e "PGPASSWORD=steady-local-$role" "$postgres" \
        psql -X -h 127.0.0.1 -U "$role" -d "$db" -c 'SELECT 1' 2>&1) \
@@ -92,11 +96,12 @@ done
 pg=$(docker port "$postgres" 5432/tcp)
 export SSO_DATABASE_URL="postgresql+psycopg://sso:steady-local-sso@$pg/sso"
 export FOCUS_DATABASE_URL="postgresql+psycopg://focus:steady-local-focus@$pg/focus"
+export ASSISTANT_DATABASE_URL="postgresql+psycopg://assistant:steady-local-assistant@$pg/assistant"
 export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" STEADY_API_CA_FILE="$scratch/tls.pem"
 # tooling/device-link.mjs answers with the stand's certificate for a closed session.
 export STEADY_API_KEY_FILE="$scratch/tls.key"
 export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
-export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso
+export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso ASSISTANT_ISSUER=https://steady.test/sso
 # PowerSync reaches the host sso as host.docker.internal.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Steady test' \
   -addext 'subjectAltName=IP:127.0.0.1,DNS:host.docker.internal' \
@@ -126,8 +131,11 @@ start_service() {
 
 start_service sso
 export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
+export ASSISTANT_JWKS_URL="$FOCUS_JWKS_URL"
 start_service focus
 export STEADY_FOCUS_ORIGIN="$service_url"
+start_service assistant
+export STEADY_ASSISTANT_ORIGIN="$service_url"
 
 host_alias=()
 if [[ $(uname -s) == Linux ]]; then
@@ -198,6 +206,7 @@ while (($#)); do
     auth)
       python3 tooling/session-contract-smoke.py || failed+=(session-contract)
       python3 tooling/registration-smoke.py || failed+=(registration)
+      python3 tooling/assistant-smoke.py || failed+=(assistant)
       PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
         -m pytest -q tooling/test_session_expiry.py || failed+=(session-expiry)
       PYTHONPATH="$root/backend/services/focus/src" "$root/backend/services/focus/.venv/bin/python" \
